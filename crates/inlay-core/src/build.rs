@@ -20,7 +20,7 @@ use crate::ops::vcarve::{narrow_parts, plug_relief, vcarve, vcarve_plug, VcarveP
 use crate::post::carvera;
 use crate::progress::{self, Stage};
 use crate::project::{
-    InsertStyle, Machine, PassDirection, Pattern, Project, Setup, Side, Step, Task, VcarveTuning,
+    DrillDepth, InsertStyle, Machine, PassDirection, Pattern, Project, Setup, Side, Step, Task, VcarveTuning,
 };
 use crate::sim::{self, HeightMap, ToolProfile};
 use crate::toolpath::{
@@ -55,6 +55,7 @@ fn part_name(part: Part, task: &Task) -> &'static str {
         (_, Task::Facing { .. }) => "facing",
         (_, Task::Contour { .. }) => "contour",
         (_, Task::Chamfer { .. }) => "chamfer",
+        (_, Task::Drill { .. }) => "drilling",
         (_, Task::Glue { .. }) => "glue-up",
         (_, Task::Saw { .. }) => "sawing",
     }
@@ -316,7 +317,9 @@ pub fn build_with(
     let (depth, thickness) = match (part, &step.task) {
         (_, Task::Pocket { depth, .. }) => (*depth, project.base.thickness),
         (_, Task::Facing { depth, .. }) => (*depth, project.base.thickness),
-        (_, Task::Contour { depth, .. }) => (
+        // A drill that goes through goes further by its point, which is
+        // added once the drill is known.
+        (_, Task::Contour { depth, .. } | Task::Drill { depth, .. }) => (
             depth.unwrap_or(project.base.thickness + through_cut),
             project.base.thickness,
         ),
@@ -375,7 +378,7 @@ pub fn build_with(
     // a pocket as deep as the stock or deeper makes holes, with a warning.
     let through_stock = matches!(
         &step.task,
-        Task::Contour { depth: None, .. } | Task::Pocket { .. }
+        Task::Contour { depth: None, .. } | Task::Drill { depth: None, .. } | Task::Pocket { .. }
     );
 
     // An inlay's pocket cut into a surface below the stock's: worked out
@@ -389,7 +392,13 @@ pub fn build_with(
     let before: Vec<String> = Vec::new();
     let warnings: Vec<String> = Vec::new();
 
-    let regions = union(&design.placed_regions(&step.region_ids));
+    // A drilling takes each shape for itself: shapes that overlap are still
+    // a hole each, where any other operation cuts them as one area.
+    let regions = if matches!(&step.task, Task::Drill { .. }) {
+        design.placed_regions(&step.region_ids)
+    } else {
+        union(&design.placed_regions(&step.region_ids))
+    };
     if regions.is_empty() && !matches!(&step.task, Task::Facing { .. }) {
         errors.push(if plain {
             "The operation has no shapes. Click shapes in the drawing to add them.".into()
@@ -410,7 +419,7 @@ pub fn build_with(
                 "The cut is {} mm deep but the stock is only {} mm thick.{}",
                 num(depth),
                 num(thickness),
-                if matches!(&step.task, Task::Contour { .. }) {
+                if matches!(&step.task, Task::Contour { .. } | Task::Drill { .. }) {
                     " To cut right through, choose \"through the stock\"."
                 } else {
                     ""
@@ -535,6 +544,26 @@ pub fn build_with(
             *width,
             *start_depth,
             *tip_clearance,
+            tool_id.as_deref(),
+        ),
+        (
+            _,
+            Task::Drill {
+                depth,
+                depth_of,
+                start_depth,
+                pause,
+                tool_id,
+            },
+        ) => drill(
+            &mut ctx,
+            &regions,
+            Drilling {
+                start: *start_depth,
+                through: depth.is_none(),
+                full_width: *depth_of == DrillDepth::FullWidth,
+                pause: *pause,
+            },
             tool_id.as_deref(),
         ),
         (
@@ -865,7 +894,8 @@ fn finish(
                     cutting_length: mine().filter(|s| !s.rapid).map(|s| s.length()).sum(),
                     minutes: mine()
                         .map(|s| s.length() / if s.rapid { machine.rapid_rate } else { s.feed })
-                        .sum(),
+                        .sum::<f64>()
+                        + interpreted.dwell_minutes(Some(t.number)),
                     profile: crate::sim::ToolProfile::of(&t.tool),
                 }
             })
@@ -2199,6 +2229,7 @@ fn cut_piece_out(
             Move::ToolChange { .. }
             | Move::SpindleOn { .. }
             | Move::SpindleOff
+            | Move::Dwell { .. }
             | Move::Comment { .. } => {}
         }
     }
@@ -2988,6 +3019,7 @@ fn facing(
                 | Move::ToolChange { .. }
                 | Move::SpindleOn { .. }
                 | Move::SpindleOff
+                | Move::Dwell { .. }
                 | Move::Comment { .. } => {}
             }
         }
@@ -3258,6 +3290,412 @@ fn edge_bit(bit: &Tool) -> Option<EdgeBit> {
         }),
         ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::Drill | ToolKind::ThreadMill => None,
     }
+}
+
+/// How far a drill comes back down short of where it stopped cutting, after
+/// a lift out of the hole, mm: chips that fell in lie on the bottom.
+const PECK_BACK_OFF: f64 = 0.5;
+
+/// A drawn hole whose outline lies within this of a circle is one, mm.
+const ROUND_TOLERANCE: f64 = 0.1;
+
+/// A hole drawn within this of the drill's width is drawn at its size, mm.
+const HOLE_SIZE_TOLERANCE: f64 = 0.05;
+
+/// The length of a drill's point: how far its tip is below where it cuts
+/// its full width.
+fn drill_point(drill: &Tool) -> f64 {
+    let half = (drill.tip_angle.unwrap_or(118.0) / 2.0).to_radians();
+    drill.diameter / 2.0 / half.tan()
+}
+
+/// One hole of a drilling.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Hole {
+    /// The centre of area of the shape's outline.
+    at: Point,
+    /// The nearest and the furthest the outline comes to it: the same for
+    /// a circle.
+    near: f64,
+    far: f64,
+    /// Whether the centre lies within the outline: not so for a shape bent
+    /// round it, like a C.
+    inside: bool,
+}
+
+impl Hole {
+    fn of(region: &Region) -> Hole {
+        let ring = &region.outer;
+        let (mut area, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let cross = a[0] * b[1] - b[0] * a[1];
+            area += cross;
+            cx += (a[0] + b[0]) * cross;
+            cy += (a[1] + b[1]) * cross;
+        }
+        let at = if area.abs() > 1e-12 {
+            [cx / (3.0 * area), cy / (3.0 * area)]
+        } else {
+            // An outline without area: the middle of the rectangle round it.
+            let [x0, y0, x1, y1] = extent(std::slice::from_ref(region)).unwrap_or([0.0; 4]);
+            [(x0 + x1) / 2.0, (y0 + y1) / 2.0]
+        };
+        let outline = Region::new(ring.clone());
+        Hole {
+            at,
+            inside: outline.contains(at),
+            near: outline.distance_to_boundary(at),
+            far: ring.iter().map(|p| distance(at, *p)).fold(0.0, f64::max),
+        }
+    }
+
+    fn is_round(&self) -> bool {
+        self.far - self.near <= ROUND_TOLERANCE
+    }
+
+    /// The width it is drawn at, for a round one.
+    fn drawn(&self) -> f64 {
+        self.near + self.far
+    }
+}
+
+/// A circle of radius `r` round `centre`, as a region that holds all of it.
+fn disc(centre: Point, r: f64) -> Region {
+    const SIDES: usize = 48;
+    let out = r / (std::f64::consts::PI / SIDES as f64).cos();
+    Region::new(
+        (0..SIDES)
+            .map(|k| {
+                let a = k as f64 / SIDES as f64 * std::f64::consts::TAU;
+                [centre[0] + out * a.cos(), centre[1] + out * a.sin()]
+            })
+            .collect(),
+    )
+}
+
+/// The holes of some shapes in the order they are drilled: first the one
+/// nearest the origin, then the nearest to the last each time. Two shapes
+/// with one centre are one hole.
+fn holes_in_order(regions: &[Region]) -> Vec<Hole> {
+    let mut left: Vec<Hole> = Vec::new();
+    for hole in regions.iter().map(Hole::of) {
+        if left.iter().all(|other| distance(other.at, hole.at) > 0.01) {
+            left.push(hole);
+        }
+    }
+    let mut ordered = Vec::with_capacity(left.len());
+    let mut at = [0.0, 0.0];
+    while !left.is_empty() {
+        let next = (0..left.len())
+            .min_by(|a, b| distance(at, left[*a].at).total_cmp(&distance(at, left[*b].at)))
+            .unwrap_or(0);
+        let hole = left.remove(next);
+        at = hole.at;
+        ordered.push(hole);
+    }
+    ordered
+}
+
+/// "The shape is", "One of the shapes is", "3 of the shapes are": how many
+/// of all, as the start of a sentence.
+fn some_of(n: usize, all: usize, one: &str, many: &str) -> String {
+    match (n, all) {
+        (1, 1) => format!("The {one} is"),
+        (n, all) if n == all => format!("The {many} are"),
+        (1, _) => format!("One of the {many} is"),
+        (n, _) => format!("{n} of the {many} are"),
+    }
+}
+
+/// How a drilling's holes are made, beside its depth and its tool.
+#[derive(Debug, Clone, Copy)]
+struct Drilling {
+    /// How deep the holes start, where the wood above is gone already.
+    start: f64,
+    /// Right through the stock.
+    through: bool,
+    /// The depth is that of the hole at its full width, not of the point.
+    full_width: bool,
+    /// Seconds the tool waits out of the hole between two pecks.
+    pause: u32,
+}
+
+/// A drilling: a drill taken straight down at the centre of each shape, to
+/// the step's depth or right through the stock, in pecks of the cutting
+/// row's depth per pass with a lift out of the hole between them, and a
+/// wait there when asked for. The holes start `start` deep, where the wood
+/// above is gone already. A flat end mill may stand in for the drill: it
+/// has no point, and leaves a flat floor.
+fn drill(
+    ctx: &mut Context,
+    regions: &[Region],
+    how: Drilling,
+    tool_id: Option<&str>,
+) -> Option<Cut> {
+    let Drilling {
+        start,
+        through,
+        full_width,
+        pause,
+    } = how;
+    let setup = ctx.setup();
+    let thickness = ctx.project.base.thickness;
+    let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
+    let mill = chosen.is_some_and(|t| t.kind == ToolKind::FlatEnd);
+    // Called by what it is, in what the file says of it.
+    let what = if mill { "end mill" } else { "drill" };
+    let point = chosen
+        .filter(|t| t.kind == ToolKind::Drill)
+        .map_or(0.0, drill_point);
+    // How deep the tip ends. A hole through the stock is full width at the
+    // bottom: the point goes its own length further, as it does below a
+    // depth given for the full width.
+    let asked = ctx.depth;
+    let bottom = if through {
+        // To a thousandth, upwards, as the file is written: rounded there
+        // it could end a hair below what it is said to cut.
+        ((thickness + setup.through_cut + point) * 1000.0 - 1e-6).ceil() / 1000.0
+    } else if full_width {
+        asked + point
+    } else {
+        asked
+    };
+    // What the cutting edges have to reach. A drill's only meet the wood it
+    // drills. In holes that start below the surface that is taken from
+    // where it starts to feed, the plunge height above the start, and not
+    // from the start itself: wood left standing higher than that is run
+    // into at full speed, which the simulation of the stock reports, but
+    // wood standing lower is drilled without a word. The build's check is
+    // the only one for it: the simulation sees a hole the drill's own pecks
+    // have opened, and no wood above its cutting edges. An end mill's are
+    // held to the whole depth, as in any other cut.
+    let feeds_from = (start - setup.plunge_clearance).max(0.0);
+    let reach = if mill { bottom } else { bottom - feeds_from };
+    // Checked below, with the numbers of a hole.
+    ctx.depth = 0.0;
+    let (tool, cutting) = ctx.tool(
+        tool_id,
+        if mill {
+            ToolKind::FlatEnd
+        } else {
+            ToolKind::Drill
+        },
+        "a drill or an end mill",
+    )?;
+    let cents = |v: f64| num((v * 100.0).round() / 100.0);
+    if let Some(flutes) = tool.flute_length.filter(|flutes| reach > *flutes) {
+        ctx.errors.push(format!(
+            "The holes go {} mm deep{}, but the cutting edges of \"{}\" are only {} mm long.",
+            cents(bottom),
+            if reach < bottom {
+                format!(", {} mm of it below where the drill starts to feed", cents(reach))
+            } else {
+                String::new()
+            },
+            tool.name,
+            num(flutes)
+        ));
+    }
+    if !ctx.errors.is_empty() || regions.is_empty() {
+        return None;
+    }
+    if !through && bottom >= thickness {
+        // A depth at or past the stock's own is refused before this.
+        ctx.errors.push(format!(
+            "The holes are full width down to {} mm and the drill's point goes on to {} mm, but the stock is only {} mm thick. To cut right through, choose \"through the stock\".",
+            num(asked),
+            cents(bottom),
+            num(thickness)
+        ));
+        return None;
+    }
+    if start >= bottom.min(thickness) {
+        ctx.errors.push(format!(
+            "The holes start {} mm deep, but {}. Start them higher.",
+            num(start),
+            if through {
+                format!("the stock is only {} mm thick", num(thickness))
+            } else {
+                format!("they go only {} mm deep", cents(bottom))
+            }
+        ));
+        return None;
+    }
+
+    let holes = holes_in_order(regions);
+    let odd = holes.iter().filter(|h| !h.is_round()).count();
+    if odd > 0 {
+        ctx.warnings.push(format!(
+            "{} not {}: {} drilled at its centre of area, {} mm wide.",
+            some_of(odd, holes.len(), "shape", "shapes"),
+            if odd == 1 { "a circle" } else { "circles" },
+            if odd == 1 { "it is" } else { "each is" },
+            num(tool.diameter)
+        ));
+    }
+    let astray = holes.iter().filter(|h| !h.inside).count();
+    if astray > 0 {
+        ctx.warnings.push(format!(
+            "{} bent round {} centre of area, so {} outside {}. Draw a circle where the hole is to be.",
+            some_of(astray, holes.len(), "shape", "shapes"),
+            if astray == 1 { "its" } else { "their" },
+            if astray == 1 { "its hole lands" } else { "their holes land" },
+            if astray == 1 { "it" } else { "them" }
+        ));
+    }
+    let drawn: Vec<f64> = holes
+        .iter()
+        .filter(|h| h.is_round())
+        .map(Hole::drawn)
+        .filter(|d| (d - tool.diameter).abs() > HOLE_SIZE_TOLERANCE)
+        .collect();
+    if !drawn.is_empty() {
+        // To a tenth: a drawn circle is straight pieces, a hair inside its size.
+        let tenths = |v: f64| num((v * 10.0).round() / 10.0);
+        let low = tenths(drawn.iter().copied().fold(f64::INFINITY, f64::min));
+        let high = tenths(drawn.iter().copied().fold(0.0, f64::max));
+        ctx.warnings.push(format!(
+            "{} drawn {} mm wide, but \"{}\" is {} mm: {} as wide as the {what}.",
+            some_of(drawn.len(), holes.len(), "hole", "holes"),
+            if low == high {
+                low
+            } else {
+                format!("{low} to {high}")
+            },
+            tool.name,
+            num(tool.diameter),
+            if drawn.len() == 1 {
+                "it comes out"
+            } else {
+                "they come out"
+            }
+        ));
+    }
+    if mill {
+        ctx.warnings.push(format!(
+            "\"{}\" is plunged straight down, which only an end mill that cuts at its centre can do. The {} a flat floor.",
+            tool.name,
+            if holes.len() == 1 { "hole has" } else { "holes have" }
+        ));
+    } else if !through {
+        let full = bottom - point;
+        ctx.warnings.push(if full_width {
+            format!(
+                "The depth is that of the full width: the drill's point goes on to {} mm.",
+                cents(bottom)
+            )
+        } else if full > start + 1e-9 {
+            format!(
+                "The depth is that of the drill's point: the {} full width down to {} mm.",
+                if holes.len() == 1 { "hole is" } else { "holes are" },
+                cents(full)
+            )
+        } else {
+            format!(
+                "The drill's point is {} mm long, so a hole this shallow never gets as wide as the drill.",
+                cents(point)
+            )
+        });
+    }
+
+    let number = ctx.project.machine.first_tool;
+    let mut path = ctx.path();
+    path.start_tool(number, cutting.rpm);
+    let above = -start + path.clearance();
+    let back_off = PECK_BACK_OFF.min(path.clearance());
+    let mut lifts = 0;
+    for Hole { at, .. } in &holes {
+        path.rapid_to(*at, above);
+        let mut z = -start;
+        loop {
+            z = (z - cutting.stepdown).max(-bottom);
+            path.feed_to([at[0], at[1], z], cutting.plunge);
+            if z <= -bottom + 1e-9 {
+                break;
+            }
+            // Out of the hole, to clear the chips, and back to just above
+            // where it stopped.
+            path.rapid_z(above);
+            path.dwell(pause);
+            path.rapid_z((z + back_off).min(above));
+            lifts += 1;
+        }
+        path.retract();
+    }
+    if lifts > 0 {
+        ctx.warnings.push(format!(
+            "\"{}\" {} {} mm at a time, its depth per pass, and lifts out of the hole between to clear the chips{}.",
+            tool.name,
+            if mill { "plunges" } else { "drills" },
+            num(cutting.stepdown),
+            match pause {
+                0 => String::new(),
+                1 => ", waiting 1 second there".to_string(),
+                n => format!(", waiting {n} seconds there"),
+            }
+        ));
+    }
+    // Above its cutting edges a drill is as wide as its shank from the
+    // shoulder up: in a hole that starts below the surface that part may
+    // come below the surface too, where only the user knows how wide the
+    // wood is gone.
+    let neck = tool.shoulder_length.or(tool.flute_length);
+    if let Some(neck) = neck.filter(|neck| !mill && bottom > *neck) {
+        if tool.shank_diameter > tool.diameter + 1e-9 {
+            // Where the cutting edges are not known to be too short, the
+            // shoulder still is: the shank does not go into the hole.
+            if reach > neck {
+                ctx.errors.push(format!(
+                    "The holes go {} mm deep, but \"{}\" is as wide as its shank, {} mm, from {} mm up.",
+                    cents(bottom),
+                    tool.name,
+                    num(tool.shank_diameter),
+                    num(neck)
+                ));
+                return None;
+            }
+            ctx.before.push(format!(
+                "Make sure the wood above the start is gone at least {} mm wide over each hole: the shank of \"{}\", that wide, comes {} mm below the surface.",
+                num(tool.shank_diameter),
+                tool.name,
+                cents(bottom - neck)
+            ));
+        }
+    }
+    if through {
+        ctx.before.push(format!(
+            "Put a spoilboard under the stock: the {} goes {} mm past its bottom.",
+            if mill { "end mill" } else { "drill's point" },
+            cents(bottom - thickness)
+        ));
+    }
+    Some(Cut {
+        tools: vec![ProgramTool {
+            number,
+            tool: tool.clone(),
+        }],
+        moves: path.finish(),
+        pocket: regions.to_vec(),
+        // The holes as they are drilled, for the drawing.
+        cuttable: outlines(
+            &holes
+                .iter()
+                .map(|h| disc(h.at, tool.diameter / 2.0))
+                .collect::<Vec<_>>(),
+        ),
+        through: if through { bottom - thickness } else { 0.0 },
+        // Over each hole, a little wider than the drill for the grid the
+        // simulation runs on, down to where the holes start.
+        gone: (start > 0.0).then(|| {
+            let over: Vec<Region> = holes
+                .iter()
+                .map(|h| disc(h.at, tool.diameter / 2.0 + 0.2))
+                .collect();
+            Gone::over(&over, start)
+        }),
+        ..Cut::default()
+    })
 }
 
 /// How a chamfer's edge is cut with `bit` on its cutting row, pass by pass.
@@ -7491,5 +7929,663 @@ pub(crate) mod tests {
         let stats = preview(&timed, "j", Part::Pocket).unwrap().built.stats;
         assert_eq!(stats.tool_change_minutes, 1.5 * stats.tool_changes as f64);
         assert_eq!(stats.minutes, before.built.stats.minutes);
+    }
+
+    /// A Ø3 mm drill with a 118° point and 20 mm of flutes.
+    fn twist_drill() -> Tool {
+        Tool {
+            id: "t-drill".into(),
+            tip_angle: Some(118.0),
+            flute_length: Some(20.0),
+            length: Some(50.0),
+            flutes: Some(2),
+            cutting: vec![CuttingSettings::new(
+                Material::HARDWOOD,
+                8000,
+                300.0,
+                100.0,
+                1.0,
+                2.0,
+            )],
+            ..Tool::new("Ø3 Drill", ToolKind::Drill, 3.0)
+        }
+    }
+
+    /// A circle drawn with 64 sides.
+    fn drawn_circle(id: u32, at: [f64; 2], diameter: f64) -> DesignRegion {
+        DesignRegion {
+            id,
+            color: None,
+            layer: 0,
+            outer: (0..64)
+                .map(|k| {
+                    let a = k as f64 / 64.0 * std::f64::consts::TAU;
+                    [
+                        at[0] + diameter / 2.0 * a.cos(),
+                        at[1] + diameter / 2.0 * a.sin(),
+                    ]
+                })
+                .collect(),
+            holes: vec![],
+        }
+    }
+
+    /// The test board, 8 mm thick, with a drilling of three Ø3 mm circles.
+    fn drill_project(depth: Option<f64>, start_depth: f64) -> Project {
+        let mut p = op_project(Task::Drill {
+            depth,
+            depth_of: DrillDepth::Point,
+            start_depth,
+            pause: 0,
+            tool_id: Some("t-drill".into()),
+        });
+        p.base.thickness = 8.0;
+        p.tools.push(twist_drill());
+        let design = p.design.as_mut().unwrap();
+        design.regions.push(drawn_circle(10, [50.0, 30.0], 3.0));
+        design.regions.push(drawn_circle(11, [10.0, 10.0], 3.0));
+        design.regions.push(drawn_circle(12, [30.0, 10.0], 3.0));
+        p.steps[0].region_ids = vec![10, 11, 12];
+        p
+    }
+
+    /// The length of the test drill's point.
+    fn point() -> f64 {
+        1.5 / 59.0_f64.to_radians().tan()
+    }
+
+    #[test]
+    fn a_drilling_pecks_a_hole_at_the_centre_of_each_shape() {
+        let p = drill_project(Some(5.0), 0.0);
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        assert_eq!(built.stock.through, 0.0);
+        assert_eq!(built.stats.tools, ["Ø3 Drill"]);
+        assert!(built.gcode.contains("S8000 M3"));
+
+        // Every cut is straight down at a centre, at the plunge feed, and the
+        // holes are taken nearest first from the origin.
+        let centres = [[10.0, 10.0], [30.0, 10.0], [50.0, 30.0]];
+        let feeds: Vec<_> = built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| !s.rapid)
+            .collect();
+        let mut visited: Vec<[f64; 2]> = Vec::new();
+        for s in &feeds {
+            assert_eq!([s.from[0], s.from[1]], [s.to[0], s.to[1]]);
+            assert!(s.to[2] < s.from[2]);
+            assert_eq!(s.feed, 100.0);
+            let at = centres
+                .iter()
+                .find(|c| distance(**c, [s.to[0], s.to[1]]) < 0.002)
+                .expect("a cut away from every centre");
+            if visited.last() != Some(at) {
+                visited.push(*at);
+            }
+        }
+        assert_eq!(visited, centres);
+        // The holes as drilled are given to the drawing: circles as wide
+        // as the drill, in the order they are drilled.
+        assert_eq!(built.cuttable.len(), 3);
+        for (ring, centre) in built.cuttable.iter().zip(centres) {
+            assert!(ring
+                .iter()
+                .all(|q| (distance(*q, centre) - 1.5).abs() < 0.01));
+        }
+
+        // Each hole in pecks of the row's 2 mm, ending at the depth: from
+        // the plunge clearance above the surface, then from 0.5 mm above
+        // where the last peck stopped, after a lift out of the hole.
+        let first: Vec<(f64, f64)> = feeds
+            .iter()
+            .filter(|s| distance([s.to[0], s.to[1]], centres[0]) < 0.002)
+            .map(|s| (s.from[2], s.to[2]))
+            .collect();
+        assert_eq!(first, [(1.0, -2.0), (-1.5, -4.0), (-3.5, -5.0)]);
+        let lifts = built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| s.rapid && s.from[2] < 0.0 && s.to[2] == 1.0)
+            .count();
+        assert_eq!(lifts, 6, "two lifts out of each hole between its pecks");
+        let notes = built.warnings.join(" | ");
+        assert!(notes.contains("drills 2 mm at a time"), "{notes}");
+        assert!(notes.contains("the holes are full width down to 4.1 mm"), "{notes}");
+        assert!(!notes.contains("drawn") && !notes.contains("circle"), "{notes}");
+
+        // The simulated hole has the drill's point at its bottom, and is as
+        // wide as the drill above it.
+        let map = &preview.map;
+        let deep = map.sample(10.0, 10.0).unwrap() as f64;
+        assert!((deep + 5.0).abs() < 0.05, "{deep}");
+        let wall = map.sample(11.4, 10.0).unwrap() as f64;
+        let cone = -5.0 + 1.4 / 59.0_f64.to_radians().tan();
+        assert!((wall - cone).abs() < 0.06, "{wall} for {cone}");
+        assert_eq!(map.sample(11.6, 10.0).unwrap(), 0.0);
+
+        // A depth per pass as deep as the hole is one go, without a lift.
+        let mut once = p.clone();
+        once.tools[2].cutting[0].stepdown = 5.0;
+        let built = build(&once, "j", Part::Pocket).unwrap();
+        assert_eq!(built.interpreted.segments.iter().filter(|s| !s.rapid).count(), 3);
+        assert!(!built.warnings.join(" ").contains("at a time"));
+        // The step's own numbers are the ones run.
+        let mut changed = p.clone();
+        changed.steps[0].cut_overrides.insert(
+            "t-drill".into(),
+            crate::project::CutOverride {
+                stepdown: Some(1.0),
+                plunge: Some(60.0),
+                ..Default::default()
+            },
+        );
+        let built = build(&changed, "j", Part::Pocket).unwrap();
+        let feeds: Vec<_> = built.interpreted.segments.iter().filter(|s| !s.rapid).collect();
+        assert_eq!(feeds.len(), 15);
+        assert!(feeds.iter().all(|s| s.feed == 60.0));
+    }
+
+    #[test]
+    fn a_drilling_through_the_stock_goes_on_by_the_drills_point() {
+        let p = drill_project(None, 0.0);
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        let lowest = cuts(built).iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        // Past the bottom by the usual 0.2 mm, and by the point: the hole
+        // is full width where it leaves the stock.
+        assert!((lowest + 8.2 + point()).abs() < 1e-3, "{lowest}");
+        assert!((built.stock.through - 0.2 - point()).abs() < 1e-3);
+        let before = built.before.join(" | ");
+        assert!(before.contains("spoilboard") && before.contains("1.1 mm past"), "{before}");
+        assert!(!built.warnings.join(" ").contains("full width"));
+
+        // A point whose length does not end on a thousandth is cut as deep
+        // as the file is said to go, not a hair deeper: with a 100° point
+        // the bottom is at 9.45865 mm.
+        let mut blunt = p.clone();
+        blunt.tools[2].tip_angle = Some(100.0);
+        let preview = super::preview(&blunt, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let lowest = cuts(&preview.built).iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((lowest + 9.459).abs() < 1e-9, "{lowest}");
+
+        // The cutting edges have to reach all the way.
+        let mut short = p.clone();
+        short.tools[2].flute_length = Some(9.0);
+        let reasons = build(&short, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(reasons.contains("cutting edges of \"Ø3 Drill\" are only 9 mm"), "{reasons}");
+
+        // A hole with a depth has to end in the stock.
+        let reasons = build(&drill_project(Some(8.0), 0.0), "j", Part::Pocket)
+            .unwrap_err()
+            .join(" | ");
+        assert!(reasons.contains("only 8 mm thick"), "{reasons}");
+        assert!(reasons.contains("through the stock"), "{reasons}");
+    }
+
+    #[test]
+    fn a_drilling_can_start_below_the_surface() {
+        let p = drill_project(Some(6.0), 3.0);
+        // Its file alone is simulated with the wood above the start gone
+        // over each hole: the drill comes down there fast.
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let cuts = cuts(&preview.built);
+        let highest = cuts.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max);
+        let lowest = cuts.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((highest + 2.0).abs() < 1e-9, "{highest}");
+        assert!((lowest + 6.0).abs() < 1e-9, "{lowest}");
+        // Between pecks it lifts to above where the holes start, no higher.
+        assert!(preview
+            .built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| s.rapid && s.from[2] < -3.0)
+            .all(|s| s.to[2] == -2.0 || s.to[2] > 0.0));
+        let through = drill_project(None, 3.0);
+        assert_eq!(super::preview(&through, "j", Part::Pocket).unwrap().problems, []);
+
+        // It has to start above where it ends, which is the file's fault and
+        // not the project's.
+        let level = drill_project(Some(3.0), 3.0);
+        assert!(level.validate().is_ok());
+        let reasons = build(&level, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(reasons.contains("they go only 3 mm deep"), "{reasons}");
+        let reasons = build(&drill_project(None, 8.0), "j", Part::Pocket)
+            .unwrap_err()
+            .join(" | ");
+        assert!(reasons.contains("the stock is only 8 mm thick"), "{reasons}");
+        // The start is kept in the project's file.
+        use crate::project::{project_from_file_json, project_to_file_json};
+        let text = project_to_file_json(&p);
+        assert!(text.contains("\"startDepth\": 3") || text.contains("\"startDepth\":3"), "{text}");
+        assert_eq!(project_from_file_json(&text).unwrap().steps[0].task, p.steps[0].task);
+        assert!(drill_project(None, -1.0).validate().is_err());
+        assert!(drill_project(Some(0.0), 0.0).validate().is_err());
+    }
+
+    #[test]
+    fn a_drilling_says_what_is_not_drawn_as_it_is_drilled() {
+        // A rectangle is drilled at its centre of area.
+        let mut p = drill_project(Some(4.0), 0.0);
+        p.steps[0].region_ids = vec![0];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        let notes = built.warnings.join(" | ");
+        assert!(
+            notes.contains("The shape is not a circle: it is drilled at its centre of area, 3 mm wide."),
+            "{notes}"
+        );
+        assert!(notes.contains("the hole is full width"), "{notes}");
+        assert!(cuts(&built).iter().all(|q| distance([q[0], q[1]], [20.0, 15.0]) < 0.002));
+
+        // Circles of another width come out as wide as the drill.
+        let mut p = drill_project(Some(4.0), 0.0);
+        let design = p.design.as_mut().unwrap();
+        design.regions.push(drawn_circle(13, [20.0, 32.0], 5.0));
+        p.steps[0].region_ids.push(13);
+        let notes = build(&p, "j", Part::Pocket).unwrap().warnings.join(" | ");
+        assert!(
+            notes.contains("One of the holes is drawn 5 mm wide, but \"Ø3 Drill\" is 3 mm: it comes out as wide as the drill."),
+            "{notes}"
+        );
+        p.steps[0].region_ids = vec![13, 0];
+        let notes = build(&p, "j", Part::Pocket).unwrap().warnings.join(" | ");
+        assert!(notes.contains("One of the shapes is not a circle"), "{notes}");
+        assert!(notes.contains("One of the holes is drawn 5 mm wide"), "{notes}");
+
+        // A hole no deeper than the point never gets its width.
+        let notes = build(&drill_project(Some(0.5), 0.0), "j", Part::Pocket)
+            .unwrap()
+            .warnings
+            .join(" | ");
+        assert!(notes.contains("The drill's point is 0.9 mm long"), "{notes}");
+
+        // Shapes that overlap are a hole each, not one in the middle of both.
+        let mut p = drill_project(Some(4.0), 0.0);
+        let design = p.design.as_mut().unwrap();
+        design.regions.push(drawn_circle(13, [20.0, 20.0], 6.0));
+        design.regions.push(drawn_circle(14, [23.0, 20.0], 6.0));
+        p.steps[0].region_ids = vec![13, 14];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(built.cuttable.len(), 2);
+        let notes = built.warnings.join(" | ");
+        assert!(!notes.contains("not a circle"), "{notes}");
+        assert!(notes.contains("The holes are drawn 6 mm wide"), "{notes}");
+        let cut = cuts(&built);
+        for centre in [[20.0, 20.0], [23.0, 20.0]] {
+            assert!(cut.iter().any(|q| distance([q[0], q[1]], centre) < 0.002));
+        }
+
+        // A shape bent round its centre of area is told that its hole
+        // lands outside it.
+        let mut p = drill_project(Some(4.0), 0.0);
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            id: 15,
+            color: None,
+            layer: 0,
+            outer: vec![
+                [10.0, 10.0],
+                [30.0, 10.0],
+                [30.0, 14.0],
+                [14.0, 14.0],
+                [14.0, 26.0],
+                [30.0, 26.0],
+                [30.0, 30.0],
+                [10.0, 30.0],
+            ],
+            holes: vec![],
+        });
+        p.steps[0].region_ids = vec![15];
+        let notes = build(&p, "j", Part::Pocket).unwrap().warnings.join(" | ");
+        assert!(
+            notes.contains("The shape is bent round its centre of area, so its hole lands outside it."),
+            "{notes}"
+        );
+        assert!(!build(&drill_project(Some(4.0), 0.0), "j", Part::Pocket)
+            .unwrap()
+            .warnings
+            .join(" ")
+            .contains("bent round"));
+
+        // Two shapes round one centre are one hole.
+        let twice = [
+            Region::new(drawn_circle(0, [10.0, 10.0], 3.0).outer),
+            Region::new(drawn_circle(1, [10.0, 10.0], 6.0).outer),
+            Region::new(drawn_circle(2, [4.0, 4.0], 3.0).outer),
+        ];
+        let holes = holes_in_order(&twice);
+        assert_eq!(holes.len(), 2);
+        assert!(distance(holes[0].at, [4.0, 4.0]) < 0.002);
+    }
+
+    #[test]
+    fn a_drilling_takes_a_drill_and_nothing_else() {
+        let mut p = drill_project(Some(4.0), 0.0);
+        if let Task::Drill { tool_id, .. } = &mut p.steps[0].task {
+            *tool_id = Some("t-vbit".into());
+        }
+        let reasons = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(reasons.contains("is not a drill or an end mill"), "{reasons}");
+        if let Task::Drill { tool_id, .. } = &mut p.steps[0].task {
+            *tool_id = None;
+        }
+        assert_eq!(
+            build(&p, "j", Part::Pocket).unwrap_err(),
+            ["Choose a drill or an end mill."]
+        );
+        let mut p = drill_project(Some(4.0), 0.0);
+        p.steps[0].region_ids.clear();
+        let reasons = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(reasons.contains("has no shapes"), "{reasons}");
+        assert_eq!(build(&p, "j", Part::Plug).unwrap_err().len(), 1);
+    }
+
+    #[test]
+    fn a_drilling_goes_into_one_file_with_other_steps() {
+        let mut p = drill_project(Some(4.0), 0.0);
+        let mut pocket = p.steps[0].clone();
+        pocket.id = "pocket".into();
+        pocket.name = "Pocket".into();
+        pocket.region_ids = vec![0];
+        pocket.task = Task::Pocket {
+            depth: 2.0,
+            start_depth: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            clearing_tool_ids: vec!["t-endmill".into()],
+        };
+        p.steps.insert(0, pocket);
+        let both = preview_combined(&p, &["pocket".into(), "j".into()]).unwrap();
+        assert_eq!(both.problems, []);
+        assert_eq!(both.built.stats.tool_changes, 2);
+        assert_eq!(both.built.stats.tools, ["Ø3.175×22 1F Downcut", "Ø3 Drill"]);
+        assert!(both.built.gcode.contains("- drill)"));
+    }
+
+    /// The drilling of `drill_project` with its settings changed.
+    fn drilling(
+        depth: Option<f64>,
+        change: impl FnOnce(&mut DrillDepth, &mut u32, &mut Option<String>),
+    ) -> Project {
+        let mut p = drill_project(depth, 0.0);
+        if let Task::Drill {
+            depth_of,
+            pause,
+            tool_id,
+            ..
+        } = &mut p.steps[0].task
+        {
+            change(depth_of, pause, tool_id);
+        }
+        p
+    }
+
+    #[test]
+    fn a_drilling_waits_out_of_the_hole_between_pecks_when_asked() {
+        let p = drilling(Some(5.0), |_, pause, _| *pause = 2);
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        // Two lifts in each of the three holes, each with its wait, written
+        // in whole seconds on a line of its own, after the lift and before
+        // the way back down.
+        assert_eq!(built.gcode.matches("G4 S2\n").count(), 6);
+        assert!(built.gcode.contains("G1 Z-2.000 F100\nG0 Z1.000\nG4 S2\nG0 Z-1.500\nG1 Z-4.000 F100\n"));
+        assert_eq!(carvera::lint(&built.gcode), Vec::<String>::new());
+        assert_eq!(built.interpreted.dwells, [(1, 2.0); 6]);
+        // The spindle keeps its speed: the S of a wait is its time.
+        assert!(built.interpreted.segments.iter().all(|s| s.rpm == 8000));
+        let notes = built.warnings.join(" | ");
+        assert!(notes.contains("waiting 2 seconds there"), "{notes}");
+
+        // The waits are in the file's time, and in the drill's.
+        let plain = build(&drill_project(Some(5.0), 0.0), "j", Part::Pocket).unwrap();
+        assert_eq!(plain.gcode.matches("G4").count(), 0);
+        assert!(!plain.warnings.join(" ").contains("waiting"));
+        assert!((built.stats.minutes - plain.stats.minutes - 12.0 / 60.0).abs() < 1e-9);
+        assert!(
+            (built.stats.per_tool[0].minutes - plain.stats.per_tool[0].minutes - 0.2).abs() < 1e-9
+        );
+        // A hole drilled in one go has no lift, and so no wait.
+        let mut once = p.clone();
+        once.tools[2].cutting[0].stepdown = 5.0;
+        assert_eq!(build(&once, "j", Part::Pocket).unwrap().gcode.matches("G4").count(), 0);
+        // No more than half a minute.
+        assert!(drilling(Some(5.0), |_, pause, _| *pause = 30).validate().is_ok());
+        assert!(drilling(Some(5.0), |_, pause, _| *pause = 31).validate().is_err());
+        // In a file joined with another step the waits are kept.
+        let mut two = p.clone();
+        let mut again = two.steps[0].clone();
+        again.id = "k".into();
+        two.steps.push(again);
+        let both = preview_combined(&two, &["j".into(), "k".into()]).unwrap();
+        assert_eq!(both.problems, []);
+        assert_eq!(both.built.gcode.matches("G4 S2\n").count(), 12);
+    }
+
+    #[test]
+    fn a_drillings_depth_can_be_that_of_the_full_width() {
+        let p = drilling(Some(5.0), |of, _, _| *of = DrillDepth::FullWidth);
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        // The point goes its own length deeper than the depth given.
+        let lowest = cuts(built).iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((lowest + 5.0 + point()).abs() < 1e-3, "{lowest}");
+        let notes = built.warnings.join(" | ");
+        assert!(
+            notes.contains("The depth is that of the full width: the drill's point goes on to 5.9 mm."),
+            "{notes}"
+        );
+        // The hole is as wide as the drill at the depth given.
+        let wall = preview.map.sample(11.4, 10.0).unwrap() as f64;
+        assert!(wall < -5.0 + 0.1, "{wall}");
+
+        // The point has to stay in the stock, and within the cutting edges.
+        let reasons = build(
+            &drilling(Some(7.5), |of, _, _| *of = DrillDepth::FullWidth),
+            "j",
+            Part::Pocket,
+        )
+        .unwrap_err()
+        .join(" | ");
+        assert!(
+            reasons.contains("full width down to 7.5 mm and the drill's point goes on to 8.4 mm, but the stock is only 8 mm thick"),
+            "{reasons}"
+        );
+        let mut short = p.clone();
+        short.tools[2].flute_length = Some(5.5);
+        let reasons = build(&short, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(reasons.contains("cutting edges of \"Ø3 Drill\" are only 5.5 mm"), "{reasons}");
+        assert!(reasons.contains("The holes go 5.9 mm deep, but"), "{reasons}");
+        // Nothing to a hole right through, which is full width at the bottom anyway.
+        let through = |of: DrillDepth| {
+            build(&drilling(None, |d, _, _| *d = of), "j", Part::Pocket)
+                .unwrap()
+                .gcode
+        };
+        assert_eq!(through(DrillDepth::FullWidth), through(DrillDepth::Point));
+        // A start depth is measured against where the point ends.
+        let mut low = p.clone();
+        if let Task::Drill { start_depth, .. } = &mut low.steps[0].task {
+            *start_depth = 5.5;
+        }
+        assert!(build(&low, "j", Part::Pocket).is_ok());
+    }
+
+    #[test]
+    fn an_end_mill_can_be_plunged_for_a_hole_with_a_flat_floor() {
+        let p = drilling(Some(3.0), |_, _, tool| *tool = Some("t-endmill".into()));
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        assert_eq!(built.stats.tools, ["Ø3.175×22 1F Downcut"]);
+        // Straight down at each centre, at the end mill's plunge feed, in
+        // pecks of its depth per pass, to the depth and no further.
+        let feeds: Vec<_> = built.interpreted.segments.iter().filter(|s| !s.rapid).collect();
+        assert!(feeds.iter().all(|s| s.feed == 90.0
+            && [s.from[0], s.from[1]] == [s.to[0], s.to[1]]
+            && s.to[2] >= -3.0 - 1e-9));
+        assert_eq!(feeds.len(), 3 * 5);
+        // A flat floor, as wide as the end mill.
+        let map = &preview.map;
+        for x in [10.0, 11.4, 8.6] {
+            let z = map.sample(x, 10.0).unwrap() as f64;
+            assert!((z + 3.0).abs() < 1e-6, "{z} at {x}");
+        }
+        assert_eq!(map.sample(11.8, 10.0).unwrap(), 0.0);
+        let notes = built.warnings.join(" | ");
+        assert!(notes.contains("only an end mill that cuts at its centre"), "{notes}");
+        assert!(notes.contains("The holes have a flat floor"), "{notes}");
+        assert!(notes.contains("plunges 0.62 mm at a time"), "{notes}");
+        assert!(notes.contains("they come out as wide as the end mill"), "{notes}");
+        assert!(!notes.contains("point"), "{notes}");
+        // The holes as cut are given to the drawing at the end mill's width.
+        assert!(built.cuttable[0]
+            .iter()
+            .all(|q| (distance(*q, [10.0, 10.0]) - 1.5875).abs() < 0.01));
+
+        // Right through, it goes past the bottom by the through cut alone,
+        // and a depth of the full width is its depth: it has no point.
+        let through = build(
+            &drilling(None, |_, _, tool| *tool = Some("t-endmill".into())),
+            "j",
+            Part::Pocket,
+        )
+        .unwrap();
+        let lowest = cuts(&through).iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((lowest + 8.2).abs() < 1e-9, "{lowest}");
+        assert!(through.before.join(" ").contains("the end mill goes 0.2 mm past its bottom"));
+        let full = build(
+            &drilling(Some(3.0), |of, _, tool| {
+                *of = DrillDepth::FullWidth;
+                *tool = Some("t-endmill".into());
+            }),
+            "j",
+            Part::Pocket,
+        )
+        .unwrap();
+        assert_eq!(full.gcode, built.gcode);
+
+        // It waits between its pecks as a drill does, and in one file with
+        // a drill each wait is counted to the tool that waits.
+        let mut two = drilling(Some(3.0), |_, pause, tool| {
+            *pause = 1;
+            *tool = Some("t-endmill".into());
+        });
+        let mut drilled = drilling(Some(5.0), |_, pause, _| *pause = 2).steps.remove(0);
+        drilled.id = "k".into();
+        two.steps.push(drilled);
+        let both = preview_combined(&two, &["j".into(), "k".into()]).unwrap();
+        assert_eq!(both.problems, []);
+        let waits = &both.built.interpreted.dwells;
+        assert_eq!(waits.iter().filter(|w| **w == (1, 1.0)).count(), 3 * 4);
+        assert_eq!(waits.iter().filter(|w| **w == (2, 2.0)).count(), 3 * 2);
+        let stats = &both.built.stats;
+        let each: f64 = stats.per_tool.iter().map(|t| t.minutes).sum();
+        assert!((each - stats.minutes).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_drills_cutting_edges_are_measured_from_where_its_holes_start() {
+        // 12 mm stock, a drill with 5 mm of cutting edges, holes 9 mm deep
+        // that start 6 mm down: 3 mm to drill.
+        let deep = |depth: Option<f64>, start: f64, flutes: f64| {
+            let mut p = drill_project(depth, start);
+            p.base.thickness = 12.0;
+            p.tools[2].flute_length = Some(flutes);
+            p
+        };
+        let p = deep(Some(9.0), 6.0, 5.0);
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        // Simulated with the wood above the start gone over each hole, the
+        // part of the drill above its cutting edges meets none.
+        assert_eq!(preview.problems, []);
+        assert!(preview.built.before.is_empty(), "{:?}", preview.built.before);
+        // From the surface the same hole is too deep, and so is one that
+        // starts too high for what is left to drill.
+        let reasons = build(&deep(Some(9.0), 0.0, 5.0), "j", Part::Pocket)
+            .unwrap_err()
+            .join(" | ");
+        assert_eq!(
+            reasons,
+            "The holes go 9 mm deep, but the cutting edges of \"Ø3 Drill\" are only 5 mm long."
+        );
+        // Measured from where the drill starts to feed, the plunge height
+        // (1 mm) above the start: wood left standing up to there would be
+        // drilled without the simulation saying a word.
+        let reasons = build(&deep(Some(9.0), 4.5, 5.0), "j", Part::Pocket)
+            .unwrap_err()
+            .join(" | ");
+        assert_eq!(
+            reasons,
+            "The holes go 9 mm deep, 5.5 mm of it below where the drill starts to feed, but the cutting edges of \"Ø3 Drill\" are only 5 mm long."
+        );
+        assert!(build(&deep(Some(9.0), 5.0, 5.0), "j", Part::Pocket).is_ok());
+        // A start no deeper than the plunge height changes nothing: the
+        // drill feeds from the surface, as into uncut wood.
+        let mut shallow = drill_project(Some(4.0), 1.0);
+        shallow.tools[2].flute_length = Some(3.0);
+        let reasons = build(&shallow, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert_eq!(
+            reasons,
+            "The holes go 4 mm deep, but the cutting edges of \"Ø3 Drill\" are only 3 mm long."
+        );
+        // A higher plunge height asks for that much more of the drill.
+        let mut high = deep(Some(9.0), 6.0, 5.0);
+        high.setup.plunge_clearance = 2.5;
+        assert!(build(&high, "j", Part::Pocket).is_err());
+        // Right through: the point's length and the through cut count too.
+        assert!(build(&deep(None, 6.0, 8.2), "j", Part::Pocket).is_ok());
+        assert!(build(&deep(None, 6.0, 8.0), "j", Part::Pocket).is_err());
+
+        // A shank wider than the drill that comes below the surface: the
+        // wood has to be gone that wide, which is said before cutting.
+        let mut wide = deep(Some(9.0), 6.0, 5.0);
+        wide.tools[2].shank_diameter = 3.175;
+        let before = build(&wide, "j", Part::Pocket).unwrap().before.join(" | ");
+        assert!(
+            before.contains("gone at least 3.175 mm wide over each hole: the shank of \"Ø3 Drill\", that wide, comes 4 mm below the surface"),
+            "{before}"
+        );
+        // Not while the shank stays above the surface, and from its
+        // shoulder where the drill has one.
+        wide.tools[2].shoulder_length = Some(9.5);
+        assert!(build(&wide, "j", Part::Pocket).unwrap().before.is_empty());
+        // A drill whose cutting edges are not known is still held to its
+        // shoulder: the shank does not go into the hole.
+        let mut blind = deep(Some(9.0), 0.0, 5.0);
+        blind.tools[2].flute_length = None;
+        blind.tools[2].shoulder_length = Some(6.0);
+        assert!(build(&blind, "j", Part::Pocket).is_ok());
+        blind.tools[2].shank_diameter = 3.175;
+        let reasons = build(&blind, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(
+            reasons.contains("The holes go 9 mm deep, but \"Ø3 Drill\" is as wide as its shank, 3.175 mm, from 6 mm up."),
+            "{reasons}"
+        );
+        if let Task::Drill { start_depth, .. } = &mut blind.steps[0].task {
+            *start_depth = 5.0;
+        }
+        let before = build(&blind, "j", Part::Pocket).unwrap().before.join(" | ");
+        assert!(before.contains("comes 3 mm below the surface"), "{before}");
+
+        // An end mill is held to the whole depth, as in any other cut.
+        let mut mill = deep(Some(9.0), 6.0, 5.0);
+        mill.tools[0].flute_length = Some(5.0);
+        if let Task::Drill { tool_id, .. } = &mut mill.steps[0].task {
+            *tool_id = Some("t-endmill".into());
+        }
+        let reasons = build(&mill, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(
+            reasons.contains("The holes go 9 mm deep, but the cutting edges of \"Ø3.175×22 1F Downcut\" are only 5 mm long."),
+            "{reasons}"
+        );
     }
 }

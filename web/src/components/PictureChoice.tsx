@@ -110,6 +110,24 @@ export const DIRECTION_PICTURES = {
   ),
 };
 
+/** A drilled hole in section, with what its depth is measured to marked beside it: down to `level`. */
+function drilled(level: number) {
+  return (
+    <Frame>
+      <rect className="pic-wood" x="3" y="8" width="50" height="29" rx="1.5" />
+      <path className="pic-cut solid" d="M19 8V23L25 30L31 23V8" />
+      <path className="pic-line" d={`M${level === 30 ? 25 : 31} ${level}H40`} />
+      <path className="pic-path" d={`M41 8H47M44 8V${level}M41 ${level}H47`} />
+    </Frame>
+  );
+}
+
+/** What a drilling's depth is the depth of: the drill's point, or the hole where it is still full width. */
+export const DRILL_DEPTH_PICTURES = {
+  point: drilled(30),
+  full_width: drilled(23),
+};
+
 /** Which edge a chamfer bevels, seen from above: wood is filled, what was cut away is not. */
 export const CHAMFER_PICTURES = {
   outside: (

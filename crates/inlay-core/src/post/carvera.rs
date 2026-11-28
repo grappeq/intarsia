@@ -133,6 +133,8 @@ pub fn write(program: &Program) -> String {
                 }
             }
             Move::SpindleOff => out.line("M5"),
+            // Kept to whole seconds, which is all a drilling asks for.
+            Move::Dwell { seconds } => out.line(&format!("G4 S{seconds}")),
             Move::RapidXy { to } => out.motion("G0", Some(to[0]), Some(to[1]), None, None, None),
             Move::Rapid { to } => {
                 out.motion("G0", Some(to[0]), Some(to[1]), Some(to[2]), None, None)

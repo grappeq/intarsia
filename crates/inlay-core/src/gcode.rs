@@ -43,6 +43,9 @@ pub struct Interpreted {
     pub segments: Vec<Segment>,
     /// Tool numbers in the order they are loaded.
     pub tool_changes: Vec<u32>,
+    /// Every wait in the file (`G4`): the tool in the spindle and how long,
+    /// in seconds.
+    pub dwells: Vec<(u32, f64)>,
     pub lines: u32,
 }
 
@@ -56,12 +59,22 @@ impl Interpreted {
             .sum()
     }
 
-    /// Running time in minutes, not counting tool changes, spindle start or
-    /// acceleration (so a real run takes somewhat longer).
+    /// Running time in minutes, waits included, not counting tool changes,
+    /// spindle start or acceleration (so a real run takes somewhat longer).
     pub fn minutes(&self, rapid_rate: f64) -> f64 {
         self.segments
             .iter()
             .map(|s| s.length() / if s.rapid { rapid_rate } else { s.feed })
+            .sum::<f64>()
+            + self.dwell_minutes(None)
+    }
+
+    /// How long the file waits, in minutes: with one tool, or with any.
+    pub fn dwell_minutes(&self, tool: Option<u32>) -> f64 {
+        self.dwells
+            .iter()
+            .filter(|(with, _)| tool.is_none_or(|t| t == *with))
+            .map(|(_, seconds)| seconds / 60.0)
             .sum()
     }
 }
@@ -147,10 +160,12 @@ pub fn interpret(text: &str) -> Result<Interpreted, GcodeError> {
         let word = |letter: char| words[(letter as u8 - b'A') as usize];
 
         let mut motion: Option<u32> = None;
+        let mut dwell = false;
         for code in g {
             match code {
                 0..=3 if motion.is_none() => motion = Some(code),
                 0..=3 => return Err(fail("two motion commands on one line".into())),
+                4 => dwell = true,
                 17 | 94 => {}
                 21 => s.millimetres = true,
                 90 => s.absolute = true,
@@ -164,6 +179,29 @@ pub fn interpret(text: &str) -> Result<Interpreted, GcodeError> {
                 }
                 other => return Err(fail(format!("G{other} is not supported"))),
             }
+        }
+
+        // A wait: `G4 S` and whole seconds, alone on its line. Its S is the
+        // time, not a spindle speed.
+        if dwell {
+            // Exactly as the post writes it, and no longer than a drilling may ask for.
+            let limit = crate::project::MAX_PECK_PAUSE as f64;
+            let Some(seconds) = word('S')
+                .filter(|v| *v >= 1.0 && *v <= limit && v.fract() == 0.0)
+                .filter(|v| raw == format!("G4 S{v}"))
+            else {
+                return Err(fail(format!(
+                    "a wait must be G4 and S with whole seconds, 1 to {limit}, alone on its line"
+                )));
+            };
+            let Some(tool) = s.tool else {
+                return Err(fail("a wait before a tool was loaded".into()));
+            };
+            if !s.spindle_on {
+                return Err(fail("a wait with the spindle off".into()));
+            }
+            out.dwells.push((tool, seconds));
+            continue;
         }
 
         if let Some(rpm) = word('S') {
@@ -518,5 +556,40 @@ mod tests {
         let second: Vec<&Segment> = out.segments.iter().filter(|s| s.tool == 8).collect();
         assert_eq!(second[0].from, [50.0, 50.0, TOOL_CHANGE_Z]);
         assert_eq!((second[1].to, second[1].rpm), ([50.0, 50.0, -2.0], 9000));
+    }
+
+    #[test]
+    fn a_wait_is_read_as_time_and_not_as_a_spindle_speed() {
+        let text = "G90 G94\nG17\nG21\nM6 T1\nS9000 M3\nG54\nG0 X5.000 Y5.000\nG0 Z1.000\nG1 Z-1.000 F60\nG0 Z1.000\nG4 S3\nG1 Z-2.000 F60\nG0 Z5.000\nM5\nG28\nM30\n";
+        let read = interpret(text).unwrap();
+        assert_eq!(read.dwells, [(1, 3.0)]);
+        assert!(read.segments.iter().all(|s| s.rpm == 9000));
+        // Three seconds on top of the moves.
+        let moving: f64 = read
+            .segments
+            .iter()
+            .map(|s| s.length() / if s.rapid { 1000.0 } else { s.feed })
+            .sum();
+        assert!((read.minutes(1000.0) - moving - 0.05).abs() < 1e-12);
+        assert_eq!(read.dwell_minutes(Some(1)), 0.05);
+        assert_eq!(read.dwell_minutes(Some(2)), 0.0);
+
+        // Whole seconds, alone on the line, with a tool loaded.
+        for bad in [
+            "G4 S0.5", "G4 S0", "G4", "G4 P500", "G4 S2 M5", "G1 Z-3.000 G4 S1", "G4 S1 X2.000",
+            // Not as the post writes it, or longer than any drilling waits.
+            "G4 S1e1", "G4 S+2", "G04 S2", "G4 S2.0", "G4 S31", "G4 S99999999999",
+        ] {
+            let broken = text.replace("G4 S3", bad);
+            assert!(interpret(&broken).is_err(), "{bad}");
+        }
+        assert!(interpret("G90 G94\nG21\nG4 S1\n")
+            .unwrap_err()
+            .message
+            .contains("before a tool"));
+        // Only with the spindle running: the wait is for a tool that turns.
+        let stopped = text.replace("G4 S3\n", "").replace("M5\n", "M5\nG4 S3\n");
+        assert!(interpret(&stopped).unwrap_err().message.contains("spindle off"));
+        assert_eq!(interpret(&text.replace("G4 S3", "G4 S30")).unwrap().dwells, [(1, 30.0)]);
     }
 }

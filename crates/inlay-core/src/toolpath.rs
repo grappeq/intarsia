@@ -44,6 +44,11 @@ pub enum Move {
     Comment {
         text: String,
     },
+    /// Wait where the tool stands, with the spindle running, for this many
+    /// whole seconds.
+    Dwell {
+        seconds: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -152,6 +157,21 @@ impl PathBuilder {
         }
     }
 
+    /// Moves straight up or down at full speed to `z`, where the tool
+    /// stands: out of a hole it has drilled, or back down into it.
+    pub fn rapid_z(&mut self, z: f64) {
+        if let Some(p) = self.position {
+            self.push_rapid([p[0], p[1], z]);
+        }
+    }
+
+    /// Waits where the tool stands for `seconds`.
+    pub fn dwell(&mut self, seconds: u32) {
+        if seconds > 0 {
+            self.moves.push(Move::Dwell { seconds });
+        }
+    }
+
     /// Lifts straight up to the safe height.
     pub fn retract(&mut self) {
         if let Some(p) = self.position {
@@ -197,7 +217,10 @@ pub fn fit_arcs(moves: &[Move], tolerance: f64) -> Vec<Move> {
             match &moves[i] {
                 Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,
-                Move::SpindleOn { .. } | Move::SpindleOff | Move::Comment { .. } => {}
+                Move::SpindleOn { .. }
+                | Move::SpindleOff
+                | Move::Comment { .. }
+                | Move::Dwell { .. } => {}
             }
             out.push(moves[i].clone());
             i += 1;
@@ -309,7 +332,10 @@ pub fn thin(moves: &[Move], tolerance: f64) -> Vec<Move> {
             match &moves[i] {
                 Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. } => at = Some(*to),
                 Move::ToolChange { .. } | Move::RapidXy { .. } => at = None,
-                Move::SpindleOn { .. } | Move::SpindleOff | Move::Comment { .. } => {}
+                Move::SpindleOn { .. }
+                | Move::SpindleOff
+                | Move::Comment { .. }
+                | Move::Dwell { .. } => {}
             }
             out.push(moves[i].clone());
             i += 1;

@@ -257,6 +257,15 @@ export const HELP = {
     text: "Where the clearing begins, below the surface: the first pass goes down from here, and nothing is cut above it. For a deeper pocket in the floor of another, or one that goes on where another stopped. The wood above must be gone over the shapes. 0 starts at the surface.",
     picture: START,
   },
+  drillStart: {
+    title: "Start depth",
+    text: "Where the holes begin, below the surface: the drill comes down fast to here, and the depth is still measured from the surface. For holes in the floor of a pocket. The wood above must be gone over each hole. 0 starts at the surface.",
+    picture: START,
+  },
+  drillPause: {
+    title: "Wait between pecks",
+    text: "After each lift out of the hole the tool waits this long before it goes back down, in whole seconds, with the spindle running. Chips fall off a small drill meanwhile, and lubricant runs back into the hole. 0 for no wait.",
+  },
   chamferStart: {
     title: "Edge depth",
     text: "How deep the edge lies below the surface, as the edge of an opening in the floor of a pocket: the bevel is cut as it would be at the top, that much lower. The wood above it must be gone on both sides of the edge. 0 for the top edge of the stock.",

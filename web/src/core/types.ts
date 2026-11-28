@@ -385,6 +385,21 @@ export interface ChamferOp {
   toolId: string | null;
 }
 
+/** A hole drilled at the centre of each shape, as wide as the drill. */
+export interface DrillOp {
+  type: "drill";
+  /** How deep the hole goes; null for right through the stock, far enough for the hole to be full width at the bottom. */
+  depth: number | null;
+  /** What `depth` is the depth of: the drill's point (absent), or the hole at its full width, with the point going on below. Nothing to a hole right through, or to an end mill. */
+  depthOf?: "point" | "full_width";
+  /** How deep the holes start, where the wood above is gone already. Absent means at the surface. */
+  startDepth?: number;
+  /** How long the tool waits out of the hole after each lift between two pecks, whole seconds, at most 30. Absent: no wait. */
+  pause?: number;
+  /** The drill, or a flat end mill plunged straight down for a hole with a flat floor. */
+  toolId: string | null;
+}
+
 /** A step done by hand, with no file: the plug or the inserts of an inlay glued into its pocket. */
 export interface GlueStep {
   type: "glue";
@@ -404,7 +419,7 @@ export interface SawStep {
 /** An inlay proper: a pocket in the stock and the plug or insert that fills it. */
 export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
-export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp;
+export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
 export type Task = TrueInlay | Operation | GlueStep | SawStep;
 export type StepType = Task["type"];

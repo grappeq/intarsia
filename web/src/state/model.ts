@@ -115,6 +115,8 @@ export function defaultInlay(type: StepType): Task {
       return { type, side: "outside", depth: null, tabs: true, toolId: null };
     case "chamfer":
       return { type, side: "outside", width: 1, toolId: null };
+    case "drill":
+      return { type, depth: null, toolId: null };
     case "glue":
       return { type, inlayId: "" };
     case "saw":
@@ -134,6 +136,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   facing: "Facing",
   contour: "Contour",
   chamfer: "Chamfer",
+  drill: "Drilling",
   glue: "Glue-up",
   saw: "Sawing off",
 };
@@ -499,6 +502,8 @@ export function missingFor(step: Step): string | null {
             : null;
     case "contour":
       return inlay.toolId === null ? "Choose an end mill first." : null;
+    case "drill":
+      return inlay.toolId === null ? "Choose a drill or an end mill first." : null;
     case "glue":
     case "saw":
       return null;
@@ -562,7 +567,7 @@ export function changedCount(change: CutOverride | undefined): number {
 }
 
 /** What a tool is chosen for in a step, which says which of its profiles to start on. */
-export type CutUse = "clearing" | "facing" | "contour" | "chamfer" | "vcarve";
+export type CutUse = "clearing" | "facing" | "contour" | "chamfer" | "vcarve" | "drill";
 
 /** Words in a profile's key or name that say what it is for. */
 const USE_WORDS: Record<CutUse, RegExp> = {
@@ -571,7 +576,127 @@ const USE_WORDS: Record<CutUse, RegExp> = {
   contour: /slot|contour|outline|cut.?out/,
   chamfer: /chamfer|bevel|edge|round/,
   vcarve: /carv|engrav|inlay/,
+  drill: /drill|peck|hole/,
 };
+
+/** The longest a drill may wait between two pecks, seconds (`MAX_PECK_PAUSE` in the core). */
+export const MAX_PECK_PAUSE = 30;
+
+/** The length of a drill's point: how far its tip is below where it cuts its full width (`drill_point` in the core). 0 for an end mill, which has none. */
+export function drillPoint(drill: Tool): number {
+  if (drill.kind === "flat_end") return 0;
+  return drill.diameter / 2 / Math.tan((((drill.tipAngle ?? 118) / 2) * Math.PI) / 180);
+}
+
+/**
+ * How much of a hole whose tip ends `bottom` deep a tool's cutting edges
+ * have to reach, as the core has it: a drill's only what it drills, from
+ * where it starts to feed, the plunge height `clearance` above where the
+ * holes start; an end mill's the whole depth.
+ */
+export function drillReach(tool: Tool, bottom: number, start = 0, clearance = 0): number {
+  return tool.kind === "drill" ? bottom - Math.max(start - clearance, 0) : bottom;
+}
+
+/**
+ * Whether a tool's cutting edges are too short for a hole whose tip ends
+ * `bottom` deep and that starts `start` deep, as the core refuses it: false
+ * while the flute length is not known.
+ */
+export function tooDeepFor(tool: Tool, bottom: number, start = 0, clearance = 0): boolean {
+  return tool.fluteLength !== undefined && drillReach(tool, bottom, start, clearance) > tool.fluteLength;
+}
+
+/** A drawn hole whose outline lies within this of a circle is one, and a drill within `HOLE_SIZE` of its width is the drill for it, mm (as the core has them). */
+const ROUND = 0.1;
+const HOLE_SIZE = 0.05;
+
+/** The width a shape is drawn at when it is a circle, as the core measures it for a drilling; null for any other shape. */
+export function drawnDiameter(outer: Ring, scale = 1): number | null {
+  let [area, cx, cy] = [0, 0, 0];
+  for (let k = 0; k < outer.length; k++) {
+    const [a, b] = [outer[k], outer[(k + 1) % outer.length]];
+    const cross = a[0] * b[1] - b[0] * a[1];
+    area += cross;
+    cx += (a[0] + b[0]) * cross;
+    cy += (a[1] + b[1]) * cross;
+  }
+  if (Math.abs(area) < 1e-12) return null;
+  const [x, y] = [cx / (3 * area), cy / (3 * area)];
+  let [near, far] = [Infinity, 0];
+  for (let k = 0; k < outer.length; k++) {
+    const [a, b] = [outer[k], outer[(k + 1) % outer.length]];
+    far = Math.max(far, Math.hypot(a[0] - x, a[1] - y));
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const along = dx * dx + dy * dy > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy))) : 0;
+    near = Math.min(near, Math.hypot(a[0] + along * dx - x, a[1] + along * dy - y));
+  }
+  // As it lies on the stock, where a drawing is still scaled as a whole.
+  return (far - near) * scale <= ROUND ? (near + far) * scale : null;
+}
+
+/**
+ * The tool of a tool list that some shapes are drawn to be drilled with: the
+ * drill as wide as their circles, when every circle among them is one width
+ * and a drill has it, the nearest of several. With `kind` "flat_end", the
+ * end mill of that width instead. Undefined when the shapes say nothing, as
+ * with no circle among them or circles of two widths.
+ */
+export function matchingDrill(design: Design, regionIds: number[], tools: Tool[], kind: "drill" | "flat_end" = "drill"): Tool | undefined {
+  const widths = design.regions
+    .filter((r) => regionIds.includes(r.id))
+    .map((r) => drawnDiameter(r.outer, design.scale))
+    .filter((d): d is number => d !== null);
+  if (widths.length === 0) return undefined;
+  const [low, high] = [Math.min(...widths), Math.max(...widths)];
+  if (high - low > HOLE_SIZE) return undefined;
+  const width = (low + high) / 2;
+  return tools.filter((t) => t.kind === kind && Math.abs(t.diameter - width) <= HOLE_SIZE).sort((a, b) => Math.abs(a.diameter - width) - Math.abs(b.diameter - width))[0];
+}
+
+/**
+ * The tool a new drilling starts with: the drill its circles are drawn for;
+ * else the only drill of the list, which needs nothing said of it; else an
+ * end mill as wide as the circles, to plunge. Null when the list leaves it
+ * open.
+ */
+export function drillingTool(design: Design | null, regionIds: number[], tools: Tool[]): string | null {
+  const drills = tools.filter((t) => t.kind === "drill");
+  const drawn = design ? matchingDrill(design, regionIds, tools) : undefined;
+  if (drawn) return drawn.id;
+  if (drills.length === 1) return drills[0].id;
+  return (design && matchingDrill(design, regionIds, tools, "flat_end")?.id) ?? null;
+}
+
+/** What is wrong with the settings a drilling has beside its depths and its tool, as a sentence; null when nothing is. */
+export function drillSettingsProblem(task: { pause?: unknown; depthOf?: unknown }): string | null {
+  const { pause, depthOf } = task;
+  if (pause !== undefined && !(typeof pause === "number" && Number.isInteger(pause) && pause >= 0 && pause <= MAX_PECK_PAUSE))
+    return `pause must be whole seconds from 0 to ${MAX_PECK_PAUSE}.`;
+  if (depthOf !== undefined && depthOf !== "point" && depthOf !== "full_width") return 'depthOf must be "point" or "full_width".';
+  return null;
+}
+
+/**
+ * A drilled hole in section, as the core drills it (`drill` in build.rs):
+ * how long the drill's point is, how deep its tip ends, how deep the hole is
+ * full width, and how far past the stock's bottom a hole right through goes.
+ * `depth` is null for a hole right through the stock; with `fullWidth` it is
+ * the depth of the hole at its full width, and the point goes on below.
+ */
+export function drillSection(
+  drill: Tool,
+  depth: number | null,
+  thickness: number,
+  throughCut: number,
+  fullWidth = false,
+): { point: number; bottom: number; full: number; through: boolean; past: number } {
+  const point = drillPoint(drill);
+  const through = depth === null;
+  // Up to the thousandth the file is written to, as the core has it.
+  const bottom = through ? Math.ceil((thickness + throughCut + point) * 1000 - 1e-6) / 1000 : fullWidth ? depth + point : depth;
+  return { point, bottom, full: bottom - point, through, past: through ? bottom - thickness : 0 };
+}
 
 /**
  * The profile a tool starts on when it is chosen for a use: the first of the
@@ -992,7 +1117,7 @@ export const TOOL_KIND_LABELS: Record<ToolKind, string> = {
 };
 
 /** The kinds of tool an operation of this app can cut with. The others are only kept. */
-export const CUTTING_KINDS: ToolKind[] = ["flat_end", "v_bit", "corner_round"];
+export const CUTTING_KINDS: ToolKind[] = ["flat_end", "v_bit", "corner_round", "drill"];
 
 /**
  * Merges the materials, profiles and groups of an imported library into the

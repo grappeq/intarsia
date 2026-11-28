@@ -95,8 +95,8 @@ right.
   after a tool's name counts them, in red when a row failed.
 - A group's heading folds it away. "in use" marks the tools the open project cuts with.
 
-**Add a tool** offers an end mill, a V-bit and a corner-rounding bit, which the app cuts
-with, and a ball end mill, a drill and a thread mill, which it keeps and writes for other
+**Add a tool** offers an end mill, a V-bit, a corner-rounding bit and a drill, which the
+app cuts with, and a ball end mill and a thread mill, which it keeps and writes for other
 programs and cuts nothing with.
 
 **Add the starter set**, on an empty list and under "Import and export", or **Use the
@@ -508,6 +508,7 @@ stepover and stepdown of the cutting row it runs.
 - A bit you choose starts on the profile for what it is chosen for, when it has such a
   row. The app goes by the profile's name: one named for facing in a facing, for clearing,
   pockets or roughing where it clears, for chamfers, bevels or edges in a chamfer, for
+  drilling, pecking or holes in a drilling, for
   carving or engraving as the V-bit of an inlay, and one marked "Full width" (or named for
   slots or contours) in a contour. Otherwise it starts on the plain row. A bit that was
   chosen before keeps the row it had. The app does not check a row against the kind of
@@ -634,8 +635,8 @@ defaults" returns to them. The app's own values are in brackets.
   the cut.
 - **Ramp angle** (5°): an end mill does not plunge into wood. It goes down along the path
   it is about to cut, at this slope, and back and forth where the path is too short. Set 0
-  to plunge straight down. V-bits and corner-rounding bits are not affected: they plunge,
-  or start in the air.
+  to plunge straight down. V-bits, corner-rounding bits and drillings are not affected: they
+  plunge, or start in the air.
 - **Left for a finishing pass** (0.1 mm): end mills clear a flat pocket, and cut an insert
   or a contour out, this far short of the walls. The smallest end mill then goes once
   along every wall at full depth and takes the rest off, so that the walls are cut in one
@@ -644,8 +645,8 @@ defaults" returns to them. The app's own values are in brackets.
 
 ## 4. Other operations on the stock
 
-Pockets, contours, chamfers and facing are made like inlays: click shapes, then choose the
-operation. They are listed with the inlays, and each has a panel and a file of its own.
+Pockets, contours, chamfers, drilled holes and facing are made like inlays: click shapes,
+then choose the operation. They are listed with the inlays, and each has a panel and a file of its own.
 
 A shape is one wood, so it belongs to one inlay at most. Operations are not bound by that:
 they use any shapes, also those of an inlay or of another operation. Clicking a shape that
@@ -698,6 +699,49 @@ click adds a shape to it or takes it away.
   meets wood already taken away. That goes round the outline many times; the panel and
   the file say how many, and name a larger V-bit of the same angle in the list that would
   cut it from one track.
+- **Drilling**: drills a hole at the centre of each shape, with a drill from the tool list,
+  or with a flat end mill plunged straight down, which leaves a flat floor and has to be
+  one that cuts at its centre. A hole is as wide as the tool, whatever size its shape is drawn: draw a circle where
+  each hole goes. The file says when a shape is not a circle, which is drilled at its
+  centre of area, when that centre lies outside a shape bent round it, and when circles
+  are drawn at another width than the drill's. Shapes that overlap are a hole each. After
+  generating, the holes as they are drilled are drawn dashed. The holes are drilled
+  nearest first, from the stock's lower left corner.
+
+  A new drilling starts with the drill its circles are drawn for, when they are all one
+  width and the tool list has a drill of it; otherwise with the only drill of the list;
+  failing that with an end mill as wide as the circles, or none. The panel draws one hole in section, to scale, with the drill at its bottom:
+  the drill's width, the length of its point, how deep the hole is full width and how
+  deep the point goes, the stock and the spoilboard for a hole right through, and the
+  wood that must be gone above a start depth (dashed). For holes that start below the
+  surface it gives three depths: the start, the hole itself from there down to the tip,
+  and the tip from the surface.
+
+  The *depth* is that of the drill's point, so the hole is full width a little less deep;
+  the picture says how deep. "The depth is that of" changes that to *the full width*: the
+  hole is then as wide as the drill down to the depth, as a pin or a screw needs, and the
+  point goes on below by its own length. An end mill has no point, and no such choice.
+
+  A hole deeper than the tool's cutting edges are long is said so under the fields as
+  soon as the numbers give it, with a red line across the tool in the picture where its
+  cutting edges end; no file is made for it. What counts is where the tip ends, point
+  included, and for a drill only the part below where it starts to feed, which is the
+  "Plunge from" height above the start depth: above that it stands in wood that is gone. Where a shank wider than the drill then comes
+  below the surface, the file asks you to make sure the wood is gone that wide. An end
+  mill's cutting edges are held to the whole depth. *Right through the stock* takes the point past the bottom
+  by "Cut past the bottom" and on by its own length, so that the hole is full width where
+  it leaves the stock. Put a spoilboard under it. "Start depth" is for holes in the floor
+  of a pocket: the drill comes down fast to it, the depth is still measured from the
+  surface, and the wood above must be gone over each hole.
+
+  The drill goes down at the plunge feed of its cutting row, by the row's depth per pass
+  at a time. Between two such pecks it lifts out of the hole to clear the chips and comes
+  back to 0.5 mm above where it stopped. A depth per pass as deep as the hole drills it
+  in one go. "Wait between pecks" makes the tool wait out of the hole after each lift, in
+  whole seconds up to 30, with the spindle running: chips fall off a small drill
+  meanwhile, and lubricant runs back in. The file's time counts the waits. The feed and
+  stepover of the row are not used. For a hole wider than any tool, cut a pocket or an
+  inside contour with an end mill.
 - **Facing**: mills an area flat with an end mill. Without shapes that is the whole stock,
   and the tool runs out over every edge. With shapes it is the rectangle around them plus
   a margin. Give a *depth below the surface* to flatten the stock, and *start above the

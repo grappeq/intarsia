@@ -717,6 +717,7 @@
       "facing",
       "contour",
       "chamfer",
+      "drill",
       "glue",
       "saw"
      ]
@@ -730,7 +731,7 @@
  {
   "name": "step_add",
   "title": "Add an inlay or operation",
-  "description": "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour and chamfer are plain operations on the stock (a facing without shapes mills the whole stock); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen: otherwise name it. The answer's `missing` says what is still to choose.",
+  "description": "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -743,6 +744,7 @@
       "facing",
       "contour",
       "chamfer",
+      "drill",
       "glue",
       "saw"
      ]

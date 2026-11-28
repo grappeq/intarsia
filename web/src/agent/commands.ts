@@ -45,6 +45,8 @@ import {
   allMaterials,
   currentResult,
   defaultInlay,
+  drillingTool,
+  drillSettingsProblem,
   feedMaterial,
   isAdaptive,
   materialLabel,
@@ -450,6 +452,7 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
   facing: ["startDepth", "aboveAuto", "marginAuto", "direction"],
   contour: ["startDepth"],
   chamfer: ["startDepth", "tipClearance"],
+  drill: ["startDepth", "depthOf", "pause"],
   glue: [],
   saw: [],
 };
@@ -464,7 +467,7 @@ const SETTING_NOTES: Record<string, string> = {
     "Flat end mills that clear the area, in the order they are used. A list of tool ids.",
   vbitToolId: "The V-bit that cuts the walls. A tool id.",
   toolId:
-    "The tool that cuts. A tool id: a flat end mill, or for a chamfer a V-bit or corner-rounding bit.",
+    "The tool that cuts. A tool id: a flat end mill, for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
   cutOut: "Cut the finished plug out of a larger board.",
   tabs: "Hold the part to its board with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove.",
   plugMargin: "Width of blank left around the shapes on the plug.",
@@ -484,7 +487,7 @@ const SETTING_NOTES: Record<string, string> = {
   insertThickness: "Thickness of the board the insert is cut from.",
   insertMargin: "Width of board left around the shapes on the insert's board.",
   depth:
-    "How deep the cut goes below the surface. Contour: null cuts right through the stock. Facing: how far below the surface the area ends up.",
+    "How deep the cut goes below the surface. Contour: null cuts right through the stock. Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up.",
   startDepth:
     "How deep the cut starts, where the wood above is gone already. Absent: at the surface. Inlay: the surface its pocket is cut into, such as an earlier pocket's floor; the plug is cut as before. Facing: not with wood above the surface.",
   pattern:
@@ -499,6 +502,10 @@ const SETTING_NOTES: Record<string, string> = {
     "Chamfer: width of the bevel seen from above. A corner-rounding bit cuts its own radius.",
   tipClearance:
     "Chamfer: how far a V-bit's tip is kept beyond the edge. Default 0.2.",
+  depthOf:
+    'Drilling: what `depth` is the depth of. "point" (default): the drill\'s point, with the full width ending a point\'s length above. "full_width": the hole at its full width, with the point going on below. Nothing to a hole right through, or to an end mill.',
+  pause:
+    "Drilling: whole seconds the tool waits out of the hole after each lift between two pecks, 0 to 30. Default 0. For chips to fall off a small drill, or lubricant to run back in.",
   inlayId: "The inlay this step is done for. Set by forInlay.",
   leave: "How far above the surface the saw leaves the plug standing.",
 };
@@ -564,6 +571,11 @@ function checkTools(step: Step, state: AppState): void {
     need(task.toolId, ["flat_end"], "task.toolId");
   else if (task.type === "chamfer")
     need(task.toolId, ["v_bit", "corner_round"], "task.toolId");
+  else if (task.type === "drill") {
+    need(task.toolId, ["drill", "flat_end"], "task.toolId");
+    const problem = drillSettingsProblem(task);
+    if (problem) throw new CommandError("invalid_input", `task.${problem}`);
+  }
   if (step.cutOutToolId !== undefined)
     need(step.cutOutToolId, ["flat_end"], "cutOutToolId");
 }
@@ -1714,7 +1726,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour and chamfer are plain operations on the stock (a facing without shapes mills the whole stock); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen: otherwise name it. The answer's `missing` says what is still to choose.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -1832,6 +1844,12 @@ export const COMMANDS: Command[] = [
       if (task.type === "vcarve") task.vbitToolId = only("v_bit");
       if (task.type === "chamfer")
         task.toolId = only("v_bit") ?? only("corner_round");
+      if (task.type === "drill")
+        task.toolId = drillingTool(
+          state.project.design,
+          step.regionIds,
+          state.tools,
+        );
       step = applyStepInput(step, input, state);
       const added = step;
       const next = await change(host, {

@@ -816,6 +816,35 @@ pub enum Task {
         #[serde(default, alias = "vbitToolId")]
         tool_id: Option<String>,
     },
+    /// A plain operation: a hole drilled at the centre of each shape, as
+    /// wide as the drill.
+    #[serde(rename_all = "camelCase")]
+    Drill {
+        /// How deep the drill's point goes. Without a depth it goes right
+        /// through the stock, far enough for the hole to be full width at
+        /// the bottom.
+        #[serde(default)]
+        depth: Option<f64>,
+        /// What `depth` is the depth of: the drill's point, or the hole at
+        /// its full width, with the point going on below. Nothing to a
+        /// hole right through, or to an end mill, which has no point.
+        #[serde(default, skip_serializing_if = "DrillDepth::is_point")]
+        depth_of: DrillDepth,
+        /// How deep the holes start: the wood above, over each hole, is
+        /// gone already, as on the floor of a pocket. 0 to start at the
+        /// surface.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        start_depth: f64,
+        /// How long the tool waits out of the hole after each lift between
+        /// two pecks, whole seconds: for chips to fall off it, or for
+        /// lubricant to run back in. 0 for no wait.
+        #[serde(default, skip_serializing_if = "is_zero_seconds")]
+        pause: u32,
+        /// The drill, or a flat end mill plunged straight down for a hole
+        /// with a flat floor.
+        #[serde(default)]
+        tool_id: Option<String>,
+    },
     /// A step done by hand, with no file: the plug or the inserts of an
     /// inlay glued into its pocket. From here on the stock has their wood
     /// on it, for the steps after it in the list.
@@ -987,6 +1016,31 @@ pub enum Side {
     On,
 }
 
+/// What a drilling's depth is the depth of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DrillDepth {
+    /// The drill's point: the hole is full width less deep, by the length
+    /// of the point. Never deeper than said.
+    #[default]
+    Point,
+    /// The hole at its full width: the point goes deeper, by its length.
+    FullWidth,
+}
+
+impl DrillDepth {
+    fn is_point(&self) -> bool {
+        *self == DrillDepth::Point
+    }
+}
+
+/// The longest a drill may wait between two pecks, seconds.
+pub const MAX_PECK_PAUSE: u32 = 30;
+
+fn is_zero_seconds(v: &u32) -> bool {
+    *v == 0
+}
+
 /// How the insert of a flat inlay is made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1088,7 +1142,8 @@ impl Task {
             } => clearing_tool_ids.iter().map(String::as_str).collect(),
             Task::Facing { tool_id, .. }
             | Task::Contour { tool_id, .. }
-            | Task::Chamfer { tool_id, .. } => tool_id.iter().map(String::as_str).collect(),
+            | Task::Chamfer { tool_id, .. }
+            | Task::Drill { tool_id, .. } => tool_id.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } => Vec::new(),
         }
     }
@@ -1291,6 +1346,27 @@ impl Task {
                 check(
                     side != Side::On,
                     "a chamfer runs outside or inside the shapes",
+                )
+            }
+            Task::Drill {
+                depth,
+                start_depth,
+                pause,
+                ..
+            } => {
+                check(
+                    depth.is_none_or(|d| d.is_finite() && d > 0.0),
+                    "depth must be greater than 0",
+                )?;
+                check(
+                    pause <= MAX_PECK_PAUSE,
+                    "a drill's wait between pecks must be 30 seconds or less",
+                )?;
+                // A start at or below the end is refused when the file is
+                // made, as a contour's is.
+                check(
+                    start_depth.is_finite() && start_depth >= 0.0,
+                    "the depth a hole starts at must be 0 or more",
                 )
             }
         }
@@ -1756,7 +1832,19 @@ mod tests {
                 tool_id: Some("t-vbit".into()),
             },
         );
+        op(
+            "drilling",
+            Task::Drill {
+                depth: Some(4.0),
+                depth_of: DrillDepth::FullWidth,
+                start_depth: 0.0,
+                pause: 1,
+                tool_id: Some("t-drill".into()),
+            },
+        );
         let text = project_to_file_json(&p);
+        assert!(text.contains("\"type\": \"drill\"") || text.contains("\"type\":\"drill\""));
+        assert!(text.contains("\"depthOf\": \"full_width\"") && text.contains("\"pause\": 1"));
         assert!(text.contains("\"type\": \"contour\"") || text.contains("\"type\":\"contour\""));
         let read = project_from_file_json(&text).unwrap();
         assert_eq!(read, p);

@@ -4,7 +4,7 @@
 
 A web app that turns drawings into the two G-code files of a wooden inlay: one cuts the
 pocket into the stock, the other cuts the piece that fills it. It also cuts plain pockets,
-contours and chamfers, and faces the stock. It simulates every file and reports how an
+contours and chamfers, drills holes, and faces the stock. It simulates every file and reports how an
 inlay's two parts will fit before any wood is cut.
 
 ![A coaster on the Design tab: three inlays in maple and walnut, each with its glue-up and the facing that trims it flush, and the cut that frees the coaster](docs/screenshots/design.png)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { ChamferOp, ContourOp, Design, EdgePlan, FacingOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, trimBoard } from "../state/arrange";
 import {
   DEFAULT_STOCK_COLOR,
@@ -19,6 +19,11 @@ import {
   MAX_TIP_CLEARANCE,
   VCARVE_TUNING,
   describeTool,
+  drillingTool,
+  drillSection,
+  tooDeepFor,
+  drillReach,
+  MAX_PECK_PAUSE,
   fmt,
   backerShort,
   glueOf,
@@ -65,7 +70,8 @@ import type { HelpTopic } from "./help";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
-import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
+import { DrillDiagram, type DrillHot } from "./DrillDiagram";
+import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
 import { CutOutFields, EntryFields, HeightFields, TabFields } from "./SetupFields";
 import { ExportList } from "./Export";
@@ -301,6 +307,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   contour: "Cuts along the outlines of the shapes: round them, inside them or on them, to a depth or right through.",
   chamfer: "Shapes the top edge along the outlines: bevelled with a V-bit, or rounded over with a corner-rounding (fillet) bit.",
   facing: "Mills an area flat: the whole stock, or the rectangle around the shapes, as when trimming a glued-in plug flush.",
+  drill: "Drills a hole at the centre of each shape, as wide as the drill: to a depth or right through.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that wood on it.",
 };
@@ -321,6 +328,8 @@ function describeStep(step: Step): string {
       return `Contour ${inlay.side === "on" ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
     case "chamfer":
       return `Chamfer or rounded edge${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
+    case "drill":
+      return `Drilling ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}`;
     case "glue":
     case "saw":
       return "By hand, no file";
@@ -356,6 +365,7 @@ function StepsSection({ design }: { design: Design }) {
     if (inlay.type === "facing" || inlay.type === "contour") inlay.toolId = endMill;
     if (inlay.type === "vcarve") inlay.vbitToolId = only("v_bit");
     if (inlay.type === "chamfer") inlay.toolId = only("v_bit") ?? only("corner_round");
+    if (inlay.type === "drill") inlay.toolId = drillingTool(design, selection, tools);
     dispatch({ type: "updateProject", update: (p) => ({ ...p, steps: [...p.steps, step] }) });
     dispatch({ type: "setActiveStep", id: step.id });
   };
@@ -502,7 +512,7 @@ function StepsSection({ design }: { design: Design }) {
         )}
         <h4 className="choice-group">Other operations on the stock</h4>
         <div className="choices">
-          {(["pocket", "contour", "chamfer"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
+          {(["pocket", "contour", "chamfer", "drill"] as const).map((type) => choice(type, STEP_LABELS[type], design.regions.length === 0))}
           {choice("facing", "Facing", false)}
         </div>
         {project.steps.some((j) => isInlay(j.task)) && (
@@ -623,7 +633,7 @@ function OpEditor({ step }: { step: Step }) {
   const setup = stepSetup(step, project);
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: { ...stepSetup(j, project), ...change } }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
-  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp>) => update({ task: { ...step.task, ...change } as Task });
+  const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp>) => update({ task: { ...step.task, ...change } as Task });
   const inlay = step.task;
   if (isInlay(inlay)) return null;
   const label = STEP_LABELS[inlay.type];
@@ -750,6 +760,7 @@ function OpEditor({ step }: { step: Step }) {
               <ChamferFields step={step} inlay={inlay} onChange={setInlay} />
             </>
           )}
+          {inlay.type === "drill" && <DrillFields step={step} inlay={inlay} onChange={setInlay} />}
         </section>
 
         <section>
@@ -761,6 +772,9 @@ function OpEditor({ step }: { step: Step }) {
           )}
           {inlay.type === "chamfer" && (
             <ToolPicker label="V-bit or corner-rounding bit" kind={["v_bit", "corner_round"]} value={inlay.toolId} use="chamfer" onChange={(id) => setInlay({ toolId: id })} />
+          )}
+          {inlay.type === "drill" && (
+            <ToolPicker label="Drill or end mill" kind={["drill", "flat_end"]} noun="drills or end mills" value={inlay.toolId} use="drill" onChange={(id) => setInlay({ toolId: id })} />
           )}
         </section>
 
@@ -778,10 +792,10 @@ function OpEditor({ step }: { step: Step }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            {inlay.type !== "chamfer" && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} />}
-            {inlay.type === "contour" && (
+            {inlay.type !== "chamfer" && inlay.type !== "drill" && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} />}
+            {(inlay.type === "contour" || inlay.type === "drill") && (
               <>
-                <TabFields setup={setup} onChange={setSetup} />
+                {inlay.type === "contour" && <TabFields setup={setup} onChange={setSetup} />}
                 <div className="row setup-row">
                   <NumberField
                     label="Cut past the bottom"
@@ -1207,11 +1221,87 @@ function StartDepthField({
 }
 
 /** One line under a start depth that is set: what it asks of the wood, or that it is not above the end. */
-function StartDepthNote({ start = 0, end, what }: { start?: number; end: number; what: "pocket" | "cut" | "facing" }) {
+function StartDepthNote({ start = 0, end, what }: { start?: number; end: number; what: "pocket" | "cut" | "facing" | "holes" }) {
   if (start <= 0) return null;
-  if (start >= end) return <p className="hint warn">The {what} has to start above where it ends: {fmt(end)} mm.</p>;
-  const where = what === "pocket" ? "over the shapes" : what === "facing" ? "over the area" : "where the tool runs";
+  if (start >= end) return <p className="hint warn">{what === "holes" ? "The holes have" : `The ${what} has`} to start above where {what === "holes" ? "they end" : "it ends"}: {fmt(end)} mm.</p>;
+  const where = what === "pocket" ? "over the shapes" : what === "facing" ? "over the area" : what === "holes" ? "over each hole" : "where the tool runs";
   return <p className="hint">The wood above {fmt(start)} mm must be gone {where}: the tool comes down fast to it.</p>;
+}
+
+/** A drilling's depth: of the drill's point or of the full width, or right through the stock; where the holes start; and the wait between pecks. The hole is drawn in section. */
+function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; onChange: (change: Partial<DrillOp>) => void }) {
+  const { project, tools } = useApp();
+  const setup = stepSetup(step, project);
+  const chosen = resolveTool(inlay.toolId, tools, project);
+  const tool = chosen?.kind === "drill" || chosen?.kind === "flat_end" ? chosen : undefined;
+  const thickness = project.base.thickness;
+  const start = inlay.startDepth ?? 0;
+  const fullWidth = inlay.depthOf === "full_width";
+  // Where the tip ends, as the core works it out; the depth as typed while no tool says how long its point is.
+  const bottom = tool ? drillSection(tool, inlay.depth, thickness, setup.throughCut, fullWidth).bottom : (inlay.depth ?? thickness);
+  const short = tool !== undefined && tooDeepFor(tool, bottom, start, setup.plungeClearance);
+  const reach = tool ? drillReach(tool, bottom, start, setup.plungeClearance) : bottom;
+  // The field being typed in, whose number the drawing marks out.
+  const [hot, setHot] = useState<DrillHot>(null);
+  const mark = (which: DrillHot) => (focused: boolean) => setHot(focused ? which : null);
+  const past = inlay.depth !== null && bottom >= thickness;
+  // What the file would be refused for, as far as the numbers say.
+  const blocked = start >= Math.min(bottom, thickness) || past || short;
+  return (
+    <>
+      {tool && (
+        <DrillDiagram tool={tool} depth={inlay.depth} fullWidth={fullWidth} start={start} thickness={thickness} throughCut={setup.throughCut} clearance={setup.plungeClearance} hot={hot} blocked={blocked} />
+      )}
+      <div className="check-row">
+        <label className="check">
+          <input type="checkbox" checked={inlay.depth === null} onChange={(e) => onChange({ depth: e.target.checked ? null : Math.min(5, thickness / 2) })} />
+          Right through the stock
+        </label>
+        <HelpTip topic="throughCut" />
+      </div>
+      <div className="row">
+        {inlay.depth !== null && (
+          <NumberField label="Depth" unit="mm" min={0.01} value={inlay.depth} onChange={(v) => v !== undefined && onChange({ depth: v })} onFocusChange={mark("depth")} />
+        )}
+        <StartDepthField value={inlay.startDepth} help="drillStart" onChange={(startDepth) => onChange({ startDepth })} onFocusChange={mark("start")} />
+        {/* Half the row, as beside a depth. */}
+        {inlay.depth === null && <span />}
+      </div>
+      {inlay.depth !== null && tool?.kind !== "flat_end" && (
+        <PictureChoice
+          label="The depth is that of"
+          value={fullWidth ? "full_width" : "point"}
+          onChange={(of: "point" | "full_width") => onChange({ depthOf: of === "full_width" ? "full_width" : undefined })}
+          options={[
+            { value: "point", label: "The point", picture: DRILL_DEPTH_PICTURES.point },
+            { value: "full_width", label: "The full width", picture: DRILL_DEPTH_PICTURES.full_width },
+          ]}
+        />
+      )}
+      {short && tool && (
+        <p className="hint warn">
+          Too deep for this tool: the hole goes {fmt(round2(bottom))} mm deep{reach < bottom ? `, ${fmt(round2(reach))} mm of it below where it starts to feed` : ""}, and its cutting edges are{" "}
+          {fmt(tool.fluteLength ?? 0)} mm long.
+        </p>
+      )}
+      {past && (
+        <p className="hint warn">
+          {fmt(round2(bottom))} mm deep, and the stock is {fmt(thickness)} mm thick.
+        </p>
+      )}
+      <StartDepthNote start={inlay.startDepth} end={Math.min(bottom, thickness)} what="holes" />
+      <NumberField
+        label="Wait between pecks"
+        unit="s"
+        whole
+        min={0}
+        max={MAX_PECK_PAUSE}
+        value={inlay.pause ?? 0}
+        help="drillPause"
+        onChange={(v) => v !== undefined && onChange({ pause: v > 0 ? v : undefined })}
+      />
+    </>
+  );
 }
 
 /** Said once, whichever bit cuts the chamfer. */
@@ -1751,7 +1841,7 @@ function ClearingTools(props: { label: string; ids: string[]; use: CutUse; onCha
   );
 }
 
-function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; value: string | null; use: CutUse; hint?: string; onChange: (id: string | null) => void }) {
+function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; noun?: string; value: string | null; use: CutUse; hint?: string; onChange: (id: string | null) => void }) {
   const { tools, lists, project, activeStepId } = useApp();
   const dispatch = useDispatch();
   /** Chooses the tool, started on the profile for what it is chosen for. */
@@ -1768,7 +1858,7 @@ function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; value: 
       <ToolSelect
         label={props.label}
         kind={props.kind}
-        noun={Array.isArray(props.kind) ? "V-bits or corner-rounding bits" : props.kind === "v_bit" ? "V-bits" : "flat end mills"}
+        noun={props.noun ?? (Array.isArray(props.kind) ? "V-bits or corner-rounding bits" : props.kind === "v_bit" ? "V-bits" : "flat end mills")}
         value={chosen ? chosen.id : null}
         placeholder="Choose…"
         none={chosen ? "None" : undefined}

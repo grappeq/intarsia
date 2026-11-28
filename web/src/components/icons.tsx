@@ -67,6 +67,14 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M2 9.5L8.5 3" strokeWidth="2.6" />
     </>
   ),
+  // From above: a hole, with the marks of its centre round it.
+  drill: (
+    <>
+      <rect x="2" y="2" width="16" height="16" rx="2" {...WOOD} stroke="none" />
+      <circle cx="10" cy="10" r="3.6" />
+      <path d="M10 2.5v2.6M10 14.9v2.6M2.5 10h2.6M14.9 10h2.6" />
+    </>
+  ),
   // From above: straight passes back and forth over the stock.
   facing: (
     <>

@@ -109,7 +109,7 @@ as ever; a tool that uses none of them is written exactly as it was then.
 |---|---|---|
 | `id` | yes | Unique within the list. Steps refer to tools by it. Not shown to the user. |
 | `name` | yes | Not empty. |
-| `kind` | yes | `flat_end`, `v_bit` or `corner_round` (a corner-rounding, or fillet, bit): the kinds the app's operations cut with. Later: `ball_end`, `drill` and `thread_mill`, which are kept in the list and written for other programs, and which no operation accepts. |
+| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit) or `drill`: the kinds the app's operations cut with. Later: `ball_end` and `thread_mill`, which are kept in the list and written for other programs, and which no operation accepts. |
 | `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. Greater than 0. |
 | `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Other kinds: kept for the Makera apps, which store a value here. |
 | `cornerRadius` | corner-rounding bit | Radius of the rounded edge the bit cuts. Greater than 0. `tipDiameter` plus twice this must not exceed `diameter`. |
@@ -313,7 +313,7 @@ bottom-left corner. Curves have already been replaced by straight segments no fu
 ### Step
 
 One inlay (a pocket and its matching plug or insert), one plain operation on the stock
-(a pocket, a facing, a contour or a chamfer), or one thing done by hand (a glue-up). What
+(a pocket, a facing, a contour, a chamfer or a drilling), or one thing done by hand (a glue-up). What
 it is and its numbers are its `task`. The order of the steps is the order the stock goes
 through them.
 
@@ -436,6 +436,30 @@ is then a quarter circle of that radius, ending level with the surface.
 In the G-code's header a corner-rounding bit is written as Fusion writes one: type
 `radius mill`, with `CR=` its corner radius and `TD=` its tip diameter. Whether the
 Carvera controller draws that type has not been checked.
+
+`task` for a drilling: a hole at the centre of each region, as wide as the tool.
+
+| Field | Meaning |
+|---|---|
+| `type` | `drill` |
+| `depth` | How deep the hole goes, greater than 0, with its tip above the bottom of the stock; or `null` (default) for right through the stock: `throughCut` past its bottom and on by the length of the point, half the drill's diameter / tan(half its `tipAngle`), so that the hole is full width where it leaves the stock. |
+| `depthOf` | What `depth` is the depth of. `point` (default): the drill's point, so that the hole is full width a point's length less deep. `full_width`: the hole at its full width, so that the point ends a point's length deeper, which must still be in the stock. Nothing to a hole right through, or to an end mill. May be missing, and is not written when it is `point`. |
+| `startDepth` | How deep the holes start: the wood above, over each hole, is taken to be gone already, and the drill comes down fast to there. `depth` is still measured from the surface. 0 or more. A file is made only when it is less than the depth the tip ends at, or than the stock's thickness in a hole right through. Default 0; may be missing, and is not written when it is 0. |
+| `pause` | Whole seconds the tool waits out of the hole after each lift between two pecks, 0 to 30. Default 0; may be missing, and is not written when it is 0. |
+| `toolId` | The drill, or a flat end mill, which is plunged straight down and has no point; or `null` when not chosen yet. |
+
+A hole is at the centre of area of its region's outer outline, whatever the region's shape
+and size. The regions are not joined first as for other operations: two that overlap
+are two holes, and two with one centre are one. The holes are drilled nearest first,
+from the origin. The drill goes down at the `plunge` of its cutting row, by the row's
+`stepdown` at a time; between two such pecks it goes up at full speed to `plungeClearance`
+above where the holes start, waits there for `pause` seconds, written as `G4 S` and the
+seconds on a line of its own, and goes back to 0.5 mm above where it stopped. The row's
+`feed` and `stepover` are not used. A file is refused when a drill's tip ends more than its
+`fluteLength` below where it starts to feed, `plungeClearance` above `startDepth` and
+no higher than the surface, or an end mill's more than its `fluteLength` below the
+surface. In the simulation a drill is its cylinder with a cone of its
+`tipAngle` for a point.
 
 `task` for a glue-up: the plug or the inserts of an inlay glued into its pocket, by hand.
 

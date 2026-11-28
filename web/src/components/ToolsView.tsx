@@ -335,8 +335,8 @@ export function ToolsArea() {
         { label: "End mill", run: () => add("flat_end") },
         { label: "V-bit", run: () => add("v_bit") },
         { label: "Corner-rounding bit", run: () => add("corner_round") },
+        { label: "Drill", run: () => add("drill") },
         { label: "Ball end mill", hint: "Kept, not cut with here.", run: () => add("ball_end") },
-        { label: "Drill", hint: "Kept, not cut with here.", run: () => add("drill") },
         { label: "Thread mill", hint: "Kept, not cut with here.", run: () => add("thread_mill") },
       ]}
     />

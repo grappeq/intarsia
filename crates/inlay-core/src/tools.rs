@@ -28,7 +28,7 @@ pub enum ToolKind {
     /// Kept in the tool list and written for other CAM programs; no operation
     /// of this app cuts with it.
     BallEnd,
-    /// As for a ball end mill.
+    /// Drills holes, straight down.
     Drill,
     /// As for a ball end mill.
     ThreadMill,
@@ -39,7 +39,7 @@ impl ToolKind {
     pub fn is_used_by_operations(self) -> bool {
         matches!(
             self,
-            ToolKind::FlatEnd | ToolKind::VBit | ToolKind::CornerRound
+            ToolKind::FlatEnd | ToolKind::VBit | ToolKind::CornerRound | ToolKind::Drill
         )
     }
 }
@@ -1365,10 +1365,17 @@ mod tests {
                 (AttentionKind::Verify, "t-alu"),
                 (AttentionKind::NoCutting, "t-bare"),
                 (AttentionKind::NoCutting, "t-chamfer"),
+                (AttentionKind::NoCutting, "t-drill"),
                 (AttentionKind::FluteLength, "t-bare"),
                 (AttentionKind::FluteLength, "t-chamfer"),
+                (AttentionKind::FluteLength, "t-drill"),
             ],
-            "a drill is not cut with here, so what it lacks is not listed"
+            "a drill is cut with, so what it lacks is listed too"
+        );
+        tools.last_mut().unwrap().kind = ToolKind::BallEnd;
+        assert!(
+            needs_attention(&tools).iter().all(|a| a.tool_id != "t-drill"),
+            "a ball end mill is not cut with here, so what it lacks is not listed"
         );
         let provisional = &list[0];
         assert_eq!(provisional.material, Some(Material::new("aluminum")));
@@ -1493,7 +1500,7 @@ mod tests {
     }
 
     #[test]
-    fn ball_end_mills_drills_and_thread_mills_are_kept_but_not_cut_with() {
+    fn ball_end_mills_and_thread_mills_are_kept_but_not_cut_with() {
         let ball = Tool::new("Ø1 Ball", ToolKind::BallEnd, 1.0);
         let mut drill = Tool::new("Ø2.7 Drill", ToolKind::Drill, 2.7);
         let mut thread = Tool::new("M3 Thread Mill", ToolKind::ThreadMill, 2.42);
@@ -1513,7 +1520,10 @@ mod tests {
         let mut tools = vec![ball, drill, thread];
         for (i, tool) in tools.iter_mut().enumerate() {
             tool.id = format!("t{i}");
-            assert!(!tool.kind.is_used_by_operations());
+            assert_eq!(
+                tool.kind.is_used_by_operations(),
+                tool.kind == ToolKind::Drill
+            );
         }
         let text = tools_to_file_json(&tools);
         assert!(["ball_end", "drill", "thread_mill"]

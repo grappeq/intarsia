@@ -72,6 +72,15 @@ checked against a page on this computer. Still to do:
 
 ## Operations and cutting settings
 
+- **Drilling, to try on the machine.** A drilling's pecks are plain moves, not a canned
+  cycle (G83), and were checked in the core's simulation only. To watch for: whether a
+  full lift between pecks is needed in wood at all, and a spot for a drill that wanders
+  on the surface. The wait between pecks is written as `G4 S` and whole seconds, which
+  the Carvera Community Firmware is known to take from files of another project; it has
+  not been run from this app, nor on Makera's own firmware. An end mill plunged for a
+  hole is not checked for cutting at its centre: the tool list does not say. No
+  operation bores a hole wider than its tool but a pocket or an inside contour.
+
 - **Which profile a bit starts on is read from the profile's name.** A bit chosen for an
   operation starts on the first profile whose key or name has a word for that operation
   (`USE_WORDS` in `model.ts`), where the bit has such a row. To decide: a setting on the

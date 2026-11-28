@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, FlatInlay, Profile, Project, Step, Tool, VcarveInlay } from "../core/types";
-import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth } from "./model";
+import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, drillReach, STEP_LABELS, CUTTING_KINDS } from "./model";
 
 const square = (id: number, x: number, y: number, size: number) => ({
   id,
@@ -110,6 +110,128 @@ describe("steps", () => {
     expect(facing.task.type === "facing" && facing.task.pattern).toBe("raster");
     const pocket = step("pocket", [1]);
     expect(pocket.task.type === "pocket" && pocket.task.pattern).toBe("offset");
+  });
+
+  it("makes a drilling that goes through the stock until a depth is given, and needs shapes and a drill", () => {
+    const drilling = step("drill", []);
+    expect(drilling.name).toBe("Drilling 1");
+    expect(STEP_LABELS.drill).toBe("Drilling");
+    expect(drilling.task).toEqual({ type: "drill", depth: null, toolId: null });
+    expect(isInlay(drilling.task) || isByHand(drilling.task)).toBe(false);
+    expect(missingFor(drilling)).toMatch(/shapes/);
+    drilling.regionIds = [1];
+    expect(missingFor(drilling)).toBe("Choose a drill or an end mill first.");
+    if (drilling.task.type === "drill") drilling.task.toolId = "d";
+    expect(missingFor(drilling)).toBeNull();
+    expect(stepToolIds(drilling)).toEqual(["d"]);
+    // A drill is a tool the app cuts with, as the core has it: its card shows its rows as such.
+    expect(CUTTING_KINDS).toEqual(["flat_end", "v_bit", "corner_round", "drill"]);
+    // A shape may be drilled and belong to an inlay as well: only inlays own shapes.
+    expect(regionOwners([drilling]).size).toBe(0);
+  });
+
+  it("works a drill's point out from its angle, as the core does", () => {
+    const drill = { diameter: 3, tipAngle: 118 } as Tool;
+    expect(drillPoint(drill)).toBeCloseTo(0.9013, 4);
+    expect(drillPoint({ diameter: 6, tipAngle: 90 } as Tool)).toBeCloseTo(3, 9);
+    // Without an angle, the usual 118°.
+    expect(drillPoint({ diameter: 3 } as Tool)).toBeCloseTo(0.9013, 4);
+  });
+
+  it("works out a drilled hole in section, as the core drills it", () => {
+    const drill = { diameter: 3, tipAngle: 118 } as Tool;
+    // To a depth: that of the point, with the full width ending a point's length above.
+    const blind = drillSection(drill, 5, 8, 0.2);
+    expect(blind.through).toBe(false);
+    expect([blind.bottom, blind.past]).toEqual([5, 0]);
+    expect(blind.full).toBeCloseTo(4.0987, 4);
+    // Shallower than the point: never full width.
+    expect(drillSection(drill, 0.5, 8, 0.2).full).toBeLessThan(0);
+    // Right through: past the bottom by the through cut and the point, up to a thousandth, so full width where it leaves the stock.
+    const through = drillSection(drill, null, 8, 0.2);
+    expect(through.through).toBe(true);
+    expect(through.bottom).toBe(9.102);
+    expect(through.past).toBeCloseTo(1.102, 9);
+    expect(through.full).toBeGreaterThan(8.2 - 1e-9);
+    // A depth of the full width: the point goes on by its length, and the full width ends at the depth.
+    const seated = drillSection(drill, 5, 8, 0.2, true);
+    expect(seated.bottom).toBeCloseTo(5.9013, 4);
+    expect(seated.full).toBeCloseTo(5, 9);
+    // Nothing to a hole right through.
+    expect(drillSection(drill, null, 8, 0.2, true)).toEqual(through);
+    // An end mill has no point: its hole is full width to the depth either way, and through by the through cut alone.
+    const mill = { kind: "flat_end", diameter: 3.175 } as Tool;
+    expect(drillPoint(mill)).toBe(0);
+    expect(drillSection(mill, 3, 8, 0.2, true)).toEqual({ point: 0, bottom: 3, full: 3, through: false, past: 0 });
+    expect(drillSection(mill, null, 8, 0.2).bottom).toBe(8.2);
+    // Too deep for a tool: deeper than its cutting edges, when their length is known.
+    expect(tooDeepFor({ ...drill, fluteLength: 5 } as Tool, 5)).toBe(false);
+    expect(tooDeepFor({ ...drill, fluteLength: 5 } as Tool, 5.01)).toBe(true);
+    expect(tooDeepFor(drill, 50)).toBe(false);
+    // A drill's cutting edges only have to reach what it drills, below where the holes start; an end mill's the whole depth.
+    const five = { ...drill, kind: "drill", fluteLength: 5 } as Tool;
+    expect(tooDeepFor(five, 9, 6)).toBe(false);
+    expect(tooDeepFor(five, 9, 3.5)).toBe(true);
+    expect(tooDeepFor(five, 9, -2)).toBe(true);
+    expect(tooDeepFor({ ...mill, fluteLength: 5 } as Tool, 9, 6)).toBe(true);
+    // From where the drill starts to feed, the plunge height above the start: wood left standing up to there is drilled too.
+    expect(drillReach(five, 9, 6, 1)).toBe(4);
+    expect(tooDeepFor(five, 9, 5, 1)).toBe(false);
+    expect(tooDeepFor(five, 9, 4.5, 1)).toBe(true);
+    // A start no deeper than the plunge height is as good as none.
+    expect(drillReach(five, 4, 1, 1)).toBe(4);
+    expect(drillReach({ ...mill, fluteLength: 5 } as Tool, 9, 6, 1)).toBe(9);
+    // A length that ends on a thousandth is not pushed to the next one.
+    expect(drillSection({ diameter: 6, tipAngle: 90 } as Tool, null, 10, 0.2).bottom).toBe(13.2);
+  });
+
+  it("starts a drilling with the drill its circles are drawn for", () => {
+    const circle = (id: number, x: number, y: number, d: number) => ({
+      id,
+      outer: Array.from({ length: 64 }, (_, k): [number, number] => [x + (d / 2) * Math.cos((k / 64) * 2 * Math.PI), y + (d / 2) * Math.sin((k / 64) * 2 * Math.PI)]),
+      holes: [],
+    });
+    const drill = (id: string, diameter: number) => ({ id, kind: "drill", diameter }) as Tool;
+    const tools = [drill("d2", 2), drill("d3", 3), drill("d3b", 3.02), { id: "m3", kind: "flat_end", diameter: 3 } as Tool];
+    const drawing = design([circle(0, 10, 10, 3), circle(1, 30, 10, 3), circle(2, 50, 10, 2), circle(3, 70, 10, 5), square(4, 20, 40, 3)]);
+    // A circle is measured as the core measures it; a square is no circle.
+    expect(drawnDiameter(drawing.regions[0].outer)).toBeCloseTo(3, 2);
+    expect(drawnDiameter(drawing.regions[4].outer)).toBeNull();
+    // The drill as wide as the circles: the nearest of two, before an end mill of that width.
+    expect(matchingDrill(drawing, [0, 1], tools)?.id).toBe("d3");
+    // Asked for an end mill, the one of that width; never a tool of another kind.
+    const vbit = { id: "v3", kind: "v_bit", diameter: 3 } as Tool;
+    expect(matchingDrill(drawing, [0, 1], [...tools, vbit], "flat_end")?.id).toBe("m3");
+    expect(matchingDrill(drawing, [0, 1], [vbit])).toBeUndefined();
+    // A new drilling starts with the drill drawn for; else the list's only drill; else an end mill of the circles' width; else none.
+    expect(drillingTool(drawing, [0, 1], tools)).toBe("d3");
+    expect(drillingTool(drawing, [3], [tools[0], tools[3]])).toBe("d2");
+    expect(drillingTool(drawing, [0, 1], [tools[0], tools[3]])).toBe("d2");
+    expect(drillingTool(drawing, [0, 1], [tools[3], vbit])).toBe("m3");
+    expect(drillingTool(drawing, [0, 1], [tools[0], drill("d5", 5), tools[3]])).toBe("m3");
+    expect(drillingTool(drawing, [3], tools)).toBeNull();
+    expect(drillingTool(null, [], [tools[0]])).toBe("d2");
+    expect(drillingTool(null, [], [])).toBeNull();
+    // What an agent may set beside the depths: whole seconds up to 30, and one of two depths.
+    expect(drillSettingsProblem({})).toBeNull();
+    expect(drillSettingsProblem({ pause: 0, depthOf: "full_width" })).toBeNull();
+    expect(drillSettingsProblem({ pause: 30, depthOf: "point" })).toBeNull();
+    for (const pause of [31, 2.5, -1, "3", null]) expect(drillSettingsProblem({ pause })).toBe("pause must be whole seconds from 0 to 30.");
+    expect(drillSettingsProblem({ depthOf: "bogus" })).toBe('depthOf must be "point" or "full_width".');
+    expect(matchingDrill(drawing, [2], tools)?.id).toBe("d2");
+    // Shapes that are no circles say nothing, and do not stand in the way of those that are.
+    expect(matchingDrill(drawing, [0, 4], tools)?.id).toBe("d3");
+    expect(matchingDrill(drawing, [4], tools)).toBeUndefined();
+    // No drill of that width, circles of two widths, or no shapes: none is chosen.
+    expect(matchingDrill(drawing, [3], tools)).toBeUndefined();
+    expect(matchingDrill(drawing, [0, 2], tools)).toBeUndefined();
+    expect(matchingDrill(drawing, [], tools)).toBeUndefined();
+    // A drawing still scaled as a whole is measured as it lies on the stock.
+    expect(matchingDrill({ ...drawing, scale: 1.5 }, [2], tools)?.id).toBe("d3");
+    // So is its roundness: an outline 0.08 mm off a circle is one, and scaled to twice the size it is not.
+    const rough = circle(9, 10, 10, 3).outer.map(([x, y], k): [number, number] => (k % 2 ? [x, y] : [10 + (x - 10) * 0.95, 10 + (y - 10) * 0.95]));
+    expect(drawnDiameter(rough)).not.toBeNull();
+    expect(drawnDiameter(rough, 2)).toBeNull();
   });
 
   it("makes a facing that trims a glued-in plug flush", () => {
@@ -421,6 +543,10 @@ describe("what a step is cut in, and with which numbers", () => {
     expect(defaultProfile("contour", tool, "hardwood", lists, p)).toBe("slotting");
     expect(defaultProfile("chamfer", tool, "hardwood", lists, p)).toBe("bevel");
     expect(defaultProfile("vcarve", tool, "hardwood", lists, p)).toBe("vcarve");
+    // A drill starts on a profile named for drilling, and on its plain row without one.
+    expect(defaultProfile("drill", tool, "hardwood", lists, p)).toBeUndefined();
+    const pecking = { profiles: [...profiles, { key: "peck", label: "Deep holes" }] };
+    expect(defaultProfile("drill", mill([...profiles.map((q) => q.key), "peck"]), "hardwood", pecking, p)).toBe("peck");
     // Only a row the tool has for the material, never an adaptive one; else the plain row.
     expect(defaultProfile("facing", tool, "softwood", lists, p)).toBeUndefined();
     expect(defaultProfile("facing", mill(["clearing"]), "hardwood", lists, p)).toBeUndefined();

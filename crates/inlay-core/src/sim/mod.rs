@@ -216,10 +216,14 @@ impl ToolProfile {
 
     pub fn of(tool: &Tool) -> Self {
         match tool.kind {
-            // No operation cuts with a ball end mill, a drill or a thread
-            // mill, so their tips are not modelled: each is its cylinder.
-            ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::Drill | ToolKind::ThreadMill => {
+            // No operation cuts with a ball end mill or a thread mill, so
+            // their tips are not modelled: each is its cylinder.
+            ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::ThreadMill => {
                 Self::flat(tool.diameter)
+            }
+            // A drill's point is a cone as wide as the drill.
+            ToolKind::Drill => {
+                Self::v_bit(tool.diameter, 0.0, tool.tip_angle.unwrap_or(118.0))
             }
             ToolKind::VBit => Self::v_bit(
                 tool.diameter,

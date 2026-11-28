@@ -4863,6 +4863,20 @@ button.export-show:focus-visible {
 .blocked .ch-edge {
   stroke: var(--warn);
 }
+/* The spoilboard under a hole drilled right through. */
+.dr-spoil {
+  fill: var(--line-strong);
+  fill-opacity: 0.22;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+/* Where a tool's cutting edges end, in a hole deeper than they reach. */
+.dr-short {
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 2;
+}
 /* The wood one pass takes; the next one's band is lighter. */
 .ch-pass {
   fill: var(--accent);
