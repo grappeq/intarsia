@@ -198,54 +198,221 @@ export interface Snap {
   to: "point" | "line" | null;
 }
 
+/** The points and stretches of what is drawn, laid out so that those near a place are found without looking at them all. */
+export interface SnapIndex {
+  points: Point[];
+  stretches: [Point, Point][];
+  /** Null for a drawing small enough to look through whole. */
+  grid: {
+    x0: number;
+    y0: number;
+    cell: number;
+    nx: number;
+    ny: number;
+    points: Map<number, number[]>;
+    stretches: Map<number, number[]>;
+    /** Stretches too long to file under every cell they cross: always looked at. */
+    long: number[];
+  } | null;
+}
+
+/** A stretch filed under more cells than this is kept apart instead. */
+const LONG_STRETCH = 64;
+/** A place whose surroundings cover more cells than this is looked up in the whole drawing. */
+const MOST_CELLS = 4096;
+
 /**
- * The point of a line snapped to what is drawn: to the nearest point of a
- * shape or a line within `within`, mm, or failing that to the nearest place
- * on one of their stretches. `own` are the points of the line being drawn:
- * all but its last are snapped to as well, so that it can close on itself or
- * meet itself, and so are its stretches but the last, which the new point
- * continues. Points win over stretches: a corner is what is meant near one.
+ * What a point of a line can snap to in `shapes`: every point, and every
+ * stretch between two of them. With `least` points or more they are filed
+ * in a grid of about four to a cell; below that, looking through them all is
+ * as fast.
  */
-export function snapPoint(shapes: { outer: Ring; holes: Ring[]; open?: boolean }[], own: Ring, to: Point, within: number): Snap {
-  if (!(within > 0)) return { point: to, to: null };
-  // Every run of points, and whether its last point joins its first.
-  const runs: { points: Ring; closed: boolean }[] = shapes.flatMap((shape) => [
-    { points: shape.outer, closed: !shape.open },
-    ...shape.holes.map((hole) => ({ points: hole, closed: true })),
-  ]);
-  runs.push({ points: own.slice(0, -1), closed: false });
-  const far = (p: Point) => Math.hypot(p[0] - to[0], p[1] - to[1]);
-  let best: Point | null = null;
-  for (const run of runs) for (const p of run.points) if (far(p) <= within && (!best || far(p) < far(best))) best = p;
-  if (best) return { point: [best[0], best[1]], to: "point" };
-  for (const run of runs) {
-    const count = run.closed ? run.points.length : run.points.length - 1;
-    for (let i = 0; i < count; i++) {
-      const a = run.points[i];
-      const b = run.points[(i + 1) % run.points.length];
-      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-      const length2 = dx * dx + dy * dy;
-      if (!(length2 > 0)) continue;
-      const t = Math.max(0, Math.min(1, ((to[0] - a[0]) * dx + (to[1] - a[1]) * dy) / length2));
-      const on: Point = [a[0] + t * dx, a[1] + t * dy];
-      if (far(on) <= within && (!best || far(on) < far(best))) best = on;
-    }
+export function snapIndex(shapes: { outer: Ring; holes: Ring[]; open?: boolean }[], least = 2000): SnapIndex {
+  const points: Point[] = [];
+  const stretches: [Point, Point][] = [];
+  const take = (run: Ring, closed: boolean) => {
+    for (const q of run) points.push(q);
+    const count = closed ? run.length : run.length - 1;
+    for (let i = 0; i < count; i++) stretches.push([run[i], run[(i + 1) % run.length]]);
+  };
+  for (const shape of shapes) {
+    take(shape.outer, !shape.open);
+    for (const hole of shape.holes) take(hole, true);
   }
-  return best ? { point: best, to: "line" } : { point: to, to: null };
+  if (points.length < Math.max(least, 1)) return { points, stretches, grid: null };
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return { points, stretches, grid: null };
+  const [w, h] = [x1 - x0, y1 - y0];
+  const cell = Math.sqrt((w * h * 4) / points.length) || (Math.max(w, h) * 4) / points.length || 1;
+  const nx = Math.min(Math.floor(w / cell) + 1, 4096);
+  const ny = Math.min(Math.floor(h / cell) + 1, 4096);
+  const grid = { x0, y0, cell, nx, ny, points: new Map<number, number[]>(), stretches: new Map<number, number[]>(), long: [] as number[] };
+  const file = (into: Map<number, number[]>, key: number, i: number) => {
+    const there = into.get(key);
+    if (there) there.push(i);
+    else into.set(key, [i]);
+  };
+  const col = (x: number) => Math.max(0, Math.min(nx - 1, Math.floor((x - x0) / cell)));
+  const row = (y: number) => Math.max(0, Math.min(ny - 1, Math.floor((y - y0) / cell)));
+  points.forEach((q, i) => file(grid.points, row(q[1]) * nx + col(q[0]), i));
+  stretches.forEach(([a, b], i) => {
+    const [c0, c1] = [col(Math.min(a[0], b[0])), col(Math.max(a[0], b[0]))];
+    const [r0, r1] = [row(Math.min(a[1], b[1])), row(Math.max(a[1], b[1]))];
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > LONG_STRETCH) return void grid.long.push(i);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) file(grid.stretches, r * nx + c, i);
+  });
+  return { points, stretches, grid };
+}
+
+/** The points and the stretches of `index` that can be within `within` of `to`, by their numbers; null for all of them. */
+function near(index: SnapIndex, to: Point, within: number): { points: number[]; stretches: number[] } | null {
+  const g = index.grid;
+  if (!g) return null;
+  const c0 = Math.floor((to[0] - within - g.x0) / g.cell);
+  const c1 = Math.floor((to[0] + within - g.x0) / g.cell);
+  const r0 = Math.floor((to[1] - within - g.y0) / g.cell);
+  const r1 = Math.floor((to[1] + within - g.y0) / g.cell);
+  if (!(within >= 0) || ![c0, c1, r0, r1].every(Number.isFinite)) return null;
+  // Nothing lies left of the first column or below the first row.
+  if (c1 < 0 || r1 < 0) return { points: [], stretches: g.long };
+  // What lies beyond the last column or row was filed there, however far out it is: a grid has no more than so many.
+  const into = (i: number, n: number) => Math.max(0, Math.min(n - 1, i));
+  const [ca, cb, ra, rb] = [into(c0, g.nx), into(c1, g.nx), into(r0, g.ny), into(r1, g.ny)];
+  if ((cb - ca + 1) * (rb - ra + 1) > MOST_CELLS) return null;
+  const found = { points: [] as number[], stretches: [...g.long] };
+  for (let r = ra; r <= rb; r++)
+    for (let c = ca; c <= cb; c++) {
+      const key = r * g.nx + c;
+      const points = g.points.get(key);
+      if (points) for (const i of points) found.points.push(i);
+      const stretches = g.stretches.get(key);
+      if (stretches) for (const i of stretches) found.stretches.push(i);
+    }
+  return found;
+}
+
+/**
+ * Where a point of a line goes with the pointer at `to`, snapped to what
+ * `index` holds: to the nearest point within `within`, mm, or failing that
+ * to the nearest place on a stretch. `own` are the points of the line being
+ * drawn: all but its last are snapped to as well, so that it can close on
+ * itself or meet itself, and so are its stretches but the last, which the
+ * new point continues. Points win over stretches: a corner is what is meant
+ * near one. Of two as near, the one drawn first.
+ *
+ * With `even` (Shift) the point keeps to steps of 15° from the last one: it
+ * still goes to a point that is within reach of where that puts it, so that
+ * a line can be closed, and otherwise along its direction to where that
+ * crosses a stretch.
+ */
+export function placePoint(index: SnapIndex, own: Ring, to: Point, within: number, even = false): Snap {
+  const last = own[own.length - 1];
+  const straight = even && last !== undefined;
+  const at = straight ? linePoint(own, to, true) : to;
+  if (!(within > 0)) return { point: at, to: null };
+  const far = (p: Point) => Math.hypot(p[0] - at[0], p[1] - at[1]);
+  const around = near(index, at, within);
+  const earlier = own.slice(0, -1);
+
+  let best: Point | null = null;
+  let bestFar = Infinity;
+  let bestOrder = Infinity;
+  const offer = (p: Point, order: number) => {
+    const d = far(p);
+    if (d <= within && (d < bestFar || (d === bestFar && order < bestOrder))) [best, bestFar, bestOrder] = [p, d, order];
+  };
+  if (around) for (const i of around.points) offer(index.points[i], i);
+  else index.points.forEach(offer);
+  earlier.forEach((p, i) => offer(p, index.points.length + i));
+  if (best) return { point: [best[0], best[1]], to: "point" };
+
+  // The place on a stretch from a to b: the nearest to the pointer, or with Shift where the line's direction crosses it.
+  const from = last ?? at;
+  const [ux, uy] = [at[0] - from[0], at[1] - from[1]];
+  if (straight && !(Math.hypot(ux, uy) > 0)) return { point: at, to: null };
+  const on = (a: Point, b: Point): Point | null => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    if (straight) {
+      const across = ux * dy - uy * dx;
+      // Running the same way, however short the stretch: nothing to cross.
+      if (Math.abs(across) <= 1e-9 * Math.hypot(ux, uy) * Math.hypot(dx, dy)) return null;
+      const s = ((a[0] - from[0]) * dy - (a[1] - from[1]) * dx) / across;
+      const t = ((a[0] - from[0]) * uy - (a[1] - from[1]) * ux) / across;
+      // Ahead of the last point, not on it: a stretch that ends there is not crossed.
+      if (!(s > 1e-9) || t < 0 || t > 1) return null;
+      return [from[0] + s * ux, from[1] + s * uy];
+    }
+    const length2 = dx * dx + dy * dy;
+    if (!(length2 > 0)) return null;
+    const t = Math.max(0, Math.min(1, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / length2));
+    return [a[0] + t * dx, a[1] + t * dy];
+  };
+  const stretch = ([a, b]: [Point, Point], order: number) => {
+    const p = on(a, b);
+    if (p) offer(p, order);
+  };
+  if (around) for (const i of around.stretches) stretch(index.stretches[i], i);
+  else index.stretches.forEach(stretch);
+  for (let i = 0; i + 1 < earlier.length; i++) stretch([earlier[i], earlier[i + 1]], index.stretches.length + i);
+  return best ? { point: best, to: "line" } : { point: at, to: null };
+}
+
+/** `placePoint` for shapes that are looked through whole each time: for a few of them. */
+export function snapPoint(shapes: { outer: Ring; holes: Ring[]; open?: boolean }[], own: Ring, to: Point, within: number): Snap {
+  return placePoint(snapIndex(shapes, Infinity), own, to, within);
+}
+
+/** Whether two stretches of an outline cross or touch, other than neighbours at the point they share. */
+function crossesItself(ring: Ring): boolean {
+  const n = ring.length;
+  const side = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  const within = (a: Point, b: Point, c: Point) =>
+    Math.min(a[0], b[0]) - 1e-9 <= c[0] && c[0] <= Math.max(a[0], b[0]) + 1e-9 && Math.min(a[1], b[1]) - 1e-9 <= c[1] && c[1] <= Math.max(a[1], b[1]) + 1e-9;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++) {
+      const [a, b, c, d] = [ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n]];
+      const neighbours = j === i + 1 || (i === 0 && j === n - 1);
+      const [s1, s2, s3, s4] = [side(a, b, c), side(a, b, d), side(c, d, a), side(c, d, b)];
+      if (neighbours) {
+        // Neighbours share a point: they cross only by running back over each other.
+        const [shared, x, y] = j === i + 1 ? [b, a, d] : [a, b, c];
+        const back = (x[0] - shared[0]) * (y[0] - shared[0]) + (x[1] - shared[1]) * (y[1] - shared[1]) > 0;
+        if (side(x, shared, y) === 0 && back) return true;
+        continue;
+      }
+      if (s1 !== s2 && s3 !== s4) return true;
+      if ((s1 === 0 && within(a, b, c)) || (s2 === 0 && within(a, b, d)) || (s3 === 0 && within(c, d, a)) || (s4 === 0 && within(c, d, b))) return true;
+    }
+  return false;
+}
+
+/** Whether a line being drawn has come back to its first point with three corners or more: that ends it. */
+export function cameBack(points: Ring): boolean {
+  const line = drawnLine(points);
+  if (!line || line.length < 4) return false;
+  const [first, last] = [line[0], line[line.length - 1]];
+  return Math.hypot(first[0] - last[0], first[1] - last[1]) <= 1e-9;
 }
 
 /**
  * The outline a drawn line makes when it ends where it began, as one snapped
  * back to its first point does: its points once round, without the last,
- * which repeats the first. Null for a line that stays open, or that comes
- * back with fewer than three corners, which encloses nothing.
+ * which repeats the first. Null for a line that stays open, that comes
+ * back with fewer than three corners, which encloses nothing, or that
+ * crosses itself on the way.
  */
 export function closedLine(points: Ring): Ring | null {
   const line = drawnLine(points);
-  if (!line || line.length < 4) return null;
-  const [first, last] = [line[0], line[line.length - 1]];
-  if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 1e-9) return null;
+  if (!line || !cameBack(line)) return null;
   const ring = line.slice(0, -1);
+  // One that crosses itself has no inside to cut round: it stays a line.
+  if (crossesItself(ring)) return null;
   // As large as the smallest shape that can be drawn, across and up.
   for (const k of [0, 1]) {
     const along = ring.map((p) => p[k]);

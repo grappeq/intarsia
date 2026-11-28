@@ -33,7 +33,7 @@ describe("the mouse and keys of editing the drawing", () => {
     const way = (what: string) => line.rows.find((r) => r.what === what)?.keys;
     expect(way("Next point, snapped")).toEqual([["Click"]]);
     expect(way("Without snapping")).toEqual([["Ctrl", "Click"]]);
-    expect(way("In steps of 15°")).toEqual([["Shift", "Click"]]);
+    expect(way("In steps of 15°, to points")).toEqual([["Shift", "Click"]]);
     expect(way("Ends it")).toEqual([["Enter"], ["Double click"]]);
     expect(way("Takes a point back")).toEqual([["Backspace"]]);
   });
@@ -43,7 +43,7 @@ describe("the mouse and keys of editing the drawing", () => {
     const cases: [string | null, number][] = [["line", 0], ["rectangle", 0], ["ellipse", 2], ["polygon", 0], [null, 0], [null, 1], [null, 5]];
     for (const [tool, selected] of cases) {
       const shown = keysFor(tool, selected);
-      expect(shown.length, `${tool} ${selected}`).toBeLessThanOrEqual(3);
+      expect(shown.length, `${tool} ${selected}`).toBeLessThanOrEqual(4);
       // Every group named is one of the table's.
       for (const title of shown) expect(titles, title).toContain(title);
     }
@@ -62,6 +62,9 @@ describe("the mouse and keys of editing the drawing", () => {
     expect(keysFor(null, 0)[0]).toBe("Select");
     expect(keysFor(null, 2)[0]).toBe("Move and resize");
     expect(keysFor(null, 0)).not.toContain("Move and resize");
+    // The view can be moved whatever is selected: only a line being drawn takes its double click.
+    expect(keysFor(null, 2)).toContain("View");
+    expect(keysFor(null, 0)).toContain("View");
     // Every group is shown in some state.
     const reached = new Set(cases.flatMap(([tool, selected]) => keysFor(tool, selected)));
     expect([...reached].sort()).toEqual([...titles].sort());

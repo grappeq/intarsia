@@ -3165,6 +3165,12 @@ fn inlay_blank(regions: &[Region], task: &Task) -> Vec<Region> {
     }
 }
 
+/// How much wider than the tool the wood counted as gone above a start
+/// depth is, mm: on each side, as far as the file's path may lie off the
+/// track it was made from, by the arcs fitted to it, the points left out of
+/// it and the rounding of its places.
+const ROUNDING_ROOM: f64 = 2.0 * (ARC_FIT_TOLERANCE + THIN_TOLERANCE + 0.001);
+
 /// A contour: an end mill or a V-bit taken along the outlines of the shapes, outside
 /// them, inside them or on them, down to the step's depth or right through
 /// the stock. It starts `start` deep, where the wood above is gone already.
@@ -3438,15 +3444,17 @@ fn contour(
         moves: path.finish(),
         pocket: regions.to_vec(),
         through: if through { setup.through_cut } else { 0.0 },
-        // Where the tool runs, down to where it starts.
+        // Where the tool runs, down to where it starts. A hair wider than
+        // the tool: the file's places are rounded to a thousandth, and a
+        // cell on the very edge would else be wood under a rapid move.
         gone: (start > 0.0).then(|| Gone {
             strips: tracks
                 .iter()
                 .chain(further.iter().flatten())
-                .map(|t| (t.clone(), tool.diameter, start))
+                .map(|t| (t.clone(), tool.diameter + ROUNDING_ROOM, start))
                 .collect(),
             areas: Vec::new(),
-            lines: vec![(lines.to_vec(), tool.diameter, start)],
+            lines: vec![(lines.to_vec(), tool.diameter + ROUNDING_ROOM, start)],
         }),
         lines: lines.to_vec(),
         ..Cut::default()
@@ -7051,6 +7059,62 @@ pub(crate) mod tests {
             vec![[8.0, 15.0], [32.0, 15.0]],
             &[5],
         )
+    }
+
+    #[test]
+    fn a_contour_from_a_start_depth_with_a_finishing_pass_simulates_clean_on_every_side() {
+        for side in [Side::Outside, Side::Inside, Side::On] {
+            for depth in [None, Some(3.0)] {
+                for tabs in [false, true] {
+                    for start_depth in [0.5, 1.0, 2.5] {
+                        let p = op_project(Task::Contour {
+                            side,
+                            depth,
+                            start_depth,
+                            tabs,
+                            tool_id: Some("t-endmill".into()),
+                        });
+                        assert!(p.setup.finish_allowance > 0.0);
+                        let preview = preview(&p, "j", Part::Pocket).unwrap();
+                        assert_eq!(
+                            preview.problems,
+                            [],
+                            "{side:?} depth {depth:?} tabs {tabs} start {start_depth}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_contour_round_a_curve_from_a_start_depth_simulates_clean() {
+        // Round shapes, whose tracks are written as arcs fitted to them.
+        for (radius, corners) in [(8.0, 64), (5.0, 180), (9.5, 24)] {
+            for side in [Side::Outside, Side::Inside, Side::On] {
+                for start_depth in [1.5, 2.5] {
+                    let mut p = op_project(Task::Contour {
+                        side,
+                        depth: None,
+                        start_depth,
+                        tabs: false,
+                        tool_id: Some("t-endmill".into()),
+                    });
+                    p.design.as_mut().unwrap().regions[0].outer = (0..corners)
+                        .map(|i| {
+                            let a = i as f64 * std::f64::consts::TAU / corners as f64;
+                            [20.0 + radius * a.cos(), 15.0 + radius * a.sin()]
+                        })
+                        .collect();
+                    let preview = preview(&p, "j", Part::Pocket).unwrap();
+                    assert_eq!(
+                        preview.problems,
+                        [],
+                        "{side:?} radius {radius} of {corners} start {start_depth}"
+                    );
+                }
+            }
+        }
     }
 
     fn cuts_of(preview: &Preview) -> Vec<[f64; 3]> {

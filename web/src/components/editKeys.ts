@@ -25,7 +25,7 @@ export function keysFor(drawTool: string | null, selected: number): string[] {
   // Not the view's while a line is drawn: a double click ends the line there, and does not show the whole board.
   if (drawTool === "line") return ["Draw a line"];
   if (drawTool !== null) return ["Draw a shape", "View"];
-  return selected > 0 ? ["Move and resize", "Change", "Select"] : ["Select", "View"];
+  return selected > 0 ? ["Move and resize", "Change", "Select", "View"] : ["Select", "View"];
 }
 
 export const EDIT_KEYS: KeyGroup[] = [
@@ -43,7 +43,7 @@ export const EDIT_KEYS: KeyGroup[] = [
     rows: [
       { keys: [["Click"]], what: "Next point, snapped" },
       { keys: [["Ctrl", "Click"]], what: "Without snapping" },
-      { keys: [["Shift", "Click"]], what: "In steps of 15°" },
+      { keys: [["Shift", "Click"]], what: "In steps of 15°, to points" },
       { keys: [["Enter"], ["Double click"]], what: "Ends it" },
       { keys: [["Click"]], what: "On its first point: closes it" },
       { keys: [["Backspace"]], what: "Takes a point back" },

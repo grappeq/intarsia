@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Design, DesignRegion, Project, Ring, Step } from "../core/types";
 import { addLine, addShape, boxOf, duplicateShapes, linesOf, linesRefused, shapesFor, unusedLines, mirrorShapes, moveShapes, moveToLayer, partOf, removeShapes, rotateShapes, shapesInBox, withInside } from "./arrange";
 import { defaultInlay, matchingDrill, newProject, normaliseDesign } from "./model";
-import { SMALLEST_DRAWN, closedLine, drawnLine, lineAfter, linePoint, snapPoint } from "./shapes";
+import { SMALLEST_DRAWN, cameBack, closedLine, drawnLine, lineAfter, linePoint, placePoint, snapIndex, snapPoint } from "./shapes";
 import { initial, reducer } from "./store";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
@@ -202,6 +202,129 @@ describe("a line drawn back to where it began", () => {
     expect(closedLine([[0, 0], [0.5, 0], [0, 0.5], [0, 0]])).toHaveLength(3);
     // Coming back to a point that is not its first leaves it open.
     expect(closedLine([[0, 0], [5, 0], [5, 5], [5, 0]])).toBeNull();
+  });
+});
+
+describe("a line that crosses itself", () => {
+  it("comes back to its first point and ends there, but is no shape with an area", () => {
+    // A figure of eight: out, across itself, and back.
+    const eight: Ring = [[0, 0], [10, 10], [10, 0], [0, 10], [0, 0]];
+    expect(cameBack(eight)).toBe(true);
+    expect(closedLine(eight)).toBeNull();
+    // It is kept as the line it is, ending where it began.
+    expect(drawnLine(eight)).toHaveLength(5);
+    // One that touches itself at a corner, or runs back along a stretch, is none either.
+    expect(closedLine([[0, 0], [10, 0], [10, 10], [5, 0], [0, 10], [0, 0]])).toBeNull();
+    expect(closedLine([[0, 0], [10, 0], [4, 0], [4, 8], [0, 0]])).toBeNull();
+    // Nor one whose last stretch runs back over its first.
+    expect(closedLine([[0, 0], [10, 0], [10, 10], [5, 0], [0, 0]])).toBeNull();
+  });
+
+  it("is a shape where it does not: a square, a hollow corner, a star without its crossings", () => {
+    expect(closedLine([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]])).toHaveLength(4);
+    expect(closedLine([[0, 0], [10, 0], [10, 10], [5, 4], [0, 10], [0, 0]])).toHaveLength(5);
+    // Points in a row along a side are no crossing.
+    expect(closedLine([[0, 0], [5, 0], [10, 0], [10, 10], [0, 10], [0, 0]])).toHaveLength(5);
+    expect(cameBack([[0, 0], [10, 0], [0, 0]])).toBe(false);
+    expect(cameBack([[0, 0], [10, 0], [10, 10]])).toBe(false);
+    expect(cameBack([])).toBe(false);
+  });
+});
+
+describe("a point of a line with Shift held", () => {
+  const square = [{ outer: [[20, 0], [30, 0], [30, 10], [20, 10]] as Ring, holes: [] }];
+  const index = snapIndex(square);
+
+  it("keeps to steps of 15° where nothing is near", () => {
+    expect(placePoint(index, [[0, 0]], [10, 1], 1, true)).toEqual({ point: [Math.hypot(10, 1), 0], to: null });
+    // With no point to turn from there is no direction to keep: it snaps as without Shift.
+    expect(placePoint(index, [], [20.3, 0.2], 1, true)).toEqual({ point: [20, 0], to: "point" });
+  });
+
+  it("still goes to a point within reach, so that a line can be closed", () => {
+    const own: Ring = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    // Straight down from the last point ends 0.4 short of the first: within reach of it.
+    const back = placePoint(index, own, [0.3, 0.4], 1, true);
+    expect(back).toEqual({ point: [0, 0], to: "point" });
+    expect(cameBack([...own, back.point])).toBe(true);
+    // Out of reach, the step stands.
+    expect(placePoint(index, own, [0.3, 0.4], 0.2, true).to).toBeNull();
+  });
+
+  it("goes along its direction to where that crosses a stretch, and no further", () => {
+    // Level from (0, 5) towards the square's left side at x 20.
+    const at = placePoint(index, [[0, 5]], [19.5, 5.4], 1, true);
+    expect(at.to).toBe("line");
+    expect(at.point[0]).toBeCloseTo(20, 9);
+    expect(at.point[1]).toBe(5);
+    // A stretch that runs the same way is not crossed, and one behind the last point is not turned back to.
+    expect(placePoint(index, [[0, 0]], [19.5, 0.1], 0.3, true)).toEqual({ point: [Math.hypot(19.5, 0.1), 0], to: null });
+    expect(placePoint(index, [[20.5, 5]], [20.6, 5], 1, true).to).toBeNull();
+    // Without snapping the step alone is taken.
+    expect(placePoint(index, [[0, 5]], [19.5, 5.4], 0, true)).toEqual({ point: [Math.hypot(19.5, 0.4), 5], to: null });
+  });
+});
+
+describe("what a point snaps to, filed in a grid", () => {
+  it("answers as looking through everything does, for any drawing, place and reach", () => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let round = 0; round < 30; round++) {
+      const shapes = Array.from({ length: 1 + Math.floor(random() * 40) }, () => {
+        const [x, y, w, h] = [random() * 200, random() * 150, 0.2 + random() * (round % 3 ? 20 : 250), 0.2 + random() * 20];
+        const outer: Ring = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        const hole: Ring = [[x + w / 4, y + h / 4], [x + w / 2, y + h / 4], [x + w / 2, y + h / 2]];
+        return random() < 0.3 ? { outer: outer.slice(0, 2 + Math.floor(random() * 3)), holes: [], open: true } : { outer, holes: random() < 0.5 ? [hole] : [] };
+      });
+      const filed = snapIndex(shapes, 0);
+      const whole = snapIndex(shapes, Infinity);
+      expect(filed.grid).not.toBeNull();
+      expect(whole.grid).toBeNull();
+      for (let k = 0; k < 200; k++) {
+        const to: [number, number] = [random() * 260 - 30, random() * 210 - 30];
+        const within = [0.05, 0.5, 3, 40, 1000][k % 5];
+        const own: Ring = k % 4 ? [[random() * 200, random() * 150], [random() * 200, random() * 150], [random() * 200, random() * 150]] : [];
+        for (const even of [false, true]) expect(placePoint(filed, own, to, within, even), `round ${round} at ${to} within ${within}`).toEqual(placePoint(whole, own, to, within, even));
+      }
+    }
+  });
+
+  it("finds what lies beyond the last cell of a grid that has as many cells as it may", () => {
+    // 20 000 points in a row a metre long: more columns than a grid has.
+    const row = { outer: Array.from({ length: 20_000 }, (_, i): [number, number] => [i * 0.05, 0]), holes: [], open: true };
+    // And a long thin drawing with a little height.
+    const thin = { outer: Array.from({ length: 5000 }, (_, i): [number, number] => [i * 0.2, (i % 2) * 0.001]), holes: [], open: true };
+    for (const shape of [row, thin]) {
+      const filed = snapIndex([shape]);
+      const whole = snapIndex([shape], Infinity);
+      expect(filed.grid!.nx).toBe(4096);
+      for (const x of [0.01, 3.33, 250.02, 900.01, 999.93, 1003])
+        for (const within of [0.02, 0.3, 5])
+          for (const y of [0, 0.2, -0.2]) expect(placePoint(filed, [], [x, y], within), `${x} ${y} within ${within}`).toEqual(placePoint(whole, [], [x, y], within));
+      expect(placePoint(filed, [], [900.01, 0.004], 0.02).to).toBe("point");
+    }
+  });
+
+  it("with Shift, does not take a stretch that ends on the last point for one that is crossed", () => {
+    const index = snapIndex([{ outer: [[0, 0], [10, 0], [10, 10], [0, 10]], holes: [] }]);
+    // From the corner (10, 0), level and on: the side that ends there is not ahead.
+    expect(placePoint(index, [[10, 0]], [10.5, 0.02], 0.3, true)).toEqual({ point: [10 + Math.hypot(0.5, 0.02), 0], to: null });
+  });
+
+  it("is quick in a drawing of many points", () => {
+    // 200 000 points on 2000 outlines of 100 each.
+    const shapes = Array.from({ length: 2000 }, (_, n) => {
+      const [cx, cy] = [(n % 50) * 10, Math.floor(n / 50) * 10];
+      return { outer: Array.from({ length: 100 }, (_, i): [number, number] => [cx + 4 * Math.cos((i * Math.PI) / 50), cy + 4 * Math.sin((i * Math.PI) / 50)]), holes: [] };
+    });
+    const index = snapIndex(shapes);
+    expect(index.points).toHaveLength(200_000);
+    expect(index.grid).not.toBeNull();
+    const before = performance.now();
+    for (let k = 0; k < 1000; k++) placePoint(index, [], [(k * 37) % 500, (k * 53) % 400], 0.5);
+    // A thousand moves of the pointer in well under what one of them took looked through whole.
+    expect(performance.now() - before).toBeLessThan(2000);
+    expect(placePoint(index, [], [4.1, 0.05], 0.5)).toEqual({ point: [4, 0], to: "point" });
   });
 });
 

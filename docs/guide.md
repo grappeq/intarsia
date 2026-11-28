@@ -431,8 +431,10 @@ gives the shape's size as you drag.
 - **Line** is clicked point after point and left open. Enter or a double click ends it,
   Backspace takes the last point back, and Shift keeps a stretch to steps of 15°. A
   point put down near a point or a line that is drawn snaps to it, the point first, and
-  a ring shows where; Ctrl or Alt puts it exactly where the pointer is. A click back on
-  the line's first point closes it: it is then a shape with an area, like any other. The
+  a ring shows where; Ctrl or Alt puts it exactly where the pointer is. With Shift a
+  stretch still ends on a point within reach, and otherwise where its direction meets a
+  line. A click back on the line's first point closes it: it is then a shape with an
+  area, like any other, unless it crosses itself, when it stays a line. The
   line under the drawing gives its length. A line is a stroke without an area: a contour
   runs along it, and no other step takes it.
 - Escape during a drag abandons the shape, and drops a line that is being drawn; Escape

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import type { Design, DesignRegion, Ring } from "../core/types";
 import { addLine, addShape, boxOf, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
-import { closedLine, drawnLine, drawnRing, lineAfter, linePoint, snapPoint, type Snap } from "../state/shapes";
+import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -88,6 +88,9 @@ const HANDLES: [number, number][] = [
 ];
 /** How near a point or a line the pointer has to be for a point of a line to snap to it, on the screen, px. */
 const SNAP = 8;
+/** The keys that change where a point of a line goes. */
+type Held = { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
+const NOTHING = snapIndex([]);
 /** Side of a handle on the screen, px. */
 const HANDLE = 9;
 /** The smallest a selection can be dragged to, mm. */
@@ -123,6 +126,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   const sketching = drawTool === "line";
   // The last press that put a point down: when and where on the screen. A press right after it, beside it, is the second of a double click.
   const lastPoint = useRef<{ at: number; x: number; y: number } | null>(null);
+  // Where the pointer is on the drawing while a line is drawn, mm.
+  const pointer = useRef<[number, number] | null>(null);
   // Another tool, or none, drops a line that is not finished.
   useEffect(() => {
     if (!sketching) setSketch(null);
@@ -237,22 +242,45 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
 
   const box = arranging ? placedBox(design, selection) : null;
 
+  // What a point of a line snaps to: what is shown, looked up anew only when the drawing changes and a line is being drawn.
+  const snaps = useMemo(() => {
+    if (!sketching) return null;
+    const shown = pickable(design, false);
+    return snapIndex(design.regions.filter((r) => shown(r.id)));
+  }, [sketching, design]);
+
   /**
    * Where a point of the line goes with the pointer at `to`: snapped to the
    * points and lines that are shown, unless Ctrl or Alt is held; with Shift,
-   * in steps of 15° from the last point instead.
+   * in steps of 15° from the last point, and still onto a point within reach.
    */
-  const placed = (points: Ring, to: [number, number], e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): Snap => {
-    if (e.shiftKey) return { point: linePoint(points, to, true), to: null };
-    if (e.ctrlKey || e.metaKey || e.altKey || !(pixel > 0)) return { point: to, to: null };
-    const shown = pickable(design, false);
-    return snapPoint(
-      design.regions.filter((r) => shown(r.id)),
-      points,
-      to,
-      (SNAP * pixel) / design.scale,
-    );
+  const placed = (points: Ring, to: [number, number], e: Held): Snap => {
+    const free = e.ctrlKey || e.metaKey || e.altKey || !(pixel > 0) || !snaps;
+    return placePoint(snaps ?? NOTHING, points, to, free ? 0 : (SNAP * pixel) / design.scale, e.shiftKey);
   };
+  const place = useRef(placed);
+  place.current = placed;
+
+  // A key that changes where the point goes moves it at once, without waiting for the pointer to move.
+  useEffect(() => {
+    if (!sketching) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      const to = pointer.current;
+      if (!to) return;
+      setSketch((now) => {
+        if (!now || !now.next) return now;
+        const at = place.current(now.points, to, e);
+        return { ...now, next: at.point, snap: at.to };
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+    };
+  }, [sketching]);
 
   /**
    * Adds the line as it stands to the drawing, selected, with the tool put
@@ -318,8 +346,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
         lastPoint.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
         // Three pixels of the screen, in the design's millimetres: a click on the last point is no new point.
         const points = lineAfter(now, { type: "add", to: placed(now, from, e).point, even: false, within: (3 * pixel) / design.scale });
-        // Back on its first point, the line is closed: that ends it, as a shape.
-        if (closedLine(points)) return finishLine(points);
+        // Back on its first point, the line is closed: that ends it, as a shape, or as a line where it crosses itself.
+        if (cameBack(points)) return finishLine(points);
         setSketch({ points, next: null, snap: null });
         return;
       }
@@ -355,6 +383,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       // Before the first point too: where it would snap to is shown.
       const to = toDesign(e.clientX, e.clientY);
       const now = sketch?.points ?? [];
+      pointer.current = to;
       if (to) {
         const at = placed(now, to, e);
         setSketch({ points: now, next: at.point, snap: at.to });
@@ -546,7 +575,10 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           if (sketching) return finish.current();
           if (!(e.target as Element).closest("[data-region], [data-handle]")) setZoomed(null);
         }}
-        onPointerLeave={() => sketch && sketch.next && setSketch({ points: sketch.points, next: null, snap: null })}
+        onPointerLeave={() => {
+          pointer.current = null;
+          if (sketch && sketch.next) setSketch({ points: sketch.points, next: null, snap: null });
+        }}
       >
         <defs>
           <clipPath id={`${clip}-on`}>
