@@ -789,7 +789,7 @@ fn from_groups(groups: &Groups, source_name: &str, gap: f64) -> Result<SvgImport
         if joined.open > 0 {
             open_by_layer.push(open);
         }
-        closed.extend(joined.closed);
+        closed.extend(joined.closed.iter().cloned());
 
         // Every outline is a shape of its own; where one crosses itself, its
         // loops are.
@@ -807,6 +807,7 @@ fn from_groups(groups: &Groups, source_name: &str, gap: f64) -> Result<SvgImport
                     continue;
                 }
                 shapes.push(DesignRegion {
+                    open: false,
                     id: shapes.len() as u32,
                     color: None,
                     layer,
@@ -816,6 +817,15 @@ fn from_groups(groups: &Groups, source_name: &str, gap: f64) -> Result<SvgImport
             }
         }
         regions.extend(regions_between_outlines(shapes));
+        // What stays open is kept as a line, for a contour to run along.
+        regions.extend(joined.lines.into_iter().map(|line| DesignRegion {
+            open: true,
+            id: 0,
+            color: None,
+            layer,
+            outer: line,
+            holes: Vec::new(),
+        }));
     }
     for (id, region) in regions.iter_mut().enumerate() {
         region.id = id as u32;
@@ -983,7 +993,11 @@ mod tests {
         ];
         let out = drawing(&square);
         assert_eq!(out.report.open_outlines, 1);
-        assert!(out.design.regions.is_empty());
+        // What does not close comes in as one line, from end to end.
+        assert_eq!(out.design.regions.len(), 1);
+        let kept = &out.design.regions[0];
+        assert!(kept.open && kept.holes.is_empty());
+        assert_eq!(kept.outer.len(), 5);
         let offer = out.report.joinable.unwrap();
         assert_eq!((offer.gap, offer.closes), (0.5, 1));
         assert_eq!(out.report.joined_at, None);

@@ -14,6 +14,8 @@ export interface Thumb {
   w: number;
   h: number;
   d: string;
+  /** The open lines, to stroke and not to fill. Missing for a drawing without any. */
+  l?: string;
 }
 
 export interface StoredProject {

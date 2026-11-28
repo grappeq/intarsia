@@ -4,18 +4,26 @@
 use serde::{Deserialize, Serialize};
 
 use crate::file::{self, FileError, Migration};
-use crate::geom::{Region, Ring};
+use crate::geom::{Point, Region, Ring};
 use std::collections::BTreeMap;
 
 use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverUnit, Tool};
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 3;
+pub const PROJECT_FORMAT_VERSION: u32 = 4;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material];
+const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material, open_lines];
+
+/// Version 3 to 4. A shape of the drawing may be an open line (`open`).
+/// Nothing in an older file changes: the version is raised so that an older
+/// app refuses a file with lines in it instead of closing them into areas.
+fn open_lines(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 4.into();
+    Ok(file)
+}
 
 /// Version 1 to 2. What the list holds was called a job and kept what it
 /// does under `inlay`, from when the app made inlays only. It holds
@@ -437,7 +445,8 @@ fn one() -> f64 {
     1.0
 }
 
-/// One filled area of the design: the unit the user selects.
+/// One shape of the design, the unit the user selects: a filled area, or
+/// an open line, which has no inside and is only for a contour to run along.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignRegion {
@@ -450,11 +459,15 @@ pub struct DesignRegion {
     #[serde(default, skip_serializing_if = "is_layer_zero")]
     pub layer: u32,
     /// Outer boundary, counter-clockwise, mm, Y up, origin at the page's
-    /// bottom-left corner.
+    /// bottom-left corner. Of an open line, its points from one end to the
+    /// other: nothing joins the last to the first.
     pub outer: Ring,
-    /// Holes, clockwise.
+    /// Holes, clockwise. An open line has none.
     #[serde(default)]
     pub holes: Vec<Ring>,
+    /// An open line and not a filled area. Not written for an area.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open: bool,
 }
 
 fn is_layer_zero(v: &u32) -> bool {
@@ -467,19 +480,21 @@ impl Design {
         (self.width * self.scale, self.height * self.scale)
     }
 
-    /// The regions with these ids as they sit on the base board: mirrored if
-    /// asked, then scaled. Unknown ids are ignored.
+    /// A point of the drawing as it sits on the base board: mirrored if
+    /// asked, then scaled.
+    fn placed(&self, p: &Point) -> Point {
+        [
+            if self.mirror { self.width - p[0] } else { p[0] } * self.scale,
+            p[1] * self.scale,
+        ]
+    }
+
+    /// The filled regions with these ids as they sit on the base board:
+    /// mirrored if asked, then scaled. Unknown ids are ignored, and so are
+    /// open lines, which have no area: see `placed_lines`.
     pub fn placed_regions(&self, ids: &[u32]) -> Vec<Region> {
         let place = |ring: &Ring| -> Ring {
-            let mut out: Ring = ring
-                .iter()
-                .map(|p| {
-                    [
-                        if self.mirror { self.width - p[0] } else { p[0] } * self.scale,
-                        p[1] * self.scale,
-                    ]
-                })
-                .collect();
+            let mut out: Ring = ring.iter().map(|p| self.placed(p)).collect();
             if self.mirror {
                 // Mirroring flips the winding; restore it.
                 out.reverse();
@@ -488,8 +503,18 @@ impl Design {
         };
         self.regions
             .iter()
-            .filter(|r| ids.contains(&r.id))
+            .filter(|r| ids.contains(&r.id) && !r.open)
             .map(|r| Region::with_holes(place(&r.outer), r.holes.iter().map(place).collect()))
+            .collect()
+    }
+
+    /// The open lines with these ids as they sit on the base board, each
+    /// from one end to the other.
+    pub fn placed_lines(&self, ids: &[u32]) -> Vec<Vec<Point>> {
+        self.regions
+            .iter()
+            .filter(|r| ids.contains(&r.id) && r.open)
+            .map(|r| r.outer.iter().map(|p| self.placed(p)).collect())
             .collect()
     }
 }
@@ -1504,7 +1529,14 @@ impl Project {
                         region.id, region.layer
                     ));
                 }
-                if region.outer.len() < 3 || region.holes.iter().any(|h| h.len() < 3) {
+                if region.open {
+                    if region.outer.len() < 2 || !region.holes.is_empty() {
+                        return Err(format!(
+                            "design region {} is an open line, which has 2 points or more and no holes",
+                            region.id
+                        ));
+                    }
+                } else if region.outer.len() < 3 || region.holes.iter().any(|h| h.len() < 3) {
                     return Err(format!(
                         "design region {} has a boundary with fewer than 3 points",
                         region.id
@@ -1596,6 +1628,7 @@ mod tests {
                 layers: Vec::new(),
                 regions: vec![
                     DesignRegion {
+                        open: false,
                         id: 0,
                         color: Some("#000000".into()),
                         layer: 0,
@@ -1603,6 +1636,7 @@ mod tests {
                         holes: vec![vec![[20.0, 20.0], [20.0, 30.0], [30.0, 30.0], [30.0, 20.0]]],
                     },
                     DesignRegion {
+                        open: false,
                         id: 1,
                         color: None,
                         layer: 0,
@@ -2065,7 +2099,7 @@ mod tests {
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
-        assert!(project_to_file_json(&old).contains("\"formatVersion\": 3"));
+        assert!(project_to_file_json(&old).contains("\"formatVersion\": 4"));
     }
 
     /// Version 3 says what the stock is made of, once.
@@ -2074,10 +2108,67 @@ mod tests {
         let text = include_str!("../tests/fixtures/project-v3.json");
         let project = project_from_file_json(text).unwrap();
         assert_eq!(project, sample());
-        assert_eq!(project_to_file_json(&project).trim(), text.trim());
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v2.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
+    }
+
+    /// Version 4 lets a shape of the drawing be an open line. A version 3
+    /// file means what it meant, and is written back as version 4.
+    #[test]
+    fn version_4_fixture_loads_and_is_what_version_3_becomes() {
+        let text = include_str!("../tests/fixtures/project-v4.json");
+        let project = project_from_file_json(text).unwrap();
+        assert_eq!(project, sample());
+        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        let old =
+            project_from_file_json(include_str!("../tests/fixtures/project-v3.json")).unwrap();
+        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        // No shape of an older file is a line, and an area does not say so.
+        assert!(old.design.as_ref().unwrap().regions.iter().all(|r| !r.open));
+        assert!(!text.contains("\"open\""));
+    }
+
+    /// An open line is kept as one, placed as the areas are, and is no area.
+    #[test]
+    fn an_open_line_round_trips_and_is_placed_apart_from_the_areas() {
+        let mut project = sample();
+        let design = project.design.as_mut().unwrap();
+        design.regions.push(DesignRegion {
+            open: true,
+            id: 9,
+            color: None,
+            layer: 0,
+            outer: vec![[10.0, 5.0], [20.0, 5.0]],
+            holes: vec![],
+        });
+        assert!(project.validate().is_ok());
+        let text = project_to_file_json(&project);
+        assert!(text.contains("\"open\": true"));
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+
+        let design = project.design.as_mut().unwrap();
+        let ids: Vec<u32> = design.regions.iter().map(|r| r.id).collect();
+        assert_eq!(design.placed_regions(&ids).len(), ids.len() - 1);
+        assert_eq!(design.placed_lines(&ids), [vec![[10.0, 5.0], [20.0, 5.0]]]);
+        // Mirrored and scaled as the areas are, its points in the order drawn.
+        design.mirror = true;
+        design.scale = 2.0;
+        let width = design.width;
+        assert_eq!(
+            design.placed_lines(&[9]),
+            [vec![[(width - 10.0) * 2.0, 10.0], [(width - 20.0) * 2.0, 10.0]]]
+        );
+        assert!(design.placed_regions(&[9]).is_empty());
+
+        // A line has two points or more, and no holes.
+        let line = project.design.as_mut().unwrap().regions.last_mut().unwrap();
+        line.outer.pop();
+        assert!(project.validate().unwrap_err().contains("open line"));
+        let line = project.design.as_mut().unwrap().regions.last_mut().unwrap();
+        line.outer = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]];
+        line.holes = vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]];
+        assert!(project.validate().unwrap_err().contains("open line"));
     }
 
     /// A version 2 file said the material on every step: the stock takes
@@ -2139,13 +2230,13 @@ mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v3.json")
-            .replace("\"formatVersion\": 3", "\"formatVersion\": 4");
+        let text = include_str!("../tests/fixtures/project-v4.json")
+            .replace("\"formatVersion\": 4", "\"formatVersion\": 5");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 4,
-                supported: 3
+                found: 5,
+                supported: 4
             })
         ));
     }

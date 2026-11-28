@@ -4,14 +4,14 @@
 
 A web app that turns drawings into the two G-code files of a wooden inlay: one cuts the
 pocket into the stock, the other cuts the piece that fills it. It also cuts plain pockets,
-contours and chamfers, drills holes, and faces the stock. It simulates every file and reports how an
+contours and chamfers, engraves lines with a V-bit, drills holes, and faces the stock. It simulates every file and reports how an
 inlay's two parts will fit before any wood is cut.
 
 ![A coaster on the Design tab: three inlays in maple and walnut, each with its glue-up and the facing that trims it flush, and the cut that frees the coaster](docs/screenshots/design.png)
 
 - **V-carve inlays**, with sloped walls and sharp corners, and **flat inlays**, with
   upright walls, as loose pieces or as one plug.
-- Reads **SVG and DXF** drawings; simple shapes can be drawn, and shapes moved, resized, turned and deleted, in the
+- Reads **SVG and DXF** drawings, open lines included; simple shapes and lines can be drawn, and shapes moved, resized, turned and deleted, in the
   app.
 - Writes G-code for a **Carvera Air running the
   [Carvera Community Firmware](https://github.com/Carvera-Community/Carvera_Community_Firmware)**.

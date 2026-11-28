@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Design, DesignRegion, Ring } from "../core/types";
-import { addShape, boxOf, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
-import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf } from "../state/layers";
-import { drawnRing } from "../state/shapes";
+import { addLine, addShape, boxOf, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
+import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
+import { closedLine, drawnLine, drawnRing, lineAfter, linePoint, snapPoint, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -14,7 +14,8 @@ function inkOn(color: string): string {
   return light > 0.45 ? "#3a2c18" : "#f3e7d0";
 }
 
-function ringPath(ring: Ring, design: Design): string {
+/** A ring as a path of the picture; with `open`, a line from its first point to its last that nothing closes. */
+function ringPath(ring: Ring, design: Design, open = false): string {
   let d = "";
   for (let i = 0; i < ring.length; i++) {
     const x = (design.mirror ? design.width - ring[i][0] : ring[i][0]) * design.scale;
@@ -22,7 +23,7 @@ function ringPath(ring: Ring, design: Design): string {
     const y = (design.height - ring[i][1]) * design.scale;
     d += `${i === 0 ? "M" : "L"}${x.toFixed(3)} ${y.toFixed(3)}`;
   }
-  return d + "Z";
+  return open ? d : d + "Z";
 }
 
 function ringArea(ring: Ring): number {
@@ -36,6 +37,7 @@ function ringArea(ring: Ring): number {
 }
 
 function regionPath(region: DesignRegion, design: Design): string {
+  if (region.open) return ringPath(region.outer, design, true);
   return ringPath(region.outer, design) + region.holes.map((h) => ringPath(h, design)).join("");
 }
 
@@ -84,6 +86,8 @@ const HANDLES: [number, number][] = [
   [0, 1],
   [0, 0.5],
 ];
+/** How near a point or a line the pointer has to be for a point of a line to snap to it, on the screen, px. */
+const SNAP = 8;
 /** Side of a handle on the screen, px. */
 const HANDLE = 9;
 /** The smallest a selection can be dragged to, mm. */
@@ -114,6 +118,15 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   const [pixel, setPixel] = useState(0);
   // The menu a right click opened: where in the window, and on which shape.
   const [menu, setMenu] = useState<{ x: number; y: number; region: number } | null>(null);
+  // A line being drawn point by point, in the design's own millimetres, and where the pointer would put the next one.
+  const [sketch, setSketch] = useState<{ points: Ring; next: [number, number] | null; snap: Snap["to"] } | null>(null);
+  const sketching = drawTool === "line";
+  // The last press that put a point down: when and where on the screen. A press right after it, beside it, is the second of a double click.
+  const lastPoint = useRef<{ at: number; x: number; y: number } | null>(null);
+  // Another tool, or none, drops a line that is not finished.
+  useEffect(() => {
+    if (!sketching) setSketch(null);
+  }, [sketching]);
 
   const layers = layersOf(design);
   // With one layer the lines are drawn in the ink of the wood, as ever; with more, each layer has its colour.
@@ -123,7 +136,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     const place = new Map(list.map((layer, i) => [layer.id, { layer, depth: i }]));
     return (
       design.regions
-        .map((region) => ({ id: region.id, d: regionPath(region, design), area: ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
+        // A line has no area: it is drawn last of its layer, over the shapes it crosses.
+        .map((region) => ({ id: region.id, open: region.open === true, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
         .filter((shape) => !shape.layer.hidden)
         // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
         .sort((a, b) => b.depth - a.depth || b.area - a.area)
@@ -223,6 +237,63 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
 
   const box = arranging ? placedBox(design, selection) : null;
 
+  /**
+   * Where a point of the line goes with the pointer at `to`: snapped to the
+   * points and lines that are shown, unless Ctrl or Alt is held; with Shift,
+   * in steps of 15° from the last point instead.
+   */
+  const placed = (points: Ring, to: [number, number], e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }): Snap => {
+    if (e.shiftKey) return { point: linePoint(points, to, true), to: null };
+    if (e.ctrlKey || e.metaKey || e.altKey || !(pixel > 0)) return { point: to, to: null };
+    const shown = pickable(design, false);
+    return snapPoint(
+      design.regions.filter((r) => shown(r.id)),
+      points,
+      to,
+      (SNAP * pixel) / design.scale,
+    );
+  };
+
+  /**
+   * Adds the line as it stands to the drawing, selected, with the tool put
+   * away; a line that is none yet is dropped. One that ends where it began
+   * is a closed shape, with an area, as if it had been drawn as one.
+   */
+  const finishLine = (points: Ring | undefined = sketch?.points) => {
+    const line = points && drawnLine(points);
+    setSketch(null);
+    if (!line) return;
+    const onto = activeLayerOf(design, activeLayer).id;
+    const ring = closedLine(line);
+    const add = (d: Design) => (ring ? addShape(d, ring, onto) : addLine(d, line, onto));
+    const added = add(design);
+    dispatch({ type: "setDrawTool", tool: null });
+    dispatch({
+      type: "editDrawing",
+      update: (p) => (p.design ? { ...p, design: add(p.design).design } : p),
+      select: [added.id],
+    });
+  };
+  const finish = useRef(finishLine);
+  finish.current = finishLine;
+
+  // While a line is drawn: Enter ends it, Backspace takes its last point back, Escape drops it. Before anything else hears of the key.
+  const drawing = sketch !== null && sketch.points.length > 0;
+  useEffect(() => {
+    if (!drawing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== "Backspace" && e.key !== "Escape") return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Enter") finish.current();
+      else if (e.key === "Escape") setSketch(null);
+      else setSketch((now) => (now ? { ...now, points: lineAfter(now.points, { type: "back" }) } : now));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [drawing]);
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
     const id = hit ? Number(hit.dataset.region) : null;
@@ -238,11 +309,28 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
         dispatch({ type: "notice", notice: { kind: "info", text: `The layer "${onto.name}" is ${onto.hidden ? "hidden" : "locked"}. Choose another layer to draw on, or ${onto.hidden ? "show" : "unlock"} it.` } });
         return;
       }
+      if (drawTool === "line") {
+        // A line is clicked point by point: nothing is dragged.
+        const now = sketch?.points ?? [];
+        // The second press of a double click ends the line and is no point of it, wherever snapping would put it.
+        const before = lastPoint.current;
+        if (now.length > 0 && before && e.timeStamp - before.at < 400 && Math.hypot(e.clientX - before.x, e.clientY - before.y) < 6) return;
+        lastPoint.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
+        // Three pixels of the screen, in the design's millimetres: a click on the last point is no new point.
+        const points = lineAfter(now, { type: "add", to: placed(now, from, e).point, even: false, within: (3 * pixel) / design.scale });
+        // Back on its first point, the line is closed: that ends it, as a shape.
+        if (closedLine(points)) return finishLine(points);
+        setSketch({ points, next: null, snap: null });
+        return;
+      }
       press.current = { kind: "draw", x: e.clientX, y: e.clientY, moved: false, from };
     } else if (arranging && e.button === 0 && handle && box) {
       const [hx, hy] = HANDLES[Number(handle.dataset.handle)];
       press.current = { kind: "handle", x: e.clientX, y: e.clientY, hx, hy, box, moved: false };
     } else if (arranging && e.button === 0) {
+      // The second press of a double click that closed a line lands on the shape it made: it is no click on that shape.
+      const closing = lastPoint.current;
+      if (closing && e.timeStamp - closing.at < 400 && Math.hypot(e.clientX - closing.x, e.clientY - closing.y) < 6) return;
       const add = e.shiftKey || e.ctrlKey || e.metaKey;
       if (id !== null) {
         const was = selection.includes(id);
@@ -263,6 +351,16 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const from = press.current;
     const matrix = svg.current?.getScreenCTM();
+    if (!from && sketching) {
+      // Before the first point too: where it would snap to is shown.
+      const to = toDesign(e.clientX, e.clientY);
+      const now = sketch?.points ?? [];
+      if (to) {
+        const at = placed(now, to, e);
+        setSketch({ points: now, next: at.point, snap: at.to });
+      }
+      return;
+    }
     if (!from || !matrix) return;
     if (from.kind === "pan") {
       setZoomed({ ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d });
@@ -278,7 +376,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     }
     if (from.kind === "draw") {
       const to = toDesign(e.clientX, e.clientY);
-      if (!to || !drawTool) return;
+      if (!to || !drawTool || drawTool === "line") return;
       setGesture({ kind: "draw", ring: drawnRing(drawTool, drawOptions, from.from, to, e.shiftKey, e.ctrlKey || e.metaKey || e.altKey) });
       return;
     }
@@ -302,7 +400,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       // The picture's Y axis points down; the board's points up.
       let dy = -(e.clientY - from.y) / matrix.d;
       // Shift keeps the move straight across or straight up.
-      if (e.shiftKey && !from.add) {
+      // Also when Shift was down at the press, which added the shape to the selection: the drag is still a move.
+      if (e.shiftKey) {
         if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
         else dx = 0;
       }
@@ -403,10 +502,18 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   }
   const drawn = gesture?.kind === "draw" ? gesture.ring : null;
   const drawnSize = drawn && [0, 1].map((k) => (Math.max(...drawn.map((p) => p[k])) - Math.min(...drawn.map((p) => p[k]))) * design.scale);
+  // The line as it would be with the pointer's point added, and how long its last stretch and the whole of it are.
+  const sketched: Ring | null = sketch && sketch.points.length > 0 ? (sketch.next ? [...sketch.points, sketch.next] : sketch.points) : null;
+  const stretch = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]) * design.scale;
+  const sketchedLength = sketched ? sketched.reduce((sum, p, i) => (i === 0 ? 0 : sum + stretch(sketched[i - 1], p)), 0) : 0;
   const chosen = new Set(selection);
   const selectedOn = [...new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf))];
   const where = !layered ? "" : selectedOn.length === 1 ? ` on ${layers.find((l) => l.id === selectedOn[0])?.name ?? "a layer"}` : ` on ${selectedOn.length} layers`;
-  const readout = drawnSize
+  const readout = sketched
+    ? sketched.length < 2
+      ? "1 point"
+      : `${sketched.length} points, ${mm(sketchedLength)} mm${sketched.length > 2 ? `, the last stretch ${mm(stretch(sketched[sketched.length - 2], sketched[sketched.length - 1]))} mm` : ""}`
+    : drawnSize
     ? `${mm(drawnSize[0])} × ${mm(drawnSize[1])} mm`
     : shown &&
       `${selection.length} shape${selection.length === 1 ? "" : "s"}${where}, ${mm(shown.width)} × ${mm(shown.height)} mm, its bottom-left corner ${mm(shown.x)} mm from the left and ${mm(
@@ -421,7 +528,9 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         role="group"
         aria-label={
-          drawTool ? `Drawing. Drag on the stock to draw ${drawTool === "ellipse" ? "an" : "a"} ${drawTool}.` : arranging ? "Drawing, being edited. Click a shape to select it, drag it to move it." : "Drawing. Click a shape to select it."
+          drawTool === "line"
+            ? "Drawing. Click on the stock to put down the points of a line; Enter or a double click ends it."
+            : drawTool ? `Drawing. Drag on the stock to draw ${drawTool === "ellipse" ? "an" : "a"} ${drawTool}.` : arranging ? "Drawing, being edited. Click a shape to select it, drag it to move it." : "Drawing. Click a shape to select it."
         }
         style={{ "--shape-edge": inkOn(wood) } as React.CSSProperties}
         onPointerDown={onPointerDown}
@@ -433,8 +542,11 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
         }}
         onContextMenu={onContextMenu}
         onDoubleClick={(e) => {
+          // The second click of the two put no new point down: it ends the line.
+          if (sketching) return finish.current();
           if (!(e.target as Element).closest("[data-region], [data-handle]")) setZoomed(null);
         }}
+        onPointerLeave={() => sketch && sketch.next && setSketch({ points: sketch.points, next: null, snap: null })}
       >
         <defs>
           <clipPath id={`${clip}-on`}>
@@ -445,9 +557,23 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           </clipPath>
         </defs>
         <rect className="page" x={0} y={0} width={width} height={height} style={{ fill: wood }} />
+        {/* A line is thin: what is clicked is a wider stroke that is not seen, under the shapes, so that a click on a shape beside the line is the shape's. */}
+        <g className="line-hits" aria-hidden="true">
+          {paths
+            .filter((shape) => shape.open && !(arranging && shape.layer.locked))
+            .map(({ id, d }) => (
+              <path
+                key={id}
+                data-region={id}
+                d={d}
+                transform={selection.includes(id) ? shift : undefined}
+                onClick={arranging ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
+              />
+            ))}
+        </g>
         {/* What lies beside the stock is drawn for the background there, not for the wood. */}
         <g className="off-stock" clipPath={`url(#${clip}-off)`} aria-hidden="true">
-          {paths.map(({ id, d, layer }) => {
+          {paths.map(({ id, d, layer, open }) => {
             const owner = owners.get(id);
             const selected = selection.includes(id);
             const inActive = (owner !== undefined && owner.id === activeStepId) || used.has(id);
@@ -457,7 +583,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
                 data-region={id}
                 d={d}
                 fillRule="evenodd"
-                className={`region${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked ? " locked" : ""}`}
+                className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked ? " locked" : ""}`}
                 style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}) } as React.CSSProperties}
                 transform={selected ? shift : undefined}
                 onClick={arranging ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
@@ -466,13 +592,13 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           })}
         </g>
         <g className="on-stock" clipPath={`url(#${clip}-on)`}>
-        {paths.map(({ id, d, layer }) => {
+        {paths.map(({ id, d, layer, open }) => {
           const owner = owners.get(id);
           const selected = selection.includes(id);
           const inActive = (owner !== undefined && owner.id === activeStepId) || used.has(id);
           const dimmed = !arranging && activeStepId !== null && owner !== undefined && !inActive;
           const fixed = arranging && !!layer.locked;
-          const label = `Shape ${id + 1}${layered ? `, on ${layer.name}` : ""}${fixed ? ", locked" : ""}${owner ? `, in ${owner.name}` : ""}${used.has(id) && active ? `, used by ${active.name}` : ""}${selected ? ", selected" : ""}`;
+          const label = `${open ? "Line" : "Shape"} ${id + 1}${layered ? `, on ${layer.name}` : ""}${fixed ? ", locked" : ""}${owner ? `, in ${owner.name}` : ""}${used.has(id) && active ? `, used by ${active.name}` : ""}${selected ? ", selected" : ""}`;
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
           return (
             <path
@@ -480,7 +606,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}`}
+              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}) } as React.CSSProperties}
               transform={selected ? shift : undefined}
@@ -541,6 +667,21 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
             );
           })}
         {drawn && <path className="drawn" d={ringPath(drawn, design)} />}
+        {sketched && (
+          <g className="sketched" aria-hidden="true">
+            <path d={ringPath(sketched, design, true)} />
+            {pixel > 0 && sketch!.points.map((p, i) => <circle key={i} cx={(design.mirror ? design.width - p[0] : p[0]) * design.scale} cy={(design.height - p[1]) * design.scale} r={3 * pixel} />)}
+          </g>
+        )}
+        {sketch?.next && sketch.snap && pixel > 0 && (
+          <circle
+            className={`snap ${sketch.snap}`}
+            aria-hidden="true"
+            cx={(design.mirror ? design.width - sketch.next[0] : sketch.next[0]) * design.scale}
+            cy={(design.height - sketch.next[1]) * design.scale}
+            r={6 * pixel}
+          />
+        )}
         {gesture?.kind === "band" && (
           <rect
             className="band"

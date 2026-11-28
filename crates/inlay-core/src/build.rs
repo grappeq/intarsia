@@ -14,8 +14,9 @@ use crate::geom::boolean::{difference, intersection, union};
 use crate::geom::offset::{close, offset, open, total_area};
 use crate::geom::{distance, Point, Region};
 use crate::ops::chamfer::{self, EdgeBit, EdgePlan, EdgeSpec};
+use crate::ops::pass_count;
 use crate::ops::clear::{centres, clear_centres, finish_walls, raster_centres, ClearParams};
-use crate::ops::profile::{follow, follow_depths, profile, ProfileError, ProfileParams, Tabs};
+use crate::ops::profile::{follow, follow_depths, follow_line, profile, ProfileError, ProfileParams, Tabs};
 use crate::ops::vcarve::{narrow_parts, plug_relief, vcarve, vcarve_plug, VcarveParams};
 use crate::post::carvera;
 use crate::progress::{self, Stage};
@@ -167,6 +168,8 @@ pub struct Gone {
     pub strips: Vec<(Vec<Region>, f64, f64)>,
     /// Whole areas, and how deep they are gone, mm.
     pub areas: Vec<(Vec<Region>, f64)>,
+    /// Strips along open lines: the lines, how wide and how deep, mm.
+    pub lines: Vec<(Vec<Vec<Point>>, f64, f64)>,
 }
 
 impl Gone {
@@ -187,6 +190,7 @@ impl Gone {
         Gone {
             strips,
             areas: Vec::new(),
+            lines: Vec::new(),
         }
     }
 
@@ -195,6 +199,7 @@ impl Gone {
         Gone {
             strips: Vec::new(),
             areas: vec![(regions.to_vec(), depth)],
+            lines: Vec::new(),
         }
     }
 
@@ -202,6 +207,7 @@ impl Gone {
     fn and(mut self, other: Gone) -> Gone {
         self.strips.extend(other.strips);
         self.areas.extend(other.areas);
+        self.lines.extend(other.lines);
         self
     }
 
@@ -214,6 +220,13 @@ impl Gone {
                     let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
                     map.cut(&mill, [a[0], a[1], -depth], [b[0], b[1], -depth]);
                 }
+            }
+        }
+        for (lines, width, depth) in &self.lines {
+            let mill = ToolProfile::flat(*width);
+            for pair in lines.iter().flat_map(|line| line.windows(2)) {
+                let (a, b) = (pair[0], pair[1]);
+                map.cut(&mill, [a[0], a[1], -depth], [b[0], b[1], -depth]);
             }
         }
         for (regions, depth) in &self.areas {
@@ -390,7 +403,6 @@ pub fn build_with(
 
     let mut errors: Vec<String> = Vec::new();
     let before: Vec<String> = Vec::new();
-    let warnings: Vec<String> = Vec::new();
 
     // A drilling takes each shape for itself: shapes that overlap are still
     // a hole each, where any other operation cuts them as one area.
@@ -399,7 +411,38 @@ pub fn build_with(
     } else {
         union(&design.placed_regions(&step.region_ids))
     };
-    if regions.is_empty() && !matches!(&step.task, Task::Facing { .. }) {
+    // Open lines have no area: a contour runs along them, and nothing else
+    // can be made of them.
+    let mut lines = design.placed_lines(&step.region_ids);
+    for line in &mut lines {
+        line.dedup_by(|a, b| distance(*a, *b) < 1e-9);
+    }
+    lines.retain(|line| line.len() >= 2);
+    let mut warnings: Vec<String> = Vec::new();
+    if !matches!(&step.task, Task::Contour { .. }) && !lines.is_empty() {
+        let count = lines.len();
+        lines.clear();
+        if regions.is_empty() {
+            errors.push(format!(
+                "{}, which only a contour can run along. Choose shapes with an area.",
+                if count == 1 {
+                    "What is chosen is an open line"
+                } else {
+                    "All that is chosen are open lines"
+                }
+            ));
+        } else {
+            warnings.push(format!(
+                "{} left out: only a contour can run along {}.",
+                if count == 1 {
+                    "An open line is".to_string()
+                } else {
+                    format!("{count} open lines are")
+                },
+                if count == 1 { "it" } else { "them" }
+            ));
+        }
+    } else if regions.is_empty() && lines.is_empty() && !matches!(&step.task, Task::Facing { .. }) {
         errors.push(if plain {
             "The operation has no shapes. Click shapes in the drawing to add them.".into()
         } else {
@@ -522,6 +565,7 @@ pub fn build_with(
         ) => contour(
             &mut ctx,
             &regions,
+            &lines,
             *side,
             *start_depth,
             through_stock,
@@ -732,13 +776,21 @@ pub fn build_with(
     let piece = cut.piece;
     let cut_width = cut.cut_width;
     let gone = cut.gone;
-    let shapes = extent(&pocket);
+    // The lines a contour ran along count with the areas.
+    let shapes = extent(
+        &pocket
+            .iter()
+            .cloned()
+            .chain(cut.lines.iter().cloned().map(Region::new))
+            .collect::<Vec<_>>(),
+    );
 
     let (width, height) = cut.board.unwrap_or_else(|| design.placed_size());
     if part == Part::Pocket
         && regions
             .iter()
             .flat_map(|r| r.outer.iter())
+            .chain(cut.lines.iter().flatten())
             .any(|p| p[0] < 0.0 || p[1] < 0.0 || p[0] > width || p[1] > height)
     {
         warnings.push(
@@ -956,6 +1008,8 @@ struct Cut {
     floor: Option<(Vec<Region>, f64)>,
     /// Wood the moves expect to be gone already.
     gone: Option<Gone>,
+    /// Open lines the moves run along, beside the areas of `pocket`.
+    lines: Vec<Vec<Point>>,
 }
 
 /// How far beyond the edge of a plug an end mill this wide may clear when the
@@ -3111,23 +3165,91 @@ fn inlay_blank(regions: &[Region], task: &Task) -> Vec<Region> {
     }
 }
 
-/// A contour: an end mill taken along the outlines of the shapes, outside
+/// A contour: an end mill or a V-bit taken along the outlines of the shapes, outside
 /// them, inside them or on them, down to the step's depth or right through
 /// the stock. It starts `start` deep, where the wood above is gone already.
 fn contour(
     ctx: &mut Context,
     regions: &[Region],
+    lines: &[Vec<Point>],
     side: Side,
     start: f64,
     through: bool,
     tabs: bool,
     tool_id: Option<&str>,
 ) -> Option<Cut> {
-    let (tool, cutting) = ctx.tool(tool_id, ToolKind::FlatEnd, "an end mill")?;
-    if !ctx.errors.is_empty() || regions.is_empty() {
+    // An open line has no inside and no outside. With one among the shapes
+    // the whole contour runs on the line: one step cuts one way.
+    if !lines.is_empty() && side != Side::On && !regions.is_empty() {
+        // Said, since the shapes come out a tool's radius off from what
+        // the step's own side would give.
+        ctx.warnings.push(format!(
+            "The shapes are cut on their outlines, not {} them: an open line is among them, and one contour cuts one way. Put them in a contour of their own to cut {} them.",
+            if side == Side::Inside { "inside" } else { "outside" },
+            if side == Side::Inside { "inside" } else { "outside" }
+        ));
+    }
+    let side = if lines.is_empty() { side } else { Side::On };
+    let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
+    let engraving = chosen.is_some_and(|t| t.kind == ToolKind::VBit);
+    let depth = ctx.depth;
+    if engraving {
+        // A cone is not held to its flute length as a cylinder is: how deep
+        // it may go is checked below, against the height of its cone.
+        ctx.depth = 0.0;
+    }
+    let found = ctx.tool(
+        tool_id,
+        if engraving {
+            ToolKind::VBit
+        } else {
+            ToolKind::FlatEnd
+        },
+        "an end mill or a V-bit",
+    );
+    ctx.depth = depth;
+    let (tool, cutting) = found?;
+    if !ctx.errors.is_empty() || (regions.is_empty() && lines.is_empty()) {
         return None;
     }
-    let radius = tool.diameter / 2.0;
+    if engraving && (through || tabs) {
+        if through {
+            ctx.errors.push(format!(
+                "\"{}\" is a V-bit, which does not cut through the stock. Give the cut a depth.",
+                tool.name
+            ));
+        }
+        if tabs {
+            ctx.errors.push(format!(
+                "\"{}\" is a V-bit, which leaves no tabs. Turn the tabs off.",
+                tool.name
+            ));
+        }
+        return None;
+    }
+    // Half the width of what the tool cuts at the level the cut starts
+    // from: an end mill's own, a V-bit's as wide as its depth makes it.
+    let radius = if engraving {
+        let (half, tip) = vbit_shape(tool);
+        let reach = edge_bit(tool).map_or(f64::INFINITY, |b| b.cut_height());
+        if depth - start > reach + 1e-9 {
+            ctx.errors.push(format!(
+                "The cut goes {} mm deep, but the cutting edges of \"{}\" only reach {} mm up from its tip.",
+                num(depth - start),
+                tool.name,
+                num((reach * 100.0).floor() / 100.0)
+            ));
+            return None;
+        }
+        tip + (depth - start).max(0.0) * half.tan()
+    } else {
+        tool.diameter / 2.0
+    };
+    let wide = if engraving {
+        format!("the line \"{}\" cuts is wide", tool.name)
+    } else {
+        format!("\"{}\" is wide", tool.name)
+    };
     let delta = match side {
         Side::Outside => radius,
         Side::Inside => -radius,
@@ -3135,9 +3257,8 @@ fn contour(
     };
     if side == Side::Outside && offset(regions, radius).len() < regions.len() {
         ctx.errors.push(format!(
-            "Two of the shapes are closer together than \"{}\" is wide ({} mm), so it cannot pass between them. Move them apart, use a smaller tool, or cut them in separate operations.",
-            tool.name,
-            num(tool.diameter)
+            "Two of the shapes are closer together than {wide} ({} mm), so it cannot pass between them. Move them apart, use a smaller tool, or cut them in separate operations.",
+            num(2.0 * radius)
         ));
         return None;
     }
@@ -3147,9 +3268,13 @@ fn contour(
         .collect();
     if tracks.iter().any(Vec::is_empty) {
         ctx.errors.push(format!(
-            "\"{}\" ({} mm) is too wide to run inside {}.",
-            tool.name,
-            num(tool.diameter),
+            "{} ({} mm) is too wide to run inside {}.",
+            if engraving {
+                format!("The line \"{}\" cuts", tool.name)
+            } else {
+                format!("\"{}\"", tool.name)
+            },
+            num(2.0 * radius),
             if regions.len() == 1 {
                 "the shape"
             } else {
@@ -3160,7 +3285,6 @@ fn contour(
     }
 
     let setup = ctx.setup();
-    let depth = ctx.depth;
     let thickness = ctx.project.base.thickness;
     if start >= depth.min(thickness) {
         ctx.errors.push(format!(
@@ -3173,6 +3297,65 @@ fn contour(
             }
         ));
         return None;
+    }
+    if engraving {
+        // A V-bit goes straight down and round at each depth in turn: it
+        // never ramps, and its line has no wall to finish.
+        let span = depth - start;
+        let passes = pass_count(span, cutting.stepdown);
+        let depths: Vec<f64> = (1..=passes)
+            .map(|k| span * k as f64 / passes as f64)
+            .collect();
+        let number = ctx.project.machine.first_tool;
+        let mut path = ctx.path();
+        path.start_tool(number, cutting.rpm);
+        for track in &tracks {
+            follow_depths(&mut path, track, &depths, start, cutting.feed, cutting.plunge);
+        }
+        follow_line(
+            &mut path,
+            lines,
+            &ProfileParams {
+                tool_diameter: 0.0,
+                depth,
+                start,
+                stepdown: cutting.stepdown,
+                feed: cutting.feed,
+                plunge: cutting.plunge,
+                tabs: None,
+                ramp: 0.0,
+                finish: 0.0,
+            },
+        );
+        // Above a start depth the whole cone has to pass: as wide as it is
+        // at the surface, and a little over for the grid of the simulation.
+        let (half, tip) = vbit_shape(tool);
+        let body = 2.0 * (tip + depth * half.tan()).min(tool.diameter / 2.0);
+        let above = body + 0.2;
+        if start > 0.0 {
+            // The file alone is simulated with that much gone: said, since
+            // a pocket narrower than the cone would be cut into by it.
+            ctx.before.push(format!(
+                "Make sure the wood above the start is gone at least {} mm wide along the line: \"{}\" is that wide at the surface.",
+                num((body * 100.0).ceil() / 100.0),
+                tool.name
+            ));
+        }
+        return Some(Cut {
+            tools: vec![ProgramTool {
+                number,
+                tool: tool.clone(),
+            }],
+            moves: path.finish(),
+            pocket: regions.to_vec(),
+            gone: (start > 0.0).then(|| Gone {
+                strips: tracks.iter().map(|t| (t.clone(), above, start)).collect(),
+                areas: Vec::new(),
+                lines: vec![(lines.to_vec(), above, start)],
+            }),
+            lines: lines.to_vec(),
+            ..Cut::default()
+        });
     }
     // No thicker than half of what is cut, also in what a through cut has
     // left to cut below a deep start.
@@ -3207,11 +3390,7 @@ fn contour(
     let number = ctx.project.machine.first_tool;
     let mut path = ctx.path();
     path.start_tool(number, cutting.rpm);
-    let report = follow(
-        &mut path,
-        &tracks,
-        further.as_deref(),
-        &ProfileParams {
+    let params = ProfileParams {
             tool_diameter: tool.diameter,
             depth,
             start,
@@ -3225,8 +3404,10 @@ fn contour(
             }),
             ramp: setup.ramp_slope(),
             finish: allowance,
-        },
-    );
+    };
+    let report = follow(&mut path, &tracks, further.as_deref(), &params);
+    // The lines after the outlines: a slot as wide as the tool, without tabs.
+    follow_line(&mut path, lines, &params);
     let left: usize = report.tabs.iter().sum();
     if tabs && left > 0 {
         ctx.warnings.push(format!(
@@ -3235,12 +3416,13 @@ fn contour(
             num(setup.tab_width),
             num(tab_thickness)
         ));
-    } else if tabs {
+    } else if tabs && !regions.is_empty() {
         ctx.warnings
             .push("The outlines are too short for tabs, so none are left.".into());
     }
     if through {
-        if !tabs || left == 0 {
+        // A line frees nothing by itself.
+        if !regions.is_empty() && (!tabs || left == 0) {
             ctx.before.push("Hold what the cut frees down with tape: without tabs it comes loose on the last pass and can be thrown by the tool.".into());
         }
         ctx.before.push(format!(
@@ -3264,7 +3446,9 @@ fn contour(
                 .map(|t| (t.clone(), tool.diameter, start))
                 .collect(),
             areas: Vec::new(),
+            lines: vec![(lines.to_vec(), tool.diameter, start)],
         }),
+        lines: lines.to_vec(),
         ..Cut::default()
     })
 }
@@ -4478,6 +4662,7 @@ pub(crate) mod tests {
                 layers: Vec::new(),
                 regions: vec![
                     DesignRegion {
+                        open: false,
                         id: 0,
                         color: None,
                         layer: 0,
@@ -4485,6 +4670,7 @@ pub(crate) mod tests {
                         holes: vec![],
                     },
                     DesignRegion {
+                        open: false,
                         id: 1,
                         color: None,
                         layer: 0,
@@ -6691,6 +6877,414 @@ pub(crate) mod tests {
         }
     }
 
+    /// A contour 2 mm deep with the 60° V-bit, whose tip is 0.1 mm wide.
+    fn engraving(side: Side, depth: Option<f64>, start_depth: f64, tabs: bool) -> Project {
+        op_project(Task::Contour {
+            side,
+            depth,
+            start_depth,
+            tabs,
+            tool_id: Some("t-vbit".into()),
+        })
+    }
+
+    #[test]
+    fn a_contour_with_a_v_bit_cuts_a_line_as_wide_as_its_depth_makes_it() {
+        let shape = rectangle();
+        // Half the line at the surface: the tip's 0.05 and 2 mm of a 30° slope.
+        let half = 0.05 + 2.0 * 30f64.to_radians().tan();
+        for (side, inside, away) in [
+            (Side::Outside, false, half),
+            (Side::Inside, true, half),
+            (Side::On, true, 0.0),
+        ] {
+            let preview = preview(&engraving(side, Some(2.0), 0.0, false), "j", Part::Pocket).unwrap();
+            assert_eq!(preview.problems, [], "{side:?}");
+            let cuts = cuts(&preview.built);
+            for q in &cuts {
+                let xy = [q[0], q[1]];
+                let edge = shape.distance_to_boundary(xy);
+                assert!((edge - away).abs() < 0.01, "{side:?}: {edge} from the outline");
+                if away > 0.0 {
+                    assert_eq!(shape.contains(xy), inside, "{side:?}: wrong side at {xy:?}");
+                }
+            }
+            // Two passes of the row's 1 mm, each gone straight down into:
+            // a V-bit does not ramp.
+            let mut levels: Vec<i64> = preview
+                .built
+                .interpreted
+                .segments
+                .iter()
+                .filter(|s| !s.rapid && s.from[2] == s.to[2])
+                .map(|s| (s.to[2] * 1000.0).round() as i64)
+                .collect();
+            levels.dedup();
+            assert_eq!(levels, [-1000, -2000], "{side:?}");
+            let descents: Vec<_> = preview
+                .built
+                .interpreted
+                .segments
+                .iter()
+                .filter(|s| !s.rapid && s.from[2] != s.to[2])
+                .collect();
+            assert!(descents.len() >= 2, "{side:?}");
+            assert!(descents.iter().all(|s| s.from[0] == s.to[0] && s.from[1] == s.to[1]));
+            // The groove is there in the stock: full depth on the track,
+            // and the surface untouched beyond the line's width.
+            let map = &preview.map;
+            let mut deepest = 0.0f64;
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let p = map.centre(ix, iy);
+                    let z = map.at(ix, iy) as f64;
+                    deepest = deepest.min(z);
+                    let from_track = (shape.distance_to_boundary(p) - away).abs();
+                    if away == 0.0 && from_track > half + 2.0 * map.cell {
+                        assert_eq!(z, 0.0, "cut beside the line at {p:?}");
+                    }
+                }
+            }
+            assert!(deepest < -1.7, "{side:?}: {deepest}");
+        }
+    }
+
+    #[test]
+    fn a_contour_with_a_v_bit_is_held_to_what_a_v_bit_can_do() {
+        let reasons = |p: &Project| build(p, "j", Part::Pocket).unwrap_err().join(" | ");
+        // Not through the stock, and without tabs.
+        let said = reasons(&engraving(Side::On, None, 0.0, true));
+        assert!(said.contains("does not cut through the stock"), "{said}");
+        assert!(said.contains("leaves no tabs"), "{said}");
+        // No deeper than its cone is high: 1.45 mm of slope at 30° a side.
+        let mut narrow = engraving(Side::On, Some(3.0), 0.0, false);
+        narrow.tools[1].diameter = 3.0;
+        assert_eq!(
+            reasons(&narrow),
+            "The cut goes 3 mm deep, but the cutting edges of \"60° V-groove Ø12 S6\" only reach 2.51 mm up from its tip."
+        );
+        narrow.steps[0].task = Task::Contour {
+            side: Side::On,
+            depth: Some(2.5),
+            start_depth: 0.0,
+            tabs: false,
+            tool_id: Some("t-vbit".into()),
+        };
+        assert!(build(&narrow, "j", Part::Pocket).is_ok());
+        // Nor deeper than its cutting edges are long.
+        narrow.tools[1].flute_length = Some(2.0);
+        assert!(reasons(&narrow).contains("only reach 2 mm up"));
+        // Shapes closer than the line is wide cannot be told apart.
+        let mut close = engraving(Side::Outside, Some(2.0), 0.0, false);
+        let design = close.design.as_mut().unwrap();
+        let mut second = design.regions[0].clone();
+        second.id = 7;
+        for p in &mut second.outer {
+            p[0] += 31.5;
+        }
+        design.regions.push(second);
+        design.width += 40.0;
+        close.steps[0].region_ids = vec![0, 7];
+        let said = reasons(&close);
+        assert!(said.contains("closer together than the line \"60° V-groove Ø12 S6\" cuts is wide (2.409 mm)"), "{said}");
+    }
+
+    #[test]
+    fn a_contour_with_a_v_bit_can_start_below_the_surface() {
+        let mut p = engraving(Side::On, Some(3.0), 1.0, false);
+        p.base.thickness = 8.0;
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let cuts = cuts(&preview.built);
+        let lowest = cuts.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((lowest + 3.0).abs() < 1e-9, "{lowest}");
+        // The file says how wide the wood above has to be gone: the cone
+        // at the surface, 3 mm above its 0.1 mm tip at 30° a side.
+        assert_eq!(
+            preview.built.before,
+            ["Make sure the wood above the start is gone at least 3.57 mm wide along the line: \"60° V-groove Ø12 S6\" is that wide at the surface."]
+        );
+        // No wider than the bit itself.
+        let mut narrow = p.clone();
+        narrow.tools[1].diameter = 3.0;
+        if let Task::Contour { depth, start_depth, .. } = &mut narrow.steps[0].task {
+            (*depth, *start_depth) = (Some(6.0), 4.0);
+        }
+        let before = build(&narrow, "j", Part::Pocket).unwrap().before.join(" | ");
+        assert!(before.contains("at least 3 mm wide"), "{before}");
+        // From the surface nothing has to be gone.
+        assert!(build(&engraving(Side::On, Some(2.0), 0.0, false), "j", Part::Pocket)
+            .unwrap()
+            .before
+            .is_empty());
+        // It has to start above where it ends.
+        let mut flat = engraving(Side::On, Some(3.0), 3.0, false);
+        flat.base.thickness = 8.0;
+        let reasons = build(&flat, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(reasons.contains("starts 3 mm deep"), "{reasons}");
+    }
+
+    /// The test board's project with an open line added to its drawing, id
+    /// 5, and the step set to cut `ids`.
+    fn with_line(mut p: Project, points: Vec<[f64; 2]>, ids: &[u32]) -> Project {
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: true,
+            id: 5,
+            color: None,
+            layer: 0,
+            outer: points,
+            holes: vec![],
+        });
+        p.steps[0].region_ids = ids.to_vec();
+        p
+    }
+
+    fn line_contour(depth: Option<f64>, start_depth: f64, tabs: bool, tool: &str) -> Project {
+        with_line(
+            op_project(Task::Contour {
+                side: Side::Outside,
+                depth,
+                start_depth,
+                tabs,
+                tool_id: Some(tool.into()),
+            }),
+            vec![[8.0, 15.0], [32.0, 15.0]],
+            &[5],
+        )
+    }
+
+    fn cuts_of(preview: &Preview) -> Vec<[f64; 3]> {
+        cuts(&preview.built)
+    }
+
+    /// How deep the simulated stock is cut at a point.
+    fn depth_at(map: &HeightMap, at: [f64; 2]) -> f64 {
+        let mut best = (f64::INFINITY, 0.0);
+        for iy in 0..map.ny {
+            for ix in 0..map.nx {
+                let d = distance(map.centre(ix, iy), at);
+                if d < best.0 {
+                    best = (d, map.at(ix, iy) as f64);
+                }
+            }
+        }
+        best.1
+    }
+
+    #[test]
+    fn a_contour_runs_an_end_mill_along_an_open_line_and_back() {
+        let preview = preview(&line_contour(Some(3.0), 0.0, false, "t-endmill"), "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        assert_eq!(preview.built.warnings, Vec::<String>::new());
+        // On the line whatever the side says: a line has no inside.
+        let cuts = cuts(&preview.built);
+        for q in &cuts {
+            assert!((q[1] - 15.0).abs() < 1e-9 && q[0] > 8.0 - 1e-9 && q[0] < 32.0 + 1e-9, "{q:?}");
+            assert!(q[2] >= -3.0 - 1e-9);
+        }
+        // Five passes of the row's 0.62 mm, one way and then the other.
+        let ends: Vec<(i64, i64)> = preview
+            .built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| !s.rapid && s.from[2] == s.to[2] && (s.from[0] - s.to[0]).abs() > 20.0)
+            .map(|s| (s.to[0].round() as i64, (s.to[2] * 1000.0).round() as i64))
+            .collect();
+        assert_eq!(ends, [(32, -600), (8, -1200), (32, -1800), (8, -2400), (32, -3000)]);
+        // The tool goes down along the line, not straight into the wood.
+        let descents: Vec<_> = preview
+            .built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| !s.rapid && s.to[2] < s.from[2] && s.to[2] < -0.6 - 1e-9)
+            .collect();
+        assert!(descents.len() >= 4, "{}", descents.len());
+        assert!(descents.iter().all(|s| (s.from[0] - s.to[0]).abs() > 1e-6));
+        // A slot as wide as the tool, to its depth from end to end: the
+        // way down leaves no wedge at either end.
+        let map = &preview.map;
+        for x in [8.0, 9.0, 20.0, 31.0, 32.0] {
+            assert!((depth_at(map, [x, 15.0]) + 3.0).abs() < 0.01, "at {x}");
+        }
+        assert!((depth_at(map, [20.0, 16.4]) + 3.0).abs() < 0.01);
+        assert_eq!(depth_at(map, [20.0, 17.0]), 0.0);
+        assert_eq!(depth_at(map, [5.0, 15.0]), 0.0);
+        assert_eq!(preview.built.shapes, Some([8.0, 15.0, 32.0, 15.0]));
+    }
+
+    #[test]
+    fn a_line_cut_through_the_stock_is_a_slot_without_tabs() {
+        let p = line_contour(None, 0.0, true, "t-endmill");
+        let bottom = p.base.thickness + Setup::of(&p, &p.steps[0]).through_cut;
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let lowest = cuts(&preview.built).iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        assert!((lowest + bottom).abs() < 1e-9, "{lowest}");
+        // Nothing is said of tabs or of a part coming loose: a line frees none.
+        assert_eq!(preview.built.warnings, Vec::<String>::new());
+        let before = preview.built.before.join(" | ");
+        assert!(before.contains("Put a spoilboard under the stock"), "{before}");
+        assert!(!before.contains("tape"), "{before}");
+    }
+
+    #[test]
+    fn a_v_bit_engraves_an_open_line() {
+        let p = with_line(
+            engraving(Side::Inside, Some(2.0), 0.0, false),
+            vec![[8.0, 8.0], [20.0, 8.0], [20.0, 20.0]],
+            &[5],
+        );
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        // Straight down at an end, then along the line and back.
+        let segments = &preview.built.interpreted.segments;
+        let descents: Vec<_> = segments
+            .iter()
+            .filter(|s| !s.rapid && s.from[2] != s.to[2])
+            .collect();
+        assert_eq!(descents.len(), 2);
+        assert!(descents.iter().all(|s| s.from[0] == s.to[0] && s.from[1] == s.to[1]));
+        let levels: Vec<i64> = segments
+            .iter()
+            .filter(|s| !s.rapid && s.from[2] == s.to[2])
+            .map(|s| (s.to[2] * 1000.0).round() as i64)
+            .collect();
+        assert_eq!(levels, [-1000, -1000, -2000, -2000]);
+        let map = &preview.map;
+        for at in [[8.0, 8.0], [14.0, 8.0], [20.0, 8.0], [20.0, 14.0], [20.0, 20.0]] {
+            assert!(depth_at(map, at) < -1.9, "at {at:?}");
+        }
+        assert_eq!(depth_at(map, [14.0, 10.0]), 0.0);
+    }
+
+    #[test]
+    fn a_contour_cuts_shapes_and_lines_together_and_a_line_can_start_lower() {
+        let mut p = line_contour(Some(3.0), 0.0, false, "t-endmill");
+        p.design.as_mut().unwrap().regions[2].outer = vec![[2.0, 28.0], [38.0, 28.0]];
+        p.steps[0].region_ids = vec![0, 5];
+        let both = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(both.problems, []);
+        let cuts = cuts(&both.built);
+        assert!(cuts.iter().any(|q| (q[1] - 28.0).abs() < 1e-9));
+        // The shape is cut on its outline too, though the step says outside:
+        // with a line among them there is one way to cut, on the line.
+        let on_shape: Vec<f64> = cuts
+            .iter()
+            .filter(|q| (q[1] - 28.0).abs() > 1e-9)
+            .map(|q| rectangle().distance_to_boundary([q[0], q[1]]))
+            .collect();
+        assert!(!on_shape.is_empty() && on_shape.iter().all(|d| *d < 0.01), "{on_shape:?}");
+        // Without the line the same step keeps to the outside of the shape.
+        p.steps[0].region_ids = vec![0];
+        let alone = preview(&p, "j", Part::Pocket).unwrap();
+        assert!(cuts_of(&alone).iter().all(|q| (rectangle().distance_to_boundary([q[0], q[1]]) - 1.5875).abs() < 0.11));
+
+        // Below the surface the file alone is simulated with the wood over
+        // the line gone, as over an outline.
+        let mut lowered = line_contour(Some(5.0), 3.0, false, "t-endmill");
+        lowered.base.thickness = 8.0;
+        let preview = preview(&lowered, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        assert!((depth_at(&preview.map, [20.0, 15.0]) + 5.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn only_a_contour_takes_open_lines() {
+        let pocket = |ids: &[u32]| {
+            with_line(
+                op_project(Task::Pocket {
+                    start_depth: 0.0,
+                    pattern: Pattern::Offset,
+                    direction: PassDirection::Longer,
+                    depth: 2.0,
+                    clearing_tool_ids: vec!["t-endmill".into()],
+                }),
+                vec![[8.0, 15.0], [32.0, 15.0]],
+                ids,
+            )
+        };
+        let reasons = build(&pocket(&[5]), "j", Part::Pocket).unwrap_err().join(" | ");
+        assert_eq!(
+            reasons,
+            "What is chosen is an open line, which only a contour can run along. Choose shapes with an area."
+        );
+        // Beside a shape it is left out, and said to be.
+        let built = build(&pocket(&[0, 5]), "j", Part::Pocket).unwrap();
+        assert!(built
+            .warnings
+            .contains(&"An open line is left out: only a contour can run along it.".to_string()));
+        let alone = build(&pocket(&[0]), "j", Part::Pocket).unwrap();
+        assert_eq!(built.gcode.lines().count(), alone.gcode.lines().count());
+        // A facing of lines alone does not face the whole stock instead,
+        // as one without any shapes does.
+        let facing = |ids: &[u32]| {
+            with_line(
+                op_project(Task::Facing {
+                    start_depth: 0.0,
+                    pattern: Pattern::Raster,
+                    direction: PassDirection::Longer,
+                    above: 0.0,
+                    above_auto: false,
+                    depth: 0.5,
+                    margin: 0.0,
+                    margin_auto: false,
+                    tool_id: Some("t-endmill".into()),
+                }),
+                vec![[8.0, 15.0], [32.0, 15.0]],
+                ids,
+            )
+        };
+        assert_eq!(build(&facing(&[5]), "j", Part::Pocket).unwrap_err().join(" | "), reasons);
+        assert!(build(&facing(&[]), "j", Part::Pocket).is_ok());
+        // Two lines are said as two.
+        let mut two = pocket(&[5, 6]);
+        let design = two.design.as_mut().unwrap();
+        let mut second = design.regions[2].clone();
+        second.id = 6;
+        design.regions.push(second);
+        assert!(build(&two, "j", Part::Pocket)
+            .unwrap_err()
+            .join(" | ")
+            .starts_with("All that is chosen are open lines"));
+        assert!(build(&pocket(&[]), "j", Part::Pocket).unwrap_err().join(" ").contains("no shapes"));
+    }
+
+    #[test]
+    fn a_contour_of_shapes_and_lines_through_the_stock_keeps_its_tabs_and_says_it_cuts_on_the_line() {
+        let mut p = line_contour(None, 0.0, true, "t-endmill");
+        p.steps[0].region_ids = vec![0, 5];
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let warnings = preview.built.warnings.join(" | ");
+        // The step says outside, and is cut on the outline: that is said.
+        assert!(
+            warnings.contains("The shapes are cut on their outlines, not outside them: an open line is among them"),
+            "{warnings}"
+        );
+        // The shape's tabs are left, the line has none, and the part is held.
+        assert!(warnings.contains("tabs 4 mm wide") || warnings.contains("tabs "), "{warnings}");
+        let before = preview.built.before.join(" | ");
+        assert!(before.contains("Put a spoilboard under the stock"), "{before}");
+        assert!(!before.contains("tape"), "{before}");
+        // On the line already, or with lines alone, there is nothing to say.
+        if let Task::Contour { side, .. } = &mut p.steps[0].task {
+            *side = Side::On;
+        }
+        assert!(!build(&p, "j", Part::Pocket).unwrap().warnings.join(" ").contains("not outside"));
+        let alone = line_contour(Some(2.0), 0.0, false, "t-endmill");
+        assert_eq!(build(&alone, "j", Part::Pocket).unwrap().warnings, Vec::<String>::new());
+        // A V-bit cuts shapes and lines together, each to its depth.
+        let mut engraved = with_line(engraving(Side::Inside, Some(2.0), 0.0, false), vec![[8.0, 28.0], [32.0, 28.0]], &[0, 5]);
+        engraved.design.as_mut().unwrap().height = 30.0;
+        let both = super::preview(&engraved, "j", Part::Pocket).unwrap();
+        assert_eq!(both.problems, []);
+        assert!(both.built.warnings.join(" ").contains("not inside them"));
+        assert!(depth_at(&both.map, [20.0, 28.0]) < -1.9);
+        assert!(depth_at(&both.map, [20.0, 5.0]) < -1.9);
+    }
+
     #[test]
     fn a_contour_can_start_below_the_surface() {
         let contour = |start_depth: f64, depth: Option<f64>, tabs: bool| {
@@ -7954,6 +8548,7 @@ pub(crate) mod tests {
     /// A circle drawn with 64 sides.
     fn drawn_circle(id: u32, at: [f64; 2], diameter: f64) -> DesignRegion {
         DesignRegion {
+            open: false,
             id,
             color: None,
             layer: 0,
@@ -8226,6 +8821,7 @@ pub(crate) mod tests {
         // lands outside it.
         let mut p = drill_project(Some(4.0), 0.0);
         p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
             id: 15,
             color: None,
             layer: 0,

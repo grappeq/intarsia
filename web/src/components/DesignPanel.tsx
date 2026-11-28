@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
-import { boxOf, trimBoard } from "../state/arrange";
+import { boxOf, linesOf, removeShapes, shapesFor, trimBoard, unusedLines } from "../state/arrange";
 import {
   DEFAULT_STOCK_COLOR,
   STEP_LABELS,
@@ -23,6 +23,11 @@ import {
   drillSection,
   tooDeepFor,
   drillReach,
+  contourSides,
+  contourWithTool,
+  grooveDepth,
+  grooveReach,
+  grooveWidth,
   MAX_PECK_PAUSE,
   fmt,
   backerShort,
@@ -71,6 +76,7 @@ import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
 import { DrillDiagram, type DrillHot } from "./DrillDiagram";
+import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
 import { CutOutFields, EntryFields, HeightFields, TabFields } from "./SetupFields";
@@ -142,15 +148,18 @@ function OnHiddenLayers({ ids }: { ids: number[] }) {
 }
 
 export function ReportNotes({ report }: { report: ImportReport }) {
-  const { importAgain } = useApp();
+  const { importAgain, project } = useApp();
+  const dispatch = useDispatch();
   const { joinGaps } = useFileActions();
   const notes: string[] = [];
   const within = report.joinedAt ?? 0.01;
-  if (report.openOutlines > 0) {
+  // The lines the drawing has now, and those of them no step runs along: only these are offered to be removed.
+  const lines = project.design ? linesOf(project.design) : [];
+  const unused = unusedLines(project);
+  // Said while the lines are there: once they are removed or closed, there is nothing to say of them.
+  if (report.openOutlines > 0 && lines.length > 0) {
     const one = report.openOutlines === 1;
-    notes.push(
-      `${report.openOutlines} outline${one ? " does" : "s do"} not close and ${one ? "was" : "were"} left out. Lines are joined where their ends meet within ${within} mm; close the gaps in the drawing program${report.joinable && importAgain ? ", or join wider gaps here" : ""}.`,
-    );
+    notes.push(`${report.openOutlines} outline${one ? " does" : "s do"} not close within ${within} mm: ${one ? "it" : "they"} came in as ${one ? "a line" : "lines"}, for a contour to run along.`);
   }
   if (report.joinedAt !== null && report.joinedAt !== undefined) {
     notes.push(`Ends were joined across gaps up to ${report.joinedAt} mm. Check that the outlines are as the drawing meant them.`);
@@ -186,6 +195,13 @@ export function ReportNotes({ report }: { report: ImportReport }) {
           <span className="muted">
             closes {offer.closes === report.openOutlines ? (offer.closes === 1 ? "it" : `all ${offer.closes}`) : `${offer.closes} of ${report.openOutlines}`}
           </span>
+        </li>
+      )}
+      {report.openOutlines > 0 && unused.length > 0 && (
+        <li>
+          <button type="button" className="small" onClick={() => dispatch({ type: "updateProject", update: (now) => removeShapes(now, unusedLines(now)) })}>
+            Remove {unused.length === 1 ? "the line" : `the ${unused.length} lines`} no step uses
+          </button>
         </li>
       )}
     </ul>
@@ -312,7 +328,7 @@ const OPERATION_HINTS: Record<StepType, string> = {
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that wood on it.",
 };
 
-function describeStep(step: Step): string {
+function describeStep(step: Step, design: Design | null = null): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
   const inlay = step.task;
   switch (inlay.type) {
@@ -325,7 +341,8 @@ function describeStep(step: Step): string {
     case "facing":
       return `Facing${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length === 0 ? "the whole stock" : `over ${shapes}`}`;
     case "contour":
-      return `Contour ${inlay.side === "on" ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
+      // With an open line among its shapes a contour runs on the line, whatever side it keeps.
+      return `Contour ${inlay.side === "on" || (design !== null && linesOf(design, step.regionIds).length > 0) ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
     case "chamfer":
       return `Chamfer or rounded edge${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
     case "drill":
@@ -353,7 +370,8 @@ function StepsSection({ design }: { design: Design }) {
   const owned = selection.filter((id) => owners.has(id)).length;
 
   const create = (type: StepType) => {
-    const step = newStep(type, selection, project.steps, defaults);
+    // Open lines go into a contour only.
+    const step = newStep(type, shapesFor(design, type, selection), project.steps, defaults);
     // Where the tool list leaves no choice, make it.
     const only = (kind: ToolKind) => {
       const ofKind = tools.filter((t) => t.kind === kind);
@@ -474,7 +492,7 @@ function StepsSection({ design }: { design: Design }) {
                   <StepSymbol step={step} />
                 </span>
                 <span className="job-name">{step.name}</span>
-                <span className="muted">{isSuppressed(step, project.steps) ? `Suppressed · ${describeStep(step)}` : describeStep(step)}</span>
+                <span className="muted">{isSuppressed(step, project.steps) ? `Suppressed · ${describeStep(step, project.design)}` : describeStep(step, project.design)}</span>
                 <span className="job-open" aria-hidden="true">
                   ›
                 </span>
@@ -627,7 +645,7 @@ function SuppressedNote({ step }: { step: Step }) {
 }
 
 function OpEditor({ step }: { step: Step }) {
-  const { project, defaults } = useApp();
+  const { project, defaults, tools } = useApp();
   const dispatch = useDispatch();
   const output = useOutput(step);
   const setup = stepSetup(step, project);
@@ -638,7 +656,8 @@ function OpEditor({ step }: { step: Step }) {
   if (isInlay(inlay)) return null;
   const label = STEP_LABELS[inlay.type];
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
-  const through = inlay.type === "contour" && inlay.depth === null;
+  // A contour cut with a V-bit engraves a line: no way through the stock, no tabs, no ramp.
+  const engraving = inlay.type === "contour" && resolveTool(inlay.toolId, tools, project)?.kind === "v_bit";
 
   const remove = () => {
     if (!confirm(`Delete "${step.name}"?`)) return;
@@ -696,55 +715,7 @@ function OpEditor({ step }: { step: Step }) {
               <PatternField value={inlay.pattern} onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
             </>
           )}
-          {inlay.type === "contour" && (
-            <>
-              <PictureChoice
-                label="The tool runs"
-                value={inlay.side}
-                onChange={(side: Side) => setInlay({ side })}
-                options={[
-                  { value: "outside", label: "Outside the shapes", picture: CONTOUR_PICTURES.outside },
-                  { value: "inside", label: "Inside the shapes", picture: CONTOUR_PICTURES.inside },
-                  { value: "on", label: "On the line", picture: CONTOUR_PICTURES.on },
-                ]}
-                hint={
-                  inlay.side === "outside"
-                    ? "The shapes are what is kept. A shape's holes are cut too, from inside them. To cut round the outside of a part only, add everything inside it to the operation as well."
-                    : inlay.side === "inside"
-                      ? "The shapes are cut away: the opening comes out their size, with inside corners rounded to the tool."
-                      : "The tool's centre follows the outline: the cut is as wide as the tool, half on each side of the line."
-                }
-              />
-              <div className="check-row">
-                <label className="check">
-                  <input type="checkbox" checked={through} onChange={(e) => setInlay({ depth: e.target.checked ? null : Math.min(3, project.base.thickness / 2) })} />
-                  Cut right through the stock
-                </label>
-                <HelpTip topic="throughCut" />
-              </div>
-              <div className="row">
-                {inlay.depth !== null && <NumberField label="Depth" unit="mm" min={0.01} value={inlay.depth} onChange={(v) => v !== undefined && setInlay({ depth: v })} />}
-                <StartDepthField value={inlay.startDepth} help="contourStart" onChange={(startDepth) => setInlay({ startDepth })} />
-                {/* Half the row, as beside a depth. */}
-                {inlay.depth === null && <span />}
-              </div>
-              {inlay.depth === null && (
-                <p className="derived">
-                  {fmt(project.base.thickness + setup.throughCut)} mm deep: the stock's {fmt(project.base.thickness)} mm and {fmt(setup.throughCut)} mm past its
-                  bottom. Put a spoilboard under it.
-                </p>
-              )}
-              <StartDepthNote start={inlay.startDepth} end={inlay.depth ?? project.base.thickness} what="cut" />
-              <div className="check-row">
-                <label className="check">
-                  <input type="checkbox" checked={inlay.tabs} onChange={(e) => setInlay({ tabs: e.target.checked })} />
-                  Leave tabs across the cut
-                </label>
-                <HelpTip topic="tabs" />
-              </div>
-              {through && !inlay.tabs && <p className="hint">Without tabs, what the cut frees comes loose on the last pass: hold it down with tape.</p>}
-            </>
-          )}
+          {inlay.type === "contour" && <ContourFields step={step} inlay={inlay} onChange={setInlay} />}
           {inlay.type === "chamfer" && (
             <>
               <PictureChoice
@@ -767,21 +738,29 @@ function OpEditor({ step }: { step: Step }) {
           <h3>{inlay.type === "pocket" ? "Tools" : "Tool"}</h3>
           <CutIn step={step} />
           {inlay.type === "pocket" && <ClearingTools label="End mills" ids={inlay.clearingToolIds} use="clearing" onChange={(ids) => setInlay({ clearingToolIds: ids })} />}
-          {(inlay.type === "facing" || inlay.type === "contour") && (
-            <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use={inlay.type} onChange={(id) => setInlay({ toolId: id })} />
+          {inlay.type === "facing" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="facing" onChange={(id) => setInlay({ toolId: id })} />}
+          {inlay.type === "contour" && (
+            <ToolPicker
+              label="End mill or V-bit"
+              kind={["flat_end", "v_bit"]}
+              noun="end mills or V-bits"
+              value={inlay.toolId}
+              use="contour"
+              onChange={(id) => setInlay(contourWithTool(inlay, resolveTool(id, tools, project), id, project.base.thickness))}
+            />
           )}
           {inlay.type === "chamfer" && (
             <ToolPicker label="V-bit or corner-rounding bit" kind={["v_bit", "corner_round"]} value={inlay.toolId} use="chamfer" onChange={(id) => setInlay({ toolId: id })} />
           )}
           {inlay.type === "drill" && (
-            <ToolPicker label="Drill or end mill" kind={["drill", "flat_end"]} noun="drills or end mills" value={inlay.toolId} use="drill" onChange={(id) => setInlay({ toolId: id })} />
+            <ToolPicker label="Drill or end mill" kind={["drill", "flat_end"]} startKind="drill" noun="drills or end mills" value={inlay.toolId} use="drill" onChange={(id) => setInlay({ toolId: id })} />
           )}
         </section>
 
         <section>
           <details className="more">
             <summary>
-              {inlay.type === "contour" ? "Clearances and tabs" : "Clearances"}
+              {inlay.type === "contour" && !engraving ? "Clearances and tabs" : "Clearances"}
               {!sameSetup(setup, defaults) ? " (changed)" : ""}
             </summary>
             <p className="hint">
@@ -792,8 +771,8 @@ function OpEditor({ step }: { step: Step }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            {inlay.type !== "chamfer" && inlay.type !== "drill" && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} />}
-            {(inlay.type === "contour" || inlay.type === "drill") && (
+            {inlay.type !== "chamfer" && inlay.type !== "drill" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} />}
+            {((inlay.type === "contour" && !engraving) || inlay.type === "drill") && (
               <>
                 {inlay.type === "contour" && <TabFields setup={setup} onChange={setSetup} />}
                 <div className="row setup-row">
@@ -1300,6 +1279,116 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
         help="drillPause"
         onChange={(v) => v !== undefined && onChange({ pause: v > 0 ? v : undefined })}
       />
+    </>
+  );
+}
+
+/**
+ * What a contour is cut as: the side the tool runs on, and how deep. With an
+ * end mill, right through the stock or to a depth, with tabs; with a V-bit, a
+ * line whose width and depth give each other, drawn in section.
+ */
+function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp; onChange: (change: Partial<ContourOp>) => void }) {
+  const { project, tools } = useApp();
+  const setup = stepSetup(step, project);
+  const chosen = resolveTool(inlay.toolId, tools, project);
+  const bit = chosen?.kind === "v_bit" ? chosen : undefined;
+  const thickness = project.base.thickness;
+  const start = inlay.startDepth ?? 0;
+  const through = inlay.depth === null;
+  // How deep the bit cuts below where the cut starts, and what that is too much for.
+  const cut = (inlay.depth ?? thickness) - start;
+  const reach = bit ? grooveReach(bit) : Infinity;
+  const short = bit !== undefined && !through && cut > reach + 1e-9;
+  const past = bit !== undefined && inlay.depth !== null && inlay.depth >= thickness;
+  const [hot, setHot] = useState<GrooveHot>(null);
+  const mark = (which: GrooveHot) => (focused: boolean) => setHot(focused ? which : null);
+  // With an open line among the shapes the contour runs on the line, for all of them: there is no side to choose.
+  const lines = project.design ? linesOf(project.design, step.regionIds).length : 0;
+  const onlyLines = lines > 0 && lines === step.regionIds.length;
+  return (
+    <>
+      {bit && inlay.depth !== null && <GrooveDiagram bit={bit} depth={inlay.depth} start={start} thickness={thickness} hot={hot} blocked={short || past || cut <= 0} />}
+      <PictureChoice
+        label="The tool runs"
+        // With an open line among the shapes all of them are cut on the line, as the core does it, whatever side the step keeps for when the line is gone.
+        value={lines > 0 ? "on" : inlay.side}
+        onChange={(side: Side) => onChange({ side })}
+        options={contourSides(lines > 0).map((option) => ({ ...option, picture: CONTOUR_PICTURES[option.value] }))}
+        hint={
+          bit || lines > 0
+            ? undefined
+            : inlay.side === "outside"
+              ? "The shapes are what is kept. A shape's holes are cut too, from inside them. To cut round the outside of a part only, add everything inside it to the operation as well."
+              : inlay.side === "inside"
+                ? "The shapes are cut away: the opening comes out their size, with inside corners rounded to the tool."
+                : "The tool's centre follows the outline: the cut is as wide as the tool, half on each side of the line."
+        }
+      />
+      {(!bit || through) && (
+        <div className="check-row">
+          <label className="check">
+            <input type="checkbox" checked={through} onChange={(e) => onChange({ depth: e.target.checked ? null : Math.min(3, thickness / 2) })} />
+            Cut right through the stock
+          </label>
+          <HelpTip topic="throughCut" />
+        </div>
+      )}
+      <div className="row">
+        {inlay.depth !== null && (
+          <NumberField label="Depth" unit="mm" min={0.01} value={inlay.depth} onChange={(v) => v !== undefined && onChange({ depth: v })} onFocusChange={mark("depth")} />
+        )}
+        {bit && inlay.depth !== null && (
+          <NumberField
+            label="Line width"
+            unit="mm"
+            min={0.01}
+            value={round2(grooveWidth(bit, cut))}
+            onChange={(v) => {
+              const deep = v === undefined ? 0 : grooveDepth(bit, v);
+              if (deep > 0) onChange({ depth: Math.round((start + deep) * 1000) / 1000 });
+            }}
+            onFocusChange={mark("width")}
+          />
+        )}
+        {!bit && <StartDepthField value={inlay.startDepth} help="contourStart" onChange={(startDepth) => onChange({ startDepth })} />}
+        {/* Half the row, as beside a depth. */}
+        {!bit && inlay.depth === null && <span />}
+      </div>
+      {bit && (
+        <div className="row">
+          <StartDepthField value={inlay.startDepth} help="contourStart" onChange={(startDepth) => onChange({ startDepth })} onFocusChange={mark("start")} />
+          <span />
+        </div>
+      )}
+      {!bit && inlay.depth === null && (
+        <p className="derived">
+          {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom. Put a spoilboard under it.
+        </p>
+      )}
+      {bit && through && <p className="hint warn">A V-bit does not cut through the stock.</p>}
+      {short && bit && (
+        <p className="hint warn">
+          Too deep for this bit: it cuts {fmt(round2(cut))} mm deep, and its cutting edges reach {fmt(Math.floor(reach * 100) / 100)} mm up from its tip.
+        </p>
+      )}
+      {past && inlay.depth !== null && (
+        <p className="hint warn">
+          {fmt(inlay.depth)} mm deep, and the stock is {fmt(thickness)} mm thick.
+        </p>
+      )}
+      <StartDepthNote start={inlay.startDepth} end={inlay.depth ?? thickness} what="cut" />
+      {(bit ? inlay.tabs : !onlyLines) && (
+        <div className="check-row">
+          <label className="check">
+            <input type="checkbox" checked={inlay.tabs} onChange={(e) => onChange({ tabs: e.target.checked })} />
+            Leave tabs across the cut
+          </label>
+          <HelpTip topic="tabs" />
+        </div>
+      )}
+      {bit && inlay.tabs && <p className="hint warn">A V-bit leaves no tabs.</p>}
+      {!bit && !onlyLines && through && !inlay.tabs && <p className="hint">Without tabs, what the cut frees comes loose on the last pass: hold it down with tape.</p>}
     </>
   );
 }
@@ -1841,7 +1930,7 @@ function ClearingTools(props: { label: string; ids: string[]; use: CutUse; onCha
   );
 }
 
-function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; noun?: string; value: string | null; use: CutUse; hint?: string; onChange: (id: string | null) => void }) {
+function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; startKind?: ToolKind; noun?: string; value: string | null; use: CutUse; hint?: string; onChange: (id: string | null) => void }) {
   const { tools, lists, project, activeStepId } = useApp();
   const dispatch = useDispatch();
   /** Chooses the tool, started on the profile for what it is chosen for. */
@@ -1858,6 +1947,7 @@ function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; noun?: 
       <ToolSelect
         label={props.label}
         kind={props.kind}
+        startKind={props.startKind}
         noun={props.noun ?? (Array.isArray(props.kind) ? "V-bits or corner-rounding bits" : props.kind === "v_bit" ? "V-bits" : "flat end mills")}
         value={chosen ? chosen.id : null}
         placeholder="Choose…"

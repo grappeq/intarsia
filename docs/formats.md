@@ -204,7 +204,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 3,
+  "formatVersion": 4,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -216,7 +216,11 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 3** is the current one. In version 2 every step said what it was cut in, under
+**Version 4** is the current one. It lets a region of the drawing be an open line
+(`open`). Nothing in a version 3 file changes on reading: the version is raised so that
+an older app refuses a file that may hold lines instead of closing them into areas.
+
+In version 2 every step said what it was cut in, under
 its `material`. The stock is one board, so version 3 says it once, under `base`, and a
 step's `material` is left for the wood of an inlay's plug or insert. A version 2 file is
 read by giving the stock the `material` of its first pocket, contour, chamfer or facing
@@ -224,7 +228,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 3, and a version of the app
+by renaming the two. Older files are written back as version 4, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -277,7 +281,7 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 | `width`, `height` | Size of the page, which is the stock, before `scale`. Both greater than 0. The first drawing sets them; the user can change them. |
 | `scale` | Uniform scale applied when the regions are used. Default 1. The app now writes 1: on opening a project it works any other scale into the regions and the page size. |
 | `mirror` | Flip the whole design left to right. Default false. The app now writes false: on opening a project it works a mirrored design into the regions. |
-| `regions` | The filled areas of the drawing. |
+| `regions` | The shapes of the drawing: filled areas, and open lines. |
 | `layers` | The drawing's layers, the top one first. May be missing: a drawing without layers is one layer, with the id 0, and is written without them. |
 
 ### Layer
@@ -296,15 +300,16 @@ layers lie on top of each other whole.
 
 ### Region
 
-One filled area: the unit the user selects.
+One shape, the unit the user selects: a filled area, or an open line.
 
 | Field | Meaning |
 |---|---|
 | `id` | Whole number, unique within the design. |
 | `color` | Fill colour in the drawing as `#rrggbb`, when it was a plain colour. |
 | `layer` | The id of the layer it is on, which must be in the design's `layers`. Default 0; not written when 0. Without `layers` it must be 0. |
-| `outer` | Outer boundary: a list of `[x, y]` points, counter-clockwise. The closing segment is implied. |
-| `holes` | Holes, each a list of points, clockwise. |
+| `outer` | Outer boundary: a list of `[x, y]` points, counter-clockwise. The closing segment is implied. Of an open line, its points from one end to the other, two or more: nothing joins the last to the first. |
+| `holes` | Holes, each a list of points, clockwise. None for an open line. |
+| `open` | `true` for an open line, which has no area: only a contour runs along it, on the line, and any other step leaves it out. Default `false`; not written when `false`. |
 
 Coordinates are unscaled millimetres with Y pointing up and the origin at the page's
 bottom-left corner. Curves have already been replaced by straight segments no further than
@@ -409,7 +414,19 @@ half its diameter beyond it. The tool travels `safeHeight` above the standing wo
 | `depth` | How deep the cut goes, greater than 0 and less than the stock's thickness; or `null` (default) for right through the stock, `throughCut` past its bottom. |
 | `startDepth` | How deep the cut starts: the wood above it, where the tool runs, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth`, or than the stock's thickness in a cut right through. Default 0; may be missing, and is not written when it is 0. |
 | `tabs` | Leave tabs across the cut, on the outer outline of each region. Default false. Their size is in the step's `setup`; in a cut that is not through they are no thicker than half its depth. |
-| `toolId` | The flat end mill, or `null` when not chosen yet. |
+| `toolId` | A flat end mill or a V-bit, or `null` when not chosen yet. |
+
+With an open line among the regions the whole contour is cut on the line, whatever `side`
+says, the closed regions too. A line is cut from one end to the
+other and back, a pass deeper each way: an end mill goes down along the stretch it cuts
+next, at the ramp angle, and a V-bit straight down. They get no tabs and no finishing pass.
+
+With a V-bit the contour engraves a line. Half its width at `startDepth` is the tip's radius
+plus (`depth` - `startDepth`) × tan(half the bit's angle), and that stands in for the tool's
+radius under `side`: `outside` and `inside` put the edge of the line on the outline. The bit
+goes straight down and round in passes of its row's stepdown, without a ramp or a finishing
+pass. A file is then made only with a `depth`, without `tabs`, and with `depth` -
+`startDepth` no more than the height of the bit's cone or its `fluteLength`.
 
 `task` for a chamfer: the top edge along the outlines of the regions, bevelled with a
 V-bit or rounded over with a corner-rounding bit.
@@ -508,7 +525,9 @@ Read by `crates/inlay-core/src/import/svg.rs`.
   the web between them. Outlines that cross or touch stay whole, one lying on the other.
   The same outline drawn twice is one shape.
 - Filled shapes are not cut this way: a filled shape drawn over another leaves both whole.
-- Left out, and reported after import: outlines without a fill that do not close, text
+- An outline without a fill that does not close, also after joining, comes in as an open
+  line on its layer, thinned to within 0.005 mm, and is counted in the report.
+- Left out, and reported after import: text
   that has not been converted to outlines, embedded images, and filled areas under
   0.01 mm².
 - Clip paths and masks are ignored: the full shape is imported.
@@ -547,11 +566,11 @@ text is Windows-1252 before AutoCAD 2007 (`AC1021`) and UTF-8 from it.
   within 0.01 mm whatever the unit.
 - Lines, arcs and curves are joined end to end where their ends are within 0.01 mm, and
   the shapes are the areas between the closed outlines, exactly as for an SVG drawing
-  made of outlines. Chains that do not close are left out and counted. When some were,
+  made of outlines. Chains that do not close come in as open lines and are counted. When some did,
   the import tries larger gaps, 0.02 mm to 2 mm, and offers the smallest that closes
   them all, or failing that the one that closes most, with how many it closes; taken,
   the drawing is brought in again with that gap. This holds for SVG drawings too.
-- A DXF file has no page. The base board is the extent of the shapes plus 5 mm on every
+- A DXF file has no page. The base board is the extent of the shapes and lines plus 5 mm on every
   side, with the work origin at its bottom-left corner.
 - Layers are kept, under their names, in the order their first entities appear, the last
   on top; an entity that names no layer is on layer `0`. Lines are joined, and outlines

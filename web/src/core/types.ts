@@ -237,8 +237,11 @@ export interface DesignRegion {
   color?: string;
   /** The id of the layer it is on. Missing for layer 0. */
   layer?: number;
+  /** The outline; of an open line, its points from one end to the other. */
   outer: Ring;
   holes: Ring[];
+  /** An open line and not a filled area: it has no inside, and only a contour runs along it. Missing for an area. */
+  open?: boolean;
 }
 
 /**

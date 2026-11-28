@@ -267,6 +267,56 @@ pub fn follow_depths(
     path.retract();
 }
 
+/// Takes the tool's centre along open `lines`, from one end of each to the
+/// other and back, a pass deeper each way, down from `p.start` to `p.depth`.
+/// The tool goes down along the stretch it is about to cut, at `p.ramp`, so
+/// that the pass itself takes what the way down left; with no ramp it goes
+/// straight down. No tabs and no finishing pass: a line has no part to hold
+/// and no wall to keep.
+///
+/// The lines are taken nearest first, each from its nearer end.
+pub fn follow_line(path: &mut PathBuilder, lines: &[Vec<Point>], p: &ProfileParams) {
+    let mut left: Vec<&Vec<Point>> = lines.iter().filter(|l| l.len() >= 2).collect();
+    let span = p.depth - p.start;
+    if span <= 0.0 {
+        return;
+    }
+    let passes = pass_count(span, p.stepdown);
+    while !left.is_empty() {
+        let at = path.position().map(|q| [q[0], q[1]]);
+        // How far the nearer end of a line is, and whether that is its last point.
+        let end = |line: &Vec<Point>| {
+            let (a, b) = (line[0], line[line.len() - 1]);
+            at.map_or((0.0, false), |at| {
+                let (da, db) = (distance(at, a), distance(at, b));
+                (da.min(db), db < da)
+            })
+        };
+        let next = (0..left.len())
+            .min_by(|&i, &j| end(left[i]).0.total_cmp(&end(left[j]).0))
+            .unwrap_or(0);
+        let line = left.remove(next);
+        let mut points = line.clone();
+        if end(line).1 {
+            points.reverse();
+        }
+        let mut above = p.start;
+        for k in 1..=passes {
+            let z = p.start + span * k as f64 / passes as f64;
+            // The way down ends where the pass begins, and comes along the
+            // stretch the pass cuts first.
+            let run: Vec<Point> = points.iter().rev().copied().collect();
+            ramp_in(path, &run, -above, -z, p.ramp, f64::INFINITY, p.feed, p.plunge);
+            for q in &points[1..] {
+                path.feed_to([q[0], q[1], -z], p.feed);
+            }
+            points.reverse();
+            above = z;
+        }
+        path.retract();
+    }
+}
+
 /// The ring's points from `start` round to `start` again, each with its
 /// distance along the ring.
 fn stations(ring: &Ring, start: usize) -> Vec<(Point, f64)> {

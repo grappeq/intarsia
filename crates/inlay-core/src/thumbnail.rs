@@ -23,6 +23,10 @@ pub struct Thumbnail {
     pub w: f64,
     pub h: f64,
     pub d: String,
+    /// The open lines, as a path of its own to stroke and not to fill. Not
+    /// written for a drawing without any.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub l: String,
 }
 
 /// The picture of a design; none for one without a size. The shapes of
@@ -44,7 +48,7 @@ pub fn thumbnail(design: &Design) -> Option<Thumbnail> {
     let rings: Vec<Ring> = design
         .regions
         .iter()
-        .filter(|r| !hidden.contains(&r.layer))
+        .filter(|r| !hidden.contains(&r.layer) && !r.open)
         .flat_map(|r| std::iter::once((&r.outer, false)).chain(r.holes.iter().map(|hole| (hole, true))))
         .map(|(ring, hole)| {
             let mut placed: Ring = ring.iter().map(place).collect();
@@ -54,14 +58,57 @@ pub fn thumbnail(design: &Design) -> Option<Thumbnail> {
             placed
         })
         .collect();
+    let lines: Vec<Vec<Point>> = design
+        .regions
+        .iter()
+        .filter(|r| !hidden.contains(&r.layer) && r.open)
+        .map(|r| r.outer.iter().map(place).collect())
+        .collect();
     let mut step = FIRST_STEP;
     loop {
         let (d, points) = path(&rings, step);
-        if points <= MOST_POINTS || step > SIDE {
-            return Some(Thumbnail { w: round(w), h: round(h), d });
+        let (l, more) = line_path(&lines, step);
+        if points + more <= MOST_POINTS || step > SIDE {
+            return Some(Thumbnail { w: round(w), h: round(h), d, l });
         }
         step *= 2.0;
     }
+}
+
+/// The open lines as one path, thinned as the rings are, each from its
+/// first point to its last: neither end is left out, and nothing closes it.
+fn line_path(lines: &[Vec<Point>], step: f64) -> (String, usize) {
+    let mut d = String::new();
+    let mut count = 0;
+    for line in lines {
+        let mut kept: Vec<Point> = Vec::new();
+        for p in line.iter().filter(|p| p[0].is_finite() && p[1].is_finite()) {
+            match kept.last() {
+                Some(last) if (p[0] - last[0]).hypot(p[1] - last[1]) < step => {}
+                _ => kept.push(*p),
+            }
+        }
+        // The line ends where it ends: its last point stands in for one
+        // kept just short of it.
+        if let Some(end) = line.iter().rev().find(|p| p[0].is_finite() && p[1].is_finite()) {
+            if kept.len() > 1 && kept[kept.len() - 1] != *end {
+                let last = kept.len() - 1;
+                kept[last] = *end;
+            }
+        }
+        // A line shorter than a step each way is too small to see.
+        if kept.len() < 2 {
+            continue;
+        }
+        for (i, p) in kept.iter().enumerate() {
+            d.push(if i == 0 { 'M' } else { 'L' });
+            d.push_str(&number(p[0]));
+            d.push(' ');
+            d.push_str(&number(p[1]));
+        }
+        count += kept.len();
+    }
+    (d, count)
 }
 
 /// The rings as one path, each point nearer than `step` to the last one
@@ -149,6 +196,7 @@ mod tests {
 
     fn square(id: u32, x: f64, y: f64, side: f64) -> DesignRegion {
         DesignRegion {
+            open: false,
             id,
             color: None,
             layer: 0,
@@ -167,6 +215,33 @@ mod tests {
         assert_eq!((t.w, t.h), (100.0, 50.0));
         // Y up at the bottom left becomes Y down: the square sits at the foot of the box.
         assert_eq!(t.d, "M0 50L10 50L10 40L0 40Z");
+    }
+
+    #[test]
+    fn open_lines_are_a_path_of_their_own_that_nothing_closes() {
+        let line = |id: u32, layer: u32, outer: Vec<Point>| DesignRegion { open: true, id, color: None, layer, outer, holes: vec![] };
+        let mut d = design(vec![
+            square(1, 0.0, 0.0, 20.0),
+            line(2, 0, vec![[40.0, 0.0], [40.0, 20.0], [60.0, 20.0]]),
+            line(3, 7, vec![[100.0, 0.0], [120.0, 0.0]]),
+            line(4, 0, vec![[80.0, 0.0], [80.05, 0.0]]),
+        ]);
+        d.layers = vec![Layer { id: 7, name: "Hidden".into(), hidden: true, locked: false, color: None }];
+        let t = thumbnail(&d).unwrap();
+        // The shapes are as without the lines; the lines stand beside them, the hidden and the tiny one left out.
+        assert_eq!(t.d, "M0 50L10 50L10 40L0 40Z");
+        assert_eq!(t.l, "M20 50L20 40L30 40");
+        let json = serde_json::to_string(&t).unwrap();
+        assert!(json.contains("\"l\":\"M20 50L20 40L30 40\""), "{json}");
+        // A drawing without lines says nothing of them.
+        let plain = serde_json::to_string(&thumbnail(&design(vec![square(1, 0.0, 0.0, 20.0)])).unwrap()).unwrap();
+        assert!(!plain.contains("\"l\""), "{plain}");
+        // A line ends at its last point, also where that lies within a step of the one before.
+        let ends = thumbnail(&design(vec![line(2, 0, vec![[0.0, 0.0], [100.0, 0.0], [100.6, 0.0]])])).unwrap();
+        assert_eq!(ends.l, "M0 50L50.3 50");
+        // A drawing of lines only still has its picture.
+        let only = thumbnail(&design(vec![line(2, 0, vec![[0.0, 0.0], [200.0, 100.0]])])).unwrap();
+        assert_eq!((only.d.as_str(), only.l.as_str()), ("", "M0 50L100 0"));
     }
 
     #[test]
@@ -229,7 +304,7 @@ mod tests {
                 [100.0 + 50.0 * a.cos(), 50.0 + 50.0 * a.sin()]
             })
             .collect();
-        let region = DesignRegion { id: 1, color: None, layer: 0, outer: circle, holes: vec![] };
+        let region = DesignRegion { open: false, id: 1, color: None, layer: 0, outer: circle, holes: vec![] };
         let t = thumbnail(&design(vec![region])).unwrap();
         let points = t.d.matches(['M', 'L']).count();
         assert!(points > 50 && points <= MOST_POINTS, "{points}");

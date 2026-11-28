@@ -33,7 +33,7 @@ the only machines the app writes for.
 | Number | Where | Now | What it does | Why not yet |
 |---|---|---|---|---|
 | Simulation grid | `build.rs`, the call of `cell_for` | about 2 million cells, none finer than 0.05 mm | How fine the simulation is, and so how exact the fit check is. | The roadmap's tiles and finer pass over a region replace it. |
-| Join gap on import | `import/join.rs` `JOIN_GAP` | 0.01 mm | Line ends closer than this are joined into closed outlines. | Better offered when outlines were left out than kept as a setting. On the roadmap. |
+| Join gap on import | `import/join.rs` `JOIN_GAP` | 0.01 mm | Line ends closer than this are joined into closed outlines. | Better offered when outlines stay open than kept as a setting. On the roadmap. |
 | Border round a DXF | `import/dxf.rs` `PAGE_MARGIN` | 5 mm | A DXF has no page, so the stock is the drawing plus this on every side. | The stock's size can be changed after import. |
 | Finishing pass stepdown | `ops/clear.rs` `finish_walls` | one tool diameter | The pass that finishes walls goes down in steps as deep as the tool is wide, not by the tool's own stepdown. | To decide with "cutting settings shown in the operation". |
 | Fewest tabs | `ops/profile.rs` | 3 | An outline gets at least three tabs however far apart they are set. | No one has needed otherwise. |

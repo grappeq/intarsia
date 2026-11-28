@@ -305,10 +305,12 @@ the app's" beside it, and "Back to the app's values" puts them all back.
 Use **Import drawing** or drop the files on the window. The app reads SVG and DXF, and
 takes several files at once.
 
-- Shapes must be filled, or drawn as lines that join into closed outlines. Lines are
-  joined where their ends meet within 0.01 mm. When outlines were left out because they
-  do not close, the notes after the import offer to join larger gaps, up to 2 mm, and say
-  how many outlines that closes.
+- Shapes are filled, or drawn as lines that join into closed outlines. Lines are
+  joined where their ends meet within 0.01 mm. An outline that still does not close comes
+  in as an **open line**: it has no area, so only a contour can run along it, to engrave
+  it or cut a slot. The notes after the import say how many came in so, offer to join
+  larger gaps, up to 2 mm, with how many outlines that closes, and have a button that
+  removes the lines.
 - In a drawing made of outlines only, as CAD programs export, the shapes are the areas
   between the lines. A circle drawn around six shapes is the web between them. Outlines
   that cross or touch each other stay whole, one lying on the other.
@@ -416,9 +418,9 @@ percentage are behind its **⋯** button, and the "mm" after the number boxes is
 
 ### Drawing shapes
 
-While editing, the toolbar's **Draw** group holds three shapes: rectangle, ellipse and
-polygon. Choose one and drag on the stock. The line under the drawing gives the shape's
-size as you drag.
+While editing, the toolbar's **Draw** group holds three shapes, rectangle, ellipse and
+polygon, and the line. Choose a shape and drag on the stock. The line under the drawing
+gives the shape's size as you drag.
 
 - **Rectangle** and **ellipse** fill the box you drag out. Shift makes a square or a
   circle; Ctrl draws from the middle instead of from a corner. A rectangle takes a
@@ -426,7 +428,18 @@ size as you drag.
 - **Polygon** is dragged from its middle to one of its corners, so the drag sets both
   the size and which way the shape points. Shift turns it in steps of 15°. It takes its
   number of *sides*.
-- Escape during a drag abandons the shape; Escape otherwise puts the tool away.
+- **Line** is clicked point after point and left open. Enter or a double click ends it,
+  Backspace takes the last point back, and Shift keeps a stretch to steps of 15°. A
+  point put down near a point or a line that is drawn snaps to it, the point first, and
+  a ring shows where; Ctrl or Alt puts it exactly where the pointer is. A click back on
+  the line's first point closes it: it is then a shape with an area, like any other. The
+  line under the drawing gives its length. A line is a stroke without an area: a contour
+  runs along it, and no other step takes it.
+- Escape during a drag abandons the shape, and drops a line that is being drawn; Escape
+  otherwise puts the tool away.
+
+The panel beside the drawing shows the mouse and keys of what is being done: of the tool
+chosen, of the selection, or of picking shapes.
 
 The shape comes in selected and the tool is put away, so that its exact size and place
 can be typed in W, H, X and Y at once. Choose the tool again for the next one, or copy
@@ -662,7 +675,7 @@ click adds a shape to it or takes it away.
   begins the clearing below the surface, for a deeper pocket in the floor of another:
   nothing is cut above it, and the wood there must be gone over the shapes. Its file alone
   is simulated with that wood taken out.
-- **Contour**: takes an end mill along the outlines. *Outside the shapes* keeps the shapes:
+- **Contour**: takes an end mill or a V-bit along the outlines. *Outside the shapes* keeps the shapes:
   the tool runs round them, and inside their holes. To cut round the outside of a part
   only, add everything inside it to the operation too. *Inside the shapes* cuts them away,
   leaving an opening of their size. *On the line* puts the tool's centre on the outline.
@@ -671,6 +684,18 @@ click adds a shape to it or takes it away.
   floor of a pocket or one that goes on where another stopped: nothing is cut above it,
   and the wood there must be gone where the tool runs. Its file alone is simulated with
   that wood taken out.
+  With a **V-bit** the contour engraves a line. The line is as wide as its depth makes
+  it, so the panel has a "Line width" beside the depth: typing in either sets the other,
+  and a picture shows both. What is kept is the depth, so another V-bit cuts as deep and
+  another width. *Outside* and *Inside* put the edge of the line on the outline.
+  With an **open line** among the shapes the whole contour runs on the line, and the
+  other two sides are greyed out, and the file warns where the step was set to another
+  side: put shapes to be cut outside or inside in a contour of their own. Tabs are left
+  on closed shapes only: a line has no part to hold. A line is cut back and forth, a pass
+  deeper each way, without tabs: with a V-bit an engraved line, with an end mill a slot
+  as wide as the tool. A V-bit
+  goes straight down, a pass at a time, does not cut through the stock and leaves no
+  tabs; it cuts no deeper than its cone is high or its cutting edges are long.
 - **Chamfer**: shapes the top edge along the outlines. With a V-bit the edge is bevelled
   to the width given. With a corner-rounding (fillet) bit it is rounded over to the bit's
   own radius, and there is no width to give. Choose the side where the wood has been cut
@@ -991,8 +1016,9 @@ app comes with no warranty: what a file does on your machine is your responsibil
 - It does not pack inserts to save wood.
 - A file's own 3D view does not show wood standing above the stock's surface, such as a
   glued-in plug. "Stock, step by step" does, once the glue-up is a step of the list.
-- It does not snap or align shapes, so a second drawing is placed by eye or by typed
-  position.
-- It draws rectangles, ellipses and polygons, and nothing freer: no pen, no
+- It does not snap or align shapes to each other, so a second drawing is placed by eye
+  or by typed position. Only the points of a line snap as it is drawn.
+- It draws rectangles, ellipses, polygons and lines of straight stretches, and nothing
+  freer: no curves, no
   editing of an outline's points, no joining or cutting of one shape with another, and no
   text.

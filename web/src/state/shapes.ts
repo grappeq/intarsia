@@ -1,6 +1,7 @@
-// Shapes drawn in the app: rectangles, ellipses and regular polygons.
-// Each is made as an outline of straight runs, like an imported one, in the
-// design's millimetres with Y up, counter-clockwise.
+// Shapes drawn in the app: rectangles, ellipses and regular polygons, each
+// made as an outline of straight runs, like an imported one, in the design's
+// millimetres with Y up, counter-clockwise; and open lines, drawn point by
+// point.
 
 import type { Ring } from "../core/types";
 
@@ -13,7 +14,7 @@ export const SMALLEST_DRAWN = 0.5;
 /** Shift turns a polygon in steps of this, degrees. */
 export const TURN_STEP = 15;
 
-export type DrawTool = "rectangle" | "ellipse" | "polygon";
+export type DrawTool = "rectangle" | "ellipse" | "polygon" | "line";
 
 /** What the drawing tools take besides the drag. */
 export interface DrawOptions {
@@ -141,4 +142,120 @@ export function drawnRing(tool: DrawTool, options: DrawOptions, from: Point, to:
   const y1 = centred || dy >= 0 ? ay + h : ay;
   if (x1 - x0 < SMALLEST_DRAWN || y1 - y0 < SMALLEST_DRAWN) return null;
   return tool === "rectangle" ? rectangleRing(x0, y0, x1, y1, options.corner) : ellipseRing(x0, y0, x1, y1);
+}
+
+/**
+ * Where the next point of a line goes when the pointer is at `to`: there,
+ * or with `even` (Shift) in the nearest direction of 15° from the last point,
+ * as far from it as the pointer is.
+ */
+export function linePoint(points: Ring, to: Point, even: boolean): Point {
+  const last = points[points.length - 1];
+  if (!even || !last) return to;
+  const [dx, dy] = [to[0] - last[0], to[1] - last[1]];
+  const step = (TURN_STEP * Math.PI) / 180;
+  const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+  const length = Math.hypot(dx, dy);
+  // The quarter turns come out exact, so that a line drawn straight is straight.
+  const quarter = Math.round(angle / (Math.PI / 2));
+  const exact = Math.abs(angle - (quarter * Math.PI) / 2) < 1e-9;
+  const k = ((quarter % 4) + 4) % 4;
+  const [cos, sin] = exact ? [[1, 0, -1, 0][k], [0, 1, 0, -1][k]] : [Math.cos(angle), Math.sin(angle)];
+  return [last[0] + length * cos, last[1] + length * sin];
+}
+
+/** What is done to a line while it is drawn: a click adds a point, Backspace takes the last one back. */
+export type LineStep = { type: "add"; to: Point; even: boolean; within?: number } | { type: "back" };
+
+/**
+ * The points of a line being drawn after a step. A click on the last point
+ * adds nothing: the second click of a double click lands there, or `within`
+ * of there, mm, as far as a hand moves between the two.
+ */
+export function lineAfter(points: Ring, step: LineStep): Ring {
+  if (step.type === "back") return points.slice(0, -1);
+  const next = linePoint(points, step.to, step.even);
+  const last = points[points.length - 1];
+  if (last && Math.hypot(next[0] - last[0], next[1] - last[1]) <= Math.max(step.within ?? 0, 1e-9)) return points;
+  return [...points, next];
+}
+
+/** The line as it is added to the drawing, or null while it is no line yet: fewer than two points, or shorter than the smallest shape. */
+export function drawnLine(points: Ring): Ring | null {
+  const out: Ring = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) out.push(p);
+  }
+  let length = 0;
+  for (let i = 1; i < out.length; i++) length += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]);
+  return out.length >= 2 && length >= SMALLEST_DRAWN ? out : null;
+}
+
+/** Where a point of a line was put: on a point that is there already, on a line, or where the pointer is. */
+export interface Snap {
+  point: Point;
+  to: "point" | "line" | null;
+}
+
+/**
+ * The point of a line snapped to what is drawn: to the nearest point of a
+ * shape or a line within `within`, mm, or failing that to the nearest place
+ * on one of their stretches. `own` are the points of the line being drawn:
+ * all but its last are snapped to as well, so that it can close on itself or
+ * meet itself, and so are its stretches but the last, which the new point
+ * continues. Points win over stretches: a corner is what is meant near one.
+ */
+export function snapPoint(shapes: { outer: Ring; holes: Ring[]; open?: boolean }[], own: Ring, to: Point, within: number): Snap {
+  if (!(within > 0)) return { point: to, to: null };
+  // Every run of points, and whether its last point joins its first.
+  const runs: { points: Ring; closed: boolean }[] = shapes.flatMap((shape) => [
+    { points: shape.outer, closed: !shape.open },
+    ...shape.holes.map((hole) => ({ points: hole, closed: true })),
+  ]);
+  runs.push({ points: own.slice(0, -1), closed: false });
+  const far = (p: Point) => Math.hypot(p[0] - to[0], p[1] - to[1]);
+  let best: Point | null = null;
+  for (const run of runs) for (const p of run.points) if (far(p) <= within && (!best || far(p) < far(best))) best = p;
+  if (best) return { point: [best[0], best[1]], to: "point" };
+  for (const run of runs) {
+    const count = run.closed ? run.points.length : run.points.length - 1;
+    for (let i = 0; i < count; i++) {
+      const a = run.points[i];
+      const b = run.points[(i + 1) % run.points.length];
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const length2 = dx * dx + dy * dy;
+      if (!(length2 > 0)) continue;
+      const t = Math.max(0, Math.min(1, ((to[0] - a[0]) * dx + (to[1] - a[1]) * dy) / length2));
+      const on: Point = [a[0] + t * dx, a[1] + t * dy];
+      if (far(on) <= within && (!best || far(on) < far(best))) best = on;
+    }
+  }
+  return best ? { point: best, to: "line" } : { point: to, to: null };
+}
+
+/**
+ * The outline a drawn line makes when it ends where it began, as one snapped
+ * back to its first point does: its points once round, without the last,
+ * which repeats the first. Null for a line that stays open, or that comes
+ * back with fewer than three corners, which encloses nothing.
+ */
+export function closedLine(points: Ring): Ring | null {
+  const line = drawnLine(points);
+  if (!line || line.length < 4) return null;
+  const [first, last] = [line[0], line[line.length - 1]];
+  if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 1e-9) return null;
+  const ring = line.slice(0, -1);
+  // As large as the smallest shape that can be drawn, across and up.
+  for (const k of [0, 1]) {
+    const along = ring.map((p) => p[k]);
+    if (Math.max(...along) - Math.min(...along) < SMALLEST_DRAWN) return null;
+  }
+  // Some area: a line that goes out and back along itself is still a line.
+  let area = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(area) / 2 > 1e-6 ? ring : null;
 }

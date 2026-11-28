@@ -104,8 +104,8 @@ pub(crate) fn layers_named(names: Vec<String>) -> Vec<Layer> {
     layers
 }
 
-/// Leaves out the layers that have no shapes, such as one whose only lines
-/// did not close, and numbers the rest from 0 in their order.
+/// Leaves out the layers that have no shapes or lines, and numbers the rest
+/// from 0 in their order.
 pub(crate) fn only_used_layers(regions: &mut [DesignRegion], names: Vec<String>) -> Vec<String> {
     let used: Vec<u32> = (0..names.len() as u32)
         .filter(|id| regions.iter().any(|r| r.layer == *id))
@@ -285,8 +285,20 @@ impl Importer {
                 usvg::FillRule::EvenOdd => FillRule::EvenOdd,
             };
             // A fill closes every subpath whether or not the path says so.
-            let rings = self.rings(path).into_iter().map(|(ring, _)| ring);
-            (rings.collect(), color(fill.paint()), rule)
+            // Not a stroked run that encloses nothing, such as a `<line>`
+            // left with the fill every element starts with: a fill paints
+            // nothing of it, and what was drawn is a line.
+            let stroked = path.stroke().is_some();
+            let layer = self.layer();
+            let mut rings = Vec::new();
+            for (ring, closed) in self.rings(path) {
+                if stroked && !closed && ring_area(&ring).abs() < MIN_REGION_AREA {
+                    self.open.push((ring, layer));
+                } else {
+                    rings.push(ring);
+                }
+            }
+            (rings, color(fill.paint()), rule)
         } else if let Some(stroke) = path.stroke() {
             // An outline drawing: the shape is what the closed outlines enclose.
             // Even-odd makes an outline inside another one a hole, whichever
@@ -313,7 +325,8 @@ impl Importer {
     }
 
     /// Joins the outlines that do not close on their own end to end. Those
-    /// that close that way become shapes; the rest are reported.
+    /// that close that way become shapes; the rest are kept as open lines,
+    /// and counted in the report.
     fn join_open_outlines(&mut self, gap: f64) {
         let open = std::mem::take(&mut self.open);
         let mut layers: Vec<u32> = open.iter().map(|(_, layer)| *layer).collect();
@@ -330,6 +343,18 @@ impl Importer {
             self.report.open_outlines += joined.open;
             for ring in joined.closed {
                 self.add_shapes(vec![ring], None, FillRule::EvenOdd, true, layer);
+            }
+            // What stays open is kept as a line, for a contour to run along.
+            for line in joined.lines {
+                self.regions.push(DesignRegion {
+                    open: true,
+                    id: self.regions.len() as u32,
+                    color: None,
+                    layer,
+                    outer: line,
+                    holes: Vec::new(),
+                });
+                self.outlines.push(false);
             }
             by_layer.push(pieces);
         }
@@ -364,6 +389,7 @@ impl Importer {
                 continue;
             }
             self.regions.push(DesignRegion {
+                open: false,
                 id: self.regions.len() as u32,
                 color: color.clone(),
                 layer,
@@ -430,6 +456,7 @@ impl Importer {
             for piece in difference(&around.shape, &inside) {
                 if piece.area() >= MIN_REGION_AREA {
                     out.push(DesignRegion {
+                        open: false,
                         id: 0,
                         color: region.color.clone(),
                         layer: region.layer,
@@ -721,16 +748,28 @@ mod tests {
 
     #[test]
     fn a_layer_without_shapes_is_left_out_and_names_are_told_apart() {
-        // The first layer holds only a line that does not close: the drawing is on one layer.
+        // The first layer holds nothing that is read: the drawing is on one layer.
+        let empty = LAYERED.replace(
+            r#"<rect x="10" y="10" width="60" height="60"/>"#,
+            r#"<text x="5" y="20">Hello</text>"#,
+        );
+        let out = import(&empty);
+        assert!(out.design.layers.is_empty());
+        assert_eq!(out.design.regions.len(), 2);
+        assert!(out.design.regions.iter().all(|r| r.layer == 0));
+
+        // A layer whose only line does not close keeps it, as a line.
         let open = LAYERED.replace(
             r#"<rect x="10" y="10" width="60" height="60"/>"#,
             r#"<path d="M10 10 L50 10 L50 50"/>"#,
         );
         let out = import(&open);
         assert_eq!(out.report.open_outlines, 1);
-        assert!(out.design.layers.is_empty());
-        assert_eq!(out.design.regions.len(), 2);
-        assert!(out.design.regions.iter().all(|r| r.layer == 0));
+        assert_eq!(out.design.layers.len(), 2);
+        let lines: Vec<&DesignRegion> = out.design.regions.iter().filter(|r| r.open).collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].outer.len(), 3);
+        assert!(out.design.regions.iter().filter(|r| !r.open).all(|r| r.layer != lines[0].layer));
 
         let twice = LAYERED.replace("Outline", "Leaves");
         let names: Vec<String> = import(&twice)
@@ -870,6 +909,28 @@ mod tests {
     }
 
     #[test]
+    fn a_stroked_line_left_with_a_fill_is_still_a_line() {
+        // Every element is filled unless it says otherwise: a line drawn
+        // with a stroke only is, and its fill paints nothing.
+        let out = import(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="20mm" viewBox="0 0 60 20">
+                 <line x1="10" y1="10" x2="50" y2="10" stroke="black"/>
+                 <path d="M10 15 L50 15" stroke="black"/>
+                 <polyline points="2,2 8,2 8,8" stroke="black"/>
+                 <path d="M20 2 L28 2" fill="black"/></svg>"#,
+        );
+        let lines: Vec<&DesignRegion> = out.design.regions.iter().filter(|r| r.open).collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| l.outer.len() == 2));
+        assert_eq!(out.report.open_outlines, 2);
+        // A run that encloses an area is filled, as a fill paints it; and a
+        // line without a stroke is nothing that was drawn.
+        let areas: Vec<&DesignRegion> = out.design.regions.iter().filter(|r| !r.open).collect();
+        assert_eq!(areas.len(), 1);
+        assert_close(area(areas[0]), 18.0, 1e-2);
+    }
+
+    #[test]
     fn open_filled_paths_are_closed() {
         let out = import(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">
@@ -889,10 +950,16 @@ mod tests {
                  <rect x="30" y="30" width="10" height="10"/></svg>"#,
         );
         assert_eq!(
-            out.design.regions.len(),
+            out.design.regions.iter().filter(|r| !r.open).count(),
             1,
             "only the visible, filled, cuttable rectangle"
         );
+        // The outline that does not close is kept as a line, and counted.
+        let line = out.design.regions.iter().find(|r| r.open).unwrap();
+        assert_eq!(line.outer.len(), 3);
+        for (p, q) in line.outer.iter().zip([[0.0, 50.0], [10.0, 50.0], [10.0, 40.0]]) {
+            assert!(distance(*p, q) < 1e-5, "{p:?}");
+        }
         assert_eq!(
             out.report,
             ImportReport {
@@ -915,13 +982,18 @@ mod tests {
                  <path d="M20 0H30V10H20V0" fill="none" stroke="black"/>
                  <path d="M40 0H50V10H40" fill="none" stroke="black"/></svg>"##,
         );
-        assert_eq!(out.design.regions.len(), 2);
+        assert_eq!(out.design.regions.len(), 3);
         assert_eq!(out.design.regions[0].color.as_deref(), Some("#0000ff"));
-        for region in &out.design.regions {
+        for region in out.design.regions.iter().filter(|r| !r.open) {
             assert_close(area(region), 100.0, 1e-2);
             assert!(ring_area(&region.outer) > 0.0);
         }
+        // The one left open is a line of its four points, not a shape.
         assert_eq!(out.report.open_outlines, 1);
+        let lines: Vec<&DesignRegion> = out.design.regions.iter().filter(|r| r.open).collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].outer.len(), 4);
+        assert!(lines[0].holes.is_empty());
     }
 
     #[test]

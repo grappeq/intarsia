@@ -63,7 +63,7 @@ export function useFileActions() {
             }
           : report;
         if (design.regions.length === 0) {
-          failed.push(`No closed shapes were found in ${file.name}. The app needs filled shapes, or lines that join into closed outlines.`);
+          failed.push(`No shapes or lines were found in ${file.name}.`);
           continue;
         }
         dispatch({ type: "addDrawing", design, replace: replace && read.length === 0 });

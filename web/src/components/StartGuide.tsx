@@ -81,7 +81,7 @@ export function StartGuide() {
         <li>
           <h2>Bring in a drawing</h2>
           <p>
-            One or more SVG or DXF files with filled shapes, or lines that join into closed outlines. Convert text to outlines first. You can also
+            One or more SVG or DXF files with filled shapes, lines that join into closed outlines, or open lines to engrave. Convert text to outlines first. You can also
             drop the files anywhere on this window. The first drawing sets the size of the stock, which you can change afterwards.
           </p>
           {importReport && <ReportNotes report={importReport} />}

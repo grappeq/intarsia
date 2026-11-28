@@ -33,6 +33,7 @@ const DRAW_TOOLS: { tool: DrawTool; label: string; how: string }[] = [
   { tool: "rectangle", label: "Rectangle", how: "Drag on the stock. Shift: a square. Ctrl: from the middle." },
   { tool: "ellipse", label: "Ellipse or circle", how: "Drag on the stock. Shift: a circle. Ctrl: from the middle." },
   { tool: "polygon", label: "Polygon", how: "Drag from the middle to a corner. Shift: steps of 15°." },
+  { tool: "line", label: "Line", how: "Click point after point. Enter or a double click ends it. Shift: steps of 15°. Ctrl: no snapping." },
 ];
 
 /**

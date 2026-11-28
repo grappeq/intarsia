@@ -678,6 +678,17 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
   // A step done by hand has no shapes of its own.
   if (active && isByHand(active.task)) return state;
   if (active) {
+    // An open line has no area: only a contour runs along it.
+    const line = state.project.design?.regions.find((r) => r.id === id)?.open === true;
+    if (line && active.task.type !== "contour" && !active.regionIds.includes(id)) {
+      return {
+        ...state,
+        notice: {
+          kind: "info",
+          text: "That is an open line. Only a contour can run along it.",
+        },
+      };
+    }
     // A shape is one wood, so one inlay; a plain operation takes any shape.
     if (isInlay(active.task) && owner && owner.id !== active.id) {
       return {

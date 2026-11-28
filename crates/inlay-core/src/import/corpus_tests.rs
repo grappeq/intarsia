@@ -87,14 +87,25 @@ fn every_drawing_imports_as_its_manifest_entry_says() {
             }
         };
         let (design, report) = (&out.design, &out.report);
-        if design.regions.len() != case.regions {
+        let areas = design.regions.iter().filter(|r| !r.open).count();
+        if areas != case.regions {
             fail(format!(
                 "{} shapes, expected {}",
-                design.regions.len(),
+                areas,
                 case.regions
             ));
         }
-        let area: f64 = design.regions.iter().map(|r| r.to_region().area()).sum();
+        // Every outline that stays open is kept as a line.
+        let lines = design.regions.iter().filter(|r| r.open).count();
+        if lines != case.open as usize {
+            fail(format!("{lines} lines kept, expected {}", case.open));
+        }
+        let area: f64 = design
+            .regions
+            .iter()
+            .filter(|r| !r.open)
+            .map(|r| r.to_region().area())
+            .sum();
         let tolerance = case.tolerance.unwrap_or(0.005);
         if (area - case.area).abs() > tolerance * case.area {
             fail(format!("area {area:.3} mm², expected {:.3}", case.area));
@@ -153,7 +164,12 @@ fn every_drawing_imports_as_its_manifest_entry_says() {
                     && p[0] < design.width + 0.01
                     && p[1] < design.height + 0.01
             });
-            if region.outer.len() < 3 || ring_area(&region.outer) <= 0.0 || !on_page {
+            let formed = if region.open {
+                region.outer.len() >= 2 && region.holes.is_empty()
+            } else {
+                region.outer.len() >= 3 && ring_area(&region.outer) > 0.0
+            };
+            if !formed || !on_page {
                 fail(format!("shape {} is malformed or off the page", region.id));
             }
         }
@@ -248,6 +264,7 @@ fn largest(import: &SvgImport, count: usize) -> Vec<u32> {
         .design
         .regions
         .iter()
+        .filter(|r| !r.open)
         .map(|r| (r.id, r.to_region().area()))
         .collect();
     regions.sort_by(|a, b| b.1.total_cmp(&a.1));

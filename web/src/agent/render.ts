@@ -40,7 +40,8 @@ export function drawingSvg(project: Project, width: number): { svg: string; widt
   const px = (x: number) => round(pad + (x - x0) * s);
   // The drawing's Y points up, the picture's down.
   const py = (y: number) => round(pad + 22 + (y1 - y) * s);
-  const path = (ring: [number, number][]) => ring.map(([x, y], i) => `${i === 0 ? "M" : "L"}${px(x)} ${py(y)}`).join("") + "Z";
+  const run = (ring: [number, number][]) => ring.map(([x, y], i) => `${i === 0 ? "M" : "L"}${px(x)} ${py(y)}`).join("");
+  const path = (ring: [number, number][]) => run(ring) + "Z";
 
   const owners = regionOwners(project.steps);
   const wood = stockColor(project);
@@ -53,6 +54,8 @@ export function drawingSvg(project: Project, width: number): { svg: string; widt
   const shapes = regions
     .map((r) => {
       const owner = owners.get(r.id);
+      // An open line is a stroke, from end to end: nothing closes it and nothing fills it.
+      if (r.open) return `<path d="${run(r.outer)}" fill="none" stroke="#2b2114" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
       const fill = owner && isInlay(owner.task) ? stepColor(owner, project.steps) : "#ffffff";
       return `<path d="${[r.outer, ...r.holes].map(path).join("")}" fill="${fill}" fill-opacity="${owner ? 1 : 0.35}" fill-rule="evenodd" stroke="#2b2114" stroke-width="1.2"/>`;
     })

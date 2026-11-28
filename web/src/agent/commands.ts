@@ -28,6 +28,8 @@ import type {
 } from "../core/types";
 import { isCancelled, remakeOutput, stockOf } from "../state/work";
 import {
+  addLine,
+  linesRefused,
   addShape,
   duplicateShapes,
   emptiedSteps,
@@ -47,6 +49,8 @@ import {
   defaultInlay,
   drillingTool,
   drillSettingsProblem,
+  contourSettingsProblem,
+  contourAsSaid,
   feedMaterial,
   isAdaptive,
   materialLabel,
@@ -77,7 +81,7 @@ import {
   trimFacing,
   withoutStep,
 } from "../state/model";
-import { ellipseRing, polygonRing, rectangleRing } from "../state/shapes";
+import { SMALLEST_DRAWN, drawnLine, ellipseRing, polygonRing, rectangleRing } from "../state/shapes";
 import {
   loadStoredProject,
   message,
@@ -207,6 +211,25 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>) {
     height: r3(y1 - y0),
     holes: r.holes.length,
     inlay: owners.get(r.id)?.id ?? null,
+    // An open line: no area, and only a contour runs along it.
+    ...(r.open
+      ? {
+          open: true,
+          length: r3(
+            r.outer.reduce(
+              (sum, p, i) =>
+                i === 0
+                  ? 0
+                  : sum +
+                    Math.hypot(
+                      p[0] - r.outer[i - 1][0],
+                      p[1] - r.outer[i - 1][1],
+                    ),
+              0,
+            ),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -467,7 +490,7 @@ const SETTING_NOTES: Record<string, string> = {
     "Flat end mills that clear the area, in the order they are used. A list of tool ids.",
   vbitToolId: "The V-bit that cuts the walls. A tool id.",
   toolId:
-    "The tool that cuts. A tool id: a flat end mill, for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
+    "The tool that cuts. A tool id: a flat end mill, for a contour a flat end mill or a V-bit (which engraves a line as wide as its depth makes it, and takes a depth and no tabs: named without them, it gets a depth of 1 mm or what it reaches, and none), for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
   cutOut: "Cut the finished plug out of a larger board.",
   tabs: "Hold the part to its board with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove.",
   plugMargin: "Width of blank left around the shapes on the plug.",
@@ -493,7 +516,7 @@ const SETTING_NOTES: Record<string, string> = {
   pattern:
     '"offset": rings that follow the outline. "raster": straight passes side to side.',
   direction: 'Which way raster passes run: "longer" (default), "x" or "y".',
-  side: 'Which side of the outline the tool runs on: "outside", "inside", or for a contour "on". For a chamfer: the side the wood has been cut away on.',
+  side: 'Which side of the outline the tool runs on: "outside", "inside", or for a contour "on". A contour with an open line among its shapes runs on the line for all of them, whatever this says, and its build warns of it. For a chamfer: the side the wood has been cut away on.',
   above: "Facing: wood standing above the surface that is milled away first.",
   aboveAuto: "Facing: take `above` from what was glued in before it.",
   margin: "Facing: how far beyond the box around its shapes the area reaches.",
@@ -567,8 +590,18 @@ function checkTools(step: Step, state: AppState): void {
     need(task.vbitToolId, ["v_bit"], "task.vbitToolId");
   } else if (task.type === "flat" || task.type === "pocket")
     list(task.clearingToolIds, "task.clearingToolIds");
-  else if (task.type === "facing" || task.type === "contour")
+  else if (task.type === "facing")
     need(task.toolId, ["flat_end"], "task.toolId");
+  else if (task.type === "contour") {
+    need(task.toolId, ["flat_end", "v_bit"], "task.toolId");
+    const problem = contourSettingsProblem(
+      task,
+      typeof task.toolId === "string"
+        ? resolveTool(task.toolId, state.tools, state.project)
+        : undefined,
+    );
+    if (problem) throw new CommandError("invalid_input", `task.${problem}`);
+  }
   else if (task.type === "chamfer")
     need(task.toolId, ["v_bit", "corner_round"], "task.toolId");
   else if (task.type === "drill") {
@@ -582,6 +615,13 @@ function checkTools(step: Step, state: AppState): void {
 
 /** An inlay's shapes are its own: one wood per shape. */
 function checkOwners(step: Step, state: AppState): void {
+  const lines = linesRefused(state.project.design, step);
+  if (lines.length > 0) {
+    throw new CommandError(
+      "invalid_input",
+      `Shape ${lines.join(", ")} ${lines.length === 1 ? "is an open line" : "are open lines"}, which only a contour can run along.`,
+    );
+  }
   if (!isInlay(step.task)) return;
   const owners = regionOwners(
     state.project.steps.filter((j) => j.id !== step.id),
@@ -1004,7 +1044,7 @@ export const COMMANDS: Command[] = [
     name: "drawing_import",
     title: "Bring in a drawing",
     description:
-      "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its closed shapes on the stock. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
+      "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
     inputSchema: object(
       {
         file: object(
@@ -1081,7 +1121,7 @@ export const COMMANDS: Command[] = [
             : "";
         throw new CommandError(
           "invalid_input",
-          `No closed shapes were found in ${input.file.name}. The app needs filled shapes, or lines that join into closed outlines.${hint}`,
+          `No shapes or lines were found in ${input.file.name}.${hint}`,
         );
       }
       const had = new Set(before.project.design?.regions.map((r) => r.id));
@@ -1120,12 +1160,12 @@ export const COMMANDS: Command[] = [
     name: "shape_add",
     title: "Draw a shape",
     description:
-      "Adds one closed shape to the drawing and answers its id. circle: cx, cy of its middle and diameter. rectangle and ellipse: x, y of the lower left corner of its box, width, height (corner rounds a rectangle's corners). polygon: cx, cy of its middle, radius to its corners, sides, and angle of the first corner in degrees counter-clockwise from +X (default 90: a corner at the top). outline: points, a list of [x, y] around it. A shape wholly inside another becomes a hole in it, as in the app. One undo step.",
+      "Adds one shape to the drawing and answers its id: a closed one, or an open line. circle: cx, cy of its middle and diameter. rectangle and ellipse: x, y of the lower left corner of its box, width, height (corner rounds a rectangle's corners). polygon: cx, cy of its middle, radius to its corners, sides, and angle of the first corner in degrees counter-clockwise from +X (default 90: a corner at the top). outline: points, a list of [x, y] around it. line: points, a list of two or more [x, y] from one end to the other, left open: it has no area, and only a contour can run along it, on the line. A closed shape wholly inside another becomes a hole in it, as in the app. One undo step.",
     inputSchema: object(
       {
         shape: {
           type: "string",
-          enum: ["circle", "rectangle", "ellipse", "polygon", "outline"],
+          enum: ["circle", "rectangle", "ellipse", "polygon", "outline", "line"],
         },
         x: {
           type: "number",
@@ -1150,7 +1190,7 @@ export const COMMANDS: Command[] = [
         angle: { type: "number" },
         points: {
           type: "array",
-          minItems: 3,
+          minItems: 2,
           items: {
             type: "array",
             minItems: 2,
@@ -1210,17 +1250,27 @@ export const COMMANDS: Command[] = [
       } else {
         need("points");
         ring = input.points as Ring;
+        if (input.shape === "outline" && ring.length < 3)
+          throw new CommandError(
+            "invalid_input",
+            "An outline needs 3 points or more. Two make a line.",
+          );
       }
+      const line = input.shape === "line" ? drawnLine(ring) : null;
+      if (input.shape === "line" && !line)
+        throw new CommandError(
+          "invalid_input",
+          `A line needs two points or more that are not on top of each other, ${SMALLEST_DRAWN} mm or more from end to end along it.`,
+        );
       let id = -1;
       const state = await change(
         host,
         editDrawing((p) => {
           if (!p.design) return p;
-          const added = addShape(
-            p.design,
-            ring,
-            activeLayerOf(p.design, null).id,
-          );
+          const onto = activeLayerOf(p.design, null).id;
+          const added = line
+            ? addLine(p.design, line, onto)
+            : addShape(p.design, ring, onto);
           id = added.id;
           return { ...p, design: added.design };
         }),
@@ -2374,7 +2424,18 @@ function applyStepInput(step: Step, input: Input, state: AppState): Step {
       throw new CommandError("invalid_input", "color must be #rrggbb.");
     out.color = input.color;
   }
-  if (input.task !== undefined) out.task = patchTask(out.task, input.task);
+  if (input.task !== undefined) {
+    out.task = patchTask(out.task, input.task);
+    if (out.task.type === "contour")
+      out.task = contourAsSaid(
+        out.task,
+        typeof out.task.toolId === "string"
+          ? resolveTool(out.task.toolId, state.tools, state.project)
+          : undefined,
+        Object.keys(input.task),
+        state.project.base.thickness,
+      );
+  }
   for (const key of ["rowProfiles", "cutOverrides", "cutOutToolId"] as const) {
     if (input[key] === undefined) continue;
     if (input[key] === null) {

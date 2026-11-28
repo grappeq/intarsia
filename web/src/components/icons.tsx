@@ -196,6 +196,13 @@ const ARRANGE_ICONS = {
   rectangle: <rect x="2.5" y="5" width="15" height="10" rx="1.5" fill="currentColor" fillOpacity="0.16" />,
   ellipse: <ellipse cx="10" cy="10" rx="7.5" ry="5.5" fill="currentColor" fillOpacity="0.16" />,
   polygon: <path d="M10 2.5l6.5 3.75v7.5L10 17.5l-6.5-3.75v-7.5z" fill="currentColor" fillOpacity="0.16" />,
+  line: (
+    <>
+      <path d="M3.5 15.5l5-9 4 5.5 4-7" fill="none" />
+      <circle cx="3.5" cy="15.5" r="1.2" fill="currentColor" />
+      <circle cx="16.5" cy="5" r="1.2" fill="currentColor" />
+    </>
+  ),
   pick: <path d="M5 3l9.5 7.5-4.2.6 2.6 5-1.8.9-2.5-5L5 15z" />,
   // Layers of the drawing: a stack of sheets, and what is done to one.
   layers: (

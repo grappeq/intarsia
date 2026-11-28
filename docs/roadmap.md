@@ -151,7 +151,8 @@ From the original requirements' list of what version 1 would not do.
 - Output for other controllers: GRBL, LinuxCNC, Mach.
 - A Carvera's tool rack: tool numbers T1 to T6 mapped to its slots. Today the first tool
   number can be set, and that is all.
-- More drawing in the app. Rectangles, ellipses and polygons can be drawn, and
+- More drawing in the app. Rectangles, ellipses, polygons and open lines of straight
+  stretches can be drawn, and
   are kept as plain outlines. Not built: a pen for free outlines with curves, editing the
   points of an outline, and joining, subtracting and intersecting shapes, for which the
   core's `geom/boolean.rs` is there. Also to decide then: whether a drawn shape keeps

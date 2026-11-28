@@ -804,6 +804,7 @@ function Thumbnail({ thumb }: { thumb: Thumb | null | undefined }) {
     <svg className="pf-thumb" viewBox={`${-pad} ${-pad} ${thumb.w + 2 * pad} ${thumb.h + 2 * pad}`} aria-hidden="true">
       <rect className="pf-thumb-stock" width={thumb.w} height={thumb.h} />
       <path className="pf-thumb-shapes" d={thumb.d} />
+      {thumb.l && <path className="pf-thumb-lines" d={thumb.l} />}
     </svg>
   );
 }

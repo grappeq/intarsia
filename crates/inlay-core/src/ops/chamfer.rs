@@ -46,7 +46,7 @@ pub enum EdgeBit {
 impl EdgeBit {
     /// How high the cutting edges reach above the tip. Above it is the body,
     /// which does not cut.
-    fn cut_height(&self) -> f64 {
+    pub fn cut_height(&self) -> f64 {
         let (shape, flutes) = match *self {
             EdgeBit::V {
                 half_angle,

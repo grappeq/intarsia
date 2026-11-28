@@ -4,7 +4,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Material, Tool, ToolKind } from "../core/types";
-import { TOOL_KIND_LABELS, fmt, materialLabel, numberedName, resolveTool, stepMaterials, stepToolIds, toolChoices, toolMatches } from "../state/model";
+import { TOOL_KIND_LABELS, fmt, materialLabel, numberedName, resolveTool, startingKind, startingWithSettings, stepMaterials, stepToolIds, toolChoices, toolMatches } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { ToolShape } from "./ToolShape";
 
@@ -39,6 +39,8 @@ export function ToolSelect(props: {
   none?: string;
   /** How deep the tool has to cut, mm: offers to show only tools whose flutes reach. */
   depth?: number;
+  /** Of several kinds, the one the list is opened on: the others are a click on their chip away. */
+  startKind?: ToolKind;
   onPick: (id: string | null) => void;
 }) {
   const { tools, lists, project, activeStepId } = useApp();
@@ -69,14 +71,19 @@ export function ToolSelect(props: {
   const reachChip = props.depth !== undefined && offered.some((t) => !reaches(t));
   const kindChips = kinds.filter((k) => offered.some((t) => t.kind === k));
 
-  const found = offered.filter((t) => toolMatches(t, numberedName(t, project), query));
-  const shown = found.filter((t) => (onlyKind === null || t.kind === onlyKind) && (!withSettings || !settingsChip || hasSettings(t)) && (!reaching || !reachChip || reaches(t)));
+  /** What the list shows with these filters and this search: the tools of the project first. */
+  const listed = (kind: ToolKind | null, settings: boolean, search: string) => {
+    const found = offered.filter((t) => toolMatches(t, numberedName(t, project), search));
+    const shown = found.filter((t) => (kind === null || t.kind === kind) && (!settings || !settingsChip || hasSettings(t)) && (!reaching || !reachChip || reaches(t)));
+    const mine = shown.filter((t) => inProject.has(t.id));
+    const rest = shown.filter((t) => !inProject.has(t.id));
+    const noneLine = props.none !== undefined && search.trim() === "";
+    /** The lines of the list from the top: null is the line that chooses no tool. */
+    const lines: (Tool | null)[] = [...(noneLine ? [null] : []), ...mine, ...rest];
+    return { found, shown, mine, rest, noneLine, lines };
+  };
+  const { found, shown, mine, rest, noneLine, lines } = listed(onlyKind, withSettings, query);
   const hidden = found.length - shown.length;
-  const mine = shown.filter((t) => inProject.has(t.id));
-  const rest = shown.filter((t) => !inProject.has(t.id));
-  const noneLine = props.none !== undefined && query.trim() === "";
-  /** The lines of the list from the top: null is the line that chooses no tool. */
-  const lines: (Tool | null)[] = [...(noneLine ? [null] : []), ...mine, ...rest];
   const at = Math.min(active, lines.length - 1);
   const optionId = (index: number) => `${id}-option-${index}`;
   const heading = secondHeading(kindChips.length > 0 ? kindChips : kinds);
@@ -88,7 +95,15 @@ export function ToolSelect(props: {
   };
   const toggle = () => {
     if (open) return close(false);
-    setActive(Math.max(0, lines.findIndex((line) => line !== null && line.id === props.value)));
+    // A list that starts on one kind does so each time it is opened; and every list starts on the tools that have
+    // settings for what the step cuts, where it has such.
+    const kind = props.startKind === undefined ? onlyKind : startingKind(props.startKind, kindChips, chosen?.kind);
+    if (kind !== onlyKind) setOnlyKind(kind);
+    const ofKind = offered.filter((t) => kind === null || t.kind === kind);
+    const set = settingsChip && startingWithSettings(ofKind.map(hasSettings), chosen && offered.includes(chosen) ? hasSettings(chosen) : undefined);
+    if (set !== withSettings) setWithSettings(set);
+    // The row the keys start on is that of the tool chosen, in the list as these filters give it, not as the last ones did.
+    setActive(Math.max(0, listed(kind, set, "").lines.findIndex((line) => line !== null && line.id === props.value)));
     setOpen(true);
   };
   const pick = (line: Tool | null) => {

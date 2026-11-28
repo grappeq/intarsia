@@ -652,6 +652,71 @@ input[aria-invalid="true"] {
 .region.dimmed {
   fill-opacity: 0.3;
 }
+/* An open line: a stroke that nothing fills, wide enough to be clicked. */
+.region.line,
+.region.line.selected,
+.region.line.used:not(.owned),
+.canvas.arranging .region.line.selected {
+  fill: none;
+}
+.region.line {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+}
+.line-hits path {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.canvas.sketching .line-hits path {
+  cursor: crosshair;
+}
+.canvas.arranging .line-hits path {
+  cursor: move;
+}
+.region.line:hover {
+  stroke-width: 4;
+}
+.region.line.selected {
+  stroke: var(--select);
+  stroke-width: 4;
+}
+.region.line.used {
+  stroke: var(--select);
+  stroke-width: 4;
+  stroke-dasharray: 7 4;
+}
+/* A line while it is drawn, point by point. */
+.sketched path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.sketched circle {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.pf-thumb-lines {
+  fill: none;
+  stroke: var(--shape-edge);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
 .canvas.arranging .region.selected {
   cursor: move;
 }
@@ -1963,14 +2028,80 @@ button.pf-open:hover {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-.keys {
-  margin: 6px 0 0;
-  padding-left: 18px;
+/* What the mouse and the keys do: caps and gestures, a few words beside each. */
+.keys-help {
   font-size: 12px;
+}
+.keys-help h4 {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
 }
-.keys li {
-  margin-bottom: 3px;
+.keys-help section:first-child h4 {
+  margin-top: 4px;
+}
+.keys-help dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+  align-items: center;
+  margin: 0;
+}
+.keys-help dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+.keys-help dd {
+  margin: 0;
+  color: var(--muted);
+}
+.keys-help kbd,
+.keys-help .gesture {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+.keys-help kbd {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+}
+.keys-help .gesture {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid transparent;
+}
+.keys-help .plus,
+.keys-help .or {
+  color: var(--muted);
+  font-size: 11px;
+}
+.keys-help .or {
+  margin: 0 2px;
+}
+/* Where the next point of a line snaps to: a point that is there, or a place on a line. */
+.snap {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.snap.point {
+  fill: var(--accent);
+  fill-opacity: 0.35;
 }
 .canvas-wrap {
   flex: 1;
@@ -4235,6 +4366,13 @@ ul.plain {
   font-size: 12px;
   line-height: 1.2;
   text-align: center;
+}
+.picture[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.picture[aria-disabled="true"]:hover {
+  border-color: var(--line);
 }
 .picture:hover {
   border-color: var(--accent);

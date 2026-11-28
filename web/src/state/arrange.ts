@@ -112,7 +112,8 @@ function links(design: Design): Links {
     around.holes.forEach((hole, h) => {
       const hb = ringBox(hole);
       design.regions.forEach((inner, k) => {
-        if (k === i || parent.has(inner.id) || on(inner) !== on(around)) return;
+        // An open line fills no hole: it has no area.
+        if (k === i || inner.open || parent.has(inner.id) || on(inner) !== on(around)) return;
         if (Math.abs(boxes[k][0] - hb[0]) > MATCH || Math.abs(boxes[k][2] - hb[2]) > MATCH) return;
         if (!fills(inner.outer, hole)) return;
         parent.set(inner.id, { id: around.id, hole: h });
@@ -210,11 +211,12 @@ function openHoles(design: Design, moved: number[], chosen: Set<number>, into?: 
   let regions = design.regions;
   for (const id of moved) {
     const shape = regions.find((r) => r.id === id);
-    if (!shape) continue;
+    // An open line cuts no hole, and none is cut into it.
+    if (!shape || shape.open) continue;
     const box = ringBox(shape.outer);
     let best: DesignRegion | null = null;
     for (const around of regions) {
-      if (chosen.has(around.id) || on(around) !== on(shape) || (into && !into.has(around.id))) continue;
+      if (around.open || chosen.has(around.id) || on(around) !== on(shape) || (into && !into.has(around.id))) continue;
       const b = ringBox(around.outer);
       if (box[0] < b[0] || box[1] < b[1] || box[2] > b[2] || box[3] > b[3]) continue;
       // Every point of the outline in the other's wood, and none of the
@@ -252,8 +254,8 @@ function transform(design: Design, ids: number[], f: (p: Point) => Point, flips:
       if (!chosen.has(r.id)) return r;
       const ring = (points: Ring): Ring => {
         const out = points.map((p) => g(p as Point));
-        // A mirrored ring runs the other way round; put it back.
-        return flips ? out.reverse() : out;
+        // A mirrored ring runs the other way round; put it back. A line has no way round.
+        return flips && !r.open ? out.reverse() : out;
       };
       return { ...r, outer: ring(r.outer), holes: r.holes.map(ring) };
     });
@@ -399,7 +401,7 @@ export function addShape(design: Design, outline: Ring, layer = 0): { design: De
   const { parent } = links(design);
   const holes = design.regions
     .filter((r) => {
-      if (parent.has(r.id) || on(r) !== layer) return false;
+      if (r.open || parent.has(r.id) || on(r) !== layer) return false;
       const b = ringBox(r.outer);
       if (b[0] < box[0] || b[1] < box[1] || b[2] > box[2] || b[3] > box[3]) return false;
       return r.outer.every((p) => inRing(p as Point, outer) && distanceToRing(p as Point, outer) >= INSIDE);
@@ -408,6 +410,39 @@ export function addShape(design: Design, outline: Ring, layer = 0): { design: De
   const chosen = new Set([id]);
   const added = { ...design, regions: [...design.regions, { id, ...(layer !== 0 ? { layer } : {}), outer, holes }] };
   return { design: openHoles(added, [id], chosen), id };
+}
+
+/**
+ * Adds an open line drawn in the app, its points from one end to the other,
+ * and returns its id. A line has no inside: it is no hole in what lies round
+ * it, and nothing is a hole in it.
+ */
+export function addLine(design: Design, points: Ring, layer = 0): { design: Design; id: number } {
+  const id = design.regions.reduce((max, r) => Math.max(max, r.id), -1) + 1;
+  return { design: { ...design, regions: [...design.regions, { id, ...(layer !== 0 ? { layer } : {}), outer: points, holes: [], open: true }] }, id };
+}
+
+/** The open lines among the shapes. */
+export function linesOf(design: Design, ids?: number[]): number[] {
+  return design.regions.filter((r) => r.open && (!ids || ids.includes(r.id))).map((r) => r.id);
+}
+
+/** The open lines a step names that it cannot take: all of them, unless it is a contour, which runs along them. */
+export function linesRefused(design: Design | null, step: { regionIds: number[]; task: { type: string } }): number[] {
+  return design && step.task.type !== "contour" ? linesOf(design, step.regionIds) : [];
+}
+
+/** Of the shapes chosen, those a new step of this type starts with: a contour all of them, any other step all but the open lines. */
+export function shapesFor(design: Design | null, type: string, ids: number[]): number[] {
+  const lines = new Set(linesRefused(design, { regionIds: ids, task: { type } }));
+  return ids.filter((id) => !lines.has(id));
+}
+
+/** The open lines of the drawing that no step runs along. */
+export function unusedLines(project: Project): number[] {
+  if (!project.design) return [];
+  const used = new Set(project.steps.flatMap((step) => step.regionIds));
+  return linesOf(project.design).filter((id) => !used.has(id));
 }
 
 /**

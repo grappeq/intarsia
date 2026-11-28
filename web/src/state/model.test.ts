@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, FlatInlay, Profile, Project, Step, Tool, VcarveInlay } from "../core/types";
-import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, drillReach, STEP_LABELS, CUTTING_KINDS } from "./model";
+import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, grooveWidth, grooveDepth, grooveReach, contourSettingsProblem, contourWithTool, contourAsSaid, startingKind, startingWithSettings, drillReach, STEP_LABELS, CUTTING_KINDS } from "./model";
 
 const square = (id: number, x: number, y: number, size: number) => ({
   id,
@@ -535,6 +535,74 @@ describe("what a step is cut in, and with which numbers", () => {
     expect(missingSettings({ ...uses, material: "maple" }, [tool], {}, p)).toBeNull();
   });
 
+  it("gives a V-bit's line its width from its depth, and the other way round", () => {
+    const bit = { id: "v", name: "V", kind: "v_bit", diameter: 12, tipAngle: 60, tipDiameter: 0.1 } as Tool;
+    // The tip's 0.1 and twice 2 mm of a 30° slope, as the core cuts it.
+    expect(grooveWidth(bit, 2)).toBeCloseTo(0.1 + 4 * Math.tan(Math.PI / 6), 9);
+    expect(grooveWidth(bit, 0)).toBeCloseTo(0.1, 9);
+    expect(grooveWidth(bit, -1)).toBeCloseTo(0.1, 9);
+    for (const depth of [0.05, 0.4, 2, 7]) expect(grooveDepth(bit, grooveWidth(bit, depth))).toBeCloseTo(depth, 9);
+    // No line is narrower than the tip.
+    expect(grooveDepth(bit, 0.1)).toBe(0);
+    expect(grooveDepth(bit, 0.02)).toBe(0);
+    // Without an angle it is a 90° bit, and without a tip a point.
+    expect(grooveWidth({ ...bit, tipAngle: undefined, tipDiameter: undefined } as Tool, 2)).toBeCloseTo(4, 9);
+    // As deep as its cone is high, or as its cutting edges are long.
+    expect(grooveReach(bit)).toBeCloseTo(5.95 / Math.tan(Math.PI / 6), 9);
+    expect(grooveReach({ ...bit, fluteLength: 4 } as Tool)).toBe(4);
+    expect(grooveReach({ ...bit, diameter: 3 } as Tool)).toBeCloseTo(1.45 / Math.tan(Math.PI / 6), 9);
+  });
+
+  it("opens a drilling's tools on the drills, unless that would hide the tool chosen", () => {
+    expect(startingKind("drill", ["drill", "flat_end"], undefined)).toBe("drill");
+    expect(startingKind("drill", ["drill", "flat_end"], "drill")).toBe("drill");
+    // An end mill is chosen: the list shows it, among all.
+    expect(startingKind("drill", ["drill", "flat_end"], "flat_end")).toBeNull();
+    // No drills in the list, or nothing but drills: there is nothing to filter.
+    expect(startingKind("drill", ["flat_end"], undefined)).toBeNull();
+    expect(startingKind("drill", ["drill"], undefined)).toBeNull();
+    expect(startingKind(undefined, ["drill", "flat_end"], undefined)).toBeNull();
+  });
+
+  it("opens a list of tools on those with settings for the wood, unless that would hide the tool chosen or leave none", () => {
+    expect(startingWithSettings([true, false, true], undefined)).toBe(true);
+    expect(startingWithSettings([true, false], true)).toBe(true);
+    // The tool chosen has none: the list shows it, among all.
+    expect(startingWithSettings([true, false], false)).toBe(false);
+    // No tool has any: an empty list would say nothing.
+    expect(startingWithSettings([false, false], undefined)).toBe(false);
+    expect(startingWithSettings([], undefined)).toBe(false);
+  });
+
+  it("holds a contour cut with a V-bit to a depth and no tabs", () => {
+    const bit = { id: "v", name: "V", kind: "v_bit", diameter: 12, tipAngle: 60, tipDiameter: 0.1 } as Tool;
+    const endMill = { id: "m", name: "M", kind: "flat_end", diameter: 3 } as Tool;
+    expect(contourSettingsProblem({ depth: null, tabs: true }, endMill)).toBeNull();
+    expect(contourSettingsProblem({ depth: null, tabs: true }, undefined)).toBeNull();
+    expect(contourSettingsProblem({ depth: null, tabs: false }, bit)).toBe("depth must be a number for a V-bit, which does not cut through the stock.");
+    expect(contourSettingsProblem({ depth: 1, tabs: true }, bit)).toBe("tabs must be false for a V-bit, which leaves none.");
+    expect(contourSettingsProblem({ depth: 1, tabs: false }, bit)).toBeNull();
+    // A depth that is missing is as good as none: the core takes it as through the stock.
+    expect(contourSettingsProblem({ tabs: false }, bit)).toBe("depth must be a number for a V-bit, which does not cut through the stock.");
+    // Choosing the tool in the panel sets what a V-bit needs, and leaves an end mill's contour alone.
+    const through = { type: "contour", side: "on", depth: null, tabs: true, toolId: null } as const;
+    expect(contourWithTool(through, endMill, "m", 10)).toEqual({ toolId: "m" });
+    expect(contourWithTool(through, undefined, null, 10)).toEqual({ toolId: null });
+    expect(contourWithTool(through, bit, "v", 10)).toEqual({ toolId: "v", depth: 1, tabs: false });
+    expect(contourWithTool({ ...through, depth: 2.5 }, bit, "v", 10)).toEqual({ toolId: "v", depth: 2.5, tabs: false });
+    // No deeper than the bit reaches, or than half the stock.
+    expect(contourWithTool(through, { ...bit, fluteLength: 0.6 } as Tool, "v", 10)).toEqual({ toolId: "v", depth: 0.6, tabs: false });
+    expect(contourWithTool(through, bit, "v", 1.5)).toEqual({ toolId: "v", depth: 0.75, tabs: false });
+    expect(missingFor({ id: "s", name: "S", material: "hardwood", regionIds: [0], task: through } as Step)).toBe("Choose an end mill or a V-bit first.");
+    // An agent that names a V-bit and nothing else gets the same; what it does name stays as said, to be refused.
+    const named = { ...through, toolId: "v" };
+    expect(contourAsSaid(named, bit, ["toolId"], 10)).toEqual({ ...named, depth: 1, tabs: false });
+    expect(contourAsSaid(named, bit, ["toolId", "tabs"], 10)).toEqual({ ...named, depth: 1 });
+    expect(contourAsSaid(named, bit, ["toolId", "depth"], 10)).toEqual({ ...named, tabs: false });
+    expect(contourAsSaid(named, bit, ["side"], 10)).toBe(named);
+    expect(contourAsSaid({ ...through, toolId: "m" }, endMill, ["toolId"], 10)).toEqual({ ...through, toolId: "m" });
+  });
+
   it("starts a tool on the profile for what it is chosen for", () => {
     const tool = mill(profiles.map((p) => p.key));
     const p = project([]);
@@ -543,6 +611,8 @@ describe("what a step is cut in, and with which numbers", () => {
     expect(defaultProfile("contour", tool, "hardwood", lists, p)).toBe("slotting");
     expect(defaultProfile("chamfer", tool, "hardwood", lists, p)).toBe("bevel");
     expect(defaultProfile("vcarve", tool, "hardwood", lists, p)).toBe("vcarve");
+    // A V-bit chosen for a contour engraves a line: it starts on a carving profile, not on a slot's.
+    expect(defaultProfile("contour", { ...tool, kind: "v_bit" } as Tool, "hardwood", lists, p)).toBe("vcarve");
     // A drill starts on a profile named for drilling, and on its plain row without one.
     expect(defaultProfile("drill", tool, "hardwood", lists, p)).toBeUndefined();
     const pecking = { profiles: [...profiles, { key: "peck", label: "Deep holes" }] };

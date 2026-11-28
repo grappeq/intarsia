@@ -14,7 +14,14 @@ pub struct Joined {
     pub closed: Vec<Ring>,
     /// Chains of pieces that did not close.
     pub open: u32,
+    /// Those chains, each from one end to the other. One that comes to no
+    /// length at all is counted and not kept.
+    pub lines: Vec<Vec<Point>>,
 }
+
+/// Points of an open line nearer its run than this are left out, mm: curves
+/// come in as many short stretches.
+pub const LINE_TOLERANCE: f64 = 0.005;
 
 /// Chains `pieces` end to end wherever two ends are within `gap` of each
 /// other, in either direction, and returns the chains that close. Where more
@@ -86,6 +93,12 @@ pub fn join(pieces: Vec<Vec<Point>>, gap: f64) -> Joined {
             out.closed.push(chain);
         } else {
             out.open += 1;
+            // A chain that comes back on itself without enclosing anything,
+            // as a line drawn twice does, is that line once.
+            chain.dedup_by(|a, b| distance(*a, *b) < 1e-9);
+            if chain.len() >= 2 {
+                out.lines.push(thin(&chain, LINE_TOLERANCE));
+            }
         }
     }
     out
@@ -198,6 +211,39 @@ mod tests {
         ];
         let out = join(pieces, JOIN_GAP);
         assert_eq!((out.closed.len(), out.open), (0, 1));
+        // The chain is kept as one line from end to end, its corners in order.
+        assert_eq!(
+            out.lines,
+            [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.5]]]
+        );
+    }
+
+    #[test]
+    fn an_open_line_keeps_its_ends_and_loses_the_points_along_a_straight_run() {
+        let out = join(
+            vec![
+                vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.001], [3.0, 0.0]],
+                vec![[3.0, 0.0], [3.0, 4.0]],
+                // A piece of no length is counted with what does not close, and not kept.
+                vec![[9.0, 9.0], [9.0, 9.0]],
+            ],
+            JOIN_GAP,
+        );
+        assert_eq!(out.open, 2);
+        assert_eq!(out.lines, [vec![[0.0, 0.0], [3.0, 0.0], [3.0, 4.0]]]);
+        // A line drawn twice, one over the other, is that line once.
+        let twice = join(
+            vec![vec![[10.0, 10.0], [50.0, 10.0]], vec![[10.0, 10.0], [50.0, 10.0]]],
+            JOIN_GAP,
+        );
+        assert_eq!((twice.closed.len(), twice.open), (0, 1));
+        assert_eq!(twice.lines, [vec![[10.0, 10.0], [50.0, 10.0]]]);
+        // A closed outline leaves no line behind.
+        let ring = join(
+            vec![vec![[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], vec![[5.0, 5.0], [0.0, 0.0]]],
+            JOIN_GAP,
+        );
+        assert_eq!((ring.closed.len(), ring.open, ring.lines.len()), (1, 0, 0));
     }
 
     #[test]

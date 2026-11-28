@@ -1,7 +1,7 @@
 // Pure helpers over the data model: no React, no storage.
 
 import { freeName, layersOf } from "./layers";
-import type { CutOverride, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 
@@ -501,7 +501,7 @@ export function missingFor(step: Step): string | null {
             ? "Give a start above the surface, a depth below it, or both."
             : null;
     case "contour":
-      return inlay.toolId === null ? "Choose an end mill first." : null;
+      return inlay.toolId === null ? "Choose an end mill or a V-bit first." : null;
     case "drill":
       return inlay.toolId === null ? "Choose a drill or an end mill first." : null;
     case "glue":
@@ -579,6 +579,94 @@ const USE_WORDS: Record<CutUse, RegExp> = {
   drill: /drill|peck|hole/,
 };
 
+/** The tangent of half a V-bit's angle and half the width of its tip (`vbit_shape` in the core). */
+function vShape(bit: Tool): { tan: number; tip: number } {
+  return { tan: Math.tan((((bit.tipAngle ?? 90) / 2) * Math.PI) / 180), tip: (bit.tipDiameter ?? 0) / 2 };
+}
+
+/** How wide the line is that a V-bit cuts `cut` mm deep, at the level it is cut from (`contour` in build.rs). */
+export function grooveWidth(bit: Tool, cut: number): number {
+  const { tan, tip } = vShape(bit);
+  return 2 * (tip + Math.max(cut, 0) * tan);
+}
+
+/** How deep a V-bit has to cut for a line `width` mm wide: the other way round from `grooveWidth`. 0 for a line no wider than its tip. */
+export function grooveDepth(bit: Tool, width: number): number {
+  const { tan, tip } = vShape(bit);
+  return tan > 0 ? Math.max(width / 2 - tip, 0) / tan : 0;
+}
+
+/** How deep a V-bit can cut: the height of its cone, or of its cutting edges where they are shorter (`EdgeBit::cut_height` in the core). */
+export function grooveReach(bit: Tool): number {
+  const { tan, tip } = vShape(bit);
+  const cone = tan > 0 ? Math.max(bit.diameter / 2 - tip, 0) / tan : Infinity;
+  return Math.min(cone, bit.fluteLength ?? Infinity);
+}
+
+/** What is wrong with a contour's settings for the tool that cuts it, as a sentence; null when nothing is. A V-bit neither cuts through the stock nor leaves tabs. */
+export function contourSettingsProblem(task: { depth?: unknown; tabs?: unknown }, tool: Tool | undefined): string | null {
+  if (tool?.kind !== "v_bit") return null;
+  if (typeof task.depth !== "number") return "depth must be a number for a V-bit, which does not cut through the stock.";
+  if (task.tabs === true) return "tabs must be false for a V-bit, which leaves none.";
+  return null;
+}
+
+/**
+ * What changes in a contour when `tool` is chosen for it: a V-bit takes a
+ * depth it can cut where the contour went through the stock, 1 mm or as
+ * deep as it reaches or half the stock where that is less, and no tabs.
+ */
+export function contourWithTool(task: ContourOp, tool: Tool | undefined, toolId: string | null, thickness: number): Partial<ContourOp> {
+  if (tool?.kind !== "v_bit") return { toolId };
+  const depth = task.depth ?? Math.round(Math.min(1, grooveReach(tool), thickness / 2) * 100) / 100;
+  return { toolId, depth, tabs: false };
+}
+
+/**
+ * A contour as an agent has just set it, naming the keys in `said`: where it
+ * named a V-bit and neither a depth nor the tabs, they are what the panel
+ * gives on choosing one. What it did name stays, to be refused if it is wrong.
+ */
+export function contourAsSaid(task: ContourOp, tool: Tool | undefined, said: string[], thickness: number): ContourOp {
+  if (!said.includes("toolId")) return task;
+  const fit = contourWithTool(task, tool, task.toolId, thickness);
+  return {
+    ...task,
+    ...(fit.depth !== undefined && !said.includes("depth") ? { depth: fit.depth } : {}),
+    ...(fit.tabs !== undefined && !said.includes("tabs") ? { tabs: fit.tabs } : {}),
+  };
+}
+
+/** The sides a contour's tool can run on. With an open line among its shapes, which has no inside and no outside, there is the line alone, for all of them: the other two are shown, and say why they are not to be had. */
+export function contourSides(withLines: boolean): { value: "outside" | "inside" | "on"; label: string; off?: string }[] {
+  const off = withLines ? "An open line is among the shapes: it has no inside and no outside." : undefined;
+  return [
+    { value: "outside", label: "Outside the shapes", ...(off ? { off } : {}) },
+    { value: "inside", label: "Inside the shapes", ...(off ? { off } : {}) },
+    { value: "on", label: "On the line" },
+  ];
+}
+
+/**
+ * Whether a list of tools is opened showing only those with cutting settings
+ * for what the step cuts. It is, while some of the tools it would show have
+ * them and the tool chosen is not one without, which the filter would hide.
+ * `has` says of each tool the list would show whether it has the settings.
+ */
+export function startingWithSettings(has: boolean[], chosen: boolean | undefined): boolean {
+  return has.some(Boolean) && chosen !== false;
+}
+
+/**
+ * The kind a list of tools of several kinds is opened on: `wanted`, the kind
+ * the step is mostly cut with, while tools of it are offered and the tool
+ * chosen is not of another kind, which the filter would hide. Null shows all.
+ */
+export function startingKind(wanted: ToolKind | undefined, offered: ToolKind[], chosen: ToolKind | undefined): ToolKind | null {
+  if (wanted === undefined || !offered.includes(wanted) || new Set(offered).size < 2) return null;
+  return chosen === undefined || chosen === wanted ? wanted : null;
+}
+
 /** The longest a drill may wait between two pecks, seconds (`MAX_PECK_PAUSE` in the core). */
 export const MAX_PECK_PAUSE = 30;
 
@@ -644,7 +732,7 @@ export function drawnDiameter(outer: Ring, scale = 1): number | null {
  */
 export function matchingDrill(design: Design, regionIds: number[], tools: Tool[], kind: "drill" | "flat_end" = "drill"): Tool | undefined {
   const widths = design.regions
-    .filter((r) => regionIds.includes(r.id))
+    .filter((r) => regionIds.includes(r.id) && !r.open)
     .map((r) => drawnDiameter(r.outer, design.scale))
     .filter((d): d is number => d !== null);
   if (widths.length === 0) return undefined;
@@ -709,11 +797,13 @@ export function defaultProfile(use: CutUse, tool: Tool, material: Material, list
   const keys = tool.cutting.filter((c) => c.material === material && c.profile !== undefined && c.profile !== null).map((c) => c.profile as string);
   const known = [...(lists.profiles ?? []), ...(project.profiles ?? [])].map((p) => p.key);
   const ordered = [...new Set([...known.filter((key) => keys.includes(key)), ...keys])];
+  // A V-bit on a contour engraves a line: its profiles are those of carving, and a slot's is not for it.
+  const of: CutUse = use === "contour" && tool.kind === "v_bit" ? "vcarve" : use;
   return ordered.find((key) => {
     const profile = findProfile(key, lists, project);
     if (isAdaptive(key, profile)) return false;
-    if (use === "contour" && profile?.slot === true) return true;
-    return USE_WORDS[use].test(`${key} ${profile?.label ?? ""}`.toLowerCase());
+    if (of === "contour" && profile?.slot === true) return true;
+    return USE_WORDS[of].test(`${key} ${profile?.label ?? ""}`.toLowerCase());
   });
 }
 
@@ -744,7 +834,8 @@ export function normaliseDesign(design: Design): Design {
     height: design.height * scale,
     scale: 1,
     mirror: false,
-    regions: design.regions.map((r) => ({ ...r, outer: place(r.outer), holes: r.holes.map(place) })),
+    // A line has no way round to put back: its points stay in their order.
+    regions: design.regions.map((r) => ({ ...r, outer: r.open && mirror ? place(r.outer).reverse() : place(r.outer), holes: r.holes.map(place) })),
   };
 }
 

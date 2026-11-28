@@ -7,6 +7,8 @@ export interface PictureOption<T extends string> {
   value: T;
   label: string;
   picture: ReactNode;
+  /** Why it cannot be chosen as things stand: it is shown greyed out, with this as its tooltip. */
+  off?: string;
 }
 
 export function PictureChoice<T extends string>(props: { label: string; value: T; options: PictureOption<T>[]; onChange: (value: T) => void; hint?: ReactNode }) {
@@ -15,7 +17,17 @@ export function PictureChoice<T extends string>(props: { label: string; value: T
       <span className="field-label">{props.label}</span>
       <div className="pictures" role="radiogroup" aria-label={props.label}>
         {props.options.map((option) => (
-          <button key={option.value} type="button" role="radio" aria-checked={option.value === props.value} className="picture" onClick={() => props.onChange(option.value)}>
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={option.value === props.value}
+            // Not `disabled`: a disabled button shows no tooltip everywhere, and the tooltip says why.
+            aria-disabled={option.off !== undefined || undefined}
+            title={option.off}
+            className="picture"
+            onClick={() => option.off === undefined && props.onChange(option.value)}
+          >
             {option.picture}
             <span>{option.label}</span>
           </button>
