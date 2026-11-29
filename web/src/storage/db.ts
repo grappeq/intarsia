@@ -3,7 +3,7 @@
 // the same version migration as an imported file when it is loaded.
 
 import { allFolders, createFolderIn, deleteFolderIn, isFolderPath, renameFolderIn, resolveFolder } from "../state/folders";
-import { isFingerprint, modelsOfText } from "./modelFile";
+import { isFingerprint, modelsOfText, type ModelStore } from "./modelFile";
 
 const DB_NAME = "wooden-inlays";
 // 2: the store of models beside that of the projects.
@@ -214,6 +214,13 @@ export async function getModel(fingerprint: string): Promise<StoredModel | undef
 export async function hasModel(fingerprint: string): Promise<boolean> {
   return (await run<IDBValidKey | undefined>(MODELS, "readonly", (s) => s.getKey(fingerprint))) !== undefined;
 }
+
+/** The store of models as writing and opening a project file ask for it. */
+export const modelStore: ModelStore = {
+  get: getModel,
+  put: (model) => putModel({ ...model, added: Date.now() }),
+  has: hasModel,
+};
 
 /** The models kept, without their bytes, the last one kept first. The browser reads the bytes to tell their size: models are STEP files of some hundreds of kilobytes, and this is for a page of settings, not for every screen. */
 export async function listModels(): Promise<ModelSummary[]> {

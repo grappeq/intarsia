@@ -603,6 +603,22 @@ input[aria-invalid="true"] {
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
+/* The part of a 3D model as it lies in the stock: its outline from above, with the ways through it left open. */
+.models path {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+/* A part whose outline is not there to draw: the box round it. */
+.models .unread path {
+  fill: none;
+  stroke-dasharray: 6 4;
+}
+.models text {
+  fill: var(--accent);
+  font-weight: 600;
+}
 .narrow line {
   stroke: #d21f3c;
   stroke-width: 3px;

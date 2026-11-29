@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Design, DesignRegion, Ring } from "../core/types";
-import { addLine, addShape, boxOf, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
+import { addLine, addShape, boxOf, modelBox, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
+import { boxPath, outlinePath } from "../model/outline";
+import { unreadNote } from "../model/outlines";
+import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
@@ -164,12 +167,19 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     const box = boxOf(design.regions);
     const xs = box ? [box[0], box[2]].map((x) => (design.mirror ? design.width - x : x) * s) : [];
     const ys = box ? [box[1], box[3]].map((y) => height - y * s) : [];
+    // And every part, which lies in the stock's millimetres as they are.
+    for (const model of design.models ?? []) {
+      const [x0, y0, x1, y1] = modelBox(model);
+      xs.push(x0, x1);
+      ys.push(height - y0, height - y1);
+    }
     const [left, right] = [Math.min(0, ...xs), Math.max(width, ...xs)];
     const [top, bottom] = [Math.min(0, ...ys), Math.max(height, ...ys)];
     const pad = Math.max(right - left, bottom - top) * 0.04;
     return { x: left - pad, y: top - pad, w: right - left + 2 * pad, h: bottom - top + 2 * pad };
   }, [design, width, height]);
   const view = zoomed ?? whole;
+  const outlines = useOutlines(design.models);
   const viewNow = useRef(view);
   viewNow.current = view;
 
@@ -673,6 +683,28 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               // Board coordinates have Y up; the drawing has Y down.
               <line key={i} x1={a[0]} y1={height - a[1]} x2={b[0]} y2={height - b[1]} />
             ))}
+          </g>
+        )}
+        {(design.models ?? []).length > 0 && (
+          // The parts of the 3D models, as they lie in the stock. Not to be clicked: what is under them is.
+          <g className="models" pointerEvents="none">
+            {(design.models ?? []).map((model) => {
+              const known = outlines.get(model.id);
+              const box = modelBox(model);
+              const drawn = known && "outlines" in known;
+              const note = unreadNote(known);
+              return (
+                <g key={model.id} className={drawn ? "model" : "model unread"}>
+                  <path d={drawn ? outlinePath(known.outlines, model.at, height) : boxPath(box, height)} fillRule="evenodd" />
+                  {pixel > 0 && (
+                    <text x={box[0]} y={height - box[1] + 15 * pixel} fontSize={12 * pixel}>
+                      {model.name}
+                      {note}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
           </g>
         )}
         {shown && <rect className="selection-box" x={shown.x} y={height - shown.y - shown.height} width={shown.width} height={shown.height} />}

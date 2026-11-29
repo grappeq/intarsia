@@ -180,3 +180,13 @@ that import wrongly (attach the file). Run `cargo test --workspace` and, in `web
 ## Licence
 
 [MIT](LICENSE). The interface uses IBM Plex Sans, under the SIL Open Font License.
+
+STEP files are read with [OpenCASCADE](https://dev.opencascade.org/), which is under the
+[GNU LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) with Open
+CASCADE's exception, as [occt-wasm](https://github.com/andymai/occt-wasm) builds it for
+the browser (occt-wasm's own code is MIT or Apache 2.0). It is not in this repository and
+not part of the app's code: `npm ci` fetches the version `web/package.json` names, and
+the built app has it as files of its own, `assets/occt-wasm-<version>.wasm` and the
+`assets/occt-wasm-<version>.js` that loads it, which another build of the same version
+can replace together. Its source is in occt-wasm's repository, at the tag of that
+version.

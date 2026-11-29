@@ -11,7 +11,7 @@
 
 import init, { ModelAreas } from "../wasm/inlay_wasm";
 import type { ReadAnswer, ReadReply, ReadRequest } from "./readerWorker";
-import { DEFLECTION, UPS, deflectionOf, upOf } from "./turn";
+import { DEFLECTION, UPS, deflectionOf, upOf } from "../model/turn";
 
 interface AreaSummary {
   area: number;

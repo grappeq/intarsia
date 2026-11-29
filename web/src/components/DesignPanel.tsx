@@ -89,11 +89,13 @@ import { StepMenu, deleteQuestion, useAfterCut, useStepFiles } from "./StepMenu"
 type InlayStep = Step & { task: TrueInlay };
 
 const DRAWINGS = ".svg,.dxf,image/svg+xml";
+/** What can be put on the stock: drawings, and 3D models. */
+const ON_STOCK = `${DRAWINGS},.step,.stp`;
 
-/** Picks one or more drawings and puts them on the stock. */
+/** Picks one or more drawings or 3D models and puts them on the stock. */
 export function useImportSvg() {
   const { addDrawings } = useFileActions();
-  return async () => addDrawings(await pickTextFiles(DRAWINGS));
+  return async () => addDrawings(await pickTextFiles(ON_STOCK));
 }
 
 /** The panel beside the drawing: the stock with its inlays and operations, or the one being worked on. */

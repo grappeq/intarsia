@@ -556,6 +556,51 @@ impl PlacedModel {
         [self.at[0], self.at[1], self.at[0] + wide, self.at[1] + deep]
     }
 
+    /// The triangles of the model's file as the part lies in the stock:
+    /// stood with `up` up, turned by `turn`, and moved so that the box
+    /// round its own box has its lower left corner at `at` and its bottom
+    /// is `lift` above z = 0, which here is the stock's bottom.
+    ///
+    /// The part's own box is taken from the triangles, not from `size`, so
+    /// that a size gone stale does not move the part.
+    pub fn place(&self, triangles: &[crate::model::Triangle]) -> Vec<crate::model::Triangle> {
+        let stood: Vec<crate::model::Triangle> = triangles
+            .iter()
+            .map(|triangle| triangle.map(|p| self.up.stand(p)))
+            .collect();
+        let Some((low, high)) = crate::model::extent(&stood) else {
+            return Vec::new();
+        };
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let turned = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos];
+        // Where the corners of the part's own box go when it is turned about
+        // its lower left corner: the least of them is the corner of the box
+        // round it, which `at` names.
+        let (wide, deep) = (high[0] - low[0], high[1] - low[1]);
+        let corners = [
+            turned(0.0, 0.0),
+            turned(wide, 0.0),
+            turned(wide, deep),
+            turned(0.0, deep),
+        ];
+        let corner = corners.iter().fold([f64::INFINITY; 2], |least, c| {
+            [least[0].min(c[0]), least[1].min(c[1])]
+        });
+        stood
+            .iter()
+            .map(|triangle| {
+                triangle.map(|p| {
+                    let [x, y] = turned(p[0] - low[0], p[1] - low[1]);
+                    [
+                        x - corner[0] + self.at[0],
+                        y - corner[1] + self.at[1],
+                        p[2] - low[2] + self.lift,
+                    ]
+                })
+            })
+            .collect()
+    }
+
     fn validate(&self) -> Result<(), String> {
         let fail = |what: &str| Err(format!("model \"{}\": {what}", self.name));
         if !crate::model::is_fingerprint(&self.fingerprint) {
@@ -2612,6 +2657,92 @@ mod tests {
             .iter()
             .any(|check| check.model == 2 && check.text.contains("lifted 1.5 mm")));
         assert!(checks.iter().all(|check| check.model != 1));
+    }
+
+    /// The box round placed triangles, to a millionth.
+    fn placed_box(model: &PlacedModel, part: &[crate::model::Triangle]) -> [f64; 6] {
+        let (low, high) = crate::model::extent(&model.place(part)).unwrap();
+        [low[0], low[1], low[2], high[0], high[1], high[2]].map(|v| (v * 1e6).round() / 1e6 + 0.0)
+    }
+
+    #[test]
+    fn a_models_triangles_are_placed_where_the_project_says() {
+        // A plate 40 by 30 by 10 with a pocket in its top.
+        let part = crate::model::fixtures::plate_with_pocket();
+        let model = |up: Up, turn: f64| PlacedModel {
+            up,
+            turn,
+            size: [40.0, 30.0, 10.0],
+            ..placed_model()
+        };
+        // As it is in the file: its corner at `at`, its bottom on the stock's.
+        assert_eq!(
+            placed_box(&model(Up::PlusZ, 0.0), &part),
+            [5.0, 4.0, 0.0, 45.0, 34.0, 10.0]
+        );
+        // Turned a quarter either way, or half: the box round it still starts at `at`.
+        for (turn, wide, deep) in [(90.0, 30.0, 40.0), (-90.0, 30.0, 40.0), (180.0, 40.0, 30.0)] {
+            let placed = model(Up::PlusZ, turn);
+            assert_eq!(
+                placed_box(&placed, &part),
+                [5.0, 4.0, 0.0, 5.0 + wide, 4.0 + deep, 10.0],
+                "{turn}"
+            );
+            // For a part that is a box, that is the box the project tells of.
+            let [x0, y0, x1, y1] = placed.bounds();
+            assert!((x0 - 5.0).abs() + (y0 - 4.0).abs() < 1e-9);
+            assert!((x1 - 5.0 - wide).abs() + (y1 - 4.0 - deep).abs() < 1e-9);
+        }
+        // Lifted, it is that much higher, and nowhere else.
+        let lifted = PlacedModel {
+            lift: 2.5,
+            ..model(Up::PlusZ, 0.0)
+        };
+        assert_eq!(
+            placed_box(&lifted, &part),
+            [5.0, 4.0, 2.5, 45.0, 34.0, 12.5]
+        );
+        // Stood on a side: what was its depth is its height.
+        assert_eq!(
+            placed_box(&model(Up::PlusY, 0.0), &part),
+            [5.0, 4.0, 0.0, 45.0, 14.0, 30.0]
+        );
+        assert_eq!(
+            placed_box(&model(Up::PlusX, 0.0), &part),
+            [5.0, 4.0, 0.0, 15.0, 34.0, 40.0]
+        );
+        // Nothing placed is nothing.
+        assert!(model(Up::PlusZ, 0.0).place(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_part_turned_over_has_its_pocket_underneath() {
+        use crate::model::Model;
+        let part = crate::model::fixtures::plate_with_pocket();
+        let place = |up: Up| {
+            PlacedModel {
+                up,
+                size: [40.0, 30.0, 10.0],
+                ..placed_model()
+            }
+            .place(&part)
+        };
+        // As drawn: the pocket's floor at 6 and the top at 10 are seen.
+        assert_eq!(
+            Model::new(&place(Up::PlusZ)).flat_heights(),
+            vec![6.0, 10.0]
+        );
+        // Turned over, only what was its underside is seen, as a top.
+        assert_eq!(Model::new(&place(Up::MinusZ)).flat_heights(), vec![10.0]);
+        // And its outline is the same rectangle either way, where the project says.
+        for up in [Up::PlusZ, Up::MinusZ] {
+            let model = Model::new(&place(up));
+            assert_eq!(model.outline().len(), 1);
+            assert!((model.outline()[0].area() - 40.0 * 30.0).abs() < 1e-6);
+            assert!(model.outline()[0].contains([6.0, 5.0]));
+            assert!(model.outline()[0].contains([44.0, 33.0]));
+            assert!(!model.outline()[0].contains([4.0, 5.0]));
+        }
     }
 
     #[test]

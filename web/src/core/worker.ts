@@ -37,6 +37,7 @@ const api: CoreApi = {
   designThumbnail: (design) => JSON.parse(wasm.designThumbnail(JSON.stringify(design))),
   modelFingerprint: (bytes) => wasm.modelFingerprint(bytes),
   modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
+  modelOutline: (triangles, placed) => JSON.parse(wasm.modelOutline(triangles, JSON.stringify(placed))),
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),

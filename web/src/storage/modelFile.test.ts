@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../core/types";
-import { checked, fromBase64, isFingerprint, missingModels, modelsIn, modelsOf, modelsOfText, toBase64, withModels, type Model } from "./modelFile";
+import { checked, fromBase64, isFingerprint, missingModels, modelsIn, modelsOf, modelsOfText, packed, packedText, toBase64, unpacked, unpackedText, withModels, type Model, type ModelStore } from "./modelFile";
 
 /** A project file as the core writes it: two spaces to a level, a line feed at the end. */
 const FILE = `{
@@ -162,5 +162,132 @@ describe("models read from a file", () => {
     expect((await checked([right], async (bytes) => fingerprintOf(bytes))).good).toEqual([right]);
     // A core that cannot tell fails the whole of it: it has said nothing of any model.
     await expect(checked([right], () => Promise.reject(new Error("the core is gone")))).rejects.toThrow("the core is gone");
+  });
+});
+
+/** A store of models for the test, which says what was asked of it. */
+function store(...kept: Model[]) {
+  const models = new Map(kept.map((m) => [m.fingerprint, m]));
+  const puts: string[] = [];
+  const it: ModelStore = {
+    get: async (fingerprint) => models.get(fingerprint),
+    put: async (m) => {
+      puts.push(m.fingerprint);
+      if (!models.has(m.fingerprint)) models.set(m.fingerprint, m);
+    },
+    has: async (fingerprint) => models.has(fingerprint),
+  };
+  return { ...it, models, puts };
+}
+/** A fingerprint for the test: the first letter of the bytes, 64 times. */
+const byFirst = (bytes: Uint8Array) => fp(String.fromCharCode(bytes[0]));
+/** A project that uses models, each placed under its own name. */
+const using = (...used: [string, string][]): Pick<Project, "design"> => ({
+  design: { sourceName: "", width: 100, height: 80, scale: 1, mirror: false, regions: [], models: used.map(([fingerprint, name], i) => ({ ...placed(fingerprint, i + 1), name })) },
+});
+const fileOf = (p: Pick<Project, "design">) => `${JSON.stringify({ app: "wooden-inlays", kind: "project", formatVersion: 5, project: { id: "p1", name: "Bracket", ...p } }, null, 2)}\n`;
+
+describe("a project file written to be passed on", () => {
+  const a = model(fp("a"), bytesOf("a part"), "kept-as.step");
+  const b = model(fp("b"), bytesOf("b part"));
+
+  it("has the models its project uses inside it, and no others", async () => {
+    const text = fileOf(using([fp("a"), "bracket.step"]));
+    const out = await packed(text, store(a, b));
+    expect(out.lacking).toEqual([]);
+    expect(modelsIn(out.text)).toEqual([a]);
+    // What it says of the project is what it said.
+    expect(JSON.parse(out.text).project).toEqual(JSON.parse(text).project);
+  });
+
+  it("is the file as it was for a project without models, and for text that is no project file", async () => {
+    const plain = fileOf({ design: null });
+    expect(await packed(plain, store(a))).toEqual({ text: plain, lacking: [] });
+    expect(await packed(FILE, store(a))).toEqual({ text: FILE, lacking: [] });
+    expect(await packed("not a file", store(a))).toEqual({ text: "not a file", lacking: [] });
+  });
+
+  it("goes without a model that is not kept, and names it as the project does", async () => {
+    const text = fileOf(using([fp("a"), "bracket.step"], [fp("c"), "lid.step"], [fp("c"), "lid.step"]));
+    const out = await packed(text, store(a));
+    expect(out.lacking).toEqual(["lid.step"]);
+    expect(modelsIn(out.text).map((m) => m.fingerprint)).toEqual([fp("a")]);
+    // With none of them kept the file is as it was.
+    expect(await packed(text, store())).toEqual({ text, lacking: ["bracket.step", "lid.step"] });
+    expect(packedText("Bracket.task.json", out.lacking)).toBe("Bracket.task.json was written without lid.step, which is not kept in this browser.");
+    expect(packedText("Bracket.task.json", ["a.step", "b.step"])).toContain("without a.step and b.step, which are not kept");
+    expect(packedText("Bracket.task.json", [])).toBe("");
+  });
+
+  it("fails when the store does", async () => {
+    const broken = { get: () => Promise.reject(new Error("the database is gone")) };
+    await expect(packed(fileOf(using([fp("a"), "bracket.step"])), broken)).rejects.toThrow("the database is gone");
+  });
+});
+
+describe("the models of an opened project file", () => {
+  const a = model(fp("a"), bytesOf("a part"), "a.step");
+  const b = model(fp("b"), bytesOf("b part"), "b.step");
+
+  it("are kept, and the file opens again as it was written", async () => {
+    const project = using([fp("a"), "bracket.step"], [fp("b"), "lid.step"]);
+    const { text } = await packed(fileOf(project), store(a, b));
+    const there = store();
+    const report = await unpacked(text, project, there, byFirst);
+    expect(report).toEqual({ taken: [fp("a"), fp("b")], bad: [], lacking: [] });
+    expect([...there.models.values()]).toEqual([a, b]);
+    expect(unpackedText(report)).toBe("");
+  });
+
+  it("are left out when their bytes are not what their fingerprint says, and the project then lacks them", async () => {
+    const project = using([fp("a"), "bracket.step"], [fp("b"), "lid.step"]);
+    const changed = model(fp("b"), bytesOf("something else"), "b.step");
+    const there = store();
+    const report = await unpacked(withModels(fileOf(project), [a, changed]), project, there, byFirst);
+    expect(report).toEqual({ taken: [fp("a")], bad: ["b.step"], lacking: ["lid.step"] });
+    expect(there.puts).toEqual([fp("a")]);
+    expect(unpackedText(report)).toBe(
+      "b.step in the file is not the STEP file the project names, and was left out. The project uses lid.step, which is not kept in this browser: drop the STEP file here to bring it.",
+    );
+  });
+
+  it("are not lacking when the file goes without them and the store has them", async () => {
+    const project = using([fp("a"), "bracket.step"], [fp("c"), "lid.step"]);
+    const report = await unpacked(fileOf(project), project, store(a), byFirst);
+    expect(report).toEqual({ taken: [], bad: [], lacking: ["lid.step"] });
+    expect(unpackedText(report)).toContain("The project uses lid.step");
+    expect(await unpacked(fileOf(project), project, store(a, model(fp("c"), bytesOf("c")), b), byFirst)).toEqual({ taken: [], bad: [], lacking: [] });
+  });
+
+  it("are kept also when the project does not use them", async () => {
+    // A file put together by hand: what it carries is kept, and a sweep takes it away again.
+    const project = using([fp("a"), "bracket.step"]);
+    const there = store();
+    expect((await unpacked(withModels(fileOf(project), [a, b]), project, there, byFirst)).taken).toEqual([fp("a"), fp("b")]);
+  });
+
+  it("do not stop the project from opening when they cannot be read, kept or checked", async () => {
+    const project = using([fp("a"), "bracket.step"]);
+    const damaged = JSON.stringify({ ...JSON.parse(fileOf(project)), models: [{ fingerprint: fp("a"), name: "a.step", step: "not base64!" }] });
+    const unread = await unpacked(damaged, project, store(), byFirst);
+    expect(unread).toEqual({ taken: [], bad: [], lacking: ["bracket.step"], failed: "Model 1 of this project file cannot be read." });
+    expect(unpackedText(unread)).toMatch(/^Its 3D models could not be taken from the file: Model 1 .* The project uses bracket\.step/);
+
+    const full = { ...store(), put: () => Promise.reject(new Error("the browser has no room left")) };
+    expect(await unpacked(withModels(fileOf(project), [a]), project, full, byFirst)).toEqual({ taken: [], bad: [], lacking: ["bracket.step"], failed: "the browser has no room left" });
+
+    const noCore = await unpacked(withModels(fileOf(project), [a]), project, store(), () => Promise.reject(new Error("the core is gone")));
+    expect(noCore.failed).toBe("the core is gone");
+    expect(noCore.taken).toEqual([]);
+
+    // A store that cannot say what it has: the model counts as lacking, and why is said.
+    const blind = { ...store(), has: () => Promise.reject(new Error("the database is gone")) };
+    expect(await unpacked(fileOf(project), project, blind, byFirst)).toEqual({ taken: [], bad: [], lacking: ["bracket.step"], failed: "the database is gone" });
+  });
+
+  it("are named in the plural when there are more than one", () => {
+    const text = unpackedText({ taken: [], bad: ["a.step", "b.step", "c.step"], lacking: ["x.step", "y.step"] });
+    expect(text).toContain("a.step, b.step and c.step in the file are not the STEP files the project names, and were left out.");
+    expect(text).toContain("The project uses x.step and y.step, which are not kept in this browser: drop the STEP files here to bring them.");
   });
 });

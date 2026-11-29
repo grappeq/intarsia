@@ -32,6 +32,23 @@ pub fn fingerprint(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// The lowest and the highest corner of the box round triangles, or `None`
+/// for none, or for some with a corner that is not a number.
+pub fn extent(triangles: &[Triangle]) -> Option<(P3, P3)> {
+    let mut low = [f64::INFINITY; 3];
+    let mut high = [f64::NEG_INFINITY; 3];
+    for point in triangles.iter().flatten() {
+        for axis in 0..3 {
+            if !point[axis].is_finite() {
+                return None;
+            }
+            low[axis] = low[axis].min(point[axis]);
+            high[axis] = high[axis].max(point[axis]);
+        }
+    }
+    (!triangles.is_empty()).then_some((low, high))
+}
+
 /// True for text that a fingerprint can be: 64 digits of 0 to 9 and a to f.
 pub fn is_fingerprint(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
@@ -618,6 +635,14 @@ mod tests {
             fingerprint(b"ISO-10303-21; ")
         );
         assert!(is_fingerprint(&fingerprint(b"anything")));
+    }
+
+    #[test]
+    fn the_box_round_triangles_is_told_and_none_for_none() {
+        let part = plate_with_pocket();
+        assert_eq!(extent(&part), Some(([0.0; 3], [40.0, 30.0, 10.0])));
+        assert_eq!(extent(&[]), None);
+        assert_eq!(extent(&[[[0.0, f64::NAN, 0.0]; 3]]), None);
     }
 
     #[test]
