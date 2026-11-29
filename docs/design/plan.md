@@ -1962,3 +1962,72 @@ Nothing can be cut from it yet.
   and the side that is up, the part in the 3D view and in the project list's picture,
   the sweep at start, the notices in the built app with the LGPL's text, the server
   sending the reader compressed, and an agent bringing a model.
+
+### 3D: a part is moved, turned and seen (2026-11-29)
+
+More of stage 1 of [the 3D plan](3d-plan.md): a part that is placed can be put where it
+belongs, and looked at in the stock.
+
+- **A section "3D models" in the panel**, one card to a part: where the corner of its
+  box lies from the stock's left and front, how far it is off the bottom, which side is
+  up, how far it is turned, and buttons to turn it over, turn it a quarter, put it in
+  the middle and take it away. It is there while the drawing is edited too. Each change
+  is one step of the drawing's undo, and one that changes nothing is none.
+- **Turning a part, and standing it on another side, is about the middle of its box**,
+  which stays where it was: what is kept is the corner of the box, which would
+  otherwise jump. Standing it anew says its size anew. The size along the file's axes
+  is had from the size as it stands, since each of the six turns only exchanges axes
+  and is undone by being made again.
+- **The sides are named as a CAD program names its views**: top (+Z), bottom, front
+  (−Y), back, right (+X), left.
+- **A turn is kept within half a turn either way**, and no turn and no lift are not
+  written, as the file's format has them.
+- **What the core says of how a part sits** is under its card, asked again whenever the
+  parts, the page or the stock's thickness change. The card says it in a word or two,
+  "Higher than the stock", "Past the stock's edge", "Underside not cut", and the core's
+  sentence is there for whoever points at it: the panel is a list of parts, and a list
+  has no room for sentences. For that the core says of each check which it is. A part
+  whose model is not kept or not read is marked the same way.
+- **A part's place is held to what the core takes**: no further than 100 m from the
+  stock's corner, also when turning it or standing it anew would carry its corner past
+  that. What is no number changes nothing.
+- **While the drawing is edited a part is dragged** by its outline or by its name. What
+  is taken hold of is a wide stroke along the outline that is not seen, as with open
+  lines, so that the shapes inside the part are still clicked. The part moves with the
+  pointer and the project changes when it is let go: one step. Outside Edit a part is
+  not to be clicked, so that picking shapes for an operation is as it was.
+- **"3D" above the drawing** shows the stock as a block that can be seen through, with
+  the parts solid in it, z up from the stock's bottom. A part that reaches out of the
+  stock, sideways or above it, is all in view. The triangles are the core's, placed as
+  the outline's are (`modelMesh`), worked out once for a model, a side up and a turn and
+  moved to where the part lies, and kept as the outlines are.
+- **An agent** is told of the parts by `project_get`, brings a STEP file in with
+  `model_import`, places a part with `model_place` and takes it away with
+  `model_remove`. The relay hands a STEP file over as its bytes and not as text: its
+  fingerprint is of the bytes, and made into text it would lose the mark some programs
+  write at its start, and be another model to the app than the same file dropped on
+  the page.
+- **"Fit the stock to the shapes"** can be pressed when the stock has parts and no
+  shapes.
+- Tried by a tester and read by a reviewer. The tester found nothing broken. What the
+  reviewer found and was mended: a part at the very limit of what the core takes, turned
+  in the panel, had its corner carried past the limit, and the project could then not
+  be written; a part being dragged stayed where it was let go of the pointer, shown
+  moved and never placed, when Edit was left or the pointer was taken away in the
+  middle of it; the 3D look was framed by the stock's width and depth alone, so a part
+  stood tall on a small stock was looked at from inside it; a part blinked out of the
+  3D look while it was worked out anew after a turn, and was then said not to be
+  showable; the place a browser draws 3D in was not given back at once when the look
+  was made anew; the checks were asked with the whole project, shapes and steps and
+  all; two clicks on a part's outline showed the whole board; "3D" stayed pressed with
+  the last part gone, and came back unasked with the next; the panel printed the core's
+  sentences under each part, against the rule that a list has no walls of text; bytes
+  that are not base64 were refused in the browser's own words; and a turn typed as 270
+  stood in its field though -90 was kept.
+- Known and left: a part brought twice still lies on itself until one is moved; the
+  triangles of every side and turn a part has been shown in are kept for the visit;
+  the 3D look is made anew with every change to a part, which a large part will show;
+  it is not kept across tabs or a reload, and stays on while the drawing is edited,
+  where the drawing under it still takes the keys; the wide stroke a part is taken by
+  takes the press meant for a shape whose edge runs along the part's outline, in Edit
+  only; and a part is not shown in the view of the simulated stock.

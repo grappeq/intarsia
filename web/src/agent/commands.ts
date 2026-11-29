@@ -16,6 +16,7 @@ import type {
   CutValues,
   CuttingSettings,
   DesignRegion,
+  PlacedModel,
   PocketPreview,
   Project,
   Ring,
@@ -30,6 +31,7 @@ import { isCancelled, remakeOutput, stockOf } from "../state/work";
 import {
   addLine,
   linesRefused,
+  modelBox,
   addShape,
   duplicateShapes,
   emptiedSteps,
@@ -97,7 +99,10 @@ import { hasUnsaved } from "../state/unsaved";
 import * as db from "../storage/home";
 import { modelStore } from "../storage/db";
 import { packed, unpacked } from "../storage/modelFile";
-import { outlines } from "../model/live";
+import { bringModel } from "../model/bring";
+import { bringingTo, lookAgain } from "../model/live";
+import { inDrawing, liftedTo, movedTo, MOST_AWAY, stoodOn, turnedTo, withModel, withoutModel } from "../model/place";
+import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
@@ -395,6 +400,32 @@ function describeStep(step: Step, state: AppState) {
 
 const SHAPES_MOST = 400;
 
+/** A placed part as an agent is told of it: where the box round it lies in the stock, and how it stands. */
+function describeModel(model: PlacedModel) {
+  const [x0, y0, x1, y1] = modelBox(model);
+  return {
+    id: model.id,
+    name: model.name,
+    x: r3(x0),
+    y: r3(y0),
+    width: r3(x1 - x0),
+    height: r3(y1 - y0),
+    tall: r3(model.size[2]),
+    lift: r3(model.lift ?? 0),
+    sideUp: model.up,
+    turn: model.turn ?? 0,
+  };
+}
+
+/** What the core says of how one part sits in the stock, or nothing when it cannot say. */
+async function modelNotes(project: Project, id: number): Promise<string[]> {
+  try {
+    return (await core.call("modelChecks", project)).filter((check) => check.model === id).map((check) => check.text);
+  } catch {
+    return [];
+  }
+}
+
 function describeProject(state: AppState) {
   const { project } = state;
   const design = project.design;
@@ -419,6 +450,7 @@ function describeProject(state: AppState) {
     ...(design && design.regions.length > SHAPES_MOST
       ? { shapesNote: `Only the first ${SHAPES_MOST} shapes are listed.` }
       : {}),
+    ...(design?.models?.length ? { models: design.models.map(describeModel) } : {}),
     steps: project.steps.map((step) => describeStep(step, state)),
     undo: { steps: state.undo.length, redoSteps: state.redo.length },
     screen: {
@@ -948,7 +980,7 @@ export const COMMANDS: Command[] = [
         modelStore,
         (bytes) => core.call("modelFingerprint", bytes),
       );
-      report.taken.forEach(outlines.lookAgain);
+      report.taken.forEach(lookAgain);
       const clash =
         project.id !== host.state().project.id &&
         (await db.listProjects()).some((p) => p.id === project.id);
@@ -1302,6 +1334,137 @@ export const COMMANDS: Command[] = [
       if (!shape)
         throw new CommandError("failed", "The shape could not be added.");
       return { shape: describeShape(shape, regionOwners(state.project.steps)) };
+    },
+  },
+  {
+    name: "model_import",
+    title: "Bring in a 3D model",
+    description:
+      "Reads a STEP file (.step, .stp) from disk, keeps it in the browser and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. Nothing is cut from a model yet: its part is shown, and model_place puts it where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
+    inputSchema: object(
+      {
+        file: object(
+          {
+            name: { type: "string" },
+            text: { type: "string" },
+            base64: { type: "string", description: "The file's bytes." },
+          },
+          ["name"],
+        ),
+      },
+      ["file"],
+    ),
+    takesFile: true,
+    run: async (input, host) => {
+      if (
+        typeof input.file.text !== "string" &&
+        typeof input.file.base64 !== "string"
+      )
+        throw new CommandError(
+          "invalid_input",
+          "file needs its bytes as base64, or its text.",
+        );
+      let bytes: Uint8Array;
+      try {
+        bytes =
+          typeof input.file.base64 === "string"
+            ? Uint8Array.from(atob(input.file.base64), (c) => c.charCodeAt(0))
+            : new TextEncoder().encode(input.file.text);
+      } catch {
+        throw new CommandError(
+          "invalid_input",
+          `${input.file.name}: its bytes are not base64.`,
+        );
+      }
+      let brought;
+      try {
+        brought = await bringModel(
+          { name: input.file.name, bytes },
+          bringingTo(host),
+        );
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      if (brought.how === "awaited") lookAgain(brought.fingerprint);
+      return {
+        how: brought.how,
+        ...(brought.how === "placed"
+          ? { model: describeModel(brought.placed) }
+          : {}),
+        said: brought.text,
+      };
+    },
+  },
+  {
+    name: "model_place",
+    title: "Place a model's part",
+    description:
+      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
+    inputSchema: object(
+      {
+        id: { type: "integer", description: "The model's id, from project_get." },
+        x: { type: "number", minimum: -MOST_AWAY, maximum: MOST_AWAY },
+        y: { type: "number", minimum: -MOST_AWAY, maximum: MOST_AWAY },
+        lift: { type: "number", minimum: 0, maximum: MOST_AWAY },
+        sideUp: { type: "string", enum: [...UPS] },
+        turn: { type: "number", minimum: -360, maximum: 360 },
+      },
+      ["id"],
+    ),
+    run: async (input, host) => {
+      const there = (state: AppState) =>
+        state.project.design?.models?.find((model) => model.id === input.id);
+      if (!there(host.state()))
+        throw new CommandError(
+          "not_found",
+          `There is no model ${input.id}. project_get lists the models.`,
+        );
+      const place = (model: PlacedModel): PlacedModel => {
+        let next = model;
+        if (input.sideUp !== undefined) next = stoodOn(next, input.sideUp);
+        if (input.turn !== undefined) next = turnedTo(next, input.turn);
+        if (input.lift !== undefined) next = liftedTo(next, input.lift);
+        if (input.x !== undefined || input.y !== undefined)
+          next = movedTo(next, [input.x ?? next.at[0], input.y ?? next.at[1]]);
+        return next;
+      };
+      const state = await change(
+        host,
+        editDrawing((p) => inDrawing(p, (d) => withModel(d, input.id, place))),
+      );
+      const placed = there(state);
+      if (!placed)
+        throw new CommandError("failed", "The part is no longer there.");
+      return {
+        model: describeModel(placed),
+        notes: await modelNotes(state.project, placed.id),
+      };
+    },
+  },
+  {
+    name: "model_remove",
+    title: "Take a model's part away",
+    description:
+      "Takes the part of a 3D model off the stock. Its STEP file stays kept in the browser, so taking it away can be undone. One undo step.",
+    inputSchema: object(
+      { id: { type: "integer", description: "The model's id, from project_get." } },
+      ["id"],
+    ),
+    run: async (input, host) => {
+      if (
+        !host
+          .state()
+          .project.design?.models?.some((model) => model.id === input.id)
+      )
+        throw new CommandError(
+          "not_found",
+          `There is no model ${input.id}. project_get lists the models.`,
+        );
+      const state = await change(
+        host,
+        editDrawing((p) => inDrawing(p, (d) => withoutModel(d, input.id))),
+      );
+      return { models: (state.project.design?.models ?? []).map(describeModel) };
     },
   },
   {

@@ -46,3 +46,133 @@ export function placeNew(model: NewModel, design: Design | null): { design: Desi
   };
   return { design: { ...page, models: [...models, placed] }, placed };
 }
+
+// Changing where a part lies. Each change gives a new model and leaves the
+// old one as it was; a change that changes nothing gives the same model back,
+// so that it is no step to undo.
+
+/** The furthest a part may lie from the stock's corner or be lifted, mm: what the core takes in a project. */
+export const MOST_AWAY = 100_000;
+
+/** The six sides a part can have up, as they are named to the user: by the view of the CAD program it was drawn in. */
+export const SIDES: readonly { up: Up; name: string }[] = [
+  { up: "+z", name: "Top (+Z)" },
+  { up: "-z", name: "Bottom (−Z)" },
+  { up: "-y", name: "Front (−Y)" },
+  { up: "+y", name: "Back (+Y)" },
+  { up: "+x", name: "Right (+X)" },
+  { up: "-x", name: "Left (−X)" },
+];
+
+/** The side opposite to one: what is up when the part is turned over. */
+export function opposite(up: Up): Up {
+  return `${up[0] === "+" ? "-" : "+"}${up[1]}` as Up;
+}
+
+const tidy = (mm: number) => Math.round(mm * 1e6) / 1e6 + 0;
+
+/** The box round a part as it lies: x0, y0, x1, y1. As the core's `PlacedModel::bounds`. */
+function boxOf(model: PlacedModel): [number, number, number, number] {
+  const turn = ((model.turn ?? 0) * Math.PI) / 180;
+  const [sin, cos] = [Math.abs(Math.sin(turn)), Math.abs(Math.cos(turn))];
+  const [x, y] = model.at;
+  return [x, y, x + model.size[0] * cos + model.size[1] * sin, y + model.size[0] * sin + model.size[1] * cos];
+}
+
+/** A place along one axis as it is kept: tidy, and no further from the stock's corner than the core takes. */
+const within = (mm: number) => tidy(Math.min(MOST_AWAY, Math.max(-MOST_AWAY, mm)));
+
+/**
+ * `after` moved so that the middle of its box is where that of `before` is: a part that is turned or stood anew stays where it
+ * was, but for one at the very limit of what is kept, which stays within it.
+ */
+function inPlaceOf(before: PlacedModel, after: PlacedModel): PlacedModel {
+  const [a, b] = [boxOf(before), boxOf(after)];
+  return { ...after, at: [within(after.at[0] + (a[0] + a[2] - b[0] - b[2]) / 2), within(after.at[1] + (a[1] + a[3] - b[1] - b[3]) / 2)] };
+}
+
+/** A turn as it is kept: more than half a turn back and no more than half a turn on, degrees. */
+export function tidyTurn(degrees: number): number {
+  const turn = ((degrees % 360) + 360) % 360;
+  return tidy(turn > 180 ? turn - 360 : turn);
+}
+
+/** The part with the corner of its box at `at`, in the stock's millimetres. */
+export function movedTo(model: PlacedModel, at: readonly [number, number]): PlacedModel {
+  // What is no number is no place.
+  if (!Number.isFinite(at[0]) || !Number.isFinite(at[1])) return model;
+  const to: [number, number] = [within(at[0]), within(at[1])];
+  return to[0] === model.at[0] && to[1] === model.at[1] ? model : { ...model, at: to };
+}
+
+/** The part moved by so much. */
+export function movedBy(model: PlacedModel, dx: number, dy: number): PlacedModel {
+  return movedTo(model, [model.at[0] + dx, model.at[1] + dy]);
+}
+
+/** The part turned to `degrees` about the upright axis, anticlockwise seen from above, about the middle of its box. */
+export function turnedTo(model: PlacedModel, degrees: number): PlacedModel {
+  if (!Number.isFinite(degrees)) return model;
+  const turn = tidyTurn(degrees);
+  if (turn === (model.turn ?? 0)) return model;
+  const { turn: _was, ...rest } = model;
+  return inPlaceOf(model, turn === 0 ? rest : { ...rest, turn });
+}
+
+/** The part stood with another side up, about the middle of its box. Its size is said anew, as it then stands. */
+export function stoodOn(model: PlacedModel, up: Up): PlacedModel {
+  if (up === model.up) return model;
+  // The six turns only change which axis is which, each back to what it was when done twice: so the size along the file's axes
+  // is had from the size as the part stands by the same exchange.
+  const file = stoodSize(model.size, model.up);
+  return inPlaceOf(model, { ...model, up, size: stoodSize(file, up) });
+}
+
+/** The part lifted so far off the stock's bottom, mm. */
+export function liftedTo(model: PlacedModel, mm: number): PlacedModel {
+  if (!Number.isFinite(mm)) return model;
+  const lift = tidy(Math.min(MOST_AWAY, Math.max(0, mm)));
+  if (lift === (model.lift ?? 0)) return model;
+  const { lift: _was, ...rest } = model;
+  return lift === 0 ? rest : { ...rest, lift };
+}
+
+/** The part moved to the middle of the page. */
+export function centredOn(model: PlacedModel, design: Pick<Design, "width" | "height" | "scale">): PlacedModel {
+  const box = boxOf(model);
+  return movedTo(model, [(design.width * design.scale - (box[2] - box[0])) / 2, (design.height * design.scale - (box[3] - box[1])) / 2]);
+}
+
+/** The drawing with one of its parts changed. The same drawing when there is no such part, or the change changes nothing. */
+export function withModel(design: Design, id: number, change: (model: PlacedModel) => PlacedModel): Design {
+  const models = design.models ?? [];
+  const at = models.findIndex((model) => model.id === id);
+  if (at < 0) return design;
+  const changed = change(models[at]);
+  return changed === models[at] ? design : { ...design, models: models.map((model, i) => (i === at ? changed : model)) };
+}
+
+/** The drawing without one of its parts. The model itself stays kept: taking the part away can be undone. */
+export function withoutModel(design: Design, id: number): Design {
+  const models = design.models ?? [];
+  if (!models.some((model) => model.id === id)) return design;
+  const { models: _all, ...rest } = design;
+  const left = models.filter((model) => model.id !== id);
+  return left.length > 0 ? { ...rest, models: left } : rest;
+}
+
+/** A project with its drawing changed. The same project when it has no drawing or the change changes nothing, so that it is no step to undo. */
+export function inDrawing<P extends { design: Design | null }>(project: P, change: (design: Design) => Design): P {
+  if (!project.design) return project;
+  const design = change(project.design);
+  return design === project.design ? project : { ...project, design };
+}
+
+/**
+ * How far a part has been dragged, in the stock's millimetres: from where the press was to where the pointer is, both on the
+ * screen, with `pixel` the millimetres one pixel of the screen shows. The screen's Y is down, the stock's up.
+ */
+export function draggedBy(from: readonly [number, number], to: readonly [number, number], pixel: number): [number, number] {
+  if (!(pixel > 0)) return [0, 0];
+  return [(to[0] - from[0]) * pixel + 0, -(to[1] - from[1]) * pixel + 0];
+}

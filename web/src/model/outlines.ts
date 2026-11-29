@@ -8,22 +8,27 @@ import { atCorner, outlineKey, type Outline } from "./outline";
 import { MissingModel } from "./parts";
 import type { ReadPart } from "./reader";
 
-/** What is known of a model's outline: the outline, or that its file is not kept here, or that it could not be read. */
-export type Known = { outlines: Outline[] } | { missing: true } | { failed: string };
+/**
+ * What is known of what is worked out from a model, its outline unless said otherwise: that, or that the model's file is not kept
+ * here, or that it could not be read.
+ */
+export type Known<T = Outline[]> = { outlines: T } | { missing: true } | { failed: string };
 
 /** How long it is taken as known that an outline could not be had, ms. After that it is tried again when it is next asked for. */
 export const TRY_AGAIN = 10_000;
 
 /**
  * The outlines of placed models. `partOf` gives a model's part, failing as a `MissingModel` for one that is not kept; `outlineOf`
- * is the core's working out of the outline of a part placed as a model says.
+ * is the core's working out of the outline of a part placed as a model says. It is given the model at the stock's corner, on its
+ * bottom, so that what it works out serves wherever the part lies. Whatever else is worked out from a part so placed, such as its
+ * triangles for showing it, is kept the same way.
  */
-export function createOutlines(
+export function createOutlines<T = Outline[]>(
   partOf: (fingerprint: string) => Promise<ReadPart>,
-  outlineOf: (part: ReadPart, model: PlacedModel) => Promise<Outline[]>,
+  outlineOf: (part: ReadPart, model: PlacedModel) => Promise<T>,
   now: () => number = Date.now,
 ) {
-  const known = new Map<string, { what: Known; at: number }>();
+  const known = new Map<string, { what: Known<T>; at: number }>();
   const asked = new Map<string, Promise<void>>();
   // How often a model has been looked for again, and who is to hear of it: a drawing on screen then asks anew.
   let looks = 0;
@@ -68,7 +73,7 @@ export function createOutlines(
   return {
     ask,
     /** What is known of a model's outline, or undefined while it is first being found out. */
-    get: (model: PlacedModel): Known | undefined => known.get(outlineKey(model))?.what,
+    get: (model: PlacedModel): Known<T> | undefined => known.get(outlineKey(model))?.what,
     /** Forgets that a model's outline could not be had, so that it is looked for again: for when its file has been brought. */
     lookAgain(fingerprint: string): void {
       for (const [key, one] of known) if (key.startsWith(`${fingerprint}|`) && !("outlines" in one.what)) known.delete(key);
@@ -86,7 +91,7 @@ export function createOutlines(
 }
 
 /** What is said beside a part's name of an outline that is not there, or nothing. */
-export function unreadNote(known: Known | undefined): string {
+export function unreadNote(known: Known<unknown> | undefined): string {
   if (!known || "outlines" in known) return "";
   return "missing" in known ? " (its STEP file is not kept in this browser)" : " (its STEP file could not be read)";
 }

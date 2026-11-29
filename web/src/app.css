@@ -618,6 +618,73 @@ input[aria-invalid="true"] {
 .models text {
   fill: var(--accent);
   font-weight: 600;
+  user-select: none;
+}
+/* While the drawing is edited a part is taken by its outline or its name. */
+.models .model-grip {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+  vector-effect: non-scaling-stroke;
+  cursor: move;
+}
+.models .grip text {
+  cursor: move;
+}
+.models .held > path:first-child {
+  stroke-dasharray: 4 3;
+}
+/* The stock in 3D with the parts in it, in place of the drawing. */
+.parts-3d {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow: hidden;
+  color: var(--text);
+}
+.parts-3d canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.parts-3d-note {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.canvas-zoom {
+  z-index: 1;
+}
+/* The parts of the 3D models in the panel: one card to a part. */
+.model-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.model-card:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.model-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.model-name {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .narrow line {
   stroke: #d21f3c;

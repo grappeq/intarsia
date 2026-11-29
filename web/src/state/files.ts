@@ -7,7 +7,7 @@ import { unpacked, unpackedText } from "../storage/modelFile";
 import type { ImportReport } from "../core/types";
 import { host } from "../agent/host";
 import { bringModel, inOrder, isDrawingName, isModelName } from "../model/bring";
-import { outlines, partOf } from "../model/live";
+import { bringingTo, lookAgain } from "../model/live";
 import { addStarter, mergeLists, mergeTools, newId } from "./model";
 import { message, useApp, useDispatch } from "./store";
 import type { InFile } from "../util/files";
@@ -124,7 +124,7 @@ export function useFileActions() {
     const imported = await core.call("projectFromFile", file.text);
     // The models the file carries go to the store before the project is shown, which then finds them there.
     const report = await unpacked(file.text, imported, models.modelStore, (bytes) => core.call("modelFingerprint", bytes));
-    report.taken.forEach(outlines.lookAgain);
+    report.taken.forEach(lookAgain);
     // Opening a file must never overwrite a stored project that happens to share its id.
     const clash = imported.id !== project.id && (await db.listProjects()).some((p) => p.id === imported.id);
     dispatch({ type: "openProject", project: clash ? { ...imported, id: newId() } : imported });
@@ -181,19 +181,8 @@ export function useFileActions() {
     try {
       const app = host();
       if (!file.bytes || !app) throw new Error(`${file.name} could not be read as a file of bytes.`);
-      const brought = await bringModel(
-        { name: file.name, bytes: file.bytes },
-        {
-          fingerprintOf: (bytes) => core.call("modelFingerprint", bytes),
-          read: partOf,
-          has: models.hasModel,
-          keep: (model) => models.putModel({ ...model, added: Date.now() }),
-          project: () => app.state().project,
-          change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
-          checks: (changed) => core.call("modelChecks", changed),
-        },
-      );
-      if (brought.how === "awaited") outlines.lookAgain(brought.fingerprint);
+      const brought = await bringModel({ name: file.name, bytes: file.bytes }, bringingTo(app));
+      if (brought.how === "awaited") lookAgain(brought.fingerprint);
       if (brought.how !== "kept") dispatch({ type: "setView", view: "design" });
       info(brought.text);
     } finally {

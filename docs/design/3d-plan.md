@@ -617,16 +617,19 @@ interpreter and the simulation.
 - [ ] Whatever else moves or sizes the whole drawing takes the models with it
 - [x] A part is placed when it is imported: its thinnest side up, in the middle of the
       page, standing on the stock's bottom
-- [ ] The part's place changed in the app: moved, turned, another side up, lifted
+- [x] The part's place changed in the app: moved, turned, another side up, lifted, and
+      the part taken away
 - [x] A project with only a model gets its page from the part
 - [x] Worked out by the core: thicker than the stock, off the board, lifted off the bottom
 - [x] Said by the app when a part is imported
-- [ ] Said by the app wherever the part or the stock is changed, and a part that does not
-      fit refused
+- [x] Said by the app in the panel, beside the part, whenever the part or the stock is
+      changed, and to an agent that places a part
+- [ ] A part that does not fit refused when a step is built from it
 - [ ] The core is given the part once and keeps it, and is given it again when its
       worker is started anew
 - [x] The part's outline in the drawing, with the ways right through it
-- [ ] The part in the 3D view, and a picture for the project list
+- [x] The part in 3D: the stock as a block seen through, with the parts in it
+- [ ] The part in the view of the simulated stock, and a picture for the project list
 - [x] The workings of a project file with its models inside: putting them in, taking
       them out, checking them against their fingerprints, and telling which a project
       lacks
@@ -638,7 +641,8 @@ interpreter and the simulation.
 - [ ] A project whose model is missing builds what does not need it
 - [x] In [formats.md](../formats.md): the section of models, and that what is kept is
       the file without it
-- [ ] An agent can import a model
+- [x] An agent can import a model, is told of the parts, and can place one and take it
+      away
 - [ ] Tests, agents, undo and docs, as under "In every stage"
 
 ### 2. Models in every place

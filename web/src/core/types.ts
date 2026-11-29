@@ -304,6 +304,8 @@ export interface PlacedModel {
 export interface ModelCheck {
   /** The id of the model it is about. */
   model: number;
+  /** Which thing it says: the part stands higher than the stock is thick, its box reaches past the stock's edge, or it is lifted off the bottom. */
+  kind: "tooHigh" | "pastEdge" | "lifted";
   /** True for what cannot be cut as it is; false for what is to be known. */
   refused: boolean;
   text: string;

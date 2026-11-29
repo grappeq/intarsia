@@ -141,6 +141,22 @@ pub fn model_outline(triangles: &[f32], placed_json: &str) -> Result<String, JsE
     Ok(to_json(&outlines))
 }
 
+/// The triangles of a model as its part lies in the stock, for showing it:
+/// nine numbers each, in the stock's millimetres, with z up from the
+/// stock's bottom. `triangles` are those of the model's file; `placed_json`
+/// is its `PlacedModel`.
+#[wasm_bindgen(js_name = modelMesh)]
+pub fn model_mesh(triangles: &[f32], placed_json: &str) -> Result<Vec<f32>, JsError> {
+    let placed: inlay_core::project::PlacedModel = from_json(placed_json, "model")?;
+    Ok(placed
+        .place(&triangles_of(triangles))
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|v| *v as f32)
+        .collect())
+}
+
 /// The starter set: tools with their cutting rows, and the materials those
 /// rows are for. Returns `ToolLibrary` as JSON.
 #[wasm_bindgen(js_name = starterLibrary)]
@@ -945,7 +961,33 @@ mod tests {
         assert_eq!(checks.as_array().unwrap().len(), 1);
         assert_eq!(checks[0]["model"], 1);
         assert_eq!(checks[0]["refused"], true);
+        assert_eq!(checks[0]["kind"], "tooHigh");
         assert!(checks[0]["text"].as_str().unwrap().contains("18 mm thick"));
+    }
+
+    #[test]
+    fn a_placed_models_triangles_reach_the_page_where_the_part_lies() {
+        // The plate turned over and lifted: its recess, which was 2 below
+        // its top, is now 2 above its bottom, and its bottom 1.5 above the
+        // stock's.
+        let placed = r#"{"id": 1, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "name": "plate.step", "up": "-z", "at": [20, 30], "lift": 1.5, "size": [10, 10, 2]}"#;
+        let mesh = model_mesh(&plate(), placed).ok().unwrap();
+        assert_eq!(mesh.len(), plate().len());
+        let along = |axis: usize| -> (f32, f32) {
+            mesh.iter()
+                .skip(axis)
+                .step_by(3)
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| {
+                    (low.min(*v), high.max(*v))
+                })
+        };
+        assert_eq!(along(0), (20.0, 30.0));
+        assert_eq!(along(1), (30.0, 40.0));
+        assert_eq!(along(2), (1.5, 3.5));
+        // The recess, the fifth of the plate's quads, is the highest of it now.
+        assert!(mesh[4 * 18..].iter().skip(2).step_by(3).all(|z| *z == 3.5));
+        assert!(model_mesh(&[], placed).ok().unwrap().is_empty());
     }
 
     #[test]

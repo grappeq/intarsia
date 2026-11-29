@@ -304,6 +304,107 @@
   }
  },
  {
+  "name": "model_import",
+  "title": "Bring in a 3D model",
+  "description": "Reads a STEP file (.step, .stp) from disk, keeps it in the browser and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. Nothing is cut from a model yet: its part is shown, and model_place puts it where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "base64": {
+       "type": "string",
+       "description": "The file's bytes."
+      }
+     },
+     "required": [
+      "name"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "file"
+   ],
+   "additionalProperties": false
+  },
+  "takesFile": true
+ },
+ {
+  "name": "model_place",
+  "title": "Place a model's part",
+  "description": "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "description": "The model's id, from project_get."
+    },
+    "x": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "lift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "sideUp": {
+     "type": "string",
+     "enum": [
+      "+z",
+      "-z",
+      "+y",
+      "-y",
+      "+x",
+      "-x"
+     ]
+    },
+    "turn": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "model_remove",
+  "title": "Take a model's part away",
+  "description": "Takes the part of a 3D model off the stock. Its STEP file stays kept in the browser, so taking it away can be undone. One undo step.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "description": "The model's id, from project_get."
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "shapes_move",
   "title": "Move shapes",
   "description": "Moves shapes by dx and dy, mm (Y up). One undo step.",
