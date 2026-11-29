@@ -222,6 +222,24 @@ describe("the board", () => {
     expect(sorted(partOf(d, 2))).toEqual([0, 1, 2]);
   });
 
+  it("takes its models with it when it is trimmed, and makes room for them", () => {
+    const model = (at: [number, number], turn?: number) => ({ id: 1, fingerprint: "a".repeat(64), name: "part.step", up: "+z" as const, at, size: [40, 20, 6] as [number, number, number], ...(turn === undefined ? {} : { turn }) });
+    // A part beside the shapes, past their right edge: the board grows to hold it, and it moves as the shapes do.
+    const with_ = trimBoard({ ...design(), models: [model([120, 12])] }, 2);
+    expect([with_.width, with_.height]).toEqual([154, 44]);
+    expect(boxOf(with_.regions)).toEqual([2, 2, 112, 42]);
+    expect(with_.models![0].at).toEqual([112, 4]);
+    // The room a part takes is that of the box round it as it is turned: a quarter turn, and it is 20 by 40.
+    const turned = trimBoard({ ...design(), models: [model([120, 12], 90)] }, 2);
+    expect(turned.width).toBeCloseTo(134, 9);
+    expect(turned.height).toBeCloseTo(46, 9);
+    // A board with a part and no shapes is trimmed to the part.
+    const alone = trimBoard({ ...design(), regions: [], models: [model([30, 30])] }, 5);
+    expect([alone.width, alone.height, alone.models![0].at]).toEqual([50, 30, [5, 5]]);
+    // And one without models says nothing of them.
+    expect("models" in trimBoard(design(), 2)).toBe(false);
+  });
+
   it("finds the shapes inside a dragged box", () => {
     expect(sorted(shapesInBox(design(), [15, 15, 45, 45]))).toEqual([1, 2]);
   });

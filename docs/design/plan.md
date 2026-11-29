@@ -1807,3 +1807,64 @@ The rest of stage 0 of [the 3D plan](3d-plan.md).
   triangle somewhere, which is taken for a floor, as the flat end of a dome is; and
   until stage 1 a replacement for the reader's module must take the name the build
   gave it, which has a hash of its contents in it.
+
+### 3D: a model in the project file, and a store for models (2026-11-29)
+
+The first of stage 1 of [the 3D plan](3d-plan.md): what a project, a browser and a file
+need before a STEP file can be imported. Nothing of it shows in the app yet.
+
+- **The owner decided** that models are kept in a store beside the projects, that a
+  project written to a file carries them inside it, and that a model's features are
+  shapes in the drawing. The plan says each under "To decide".
+- **Project files are version 5.** A drawing may hold `models`: for each, the fingerprint
+  of its file, the file's name, which body, which side is up, how far it is turned, where
+  it lies, how far it is lifted off the stock's bottom, and its size. As with open lines
+  the version is raised by a migration that changes nothing, so that an older app
+  refuses a file with a model in it.
+- **The fingerprint is the SHA-256 of the file's bytes**, worked out by the core, in the
+  browser as on a server, with the library the server had already. A browser can work it
+  out itself only on a page it trusts, which one reached on a home network by plain
+  http is not.
+- **A part's size is kept in the project**, though it follows from the model, so that a
+  project whose model is not at hand still says how large its part is, and the core can
+  say of it without the model: higher than the stock is thick, past the edge of the
+  board, lifted. It refuses none of that when a file is read; `model_checks` says it,
+  for the app to show.
+- **In the browser** the app's database is at version 2, with a store of models beside
+  that of the projects. A model is written once: the same fingerprint again changes
+  nothing. A project kept says which models it uses, beside its text as its count of
+  steps and its picture are, so that a model nothing uses is found without reading the
+  projects.
+- **A model is not taken away when its project is deleted**, since deleting can be
+  undone. `sweepModels` takes away those no kept project uses, but for the ones it is
+  told an open project still wants; it is for when the app starts.
+- **A project file with its models inside** is the file as the core wrote it, to the
+  letter, with a section of models put in before its end. The core takes no notice of
+  the section. Taking the models out, checking each against its fingerprint and telling
+  which a project lacks are functions of their own, free of the window.
+- **Which side is up means one turn each**, which the core has as `Up::stand` and the
+  formats say in a table: a side alone leaves open how the part lies about the upright
+  axis, and two programs could differ by half a turn.
+- **A part's place is in the stock's millimetres**, whatever the drawing's old `scale`
+  and `mirror`, and trimming the board moves the models with the shapes.
+- Tried by a tester and read by a reviewer. What they found and was mended: with the app
+  open in another tab in an older version, raising the database waited without a word,
+  and now says to close that tab; the sweep took a model whose project had been kept
+  without saying which models it uses, as every keeping of a project in the app does
+  today, so which models a project uses is now worked out from its text; a model's bytes
+  were copied when the browser got to them and not when they were given; a turn of
+  10^300 degrees, a size of 10^-300 mm and a name of any length were taken, and are now
+  held to limits; a lift too small to be said was said as "lifted 0 mm"; a project file
+  that says nothing at all got a comma before its models; a section of models that is
+  `null` was refused where the core takes it for none; base64 with line breaks was
+  refused; a model given twice in a file came out twice; and a test of the copy would
+  have passed without the copy.
+- Known and left: the box round a turned part is that of its own box, so a part that is
+  not a box may be said to reach past an edge it does not cross, until the model is at
+  hand to tell; the sweep knows only of projects kept in the browser, and is told of the
+  rest; a model is kept a moment before the project that uses it, so a sweep in that
+  moment would take it, which is why it runs when the app starts; listing the models
+  reads their bytes to tell their size; and a build of the app from before this cannot
+  open the database once this one has raised it.
+- Not done, and so not ticked in the plan: none of it is called by the app yet. That
+  comes with the importer.

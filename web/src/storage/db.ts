@@ -3,11 +3,14 @@
 // the same version migration as an imported file when it is loaded.
 
 import { allFolders, createFolderIn, deleteFolderIn, isFolderPath, renameFolderIn, resolveFolder } from "../state/folders";
+import { isFingerprint, modelsOfText } from "./modelFile";
 
 const DB_NAME = "wooden-inlays";
-const DB_VERSION = 1;
+// 2: the store of models beside that of the projects.
+const DB_VERSION = 2;
 const PROJECTS = "projects";
 const SETTINGS = "settings";
+const MODELS = "models";
 
 /** A small picture of a project's drawing: the stock is `w` by `h`, the shapes on it the SVG path `d`, Y down. */
 export interface Thumb {
@@ -31,6 +34,32 @@ export interface StoredProject {
   steps?: number;
   /** A picture of its drawing, for the list of projects: null for none. Missing on one kept before there were pictures, and on one put without it, which keeps the one it had. */
   thumb?: Thumb | null;
+  /**
+   * The fingerprints of the models it uses, so that a model no project uses can be found without reading every project's text. It is
+   * worked out from `text` whenever the project is kept, whatever is given here: what is given counts only for a text that is no
+   * project file, and a project kept before there were models has none.
+   */
+  models?: string[];
+}
+
+/** A 3D model kept beside the projects: a STEP file as it is, under the fingerprint of its bytes. It is written once and never changed: a file that has changed has another fingerprint and is another model. */
+export interface StoredModel {
+  /** The SHA-256 of `bytes` as 64 digits of 0 to 9 and a to f: what the core's `modelFingerprint` gives. */
+  fingerprint: string;
+  /** The name of the file it was read from. */
+  name: string;
+  /** When it was first kept, milliseconds since 1970. */
+  added: number;
+  bytes: Uint8Array;
+}
+
+/** A kept model without its bytes. */
+export interface ModelSummary {
+  fingerprint: string;
+  name: string;
+  added: number;
+  /** Bytes. */
+  size: number;
 }
 
 export type ProjectSummary = Omit<StoredProject, "text" | "folder"> & { folder: string };
@@ -44,15 +73,36 @@ export interface Shelf {
 let opening: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
-  opening ??= new Promise((resolve, reject) => {
+  opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    let refused = false;
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(PROJECTS)) db.createObjectStore(PROJECTS, { keyPath: "id" });
       if (!db.objectStoreNames.contains(SETTINGS)) db.createObjectStore(SETTINGS);
+      if (!db.objectStoreNames.contains(MODELS)) db.createObjectStore(MODELS, { keyPath: "fingerprint" });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // It opened after all, when no one was waiting any more: let go of it, and the next call opens afresh.
+      if (refused) return db.close();
+      // A newer version of the app, in another tab, wants to change the database: let it, and open afresh at the next call.
+      db.onversionchange = () => {
+        db.close();
+        opening = null;
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error ?? new Error("Browser storage is not available"));
+    // Another tab holds the database as an older version of the app made it, and does not let go. Left alone, this would wait without a word for that tab to close.
+    request.onblocked = () => {
+      refused = true;
+      reject(new Error("This app is open in another tab or window in an older version. Close it there, then reload this page."));
+    };
+  }).catch((error: unknown) => {
+    // Not kept: the next call tries again.
+    opening = null;
+    throw error;
   });
   return opening;
 }
@@ -102,7 +152,7 @@ export async function putProject(project: StoredProject): Promise<void> {
     read.onsuccess = () => {
       const kept = read.result as StoredProject | undefined;
       const folder = kept ? (kept.folder ?? "") : resolveFolder(folders, asked);
-      store.put({ ...project, folder, steps: project.steps ?? kept?.steps, thumb: project.thumb !== undefined ? project.thumb : kept?.thumb });
+      store.put({ ...project, folder, steps: project.steps ?? kept?.steps, thumb: project.thumb !== undefined ? project.thumb : kept?.thumb, models: modelsOfText(project.text) ?? project.models ?? kept?.models });
     };
   });
   // A folder first named by a project is listed, so that it stays when the project leaves it.
@@ -134,7 +184,80 @@ export async function clearThumb(id: string): Promise<void> {
 }
 
 export async function deleteProject(id: string): Promise<void> {
+  // Its models stay: a deleted project may be put back, and would want them. `sweepModels` takes away those nothing uses.
   await run(PROJECTS, "readwrite", (s) => s.delete(id));
+}
+
+/** Keeps a model, unless it is kept already: a model is written once. Says whether it was written. */
+export async function putModel(model: StoredModel): Promise<boolean> {
+  if (!isFingerprint(model.fingerprint)) throw new Error("A model is kept under its fingerprint, which this is not.");
+  // Its own copy of the bytes, taken now: what is kept must not change if the caller's array does before the browser gets to it.
+  const mine: StoredModel = { ...model, bytes: model.bytes.slice() };
+  let written = false;
+  await change(MODELS, (store) => {
+    const read = store.getKey(mine.fingerprint);
+    read.onsuccess = () => {
+      if (read.result !== undefined) return;
+      store.put(mine);
+      written = true;
+    };
+  });
+  return written;
+}
+
+export async function getModel(fingerprint: string): Promise<StoredModel | undefined> {
+  const kept = await run<StoredModel | undefined>(MODELS, "readonly", (s) => s.get(fingerprint));
+  // A browser may hand the bytes back as a plain buffer.
+  return kept && { ...kept, bytes: new Uint8Array(kept.bytes) };
+}
+
+export async function hasModel(fingerprint: string): Promise<boolean> {
+  return (await run<IDBValidKey | undefined>(MODELS, "readonly", (s) => s.getKey(fingerprint))) !== undefined;
+}
+
+/** The models kept, without their bytes, the last one kept first. The browser reads the bytes to tell their size: models are STEP files of some hundreds of kilobytes, and this is for a page of settings, not for every screen. */
+export async function listModels(): Promise<ModelSummary[]> {
+  const all = await run<StoredModel[]>(MODELS, "readonly", (s) => s.getAll());
+  return all.map(({ fingerprint, name, added, bytes }) => ({ fingerprint, name, added, size: bytes.byteLength })).sort((a, b) => b.added - a.added);
+}
+
+export async function deleteModel(fingerprint: string): Promise<void> {
+  await run(MODELS, "readwrite", (s) => s.delete(fingerprint));
+}
+
+/**
+ * Takes away the models that no project kept in this browser uses, but for those in `keep`. Gives the fingerprints of those taken away.
+ *
+ * It knows only of the projects kept here. Whoever calls it gives in `keep` every other model that is still wanted: those of the
+ * project that is open and of the states it can be taken back to, and those of projects kept elsewhere, in a folder or on a server,
+ * while their models are kept here. It is for when the app starts, before anything is imported: not for when a project is deleted,
+ * which may be undone, and not while a model is being brought in, which is kept a moment before the project that uses it.
+ */
+export async function sweepModels(keep: Iterable<string> = []): Promise<string[]> {
+  const db = await open();
+  const used = new Set(keep);
+  const gone: string[] = [];
+  await new Promise<void>((resolve, reject) => {
+    // Both stores in one go, so that a project kept meanwhile cannot lose its model.
+    const tx = db.transaction([PROJECTS, MODELS], "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Browser storage failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Browser storage failed"));
+    const projects = tx.objectStore(PROJECTS).getAll();
+    projects.onsuccess = () => {
+      for (const project of projects.result as StoredProject[]) for (const fingerprint of project.models ?? []) used.add(fingerprint);
+      const models = tx.objectStore(MODELS);
+      const keys = models.getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result as string[]) {
+          if (used.has(key)) continue;
+          models.delete(key);
+          gone.push(key);
+        }
+      };
+    };
+  });
+  return gone;
 }
 
 /** One transaction over a store, in which `work` may read and then write. */

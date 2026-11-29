@@ -4956,6 +4956,7 @@ pub(crate) mod tests {
                 scale: 1.0,
                 mirror: false,
                 layers: Vec::new(),
+                models: Vec::new(),
                 regions: vec![
                     DesignRegion {
                         open: false,

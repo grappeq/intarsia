@@ -184,3 +184,167 @@ describe("when a setting kept in a browser was last changed", () => {
     }
   });
 });
+
+describe("a model kept in a browser", () => {
+  const bytes = (...values: number[]) => new Uint8Array(values);
+  /** A fingerprint for the test: one digit, 64 times. */
+  const fp = (digit: string) => digit.repeat(64);
+  const [AA, BB, CC, DD] = [fp("a"), fp("b"), fp("c"), fp("d")];
+  const model = (fingerprint: string, added = 100, ...values: number[]) => ({ fingerprint, name: `${fingerprint[0]}.step`, added, bytes: bytes(...(values.length ? values : [1, 2, 3])) });
+  /** A project file's text, of a project that uses these models. */
+  const using = (...fingerprints: string[]) => JSON.stringify({ app: "wooden-inlays", kind: "project", formatVersion: 5, project: { id: "p", name: "n", design: { models: fingerprints.map((fingerprint, id) => ({ id, fingerprint })) } } });
+
+  it("is kept with its bytes as they were, and found by its fingerprint", async () => {
+    const db = await load();
+    expect(await db.hasModel(AA)).toBe(false);
+    expect(await db.getModel(AA)).toBeUndefined();
+    expect(await db.putModel(model(AA, 100, 0, 255, 7))).toBe(true);
+    expect(await db.hasModel(AA)).toBe(true);
+    const kept = await db.getModel(AA);
+    expect(kept?.name).toBe("a.step");
+    expect(Array.from(kept!.bytes)).toEqual([0, 255, 7]);
+  });
+
+  it("is written once: the same fingerprint again changes nothing", async () => {
+    const db = await load();
+    await db.putModel(model(AA, 100, 1, 2, 3));
+    expect(await db.putModel({ ...model(AA, 999, 9, 9), name: "other.step" })).toBe(false);
+    const kept = await db.getModel(AA);
+    expect([kept?.name, kept?.added, Array.from(kept!.bytes)]).toEqual(["a.step", 100, [1, 2, 3]]);
+    // Asked for many times at once, it is still written once.
+    const written = await Promise.all(Array.from({ length: 8 }, () => db.putModel(model(BB))));
+    expect(written.filter(Boolean).length).toBe(1);
+  });
+
+  it("is kept as it was when it was given, though the array changes before the browser gets to it", async () => {
+    const db = await load();
+    const given = model(AA, 100, 1, 2, 3);
+    // Changed at once, while the keeping has only begun.
+    const keeping = db.putModel(given);
+    given.bytes[0] = 99;
+    await keeping;
+    expect(Array.from((await db.getModel(AA))!.bytes)).toEqual([1, 2, 3]);
+  });
+
+  it("is refused under what is no fingerprint", async () => {
+    const db = await load();
+    for (const bad of ["", "aa", fp("A"), fp("g"), fp("a") + "a"]) await expect(db.putModel(model(bad))).rejects.toThrow("fingerprint");
+    expect(await db.listModels()).toEqual([]);
+  });
+
+  it("is listed without its bytes, the last one kept first", async () => {
+    const db = await load();
+    await db.putModel(model(AA, 100, 1));
+    await db.putModel(model(BB, 300, 1, 2, 3, 4));
+    await db.putModel(model(CC, 200, 1, 2));
+    expect(await db.listModels()).toEqual([
+      { fingerprint: BB, name: "b.step", added: 300, size: 4 },
+      { fingerprint: CC, name: "c.step", added: 200, size: 2 },
+      { fingerprint: AA, name: "a.step", added: 100, size: 1 },
+    ]);
+    await db.deleteModel(CC);
+    expect((await db.listModels()).map((m) => m.fingerprint)).toEqual([BB, AA]);
+  });
+
+  it("stays when a project that uses it is deleted, and goes when the models nothing uses are swept", async () => {
+    const db = await load();
+    for (const fingerprint of [AA, BB, CC, DD]) await db.putModel(model(fingerprint));
+    await db.putProject({ ...stored("p1"), text: using(AA, BB) });
+    await db.putProject({ ...stored("p2"), text: using(BB) });
+    await db.deleteProject("p1");
+    // Deleting may be undone: nothing has gone yet.
+    expect((await db.listModels()).length).toBe(4);
+    // CC is what the project that is open still wants.
+    expect((await db.sweepModels([CC])).sort()).toEqual([AA, DD]);
+    expect((await db.listModels()).map((m) => m.fingerprint).sort()).toEqual([BB, CC]);
+    expect(await db.sweepModels()).toEqual([CC]);
+    expect(await db.sweepModels()).toEqual([]);
+  });
+
+  it("is known to be used from the project's own text, whatever the one who keeps the project says", async () => {
+    const db = await load();
+    await db.putModel(model(AA));
+    await db.putModel(model(BB));
+    // Kept as the app keeps a project today: with its text, and no word of its models.
+    await db.putProject({ id: "p1", name: "One", modified: 100, text: using(AA) });
+    expect((await db.getProject("p1"))?.models).toEqual([AA]);
+    expect(await db.sweepModels()).toEqual([BB]);
+    // Said wrongly, the text is believed.
+    await db.putProject({ id: "p1", name: "One", modified: 200, text: using(AA), models: [] });
+    expect(await db.sweepModels()).toEqual([]);
+    // The last model taken out of the project: it is used no more.
+    await db.putProject({ id: "p1", name: "One", modified: 300, text: using() });
+    expect((await db.getProject("p1"))?.models).toEqual([]);
+    expect(await db.sweepModels()).toEqual([AA]);
+  });
+
+  it("is used as the keeper says, and as before when the keeper says nothing, when the text is no project file", async () => {
+    const db = await load();
+    await db.putModel(model(AA));
+    await db.putProject({ ...stored("p1"), models: [AA] });
+    await db.putProject({ id: "p1", name: "Renamed", modified: 300, text: "again" });
+    expect((await db.getProject("p1"))?.models).toEqual([AA]);
+    expect(await db.sweepModels()).toEqual([]);
+  });
+
+  it("has its store added to a browser that kept projects before there were models", async () => {
+    // A database as version 1 of the app made it.
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("wooden-inlays", 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("projects", { keyPath: "id" });
+        request.result.createObjectStore("settings");
+      };
+      request.onsuccess = () => {
+        const tx = request.result.transaction("projects", "readwrite");
+        tx.objectStore("projects").put(stored("old"));
+        tx.oncomplete = () => {
+          request.result.close();
+          resolve();
+        };
+      };
+      request.onerror = () => reject(request.error);
+    });
+    const db = await load();
+    expect((await db.getProject("old"))?.text).toBe("text of old");
+    expect(await db.listModels()).toEqual([]);
+    expect(await db.putModel(model(AA))).toBe(true);
+    // A project kept before there were models uses none.
+    expect(await db.sweepModels()).toEqual([AA]);
+  });
+});
+
+describe("the browser's storage when another tab has it open", () => {
+  /** A connection as another tab of the app holds it, made by `version` of the app. */
+  const otherTab = (version: number, letGo: boolean) =>
+    new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("wooden-inlays", version);
+      request.onupgradeneeded = () => {
+        for (const name of ["projects", "settings", "models"]) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, name === "settings" ? undefined : { keyPath: name === "models" ? "fingerprint" : "id" });
+      };
+      request.onsuccess = () => {
+        if (letGo) request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
+      request.onerror = () => reject(request.error);
+    });
+
+  it("says so, and does not wait without a word, when that tab is an older version that does not let go", async () => {
+    const old = await otherTab(1, false);
+    const db = await load();
+    await expect(db.listProjects()).rejects.toThrow("older version");
+    // Once the other tab is closed it works, without a reload of the module.
+    old.close();
+    expect(await db.listProjects()).toEqual([]);
+  });
+
+  it("lets go when a newer version of the app wants to change it, and opens afresh afterwards", async () => {
+    const db = await load();
+    await db.putProject(stored("a"));
+    // A newer version of the app, in another tab, raises the database's version.
+    const newer = await otherTab(3, true);
+    newer.close();
+    // This tab, still the older version, now cannot open it: that is said, not waited on.
+    await expect(db.listProjects()).rejects.toBeTruthy();
+  });
+});
