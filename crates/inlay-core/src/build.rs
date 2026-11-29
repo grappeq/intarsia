@@ -8217,9 +8217,9 @@ pub(crate) mod tests {
         p.steps[0].region_ids = vec![0, 2];
         let built = build(&p, "j", Part::Pocket).unwrap();
         assert!(
-            built.warnings.iter().any(|w| w.contains("tabs 4 mm wide")),
+            built.notes.iter().any(|w| w.contains("tabs 4 mm wide")),
             "{:?}",
-            built.warnings
+            built.notes
         );
         assert_eq!(
             tape(&p).as_deref(),

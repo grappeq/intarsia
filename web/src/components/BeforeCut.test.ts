@@ -17,6 +17,7 @@ describe("the marks of what to do before cutting", () => {
       [
         "Put a spoilboard under the stock: the cut goes 0.2 mm past its bottom.",
         "Hold the inserts down with tape: without tabs they come loose on the last pass and can be thrown by the tool.",
+        "Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass.",
         "Make sure nothing stands in the way of the step before \"Pocket\", or put the facing first.",
       ],
       KINDS,
