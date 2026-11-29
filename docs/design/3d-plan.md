@@ -146,7 +146,7 @@ format of the app's own:
 - each hole's bottom: through, flat or a point;
 - the units, and how fine the triangles are.
 
-The STEP file is kept with the part, so that it can be read again, more finely or by
+The STEP file is what is kept, so that it can be read again, more finely or by
 another reader. The core is tested natively on parts in this format, whatever the reader
 is written in.
 
@@ -313,7 +313,7 @@ of the real ones, in a browser. The scripts are in
 ## To decide
 
 In the order the decisions are needed. A recommendation is given where there is one.
-The first two are decided; the rest are not.
+The first three are decided; the rest are not.
 
 1. **Which reader.** Decided by the owner on 2026-11-29: OpenCASCADE as occt-wasm. The
    trial found nothing against it, and tried no other.
@@ -332,20 +332,35 @@ The first two are decided; the rest are not.
      The notice also names what comes with the reader under other licences: its own
      JavaScript, which is MIT or Apache-2.0, and comlink, which is Apache-2.0.
    - A change to the reader itself would be given out under the LGPL. None is planned.
-3. **Where the model is kept** (before stage 1). Recommended: a store of models beside
-   the projects, each under a hash of its contents and never changed, shared by the
-   projects that use it. A project holds the hash and the part's place.
-   - Inside the project it would be carried everywhere: the project is written out 300 ms
-     after every change, sent whole with every call to the core and parsed there, kept
-     whole in each state for undo, and a server takes at most 32 MiB of it and reads
-     every project to list them.
-   - Beside the project it costs this: a project file alone is no longer what is passed
-     on, which [formats.md](../formats.md) says it is made to be. So a project is exported
-     and imported as one file with its model inside; a project whose model is missing
-     must open and say so; and a model is removed only when no project and no state kept
-     for undo refers to it.
-   - The part is written in a binary form. As JSON, a part of some hundred thousand
-     triangles is tens of megabytes, more than a server or the agents' relay takes.
+3. **Where the model is kept.** Decided by the owner on 2026-11-29: in a store of models
+   beside the projects, and a project written to a file carries its models inside it.
+   - **The store** holds each model under a fingerprint of its contents: the STEP file's
+     bytes as they are, with its name and size. It is written once, when the file is
+     imported, and never changed; a STEP file that has changed is another model. The
+     projects that use a model share it.
+   - **A project holds the fingerprint and the part's place**, and so stays small. It is
+     written out 300 ms after every change, sent whole with every call to the core, kept
+     whole in each state for undo, and read whole by a server to list projects; a model
+     inside it would be carried through all of that.
+   - **What is worked out from a model**, its faces, edges and triangles, is not kept with
+     the project either. It is made by the reader when the project is opened, and may be
+     kept beside the model to save the making, where it can be thrown away at any time.
+   - **In the browser** the store is a second one in the app's database, beside that of
+     the projects, which holds bytes as they are.
+   - **A model is removed** when a project is deleted for good and no other project uses
+     it. Nothing is removed while a project is worked on, so undo finds its model.
+   - **A project written to a file is one file, as now**, with a section added that holds
+     its models' bytes. It is made to be passed on, as [formats.md](../formats.md) says
+     of a project file, and several projects at once are a zip of such files.
+   - **A file that is opened** has its models taken out, each checked against its
+     fingerprint, and put in the store unless they are there. The project is kept
+     without that section. So what is kept and what is written to a file are no longer
+     the same text, as they are today: the one is the other with its models put in.
+   - **A project whose model is not there** opens, says so, and asks for the STEP file;
+     the fingerprint says whether it is the same one.
+   - Not chosen: the STEP file's text inside the project. The owner's parts are 35 to
+     380 KB as STEP, and for those it would have cost little and kept a project one text
+     everywhere; it was set aside for a project that stays small whatever its model.
 4. **How features lie in the drawing** (before stage 1, since it sets what the part's
    place is). Steps name shapes by number, and a drawn shape has its place in its points.
    - Recommended: features are written into the drawing as shapes, marked as the
@@ -525,7 +540,8 @@ interpreter and the simulation.
 
 - [x] Which reader: OpenCASCADE as occt-wasm
 - [x] The licence of the reader: used, as a file of its own
-- [ ] Where the model is kept
+- [x] Where the model is kept: in a store beside the projects, and inside a project
+      that is written to a file
 - [ ] How features lie in the drawing
 - [ ] A model that changes
 - [ ] A step's depth: a number or a link
@@ -554,11 +570,12 @@ interpreter and the simulation.
 - [x] The same timed in the browser
 - [x] The table of features held against the parts, row by row
 - [x] No other reader was tried: under Node the first did not fall short
-- [ ] Decisions 1 to 4 taken: 1 and 2 are, 3 and 4 are not
+- [ ] Decisions 1 to 4 taken: 1, 2 and 3 are, 4 is not
 
 ### 1. STEP in
 
-- [ ] The app's own format for a part, binary, in [formats.md](../formats.md)
+- [ ] The app's own format for a part, as the importer hands it to the core, in
+      [formats.md](../formats.md)
 - [ ] The importer, in a worker of its own, loaded on the first import
 - [ ] The reader's module under a name that stays from build to build
 - [ ] With what is given out: a notice of OpenCASCADE and occt-wasm, of the reader's own
@@ -566,9 +583,10 @@ interpreter and the simulation.
       use is
 - [ ] The app's server sends the reader's module compressed
 - [ ] At import: which body, which way is up, and the units, chosen or confirmed
-- [ ] The STEP file kept with the part
-- [ ] Models kept in the browser, each under its hash, and removed only when no project
-      and no state kept for undo refers to them
+- [ ] Models kept in the browser, in a store of their own: the STEP file's bytes under a
+      fingerprint of them, written once
+- [ ] A model removed when a project is deleted for good and no other project uses it
+- [ ] What is worked out from a model kept beside it, to be thrown away at any time
 - [ ] Project file version 5: the model's hash and the part's place, a migration, a fixture
 - [ ] The part's place: position, turn, which face is up; standing on the stock's bottom
       unless moved
@@ -578,16 +596,22 @@ interpreter and the simulation.
       worker is started anew
 - [ ] The part in the 3D view, its outline in the drawing, and a picture for the project
       list
-- [ ] A project and its model exported and imported as one file
-- [ ] A project whose model is missing opens, says so, and builds what does not need it
+- [ ] A project written to a file carries its models inside it; several at once are a
+      zip of such files
+- [ ] A file that is opened has its models taken out, checked against their
+      fingerprints, and put in the store
+- [ ] A project whose model is missing opens, says so, asks for the STEP file, and builds
+      what does not need it
+- [ ] In [formats.md](../formats.md): the section of models, and that what is kept is
+      the file without it
 - [ ] An agent can import a model
 - [ ] Tests, agents, undo and docs, as under "In every stage"
 
 ### 2. Models in every place
 
-- [ ] Models kept in a folder, beside the projects
-- [ ] Models kept on a server: saved, read, removed, backed up, with limits of their own;
-      in [api.md](../api.md) and [server.md](../server.md)
+- [ ] Models kept in a folder, beside the projects: a file to a fingerprint
+- [ ] Models kept on a server, the same way: saved, read, removed, backed up, with limits
+      of their own; in [api.md](../api.md) and [server.md](../server.md)
 - [ ] Models synced between places with the projects that use them
 - [ ] Tests, agents, undo and docs, as under "In every stage"
 
