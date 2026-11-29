@@ -1,0 +1,610 @@
+# 3D machining from a model: the plan
+
+What is to be built so that a part drawn in CAD can be cut from its STEP file, in what
+order, and why in that order. Written 2026-11-29, before any of it was begun.
+
+The checklist at the end is where progress is kept: tick a line when it is done. What was
+done and why goes into [plan.md](plan.md), as for the rest of the app. When every line of
+a stage is ticked, the stage leaves [the roadmap](../roadmap.md).
+
+Nothing here was tried. The readers of STEP were judged from their own pages and from
+published scores, not from use; the trial that starts the work is there to confirm them.
+What is said of the app's code was read from the code. Times and sizes given for work not
+yet done are estimates.
+
+## What is agreed, and what is only proposed
+
+Agreed with the owner on 2026-11-29:
+
+- 3D machining comes before a 4th axis.
+- The models are mostly CAD parts, sometimes more complex shapes, and there is always a
+  STEP file.
+- In the long run 3D offers pocketing, chamfering and contouring of the model's features,
+  and perhaps adaptive clearing.
+- More than one setup is out for now, and may come later.
+
+Everything else here is proposed and not yet agreed: the approach, the reader, the order,
+and each recommendation under [To decide](#to-decide). Four things are additions the
+owner did not ask for:
+
+- drilling the model's holes,
+- the check against the model (stage 4),
+- finishing a surface with a ball end mill (stages 6 and 7),
+- tool reach (in stages 5 and 8).
+
+## What it leaves out
+
+- **More than one setup.** Cutting from both sides and an indexed 4th axis are the same
+  problem: see [Later: more than one setup](#later-more-than-one-setup).
+- **Wrapped work on a 4th axis, and carving round one.**
+- Undercuts, constant-scallop passes, threads, writing STEP.
+- STL and grayscale pictures as models. Both fit the approach and wait until one is wanted.
+
+## The approach
+
+### The model is something operations aim at
+
+Every operation today is "these shapes, to this typed depth, with this pattern and these
+tools". A model adds two things to that, and no operation is made again:
+
+- **Shapes with heights, read from the model.** Its outline, the area at each flat
+  height, its holes and its level edges become shapes in the drawing that carry their own
+  heights.
+- **"To the model" as a depth.** An operation cuts by levels inside its shapes until it
+  reaches the model's surface plus an allowance, in place of one typed depth.
+
+| In the model | Becomes |
+|---|---|
+| A flat face facing up | The area at its height: a pocket's shape, with its start and depth |
+| The outline from above, and upright walls | Contour; through the stock with tabs, to cut the part free |
+| An upright round hole that goes through, or ends in a point of a drill's angle | Drilling, where the tool list has a drill of its width |
+| Any other upright hole | An area at its floor's height: a pocket or an inside contour, as today |
+| A bevel on a level edge | Chamfer, where a V-bit has the bevel's angle; the width is read off |
+| A rounded level edge | Chamfer with a corner-rounding bit, where a bit has the edge's radius |
+| Floor fillets, drafted walls, free surfaces, and a bevel or rounding no bit fits | "To the model" by levels, then a ball end mill |
+| What cannot be seen from above | Named as out of reach in this setup |
+
+One operation is new: finishing to the model with a ball end mill, bounded by shapes like
+the rest.
+
+### A shape is the area at a height, not a face
+
+A pocket today keeps the tool's edge inside its shape, and its start depth says that the
+wood above is gone (`ops/clear.rs`, `centres` and `ClearParams.start`). A face of the
+model is the wrong shape for that. Three cases show it:
+
+- **A counterbore.** The outer floor is a ring. Cut as a ring it leaves the middle
+  standing, and the inner hole then starts from a floor that was never cut. The shape
+  needed is the whole disc.
+- **A pocket open to the side.** A round tool kept inside the floor's face leaves wood of
+  its radius in the corners at the open edge, on the part. The shape must run out past
+  the open edge into the waste, by more than the tool's radius.
+- **A floor with a fillet.** The flat face ends where the fillet begins. No flat-floored
+  cut makes the fillet: the area at the fillet's top and the area at the floor leave a
+  step where it is. Such a pocket is cut "to the model".
+
+So the shape for a height is everything of the model at or below that height, inside the
+walls that rise above it, and carried into the waste where no wall closes it. What rises
+above the height inside it are its islands. A flat face under an overhang falls out of
+its own accord.
+
+It is worked out on the triangles: the outline from above of all that rises above the
+height, taken away from the part's outline grown into the waste. The same serves the
+levels of "to the model", and says what can be seen from above. Whether the core's 2D
+shapes (`geom/boolean.rs`) do this for a whole part in good time is not known: the trial
+finds out.
+
+Not found as features of their own: a countersink is a chamfer on a hole's edge, and an
+inner corner sharper than the tool keeps its wood, which the check shows and nothing
+removes.
+
+### One depth to a step
+
+A pocket, a contour, a chamfer and a drilling each have one depth and one start for all
+their shapes (`Task` in `project.rs`). A model has floors at many heights.
+
+Proposed: that stays. Shapes of one height are chosen together, and the panel fills in
+start and depth from them. Where the chosen shapes differ in height the panel says so,
+and they go into steps of their own. The steps are made by the user, as now.
+
+So features need no new toolpaths, but they are not free: the areas, the heights on them
+and the panels are new.
+
+### Where the part sits
+
+- Z0 is the top of the stock, as now, and the stock is the drawing's page. A project that
+  has only a model gets its page from the part's size and a margin.
+- The part stands on the stock's bottom unless it is moved, so that a contour through the
+  stock frees it at its true size. Wood above its top is faced off, with the facing that
+  is there.
+- A part thicker than the stock is refused. A part lifted off the stock's bottom is
+  warned of: its underside is then a second setup.
+- Which face is up is kept with the part's place in the project, not with the model, so
+  that a second setup later adds to the file and moves nothing in it.
+
+A way round until there is a second setup, not part of the plan: two projects of the same
+STEP file, one per face up. Lining the sides up is the user's own work, with pins or an
+edge, and each project's check names the other side's faces as out of reach.
+
+### Reading STEP at the edge of the app
+
+A reader of STEP runs in the web app, in a worker of its own that is loaded when a STEP
+file is first imported. It is not part of the Rust core, and the core has no kernel when
+it builds. That is chosen, and it has a price: exact sections, offsets in 3D and finer
+triangles are not to be had at build time, only by reading the file again.
+
+So the importer works out in advance all the core will need, and writes it as a part in a
+format of the app's own:
+
+- each face with its kind and numbers (plane, cylinder, cone, torus, other), and its
+  triangles;
+- each edge with its kind and numbers, and the faces it lies between;
+- each hole's bottom: through, flat or a point;
+- the units, and how fine the triangles are.
+
+The STEP file is kept with the part, so that it can be read again, more finely or by
+another reader. The core is tested natively on parts in this format, whatever the reader
+is written in.
+
+**Which reader** is not settled. In a comparison of STEP readers of 2026-11-22
+([step-conformance](https://github.com/dan335/step-conformance)) three read all 28 shop
+parts and all 76 parts of known shape:
+
+| Reader | Shop parts | Parts of known shape | Freeform panel | Note |
+|---|---|---|---|---|
+| OpenCASCADE 7.8.1 | 28 of 28 | 76 of 76 | 1 of 4 | C++. LGPL-2.1. |
+| ogeom 0.11.5 | 28 of 28 | 76 of 76 | 3 of 4 | Rust. See below. |
+| solidcraft | 28 of 28 | 76 of 76 | 1 of 4 | Rust. MIT or Apache-2.0. A CAD program, not looked into. |
+| truck, master | 23 of 28 | 68 of 76 | 0 of 4 | Rust. |
+| brepkit | 20 of 28 | 30 of 76 | 0 of 4 | Rust. AGPL-3.0, or a licence that is bought. |
+
+What the scores do and do not say:
+
+- The shop parts are measured against OpenCASCADE's own mesh, so its 28 of 28 is given,
+  and a reader that is right where it is wrong counts as wrong.
+- A pass is a mesh that covers the file's faces and lies close to the true surface. The
+  kinds of the faces, their numbers, and which faces meet at which edge are not scored.
+  Those are what this plan needs, and the trial tests them.
+
+The candidates:
+
+- **OpenCASCADE** has years of use behind it and is recommended unless the trial shows
+  otherwise. For the browser: [occt-wasm](https://github.com/andymai/occt-wasm), about
+  4.5 MB to download and about 21 MB once unpacked, on OpenCASCADE 8.0.1, kept under one
+  person's account; it needs Chrome or Edge 114, Safari 17.2 or Firefox 121. The older
+  [opencascade.js](https://ocjs.org/docs/getting-started/file-size) appears not to be
+  kept up, and its small build, 7.1 MB, has to be made to order.
+- **[ogeom](https://docs.rs/ogeom/latest/ogeom/)** is written in Rust by one author and
+  was first released on 2026-09-18. Only 0.11.5 is under MIT or Apache-2.0: the releases
+  since are LGPL-2.1, as a derivative work of OpenCASCADE by its own account. So it does
+  not spare the licence question, unless an old release is kept to.
+- **solidcraft** is under MIT or Apache-2.0 and written in Rust. Whether its reader can
+  be used apart from the program is not known.
+
+### The model as a height map
+
+A 3-axis machine cutting from above cannot make an overhang, so the model as the machine
+can make it in one setup is one height per cell: the same form as the simulated stock
+(`sim/mod.rs`, `HeightMap`).
+
+It serves the check, and perhaps finishing. It does not give outlines: those come from
+the triangles and the faces, as [above](#a-shape-is-the-area-at-a-height-not-a-face).
+
+- **For the check** the map holds the model's height at each cell's centre, on the
+  simulation's own grid: 0.13 to 0.18 mm on a board of usual size. The simulated stock is
+  compared with the model moved a cell to every side, so that a wall that falls between
+  two cells is not reported. The check is therefore for floors, surfaces and what was
+  forgotten. Where a wall stands is given by its outline, not by the check.
+- **For finishing**, if the map is used at all, it is another map: with a cell of its own
+  set by the tolerance over the part and not by the size of the stock, and holding the
+  highest point in each cell, since a map of centres can miss an edge between them and
+  cut into it.
+
+### Clearing to the model, level by level
+
+"To the model" is cleared in levels. There is a level at every stepdown, and one at the
+height of every flat face, or a floor between two levels keeps up to a stepdown of wood.
+
+At a level, the area to clear is the area at that height, as for a shape. Such areas only
+shrink going down, so each lies inside the one above. The allowance is left sideways by
+drawing each area in by it, and downwards by stopping that much above each floor.
+
+That nesting is what lets `centres` and `clear_centres` of `ops/clear.rs` be used one
+level at a time, with the level above as the start. Their `start` says that the wood
+above, where the tool runs, is gone already, and the ramp into a level needs the wood
+along it cut down to the level above. Both hold when:
+
+- each tool cuts its own levels from the top down;
+- what earlier tools left is worked out level by level, not once for the full depth as
+  `already` is today.
+
+Stock that earlier steps have cut does no harm: more is gone, and the tool cuts air.
+Adaptive clearing that goes to full depth first and then up through the levels does
+break it, and needs its own way in.
+
+Where it is broken, the simulation says so today, as a rapid move through the stock. That
+is the test.
+
+`clear_after` is tied to one depth and keeps the walls back for a pass of their own, so
+the driver for levels stands beside it.
+
+### What finishes what
+
+- **Flat floors and upright walls** are finished by the flat-floored operations and their
+  wall pass, from exact outlines. On a CAD part that is most of it.
+- **Sloped and curved faces** are roughed to the model with an allowance and finished
+  with a ball end mill: in parallel passes where the surface is shallow, and in passes
+  along the levels where it is steep, since parallel passes leave a steep wall rough.
+
+### Reach
+
+Small bits go deep in "to the model", and a 1 mm bit has a shank of 3.175 mm. A tool's
+shank, shoulder and length are in the tool list already (`Tool`); only its stick-out and
+the holder are not. The simulation looks today for wood within the cutting width above
+the flutes (`rubbed`), not for wood the wider shank meets. So the shank is checked from
+stage 5 on, and the holder and the machine's Z travel in stage 8.
+
+## To decide
+
+In the order the decisions are needed. A recommendation is given where there is one.
+None was decided.
+
+1. **Which reader** (the trial decides): OpenCASCADE as occt-wasm, or another.
+2. **The licence of the reader** (before stage 1). OpenCASCADE is LGPL-2.1 where this
+   project is MIT. Shipped as a file of its own that can be replaced, the two are usually
+   taken to go together. To be weighed by the owner.
+3. **Where the model is kept** (before stage 1). Recommended: a store of models beside
+   the projects, each under a hash of its contents and never changed, shared by the
+   projects that use it. A project holds the hash and the part's place.
+   - Inside the project it would be carried everywhere: the project is written out 300 ms
+     after every change, sent whole with every call to the core and parsed there, kept
+     whole in each state for undo, and a server takes at most 32 MiB of it and reads
+     every project to list them.
+   - Beside the project it costs this: a project file alone is no longer what is passed
+     on, which [formats.md](../formats.md) says it is made to be. So a project is exported
+     and imported as one file with its model inside; a project whose model is missing
+     must open and say so; and a model is removed only when no project and no state kept
+     for undo refers to it.
+   - The part is written in a binary form. As JSON, a part of some hundred thousand
+     triangles is tens of megabytes, more than a server or the agents' relay takes.
+4. **How features lie in the drawing** (before stage 1, since it sets what the part's
+   place is). Steps name shapes by number, and a drawn shape has its place in its points.
+   - Recommended: features are written into the drawing as shapes, marked as the
+     model's, and written anew when the part is moved. So all that works on shapes works
+     on them: choosing, layers, the agents' numbers, the pictures in the project list.
+   - Or: features are made from the part whenever they are asked for and are not in the
+     drawing. Nothing is written twice, and everything that works on shapes needs a
+     second way in.
+5. **A model that changes** (before stage 3). A STEP file exported again numbers its
+   faces anew, so nothing can be kept by a face's number. Recommended: when the file
+   changes, new features are matched to the old by height and outline, and a step whose
+   shapes are not found says that it lacks them, as a step without shapes does today.
+   Never a cut from a stale number without a word.
+6. **A step's depth: a number or a link** (before stage 3). Recommended: the panel fills
+   in numbers from the shapes, and the step remembers that they came from the model, so
+   that it can say when the model's heights no longer match.
+7. **One depth to a step, or a depth to each shape** (before stage 3). Recommended: one,
+   as [above](#one-depth-to-a-step).
+8. **How "to the model" is written in a pocket** (before stage 5). A pocket's depth is a
+   number today. An older app must refuse a file that says "to the model" and not cut the
+   number, so the file's version is raised: again, or once with stage 1.
+9. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of its
+   own. For a ball, dropping it onto triangles is exact and a known method
+   ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
+   two are measured.
+10. **A bull-nose end mill**, the usual tool for a floor's fillet: a tool kind the app
+    does not have. Not planned. To decide when floor fillets are cut.
+
+## The order
+
+Each stage leaves the app usable. Within a stage the lines of the checklist are in the
+order to take them.
+
+0. **A trial.** A real STEP file and a test part through the reader: faces, edges and
+   triangles listed, and the areas at each height worked out and held against the part.
+   Nothing is kept from it but what was learned, and nothing is built on a reader before
+   it. Much of the risk of stages 1 and 3 is met here.
+1. **STEP in.** The importer, the part's format, models kept in the browser, the part's
+   place in the stock, the part in the 3D view, a project and its model as one file.
+   Project file version 5. The largest stage before anything is cut.
+2. **Models in every place.** In a folder and on a server, and synced.
+3. **Features as shapes with heights.** From here a CAD part is cut with today's pocket,
+   contour, drilling and chamfer.
+4. **The check against the model.** What is left, what is cut into, and which faces no
+   step reaches.
+5. **Pocket to the model.** Clearing by levels down to the model plus an allowance, with
+   the shank checked.
+6. **Ball and tapered-ball tools.** In the simulation, the tool list and the feeds. It
+   can be done at any time before stage 7, and is half of what the roadmap's tapered
+   ball-nose bits for deep V inlays need: the other half is an inlay that cuts with one.
+7. **Finishing to the model.** A ball end mill in parallel passes and along levels.
+8. **Holder and Z travel.**
+
+What each is for:
+
+- **Stages 0 to 4** are what CAD parts with flat floors and upright walls need. Stage 2
+  can change places with stage 3 if models are first wanted in the browser only.
+- **Stages 5 to 7** are for what flat-floored operations cannot make: drafted walls, floor
+  fillets and the more complex shapes. They can wait, or be dropped, without harm to
+  what is before them.
+
+**Beside these, if it is wanted: adaptive clearing**, as a third pattern of a pocket next
+to offset and raster. It does not depend on a model. In a pocket to the model it goes to
+full depth first and then up through the levels, which is the one order that needs a way
+in of its own.
+
+## In every stage
+
+Not repeated in each stage of the checklist beyond one line.
+
+- **Tests** in the suite of each part changed, then a tester and a reviewer, as
+  `CLAUDE.md` asks.
+- **Parts for tests.** The core is tested on parts in the app's own format. The reader is
+  tried on STEP files of the project's own making, so that their licence is not in
+  question.
+- **A new or changed step type** goes through every place a step type is named: the list
+  is the commit that added drilling, 93329ce.
+- **Agents.** The commands in `web/src/agent/commands.ts`, their snapshot
+  `mcp/src/commands.json`, and [agent-brief.md](../agent-brief.md). A file handed through
+  the relay is at most 32 MB.
+- **Undo.** What the change does to the states kept for undo, which are whole projects.
+- **Docs.** [formats.md](../formats.md), [guide.md](../guide.md), [api.md](../api.md) and
+  [server.md](../server.md), where the stage touches them.
+- **Time and memory** on a full board, noted in [plan.md](plan.md).
+
+## Where it meets the code
+
+Read from the code on 2026-11-29. Names, not line numbers, which move.
+
+| What | Where | As it is now |
+|---|---|---|
+| A new step type | `project.rs` `Task`, `build.rs` `build_with`, `web/src/state/model.ts`, `DesignPanel.tsx`, `web/src/agent/commands.ts`, `docs/formats.md` | Drilling touched 25 files. The list is its commit, 93329ce. |
+| A change to the project file | `project.rs` `PROJECT_FORMAT_VERSION`, `MIGRATIONS`, `write_fixtures` | Version 4. Open lines raised it with a migration that changes nothing, so that an older app refuses the file and does not misread it. The same is right for a model. |
+| A shape | `project.rs` `DesignRegion`; `web/src/state/arrange.ts` | An outline, holes, a layer. No height, nothing but 2D. Moving, turning and removing shapes, and the steps they empty, are worked out on these. |
+| An operation's depth | `project.rs` `Task` | One depth and one start to a step, for all its shapes. |
+| The stock's size | `project.rs` `Design`, `placed_size` | The drawing's page. There is no stock without a drawing. |
+| Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
+| The stock an operation starts from | `build.rs` `build_with` and its `standing`; `timeline.rs` `top_in` | An operation is not given the stock, and its file is made from the step alone. One facing is given one number, the highest wood in a rectangle, and for that the steps before it are simulated ahead. |
+| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V and corner-rounding. A ball end mill is simulated as a cylinder; `round` is a cove, not a ball. A move is tried against every cell in the box round it. |
+| A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Kept and written for other programs, cut with by nothing. Its `tipAngle` cannot be taken for a taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". So a tapered ball needs a kind or a field of its own. |
+| Feeds for a ball | `feeds.rs` | A flat end mill of the full width, with depth held to half the width. |
+| Adaptive rows | `build.rs`, the tool check of `Context` | A row for adaptive clearing is refused: "This app has no such toolpath". |
+| The grid | `sim/mod.rs` `HeightMap::cell_for` | About 2 million cells, none finer than 0.05 mm: 0.13 mm on a 200 by 150 mm board, 0.18 mm on 300 by 200. A height is taken at each cell's centre. |
+| A map of differences | `analysis.rs` `Fit`, `FitView.tsx` | The fit check compares two height maps and draws the gap in colours. |
+| The 3D view | `Viewer3D.tsx` | One surface from the heights, coloured by depth or by whose wood it is. |
+| A tool's length | `tools.rs` `Tool`; `sim/mod.rs` `rubbed` | Flutes, shoulder, shank and length are known. Stick-out and the holder are not. Wood is looked for above the flutes within the cutting width only. |
+| The machine's travel | `project.rs` `Machine` | X and Y only. |
+| Where a project is kept | `web/src/storage/` `db.ts`, `fs.ts`, `server.ts`, `sync.ts`; `inlay-server` `store.rs`, `api.rs` | One text per project in each of three places, compared whole to sync. Nothing beside it, and nothing that is not text. |
+| What the core holds | `web/src/core/coreClient.ts`, `worker.ts` | Calling off work ends the worker and starts another, and what the old one held is lost. |
+
+## To learn on the machine
+
+- **The first part from a STEP file**, cut with stage 3's operations and measured against
+  the drawing.
+- **How fast the machine runs short moves.** A finished surface is hundreds of thousands
+  of short straight moves: a curve that changes height is not written as an arc, and
+  whether the firmware reads arcs in the upright planes was not found out. In the Carvera
+  Community Firmware's source (master, read 2026-11-29) the file is read line by line
+  from the machine's own storage, lines of up to 128 characters; the planner's queue
+  holds 32 moves by default (`planner_queue_size`), so it can slow down over no more than
+  those; the junction deviation is 0.05 mm by default; and nothing there makes longer
+  moves of short ones. The machine's own settings may differ from these defaults, and
+  its acceleration is not known here.
+  - First in the air: files of short moves at several lengths and feeds, some changing
+    height, each timed against the time the app gives. The app takes every move to reach
+    its feed, so it will be too low, and by how much is what stage 7's times need.
+  - Then in scrap, for the surface it leaves.
+  - And how long a file of that size takes to reach the machine.
+- **What a finishing file costs to simulate.** Not on the machine, but to be measured
+  before stage 7 is built on it. The largest file so far, 1.2 million lines with a flat
+  3.175 mm bit, took 13 s. A ball has no worked-out lowest point on a move that changes
+  height and would be searched for, cell by cell, over a box that is mostly not under
+  the move; a finer grid multiplies that. The moves of a file are also kept several
+  times over. Minutes, and hundreds of megabytes, are to be expected unless the
+  simulation is changed.
+
+## Later: more than one setup
+
+Out for now, by the owner's decision. Kept here so that what was learned is not lost.
+
+A setup is one way the part sits on the machine: which face is up, where zero is, and what
+the stock looks like from there. A second setup needs a stock that knows what was cut from
+another side, which one height map cannot hold. That is the cost, and it is shared by:
+
+- **Cutting from both sides**, with pins or an edge to line the sides up. The flip would
+  be a step done by hand in the list, as gluing and sawing are.
+- **An indexed 4th axis**: turn, lock, cut a face.
+
+Two more uses of a 4th axis are not setups, and are neither planned nor before the stages
+above:
+
+- **Carving round it.** It needs what stages 5 to 7 build.
+- **Wrapped work**, where the drawing is the unrolled surface and Y becomes A. It leans
+  least on the rest. A flat-cut plug does not seat in a curved pocket, so inlays are its
+  weak case.
+
+Known of the machine: from version 2.1.0c the firmware limits A on a cutting move so that
+the speed at the surface keeps to `F`
+([its page on rotary feed](https://carvera-community.gitbook.io/docs/firmware/features/rotary-a-feed-rate)).
+
+Known of the app: a position would become four numbers, in the move list, the post, the
+interpreter and the simulation.
+
+## Checklist
+
+### To decide
+
+- [ ] Which reader
+- [ ] The licence of the reader
+- [ ] Where the model is kept
+- [ ] How features lie in the drawing
+- [ ] A model that changes
+- [ ] A step's depth: a number or a link
+- [ ] One depth to a step, or a depth to each shape
+- [ ] How "to the model" is written in a pocket
+- [ ] The kernel for finishing
+- [ ] A bull-nose end mill
+
+### 0. A trial
+
+- [ ] A test part of the project's own making, as STEP: a counterbore, a pocket open to
+      the side, a floor with a fillet, a drafted wall, an island, holes through and
+      blind, flat and pointed, a bevel, a rounded edge; and a file with two bodies
+- [ ] One real STEP file of the owner's
+- [ ] Both read in a worker; download size, memory and time noted
+- [ ] Faces listed with kind and numbers; edges with kind, numbers and the faces each
+      lies between
+- [ ] Triangles got per face, to a tolerance that is asked for
+- [ ] Units, axes and bodies read
+- [ ] The area at each flat height worked out from the triangles, and the time it takes
+- [ ] The table of features held against both parts, row by row
+- [ ] Another reader tried if the first falls short
+- [ ] Decisions 1 to 4 taken
+
+### 1. STEP in
+
+- [ ] The app's own format for a part, binary, in [formats.md](../formats.md)
+- [ ] The importer, in a worker of its own, loaded on the first import
+- [ ] At import: which body, which way is up, and the units, chosen or confirmed
+- [ ] The STEP file kept with the part
+- [ ] Models kept in the browser, each under its hash, and removed only when no project
+      and no state kept for undo refers to them
+- [ ] Project file version 5: the model's hash and the part's place, a migration, a fixture
+- [ ] The part's place: position, turn, which face is up; standing on the stock's bottom
+      unless moved
+- [ ] A project with only a model gets its page from the part
+- [ ] Refused or warned of: thicker than the stock, off the board, lifted off the bottom
+- [ ] The core is given the part once and keeps it, and is given it again when its
+      worker is started anew
+- [ ] The part in the 3D view, its outline in the drawing, and a picture for the project
+      list
+- [ ] A project and its model exported and imported as one file
+- [ ] A project whose model is missing opens, says so, and builds what does not need it
+- [ ] An agent can import a model
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 2. Models in every place
+
+- [ ] Models kept in a folder, beside the projects
+- [ ] Models kept on a server: saved, read, removed, backed up, with limits of their own;
+      in [api.md](../api.md) and [server.md](../server.md)
+- [ ] Models synced between places with the projects that use them
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 3. Features as shapes with heights
+
+- [ ] A shape can carry the height of its top and of its floor, and that it is the model's
+- [ ] The area at each flat height: closed ones as they are, open ones carried into the
+      waste, islands kept
+- [ ] The part's outline from above
+- [ ] Holes: drilled where they go through or end in a drill's point, areas otherwise
+- [ ] Level edges with a bevel or a rounding, with width and angle or radius
+- [ ] What cannot be seen from above is named
+- [ ] Features follow the part when it is moved or turned, and steps keep their shapes
+- [ ] When the file changes, features are matched to the old, and a step that lost its
+      shapes says so
+- [ ] Pocket, contour, drilling and chamfer fill in start and depth from the chosen shapes
+- [ ] A step says when the model's heights no longer match its numbers
+- [ ] The panel says when the chosen shapes differ in height
+- [ ] The panel says when no V-bit has a bevel's angle, or no bit a rounding's radius
+- [ ] An agent sees the heights
+- [ ] On the machine: a first part cut from its STEP file and measured against the drawing
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 4. The check against the model
+
+- [ ] The model's height map on the simulation's grid, made once for a part and a place
+- [ ] Simulated stock minus the model, over the part, at the end of the list; as a
+      picture after any step
+- [ ] The model moved a cell to every side, so that walls are not reported
+- [ ] On the card: the most left, the most cut into, and where
+- [ ] The difference in colours in the 3D view
+- [ ] Faces no step reaches are named
+- [ ] An agent gets the numbers and the picture
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 5. Pocket to the model
+
+- [ ] "To the model" as a pocket's depth, with an allowance, in the project file
+- [ ] The levels: every stepdown, and the height of every flat face
+- [ ] The area at each level from the triangles, drawn in by the allowance
+- [ ] A driver for levels beside `clear_after`: each tool its levels from the top down,
+      area by area
+- [ ] What earlier tools left, worked out level by level
+- [ ] No rapid move through the stock on the test part, by the simulation
+- [ ] Wood that a tool's shank or shoulder meets is reported
+- [ ] Flutes checked against each tool's deepest level
+- [ ] Progress shown while paths are made
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 6. Ball and tapered-ball tools
+
+- [ ] A ball in `ToolProfile`, checked against a brute-force sweep
+- [ ] A tapered ball as a kind or a field of its own: the tool list's file version, its
+      imports and exports, the header of a file
+- [ ] A ball end mill may be chosen for an operation
+- [ ] Feeds from the width that cuts at a shallow depth
+- [ ] Stepover from the height of the scallop
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 7. Finishing to the model
+
+- [ ] On the machine: short moves in the air, timed against the app's time
+- [ ] On the machine: short moves in scrap, and the tolerance they give
+- [ ] A finishing file's simulation measured: time and memory
+- [ ] The simulation changed as that asks: cells under the move only, a ball's lowest
+      point, moves not kept several times
+- [ ] The kernel chosen by measurement, and kept behind one function
+- [ ] The operation, inside shapes: parallel passes along X or Y where the surface is
+      shallow
+- [ ] Passes along the levels where it is steep
+- [ ] Stepover and scallop height, each setting the other
+- [ ] Points thinned to the tolerance
+- [ ] Feed slowed going down; short links stay on the surface
+- [ ] A finer simulation over the model, a quarter of the stepover or less, so that the
+      check sees scallops
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### 8. Holder and Z travel
+
+- [ ] Stick-out of a tool, and the holder's shape
+- [ ] The holder kept off the model and the stock, and reported by the simulation
+- [ ] The machine's Z travel, and files checked against it
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### Adaptive clearing, if it is wanted
+
+- [ ] A third pattern of a pocket, at a constant side load
+- [ ] Rows for adaptive clearing accepted by it
+- [ ] In a pocket to the model: full depth first, then up through the levels, with a way
+      in of its own
+- [ ] Tests, agents, undo and docs, as under "In every stage"
+
+### Later, in no order
+
+- [ ] An operation is given the stock earlier steps left, and does not cut air. It
+      changes how files are made and kept: today a file depends on its step alone
+- [ ] In finishing: a smaller ball only where the one before could not reach
+- [ ] A chamfer along an edge that climbs
+- [ ] Steps offered for a model's features, in place of making each by hand
+- [ ] Arcs in the upright planes, if the firmware reads them
+- [ ] STL and grayscale pictures as models
+- [ ] More than one setup
+
+## Sources
+
+- [step-conformance](https://github.com/dan335/step-conformance): STEP readers scored
+- [occt-wasm](https://github.com/andymai/occt-wasm), its
+  [Rust crate](https://docs.rs/crate/occt-wasm/3.0.0), and
+  [opencascade.js on file size](https://ocjs.org/docs/getting-started/file-size)
+- [ogeom](https://docs.rs/ogeom/latest/ogeom/) and
+  [its repository](https://github.com/gilbertorconde/ogeom-rs), for its licence;
+  [solidcraft](https://github.com/tangency-labs/solidcraft);
+  [brepkit-io](https://docs.rs/crate/brepkit-io/3.0.0), for its licence
+- [OpenCAMLib](https://github.com/aewallin/opencamlib): tools dropped and pushed onto triangles
+- [Inverse offsetting on Z-map models](https://koreascience.kr/article/JAKO200711850422644.pdf)
+- [CNC toolpaths from heightmaps](https://incoherency.co.uk/blog/stories/cnc-heightmap-toolpaths.html):
+  one maker's account, with what went wrong
+- [3D toolpaths compared](https://www.cnccookbook.com/3d-cnc-milling-machining-cam-toolpaths/)
+- [Carvera Community Firmware](https://github.com/Carvera-Community/Carvera_Community_Firmware):
+  `Planner.cpp`, `Conveyor.cpp`, `Player.cpp`
