@@ -31,5 +31,10 @@ cargo run --release --manifest-path areas/Cargo.toml -- 3 test-part.tris
 - `areas <margin> <out.tris>...` runs `Model` on those triangles: the flat heights, and
   the areas and the floor seen at each.
 
+The same in a browser is the page `web/step-trial.html`, which the web app's dev server
+serves and its build leaves out: `npm --prefix web run dev`, then
+`/step-trial.html?file=trial-data/test-part.step`, with the file put in `web/trial-data`,
+which git does not see; or choose a file on the page.
+
 What is written here is ignored by git. STEP files that are not the project's own are
 read where they lie and never copied in.

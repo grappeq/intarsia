@@ -1752,3 +1752,58 @@ is listed there; here is how it was done and what it changed.
   with slivers dropped all together, and was not timed again since each area is looked
   at by itself; and the trial's `areas` program is built without the workspace's
   settings, so its times are a little above the core's own.
+
+### 3D: the trial in a browser, and the reader chosen (2026-11-29)
+
+The rest of stage 0 of [the 3D plan](3d-plan.md).
+
+- **The owner decided for the reader**: OpenCASCADE as occt-wasm, used as a file of its
+  own. It is LGPL-2.1, and what that asks is in the plan under "To decide". It is now
+  among the web app's development dependencies, held to version 5.18.6, since only the
+  trial's page asks for it; stage 1 moves it to the app's own. Nothing of it is in the
+  repository, and the app as it is built today does not contain it.
+- **A page for the trial**, `web/step-trial.html`, which the dev server serves and the
+  build leaves out. It reads a STEP file in a worker, `src/trial/readerWorker.ts`, and
+  works out the core's areas on the triangles. The worker is what stage 1's importer
+  grows out of: it fetches the reader's module by its address, turns the part so that
+  up is +Z and stands it on z = 0.
+- **The core's areas reach the page** as `ModelAreas` in `inlay-wasm`: a model made from
+  triangles as nine numbers each, its flat heights, and the areas at a height as a
+  short account of each. It is there for the trial; stage 3 gives it its lasting form.
+  It adds 24 KB to the core's module of 3.2 MB, which every user fetches.
+- **Turning the part** so that up is +Z and standing it on z = 0 is `src/trial/turn.ts`,
+  apart from the worker so that it is tested: each of the six turns sends its side to
+  +Z and mirrors nothing.
+- **What was run**: the test part, the file of two bodies, and two of the owner's parts,
+  which were put in a folder git does not see and taken out again. The areas are those
+  of the native build, number for number.
+- **Times in the browser**, on this PC: the reader starts in 80 ms; it reads the test
+  part in 0.23 s and the wallet back, 378 KB, in 0.42 s, and makes their triangles in
+  0.08 and 0.28 s. The core's areas on the wallet back take 29 to 106 ms at a height,
+  where the native build takes 24 to 51 ms; on the hill of 500,000 triangles 0.1 s at
+  one height and 1.6 s at twenty, as the native build does.
+- **The size of the reader as it is sent** was worked out from its module with the
+  compressions a server uses: 20.4 MB as it is, 6.5 MB with gzip, 4.4 MB with brotli at
+  its widest window. The dev server sends it as it is, and the server of this app
+  compresses nothing today.
+- **That the module is a file of its own when built** was seen by building the trial's
+  page with a Vite configuration made for the purpose and thrown away, since the app's
+  own leaves the page out: `assets/occt-wasm-….wasm`, beside a loader of 67 KB and the
+  worker of 55 KB. The tester ran that built page, and it gives what the dev page gives.
+- **The times above are of a second or later read.** The first start of the reader took
+  0.1 to 0.5 s on the dev server, and a first read up to twice the figures given.
+- Tried by a tester and read by a reviewer. What they found and was mended: a second
+  file chosen while the first was being read was shown under its own name with the
+  first's numbers, twice over, once because answers were taken by whoever asked last and
+  once because two runs wrote to one page; `up=+z` in an address reached the page as a
+  space and a z, and failed with words that said nothing; a deflection that is no
+  number hung the reader, and one too fine ran for minutes, so it is now held between
+  0.001 and 10 mm; a wrong address, which the dev server answers with the app's own
+  page, was taken for a bad STEP file; nothing was let go of when a read failed, and a
+  reader that failed to start was kept; and the plan still said in three places that
+  the reader was not chosen.
+- Known and left: the reader's memory is given as the size of its store, which starts
+  at 128 MB, so it shows nothing of a small leak; a hill in single precision has a level
+  triangle somewhere, which is taken for a floor, as the flat end of a dome is; and
+  until stage 1 a replacement for the reader's module must take the name the build
+  gave it, which has a hash of its contents in it.

@@ -11,6 +11,7 @@ use std::rc::Rc;
 use inlay_core::build;
 use inlay_core::feeds;
 use inlay_core::import::{dxf, svg, tools_yaml};
+use inlay_core::model::{Model, Triangle};
 use inlay_core::project::{self, Project};
 use inlay_core::tools::{self, Tool, ToolLibrary};
 use wasm_bindgen::prelude::*;
@@ -773,4 +774,116 @@ fn check_fit_now(project_json: &str, step_id: &str) -> Result<FitCheck, JsError>
     let plug = preview_of(&project, project_json, step_id, build::Part::Plug).map_err(reasons)?;
     let fit = build::fit_of(&project, step_id, &pocket, &plug).map_err(reasons)?;
     Ok(FitCheck { fit, pocket, plug })
+}
+
+/// A 3D model's triangles kept in the core, and what they leave at a height:
+/// `inlay_core::model::Model` as the page reaches it. It is here for the
+/// trial of the 3D plan, to see the core's areas worked out in a browser;
+/// the plan's stage 3 gives it its lasting form.
+#[wasm_bindgen]
+pub struct ModelAreas {
+    model: Model,
+}
+
+/// One area as the page is told of it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AreaSummary {
+    /// mm².
+    area: f64,
+    open: bool,
+    /// How many islands stand in it.
+    islands: usize,
+    /// How many points its outlines have.
+    points: usize,
+}
+
+#[wasm_bindgen]
+impl ModelAreas {
+    /// From triangles as nine numbers each: the x, y and z of three corners,
+    /// mm, with up as +Z. Numbers past the last whole triangle are left out.
+    #[wasm_bindgen(constructor)]
+    pub fn new(triangles: &[f32]) -> ModelAreas {
+        let triangles: Vec<Triangle> = triangles
+            .chunks_exact(9)
+            .map(|v| {
+                let corner = |i: usize| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64];
+                [corner(0), corner(3), corner(6)]
+            })
+            .collect();
+        ModelAreas {
+            model: Model::new(&triangles),
+        }
+    }
+
+    /// The heights at which the model has a floor, lowest first.
+    #[wasm_bindgen(js_name = flatHeights)]
+    pub fn flat_heights(&self) -> Vec<f64> {
+        self.model.flat_heights()
+    }
+
+    /// The areas of the model at `height`, each carried `margin` mm into
+    /// the waste where it is open. Returns `AreaSummary[]` as JSON.
+    #[wasm_bindgen(js_name = areasAt)]
+    pub fn areas_at(&self, height: f64, margin: f64) -> String {
+        let areas: Vec<AreaSummary> = self
+            .model
+            .areas_at(height, margin)
+            .iter()
+            .map(|area| AreaSummary {
+                area: area.region.area(),
+                open: area.open,
+                islands: area.region.holes.len(),
+                points: area.region.rings().map(Vec::len).sum(),
+            })
+            .collect();
+        to_json(&areas)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A square plate 10 by 10 with its top at 4, and a square floor 4 by 4
+    /// at 2 in the middle of it, as nine numbers a triangle.
+    fn plate() -> Vec<f32> {
+        let quad = |x0: f32, y0: f32, x1: f32, y1: f32, z: f32| {
+            vec![
+                x0, y0, z, x1, y0, z, x1, y1, z, //
+                x0, y0, z, x1, y1, z, x0, y1, z,
+            ]
+        };
+        [
+            quad(0.0, 0.0, 10.0, 3.0, 4.0),
+            quad(0.0, 7.0, 10.0, 10.0, 4.0),
+            quad(0.0, 3.0, 3.0, 7.0, 4.0),
+            quad(7.0, 3.0, 10.0, 7.0, 4.0),
+            quad(3.0, 3.0, 7.0, 7.0, 2.0),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_models_areas_reach_the_page_as_the_core_has_them() {
+        let model = ModelAreas::new(&plate());
+        assert_eq!(model.flat_heights(), vec![2.0, 4.0]);
+        let floor: serde_json::Value = serde_json::from_str(&model.areas_at(2.0, 1.0)).unwrap();
+        assert_eq!(floor.as_array().unwrap().len(), 1);
+        assert_eq!(floor[0]["open"], false);
+        assert_eq!(floor[0]["islands"], 0);
+        assert_eq!(floor[0]["points"], 4);
+        assert!((floor[0]["area"].as_f64().unwrap() - 16.0).abs() < 1e-9);
+        let top: serde_json::Value = serde_json::from_str(&model.areas_at(4.0, 1.0)).unwrap();
+        assert_eq!(top[0]["open"], true);
+        assert!(top[0]["area"].as_f64().unwrap() > 100.0);
+    }
+
+    #[test]
+    fn numbers_past_the_last_whole_triangle_are_left_out() {
+        let mut numbers = plate();
+        numbers.extend([1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(ModelAreas::new(&numbers).flat_heights(), vec![2.0, 4.0]);
+        assert!(ModelAreas::new(&[]).flat_heights().is_empty());
+    }
 }

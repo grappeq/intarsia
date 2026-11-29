@@ -150,7 +150,8 @@ is agreed and what is only proposed, and its checklist is where its progress is 
 stage leaves this list when its lines there are all ticked. In the order proposed:
 
 - Stage 0: a trial read of real STEP files and of a test part, before anything is built
-  on a reader. Done under Node; still to do in a browser.
+  on a reader. Done, and the reader chosen; two decisions are still to be taken before
+  stage 1.
 - Stages 1 to 3: a CAD part comes in from its STEP file, and the areas at its flat
   heights, its outline, holes and edges become shapes with heights for the pocket,
   contour, drilling and chamfer that are there.

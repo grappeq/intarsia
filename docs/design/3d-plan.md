@@ -9,9 +9,9 @@ a stage is ticked, the stage leaves [the roadmap](../roadmap.md).
 
 When it was written nothing in it had been tried: the readers of STEP were judged from
 their own pages and from published scores, and what is said of the app's code was read
-from the code. Since then stage 0, the trial, has been done but for its part in a
-browser, and [What the trial found](#what-the-trial-found) says what it showed. Times and
-sizes given for work not yet done are estimates.
+from the code. Since then stage 0, the trial, has been done, and
+[What the trial found](#what-the-trial-found) says what it showed. Times and sizes given
+for work not yet done are estimates.
 
 ## What is agreed, and what is only proposed
 
@@ -93,9 +93,9 @@ It is worked out on the triangles: the outline from above of all that rises abov
 height, taken away from the part's outline grown into the waste. The same serves the
 levels of "to the model", and says what can be seen from above. It is built, as
 `model.rs`, on the core's 2D shapes (`geom/boolean.rs`), and tried on parts made by hand:
-half a million triangles take 0.09 s at one height in a native build. It was then tried on
-the triangles of real STEP files: see [What the trial found](#what-the-trial-found). In
-the browser it is still to be tried.
+half a million triangles take 0.09 s at one height in a native build, and as long in a
+browser. It was then tried on the triangles of real STEP files: see
+[What the trial found](#what-the-trial-found).
 
 Not found as features of their own: a countersink is a chamfer on a hole's edge, and an
 inner corner sharper than the tool keeps its wood, which the check shows and nothing
@@ -150,7 +150,9 @@ The STEP file is kept with the part, so that it can be read again, more finely o
 another reader. The core is tested natively on parts in this format, whatever the reader
 is written in.
 
-**Which reader** is not settled. In a comparison of STEP readers of 2026-11-22
+**Which reader** was not settled when this was written; since then the owner has chosen
+OpenCASCADE as occt-wasm, as [To decide](#to-decide) says. What it was chosen from: in a
+comparison of STEP readers of 2026-11-22
 ([step-conformance](https://github.com/dan335/step-conformance)) three read all 28 shop
 parts and all 76 parts of known shape:
 
@@ -172,8 +174,8 @@ What the scores do and do not say:
 
 The candidates:
 
-- **OpenCASCADE** has years of use behind it and is recommended unless the trial shows
-  otherwise. For the browser: [occt-wasm](https://github.com/andymai/occt-wasm), about
+- **OpenCASCADE** has years of use behind it, and the trial showed nothing against it.
+  For the browser: [occt-wasm](https://github.com/andymai/occt-wasm), about
   4.5 MB to download and about 21 MB once unpacked, on OpenCASCADE 8.0.1, kept under one
   person's account; it needs Chrome or Edge 114, Safari 17.2 or Firefox 121. The older
   [opencascade.js](https://ocjs.org/docs/getting-started/file-size) appears not to be
@@ -250,10 +252,11 @@ stage 5 on, and the holder and the machine's Z travel in stage 8.
 
 ## What the trial found
 
-Stage 0 as far as it could be done outside a browser, on 2026-11-29: the test part and
-five real parts of the owner's, read with occt-wasm 5.18.6 under Node and put through
-`model.rs`. The scripts are in [tools/step-trial](../../tools/step-trial/README.md); how
-it was done is in [plan.md](plan.md).
+Stage 0, on 2026-11-29: the test part and five real parts of the owner's, read with
+occt-wasm 5.18.6 and put through `model.rs`, under Node and then, the test part and two
+of the real ones, in a browser. The scripts are in
+[tools/step-trial](../../tools/step-trial/README.md); how it was done is in
+[plan.md](plan.md).
 
 - **The reader gives what the plan needs.** All six files read as valid bodies. Every
   face came with its kind and exact numbers, every edge with its curve, its numbers and
@@ -294,19 +297,41 @@ it was done is in [plan.md](plan.md).
   of 35 to 380 KB, up to 0.24 s for its triangles, and 250 to 320 MB in all. The areas
   at one height take 0.2 to 51 ms on these parts; the slowest is the wallet back's top,
   253 faces with 78 rounded corners.
-- **Not done**: reading in a worker in a browser, the download as served, the core's
-  areas timed there, and any other reader.
+- **In a browser** the reader runs in a worker of its own and the core's areas come out
+  the same, number for number. The reader starts in about 80 ms once the browser has its
+  module, and in up to half a second the first time; it reads about as fast as under
+  Node, in the 128 MB it starts with. The core's areas take one to two times what they
+  take natively: 29 to 106 ms at a height of the wallet back, and 0.1 s at a height of
+  the hill of 500,000 triangles.
+- **The reader's module is a file of its own** when the page is built as the app is
+  built, beside the app's code, and the built page runs. It is 20.4 MB as it is. No
+  server sent it compressed in the trial; compressed by hand as a server would, it is
+  6.5 MB with gzip and 4.4 MB with brotli at its widest window. The app's own build has
+  none of it yet, since nothing in the app asks for it.
+- **Not done**: any other reader.
 
 ## To decide
 
 In the order the decisions are needed. A recommendation is given where there is one.
-None was decided.
+The first two are decided; the rest are not.
 
-1. **Which reader** (the trial decides): OpenCASCADE as occt-wasm, or another. The trial
-   found nothing against occt-wasm, and tried no other.
-2. **The licence of the reader** (before stage 1). OpenCASCADE is LGPL-2.1 where this
-   project is MIT. Shipped as a file of its own that can be replaced, the two are usually
-   taken to go together. To be weighed by the owner.
+1. **Which reader.** Decided by the owner on 2026-11-29: OpenCASCADE as occt-wasm. The
+   trial found nothing against it, and tried no other.
+2. **The licence of the reader.** Decided by the owner on 2026-11-29: the reader is used,
+   as a file of its own. OpenCASCADE is LGPL-2.1 where this project is MIT, and what that
+   asks is this:
+   - The reader's module is a file beside the app's own, fetched when a STEP file is
+     first imported, so that it can be replaced by another build. It is not written into
+     the app's own code, and OpenCASCADE is not built into the core. A build names such
+     a file after its contents; stage 1 gives it a name that stays, so that another
+     build can take its place by name.
+   - It is not in the repository: it is a dependency of the web app, named with its
+     version and held to it by the lock file.
+   - What is given out, the page and the server's image, carries a notice that names
+     OpenCASCADE and occt-wasm, the LGPL's text, and where the source of that version is.
+     The notice also names what comes with the reader under other licences: its own
+     JavaScript, which is MIT or Apache-2.0, and comlink, which is Apache-2.0.
+   - A change to the reader itself would be given out under the LGPL. None is planned.
 3. **Where the model is kept** (before stage 1). Recommended: a store of models beside
    the projects, each under a hash of its contents and never changed, shared by the
    projects that use it. A project holds the hash and the part's place.
@@ -498,8 +523,8 @@ interpreter and the simulation.
 
 ### To decide
 
-- [ ] Which reader
-- [ ] The licence of the reader
+- [x] Which reader: OpenCASCADE as occt-wasm
+- [x] The licence of the reader: used, as a file of its own
 - [ ] Where the model is kept
 - [ ] How features lie in the drawing
 - [ ] A model that changes
@@ -517,7 +542,8 @@ interpreter and the simulation.
       blind, flat and pointed, a bevel, a rounded edge; and a file with two bodies
 - [x] Real STEP files of the owner's: five
 - [x] All read under Node; memory and time noted
-- [ ] Read in a worker in the browser; download size as served, memory and time noted
+- [x] Read in a worker in the browser; memory and time noted, and the size of the
+      download worked out as a server would compress it
 - [x] Faces listed with kind and numbers; edges with kind, numbers and the faces each
       lies between
 - [x] Triangles got per face, to a tolerance that is asked for
@@ -525,15 +551,20 @@ interpreter and the simulation.
 - [x] The area at each flat height worked out from triangles, on parts made by hand, and
       the time it takes in a native build
 - [x] The same on the triangles of the STEP files, in a native build
-- [ ] The same timed in the browser
+- [x] The same timed in the browser
 - [x] The table of features held against the parts, row by row
 - [x] No other reader was tried: under Node the first did not fall short
-- [ ] Decisions 1 to 4 taken
+- [ ] Decisions 1 to 4 taken: 1 and 2 are, 3 and 4 are not
 
 ### 1. STEP in
 
 - [ ] The app's own format for a part, binary, in [formats.md](../formats.md)
 - [ ] The importer, in a worker of its own, loaded on the first import
+- [ ] The reader's module under a name that stays from build to build
+- [ ] With what is given out: a notice of OpenCASCADE and occt-wasm, of the reader's own
+      JavaScript and of comlink, the LGPL's text, and where the source of the version in
+      use is
+- [ ] The app's server sends the reader's module compressed
 - [ ] At import: which body, which way is up, and the units, chosen or confirmed
 - [ ] The STEP file kept with the part
 - [ ] Models kept in the browser, each under its hash, and removed only when no project
