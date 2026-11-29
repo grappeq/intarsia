@@ -145,12 +145,12 @@ Recorded as limits when version 1 was finished, and not looked at again since.
 
 ## 3D machining from a model
 
-A plan, not begun: [design/3d-plan.md](design/3d-plan.md). It says what in it is agreed
-and what is only proposed, and its checklist is where its progress is kept. A stage
-leaves this list when its lines there are all ticked. In the order proposed:
+A plan, begun with its trial: [design/3d-plan.md](design/3d-plan.md). It says what in it
+is agreed and what is only proposed, and its checklist is where its progress is kept. A
+stage leaves this list when its lines there are all ticked. In the order proposed:
 
-- Stage 0: a trial read of a real STEP file and of a test part, before anything is built
-  on a reader.
+- Stage 0: a trial read of real STEP files and of a test part, before anything is built
+  on a reader. Done under Node; still to do in a browser.
 - Stages 1 to 3: a CAD part comes in from its STEP file, and the areas at its flat
   heights, its outline, holes and edges become shapes with heights for the pocket,
   contour, drilling and chamfer that are there.

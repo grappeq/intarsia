@@ -13,8 +13,8 @@
 //! nothing here depends on which way round they are wound: what faces up is
 //! told by what can be seen from above.
 
-use crate::geom::boolean::{difference, union};
-use crate::geom::offset::{offset, total_area};
+use crate::geom::boolean::{difference, intersection, union};
+use crate::geom::offset::{offset, open, total_area};
 use crate::geom::{ring_area, Point, Region, Ring};
 use crate::toolpath::P3;
 
@@ -27,8 +27,16 @@ pub type Triangle = [P3; 3];
 /// most on a part half a metre across, and no cut in wood is as fine.
 pub const LEVEL: f64 = 1e-4;
 
-/// A triangle that covers less than this from above stands upright. mm².
-const UPRIGHT: f64 = 1e-12;
+/// A triangle stands upright when what it covers from above is less than
+/// this part of its own size: it leans by less than a tenth of a millimetre
+/// to the metre. A wall's triangles come out of a file leaning that little,
+/// and seen from above they are slivers a wall long and a micron wide. A
+/// hundred of those lying across one another, as the faces of a part stood
+/// on its edge do, take the merging of shapes minutes.
+const UPRIGHT: f64 = 1e-4;
+
+/// A piece that covers less than this from above is nothing. mm².
+const NOTHING: f64 = 1e-12;
 
 /// The flat faces of a height that cover less than this together are not a
 /// floor. mm². It keeps out the odd facet of a curved face that lies level,
@@ -62,8 +70,24 @@ fn crossing(a: P3, b: P3, height: f64) -> Point {
     ]
 }
 
+/// True for a triangle that stands upright, or has no size at all.
+fn upright(triangle: &Triangle) -> bool {
+    let [a, b, c] = triangle;
+    let (u, v) = (
+        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+    );
+    let normal = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let size = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    normal[2].abs() <= UPRIGHT * size
+}
+
 /// The part of a triangle higher than `height`, seen from above, or `None`
-/// when none of it is or it stands upright.
+/// when none of it is.
 fn above(triangle: &Triangle, height: f64) -> Option<Ring> {
     let mut ring: Ring = Vec::with_capacity(4);
     for i in 0..3 {
@@ -75,7 +99,7 @@ fn above(triangle: &Triangle, height: f64) -> Option<Ring> {
             ring.push(crossing(a, b, height));
         }
     }
-    (ring.len() >= 3 && ring_area(&ring).abs() > UPRIGHT).then_some(ring)
+    (ring.len() >= 3 && ring_area(&ring).abs() > NOTHING).then_some(ring)
 }
 
 /// The lowest and the highest corner of a triangle.
@@ -87,10 +111,38 @@ fn span(triangle: &Triangle) -> (f64, f64) {
         })
 }
 
-/// A triangle seen from above, or `None` when it stands upright.
-fn seen(triangle: &Triangle) -> Option<Ring> {
-    let ring: Ring = triangle.iter().map(|p| [p[0], p[1]]).collect();
-    (ring_area(&ring).abs() > UPRIGHT).then_some(ring)
+/// A triangle seen from above.
+fn seen(triangle: &Triangle) -> Ring {
+    triangle.iter().map(|p| [p[0], p[1]]).collect()
+}
+
+/// What of `regions` is wider than twice [`EDGE`], with its outline as it
+/// was. Narrower is a sliver and no area: the foot of a slope that starts at
+/// the height, which is as wide as the slope takes to rise by [`LEVEL`], or
+/// what the rounding of a model's numbers leaves between two faces. A model
+/// read from a file is full of them wherever a slope meets a floor.
+///
+/// Opening alone would do it, and round every corner of every area by
+/// `EDGE`. So what the opening keeps of an area is grown again by three
+/// times `EDGE`, which is more than a square corner loses, and the area is
+/// cut to that. What follows from it:
+///
+/// - A sliver that hangs on an area keeps a stub 0.03 mm long, and a neck
+///   that thin and shorter than 0.06 mm still joins what it joins.
+/// - A corner sharper than about 30 degrees loses its tip where the tip is
+///   narrower than 0.03 mm: 0.02 mm of it at 20 degrees, 0.08 mm at 10. No
+///   tool reaches in there.
+///
+/// Each area is looked at by itself, so that a sliver is not kept for lying
+/// beside a wide one.
+fn thick(regions: &[Region]) -> Vec<Region> {
+    regions
+        .iter()
+        .flat_map(|region| {
+            let kept = offset(&open(std::slice::from_ref(region), EDGE), 3.0 * EDGE);
+            intersection(region, &kept)
+        })
+        .collect()
 }
 
 /// One area of a model at a height.
@@ -114,11 +166,12 @@ pub struct Model {
 }
 
 impl Model {
-    /// Triangles with a corner that is not a number are left out.
+    /// Triangles with a corner that is not a number are left out, and so
+    /// are those that stand upright: seen from above they are nothing.
     pub fn new(triangles: &[Triangle]) -> Self {
         let triangles: Vec<Triangle> = triangles
             .iter()
-            .filter(|t| t.iter().flatten().all(|v| v.is_finite()))
+            .filter(|t| t.iter().flatten().all(|v| v.is_finite()) && !upright(t))
             .copied()
             .collect();
         let outline = shadow(&triangles, f64::NEG_INFINITY);
@@ -197,6 +250,7 @@ impl Model {
             .iter()
             .flat_map(|region| difference(region, &rising))
             .collect();
+        let inside = thick(&inside);
         if inside.is_empty() {
             return Vec::new();
         }
@@ -230,7 +284,8 @@ impl Model {
 
     /// The flat faces of the model at `height` that can be seen from above:
     /// its floors there. An underside has the model above it and a floor
-    /// under a shelf has the shelf, so neither is among them.
+    /// under a shelf has the shelf, so neither is among them. Nor is what
+    /// is too narrow to be an area.
     pub fn floors_at(&self, height: f64) -> Vec<Region> {
         let level: Vec<Region> = self
             .triangles
@@ -239,14 +294,14 @@ impl Model {
                 let (low, high) = span(triangle);
                 high - low <= LEVEL && (high - height).abs() <= LEVEL
             })
-            .filter_map(seen)
-            .map(Region::new)
+            .map(|triangle| Region::new(seen(triangle)))
             .collect();
         let rising = self.shadow(height);
-        union(&level)
+        let floors: Vec<Region> = union(&level)
             .iter()
             .flat_map(|region| difference(region, &rising))
-            .collect()
+            .collect();
+        thick(&floors)
     }
 
     /// The heights at which the model has a floor: a flat face that can be
@@ -258,7 +313,7 @@ impl Model {
             .iter()
             .filter_map(|triangle| {
                 let (low, high) = span(triangle);
-                let covers = ring_area(&seen(triangle)?).abs();
+                let covers = ring_area(&seen(triangle)).abs();
                 (high - low <= LEVEL).then_some((high, covers))
             })
             .collect();
@@ -872,6 +927,47 @@ mod tests {
     }
 
     #[test]
+    fn the_foot_of_a_bevel_is_no_area_and_opens_nothing() {
+        // A plate with a bevel 2 wide along its edge at y = 0, from height 8
+        // up to the top at 10, and a pocket at height 8 beside it.
+        let (edge, foot) = ([[0.0, 2.0], [40.0, 2.0]], [[0.0, 0.0], [40.0, 0.0]]);
+        let mut part = stepped(
+            &[
+                [0.0, 2.0, 40.0, 8.0],
+                [0.0, 22.0, 40.0, 30.0],
+                [0.0, 8.0, 10.0, 22.0],
+                [30.0, 8.0, 40.0, 22.0],
+            ],
+            &[],
+        );
+        part.extend(cap(&rect(10.0, 8.0, 30.0, 22.0), 8.0));
+        part.extend(band(&edge, 10.0, &foot, 8.0));
+        let model = Model::new(&part);
+        // At the bevel's foot the bevel is a hair wide, as far as it takes
+        // to rise by LEVEL. That is not an area, and the pocket stays closed
+        // and alone.
+        let at_foot = model.areas_at(8.0, MARGIN);
+        assert_eq!(at_foot.len(), 1, "{at_foot:?}");
+        assert!(!at_foot[0].open);
+        assert!(close(at_foot[0].region.area(), 20.0 * 14.0));
+        // Halfway up it is a strip 1 wide along the edge, open to the waste.
+        let halfway = model.areas_at(9.0, MARGIN);
+        assert_eq!(halfway.len(), 2);
+        let strip = halfway.iter().find(|area| area.open).expect("the strip");
+        assert!(strip.region.contains([20.0, 0.5]));
+        assert!(strip.region.contains([20.0, -MARGIN + 0.1]));
+        assert!(!strip.region.contains([20.0, 1.5]));
+    }
+
+    #[test]
+    fn an_areas_corners_are_as_sharp_as_the_models() {
+        // Dropping slivers must not round what is left.
+        let areas = areas(&plate_with_pocket(), 6.0, MARGIN);
+        assert_eq!(areas[0].region.outer.len(), 4);
+        assert!((areas[0].region.area() - 20.0 * 14.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn an_open_pocket_is_not_carried_round_the_far_side_of_a_thin_wall() {
         // A pocket open at x = 40, with a wall 1 mm thick between it and
         // the plate's edge at y = 30.
@@ -1108,6 +1204,190 @@ mod tests {
         assert_eq!(model.flat_heights(), vec![6.0, 10.0]);
         assert!(close(model.footprint()[0].area(), 40.0 * 30.0));
         assert!(model.areas_at(f64::NAN, MARGIN).is_empty());
+    }
+
+    /// A plate 40 by 30 with its top at 10, and floors at 6 where `floors`
+    /// say; `walls` are the pieces of the top that stand between them.
+    fn plate_with_floors(floors: &[[f64; 4]], walls: &[[f64; 4]]) -> Vec<Triangle> {
+        // The top round the box the floors and walls lie in: 10, 8 to 30, 22.
+        let mut top = vec![
+            [0.0, 0.0, 40.0, 8.0],
+            [0.0, 22.0, 40.0, 30.0],
+            [0.0, 8.0, 10.0, 22.0],
+            [30.0, 8.0, 40.0, 22.0],
+        ];
+        top.extend_from_slice(walls);
+        stepped(&top, floors)
+    }
+
+    #[test]
+    fn a_slot_narrower_than_a_sliver_is_no_area_and_one_a_little_wider_is() {
+        for (width, kept) in [
+            (0.005, false),
+            (0.015, false),
+            (0.03, true),
+            (0.05, true),
+            (0.1, true),
+        ] {
+            let part = plate_with_floors(
+                &[[10.0, 8.0, 30.0, 8.0 + width]],
+                &[[10.0, 8.0 + width, 30.0, 22.0]],
+            );
+            let model = Model::new(&part);
+            let areas = model.areas_at(6.0, MARGIN);
+            if kept {
+                assert_eq!(areas.len(), 1, "{width}");
+                assert_eq!(areas[0].region.outer.len(), 4, "{width}");
+                assert!((areas[0].region.area() - 20.0 * width).abs() < 1e-5);
+                assert_eq!(model.flat_heights(), vec![6.0, 10.0], "{width}");
+            } else {
+                assert!(areas.is_empty(), "{width}: {areas:?}");
+                // A floor too narrow to be an area is no floor either.
+                assert_eq!(model.flat_heights(), vec![10.0], "{width}");
+                assert!(model.floors_at(6.0).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_sliver_hanging_on_an_area_is_cut_back_to_a_stub() {
+        // A pocket 12 by 14 with a whisker 0.01 wide and 6 long on its side.
+        let part = plate_with_floors(
+            &[[10.0, 8.0, 22.0, 22.0], [22.0, 15.0, 28.0, 15.01]],
+            &[
+                [22.0, 8.0, 30.0, 15.0],
+                [22.0, 15.01, 30.0, 22.0],
+                [28.0, 15.0, 30.0, 15.01],
+            ],
+        );
+        let areas = areas(&part, 6.0, MARGIN);
+        assert_eq!(areas.len(), 1);
+        let region = &areas[0].region;
+        assert!(!region.contains([25.0, 15.005]), "the whisker is gone");
+        assert!(!region.contains([22.05, 15.005]), "but for a stub");
+        let stub = region.area() - 12.0 * 14.0;
+        assert!((0.0..=0.035 * 0.01).contains(&stub), "{stub}");
+    }
+
+    #[test]
+    fn a_neck_narrower_than_a_sliver_does_not_join_two_areas() {
+        // Two pockets 8 wide with a neck 0.015 wide and 4 long between them.
+        let part = plate_with_floors(
+            &[
+                [10.0, 8.0, 18.0, 22.0],
+                [22.0, 8.0, 30.0, 22.0],
+                [18.0, 15.0, 22.0, 15.015],
+            ],
+            &[[18.0, 8.0, 22.0, 15.0], [18.0, 15.015, 22.0, 22.0]],
+        );
+        let areas = areas(&part, 6.0, MARGIN);
+        assert_eq!(areas.len(), 2, "{areas:?}");
+        assert!(areas
+            .iter()
+            .all(|area| (area.region.area() - 8.0 * 14.0).abs() < 1e-3));
+    }
+
+    #[test]
+    fn a_sliver_lying_beside_an_area_is_not_kept_for_it() {
+        // A pocket, and beside it, past a wall 0.02 thick, a floor 0.01 wide.
+        let part = stepped(
+            &[
+                [0.0, 0.0, 40.0, 8.0],
+                [0.0, 22.03, 40.0, 30.0],
+                [0.0, 8.0, 10.0, 22.03],
+                [30.0, 8.0, 40.0, 22.03],
+                [10.0, 22.0, 30.0, 22.02],
+            ],
+            &[[10.0, 8.0, 30.0, 22.0], [10.0, 22.02, 30.0, 22.03]],
+        );
+        let areas = areas(&part, 6.0, MARGIN);
+        assert_eq!(areas.len(), 1, "{areas:?}");
+        assert!(!areas[0].open);
+        assert!((areas[0].region.area() - 20.0 * 14.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_area_with_an_island_keeps_it_when_slivers_are_dropped() {
+        let part = pocket_with_island(9.0);
+        let floor = areas(&part, 6.0, MARGIN);
+        assert_eq!(floor[0].region.outer.len(), 4);
+        assert_eq!(floor[0].region.holes.len(), 1);
+        assert_eq!(floor[0].region.holes[0].len(), 4);
+        assert!((floor[0].region.area() - (20.0 * 14.0 - 36.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_sharp_corner_loses_no_more_than_its_tip() {
+        // A plate in the shape of a spike 20 long: its top is its area.
+        for (degrees, most_lost) in [
+            (90.0_f64, 0.0),
+            (45.0, 0.0),
+            (30.0, 0.0),
+            (20.0, 0.03),
+            (10.0, 0.1),
+        ] {
+            let half = (degrees / 2.0).to_radians();
+            let spike = vec![
+                [0.0, 0.0],
+                [20.0 * half.cos(), -20.0 * half.sin()],
+                [20.0 * half.cos(), 20.0 * half.sin()],
+            ];
+            let areas = areas(&cap(&spike, 5.0), 5.0, 0.0);
+            assert_eq!(areas.len(), 1, "{degrees}");
+            let region = &areas[0].region;
+            // How far the nearest point of the area lies from the true tip.
+            let lost = region
+                .outer
+                .iter()
+                .map(|p| p[0].hypot(p[1]))
+                .fold(f64::INFINITY, f64::min);
+            assert!(lost <= most_lost + 1e-6, "{degrees} degrees: {lost}");
+            let whole = 200.0 * degrees.to_radians().sin();
+            assert!(whole - region.area() < 1e-3, "{degrees} degrees");
+        }
+    }
+
+    #[test]
+    fn a_wall_that_leans_by_the_rounding_of_its_numbers_is_left_out() {
+        // 50 high, and off upright by a thousandth of a millimetre.
+        let wall = [[0.0, 0.0, 0.0], [40.0, 1e-3, 0.0], [20.0, 5e-4, 50.0]];
+        assert!(upright(&wall));
+        assert!(Model::new(&[wall]).outline().is_empty());
+        // A wall drafted by a degree is a slope, and is seen.
+        let drafted = [[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [20.0, 0.9, 50.0]];
+        assert!(!upright(&drafted));
+        assert_eq!(Model::new(&[drafted]).outline().len(), 1);
+        // No size at all: nothing.
+        assert!(upright(&[[1.0, 2.0, 3.0]; 3]));
+    }
+
+    #[test]
+    fn the_faces_of_a_part_stood_on_its_edge_are_left_out_though_their_numbers_lean() {
+        // A plate 80 by 3 by 50 stood on its long edge. Its two great faces
+        // stand upright, in triangles whose corners are off by a micron
+        // either way, as single precision leaves them.
+        let lean = |i: usize| ((i * 7919) % 13) as f64 * 1.6e-7 - 1e-6;
+        let mut part = cap(&rect(0.0, 0.0, 80.0, 3.0), 50.0);
+        part.extend(cap_down(&rect(0.0, 0.0, 80.0, 3.0), 0.0));
+        let mut walls = 0;
+        for side in [0.0, 3.0] {
+            for i in 0..40 {
+                for j in 0..25 {
+                    let (x, z) = (i as f64 * 2.0, j as f64 * 2.0);
+                    let at = |dx: f64, dz: f64, k: usize| {
+                        [x + dx, side + lean(i * 31 + j * 17 + k), z + dz]
+                    };
+                    part.push([at(0.0, 0.0, 0), at(2.0, 0.0, 1), at(2.0, 2.0, 2)]);
+                    part.push([at(0.0, 0.0, 0), at(2.0, 2.0, 2), at(0.0, 2.0, 3)]);
+                    walls += 2;
+                }
+            }
+        }
+        assert!(part[4..].iter().all(upright));
+        let model = Model::new(&part);
+        assert_eq!(model.triangles.len(), part.len() - walls);
+        assert!(close(total_area(model.outline()), 80.0 * 3.0));
+        assert_eq!(model.flat_heights(), vec![50.0]);
     }
 
     /// How long the areas of a fine model take. Not run with the rest:
