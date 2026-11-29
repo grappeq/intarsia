@@ -66,6 +66,12 @@ describe("the part of a model", () => {
     expect((await w.partOf(fp("a"))).size[0]).toBe(3);
   });
 
+  it("is missing from where models are kept, which is said", async () => {
+    const partOf = createParts(async (bytes) => partFrom(bytes), async () => undefined, undefined, () => "on the server");
+    await expect(partOf(fp("a"))).rejects.toThrow("This model is not kept on the server.");
+    expect(new MissingModel(fp("a")).message).toBe("This model is not kept in this browser.");
+  });
+
   it("is read again after a reading that failed", async () => {
     const w = world({ [fp("a")]: bytesOf("abc") });
     w.failNext();

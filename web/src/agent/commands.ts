@@ -97,7 +97,6 @@ import {
 } from "../state/store";
 import { hasUnsaved } from "../state/unsaved";
 import * as db from "../storage/home";
-import { modelStore } from "../storage/db";
 import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
@@ -822,7 +821,7 @@ export const COMMANDS: Command[] = [
     name: "projects_list",
     title: "List the kept projects",
     description:
-      "The projects kept in this browser (or on the server the page came from), last changed first, which one is open, and the folders they are filed in. A folder is its path, with / between nested ones (Gifts/Christmas); a project's folder is empty when it is in none.",
+      "The projects kept where the app keeps them (this browser, a folder on the user's computer, or the server the page came from), last changed first, which one is open, and the folders they are filed in. A folder is its path, with / between nested ones (Gifts/Christmas); a project's folder is empty when it is in none.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -933,7 +932,7 @@ export const COMMANDS: Command[] = [
     name: "project_save",
     title: "Save the project to a file",
     description:
-      "Writes the open project as a project file (.task.json), which the app opens again on any computer. The STEP files of its 3D models are written inside it; modelsMissing names those this browser does not keep, which the file goes without.",
+      "Writes the open project as a project file (.task.json), which the app opens again on any computer. The STEP files of its 3D models are written inside it; modelsMissing names those kept neither in this browser nor where the projects are kept, which the file goes without.",
     inputSchema: object({}),
     givesFiles: true,
     run: async (_input, host) => {
@@ -941,7 +940,7 @@ export const COMMANDS: Command[] = [
       try {
         const { text, lacking } = await packed(
           await core.call("projectToFile", project),
-          modelStore,
+          db.models,
         );
         return {
           files: [{ name: `${fileStem(project.name)}.task.json`, text }],
@@ -956,7 +955,7 @@ export const COMMANDS: Command[] = [
     name: "project_load",
     title: "Open a project file",
     description:
-      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. The 3D models the file carries are kept in the browser: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file nor the browser has.",
+      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. The 3D models the file carries are kept with the projects: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file, this browser nor the place the projects are kept in has.",
     inputSchema: object(
       {
         file: object({ name: { type: "string" }, text: { type: "string" } }, [
@@ -981,7 +980,7 @@ export const COMMANDS: Command[] = [
       const report = await unpacked(
         input.file.text,
         project,
-        modelStore,
+        db.models,
         (bytes) => core.call("modelFingerprint", bytes),
       );
       report.taken.forEach(lookAgain);
@@ -1344,7 +1343,7 @@ export const COMMANDS: Command[] = [
     name: "model_import",
     title: "Bring in a 3D model",
     description:
-      "Reads a STEP file (.step, .stp) from disk, keeps it in the browser and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. Nothing is cut from a model yet: its part is shown, and model_place puts it where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
+      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. Nothing is cut from a model yet: its part is shown, and model_place puts it where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
     inputSchema: object(
       {
         file: object(
@@ -1463,7 +1462,7 @@ export const COMMANDS: Command[] = [
     name: "model_remove",
     title: "Take a model's part away",
     description:
-      "Takes the part of a 3D model off the stock. Its STEP file stays kept in the browser, so taking it away can be undone. One undo step.",
+      "Takes the part of a 3D model off the stock. Its STEP file stays kept, so taking it away can be undone. One undo step.",
     inputSchema: object(
       { id: { type: "integer", description: "The model's id, from project_get." } },
       ["id"],

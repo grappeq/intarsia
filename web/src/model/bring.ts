@@ -3,7 +3,7 @@
 // is given, so that it can be tested.
 
 import type { ModelCheck, PlacedModel, Project } from "../core/types";
-import { modelsOf } from "../storage/modelFile";
+import { modelsOf, MOST_MODEL_BYTES } from "../storage/modelFile";
 import { bodyCount } from "./bodies";
 import { placeNew } from "./place";
 import type { ReadPart } from "./reader";
@@ -18,6 +18,13 @@ export function sizeFault(size: readonly number[]): string | null {
   if (size.some((mm) => mm < LEAST_SIZE)) return "it is flat, a surface without a thickness, which is no part to cut";
   if (size.some((mm) => mm > MOST_SIZE)) return `it is more than ${MOST_SIZE / 1000} m long`;
   return null;
+}
+
+export { MOST_MODEL_BYTES };
+
+/** Why a STEP file of this many bytes cannot be brought in, or null for one that can. */
+export function bytesFault(bytes: number): string | null {
+  return bytes > MOST_MODEL_BYTES ? `it is larger than ${MOST_MODEL_BYTES / 1024 / 1024} MB, the most a model may be` : null;
 }
 
 /** True for a file that is a 3D model by its name. */
@@ -72,6 +79,9 @@ const mm = (size: readonly number[]) => size.map((n) => +n.toFixed(2)).join(" by
  * part. Fails for a file that cannot be read, and for a part that is no part to place.
  */
 export async function bringModel(file: { name: string; bytes: Uint8Array }, to: Bringing): Promise<Brought> {
+  // Before it is read or kept: a larger one could not be kept on a server.
+  const tooLarge = bytesFault(file.bytes.length);
+  if (tooLarge) throw new Error(`${file.name} cannot be brought in: ${tooLarge}.`);
   const into = to.project().id;
   const fingerprint = await to.fingerprintOf(file.bytes);
   let part: ReadPart;
@@ -95,7 +105,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   if (now.id !== into) return elsewhere;
   if (!had && modelsOf(now).includes(fingerprint)) {
     // The file of a part that is placed already and was not kept here: it is what was asked for, and is not placed again.
-    return { how: "awaited", fingerprint, text: `${file.name} is the STEP file this project's part was waiting for. It is kept in this browser now.` };
+    return { how: "awaited", fingerprint, text: `${file.name} is the STEP file this project's part was waiting for. It is kept now.` };
   }
 
   const model = { fingerprint, name: file.name, size: part.size };

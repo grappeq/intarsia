@@ -8,6 +8,7 @@ import { duplicateProject } from "../state/model";
 import { message } from "../state/store";
 import { tasks } from "../state/tasks";
 import { mayLeave } from "../state/unsaved";
+import { modelStore } from "../storage/db";
 import { placeName, readBase, reloadPage, storeOf, writeBase, type Home, type PlaceInfo } from "../storage/places";
 import { aim, apply, chosen, compare, effect, losses, otherFolder, parts, snapshot, standing, tickedOf, tone, tree, turn, turns, type Action, type Base, type Duplicate, type Row } from "../storage/sync";
 import { SyncIcon, type SyncIconName } from "./icons";
@@ -131,10 +132,19 @@ export function SyncBlock(props: { home: Home; ready: PlaceInfo[] }) {
     setProblem(null);
     const going = tasks.start({ key: SYNC, label: `Syncing ${nameA} and ${nameB}`, total: todo });
     try {
-      const done = await apply(list, storeOf(shown.a), storeOf(shown.b), shown.base, duplicate, (n, name) => going.update({ done: n, stage: name === null ? "Checking what was done" : name || "Untitled" }));
+      const done = await apply(
+        list,
+        storeOf(shown.a),
+        storeOf(shown.b),
+        shown.base,
+        duplicate,
+        (n, name) => going.update({ done: n, stage: name === null ? "Checking what was done" : name || "Untitled" }),
+        modelStore,
+      );
       await writeBase(shown.a, shown.b, done.base);
       const reload = (done.wroteA && shown.a === props.home) || (done.wroteB && shown.b === props.home);
-      setSaid({ text: `${done.done} synced${done.failed.length > 0 ? `, ${done.failed.length} not` : ""}`, failed: done.failed, reload });
+      const missed = done.modelsMissed.length;
+      setSaid({ text: `${done.done} synced${done.failed.length > 0 ? `, ${done.failed.length} not` : ""}${missed > 0 ? `, ${missed} 3D model${missed === 1 ? "" : "s"} not copied` : ""}`, failed: done.failed, reload });
       going.end();
       if (!reload) await look();
     } catch (e) {

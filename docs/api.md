@@ -1,9 +1,9 @@
 # The server's HTTP API
 
 `inlay-server` serves the app and keeps what the app would otherwise keep in a browser: one
-tool file, `tools.json`, the projects and the settings, for everyone who opens it. The page
-reads and writes them through this API, and the tool file is there for an agent or a script
-as well. Routing and every route are in `crates/inlay-server/src/api.rs`; the files on disk
+tool file, `tools.json`, the projects, their 3D models and the settings, for everyone who
+opens it. The page reads and writes them through this API, and the tool file is there for an
+agent or a script as well. Routing and every route are in `crates/inlay-server/src/api.rs`; the files on disk
 and the backups are in `store.rs`.
 
 The tool file is the app's own tool-library file, described in
@@ -25,7 +25,7 @@ other web sites out:
 - Anything but a `GET` needs the header `X-Inlay: 1` and `Content-Type: application/json`,
   and, when the browser sends them, an `Origin` that is the server's own and a
   `Sec-Fetch-Site` of `same-origin` or `none`. A `DELETE` without a body needs no
-  `Content-Type`.
+  `Content-Type`. A model is sent as its bytes, with `Content-Type: application/octet-stream`.
 - A body is sent with a `Content-Length`; a chunked one is refused with 411. A request's
   headers may come to 64 KB, and each request is answered on a connection of its own.
 - A query parameter a route does not read is refused with 400. A write's `token`, `dryRun`
@@ -69,16 +69,17 @@ dry run has `"dryRun": true`, the present `token`, and neither `savedAt` nor `ba
 |---|---|---|---|
 | 400 | `bad_request` | A malformed body, a missing or misspelt key, a name that several tools have | `ids` (for the last) |
 | 403 | `forbidden_host`, `forbidden_origin` | The `Host`, `X-Inlay`, `Origin` or `Sec-Fetch-Site` check failed | |
-| 404 | `not_found` | No such path, tool, row, profile, export or backup | |
+| 404 | `not_found` | No such path, tool, row, profile, export, backup or model | |
 | 405 | `method_not_allowed` | A path that exists, with a method it does not have; `HEAD` and `OPTIONS` on any | |
 | 409 | `conflict` | The tool file changed since `token` was read; or a project, since the version `If-Match` names | `token`, `savedAt` (`modified` for a project) |
-| 409 | `unreadable` | The project's file on the server is not UTF-8 text (saved as UTF-16, say): it is left out of the list and is not written over; move it away first | |
-| 413 | `too_large` | A body over 256 KB; over 8 MB for `PUT /api/library`; over 32 MB for a project | |
-| 415 | `unsupported_media_type` | A write without `Content-Type: application/json` | |
-| 422 | `invalid` | The write would leave the tool file invalid, or would delete a material or profile a tool names | `ids` (for the last) |
+| 409 | `unreadable` | The project's file on the server is not UTF-8 text (saved as UTF-16, say): it is left out of the list and is not written over; move it away first. A sweep of the models takes nothing while anything under `projects/` cannot be read; a model's place is taken by a folder | |
+| 413 | `too_large` | A body over 256 KB; over 8 MB for `PUT /api/library`; over 32 MB for a project; over 64 MB for a model | |
+| 415 | `unsupported_media_type` | A write without `Content-Type: application/json`, or a model without `application/octet-stream` | |
+| 422 | `invalid` | The write would leave the tool file invalid, or would delete a material or profile a tool names; a model whose bytes are not what its fingerprint says | `ids` (for the second) |
 | 422 | `load_error` | The tool file on the server cannot be read, so nothing can be answered from it. `PUT /api/library` with the token given replaces it | `token` |
 | 422 | `export_failed` | Makera CAM could not read the library that would be written | |
 | 500 | `internal` | The data folder could not be read or written | |
+| 507 | `models_full` | The models kept would come to more than 4 GB together | |
 
 A key the tool model does not have is a `400` that names it, in a patch, a new tool or a log
 entry: a misspelt key is never dropped in silence.
@@ -122,6 +123,10 @@ ids. `<row>` names a cutting row: its material's key for the plain row, or
 | DELETE | `/api/folders/<path>` | | Takes a folder away; its projects stay |
 | GET | `/api/settings` | | The settings kept, one text per key, and `saved`: when the synced ones last changed |
 | PUT | `/api/settings/<key>` | `{value}` | Keeps one setting |
+| GET | `/api/models` | | The models kept, by fingerprint |
+| GET, PUT | `/api/models/<fingerprint>` | a STEP file's bytes | One model: read, kept once |
+| POST | `/api/models/lacking` | `{fingerprints}` | Which of these models are not kept with the right bytes |
+| POST | `/api/models/sweep` | `{keep, before}` | Moves the models no project names to `backups/` |
 
 ### `GET /api/library` and `PUT /api/library`
 
@@ -285,7 +290,9 @@ the app checks an opened one and that its id is the path's, and keeps it as
 A new project whose id differs only in case from one that is kept is `409 exists`: on
 some disks the two would be one file. A project that is new goes to the folder
 `?folder=<path>` names, made when it is not there, or to none; one that is kept stays in the folder it is in, whatever the write
-names. It answers `{ok, id, name, modified, token, folder}`. With `If-Match: "<token>"` it is kept only over
+names. It answers `{ok, id, name, modified, token, folder, lacking}`, `lacking` the
+fingerprints of the models the project places that the server does not keep with the
+right bytes (see [Models](#models); empty when none). With `If-Match: "<token>"` it is kept only over
 the version that token names, and is otherwise `409 conflict` with the present `token` and
 `modified`: so a project open in two places is not written over by the one that has not
 seen the other's change. A project deleted meanwhile is kept again. Without `If-Match`
@@ -339,6 +346,60 @@ Beside the texts the answer has `saved`, once `machine` or `inlayDefaults` has b
 an object of the time each of the two last changed, in milliseconds since 1970, as
 `{"machine": 1795735490403}`. A key kept again with the text it has keeps its time, and a
 key forgotten loses it. The app shows these when it syncs the server with another place.
+
+#### Models
+
+A project places 3D models by their fingerprints, the SHA-256 of a STEP file's bytes as 64
+digits of `0` to `9` and `a` to `f`. The server keeps each as `models/<fingerprint>.step`,
+the file's bytes as they are; the name of the file it came from is in the project. In a
+path, anything that is not a fingerprint (in capitals, too short, `..%2F..`, `sweep`,
+`lacking`) is a `404`, whatever the method, but for `POST` to the two routes so named. A
+method a path of the models does not have is a `405`, before the headers of a write are
+looked at. The routes take no query parameters.
+
+A model is **kept** when its file is there and its bytes hash to its name. The server
+works that out once for each file and remembers it for as long as the file's size and time
+of writing stay the same: a model is read whole and hashed the first time it is asked
+about after the server starts, or after its file changed, and not at every save. Wherever
+the server says a model is or is not lacking, it means kept in this sense.
+
+- `GET /api/models` answers `{"models": [{"fingerprint", "size", "modified"}]}`, in the
+  order of the fingerprints, `size` in bytes and `modified` in milliseconds since 1970.
+  Only a plain file named `<fingerprint>.step` is listed: a link, a folder or a write cut
+  short is not. The list is of the files as they are named: their bytes are not checked.
+- `POST /api/models/lacking` with `{"fingerprints": [<fingerprint>…]}` answers
+  `{"lacking": [<fingerprint>…]}`: those given that are not kept, in the order given, each
+  once. What is not a fingerprint is left out. A `fingerprints` that is not a list of texts
+  is a `400`. It is a write like any other to the guards, though it changes nothing.
+- `GET /api/models/<fingerprint>` answers the bytes, as `application/octet-stream`, with
+  `Content-Disposition: attachment; filename="<fingerprint>.step"`, `ETag: "<fingerprint>"`
+  and `Cache-Control: no-store`. With `X-Content-Type-Options: nosniff`, which every answer
+  has, a browser never shows or runs a model as a page.
+- `PUT /api/models/<fingerprint>` takes the bytes, with `Content-Type:
+  application/octet-stream`, up to 64 MB. It answers `{ok, fingerprint, size, kept}`. A
+  model is written once: one that is kept already is left as it is, `"kept": false`. A
+  file whose bytes are wrong, or that is empty, is written over. An empty body is a `400`,
+  and a body whose SHA-256 is not the fingerprint is `422 invalid`; neither is written.
+  All models together may come to 4 GB, and one that would take them past it is `507
+  models_full`. When the model's place in the data folder is taken by a folder, it is `409
+  unreadable` and nothing is written. A model is written whole, as a project is.
+- `POST /api/models/sweep` with `{"keep": [<fingerprint>…], "before": <ms since 1970>}`,
+  both optional, moves to `backups/` every model that no project names, that is not in
+  `keep`, and whose file was written before `before`. `before` is a day before the server's
+  own clock unless given, and is taken as no later than that whatever is given: what was
+  written in the last day is never taken. A model is moved as
+  `model-<date>-<time>-<ms>-<fingerprint>.step`. It answers `{"ok": true, "removed":
+  [<fingerprint>…]}`. A sweep also drops model backups older than 60 days. It is the only
+  way a model goes.
+
+  Every project file under `projects/` counts, also one the list of projects leaves out:
+  a second file with an id that is there already, one in a folder too deep or with a name
+  the app would not give, or one named otherwise than by an id. A project in `backups/`
+  names nothing. When anything under `projects/` cannot be looked into or read well enough
+  to say which models it names (a folder that cannot be listed, a link, a `.json` file
+  that is not a project file), nothing is taken and no old backup is dropped: `409
+  unreadable`, naming what it was. What a system leaves (`Thumbs.db`, `.DS_Store`), a
+  write cut short and a file that is not `.json` are passed over.
 
 ### `GET /api/export` and `GET /api/export/<kind>`
 

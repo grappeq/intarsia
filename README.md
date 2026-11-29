@@ -105,7 +105,8 @@ Under Settings, Storage, another place can be chosen, and two places synced:
 
 - **A folder on this computer**, in Chrome and Edge on a computer: the browser asks for the
   folder once, and for leave to use it again on a later visit. It is laid out as the
-  server's data folder is (`tools.json`, `settings.json`, `projects/`), so its files can be
+  server's data folder is (`tools.json`, `settings.json`, `projects/`, and `models/` for
+  the STEP files of 3D models), so its files can be
   seen, copied and backed up, and a deleted project's file goes to `backups/` in it.
   Do not point it at the folder of an `inlay-server` that is running: the two do not know
   of each other's writes.

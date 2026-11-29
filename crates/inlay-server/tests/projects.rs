@@ -143,3 +143,110 @@ fn a_project_file_that_is_not_text_is_not_written_over() {
         "the file was written over"
     );
 }
+
+/// A request with raw bytes for a body and the headers given, answered
+/// as its status, its headers (names in lower case) and its body's bytes.
+fn exchange(
+    s: &Server,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nX-Inlay: 1\r\n");
+    for (name, value) in headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if !headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+    {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
+    c.write_all(head.as_bytes()).unwrap();
+    c.write_all(body).unwrap();
+    let mut out = Vec::new();
+    let _ = c.read_to_end(&mut out);
+    let split = out
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("an answer has a head");
+    let head = String::from_utf8(out[..split].to_vec()).unwrap();
+    let mut lines = head.split("\r\n");
+    let status = lines.next().unwrap()[9..12].parse().unwrap();
+    let headers = lines
+        .filter_map(|line| line.split_once(':'))
+        .map(|(n, v)| (n.to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    (status, headers, out[split + 4..].to_vec())
+}
+
+fn fingerprint(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+fn a_model_goes_over_the_wire_byte_for_byte_and_comes_back_as_a_file() {
+    let s = start("model");
+    // Not text: a lone 0xff, a zero, a line break that is half of one.
+    let bytes: Vec<u8> = [&b"ISO-10303-21;\r"[..], &[0xff, 0x00, 0xc3, 0x28, b'\n']]
+        .concat()
+        .repeat(1000);
+    let f = fingerprint(&bytes);
+    let path = format!("/api/models/{f}");
+    let octets = ("Content-Type", "application/octet-stream");
+    let (status, _, body) = exchange(&s, "PUT", &path, &[octets], &bytes);
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        std::fs::read(s.dir.join("models").join(format!("{f}.step"))).unwrap(),
+        bytes
+    );
+
+    let (status, headers, body) = exchange(&s, "GET", &path, &[], b"");
+    assert_eq!(status, 200);
+    assert_eq!(body, bytes);
+    let header = |name: &str| {
+        headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or_else(|| panic!("no {name} in {headers:?}"))
+    };
+    // Never a page of this origin: not a type a browser shows, saved and not
+    // opened, and not to be sniffed for another type.
+    assert_eq!(header("content-type"), "application/octet-stream");
+    assert_eq!(
+        header("content-disposition"),
+        format!("attachment; filename=\"{f}.step\"")
+    );
+    assert_eq!(header("x-content-type-options"), "nosniff");
+    assert_eq!(header("etag"), format!("\"{f}\""));
+    assert_eq!(header("cache-control"), "no-store");
+    assert_eq!(header("content-length"), bytes.len().to_string());
+
+    // A body over the limit is refused before it is read.
+    let (status, _, body) = exchange(
+        &s,
+        "PUT",
+        &path,
+        &[
+            octets,
+            ("Content-Length", &(64 * 1024 * 1024 + 1).to_string()),
+        ],
+        b"",
+    );
+    assert_eq!(status, 413);
+    let answer: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(answer["error"]["code"], "too_large");
+    assert!(answer["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("67108864"));
+}

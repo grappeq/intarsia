@@ -52,4 +52,37 @@ describe("the sweep when the app starts", () => {
   it("fails as the storage does, for whoever called it to pass over", async () => {
     await expect(sweepAtStart({ onlyHere: true, open: using(), now: 0 }, () => Promise.reject(new Error("the database is gone")))).rejects.toThrow("the database is gone");
   });
+
+  it("sweeps the folder or the server in use, and leaves the browser's store as it is", async () => {
+    const browser = storage([fp("x")]);
+    const place = storage([fp("y")]);
+    const now = 1_700_000_000_000;
+    for (const where of ["folder", "server"] as const) {
+      expect(await sweepAtStart({ onlyHere: false, place: where, open: using(fp("a"), fp("a")), now }, browser.sweep, place.sweep)).toEqual([fp("y")]);
+    }
+    expect(place.asked).toEqual([
+      { keep: [fp("a")], before: now - SWEEP_AFTER },
+      { keep: [fp("a")], before: now - SWEEP_AFTER },
+    ]);
+    expect(browser.asked).toEqual([]);
+  });
+
+  it("sweeps nothing in a folder or on a server it is given no sweep for", async () => {
+    const browser = storage([fp("x")]);
+    expect(await sweepAtStart({ onlyHere: true, place: "folder", open: using(), now: 0 }, browser.sweep)).toEqual([]);
+    expect(browser.asked).toEqual([]);
+  });
+
+  it("sweeps the browser's store, not the place's, where the browser is in use", async () => {
+    const browser = storage([fp("x")]);
+    const place = storage([fp("y")]);
+    expect(await sweepAtStart({ onlyHere: true, place: "browser", open: using(), now: 5 * SWEEP_AFTER }, browser.sweep, place.sweep)).toEqual([fp("x")]);
+    expect(await sweepAtStart({ onlyHere: false, place: "browser", open: using(), now: 5 * SWEEP_AFTER }, browser.sweep, place.sweep)).toEqual([]);
+    expect(place.asked).toEqual([]);
+    expect(browser.asked).toHaveLength(1);
+  });
+
+  it("fails as the place's sweep does, for whoever called it to pass over", async () => {
+    await expect(sweepAtStart({ onlyHere: false, place: "server", open: using(), now: 0 }, storage().sweep, () => Promise.reject(new Error("a project could not be read")))).rejects.toThrow("a project could not be read");
+  });
 });

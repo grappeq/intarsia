@@ -15,12 +15,13 @@ flowchart LR
   agent["Agent or script<br/>plain HTTP with JSON"]
   subgraph server["inlay-server"]
     pages["Pages<br/>the built app, web/dist"]
-    api["API<br/>/api/library, /api/tools/…<br/>/api/projects, /api/settings"]
+    api["API<br/>/api/library, /api/tools/…<br/>/api/projects, /api/models, /api/settings"]
     core["Core, natively<br/>checks, feeds model, exports"]
     api --> core
   end
   subgraph data["data folder"]
     projects["projects/"]
+    models["models/"]
     tools["tools.json"]
     backups["backups/"]
     settings["settings.json"]
@@ -31,6 +32,7 @@ flowchart LR
   api <-- "read, replace" --> tools
   api -- "copy first" --> backups
   api <--> projects
+  api <--> models
   api <--> settings
 ```
 
@@ -47,8 +49,9 @@ browser. It is one or the other, never some of each (`web/src/storage/home.ts`).
 |---|---|---|
 | `tools.json` | Tools, their cutting rows and logs, materials, profiles, groups: a [tool file](formats.md#tool-library-kind-tool-library) | IndexedDB |
 | `projects/<id>.json`, `projects/<folder>/<id>.json` | One [project file](formats.md#project-kind-project) per project, in the folder it is filed in: a folder of the app is a folder here | IndexedDB, the folder beside the project |
+| `models/<fingerprint>.step` | The 3D models the projects place, each a STEP file's bytes under their SHA-256, written once. A file whose bytes are wrong is not kept, and is written over when the model is put again | IndexedDB |
 | `settings.json` | The machine, the inlay defaults, the last open project, what the screens remember, and under `saved` when the first two last changed | IndexedDB and local storage |
-| `backups/` | The tool file before each change, and deleted projects | (none) |
+| `backups/` | The tool file before each change, deleted projects, and models a sweep took away | (none) |
 
 ## What happens to a write to the tool list
 
@@ -160,6 +163,12 @@ or coming back to the page.
 - **The newest 30 are all kept.** The page saves on every edit, so recent history is whole.
 - **Older ones thin to one a day, for 60 days**: the last backup of each day stays.
 - **A deleted project** is moved here, as `project-<date>-<time>-<ms>-<id>.json`, and stays.
+- **A model no project names** is moved here by a sweep, as
+  `model-<date>-<time>-<ms>-<fingerprint>.step`, and stays 60 days. The page sweeps when it
+  starts, keeping the open project's models. Nothing written in the last day by the
+  server's clock is taken, whatever the page asks. Every project file under `projects/`
+  counts, also one the list of projects leaves out, and a sweep takes nothing while
+  anything there cannot be read or is a link.
 
 Putting a tool file back needs no route of its own: `GET /api/backups/<name>`, then `PUT`
 its text to `/api/library`. The file it replaces is backed up in turn.
@@ -181,6 +190,7 @@ its text to `/api/library`. The file it replaces is backed up in turn.
 | Projects | `GET, PUT, DELETE /api/projects/<id>` | One project file each; `If-Match` on a `PUT` |
 | Folders | `PATCH /api/projects/<id>`, `/api/folders` | Filing a project renames its file; folders are made, renamed and taken away |
 | Settings | `GET /api/settings`, `PUT /api/settings/<key>` | One text per key; `saved` dates the synced ones |
+| Models | `GET /api/models`, `GET, PUT /api/models/<fingerprint>`, `POST /api/models/lacking`, `POST /api/models/sweep` | A STEP file's bytes each, checked against the fingerprint and written once; which are lacking, or have wrong bytes; a sweep moves the ones no project names to `backups/` |
 
 Every write to the tool list takes `dryRun` and `diff`, so an agent can show the exact
 change to the file before it is made. The details of each are in [api.md](api.md).

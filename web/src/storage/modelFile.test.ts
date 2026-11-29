@@ -219,9 +219,12 @@ describe("a project file written to be passed on", () => {
     expect(packedText("Bracket.task.json", [])).toBe("");
   });
 
-  it("fails when the store does", async () => {
-    const broken = { get: () => Promise.reject(new Error("the database is gone")) };
-    await expect(packed(fileOf(using([fp("a"), "bracket.step"])), broken)).rejects.toThrow("the database is gone");
+  it("goes without a model the store cannot give, as one fetched from a place out of reach, and is written all the same", async () => {
+    const text = fileOf(using([fp("a"), "bracket.step"], [fp("c"), "lid.step"]));
+    const halting = { get: (fingerprint: string) => (fingerprint === fp("a") ? store(a).get(fingerprint) : Promise.reject(new Error("the server is out of reach"))) };
+    const out = await packed(text, halting);
+    expect(out.lacking).toEqual(["lid.step"]);
+    expect(modelsIn(out.text).map((m) => m.fingerprint)).toEqual([fp("a")]);
   });
 });
 
@@ -289,5 +292,10 @@ describe("the models of an opened project file", () => {
     const text = unpackedText({ taken: [], bad: ["a.step", "b.step", "c.step"], lacking: ["x.step", "y.step"] });
     expect(text).toContain("a.step, b.step and c.step in the file are not the STEP files the project names, and were left out.");
     expect(text).toContain("The project uses x.step and y.step, which are not kept in this browser: drop the STEP files here to bring them.");
+  });
+
+  it("say where models are kept, where they are kept elsewhere than in this browser", () => {
+    expect(unpackedText({ taken: [], bad: [], lacking: ["x.step"] }, "in the folder Inlays")).toBe("The project uses x.step, which is not kept in the folder Inlays: drop the STEP file here to bring it.");
+    expect(packedText("Bracket.task.json", ["lid.step"], "on the server")).toBe("Bracket.task.json was written without lid.step, which is not kept on the server.");
   });
 });

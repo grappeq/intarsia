@@ -7,10 +7,13 @@
 import { areStarts } from "./bodies";
 import type { ReadPart } from "./reader";
 
-/** Said of a model that a project uses and the browser does not keep. */
+/** Said of a model that a project uses and that is not kept where the page keeps models: `where` ends the sentence. */
 export class MissingModel extends Error {
-  constructor(public fingerprint: string) {
-    super("This model is not kept in this browser.");
+  constructor(
+    public fingerprint: string,
+    where = "in this browser",
+  ) {
+    super(`This model is not kept ${where}.`);
   }
 }
 
@@ -44,9 +47,9 @@ export function isPart(value: unknown): value is ReadPart {
 /**
  * The parts of models, each read once. `read` reads a STEP file's bytes, `kept` gives the bytes kept under a fingerprint, or
  * undefined. With `cache`, a part read on an earlier visit is taken from there, and one read now is put there; a cache that fails
- * is as one that has nothing.
+ * is as one that has nothing. `where` says where models are kept, for what is said of one that is not.
  */
-export function createParts(read: (bytes: Uint8Array) => Promise<ReadPart>, kept: (fingerprint: string) => Promise<Uint8Array | undefined>, cache?: PartCache) {
+export function createParts(read: (bytes: Uint8Array) => Promise<ReadPart>, kept: (fingerprint: string) => Promise<Uint8Array | undefined>, cache?: PartCache, where?: () => string) {
   const parts = new Map<string, Promise<ReadPart>>();
 
   function fresh(fingerprint: string, bytes?: Uint8Array): Promise<ReadPart> {
@@ -55,7 +58,7 @@ export function createParts(read: (bytes: Uint8Array) => Promise<ReadPart>, kept
       const before = cache ? await cache.get(fingerprint).catch(() => undefined) : undefined;
       if (isPart(before)) return before;
       const file = bytes ?? (await kept(fingerprint));
-      if (!file) throw new MissingModel(fingerprint);
+      if (!file) throw new MissingModel(fingerprint, where?.());
       const made = await read(file);
       // Not waited for: the part is there whether it is kept or not.
       void cache?.put(fingerprint, made).catch(() => undefined);
