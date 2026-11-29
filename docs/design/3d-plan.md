@@ -106,12 +106,15 @@ removes.
 A pocket, a contour, a chamfer and a drilling each have one depth and one start for all
 their shapes (`Task` in `project.rs`). A model has floors at many heights.
 
-Proposed: that stays. Shapes of one height are chosen together, and the panel fills in
-start and depth from them. Where the chosen shapes differ in height the panel says so,
-and they go into steps of their own. The steps are made by the user, as now.
+Proposed was that this stays: shapes of one height chosen together, the panel filling in
+start and depth from them, and shapes that differ in height in steps of their own. So
+features would have needed no new toolpaths.
 
-So features need no new toolpaths, but they are not free: the areas, the heights on them
-and the panels are new.
+The owner decided otherwise on 2026-11-29, in decisions 6 and 7 under
+[To decide](#to-decide): a step on a model's shapes cuts each
+shape from its own top to its own floor, as the model has them, and follows the model.
+The steps are made by the user, as now. So features do need the toolpaths changed, to a
+start and a depth for each shape, besides the areas, the heights on them and the panels.
 
 ### Where the part sits
 
@@ -386,16 +389,39 @@ The first four are decided; the rest are not.
    - Not chosen: features made from the part whenever they are asked for, and not in the
      drawing. Nothing would be written twice, and everything that works on shapes would
      need a second way in.
-5. **A model that changes** (before stage 3). A STEP file exported again numbers its
-   faces anew, so nothing can be kept by a face's number. Recommended: when the file
-   changes, new features are matched to the old by height and outline, and a step whose
-   shapes are not found says that it lacks them, as a step without shapes does today.
-   Never a cut from a stale number without a word.
-6. **A step's depth: a number or a link** (before stage 3). Recommended: the panel fills
-   in numbers from the shapes, and the step remembers that they came from the model, so
-   that it can say when the model's heights no longer match.
-7. **One depth to a step, or a depth to each shape** (before stage 3). Recommended: one,
-   as [above](#one-depth-to-a-step).
+5. **A model that changes.** Decided by the owner on 2026-11-29: features are matched,
+   and what is not found is said. A STEP file exported again numbers its faces anew, so
+   nothing can be kept by a face's number. When the file changes, new features are
+   matched to the old by height and outline, and a step whose shapes are not found says
+   that it lacks them, as a step without shapes does today. Never a cut from a stale
+   number without a word.
+6. **A step's depth: a number or a link.** Decided by the owner on 2026-11-29: a link. A
+   step whose shapes are the model's is tied to the model: it cuts each shape from its
+   top to its floor as the model has them, and follows the model when the part is moved,
+   turned or its file changes. Recommended and not chosen: numbers filled in from the
+   shapes, with a word when the model no longer matches them. What follows is how it is
+   meant to be built, to be settled when stage 3 is planned in detail.
+   - The step holds no start and no depth for such shapes. The panel shows the heights it
+     will cut, and they are not typed over. What a number was for is given as an offset:
+     so much left above the floor, so much past the bottom for a cut right through.
+   - A cut can then change without the step being touched. So a step tied to the model
+     says when what it cuts has changed since it was last built, with the heights before
+     and after, and files made before the change are stale, as after any change.
+   - A step on drawn shapes keeps its numbers, as today.
+   - The file says that a step is tied to the model, and an older app must refuse such a
+     file and not cut a number: this is decision 9, which so comes with stage 3.
+7. **One depth to a step, or a depth to each shape.** Decided by the owner on 2026-11-29:
+   a depth to each shape. One step may hold floors at different heights, each cut from
+   its own top to its own floor. Recommended and not chosen: one depth, with shapes of
+   one height chosen together, as was proposed [above](#one-depth-to-a-step).
+   - `Task` in `project.rs` has one start and one depth for all its shapes. Pocket,
+     contour, chamfer and drilling each need a start and a depth to a shape: in the
+     toolpaths, in the simulation, in the time, and in what the panel shows.
+   - With decision 6 the heights come from the model, a pair to a shape. Whether a step
+     on drawn shapes may have a depth to each shape too is not decided: models do not
+     need it.
+   - In which order a step cuts its shapes, by height or by place, is decided when it is
+     built.
 8. **A hole right through the part: floor or waste** (before stage 3). As built it is
    floor, below any height: a counterbore over it is a whole disc, and the cut that makes
    the hole may start from the counterbore's floor. Over a wide window, a picture
@@ -405,9 +431,11 @@ The first four are decided; the rest are not.
    Recommended: floor, with the other way for a hole wider than some width. A real part
    asks for it already: the wallet back's window, under
    [What the trial found](#what-the-trial-found).
-9. **How "to the model" is written in a pocket** (before stage 5). A pocket's depth is a
-   number today. An older app must refuse a file that says "to the model" and not cut the
-   number, so the file's version is raised: again, or once with stage 1.
+9. **How "to the model" is written in a pocket** (with stage 3, by decision 6). A
+   pocket's depth is a number today. An older app must refuse a file that says "to the
+   model" and not cut the number, so the file's version is raised. Stage 1 raised it
+   once, for the models; a step tied to the model raises it again, with stage 3. How it
+   is written is still to be decided.
 10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
     its own. For a ball, dropping it onto triangles is exact and a known method
     ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
@@ -560,9 +588,10 @@ interpreter and the simulation.
 - [x] Where the model is kept: in a store beside the projects, and inside a project
       that is written to a file
 - [x] How features lie in the drawing: as shapes, marked as the model's
-- [ ] A model that changes
-- [ ] A step's depth: a number or a link
-- [ ] One depth to a step, or a depth to each shape
+- [x] A model that changes: features are matched by height and outline, and a step
+      that lost its shapes says so
+- [x] A step's depth: a link, for a step on a model's shapes
+- [x] One depth to a step, or a depth to each shape: a depth to each shape
 - [ ] A hole right through the part: floor or waste
 - [ ] How "to the model" is written in a pocket
 - [ ] The kernel for finishing
@@ -694,9 +723,14 @@ interpreter and the simulation.
 - [ ] Features follow the part when it is moved or turned, and steps keep their shapes
 - [ ] When the file changes, features are matched to the old, and a step that lost its
       shapes says so
-- [ ] Pocket, contour, drilling and chamfer fill in start and depth from the chosen shapes
-- [ ] A step says when the model's heights no longer match its numbers
-- [ ] The panel says when the chosen shapes differ in height
+- [ ] Pocket, contour, drilling and chamfer take a start and a depth for each shape, in
+      the toolpaths, the simulation and the time
+- [ ] A step on a model's shapes is tied to the model: it takes each shape's start and
+      depth from it, with an offset in place of a number
+- [ ] The file says that a step is tied to the model, and its version is raised so that
+      an older app refuses it
+- [ ] A step tied to the model says when what it cuts has changed since it was built
+- [ ] The panel shows the heights a step will cut, shape by shape
 - [ ] The panel says when no V-bit has a bevel's angle, or no bit a rounding's radius
 - [ ] An agent sees the heights
 - [ ] On the machine: a first part cut from its STEP file and measured against the drawing
