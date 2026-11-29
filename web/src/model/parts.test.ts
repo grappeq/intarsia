@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createParts, MissingModel } from "./parts";
+import { createParts, isPart, MissingModel, type PartCache } from "./parts";
 import type { ReadPart } from "./reader";
 
 const fp = (digit: string) => digit.repeat(64);
@@ -103,5 +103,86 @@ describe("the part of a model", () => {
   it("is each model's own", async () => {
     const w = world({ [fp("a")]: bytesOf("a"), [fp("b")]: bytesOf("bb") });
     expect([(await w.partOf(fp("a"))).size[0], (await w.partOf(fp("b"))).size[0]]).toEqual([1, 2]);
+  });
+});
+
+describe("a part kept from one visit to the next", () => {
+  /** A cache for the test, which says what was asked of it. */
+  function cache(held: Record<string, unknown> = {}) {
+    const asked = { gets: [] as string[], puts: [] as string[] };
+    const it: PartCache = {
+      get: async (fingerprint) => {
+        asked.gets.push(fingerprint);
+        return held[fingerprint] as ReadPart | undefined;
+      },
+      put: async (fingerprint, part) => {
+        asked.puts.push(fingerprint);
+        held[fingerprint] = part;
+      },
+    };
+    return { ...it, asked, held };
+  }
+  /** Parts over a reader and a store that count, and the cache given. */
+  function parts(kept: Record<string, Uint8Array>, c: PartCache) {
+    const reads: Uint8Array[] = [];
+    const stored: string[] = [];
+    const partOf = createParts(
+      async (bytes) => {
+        reads.push(bytes);
+        return partFrom(bytes);
+      },
+      async (fingerprint) => {
+        stored.push(fingerprint);
+        return kept[fingerprint];
+      },
+      c,
+    );
+    return { partOf, reads, stored };
+  }
+
+  it("is taken from there, and neither the model nor the reader is asked for", async () => {
+    const before = partFrom(bytesOf("read on an earlier visit"));
+    const c = cache({ [fp("a")]: before });
+    const w = parts({ [fp("a")]: bytesOf("abc") }, c);
+    expect(await w.partOf(fp("a"))).toBe(before);
+    expect([w.reads.length, w.stored.length, c.asked.puts.length]).toEqual([0, 0, 0]);
+    // And once in the visit: the cache is not asked twice.
+    await w.partOf(fp("a"));
+    expect(c.asked.gets).toEqual([fp("a")]);
+  });
+
+  it("is put there when it is read, from the store or from the file in hand", async () => {
+    const c = cache();
+    const w = parts({ [fp("a")]: bytesOf("abc") }, c);
+    const a = await w.partOf(fp("a"));
+    const b = await w.partOf(fp("b"), bytesOf("abcd"));
+    await Promise.resolve();
+    expect(c.asked.puts).toEqual([fp("a"), fp("b")]);
+    expect([c.held[fp("a")], c.held[fp("b")]]).toEqual([a, b]);
+  });
+
+  it("is not put there when the model is missing or the reading failed", async () => {
+    const c = cache();
+    const w = parts({}, c);
+    await expect(w.partOf(fp("a"))).rejects.toBeInstanceOf(MissingModel);
+    expect(c.asked.puts).toEqual([]);
+  });
+
+  it("is read anew when what is kept is no part, as when another version of the app kept it", async () => {
+    for (const stale of [{}, { triangles: [0, 0, 0], size: [1, 1, 1], bodies: 1, kinds: {} }, { triangles: new Float32Array(8), size: [1, 1, 1], bodies: 1, kinds: {} }, { triangles: new Float32Array(9), size: [1, NaN, 1], bodies: 1, kinds: {} }, "a part", null]) {
+      const c = cache({ [fp("a")]: stale });
+      const w = parts({ [fp("a")]: bytesOf("abc") }, c);
+      expect((await w.partOf(fp("a"))).size[0], JSON.stringify(stale)).toBe(3);
+      expect(w.reads.length).toBe(1);
+      expect(isPart(stale)).toBe(false);
+    }
+    expect(isPart(partFrom(bytesOf("abc")))).toBe(true);
+  });
+
+  it("is read all the same when the cache fails, to get or to put", async () => {
+    const broken: PartCache = { get: () => Promise.reject(new Error("no storage")), put: () => Promise.reject(new Error("no room")) };
+    const w = parts({ [fp("a")]: bytesOf("abc") }, broken);
+    expect((await w.partOf(fp("a"))).size[0]).toBe(3);
+    expect(w.reads.length).toBe(1);
   });
 });

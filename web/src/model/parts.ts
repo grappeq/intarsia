@@ -14,17 +14,50 @@ export class MissingModel extends Error {
 }
 
 /**
- * The parts of models, each read once. `read` reads a STEP file's bytes, `kept` gives the bytes kept under a fingerprint, or
- * undefined.
+ * Where parts that were read are kept from one visit to the next, so that a model is not read again, nor the reader fetched, each
+ * time a project that uses it is opened. What it holds follows from the models and may be gone at any time.
  */
-export function createParts(read: (bytes: Uint8Array) => Promise<ReadPart>, kept: (fingerprint: string) => Promise<Uint8Array | undefined>) {
+export interface PartCache {
+  get(fingerprint: string): Promise<ReadPart | undefined>;
+  put(fingerprint: string, part: ReadPart): Promise<unknown>;
+}
+
+/** True for what a part is: numbers by nines, and a size. What was kept by a version that held parts otherwise is not one. */
+export function isPart(value: unknown): value is ReadPart {
+  const part = value as Partial<ReadPart> | null | undefined;
+  return (
+    !!part &&
+    part.triangles instanceof Float32Array &&
+    part.triangles.length > 0 &&
+    part.triangles.length % 9 === 0 &&
+    Array.isArray(part.size) &&
+    part.size.length === 3 &&
+    part.size.every((mm) => typeof mm === "number" && Number.isFinite(mm)) &&
+    typeof part.bodies === "number" &&
+    typeof part.kinds === "object" &&
+    part.kinds !== null
+  );
+}
+
+/**
+ * The parts of models, each read once. `read` reads a STEP file's bytes, `kept` gives the bytes kept under a fingerprint, or
+ * undefined. With `cache`, a part read on an earlier visit is taken from there, and one read now is put there; a cache that fails
+ * is as one that has nothing.
+ */
+export function createParts(read: (bytes: Uint8Array) => Promise<ReadPart>, kept: (fingerprint: string) => Promise<Uint8Array | undefined>, cache?: PartCache) {
   const parts = new Map<string, Promise<ReadPart>>();
 
   function fresh(fingerprint: string, bytes?: Uint8Array): Promise<ReadPart> {
     const part = (async () => {
+      // Without a cache nothing is waited for: the store is asked at once.
+      const before = cache ? await cache.get(fingerprint).catch(() => undefined) : undefined;
+      if (isPart(before)) return before;
       const file = bytes ?? (await kept(fingerprint));
       if (!file) throw new MissingModel(fingerprint);
-      return read(file);
+      const made = await read(file);
+      // Not waited for: the part is there whether it is kept or not.
+      void cache?.put(fingerprint, made).catch(() => undefined);
+      return made;
     })();
     parts.set(fingerprint, part);
     // A reading that fails is not kept, so that it is tried again when it is next asked for.

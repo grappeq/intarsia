@@ -29,6 +29,9 @@ export type ReadReply = { id: number; part: ReadPart } | { id: number; error: st
 /** How far a triangle may lie off the true surface, mm: finer than any cut in wood, and coarse enough for a part to be read in a moment. */
 export const DEFLECTION = 0.01;
 
+/** How far the surface may turn from one triangle to the next, radians: what keeps a round wall round. */
+export const ANGLE = 0.1;
+
 /** What of a worker the reader's client uses. */
 export interface ReaderWorker {
   postMessage(request: ReadRequest): void;

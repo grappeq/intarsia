@@ -9,7 +9,7 @@
   "scripts": {
     "wasm": "wasm-pack build ../crates/inlay-wasm --target web --release --out-dir ../../web/src/wasm",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node build/precompress.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },

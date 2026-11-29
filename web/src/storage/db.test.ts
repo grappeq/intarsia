@@ -205,12 +205,16 @@ describe("a model kept in a browser", () => {
     expect(Array.from(kept!.bytes)).toEqual([0, 255, 7]);
   });
 
-  it("is written once: the same fingerprint again changes nothing", async () => {
+  it("is written once: the same fingerprint again changes neither its bytes nor its name", async () => {
     const db = await load();
     await db.putModel(model(AA, 100, 1, 2, 3));
     expect(await db.putModel({ ...model(AA, 999, 9, 9), name: "other.step" })).toBe(false);
     const kept = await db.getModel(AA);
-    expect([kept?.name, kept?.added, Array.from(kept!.bytes)]).toEqual(["a.step", 100, [1, 2, 3]]);
+    // It is noted as brought now, and is otherwise as it was.
+    expect([kept?.name, kept?.added, Array.from(kept!.bytes)]).toEqual(["a.step", 999, [1, 2, 3]]);
+    // Brought again with an earlier time, as from a clock that is behind, it keeps the later.
+    await db.putModel(model(AA, 500, 7));
+    expect((await db.getModel(AA))?.added).toBe(999);
     // Asked for many times at once, it is still written once.
     const written = await Promise.all(Array.from({ length: 8 }, () => db.putModel(model(BB))));
     expect(written.filter(Boolean).length).toBe(1);
@@ -314,6 +318,143 @@ describe("a model kept in a browser", () => {
   });
 });
 
+describe("what the reader made of a model, kept in a browser", () => {
+  const fp = (digit: string) => digit.repeat(64);
+  const [AA, BB] = [fp("a"), fp("b")];
+  const bytes = (...values: number[]) => new Uint8Array(values);
+  const model = (fingerprint: string, added = 100) => ({ fingerprint, name: `${fingerprint[0]}.step`, added, bytes: bytes(1, 2, 3) });
+  const part = (fingerprint: string, reader = "r1", ...numbers: number[]) => ({
+    key: `${fingerprint}|${reader}`,
+    fingerprint,
+    added: 100,
+    part: { triangles: new Float32Array(numbers.length ? numbers : [0, 0, 0, 1, 0, 0, 0, 1, 0]), size: [1, 1, 0.5], bodies: 1 },
+  });
+  const using = (...fingerprints: string[]) => JSON.stringify({ app: "wooden-inlays", kind: "project", formatVersion: 5, project: { id: "p", name: "n", design: { models: fingerprints.map((fingerprint, id) => ({ id, fingerprint })) } } });
+
+  it("comes back as it was kept, its numbers as numbers, and is not there under another key", async () => {
+    const db = await load();
+    await db.putPart(part(AA, "r1", 1.5, 2.5, 3.5));
+    const kept = await db.getPart<{ triangles: Float32Array; size: number[]; bodies: number }>(`${AA}|r1`);
+    expect(Array.from(kept!.part.triangles)).toEqual([1.5, 2.5, 3.5]);
+    expect(kept!.part.triangles).toBeInstanceOf(Float32Array);
+    expect([kept!.part.size, kept!.part.bodies, kept!.fingerprint]).toEqual([[1, 1, 0.5], 1, AA]);
+    expect(await db.getPart(`${AA}|r2`)).toBeUndefined();
+    expect(await db.getPart(`${BB}|r1`)).toBeUndefined();
+  });
+
+  it("is one to a model: a part from another reader takes the place of the one before", async () => {
+    const db = await load();
+    await db.putPart(part(AA, "r1"));
+    await db.putPart(part(BB, "r1"));
+    await db.putPart(part(AA, "r2", 9, 9, 9));
+    expect(await db.getPart(`${AA}|r1`)).toBeUndefined();
+    expect(Array.from((await db.getPart<{ triangles: Float32Array }>(`${AA}|r2`))!.part.triangles)).toEqual([9, 9, 9]);
+    // Another model's part is left alone.
+    expect(await db.getPart(`${BB}|r1`)).toBeDefined();
+    // Kept again under the same key, it is written over.
+    await db.putPart(part(AA, "r2", 7));
+    expect(Array.from((await db.getPart<{ triangles: Float32Array }>(`${AA}|r2`))!.part.triangles)).toEqual([7]);
+  });
+
+  it("is refused for what is no model's fingerprint", async () => {
+    const db = await load();
+    await expect(db.putPart({ ...part(AA), fingerprint: "aa" })).rejects.toThrow("fingerprint");
+  });
+
+  it("goes with its model, when the model is deleted and when it is swept", async () => {
+    const db = await load();
+    for (const fingerprint of [AA, BB]) {
+      await db.putModel(model(fingerprint));
+      await db.putPart(part(fingerprint));
+    }
+    await db.deleteModel(AA);
+    expect(await db.getPart(`${AA}|r1`)).toBeUndefined();
+    expect(await db.getPart(`${BB}|r1`)).toBeDefined();
+    expect(await db.sweepModels()).toEqual([BB]);
+    expect(await db.getPart(`${BB}|r1`)).toBeUndefined();
+  });
+
+  it("stays with a model that is used, and goes when its model is not there at all", async () => {
+    const db = await load();
+    await db.putModel(model(AA));
+    await db.putPart(part(AA));
+    // A part whose model was never kept, or went some other way.
+    await db.putPart(part(BB));
+    await db.putProject({ id: "p1", name: "One", modified: 100, text: using(AA) });
+    expect(await db.sweepModels()).toEqual([]);
+    expect(await db.getPart(`${AA}|r1`)).toBeDefined();
+    expect(await db.getPart(`${BB}|r1`)).toBeUndefined();
+  });
+
+  it("can all be thrown away, and the models stay", async () => {
+    const db = await load();
+    await db.putModel(model(AA));
+    await db.putPart(part(AA));
+    await db.putPart(part(BB));
+    expect(await db.clearParts()).toBe(2);
+    expect(await db.clearParts()).toBe(0);
+    expect(await db.getPart(`${AA}|r1`)).toBeUndefined();
+    expect((await db.listModels()).length).toBe(1);
+  });
+});
+
+describe("the sweep of models nothing uses", () => {
+  const fp = (digit: string) => digit.repeat(64);
+  const [AA, BB, CC] = [fp("a"), fp("b"), fp("c")];
+  const model = (fingerprint: string, added: number) => ({ fingerprint, name: `${fingerprint[0]}.step`, added, bytes: new Uint8Array([1, 2, 3]) });
+
+  it("leaves a model kept a moment ago, which may be on its way into a project", async () => {
+    const db = await load();
+    await db.putModel(model(AA, 1000));
+    await db.putModel(model(BB, 5000));
+    await db.putModel(model(CC, 9000));
+    // Only what was kept before 5000: the one kept at 5000 itself is not before it.
+    expect(await db.sweepModels([], 5000)).toEqual([AA]);
+    expect((await db.listModels()).map((m) => m.fingerprint).sort()).toEqual([BB, CC]);
+    expect(await db.sweepModels([CC], 10_000)).toEqual([BB]);
+    // With no time named, whatever nothing uses goes.
+    expect(await db.sweepModels()).toEqual([CC]);
+  });
+
+  it("leaves a model that was kept long ago and is brought again now, on its way into another project", async () => {
+    const db = await load();
+    await db.putModel(model(AA, 1000));
+    await db.putModel(model(BB, 1000));
+    // The same file dropped again, days later: no project uses it yet.
+    await db.putModel(model(AA, 90_000));
+    expect(await db.sweepModels([], 50_000)).toEqual([BB]);
+    expect((await db.listModels()).map((m) => m.fingerprint)).toEqual([AA]);
+  });
+
+  it("works in a browser whose store of models was made before models were listed by when they were kept", async () => {
+    // A database as version 2 of the app made it, with a model in it.
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("wooden-inlays", 2);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("projects", { keyPath: "id" });
+        request.result.createObjectStore("settings");
+        request.result.createObjectStore("models", { keyPath: "fingerprint" });
+      };
+      request.onsuccess = () => {
+        const tx = request.result.transaction("models", "readwrite");
+        tx.objectStore("models").put(model(AA, 1000));
+        tx.oncomplete = () => {
+          request.result.close();
+          resolve();
+        };
+      };
+      request.onerror = () => reject(request.error);
+    });
+    const db = await load();
+    // The model kept by the older version is still there, and is found by when it was kept.
+    expect((await db.listModels()).map((m) => m.fingerprint)).toEqual([AA]);
+    await db.putModel(model(BB, 9000));
+    await db.putPart({ key: `${AA}|r1`, fingerprint: AA, added: 1, part: {} });
+    expect(await db.sweepModels([], 5000)).toEqual([AA]);
+    expect(await db.getPart(`${AA}|r1`)).toBeUndefined();
+  });
+});
+
 describe("the browser's storage when another tab has it open", () => {
   /** A connection as another tab of the app holds it, made by `version` of the app. */
   const otherTab = (version: number, letGo: boolean) =>
@@ -342,7 +483,7 @@ describe("the browser's storage when another tab has it open", () => {
     const db = await load();
     await db.putProject(stored("a"));
     // A newer version of the app, in another tab, raises the database's version.
-    const newer = await otherTab(3, true);
+    const newer = await otherTab(99, true);
     newer.close();
     // This tab, still the older version, now cannot open it: that is said, not waited on.
     await expect(db.listProjects()).rejects.toBeTruthy();

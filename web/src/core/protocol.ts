@@ -23,9 +23,14 @@ export interface CoreApi {
   modelChecks(project: Project): ModelCheck[];
   /** The size of the box round a model as it stands with `up` up: along x, along y and its height, mm. `triangles`: those of its file, nine numbers each. Empty for none. */
   /** The outline from above of a model as it is placed, in the stock's millimetres: an outer ring and the ways through it, for each piece. */
-  modelOutline(triangles: Float32Array, placed: PlacedModel): { outer: Ring; holes: Ring[] }[];
-  /** The triangles of a model as its part lies in the stock: nine numbers each, mm, z up from the stock's bottom. */
-  modelMesh(triangles: Float32Array, placed: PlacedModel): Float32Array;
+  /**
+   * The outline from above of a model's part, placed as `placed` says. The part is named by its model's `fingerprint`: the core
+   * holds the parts it was given. `triangles`, nine numbers each in the axes of the file, give it the part, which it then keeps;
+   * without them it fails with `NOT_GIVEN` (model/given.ts) when it does not hold the part, and is then asked again with them.
+   */
+  modelOutline(fingerprint: string, placed: PlacedModel, triangles?: Float32Array): { outer: Ring; holes: Ring[] }[];
+  /** The triangles of a model's part as it lies in the stock: nine numbers each, mm, z up from the stock's bottom. Given the part as `modelOutline` is. */
+  modelMesh(fingerprint: string, placed: PlacedModel, triangles?: Float32Array): Float32Array;
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */

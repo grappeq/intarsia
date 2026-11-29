@@ -9,7 +9,7 @@
 
 import { OcctKernel } from "occt-wasm";
 import wasmUrl from "occt-wasm/dist/occt-wasm.wasm?url";
-import type { ReadReply, ReadRequest, ReadPart } from "./reader";
+import { ANGLE, type ReadReply, type ReadRequest, type ReadPart } from "./reader";
 
 let kernel: Promise<OcctKernel> | null = null;
 
@@ -30,7 +30,7 @@ async function read(request: ReadRequest): Promise<ReadPart> {
       const kind = k.surfaceType(face);
       kinds[kind] = (kinds[kind] ?? 0) + 1;
     }
-    const mesh = k.meshShape(shape, { linearDeflection: request.deflection, angularDeflection: 0.1 });
+    const mesh = k.meshShape(shape, { linearDeflection: request.deflection, angularDeflection: ANGLE });
     // Nine numbers a triangle, and the box round them all.
     const triangles = new Float32Array(mesh.indices.length * 3);
     const low = [Infinity, Infinity, Infinity];

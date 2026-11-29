@@ -7,10 +7,16 @@ import { isFingerprint, modelsOfText, type ModelStore } from "./modelFile";
 
 const DB_NAME = "wooden-inlays";
 // 2: the store of models beside that of the projects.
-const DB_VERSION = 2;
+// 3: the store of parts, what the reader made of the models, and the models listed by when they were kept.
+const DB_VERSION = 3;
 const PROJECTS = "projects";
 const SETTINGS = "settings";
 const MODELS = "models";
+const PARTS = "parts";
+/** The models by when they were kept, so that the sweep finds the old ones without reading their bytes. */
+const BY_ADDED = "added";
+/** The parts by the model they are of. */
+const BY_MODEL = "fingerprint";
 
 /** A small picture of a project's drawing: the stock is `w` by `h`, the shapes on it the SVG path `d`, Y down. */
 export interface Thumb {
@@ -53,6 +59,22 @@ export interface StoredModel {
   bytes: Uint8Array;
 }
 
+/**
+ * What the reader made of a model, kept beside it so that the model need not be read again, nor the reader fetched, each time a
+ * project that uses it is opened. It follows from the model and can be thrown away at any time: it is made anew when it is asked
+ * for and not there.
+ */
+export interface StoredPart<T = unknown> {
+  /** What it is kept under: the model's fingerprint, and with what and how it was read, so that another reader's part is not taken for it. */
+  key: string;
+  /** The model it is of. */
+  fingerprint: string;
+  /** When it was kept, milliseconds since 1970. */
+  added: number;
+  /** The part, as the reader gave it. */
+  part: T;
+}
+
 /** A kept model without its bytes. */
 export interface ModelSummary {
   fingerprint: string;
@@ -80,7 +102,10 @@ function open(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(PROJECTS)) db.createObjectStore(PROJECTS, { keyPath: "id" });
       if (!db.objectStoreNames.contains(SETTINGS)) db.createObjectStore(SETTINGS);
-      if (!db.objectStoreNames.contains(MODELS)) db.createObjectStore(MODELS, { keyPath: "fingerprint" });
+      // The store of models as it is, or as it is made now: in the change of version that is under way.
+      const models = db.objectStoreNames.contains(MODELS) ? request.transaction!.objectStore(MODELS) : db.createObjectStore(MODELS, { keyPath: "fingerprint" });
+      if (!models.indexNames.contains(BY_ADDED)) models.createIndex(BY_ADDED, "added");
+      if (!db.objectStoreNames.contains(PARTS)) db.createObjectStore(PARTS, { keyPath: "key" }).createIndex(BY_MODEL, "fingerprint");
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -188,7 +213,11 @@ export async function deleteProject(id: string): Promise<void> {
   await run(PROJECTS, "readwrite", (s) => s.delete(id));
 }
 
-/** Keeps a model, unless it is kept already: a model is written once. Says whether it was written. */
+/**
+ * Keeps a model, unless it is kept already: a model's bytes and name are written once. Says whether it was written. One that is
+ * kept already is noted as brought now, so that the sweep, which leaves alone what was kept within the day, leaves it alone while
+ * it is on its way into a project again.
+ */
 export async function putModel(model: StoredModel): Promise<boolean> {
   if (!isFingerprint(model.fingerprint)) throw new Error("A model is kept under its fingerprint, which this is not.");
   // Its own copy of the bytes, taken now: what is kept must not change if the caller's array does before the browser gets to it.
@@ -197,9 +226,16 @@ export async function putModel(model: StoredModel): Promise<boolean> {
   await change(MODELS, (store) => {
     const read = store.getKey(mine.fingerprint);
     read.onsuccess = () => {
-      if (read.result !== undefined) return;
-      store.put(mine);
-      written = true;
+      if (read.result === undefined) {
+        store.put(mine);
+        written = true;
+        return;
+      }
+      const there = store.get(mine.fingerprint);
+      there.onsuccess = () => {
+        const kept = there.result as StoredModel | undefined;
+        if (kept && !(kept.added >= mine.added)) store.put({ ...kept, added: mine.added });
+      };
     };
   });
   return written;
@@ -229,38 +265,115 @@ export async function listModels(): Promise<ModelSummary[]> {
 }
 
 export async function deleteModel(fingerprint: string): Promise<void> {
-  await run(MODELS, "readwrite", (s) => s.delete(fingerprint));
+  // With what the reader made of it, which is nothing without it.
+  await across([MODELS, PARTS], (tx) => {
+    tx.objectStore(MODELS).delete(fingerprint);
+    dropParts(tx.objectStore(PARTS), fingerprint);
+  });
+}
+
+/** Takes away the parts of a model, but for the one kept under `but`. */
+function dropParts(parts: IDBObjectStore, fingerprint: string, but?: string): void {
+  const keys = parts.index(BY_MODEL).getAllKeys(fingerprint);
+  keys.onsuccess = () => {
+    for (const key of keys.result) if (key !== but) parts.delete(key);
+  };
+}
+
+/** Keeps what the reader made of a model, in place of whatever was kept of that model before: one part to a model. */
+export async function putPart(part: StoredPart): Promise<void> {
+  if (!isFingerprint(part.fingerprint)) throw new Error("A part is kept for a model, which is known by its fingerprint.");
+  await across([PARTS], (tx) => {
+    const parts = tx.objectStore(PARTS);
+    dropParts(parts, part.fingerprint, part.key);
+    parts.put(part);
+  });
+}
+
+/** What is kept under a key of what the reader made of a model, or undefined. */
+export function getPart<T>(key: string): Promise<StoredPart<T> | undefined> {
+  return run<StoredPart<T> | undefined>(PARTS, "readonly", (s) => s.get(key));
+}
+
+/** Throws away everything the reader made of the models: it is made anew when it is next wanted. Says how many were thrown away. */
+export async function clearParts(): Promise<number> {
+  let gone = 0;
+  await across([PARTS], (tx) => {
+    const parts = tx.objectStore(PARTS);
+    const count = parts.count();
+    count.onsuccess = () => {
+      gone = count.result;
+      parts.clear();
+    };
+  });
+  return gone;
+}
+
+/** One transaction over several stores, in which `work` may read and then write. */
+async function across(stores: string[], work: (tx: IDBTransaction) => void): Promise<void> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Browser storage failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Browser storage failed"));
+    work(tx);
+  });
 }
 
 /**
- * Takes away the models that no project kept in this browser uses, but for those in `keep`. Gives the fingerprints of those taken away.
+ * Takes away the models that no project kept in this browser uses, but for those in `keep`, and with each what the reader made of
+ * it. Gives the fingerprints of those taken away. With `before`, only models kept earlier than that are taken: one kept a moment ago
+ * may be on its way into a project, in this tab or another.
  *
  * It knows only of the projects kept here. Whoever calls it gives in `keep` every other model that is still wanted: those of the
  * project that is open and of the states it can be taken back to, and those of projects kept elsewhere, in a folder or on a server,
  * while their models are kept here. It is for when the app starts, before anything is imported: not for when a project is deleted,
  * which may be undone, and not while a model is being brought in, which is kept a moment before the project that uses it.
  */
-export async function sweepModels(keep: Iterable<string> = []): Promise<string[]> {
-  const db = await open();
+export async function sweepModels(keep: Iterable<string> = [], before = Infinity): Promise<string[]> {
   const used = new Set(keep);
   const gone: string[] = [];
-  await new Promise<void>((resolve, reject) => {
-    // Both stores in one go, so that a project kept meanwhile cannot lose its model.
-    const tx = db.transaction([PROJECTS, MODELS], "readwrite");
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error("Browser storage failed"));
-    tx.onabort = () => reject(tx.error ?? new Error("Browser storage failed"));
+  // All three stores in one go, so that a project kept meanwhile cannot lose its model.
+  await across([PROJECTS, MODELS, PARTS], (tx) => {
     const projects = tx.objectStore(PROJECTS).getAll();
     projects.onsuccess = () => {
       for (const project of projects.result as StoredProject[]) for (const fingerprint of project.models ?? []) used.add(fingerprint);
       const models = tx.objectStore(MODELS);
-      const keys = models.getAllKeys();
-      keys.onsuccess = () => {
-        for (const key of keys.result as string[]) {
+      const parts = tx.objectStore(PARTS);
+      /** Takes the unused among `keys` away, then whatever was made of a model that is no longer there at all. */
+      const take = (keys: string[]) => {
+        for (const key of keys) {
           if (used.has(key)) continue;
           models.delete(key);
+          dropParts(parts, key);
           gone.push(key);
         }
+        const kept = models.getAllKeys();
+        kept.onsuccess = () => {
+          const there = new Set(kept.result as string[]);
+          const walk = parts.index(BY_MODEL).openKeyCursor();
+          walk.onsuccess = () => {
+            const at = walk.result;
+            if (!at) return;
+            if (!there.has(at.key as string)) parts.delete(at.primaryKey);
+            at.continue();
+          };
+        };
+      };
+      if (!Number.isFinite(before)) {
+        const keys = models.getAllKeys();
+        keys.onsuccess = () => take(keys.result as string[]);
+        return;
+      }
+      // The old ones, by when they were kept, earliest first: their keys alone, not their bytes.
+      const old: string[] = [];
+      const walk = models.index(BY_ADDED).openKeyCursor();
+      walk.onsuccess = () => {
+        const at = walk.result;
+        if (!at || (at.key as number) >= before) return take(old);
+        old.push(at.primaryKey as string);
+        at.continue();
       };
     };
   });

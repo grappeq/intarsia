@@ -31,7 +31,9 @@ import type {
   ToolLists,
 } from "../core/types";
 import * as db from "../storage/home";
-import { startProblem } from "../storage/places";
+import { keepsOnlyHere, startProblem } from "../storage/places";
+import { sweepModels } from "../storage/db";
+import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
@@ -877,6 +879,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       if (opened.project) project = opened.project;
       const route = opened.route;
+      // The models nothing uses any more are taken away, now that nothing is being brought in. Not waited for, and not said when
+      // it fails: it is tidying, and is tried again at the next start.
+      void sweepAtStart({ onlyHere: keepsOnlyHere(), open: project, now: Date.now() }, sweepModels).catch(() => undefined);
       problem ??= opened.problem ?? startProblem();
       const { projects, folders } = await db
         .readShelf()

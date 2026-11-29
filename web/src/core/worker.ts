@@ -3,6 +3,7 @@
 
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createPace } from "./calls";
+import { createGiven } from "../model/given";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, ProgressStage } from "./protocol";
 
 /** The call that is going on, for its words of progress to be sent under. */
@@ -27,6 +28,9 @@ const ready = init().then(() => {
   }
 });
 
+/** The parts of models the core was given: their triangles, kept for as long as this worker lives. */
+const given = createGiven<Float32Array>();
+
 const api: CoreApi = {
   coreVersion: () => wasm.coreVersion(),
   importSvg: (text, sourceName, gap) => JSON.parse(wasm.importSvg(text, sourceName, gap)),
@@ -37,8 +41,8 @@ const api: CoreApi = {
   designThumbnail: (design) => JSON.parse(wasm.designThumbnail(JSON.stringify(design))),
   modelFingerprint: (bytes) => wasm.modelFingerprint(bytes),
   modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
-  modelOutline: (triangles, placed) => JSON.parse(wasm.modelOutline(triangles, JSON.stringify(placed))),
-  modelMesh: (triangles, placed) => wasm.modelMesh(triangles, JSON.stringify(placed)),
+  modelOutline: (fingerprint, placed, triangles) => JSON.parse(wasm.modelOutline(given.of(fingerprint, triangles), JSON.stringify(placed))),
+  modelMesh: (fingerprint, placed, triangles) => wasm.modelMesh(given.of(fingerprint, triangles), JSON.stringify(placed)),
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),

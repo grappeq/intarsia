@@ -5034,6 +5034,37 @@ pub(crate) mod tests {
         assert!(built.stats.minutes > 1.0);
     }
 
+    #[test]
+    fn a_model_placed_in_the_stock_changes_nothing_of_what_is_built() {
+        // A project names its models by their fingerprints, and the core
+        // never has the models themselves: what is built from the drawing
+        // is built the same with a part placed, also one whose model is
+        // nowhere, that does not fit the stock and lies off the board.
+        let plain = build_pocket(&project(), "j").unwrap();
+        let mut with_part = project();
+        with_part
+            .design
+            .as_mut()
+            .unwrap()
+            .models
+            .push(crate::project::PlacedModel {
+                id: 1,
+                fingerprint: "0123456789abcdef".repeat(4),
+                name: "missing.step".into(),
+                body: None,
+                up: crate::project::Up::MinusZ,
+                turn: 30.0,
+                at: [-500.0, 900.0],
+                lift: 4.0,
+                size: [40.0, 20.0, 600.0],
+            });
+        with_part.validate().unwrap();
+        assert!(!with_part.model_checks().is_empty());
+        let built = build_pocket(&with_part, "j").unwrap();
+        assert_eq!(built.gcode, plain.gcode);
+        assert_eq!(built.file_name, plain.file_name);
+    }
+
     /// The move list survives being written as G-code and read back.
     #[test]
     fn interpreted_file_matches_the_moves_it_was_written_from() {

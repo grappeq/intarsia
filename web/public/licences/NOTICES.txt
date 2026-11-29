@@ -1,0 +1,53 @@
+inlay-cam: what comes with it under licences of its own
+=======================================================
+
+inlay-cam itself is under the MIT licence. Its source, with the licence's text, is at
+https://github.com/grappeq/inlay-cam
+
+The reader of STEP files
+------------------------
+
+STEP files are read with OpenCASCADE Technology, built for the browser by the occt-wasm
+project. It comes with the app as two files of its own, which the app fetches when the
+first STEP file is read:
+
+    assets/occt-wasm-5.18.6.wasm
+    assets/occt-wasm-5.18.6.js
+
+5.18.6 is the version of occt-wasm. Nothing else of the app has OpenCASCADE in it.
+
+OpenCASCADE Technology is Copyright (c) OPEN CASCADE SAS. It is under the GNU Lesser
+General Public License, version 2.1, with an exception of Open CASCADE SAS that allows
+more than the licence does. The licence's text is in LGPL-2.1.txt, beside this file. The
+exception is the file OCCT_LGPL_EXCEPTION.txt in OpenCASCADE's sources.
+
+The licence lets you put a build of your own in the library's place. To do so, build the
+same version of occt-wasm and put its two files where the two above are, under their
+names. Take away the .br and .gz files that lie beside the first, which are the old
+library compressed; the app's own server sends them only while they are no older than
+the file itself. A browser that has fetched the old library keeps it for up to a day.
+
+What is given out here is occt-wasm, version 5.18.6, as it is published at
+https://www.npmjs.com/package/occt-wasm
+Its source is at https://github.com/andymai/occt-wasm, which says which version of
+OpenCASCADE it builds and how. OpenCASCADE's own source is at
+https://github.com/Open-Cascade-SAS/OCCT
+
+occt-wasm's own code, which loads the library and speaks to it, is under the MIT licence
+or the Apache License 2.0, as you choose. Part of it is in the app's code for the worker
+that reads STEP files.
+
+Other libraries in the app's code
+---------------------------------
+
+React, Copyright (c) Meta Platforms, Inc. and affiliates, under the MIT licence: its
+text is in MIT-React.txt, beside this file.
+
+three.js, Copyright (c) 2010-2026 three.js authors, under the MIT licence: its text is
+in MIT-three.txt.
+
+The typeface
+------------
+
+The interface is set in IBM Plex Sans, Copyright 2019 IBM Corp., under the SIL Open Font
+License 1.1: its text is in OFL-IBM-Plex-Sans.txt.

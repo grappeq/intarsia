@@ -31,6 +31,8 @@ interface KeptFolder {
 }
 
 const CHOICE = "inlay.place";
+/** Set once this browser has kept things on a server or in a folder: from then on its own projects are not all there are. */
+const ELSEWHERE = "inlay.elsewhere";
 const FOLDER = "folder";
 
 let finding: Promise<Home> | null = null;
@@ -98,10 +100,46 @@ export function findHome(): Promise<Home> {
             changed();
           });
     gate = null;
+    // A server found, a folder known or either chosen: remembered, for the starts at which the server does not answer or the
+    // folder is forgotten.
+    if (found !== "browser" || serverFound || kept || (chosen() !== null && chosen() !== "browser")) noteElsewhere();
     changed();
     return found;
   })();
   return finding;
+}
+
+/**
+ * True when this browser is the only place the page keeps projects in: it started on the browser, there is no server, no folder is
+ * known, neither was chosen, and the browser has never kept things in either. Only then are the projects in the browser's own
+ * database all the projects there are. `elsewhere` is whether it ever kept things on a server or in a folder, or `null` when that
+ * cannot be told, which is taken for yes: a server that does not answer at this start is still where its projects are.
+ */
+export function onlyHere(home: Home, hasServer: boolean, hasFolder: boolean, choice: Home | null, elsewhere: boolean | null): boolean {
+  return home === "browser" && !hasServer && !hasFolder && (choice === null || choice === "browser") && elsewhere === false;
+}
+
+/** Whether this browser ever kept things on a server or in a folder, or null when the browser keeps no such word. */
+function everElsewhere(): boolean | null {
+  try {
+    return localStorage.getItem(ELSEWHERE) !== null;
+  } catch {
+    return null;
+  }
+}
+
+/** Notes, for good, that this browser keeps things on a server or in a folder. */
+function noteElsewhere(): void {
+  try {
+    localStorage.setItem(ELSEWHERE, "1");
+  } catch {
+    // Without storage it cannot be noted, and is then taken to be so: see `everElsewhere`.
+  }
+}
+
+/** `onlyHere`, of this page, once `findHome` has answered. */
+export function keepsOnlyHere(): boolean {
+  return onlyHere(found, !!serverFound, kept !== null, chosen(), everElsewhere());
 }
 
 /** Where things are kept, once `findHome` has answered. */
