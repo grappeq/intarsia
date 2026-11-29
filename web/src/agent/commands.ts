@@ -71,6 +71,7 @@ import {
   missingSettings,
   newId,
   newProject,
+  hasBacker,
   newStep,
   regionOwners,
   resolveTool,
@@ -667,7 +668,10 @@ function describeBuilt(built: Built) {
     ...describeStats(built.stats),
     /** What to do before the file is run. */
     before: built.before,
+    /** What may not come out as drawn or meant. */
     warnings: built.warnings,
+    /** What the file does as asked: worth knowing, asking for nothing. */
+    notes: built.notes,
     ...(built.flatFit ? { fit: built.flatFit } : {}),
     ...(built.narrow.length > 0
       ? { narrowStretches: built.narrow.length }
@@ -1847,7 +1851,9 @@ export const COMMANDS: Command[] = [
           if (!made)
             throw new CommandError(
               "invalid_input",
-              `"${owner.name}" has no backer to saw off.`,
+              hasBacker(owner.task)
+                ? `The backer of "${owner.name}" lies below the stock's surface: there is no room to saw it off.`
+                : `"${owner.name}" has no backer to saw off.`,
             );
           step = made;
           after ??= glueOf(owner, project.steps)?.id ?? owner.id;
@@ -2014,7 +2020,7 @@ export const COMMANDS: Command[] = [
     name: "step_build",
     title: "Make and simulate one step's files",
     description:
-      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), warnings, and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export.",
+      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export.",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
       const state = host.state();
@@ -2082,7 +2088,7 @@ export const COMMANDS: Command[] = [
     name: "timeline_build",
     title: "Take the stock through the list",
     description:
-      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools and what to do before it is run. Report all of them to the user. Takes seconds to minutes.",
+      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes.",
     inputSchema: object({}),
     run: async (_input, host) => {
       const { result, timeline } = await workOut(host);

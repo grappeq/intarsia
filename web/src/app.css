@@ -19,6 +19,9 @@
   --danger-soft: #fbeceb;
   --warn: #8a5300;
   --warn-soft: #fbf1dd;
+  /* What may not come out as drawn: filled marks, apart from the outlined amber of what to do */
+  --check: #b4440c;
+  --check-on: #ffffff;
   --ok: #1e6b3c;
   --page: #f3e7d0;
   --shape: #cbb48d;
@@ -47,6 +50,8 @@
     --danger-soft: #3a2220;
     --warn: #e5b45c;
     --warn-soft: #35290f;
+    --check: #f0915f;
+    --check-on: #1e1208;
     --ok: #7fc894;
     --page: #3a3226;
     --shape: #7d6a4b;
@@ -1018,6 +1023,10 @@ details.before-cut > summary {
 }
 .status-line.warn {
   color: var(--warn);
+}
+.status-line.to-check {
+  color: var(--check);
+  font-weight: 500;
 }
 details.more > summary {
   cursor: pointer;
@@ -4872,9 +4881,24 @@ button.export-show:focus-visible {
   overflow-wrap: anywhere;
 }
 .export-file > .export-notes,
-.export-file > .before-marks {
+.export-file > .before-marks,
+.export-file > .export-marks {
   grid-column: 1 / -1;
   padding-left: 0;
+}
+.export-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.export-row > .check-marks {
+  flex: 0 0 100%;
+  grid-column: 1 / -1;
+  padding: 2px 0 2px 22px;
+}
+.export-hand > .check-marks {
+  flex: 0 0 100%;
+  padding-left: 22px;
 }
 /* What to do before a file is run: a mark for each kind of thing, with a card that says it */
 .before-marks {
@@ -6017,4 +6041,101 @@ button.sync-way:disabled {
 }
 .sync-pick select {
   width: auto;
+}
+
+/* What may not come out as drawn or meant: filled marks, and on a file's card a line for each, open */
+.check-marks,
+.note-marks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.check-marks {
+  color: var(--check);
+}
+.note-marks {
+  color: var(--muted);
+}
+.check-mark,
+.note-mark {
+  display: inline-flex;
+  flex: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+}
+.check-mark {
+  border: 1px solid var(--check);
+  border-radius: 4px;
+  background: var(--check);
+  color: var(--check-on);
+}
+button.check-mark:hover:not(:disabled),
+button.check-mark[aria-expanded="true"] {
+  background: var(--check);
+  border-color: var(--text);
+}
+.note-mark {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}
+.note-mark:hover:not(:disabled),
+.note-mark[aria-expanded="true"] {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+.check-mark svg,
+.note-mark svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.check-lines {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+button.check-line {
+  cursor: help;
+}
+button.check-line:hover:not(:disabled),
+button.check-line[aria-expanded="true"] {
+  background: none;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.file-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 4px;
+}
+.file-facts {
+  margin: 2px 0 6px;
 }

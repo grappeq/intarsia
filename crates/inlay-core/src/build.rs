@@ -126,8 +126,12 @@ pub struct Built {
     /// What to do before the file is run: what to put under the board, hold
     /// down or keep clear. Each is one thing to do, said first.
     pub before: Vec<String>,
-    /// Things worth knowing about what the file cuts, which ask for nothing.
+    /// What is worth checking before the file is run: where what it cuts
+    /// may not be what was drawn or meant.
     pub warnings: Vec<String>,
+    /// What the file does as it was asked to, worth knowing but asking for
+    /// nothing: its passes, tabs, pecks and the like.
+    pub notes: Vec<String>,
     /// For a plug: where its blank lies on the base board once turned over.
     #[serde(skip)]
     pub frame: Option<PlugFrame>,
@@ -517,6 +521,7 @@ pub fn build_with(
         errors,
         before,
         warnings,
+        notes: Vec::new(),
     };
     if !ctx.material.is_built_in() {
         ctx.before.push(format!(
@@ -781,6 +786,7 @@ pub fn build_with(
         errors,
         before,
         mut warnings,
+        notes,
         ..
     } = ctx;
     let (Some(cut), true) = (cut, errors.is_empty()) else {
@@ -853,6 +859,7 @@ pub fn build_with(
         gcode,
         before,
         warnings,
+        notes,
         program,
         interpreted,
         pocket,
@@ -995,8 +1002,10 @@ struct Context<'a> {
     errors: Vec<String>,
     /// What to do before the file is run.
     before: Vec<String>,
-    /// What is worth knowing about what it cuts.
+    /// What may not be cut as drawn or meant: worth checking.
     warnings: Vec<String>,
+    /// What it does as asked, worth knowing.
+    notes: Vec<String>,
 }
 
 /// The moves that cut one part, and the tools they use.
@@ -1136,8 +1145,8 @@ impl<'a> Context<'a> {
                 num(cutting.feed),
                 num(cutting.stepdown)
             );
-            if !self.warnings.contains(&note) {
-                self.warnings.push(note);
+            if !self.notes.contains(&note) {
+                self.notes.push(note);
             }
         }
         if cutting.rpm > self.machine.max_rpm {
@@ -1337,7 +1346,7 @@ impl<'a> Context<'a> {
                 .map(|r| r.area())
                 .sum();
             if vbit_follows && !cleared.is_empty() && fresh < SMALL_SHARE * whole {
-                self.warnings.push(format!(
+                self.notes.push(format!(
                     "\"{}\" removes only {} mm² of {what}. The V-bit could do that without the extra tool change.",
                     tool.name,
                     num((fresh * 10.0).round() / 10.0)
@@ -1971,9 +1980,9 @@ fn flat_insert<'a>(
         insert.thickness - insert.pocket_depth,
     );
     if staged {
-        ctx.warnings
+        ctx.notes
             .push("The inserts are mirrored: glue them in face down.".into());
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "\"{}\" cuts the inserts out. Below the first {} mm it leaves inward corners rounded to {} mm.",
             tool.name,
             num(fitted),
@@ -1994,7 +2003,7 @@ fn flat_insert<'a>(
             ));
         }
         if without < parts.len() {
-            ctx.warnings.push(format!(
+            ctx.notes.push(format!(
                 "{} tabs {} mm wide and {} mm thick hold the inserts to their board. Cut them and sand the edge flush before fitting.",
                 report.tabs.iter().sum::<usize>(),
                 num(setup.tab_width),
@@ -2184,7 +2193,7 @@ fn flat_backer(
     }
 
     let fit = flat_fit(ctx, regions, &shapes, smallest, insert.saw_gap);
-    ctx.warnings.push(format!(
+    ctx.notes.push(format!(
         "The plug is mirrored: glue it in face down, then saw or plane off the backer, {} mm above the surface.",
         num(insert.saw_gap)
     ));
@@ -2427,7 +2436,7 @@ fn cut_piece_out(
         tool.name
     ));
     if tabs {
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "{} tabs {} mm wide and {} mm thick hold the plug to its board. Cut them and trim the edge before use.",
             report.tabs.iter().sum::<usize>(),
             num(setup.tab_width),
@@ -2505,7 +2514,7 @@ fn vcarve_setup<'a>(
     let floor_ridge = vcarve_tuning(&ctx.step.task).floor_ridge;
     let floor_stepover = 2.0 * tip_radius + 2.0 * floor_ridge * half_angle.tan();
     if vcutting.stepover > floor_stepover + 0.005 {
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "On the flat floor \"{}\" takes passes {} mm apart, not the {} mm of its cutting settings, to keep the ridges between them to {} mm.",
             vbit.name,
             num((floor_stepover * 100.0).round() / 100.0),
@@ -2563,7 +2572,7 @@ fn clear_floor_then_load_vbit(
         true,
     );
     if !floor.is_empty() && tools.is_empty() {
-        ctx.warnings.push(if setup.end_mills.is_empty() {
+        ctx.notes.push(if setup.end_mills.is_empty() {
             format!("No end mill is chosen, so the V-bit clears the {whose} flat floor on its own, which takes much longer.")
         } else {
             format!("The V-bit clears the {whose} flat floor on its own, which takes much longer.")
@@ -2730,7 +2739,7 @@ fn vcarve_plug_cut(
             plug.relief_keep,
             p,
         ) {
-            Ok(length) if length >= 0.5 => ctx.warnings.push(format!(
+            Ok(length) if length >= 0.5 => ctx.notes.push(format!(
                 "The plug's narrow ridges and corner edges are cut back along {} mm, by up to {} mm, to leave room for glue.",
                 num(length.round()),
                 num(((plug.glue_gap + p.tip_radius / p.tan()) * 100.0).round() / 100.0)
@@ -2797,7 +2806,7 @@ fn plain_pocket(ctx: &mut Context, regions: &[Region], tool_ids: &[String]) -> O
     // As deep as the stock or deeper, the pocket's shapes come out as holes.
     let past = (ctx.depth - thickness).max(0.0);
     if ctx.depth >= thickness {
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "The pocket is {} mm deep and the stock {} mm thick, so its shapes are cut right through as holes.",
             num(ctx.depth),
             num(thickness)
@@ -3201,7 +3210,7 @@ fn facing(
                 | Move::Comment { .. } => {}
             }
         }
-        ctx.warnings.push(if depth < 0.0 {
+        ctx.notes.push(if depth < 0.0 {
             format!(
                 "All {} mm are cut above the stock's surface, and the cut ends {} mm above it. The tool travels {} mm above the surface.",
                 num(total),
@@ -3222,7 +3231,7 @@ fn facing(
             num(radius)
         ));
     } else {
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "The tool's centre goes to the edge of the area, so it cuts up to {} mm beyond it.",
             num(radius)
         ));
@@ -3648,7 +3657,7 @@ fn contour(
     follow_line(&mut path, lines, &params);
     let left: usize = report.tabs.iter().sum();
     if tabs && left > 0 {
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "{} tabs {} mm wide and {} mm thick are left across the cut. Cut them and trim the edge afterwards.",
             left,
             num(setup.tab_width),
@@ -4038,6 +4047,8 @@ fn drill(
         ));
     }
     if mill {
+        // Worth checking: an end mill that does not cut at its centre
+        // cannot go straight down.
         ctx.warnings.push(format!(
             "\"{}\" is plunged straight down, which only an end mill that cuts at its centre can do. The {} a flat floor.",
             tool.name,
@@ -4045,23 +4056,24 @@ fn drill(
         ));
     } else if !through {
         let full = bottom - point;
-        ctx.warnings.push(if full_width {
-            format!(
+        if full_width {
+            ctx.notes.push(format!(
                 "The depth is that of the full width: the drill's point goes on to {} mm.",
                 cents(bottom)
-            )
+            ));
         } else if full > start + 1e-9 {
-            format!(
+            ctx.notes.push(format!(
                 "The depth is that of the drill's point: the {} full width down to {} mm.",
                 if holes.len() == 1 { "hole is" } else { "holes are" },
                 cents(full)
-            )
+            ));
         } else {
-            format!(
+            // Not as wide as drawn: worth checking.
+            ctx.warnings.push(format!(
                 "The drill's point is {} mm long, so a hole this shallow never gets as wide as the drill.",
                 cents(point)
-            )
-        });
+            ));
+        }
     }
 
     let number = ctx.project.machine.first_tool;
@@ -4089,7 +4101,7 @@ fn drill(
         path.retract();
     }
     if lifts > 0 {
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "\"{}\" {} {} mm at a time, its depth per pass, and lifts out of the hole between to clear the chips{}.",
             tool.name,
             if mill { "plunges" } else { "drills" },
@@ -4338,7 +4350,7 @@ fn chamfer(
         },
         num((bottom * 100.0).round() / 100.0)
     );
-    ctx.warnings.push(if rounding {
+    ctx.before.push(if rounding {
         format!(
             "Run this after the edge has been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the wood to be gone already. In uncut wood it cuts a groove as wide as the bit instead.",
             num(depth)
@@ -4352,7 +4364,7 @@ fn chamfer(
         let instead = one_track_bit(ctx, bit, width, tip_clearance)
             .map(|t| format!(" \"{}\" would cut it from one track.", t.name))
             .unwrap_or_default();
-        ctx.warnings.push(format!(
+        ctx.notes.push(format!(
             "\"{}\" bevels {} mm from one track, so this {} mm bevel is cut in {} layers, {} times round each outline.{instead}",
             bit.name,
             num((plan.one_track * 100.0).floor() / 100.0),
@@ -4600,9 +4612,11 @@ pub fn join(
 
     let mut before: Vec<String> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     for (name, built) in parts {
         before.extend(built.before.iter().map(|w| format!("{name}: {w}")));
         warnings.extend(built.warnings.iter().map(|w| format!("{name}: {w}")));
+        notes.extend(built.notes.iter().map(|w| format!("{name}: {w}")));
     }
     let pocket: Vec<Region> = parts.iter().flat_map(|(_, b)| b.pocket.clone()).collect();
     let (width, height) = design.placed_size();
@@ -4630,6 +4644,7 @@ pub fn join(
         gcode,
         before,
         warnings,
+        notes,
         program,
         interpreted,
         pocket,
@@ -5207,11 +5222,11 @@ pub(crate) mod tests {
         let built = build(&p, "j", Part::Plug).unwrap();
         assert!(
             built
-                .warnings
+                .notes
                 .iter()
                 .any(|w| w.contains("tabs 4 mm wide and 1 mm thick")),
             "{:?}",
-            built.warnings
+            built.notes
         );
         // Tabs: level moves 1 mm above the bottom of the board.
         assert!(built.gcode.contains("Z-3.000"));
@@ -5435,7 +5450,7 @@ pub(crate) mod tests {
         assert_eq!(preview.built.stats.tools, ["60° V-groove Ø12 S6"]);
         assert!(preview
             .built
-            .warnings
+            .notes
             .iter()
             .any(|w| w.contains("No end mill is chosen")));
         let (too_deep, too_high) = deviation_from_ideal(&project, &preview);
@@ -5656,11 +5671,11 @@ pub(crate) mod tests {
         assert!(built.gcode.contains("Z-4.500") && built.gcode.contains("Z-2.500"));
         assert!(
             built
-                .warnings
+                .notes
                 .iter()
                 .any(|w| w.contains("tabs 6 mm wide and 1.5 mm thick")),
             "{:?}",
-            built.warnings
+            built.notes
         );
         let usual = {
             let mut q = p.clone();
@@ -6096,13 +6111,13 @@ pub(crate) mod tests {
         assert!(insert.frame.is_some() && insert.origin.is_none());
         assert!(
             insert
-                .warnings
+                .notes
                 .contains(&"The inserts are mirrored: glue them in face down.".to_string())
-                && insert.warnings.iter().any(|w| w.contains(
+                && insert.notes.iter().any(|w| w.contains(
                     "\"Big 6 mm\" cuts the inserts out. Below the first 2.5 mm it leaves inward corners rounded to 2.25 mm."
                 )),
             "{:?}",
-            insert.warnings
+            insert.notes
         );
         // Both parts keep the small tool's corners, and their fit.
         let pocket = build_pocket(&p, "j").unwrap();
@@ -6150,7 +6165,7 @@ pub(crate) mod tests {
         // held to what the short tool reaches.
         let first = |p: &Project| {
             let built = build(p, "j", Part::Plug).unwrap();
-            let note = built.warnings.iter().find(|w| w.contains("Below the first"));
+            let note = built.notes.iter().find(|w| w.contains("Below the first"));
             let note = note.unwrap();
             let from = note.find("the first ").unwrap() + "the first ".len();
             note[from..note[from..].find(" mm").unwrap() + from].to_string()
@@ -6173,11 +6188,11 @@ pub(crate) mod tests {
         assert!(
             tabbed
                 .built
-                .warnings
+                .notes
                 .iter()
                 .any(|w| w.contains("tabs 4 mm wide and 1 mm thick")),
             "{:?}",
-            tabbed.built.warnings
+            tabbed.built.notes
         );
 
         // Cutting edges just as long as the cut is deep reach.
@@ -6512,7 +6527,7 @@ pub(crate) mod tests {
                 .any(|w| w.contains("is cut out of it last")));
             assert_eq!(
                 cut.built
-                    .warnings
+                    .notes
                     .iter()
                     .any(|w| w.contains("tabs 4 mm wide")),
                 tabs
@@ -6583,7 +6598,7 @@ pub(crate) mod tests {
         assert_eq!(stock.thickness, 4.0);
         assert!(plug
             .built
-            .warnings
+            .notes
             .iter()
             .any(|w| w.contains("glue it in face down")));
 
@@ -6637,7 +6652,7 @@ pub(crate) mod tests {
             assert_eq!(cut.built.stats.tool_changes, 2);
             assert_eq!(
                 cut.built
-                    .warnings
+                    .notes
                     .iter()
                     .any(|w| w.contains("tabs 4 mm wide")),
                 tabs
@@ -6722,11 +6737,11 @@ pub(crate) mod tests {
         // The tabs are as thick as the backer, and that is said.
         assert!(
             cut.built
-                .warnings
+                .notes
                 .iter()
                 .any(|w| w.contains("tabs 4 mm wide and 0.5 mm thick")),
             "{:?}",
-            cut.built.warnings
+            cut.built.notes
         );
         assert!(
             cut.built
@@ -6837,7 +6852,7 @@ pub(crate) mod tests {
         let built = build(&chosen, "j", Part::Pocket).unwrap();
         assert!(built.gcode.contains("F250") && !built.gcode.contains("F600"));
         assert!(built
-            .warnings
+            .notes
             .iter()
             .any(|w| w.contains("runs its Face finish row") && w.contains("feed 250")));
 
@@ -7102,7 +7117,7 @@ pub(crate) mod tests {
         // The plunge begins its feed 1 mm above the wood.
         assert!(highest <= 4.0 + 1e-9, "starts at {highest}");
         assert!(built
-            .warnings
+            .notes
             .iter()
             .any(|w| w.contains("ends 0.4 mm above")));
         // Nothing to do at all is refused.
@@ -7618,7 +7633,8 @@ pub(crate) mod tests {
             "{warnings}"
         );
         // The shape's tabs are left, the line has none, and the part is held.
-        assert!(warnings.contains("tabs 4 mm wide") || warnings.contains("tabs "), "{warnings}");
+        let notes = preview.built.notes.join(" | ");
+        assert!(notes.contains("tabs 4 mm wide") || notes.contains("tabs "), "{notes}");
         let before = preview.built.before.join(" | ");
         assert!(before.contains("Put a spoilboard under the stock"), "{before}");
         assert!(!before.contains("tape"), "{before}");
@@ -8020,7 +8036,7 @@ pub(crate) mod tests {
             .map(|q| q[2])
             .fold(f64::INFINITY, f64::min);
         assert!((bottom + 1.0).abs() < 1e-9, "bottom at {bottom}");
-        let notes = preview.built.warnings.join(" | ");
+        let notes = preview.built.notes.join(" | ");
         assert!(notes.contains("cut right through as holes"), "{notes}");
         let to_do = preview.built.before.join(" | ");
         assert!(to_do.contains("0.2 mm past its bottom"), "{to_do}");
@@ -8030,7 +8046,7 @@ pub(crate) mod tests {
         // tool reaches what is under it.
         let built = build(&pocket(0.8, 0.0), "j", Part::Pocket).unwrap();
         assert_eq!(built.stock.through, 0.0);
-        assert!(built.warnings.iter().any(|w| w.contains("as holes")));
+        assert!(built.notes.iter().any(|w| w.contains("as holes")));
         let to_do = built.before.join(" | ");
         assert!(
             to_do.contains("spoilboard") && to_do.contains("down to its bottom"),
@@ -8040,7 +8056,7 @@ pub(crate) mod tests {
         // Not as deep: no warning.
         let built = build(&pocket(0.5, 0.0), "j", Part::Pocket).unwrap();
         assert_eq!(built.stock.through, 0.0);
-        assert!(!built.warnings.iter().any(|w| w.contains("as holes")));
+        assert!(!built.notes.iter().any(|w| w.contains("as holes")));
         assert!(!built.before.iter().any(|w| w.contains("spoilboard")));
 
         // An island in a shape cut through comes loose.
@@ -8113,7 +8129,7 @@ pub(crate) mod tests {
         let cuts = cuts(&preview.built);
         let bottom = cuts.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
         assert!((bottom + 6.2).abs() < 1e-9, "bottom at {bottom}");
-        let notes = preview.built.warnings.join(" | ");
+        let notes = preview.built.notes.join(" | ");
         assert!(notes.contains("tabs 4 mm wide and 1 mm thick"), "{notes}");
         let to_do = preview.built.before.join(" | ");
         assert!(to_do.contains("spoilboard"), "{to_do}");
@@ -8399,6 +8415,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn what_may_not_be_cut_as_drawn_is_kept_apart_from_what_the_file_does_as_asked() {
+        // A rectangle drilled: that it is no circle is to be checked; how
+        // deep the drill goes is only worth knowing.
+        let mut p = drill_project(Some(4.0), 0.0);
+        p.steps[0].region_ids = vec![0];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(built.warnings.iter().any(|w| w.contains("not a circle")), "{:?}", built.warnings);
+        assert!(built.warnings.iter().all(|w| !w.contains("The depth is")), "{:?}", built.warnings);
+        assert!(built.notes.iter().any(|w| w.contains("The depth is that of")), "{:?}", built.notes);
+        assert!(built.notes.iter().all(|w| !w.contains("circle")), "{:?}", built.notes);
+
+        // A chamfer asks for its edge to be cut first: something to do.
+        let p = op_project(Task::Chamfer {
+            start_depth: 0.0,
+            side: Side::Outside,
+            width: 1.5,
+            tip_clearance: DEFAULT_TIP_CLEARANCE,
+            tool_id: Some("t-vbit".into()),
+        });
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(built.before.iter().any(|w| w.starts_with("Run this after the edge has been cut.")), "{:?}", built.before);
+        assert!(built.warnings.iter().chain(&built.notes).all(|w| !w.contains("Run this after")));
+
+        // A joined file keeps the two apart too, each said for its step.
+        let joined = preview_combined(&p, &["j".to_string()]).unwrap().built;
+        assert_eq!(joined.warnings.len(), built.warnings.len());
+        assert_eq!(joined.notes.len(), built.notes.len());
+        assert!(joined.notes.iter().all(|w| w.contains(": ")));
+    }
+
+    #[test]
     fn a_chamfer_bevels_the_edge_to_its_width() {
         let tan = 30f64.to_radians().tan();
         // 1.5 mm is cut from one track; 6 mm is wider than the 60° bit's
@@ -8431,8 +8478,8 @@ pub(crate) mod tests {
             };
             let preview = preview(&p, "j", Part::Pocket).unwrap();
             assert_eq!(preview.problems, []);
-            let layered = preview.built.warnings.iter().any(|w| w.contains("layers"));
-            assert_eq!(layered, width > 3.0, "{:?}", preview.built.warnings);
+            let layered = preview.built.notes.iter().any(|w| w.contains("layers"));
+            assert_eq!(layered, width > 3.0, "{:?}", preview.built.notes);
             let map = &preview.map;
             // The grid's own step, up the slope of the bevel.
             let slack = 0.15 + map.cell / tan;
@@ -8479,7 +8526,7 @@ pub(crate) mod tests {
             p.tools[1].tip_angle = Some(90.0);
             p.tools[1].flute_length = Some(1.54);
             let preview = preview(&p, "j", Part::Pocket).unwrap();
-            assert!(preview.built.warnings.iter().any(|w| w.contains("layers")));
+            assert!(preview.built.notes.iter().any(|w| w.contains("layers")));
             assert_eq!(preview.problems, [], "{side:?}");
             // The bevel is cut, and the wood beyond it is left alone.
             let shape = rectangle();
@@ -8575,7 +8622,7 @@ pub(crate) mod tests {
         assert_eq!(two.built.stock.through, 0.2);
         assert!(two
             .built
-            .warnings
+            .notes
             .iter()
             .any(|w| w.starts_with("Outline: ")));
         // The file cuts what the two files cut one after the other.
@@ -9174,7 +9221,7 @@ pub(crate) mod tests {
         assert!(after.void_width < 0.1, "void {}", after.void_width);
         assert!((after.void_area - before.void_area).abs() < 0.05);
         // The file says so, and the V-bit does the cutting.
-        let notes = check.plug.built.warnings.join(" | ");
+        let notes = check.plug.built.notes.join(" | ");
         assert!(notes.contains("cut back along"), "{notes}");
         let plain = build(&vcarve_project(true), "j", Part::Plug).unwrap();
         assert!(check.plug.built.stats.cutting_length > plain.stats.cutting_length);
@@ -9200,7 +9247,7 @@ pub(crate) mod tests {
             after.built.stats.cutting_length,
             before.built.stats.cutting_length
         );
-        let said = after.built.warnings.join(" | ");
+        let said = after.built.notes.join(" | ");
         assert!(said.contains("0.02 mm") && said.contains("apart"), "{said}");
 
         // The face is judged where the inlay says.
@@ -9342,10 +9389,11 @@ pub(crate) mod tests {
             .filter(|s| s.rapid && s.from[2] < 0.0 && s.to[2] == 1.0)
             .count();
         assert_eq!(lifts, 6, "two lifts out of each hole between its pecks");
-        let notes = built.warnings.join(" | ");
+        let notes = built.notes.join(" | ");
         assert!(notes.contains("drills 2 mm at a time"), "{notes}");
         assert!(notes.contains("the holes are full width down to 4.1 mm"), "{notes}");
-        assert!(!notes.contains("drawn") && !notes.contains("circle"), "{notes}");
+        let checks = built.warnings.join(" | ");
+        assert!(!checks.contains("drawn") && !checks.contains("circle"), "{checks}");
 
         // The simulated hole has the drill's point at its bottom, and is as
         // wide as the drill above it.
@@ -9471,7 +9519,7 @@ pub(crate) mod tests {
             notes.contains("The shape is not a circle: it is drilled at its centre of area, 3 mm wide."),
             "{notes}"
         );
-        assert!(notes.contains("the hole is full width"), "{notes}");
+        assert!(built.notes.join(" | ").contains("the hole is full width"), "{:?}", built.notes);
         assert!(cuts(&built).iter().all(|q| distance([q[0], q[1]], [20.0, 15.0]) < 0.002));
 
         // Circles of another width come out as wide as the drill.
@@ -9490,11 +9538,11 @@ pub(crate) mod tests {
         assert!(notes.contains("One of the holes is drawn 5 mm wide"), "{notes}");
 
         // A hole no deeper than the point never gets its width.
-        let notes = build(&drill_project(Some(0.5), 0.0), "j", Part::Pocket)
+        let checks = build(&drill_project(Some(0.5), 0.0), "j", Part::Pocket)
             .unwrap()
             .warnings
             .join(" | ");
-        assert!(notes.contains("The drill's point is 0.9 mm long"), "{notes}");
+        assert!(checks.contains("The drill's point is 0.9 mm long"), "{checks}");
 
         // Shapes that overlap are a hole each, not one in the middle of both.
         let mut p = drill_project(Some(4.0), 0.0);
@@ -9661,7 +9709,7 @@ pub(crate) mod tests {
         assert_eq!(built.interpreted.dwells, [(1, 2.0); 6]);
         // The spindle keeps its speed: the S of a wait is its time.
         assert!(built.interpreted.segments.iter().all(|s| s.rpm == 8000));
-        let notes = built.warnings.join(" | ");
+        let notes = built.notes.join(" | ");
         assert!(notes.contains("waiting 2 seconds there"), "{notes}");
 
         // The waits are in the file's time, and in the drill's.
@@ -9698,7 +9746,7 @@ pub(crate) mod tests {
         // The point goes its own length deeper than the depth given.
         let lowest = cuts(built).iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
         assert!((lowest + 5.0 + point()).abs() < 1e-3, "{lowest}");
-        let notes = built.warnings.join(" | ");
+        let notes = built.notes.join(" | ");
         assert!(
             notes.contains("The depth is that of the full width: the drill's point goes on to 5.9 mm."),
             "{notes}"
@@ -9760,11 +9808,11 @@ pub(crate) mod tests {
             assert!((z + 3.0).abs() < 1e-6, "{z} at {x}");
         }
         assert_eq!(map.sample(11.8, 10.0).unwrap(), 0.0);
-        let notes = built.warnings.join(" | ");
-        assert!(notes.contains("only an end mill that cuts at its centre"), "{notes}");
-        assert!(notes.contains("The holes have a flat floor"), "{notes}");
+        let notes = built.notes.join(" | ");
+        assert!(built.warnings.join(" | ").contains("only an end mill that cuts at its centre"), "{:?}", built.warnings);
+        assert!(built.warnings.join(" | ").contains("The holes have a flat floor"), "{:?}", built.warnings);
         assert!(notes.contains("plunges 0.62 mm at a time"), "{notes}");
-        assert!(notes.contains("they come out as wide as the end mill"), "{notes}");
+        assert!(built.warnings.join(" | ").contains("they come out as wide as the end mill"), "{:?}", built.warnings);
         assert!(!notes.contains("point"), "{notes}");
         // The holes as cut are given to the drawing at the end mill's width.
         assert!(built.cuttable[0]

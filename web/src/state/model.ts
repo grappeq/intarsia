@@ -159,13 +159,21 @@ export function hasBacker(inlay: Task): boolean {
 /**
  * The step that saws the backer off an inlay's glued-in plug. What it leaves
  * standing starts at the saw gap: the saw runs somewhere in it, and at worst
- * right under the backer. Null for anything without a backer.
+ * right under the backer. Null where there is nothing to saw (see canSaw).
  */
 export function sawStep(owner: Step, existing: Step[]): Step | null {
-  if (!isInlay(owner.task) || !hasBacker(owner.task)) return null;
+  if (!canSaw(owner.task)) return null;
   let name = `Saw the backer off ${owner.name}`;
   for (let n = 2; existing.some((j) => j.name === name); n++) name = `Saw the backer off ${owner.name} ${n}`;
   return { id: newId(), name, material: owner.material, regionIds: [], task: { type: "saw", inlayId: owner.id, leave: sawRoom(owner.task) } };
+}
+
+/**
+ * Whether an inlay has a backer a saw step can be made for: one that does not
+ * lie below the stock's surface, since a saw cannot leave less than nothing.
+ */
+export function canSaw(inlay: Task): boolean {
+  return hasBacker(inlay) && sawRoom(inlay) >= 0;
 }
 
 /**

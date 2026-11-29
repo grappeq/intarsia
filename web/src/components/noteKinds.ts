@@ -1,0 +1,129 @@
+// What a made file's messages are about, by how the core words them: each
+// kind with a short title and a 16 by 16 symbol, for a row of marks.
+
+export interface NoteKind {
+  /** What the kind is called: on its mark's card, and as a check's line on a file's card. */
+  title: string;
+  /** What the core's sentence for it says. */
+  says: RegExp;
+  /** The symbol's path, on a 16 by 16 grid, drawn as a line. */
+  glyph: string;
+}
+
+const G = {
+  line: "M2 12l4-6 3 3 5-6",
+  narrow: "M2 3l5 5-5 5M14 3l-5 5 5 5",
+  outside: "M2 4h7v8H2zM8 8h6M12 6l2 2-2 2",
+  unknown: "M6 5.5a2 2 0 1 1 2.8 1.8C8 7.7 8 8.3 8 9.5M8 12.5v.5",
+  unused: "M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0M4.5 11.5l7-7",
+  corner: "M2 14V7a5 5 0 0 1 5-5h7v12z",
+  overlap: "M2 2h8v8H2zM6 6h8v8H6z",
+  outline: "M3 3h10v10H3zM8 3v10",
+  square: "M3 3h10v10H3z",
+  astray: "M2 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 3v10",
+  width: "M4 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M1 8h3M12 8h3",
+  tabs: "M2 6h12M2 10h12M6 6v4M10 6v4",
+  order: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3",
+  high: "M2 13h12M5 9h6V4H5z",
+  saw: "M2 10l2-3 2 3 2-3 2 3 2-3 2 3",
+  plunge: "M8 2v10M5 9l3 3 3-3M3 14h10",
+  warn: "M8 3v6M8 12v.5",
+  info: "M8 7v5M8 4v.5",
+  row: "M2 4h12M2 8h12M2 12h8",
+  flip: "M8 2v12M6 4L2 12h4zM10 4l4 8h-4z",
+  passes: "M2 4h12M2 7h12M2 10h12M2 13h12",
+  slow: "M8 2a6 6 0 1 0 .1 0M8 5v3l2 2",
+  depth: "M3 2v12M1 14h4M7 3h6l-3 6z",
+  layers: "M2 13l12-10M2 9l8-7M6 14l8-7",
+  peck: "M8 2v12M5 5h6M5 9h6",
+};
+
+/** What may not come out as drawn or meant: shown openly. */
+export const CHECKS: NoteKind[] = [
+  { title: "Open lines left out", says: /open lines? (?:is|are) left out/, glyph: G.line },
+  { title: "Too narrow for the plug", says: /too narrow for the plug to seat/, glyph: G.narrow },
+  { title: "Shapes outside the stock", says: /lie outside the stock/, glyph: G.outside },
+  { title: "Flute length unknown", says: /flute length of .* is unknown/, glyph: G.unknown },
+  { title: "A tool is not used", says: /so it is not used/, glyph: G.unused },
+  { title: "Not cut as drawn", says: /cannot follow the drawing exactly|of the shapes is not cut/, glyph: G.corner },
+  { title: "The insert does not fit", says: /overlaps the base board/, glyph: G.overlap },
+  { title: "Cut on the outlines", says: /are cut on their outlines/, glyph: G.outline },
+  { title: "Not a circle", says: /not (?:a circle|circles):/, glyph: G.square },
+  { title: "A hole lands outside its shape", says: /bent round (?:its|their) centre of area/, glyph: G.astray },
+  { title: "Not drilled as wide as drawn", says: / drawn [\d.]+(?: to [\d.]+)? mm wide, but /, glyph: G.width },
+  { title: "No tabs", says: /too short for tabs/, glyph: G.tabs },
+  { title: "Glued in before its pocket", says: /is cut later in the list/, glyph: G.order },
+  { title: "Sits higher than designed", says: /higher than designed/, glyph: G.high },
+  { title: "Nothing to saw off", says: /nothing to saw off/, glyph: G.saw },
+  { title: "The facing starts in the wood", says: /into the wood at once/, glyph: G.plunge },
+  { title: "Needs an end mill that cuts at its centre", says: /is plunged straight down/, glyph: G.plunge },
+  { title: "Not drilled to full width", says: /drill's point is .* long, so a hole this shallow/, glyph: G.depth },
+];
+/** A check the table does not know: its line is the core's sentence itself. */
+export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };
+
+/** What the file does as asked: kept small. */
+export const NOTES: NoteKind[] = [
+  { title: "Cutting settings", says: /runs its .* row:/, glyph: G.row },
+  { title: "Tool barely used", says: /removes only/, glyph: G.unused },
+  { title: "Mirrored", says: /mirrored: glue/, glyph: G.flip },
+  { title: "Inserts cut out", says: /cuts the inserts out/, glyph: G.corner },
+  { title: "Tabs", says: /\d+ tabs [\d.]+ mm wide/, glyph: G.tabs },
+  { title: "Passes", says: /takes passes .* apart/, glyph: G.passes },
+  { title: "Slower floor", says: /flat floor on its own/, glyph: G.slow },
+  { title: "Room for glue", says: /to leave room for glue/, glyph: G.narrow },
+  { title: "Cut through", says: /cut right through as holes/, glyph: G.plunge },
+  { title: "Above the surface", says: /above the stock's surface/, glyph: G.high },
+  { title: "Past the area", says: /beyond it\.$/, glyph: G.outside },
+  { title: "Hole depth", says: /The depth is that of/, glyph: G.depth },
+  { title: "Pecking", says: / at a time, its depth per pass/, glyph: G.peck },
+  { title: "Layers", says: /bevels .* from one track/, glyph: G.layers },
+];
+export const OTHER_NOTE: NoteKind = { title: "Note", says: /./, glyph: G.info };
+
+/**
+ * A joined file says each thing after the name of the step it is for:
+ * `"Pocket 1: Put a spoilboard…"`. With the steps' names that is taken off
+ * whatever the sentence begins with; without them, only before a capital,
+ * as a sentence of its own may hold a colon early on.
+ */
+export function bare(text: string, names: string[] = []): string {
+  const name = names.filter((n) => n && text.startsWith(`${n}: `)).sort((a, b) => b.length - a.length)[0];
+  if (name !== undefined) return text.slice(name.length + 2);
+  return text.replace(/^[^:]{1,60}: (?=[A-Z])/, "");
+}
+
+/** The kind a sentence is of, or `other`. */
+export function kindOf<K extends { says?: RegExp; begins?: RegExp }>(sentence: string, kinds: K[], other: K): K {
+  return kinds.find((k) => (k.says ?? k.begins)!.test(sentence)) ?? other;
+}
+
+/**
+ * The sentences by kind, in the order the kinds first come, each said once.
+ * With `alone`, a sentence of no known kind stands by itself, under its
+ * own words; else all of them go under `other`. `names` are the steps'
+ * names a joined file may say them after.
+ */
+export function byKind<K extends { title: string; says?: RegExp; begins?: RegExp }>(
+  texts: string[],
+  kinds: K[],
+  other: K,
+  alone = false,
+  names: string[] = [],
+): { kind: K; title: string; sentences: string[] }[] {
+  const out: { kind: K; title: string; sentences: string[] }[] = [];
+  for (const text of texts) {
+    const sentence = bare(text, names);
+    const kind = kindOf(sentence, kinds, other);
+    const title = alone && kind === other ? sentence : kind.title;
+    const found = out.find((g) => g.kind === kind && g.title === title);
+    if (!found) out.push({ kind, title, sentences: [sentence] });
+    else if (!found.sentences.includes(sentence)) found.sentences.push(sentence);
+  }
+  return out;
+}
+
+/** How many lines of checks a file's card shows for these sentences. */
+export function checkCount(texts: string[]): number {
+  return byKind(texts, CHECKS, OTHER_CHECK, true).length;
+}

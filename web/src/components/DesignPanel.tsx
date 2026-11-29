@@ -33,7 +33,7 @@ import {
   backerShort,
   glueOf,
   glueStep,
-  hasBacker,
+  canSaw,
   inlayMargin,
   insertAfter,
   isByHand,
@@ -66,6 +66,7 @@ import { FilletIcon, StepIcon } from "./icons";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
 import { Grip, useSortable } from "./sortable";
 import { ArrangePanel } from "./ArrangePanel";
+import { byHandFacing, facingDepthMin } from "./facingNumbers";
 import { NumberField } from "./NumberField";
 import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
@@ -414,7 +415,7 @@ function StepsSection({ design }: { design: Design }) {
       },
     });
   // The backers that can be sawn off: of plugs that are glued in, and not sawn off yet.
-  const unsawn = project.steps.filter((j) => hasBacker(j.task) && glueOf(j, project.steps) && !sawOf(j, project.steps));
+  const unsawn = project.steps.filter((j) => canSaw(j.task) && glueOf(j, project.steps) && !sawOf(j, project.steps));
   const pickedSawn = unsawn.filter((j) => j.regionIds.some((id) => selection.includes(id)));
   const toSaw = pickedSawn.length > 0 ? pickedSawn : unsawn;
   const addSaws = (inlays: Step[]) =>
@@ -555,7 +556,7 @@ function StepsSection({ design }: { design: Design }) {
                 className="choice"
                 disabled={toSaw.length === 0}
                 aria-expanded={toSaw.length > 1 ? picking === "saw" : undefined}
-                title={toSaw.length === 0 ? "For a plug on a backer that has its glue-up in the list, and is not sawn off yet." : OPERATION_HINTS.saw}
+                title={toSaw.length === 0 ? "For a glued-in plug whose backer is not below the stock's surface, and not sawn off yet." : OPERATION_HINTS.saw}
                 onClick={() => byHand("saw")}
                 onPointerEnter={() => setAbout("saw")}
                 onPointerLeave={() => setAbout(null)}
@@ -988,6 +989,7 @@ function HandEditor({ step }: { step: Step }) {
                 <NumberField
                   label="Left standing above the surface"
                   unit="mm"
+                  min={0}
                   value={task.leave}
                   onChange={(v) => v !== undefined && dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: { ...task, leave: v } }) })}
                   hint={
@@ -1070,7 +1072,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
           checked={listed}
           // By hand, the field starts from what the list gave.
           onChange={(e) =>
-            onChange(e.target.checked ? { aboveAuto: true, startDepth: undefined } : { aboveAuto: undefined, above: round2(height ?? inlay.above), depth: Math.max(inlay.depth, -(height ?? inlay.above)) })
+            onChange(e.target.checked ? { aboveAuto: true, startDepth: undefined } : { aboveAuto: undefined, ...byHandFacing(height ?? inlay.above, inlay.depth) })
           }
         />
         Take the start from the wood the list leaves above the surface
@@ -1087,8 +1089,8 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
           onFocusChange={(focused) => mark(startAt < 0 ? "start" : "above")(focused)}
         />
         {/* The cut cannot end above where it starts. */}
-        <NumberField label="Depth below the surface" unit="mm" min={listed && height === null ? -Infinity : start > 0 ? -Infinity : -above} value={inlay.depth} onChange={(v) => v !== undefined && onChange({ depth: v })} help="facingDepth" onFocusChange={mark("depth")} />
-        {!whole && <NumberField label="Margin" unit="mm" value={margin} disabled={follows} onChange={(v) => v !== undefined && onChange({ margin: v })} onFocusChange={mark("margin")} />}
+        <NumberField label="Depth below the surface" unit="mm" min={facingDepthMin(listed, height, start, above)} value={inlay.depth} onChange={(v) => v !== undefined && onChange({ depth: v })} help="facingDepth" onFocusChange={mark("depth")} />
+        {!whole && <NumberField label="Margin" unit="mm" min={0} value={margin} disabled={follows} onChange={(v) => v !== undefined && onChange({ margin: v })} onFocusChange={mark("margin")} />}
       </div>
       {start > 0 && (listed || inlay.above > 0) ? (
         // Only a file written elsewhere has both: typing the start, or ticking the box, keeps one.
@@ -1572,7 +1574,7 @@ function StepEditor({ step }: { step: InlayStep }) {
           {inlay.type === "vcarve" ? (
             <div className="row">
               <NumberField label="Engagement" unit="mm" min={0.01} value={inlay.engagementDepth} onChange={(v) => v !== undefined && setInlay({ engagementDepth: v })} onFocusChange={mark("engagement")} />
-              <NumberField label="Glue gap" unit="mm" value={inlay.glueGap} onChange={(v) => v !== undefined && setInlay({ glueGap: v })} onFocusChange={mark("glue")} />
+              <NumberField label="Glue gap" unit="mm" min={0} value={inlay.glueGap} onChange={(v) => v !== undefined && setInlay({ glueGap: v })} onFocusChange={mark("glue")} />
               <NumberField label="Saw gap" unit="mm" min={0.01} value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
             </div>
           ) : (
@@ -1580,7 +1582,7 @@ function StepEditor({ step }: { step: InlayStep }) {
               <div className="row">
                 <NumberField label="Pocket depth" unit="mm" min={0.01} value={inlay.pocketDepth} onChange={(v) => v !== undefined && setInlay({ pocketDepth: v })} onFocusChange={mark("pocket")} />
                 <NumberField label={inlay.insertStyle === "backer" ? "Plug board" : "Insert thickness"} unit="mm" min={0.01} value={inlay.insertThickness} onChange={(v) => v !== undefined && setInlay({ insertThickness: v })} onFocusChange={mark("insert")} />
-                <NumberField label="Fit allowance" unit="mm" value={inlay.allowance} onChange={(v) => v !== undefined && setInlay({ allowance: v })} />
+                <NumberField label="Fit allowance" unit="mm" min={0} value={inlay.allowance} onChange={(v) => v !== undefined && setInlay({ allowance: v })} />
               </div>
               <p className="hint">
                 The allowance is the gap all round: half comes off the insert, half is added to the pocket.{" "}
@@ -1720,7 +1722,7 @@ function StepEditor({ step }: { step: InlayStep }) {
                 <div className="row">
                   <NumberField label="Margin" unit="mm" min={0.01} value={inlay.insertMargin} onChange={(v) => v !== undefined && setInlay({ insertMargin: v })} />
                   {inlay.insertStyle === "backer" && (
-                    <NumberField label="Saw gap" unit="mm" value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
+                    <NumberField label="Saw gap" unit="mm" min={0} value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
                   )}
                 </div>
               </>

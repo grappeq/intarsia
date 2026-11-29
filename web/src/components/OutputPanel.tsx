@@ -6,8 +6,10 @@ import { useApp, useDispatch, type Stage } from "../state/store";
 import { tasks } from "../state/tasks";
 import { generateKey, isCancelled, remakeOutput } from "../state/work";
 import { downloadText } from "../util/files";
+import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
+import { cleanStatus, fileFacts, formatMinutes } from "./fileStatus";
+import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
-import { ToolRack } from "./ProjectTools";
 
 export { partName, partsOf };
 
@@ -197,9 +199,8 @@ function boardName(part: Part, step: Step): string {
 /** One file as it came out: its checks, its numbers and its download. */
 function PartCard(props: { name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
-  const { project } = useApp();
   const { built } = preview;
-  const tools = built.stats.perTool;
+  const clean = cleanStatus(checkCount(built.warnings));
   return (
     <section className="card">
       <header className="card-head">
@@ -208,6 +209,9 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
           Show in 3D
         </button>
       </header>
+      <p className="hint file-facts">
+        {board} {fileFacts(built.stock, built.stats)}
+      </p>
 
       {preview.problems.length > 0 ? (
         <div className="callout error" role="alert">
@@ -221,34 +225,8 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
           </ul>
         </div>
       ) : (
-        <p className="ok">Simulated without problems.</p>
+        <p className={clean.className}>{clean.text}</p>
       )}
-
-      <dl className="stats">
-        <dt>{board}</dt>
-        <dd>
-          {mm(built.stock.width)} × {mm(built.stock.height)} × {fmt(built.stock.thickness)} mm
-        </dd>
-        <dt>Time</dt>
-        <dd>
-          {built.stats.toolChangeMinutes > 0
-            ? `about ${formatMinutes(built.stats.minutes + built.stats.toolChangeMinutes)}, with ${built.stats.toolChanges === 1 ? "loading the tool" : `${built.stats.toolChanges} tool changes`}`
-            : `about ${formatMinutes(built.stats.minutes)}, plus ${built.stats.toolChanges === 1 ? "loading the tool" : `${built.stats.toolChanges} tool changes`}`}
-          {built.stock.through > 0 ? `; cuts ${fmt(built.stock.through)} mm past the bottom` : ""}
-        </dd>
-        <dt>{tools.length === 1 ? "Tool" : "Tools"}</dt>
-        <dd>
-          <ToolRack project={project} only={tools.map((t) => t.number)} small />
-          <ol className="tool-times">
-            {tools.map((t) => (
-              <li key={t.number}>
-                T{t.number} {t.name}
-                {tools.length > 1 && <span className="muted">, {formatMinutes(t.minutes)}</span>}
-              </li>
-            ))}
-          </ol>
-        </dd>
-      </dl>
 
       <FileNotes built={built} />
 
@@ -262,35 +240,19 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
   );
 }
 
-/** A length to two decimals, without trailing zeros. */
 /**
- * What a file asks of whoever runs it, and what is worth knowing about it.
- * What to do is shown; the notes wait until they are asked for.
+ * What a file asks of whoever runs it, and what is worth knowing about it:
+ * what to check, open, then what to do and the notes, as marks.
  */
 export function FileNotes({ built }: { built: Built }) {
   return (
     <>
-      {built.before.length > 0 && (
-        <div className="before-cut">
-          <h4>Before cutting</h4>
-          <ul className="notes">
-            {built.before.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {built.warnings.length > 0 && (
-        <details className="more">
-          <summary>
-            {built.warnings.length} note{built.warnings.length === 1 ? "" : "s"} on what it cuts
-          </summary>
-          <ul className="notes plain">
-            {built.warnings.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        </details>
+      <CheckLines texts={built.warnings} />
+      {(built.before.length > 0 || built.notes.length > 0) && (
+        <p className="file-marks">
+          <BeforeCut texts={built.before} />
+          <NoteMarks texts={built.notes} />
+        </p>
       )}
     </>
   );
@@ -371,9 +333,4 @@ function FlatFitNumbers({ fit, backer }: { fit: NonNullable<PocketPreview["built
   );
 }
 
-export function formatMinutes(minutes: number): string {
-  if (minutes < 1) return "under a minute";
-  const whole = Math.round(minutes);
-  if (whole < 60) return `${whole} min`;
-  return `${Math.floor(whole / 60)} h ${whole % 60} min`;
-}
+export { formatMinutes };

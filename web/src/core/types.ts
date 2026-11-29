@@ -610,8 +610,10 @@ export interface Built {
   stats: BuildStats;
   /** What to do before the file is run: each one thing to do, said first. */
   before: string[];
-  /** What is worth knowing about what the file cuts, which asks for nothing. */
+  /** What is worth checking before the file is run: where what it cuts may not be what was drawn or meant. */
   warnings: string[];
+  /** What the file does as it was asked to, worth knowing but asking for nothing. */
+  notes: string[];
 }
 
 /** How a simulated plug sits in its simulated pocket. Lengths in mm. */

@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 import { Tip } from "./HelpTip";
+import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind } from "./noteKinds";
 
 /** A picture's frame, as the help cards have it: 160 by 90. */
 function Frame(props: { children: ReactNode }) {
@@ -75,40 +76,84 @@ interface Kind {
   picture?: ReactNode;
 }
 
-const KINDS: Kind[] = [
+export const KINDS: Kind[] = [
   { title: "Spoilboard", begins: /^Put a spoilboard/, glyph: "M2 5h12v3H2zM1 11h14v3H1z", picture: SPOILBOARD },
   { title: "Tape", begins: /^Hold .* down with tape/, glyph: "M2 11l9-9 3 3-9 9z", picture: TAPE },
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },
+  { title: "Edge first", begins: /^Run this after the edge has been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
 ];
-const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };
+export const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };
 
-/** A joined file says each thing after the name of the step it is for: `"Pocket 1: Put a spoilboard…"`. */
-const bare = (text: string) => text.replace(/^[^:]{1,60}: (?=[A-Z])/, "");
-
-export function BeforeCut({ texts }: { texts: string[] }) {
-  if (texts.length === 0) return null;
-  // One mark for each kind of thing, with what there is to say of it, each said once.
-  const said = new Map<Kind, string[]>();
-  for (const text of texts) {
-    const sentence = bare(text);
-    const kind = KINDS.find((k) => k.begins.test(sentence)) ?? OTHER;
-    const list = said.get(kind) ?? [];
-    if (!list.includes(sentence)) list.push(sentence);
-    said.set(kind, list);
-  }
+/** A row of marks under a name, one for each kind of thing, with a card that says it. */
+function Marks<K extends { title: string; glyph: string; picture?: ReactNode }>(props: { name: string; className: string; texts: string[]; kinds: K[]; other: K; names?: string[] }) {
+  if (props.texts.length === 0) return null;
   return (
-    <span className="before-marks">
-      Before cutting
-      {[...said].map(([kind, sentences]) => (
+    <span className={`${props.className}s`}>
+      {props.name}
+      {byKind(props.texts, props.kinds, props.other, false, props.names).map(({ kind, sentences }) => (
         <Tip
           key={kind.title}
-          className="before-mark"
-          label={`Before cutting: ${kind.title}`}
+          className={props.className}
+          label={`${props.name}: ${kind.title}`}
           mark={<Glyph d={kind.glyph} />}
           entry={{ title: kind.title, text: sentences.join(" "), picture: kind.picture }}
         />
       ))}
     </span>
+  );
+}
+
+/** `names`: the steps' names a joined file says each thing after. */
+export function BeforeCut({ texts, names }: { texts: string[]; names?: string[] }) {
+  return <Marks name="Before cutting" className="before-mark" texts={texts} kinds={KINDS} other={OTHER} names={names} />;
+}
+
+/** What may not come out as drawn or meant, as marks. */
+export function CheckMarks({ texts, names }: { texts: string[]; names?: string[] }) {
+  return <Marks name="Check" className="check-mark" texts={texts} kinds={CHECKS} other={OTHER_CHECK} names={names} />;
+}
+
+/** What the file does as asked, as quiet marks. */
+export function NoteMarks({ texts }: { texts: string[] }) {
+  return <Marks name="Notes" className="note-mark" texts={texts} kinds={NOTES} other={OTHER_NOTE} />;
+}
+
+/**
+ * What may not come out as drawn or meant, one line for each kind, open to
+ * read: its mark and title, the whole line a card with what the file says.
+ * One of no known kind is its own sentence.
+ */
+export function CheckLines({ texts }: { texts: string[] }) {
+  if (texts.length === 0) return null;
+  return (
+    <ul className="check-lines">
+      {byKind(texts, CHECKS, OTHER_CHECK, true).map(({ kind, title, sentences }) => (
+        <li key={title}>
+          {kind === OTHER_CHECK ? (
+            <span className="check-line">
+              <span className="check-mark" aria-hidden="true">
+                <Glyph d={kind.glyph} />
+              </span>
+              {title}
+            </span>
+          ) : (
+            <Tip
+              className="check-line"
+              label={`Check: ${title}. ${sentences.join(" ")}`}
+              mark={
+                <>
+                  <span className="check-mark" aria-hidden="true">
+                    <Glyph d={kind.glyph} />
+                  </span>
+                  {title}
+                </>
+              }
+              entry={{ title, text: sentences.join(" ") }}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

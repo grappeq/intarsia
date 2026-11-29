@@ -132,6 +132,7 @@ function noFile(project: Project, thickness: number): Built {
     stats: { lines: 0, cuttingLength: 0, minutes: 0, tools: [], toolChanges: 0, toolChangeMinutes: 0, perTool: [] },
     before: [],
     warnings: [],
+    notes: [],
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, FlatInlay, Profile, Project, Step, Tool, VcarveInlay } from "../core/types";
-import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, grooveWidth, grooveDepth, grooveReach, contourSettingsProblem, contourWithTool, contourAsSaid, startingKind, startingWithSettings, drillReach, STEP_LABELS, CUTTING_KINDS } from "./model";
+import { copyName, duplicateProject, duplicateStep, newProject, DEFAULT_SETUP, STARTER_NOTE, addDrawing, addStarter, fileNumbers, flushTrim, aboveOrBelow, sawRoom, glueOf, glueStep, inlayMargin, insertAfter, sawOf, canSaw, sawStep, isByHand, isInlay, isSuppressed, withSuppressed, stepToolIds, missingFor, newStep, normaliseDesign, regionOwners, relinkTools, renumberTool, forgetTool, toolNumbers, toolSnapshots, standingPart, trimFacing, trimOf, withoutStep, withoutOrphans, changedCount, defaultProfile, missingSettings, stepMaterial, stepMaterials, withDefaultProfile, radiusMismatch, backerOf, backerShort, tabThicknessOn, insertCutter, fittedDepth, drillPoint, drillSection, drawnDiameter, matchingDrill, drillingTool, drillSettingsProblem, tooDeepFor, grooveWidth, grooveDepth, grooveReach, contourSettingsProblem, contourWithTool, contourAsSaid, startingKind, startingWithSettings, drillReach, STEP_LABELS, CUTTING_KINDS } from "./model";
 
 const square = (id: number, x: number, y: number, size: number) => ({
   id,
@@ -306,6 +306,12 @@ describe("steps", () => {
     // 2 mm down the backer lies below the stock's surface: no room.
     Object.assign(inlay.task, { startDepth: 2 });
     expect(sawRoom(inlay.task)).toBe(-0.5);
+    // The core refuses a saw that leaves less than nothing, so none is made.
+    expect([canSaw(inlay.task), sawStep(inlay, [inlay])]).toEqual([false, null]);
+    // Level with the surface it leaves nothing standing, which the core takes.
+    Object.assign(inlay.task, { startDepth: 1.5 });
+    expect(sawStep(inlay, [inlay])!.task).toMatchObject({ leave: 0 });
+    Object.assign(inlay.task, { startDepth: 2 });
     expect(aboveOrBelow(-0.97)).toBe("0.97 mm below");
     expect(aboveOrBelow(2)).toBe("2 mm above");
     // A facing over the inlay's shapes that starts below the surface is its trim only below it in the list:

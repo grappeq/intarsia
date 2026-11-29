@@ -943,12 +943,19 @@ checks them. For each file the panel shows:
 
 - whether the simulation found a problem (a rapid move through wood, a cut below the
   board, a cut deeper than the tool's flutes). Do not run a file that has one;
-- the size of board it needs, the time per tool and the number of tool changes;
-- **Before cutting**: what the file asks of you before it is run, each line one thing to
-  do, such as a spoilboard to put under the board, a part to hold down with tape or
-  clamps to keep clear;
-- notes on what it cuts, closed until opened: what a tool could not reach, how many tabs
-  are left, which row a tool runs.
+- in one line, the size of board it needs, the time and the tools;
+- what to check, one line for each, open: where what it cuts may not be what was drawn
+  or meant, such as a hole that lands outside its shape or corners a tool cannot reach.
+  Point at a line, or click it, for the whole of it. With nothing to check the file is
+  said to be simulated without problems;
+- **Before cutting** (amber marks): what the file asks of you before it is run, such as
+  a spoilboard to put under the board, a part to hold down with tape or clamps to keep
+  clear;
+- **Notes** (grey marks): what the file does as it was asked to, such as how many tabs
+  are left, how a drill pecks or which row a tool runs.
+
+The Export tab shows each file's checks and what to do before cutting as the same
+marks, and leaves the notes out.
 
 **Show in 3D** shows the simulated part. The simulation is run on the text of the G-code
 file itself, so what you see is what the file does. Curves are written as arcs (G2 and

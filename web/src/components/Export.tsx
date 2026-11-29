@@ -4,9 +4,10 @@ import { aboveOrBelow, isByHand, isInlay, stepColor } from "../state/model";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
 import { StepIcon } from "./icons";
-import { BeforeCut } from "./BeforeCut";
+import { BeforeCut, CheckMarks } from "./BeforeCut";
 import { FILES, joinedFile, stockCalledOff } from "../state/work";
-import { formatMinutes, partName } from "./OutputPanel";
+import { partName } from "./OutputPanel";
+import { aboutTime, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
 
@@ -31,7 +32,7 @@ interface Cut {
 }
 
 /** One line of the list: something to cut, or a step done by hand. */
-type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; seat: string; notes: string[]; at: number };
+type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; seat: string; notes: string[]; warnings: string[]; at: number };
 
 /** Everything there is to cut and to do, in the order to do it: a part is cut before the glue-up that needs it. */
 function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
@@ -71,6 +72,7 @@ function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
         color: inlay ? stepColor(inlay, steps) : undefined,
         seat: step.seat ? `Its top is ${aboveOrBelow(step.seat.above)} the surface.` : "",
         notes: step.errors,
+        warnings: step.warnings,
         at: index + 1,
       });
       return;
@@ -242,7 +244,7 @@ export function ExportList() {
             3D
           </button>
         )}
-        {(row.errors.length > 0 || row.problems > 0 || row.warnings.length > 0) && (
+        {(row.errors.length > 0 || row.problems > 0) && (
           <span className="export-notes">
             {row.errors.length > 0 && <span>Cannot be made: {row.errors.join(" ")}</span>}
             {row.problems > 0 && (
@@ -250,11 +252,9 @@ export function ExportList() {
                 The simulation found {row.problems} problem{row.problems === 1 ? "" : "s"}. Do not run this.
               </span>
             )}
-            {row.warnings.map((text) => (
-              <span key={text}>{text}</span>
-            ))}
           </span>
         )}
+        <CheckMarks texts={row.warnings} />
       </li>
     );
   };
@@ -270,7 +270,12 @@ export function ExportList() {
             <span className="export-file-name">{out.built ? out.built.fileName : out.errors.length > 0 ? "No file" : "Making the file…"}</span>
             <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
             {out.errors.length > 0 && <span className="export-notes">{out.errors.join(" ")}</span>}
-            {out.built && <BeforeCut texts={out.built.before} />}
+            {out.built && (out.built.warnings.length > 0 || out.built.before.length > 0) && (
+              <span className="export-marks">
+                <CheckMarks texts={out.built.warnings} names={made.steps.map((s) => s.name)} />
+                <BeforeCut texts={out.built.before} names={made.steps.map((s) => s.name)} />
+              </span>
+            )}
             {!out.built && out.errors.length === 0 && joining?.shown && (
               <div className="progress-bar" aria-hidden="true">
                 <span className="now" />
@@ -346,6 +351,7 @@ export function ExportList() {
                   </button>
                   <span className="muted">by hand</span>
                   {group.notes.length > 0 && <span className="export-notes">{group.notes.join(" ")}</span>}
+                  <CheckMarks texts={group.warnings} />
                 </li>
               ),
             )}
@@ -376,11 +382,15 @@ export function ExportList() {
                 ? "Nothing is ticked."
                 : waiting
                   ? "Making the files…"
-                  : `About ${formatMinutes(minutes)} of cutting. Tools: ${numbers.map((n) => `T${n}`).join(", ")}.`}
+                  : `${capital(aboutTime(minutes))} of cutting. Tools: ${numbers.map((n) => `T${n}`).join(", ")}.`}
             </span>
           </div>
         </>
       )}
     </section>
   );
+}
+
+function capital(text: string): string {
+  return text.replace(/^./, (c) => c.toUpperCase());
 }
