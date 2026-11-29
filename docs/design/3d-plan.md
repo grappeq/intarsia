@@ -237,6 +237,13 @@ is the test.
 `clear_after` is tied to one depth and keeps the walls back for a pass of their own, so
 the driver for levels stands beside it.
 
+A pocket to the model has a start and a greatest depth, as the owner asked on
+2026-11-29. The start is a pocket's start of today: the wood above it is gone already,
+and the levels begin there. The greatest depth is where it stops though the model goes
+deeper: no level lies below it. So a part can be cleared to the model in bands, one tool
+down to a depth and a longer one below it, and never deeper than a bit reaches. Without
+a greatest depth it goes down to the model everywhere.
+
 ### What finishes what
 
 - **Flat floors and upright walls** are finished by the flat-floored operations and their
@@ -422,15 +429,29 @@ The first four are decided; the rest are not.
      need it.
    - In which order a step cuts its shapes, by height or by place, is decided when it is
      built.
-8. **A hole right through the part: floor or waste** (before stage 3). As built it is
-   floor, below any height: a counterbore over it is a whole disc, and the cut that makes
-   the hole may start from the counterbore's floor. Over a wide window, a picture
-   frame's, that clears the whole window down to the step round it. The other way it is
-   waste, as a slot open to the side is: an area runs into it by its margin only, and a
-   wide hole keeps a core standing that the hole's own cut must start above.
-   Recommended: floor, with the other way for a hole wider than some width. A real part
-   asks for it already: the wallet back's window, under
-   [What the trial found](#what-the-trial-found).
+8. **A hole right through the part: floor or waste.** Decided by the owner on 2026-11-29:
+   floor, and what is selected says how deep. A shape is the whole outline of a pocket as
+   seen from above, with whatever is deeper inside it, and a step cuts it to its own
+   depth and no deeper. What is deeper inside it is a shape of its own: selected too, it
+   is cut to its own depth. So a counterbore selected alone is cleared as a whole disc,
+   also over the hole, down to the counterbore's floor; with the hole selected too, the
+   hole is cut right through.
+   - A hole right through is no case of its own: a pocket inside a pocket is the same.
+   - A shape inside another starts from that one's floor. That holds when the one round
+     it is cut first, in the same step or an earlier one; a step that would start in
+     wood that is still there says so, by the simulation.
+   - What it costs: over a wide window, a picture frame's or the wallet back's under
+     [What the trial found](#what-the-trial-found), the step round it is cleared across
+     the whole window down to the step's depth, wood that the window's own cut takes
+     anyway.
+   - Not chosen: waste, where an area runs into the hole by a margin only and a wide
+     hole keeps a core standing; and floor with waste for a hole wider than some width,
+     which was recommended. A step that leaves the holes right through out of its area
+     and cuts the rim alone is on the [roadmap](../roadmap.md), to be built when a part
+     asks for it.
+   - The window's own cut frees the wood inside it whichever way was chosen, thinner by
+     the step's depth here. A contour has tabs for that, and a pocket right through
+     leaves nothing loose.
 9. **How "to the model" is written in a pocket** (with stage 3, by decision 6). A
    pocket's depth is a number today. An older app must refuse a file that says "to the
    model" and not cut the number, so the file's version is raised. Stage 1 raised it
@@ -460,8 +481,8 @@ order to take them.
    contour, drilling and chamfer.
 4. **The check against the model.** What is left, what is cut into, and which faces no
    step reaches.
-5. **Pocket to the model.** Clearing by levels down to the model plus an allowance, with
-   the shank checked.
+5. **Pocket to the model.** Clearing by levels down to the model plus an allowance,
+   between a start and a greatest depth, with the shank checked.
 6. **Ball and tapered-ball tools.** In the simulation, the tool list and the feeds. It
    can be done at any time before stage 7, and is half of what the roadmap's tapered
    ball-nose bits for deep V inlays need: the other half is an inlay that cuts with one.
@@ -592,7 +613,7 @@ interpreter and the simulation.
       that lost its shapes says so
 - [x] A step's depth: a link, for a step on a model's shapes
 - [x] One depth to a step, or a depth to each shape: a depth to each shape
-- [ ] A hole right through the part: floor or waste
+- [x] A hole right through the part: floor, and what is selected says how deep
 - [ ] How "to the model" is written in a pocket
 - [ ] The kernel for finishing
 - [ ] A bull-nose end mill
@@ -716,6 +737,8 @@ interpreter and the simulation.
 - [ ] A part that does not fit the stock is refused when a step is built from it
 - [ ] The area at each flat height: closed ones as they are, open ones carried into the
       waste, islands kept
+- [ ] An area holds what is deeper inside it, a hole right through too, and a shape
+      inside another starts from that one's floor
 - [ ] The part's outline from above
 - [ ] Holes: drilled where they go through or end in a drill's point, areas otherwise
 - [ ] Level edges with a bevel or a rounding, with width and angle or radius
@@ -751,6 +774,8 @@ interpreter and the simulation.
 ### 5. Pocket to the model
 
 - [ ] "To the model" as a pocket's depth, with an allowance, in the project file
+- [ ] A start and a greatest depth: the levels begin at the start, where the wood above
+      is gone already, and none lies below the greatest depth though the model does
 - [ ] The levels: every stepdown, and the height of every flat face
 - [ ] The area at each level from the triangles, drawn in by the allowance
 - [ ] A driver for levels beside `clear_after`: each tool its levels from the top down,
