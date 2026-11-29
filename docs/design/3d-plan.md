@@ -347,6 +347,10 @@ The first four are decided; the rest are not.
      kept beside the model to save the making, where it can be thrown away at any time.
    - **In the browser** the store is a second one in the app's database, beside that of
      the projects, which holds bytes as they are.
+   - **In a folder and on a server** a model is a file of its own, `models/<fingerprint>.step`,
+     beside the projects, with no name: the part's name is in the project that places it.
+     A project kept there has its models kept there, and the browser's store is then a copy,
+     filled from the place when a model is wanted and not there.
    - **A model is removed** when a project is deleted for good and no other project uses
      it. Nothing is removed while a project is worked on, so undo finds its model.
    - **A project written to a file is one file, as now**, with a section added that holds
@@ -491,7 +495,7 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | The 3D view | `Viewer3D.tsx` | One surface from the heights, coloured by depth or by whose wood it is. |
 | A tool's length | `tools.rs` `Tool`; `sim/mod.rs` `rubbed` | Flutes, shoulder, shank and length are known. Stick-out and the holder are not. Wood is looked for above the flutes within the cutting width only. |
 | The machine's travel | `project.rs` `Machine` | X and Y only. |
-| Where a project is kept | `web/src/storage/` `db.ts`, `fs.ts`, `server.ts`, `sync.ts`; `inlay-server` `store.rs`, `api.rs` | One text per project in each of three places, compared whole to sync. Nothing beside it, and nothing that is not text. |
+| Where a project is kept | `web/src/storage/` `db.ts`, `fs.ts`, `server.ts`, `sync.ts`; `inlay-server` `store.rs`, `api.rs` | One text per project in each of three places, compared whole to sync. Beside it, in each place, the STEP files of its models, one file to a fingerprint: `placeModels.ts` is what puts them there and fetches them back. |
 | What the core holds | `web/src/core/coreClient.ts`, `worker.ts` | Calling off work ends the worker and starts another, and what the old one held is lost. |
 
 ## To learn on the machine
@@ -610,7 +614,7 @@ interpreter and the simulation.
 - [x] The app puts a model in the store when a STEP file is imported
 - [x] The app sweeps when it starts, keeping the open project's models and what was kept
       within a day, and only where the browser is the one place projects are kept in:
-      with a folder or a server it does not sweep, until stage 2 keeps their models there
+      with a folder or a server it does not sweep the browser, and stage 2 sweeps that place
 - [x] What is worked out from a model kept beside it, to be thrown away at any time
 - [x] Project file version 5: the model's fingerprint and the part's place, a migration,
       a fixture
@@ -651,11 +655,31 @@ interpreter and the simulation.
 
 ### 2. Models in every place
 
-- [ ] Models kept in a folder, beside the projects: a file to a fingerprint
-- [ ] Models kept on a server, the same way: saved, read, removed, backed up, with limits
-      of their own; in [api.md](../api.md) and [server.md](../server.md)
-- [ ] Models synced between places with the projects that use them
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] Models kept in a folder, beside the projects: a file to a fingerprint, in `models/`,
+      checked against its name when it is looked at, and written once
+- [x] Models kept on a server, the same way: saved, read, listed, removed by a sweep into
+      `backups/`, with limits of their own, 64 MiB for one model and 4 GiB for all; in
+      [api.md](../api.md) and [server.md](../server.md)
+- [x] A model is kept only if its bytes are right: on the server and in a folder a file
+      with other bytes than its name says is lacking, checked once for as long as the file
+      stays as it is, and put over when the model is put
+- [x] The limit for one model, 64 MiB, at import on the page and on the server alike, which
+      reads a body whole into memory; a model over it is never sent
+- [x] After a project is put in a folder or on a server, and when one is opened from it,
+      the models it names that the place lacks are put there from the browser's store; a
+      model that could not be put is owed and tried again, but a refusal the server words
+      is final for the visit, and what fails otherwise waits a minute
+- [x] A model wanted and not in the browser's store is fetched from the place, checked,
+      kept in the browser and read
+- [x] Models synced between places with the projects that use them: copied from the other
+      place, or from the browser's store
+- [x] The sweep in a place: the models no project kept there names, but those the open
+      project names and those kept within a day; it counts every project file there is
+      and takes nothing where it cannot look; run when the app starts, for the place in
+      use
+- [x] A project written to a file when the place cannot answer for a model: the model is
+      named as lacking and the project written
+- [x] Tests, agents, undo and docs, as under "In every stage"
 
 ### 3. Features as shapes with heights
 

@@ -156,3 +156,21 @@ describe("how two places stood when last synced", () => {
     expect(await readBase("browser", "folder")).toEqual({});
   });
 });
+
+describe("the browser as a place for models", () => {
+  it("has all four calls of a place, and keeps, finds, lacks and sweeps models as the browser's store does", async () => {
+    const { storeOf } = await load();
+    const browser = storeOf("browser");
+    for (const call of ["lackingModels", "getModel", "putModel", "sweepModels"] as const) expect(typeof browser[call], call).toBe("function");
+    const [a, b] = ["a".repeat(64), "b".repeat(64)];
+    const bytes = new Uint8Array([0x80, 0xff, 0x00]);
+    await browser.putModel({ fingerprint: a, name: "lid.step", bytes });
+    expect(await browser.getModel(a)).toMatchObject({ name: "lid.step", bytes });
+    expect(await browser.getModel(b)).toBeUndefined();
+    expect(await browser.lackingModels([a, b, b])).toEqual([b]);
+    // Kept a moment ago: not swept before then.
+    expect(await browser.sweepModels([], 0)).toEqual([]);
+    expect(await browser.sweepModels([], Infinity)).toEqual([a]);
+    expect(await browser.lackingModels([a])).toEqual([a]);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, ModelCheck, Project } from "../core/types";
-import { bringModel, inOrder, isDrawingName, isModelName, sizeFault, type Bringing } from "./bring";
+import { bringModel, bytesFault, inOrder, isDrawingName, isModelName, MOST_MODEL_BYTES, sizeFault, type Bringing } from "./bring";
 import type { ReadPart } from "./reader";
 
 const fp = (digit: string) => digit.repeat(64);
@@ -113,11 +113,21 @@ describe("a STEP file brought into a project", () => {
     expect(sizeFault([100_000, 60, 12])).toBeNull();
   });
 
+  it("is refused before it is read or kept when it is larger than a server keeps a model: 64 MB", async () => {
+    expect(MOST_MODEL_BYTES).toBe(67_108_864);
+    const { to, state } = app(project("p1", design()));
+    const large = { name: "engine.step", bytes: new Uint8Array(MOST_MODEL_BYTES + 1).fill(97) };
+    await expect(bringModel(large, to)).rejects.toThrow("engine.step cannot be brought in: it is larger than 64 MB, the most a model may be.");
+    expect(state.did).toEqual([]);
+    expect(state.kept.size).toBe(0);
+    expect(bytesFault(MOST_MODEL_BYTES)).toBeNull();
+  });
+
   it("is what a placed part was waiting for when the project uses it and the store had it not: kept, and not placed again", async () => {
     const waiting = design({ models: [{ id: 4, fingerprint: fp("a"), name: "bracket.step", up: "+z", at: [10, 10], size: [80, 60, 12] }] });
     const { to, state } = app(project("p1", waiting));
     const brought = await bringModel(file("copy of bracket.stp"), to);
-    expect(brought).toEqual({ how: "awaited", fingerprint: fp("a"), text: "copy of bracket.stp is the STEP file this project's part was waiting for. It is kept in this browser now." });
+    expect(brought).toEqual({ how: "awaited", fingerprint: fp("a"), text: "copy of bracket.stp is the STEP file this project's part was waiting for. It is kept now." });
     expect(state.did).toEqual(["read", "keep"]);
     expect(state.kept.has(fp("a"))).toBe(true);
     expect(state.open.design?.models?.length).toBe(1);

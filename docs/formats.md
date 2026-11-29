@@ -418,8 +418,34 @@ its models put in. The core takes no notice of the section. A file without it, f
 project that has models, opens all the same: the app is to ask for the STEP files it
 lacks.
 
-The app does not yet write or open such files: the workings are there
-(`web/src/storage/modelFile.ts`), and the importer of STEP files brings them into use.
+The app writes and opens such files: the workings are in `web/src/storage/modelFile.ts`.
+
+#### Models in a folder and on a server
+
+A folder the app was given and the server's data folder keep models the same way, beside
+`projects/`:
+
+```
+models/<fingerprint>.step                  a STEP file's bytes, exactly as they are
+backups/model-<stamp>-<fingerprint>.step   a model that a sweep took away
+```
+
+- `<fingerprint>` is the 64 digits of the project's `fingerprint`, and `<stamp>` is that of
+  the other backups, `YYYYMMDD-HHMMSS-mmm`, UTC.
+- A model has no name there: the name of a part is in the project that places it.
+- A model is written once. Putting one that is there changes nothing, unless its file is
+  not what its name says, which is written over.
+- A model is taken as kept only when its bytes hash to its fingerprint. Bytes read from a
+  folder or a server are checked before they are trusted, since anything can change a file
+  in a folder.
+- A sweep moves to `backups/` the models that no project under `projects/` names and that
+  the caller did not ask to keep, and whose file was last written before the time it
+  gave. It takes nothing when a project file there cannot be looked into or read. Model
+  backups older than 60 days are dropped when a sweep runs. Projects in `backups/` do
+  not count as using a model.
+- One model may be 64 MiB (67108864 bytes), and all models on a server 4 GiB.
+
+The server's routes for models are in [api.md](api.md).
 
 ### Region
 

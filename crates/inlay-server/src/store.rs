@@ -6,21 +6,30 @@
 //! it. `projects/` holds one project file per project, named by its id, in
 //! the folders the user files them in: a folder of the app is a folder
 //! there, and a project is moved by renaming its file. `settings.json`
-//! holds what the app keeps besides: one text per key. A write goes to a
-//! temporary file that is then renamed over the file it replaces, so a
-//! reader or a file-level backup never sees half a file.
+//! holds what the app keeps besides: one text per key. `models/` holds the
+//! 3D models the projects place, each a STEP file's bytes named by their
+//! fingerprint. A write goes to a temporary file that is then renamed over
+//! the file it replaces, so a reader or a file-level backup never sees half
+//! a file.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use inlay_core::model::is_fingerprint;
 use sha2::{Digest, Sha256};
 
 pub const FILE_NAME: &str = "tools.json";
 const BACKUPS: &str = "backups";
 const PROJECTS: &str = "projects";
 const SETTINGS: &str = "settings.json";
+const MODELS: &str = "models";
+/// How long a model a sweep took away is kept in `backups/`.
+const MODEL_BACKUP_DAYS: u64 = 60;
 /// The newest backups, all kept.
 pub const KEEP_NEWEST: usize = 30;
 /// Of the backups older than those: the last of each day, for this many days.
@@ -28,6 +37,12 @@ pub const KEEP_DAYS: usize = 60;
 
 pub struct Store {
     dir: PathBuf,
+    /// Of each model whose bytes were hashed: its file's size and time of
+    /// writing then, and whether the bytes were what its name says. Asked
+    /// again while the two stay the same, a model is not hashed again.
+    checked: Mutex<HashMap<String, (u64, SystemTime, bool)>>,
+    /// How many times a model's bytes were hashed.
+    hashed: AtomicUsize,
 }
 
 /// The tool file as it is on disk.
@@ -73,6 +88,14 @@ pub struct Backup {
     pub size: u64,
 }
 
+/// A model as it is kept: its fingerprint, how many bytes it has, and
+/// when its file was written, in milliseconds since 1970.
+pub struct KeptModel {
+    pub fingerprint: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
 pub fn token_of(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -86,8 +109,11 @@ impl Store {
     pub fn open(dir: &Path, empty: &str) -> io::Result<Store> {
         fs::create_dir_all(dir.join(BACKUPS))?;
         fs::create_dir_all(dir.join(PROJECTS))?;
+        fs::create_dir_all(dir.join(MODELS))?;
         let store = Store {
             dir: dir.to_path_buf(),
+            checked: Mutex::new(HashMap::new()),
+            hashed: AtomicUsize::new(0),
         };
         if !store.path().exists() {
             store.replace(empty)?;
@@ -529,6 +555,323 @@ impl Store {
         }
     }
 
+    /// `models/`, when it is a folder of its own. A link in its place is
+    /// not gone through: `InvalidInput`.
+    fn models_dir(&self) -> io::Result<PathBuf> {
+        let dir = self.dir.join(MODELS);
+        match fs::symlink_metadata(&dir) {
+            Ok(there) if there.is_dir() => Ok(dir),
+            Ok(_) => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "models in the data folder is not a folder of this app's.",
+            )),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir(&dir)?;
+                Ok(dir)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The file a model is kept in, when it is there as a plain file under
+    /// its name as `models` lists it. A link, a folder, anything else under
+    /// its name, and a name in other case (one file on some disks) are not
+    /// the model.
+    fn model_file(&self, fingerprint: &str) -> io::Result<Option<PathBuf>> {
+        if !is_fingerprint(fingerprint) {
+            return Ok(None);
+        }
+        let dir = self.models_dir()?;
+        let name = format!("{fingerprint}.step");
+        match fs::symlink_metadata(dir.join(&name)) {
+            Ok(there) if there.is_file() => {}
+            Ok(_) => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        let exact = fs::read_dir(&dir)?.flatten().any(|entry| {
+            entry.file_name() == name.as_str() && entry.file_type().is_ok_and(|kind| kind.is_file())
+        });
+        Ok(exact.then(|| dir.join(name)))
+    }
+
+    /// The models kept, in the order of their fingerprints. Only a plain
+    /// file named `<fingerprint>.step` is a model: a write cut short, a
+    /// link, a folder and anything else are passed over.
+    pub fn models(&self) -> io::Result<Vec<KeptModel>> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(self.models_dir()?)?.flatten() {
+            let name = entry.file_name();
+            let (Some(name), Ok(kind)) = (name.to_str(), entry.file_type()) else {
+                continue;
+            };
+            let Some(fingerprint) = name.strip_suffix(".step").filter(|f| is_fingerprint(f)) else {
+                continue;
+            };
+            if !kind.is_file() {
+                continue;
+            }
+            let Ok(there) = entry.metadata() else {
+                continue;
+            };
+            out.push(KeptModel {
+                fingerprint: fingerprint.to_string(),
+                size: there.len(),
+                modified: there.modified().map_or(0, millis),
+            });
+        }
+        out.sort_by(|a, b| a.fingerprint.cmp(&b.fingerprint));
+        Ok(out)
+    }
+
+    /// Whether a model is kept: its file is there and its bytes are what
+    /// its name says. The bytes are hashed the first time a file is asked
+    /// about and again only when its size or its time of writing changes:
+    /// for a model of 64 MB, reading it whole once, on the first ask after
+    /// the server starts or after the file changed.
+    pub fn keeps_model(&self, fingerprint: &str) -> io::Result<bool> {
+        let checked = || self.checked.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(path) = self.model_file(fingerprint)? else {
+            checked().remove(fingerprint);
+            return Ok(false);
+        };
+        // Looked at before the bytes are read: a file changed in between
+        // is hashed again next time, not taken for checked.
+        let there = match fs::symlink_metadata(&path) {
+            Ok(there) => there,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        let at = there.modified().ok();
+        if let (Some(at), Some(&(size, then, right))) = (at, checked().get(fingerprint)) {
+            if size == there.len() && then == at {
+                return Ok(right);
+            }
+        }
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        self.hashed.fetch_add(1, Ordering::Relaxed);
+        let right = token_of(&bytes) == fingerprint;
+        if let Some(at) = at {
+            checked().insert(fingerprint.to_string(), (there.len(), at, right));
+        }
+        Ok(right)
+    }
+
+    /// Of these, the fingerprints of the models not kept with the right
+    /// bytes, in the order given, each once. What is not a fingerprint is
+    /// left out.
+    pub fn lacking_models(&self, fingerprints: &[String]) -> io::Result<Vec<String>> {
+        let mut out: Vec<String> = Vec::new();
+        for fingerprint in fingerprints {
+            if is_fingerprint(fingerprint)
+                && !out.contains(fingerprint)
+                && !self.keeps_model(fingerprint)?
+            {
+                out.push(fingerprint.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// A model's bytes, as they are on disk; `None` for one not kept.
+    pub fn model(&self, fingerprint: &str) -> io::Result<Option<Vec<u8>>> {
+        let Some(path) = self.model_file(fingerprint)? else {
+            return Ok(None);
+        };
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Keeps a model's bytes, whose SHA-256 the caller has found to be
+    /// the fingerprint. A model is written once: false, and nothing
+    /// written, when it is kept already. One whose file is not what its
+    /// name says (changed by hand, say) is written over, since the bytes
+    /// given are. `IsADirectory` when its place is taken by a folder or
+    /// anything else that is not a file or a link. The caller holds the
+    /// lock.
+    pub fn save_model(&self, fingerprint: &str, bytes: &[u8]) -> io::Result<bool> {
+        if !is_fingerprint(fingerprint) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a fingerprint",
+            ));
+        }
+        if self.keeps_model(fingerprint)? {
+            return Ok(false);
+        }
+        let path = self.models_dir()?.join(format!("{fingerprint}.step"));
+        // A link is replaced, not gone through; a folder is not replaced.
+        if fs::symlink_metadata(&path).is_ok_and(|there| !there.is_file() && !there.is_symlink()) {
+            return Err(io::Error::new(
+                io::ErrorKind::IsADirectory,
+                "the model's place is taken by something that is not a file",
+            ));
+        }
+        write_whole_bytes(&path, bytes)?;
+        // Its bytes are the ones checked: not hashed again.
+        if let Ok(at) = fs::symlink_metadata(&path).and_then(|there| there.modified()) {
+            self.checked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(fingerprint.to_string(), (bytes.len() as u64, at, true));
+        }
+        Ok(true)
+    }
+
+    /// How many times a model's bytes were hashed since the store was
+    /// opened.
+    #[cfg(test)]
+    pub fn hashed(&self) -> usize {
+        self.hashed.load(Ordering::Relaxed)
+    }
+
+    /// The models every project file under `projects/` names, whether the
+    /// list of projects shows it or not: a repeat of an id, a folder too
+    /// deep or with a name the app would not give. `InvalidData` for
+    /// anything there that cannot be looked into or read: a folder that
+    /// cannot be listed, a link, a project file that is not one. What a
+    /// system leaves (`is_litter`) and a file that is not `.json` are
+    /// passed over.
+    fn models_in_projects(&self) -> io::Result<HashSet<String>> {
+        fn unknown(why: String) -> io::Error {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{why}, so which models the projects use is not known: no model was taken away."),
+            )
+        }
+        fn into(dir: &Path, shown: &str, used: &mut HashSet<String>) -> io::Result<()> {
+            let listing = || {
+                if shown.is_empty() {
+                    unknown("The folder projects cannot be listed".into())
+                } else {
+                    unknown(format!(
+                        "The folder \"{shown}\" in projects cannot be listed"
+                    ))
+                }
+            };
+            for entry in fs::read_dir(dir).map_err(|_| listing())? {
+                let entry = entry.map_err(|_| listing())?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let inner = if shown.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{shown}/{name}")
+                };
+                let kind = entry
+                    .file_type()
+                    .map_err(|_| unknown(format!("\"{inner}\" in projects cannot be looked at")))?;
+                if kind.is_dir() {
+                    into(&entry.path(), &inner, used)?;
+                } else if kind.is_file() {
+                    if is_litter(&name) || !name.to_lowercase().ends_with(".json") {
+                        continue;
+                    }
+                    let bytes = match fs::read(entry.path()) {
+                        Ok(bytes) => bytes,
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                        Err(_) => {
+                            return Err(unknown(format!(
+                                "The file \"{inner}\" in projects cannot be read"
+                            )))
+                        }
+                    };
+                    let named = std::str::from_utf8(&bytes)
+                        .ok()
+                        .and_then(models_of_text)
+                        .ok_or_else(|| {
+                            unknown(format!(
+                                "The file \"{inner}\" in projects is not a project file that can be read"
+                            ))
+                        })?;
+                    used.extend(named);
+                } else {
+                    return Err(unknown(format!(
+                        "\"{inner}\" in projects is a link, which is not followed"
+                    )));
+                }
+            }
+            Ok(())
+        }
+        let mut used = HashSet::new();
+        into(&self.dir.join(PROJECTS), "", &mut used)?;
+        Ok(used)
+    }
+
+    /// Takes away every model that no kept project names, that is not in
+    /// `keep`, and whose file was written before `before` (milliseconds
+    /// since 1970): each is moved to `backups/` as
+    /// `model-<date>-<time>-<ms>-<fingerprint>.step`. Gives the
+    /// fingerprints taken, in order. A write of a model cut short is
+    /// litter and is removed. Model backups older than 60 days are
+    /// dropped. `InvalidData`, and nothing done, when anything under
+    /// `projects/` cannot be looked into or read well enough to say which
+    /// models it names (`models_in_projects`). Projects in `backups/` name
+    /// nothing. The caller holds the lock.
+    pub fn sweep_models(
+        &self,
+        keep: &[String],
+        before: u64,
+        now: SystemTime,
+    ) -> io::Result<Vec<String>> {
+        let used = self.models_in_projects()?;
+        let dir = self.models_dir()?;
+        let backups = self.dir.join(BACKUPS);
+        let mut taken = Vec::new();
+        for model in self.models()? {
+            let fingerprint = &model.fingerprint;
+            if used.contains(fingerprint) || keep.contains(fingerprint) || model.modified >= before
+            {
+                continue;
+            }
+            let mut at = now;
+            let target = loop {
+                let target = backups.join(format!("model-{}-{fingerprint}.step", stamp(at)));
+                if !target.exists() {
+                    break target;
+                }
+                at += Duration::from_millis(1);
+            };
+            fs::rename(dir.join(format!("{fingerprint}.step")), target)?;
+            self.checked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(fingerprint);
+            taken.push(fingerprint.clone());
+        }
+        // A write cut short: under the lock no write is under way.
+        for entry in fs::read_dir(&dir)?.flatten() {
+            let name = entry.file_name();
+            let litter = name
+                .to_str()
+                .and_then(|name| name.strip_suffix(".step.writing"))
+                .is_some_and(is_fingerprint);
+            if litter && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        let oldest = stamp(
+            now.checked_sub(Duration::from_secs(MODEL_BACKUP_DAYS * 86_400))
+                .unwrap_or(UNIX_EPOCH),
+        );
+        for entry in fs::read_dir(&backups)?.flatten() {
+            let name = entry.file_name();
+            let Some(made) = name.to_str().and_then(model_backup_stamp) else {
+                continue;
+            };
+            if made < oldest.as_str() && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        Ok(taken)
+    }
+
     /// Moves a `settings.json` that cannot be read out of the way, to
     /// `backups/`, so that settings can be kept again.
     pub fn set_settings_aside(&self, now: SystemTime) -> io::Result<()> {
@@ -610,13 +953,66 @@ impl Store {
 
 /// Writes a file whole: to a temporary file beside it, renamed over it.
 fn write_whole(path: &Path, text: &str) -> io::Result<()> {
+    write_whole_bytes(path, text.as_bytes())
+}
+
+fn write_whole_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(".writing");
     let mut file = fs::File::create(&temporary)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
+    if let Err(e) = written {
+        // A disk that is full leaves no half file behind.
+        let _ = fs::remove_file(&temporary);
+        return Err(e);
+    }
     fs::rename(&temporary, path)
+}
+
+/// The fingerprints of the models a project file's text names, each once,
+/// in the order they are placed; `None` for text that is no project file.
+/// The page's `modelsOfText` (`web/src/storage/modelFile.ts`), to the
+/// letter: read from the JSON as it is, so that a project of an older or a
+/// newer format is read as well.
+pub fn models_of_text(text: &str) -> Option<Vec<String>> {
+    let file: serde_json::Value = serde_json::from_str(text).ok()?;
+    // An array is an object to the page's `typeof`, and names no model.
+    let project = file
+        .get("project")
+        .filter(|p| p.is_object() || p.is_array())?;
+    let mut out: Vec<String> = Vec::new();
+    let models = project
+        .get("design")
+        .and_then(|design| design.get("models"))
+        .and_then(serde_json::Value::as_array);
+    for model in models.into_iter().flatten() {
+        if let Some(fingerprint) = model.get("fingerprint").and_then(serde_json::Value::as_str) {
+            if !out.iter().any(|other| other == fingerprint) {
+                out.push(fingerprint.to_string());
+            }
+        }
+    }
+    Some(out)
+}
+
+/// `YYYYMMDD-HHMMSS-mmm`, UTC: the time in a backup's name.
+fn stamp(at: SystemTime) -> String {
+    let (y, mo, d, h, mi, s, ms) = civil(at);
+    format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}-{ms:03}")
+}
+
+/// The stamp in the name of a model a sweep took away,
+/// `model-<stamp>-<fingerprint>.step`; `None` for any other name.
+fn model_backup_stamp(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("model-")?.strip_suffix(".step")?;
+    let (made, fingerprint) = rest.split_at_checked(19)?;
+    let shape = b"dddddddd-dddddd-ddd";
+    let stamped = made.bytes().zip(shape).all(|(b, s)| match s {
+        b'd' => b.is_ascii_digit(),
+        _ => b == *s,
+    });
+    (stamped && is_fingerprint(fingerprint.strip_prefix('-')?)).then_some(made)
 }
 
 pub fn millis(at: SystemTime) -> u64 {
@@ -1309,6 +1705,543 @@ pub mod tests {
         assert!(!gone.contains(&&names[40]));
         assert!(!gone.contains(&&names[80]));
         assert!(gone.contains(&&names[119]));
+    }
+
+    /// Sets when a file was written.
+    fn written_at(path: &Path, at: SystemTime) {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    /// The text of a project file that places these models.
+    fn placing(fingerprints: &[&str]) -> String {
+        let models: Vec<serde_json::Value> = fingerprints
+            .iter()
+            .map(|f| serde_json::json!({ "fingerprint": f }))
+            .collect();
+        serde_json::json!({ "project": { "design": { "models": models } } }).to_string()
+    }
+
+    #[test]
+    fn a_model_is_kept_once_under_its_fingerprint() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        assert!(scratch.0.join("models").is_dir());
+        // Bytes that are not text, a zero among them.
+        let (a, b) = (
+            vec![0xff, 0x00, 0xfe, 0x80, b'\n'],
+            b"ISO-10303-21;".to_vec(),
+        );
+        let (fa, fb) = (token_of(&a), token_of(&b));
+        assert!(store.save_model(&fb, &b).unwrap());
+        assert!(store.save_model(&fa, &a).unwrap());
+        // There already: nothing is written.
+        let path = scratch.0.join("models").join(format!("{fa}.step"));
+        written_at(&path, at(1_000));
+        assert!(!store.save_model(&fa, &a).unwrap());
+        assert_eq!(
+            millis(fs::metadata(&path).unwrap().modified().unwrap()),
+            1_000_000
+        );
+        assert_eq!(store.model(&fa).unwrap().unwrap(), a);
+        assert!(store.keeps_model(&fb).unwrap());
+        let mut order = [fa.clone(), fb.clone()];
+        order.sort();
+        let listed: Vec<(String, u64)> = store
+            .models()
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.fingerprint, m.size))
+            .collect();
+        let size = |f: &String| if *f == fa { 5 } else { 13 };
+        assert_eq!(
+            listed,
+            order
+                .iter()
+                .map(|f| (f.clone(), size(f)))
+                .collect::<Vec<_>>()
+        );
+        // A file changed by hand is not what its name says: written again.
+        fs::write(&path, b"changed").unwrap();
+        assert!(store.save_model(&fa, &a).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), a);
+        // A model not kept, and a name that is no fingerprint.
+        let none = token_of(b"none");
+        assert!(store.model(&none).unwrap().is_none());
+        assert!(!store.keeps_model(&none).unwrap());
+        assert!(store.model("../tools.json").unwrap().is_none());
+        assert!(store.save_model("../x", b"x").is_err());
+    }
+
+    #[test]
+    fn only_a_plain_file_named_by_a_fingerprint_is_a_model() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let models = scratch.0.join("models");
+        let kept = token_of(b"kept");
+        store.save_model(&kept, b"kept").unwrap();
+        // A write cut short, a folder under a model's name, a name in
+        // capitals, and a file of someone else's.
+        let cut = token_of(b"cut");
+        fs::write(models.join(format!("{cut}.step.writing")), b"cu").unwrap();
+        let folder = token_of(b"folder");
+        fs::create_dir(models.join(format!("{folder}.step"))).unwrap();
+        let upper = token_of(b"upper");
+        fs::write(
+            models.join(format!("{}.step", upper.to_uppercase())),
+            b"upper",
+        )
+        .unwrap();
+        fs::write(models.join("notes.txt"), b"mine").unwrap();
+        let listed: Vec<String> = store
+            .models()
+            .unwrap()
+            .into_iter()
+            .map(|m| m.fingerprint)
+            .collect();
+        assert_eq!(listed, [kept.as_str()]);
+        for other in [&cut, &folder, &upper] {
+            assert!(!store.keeps_model(other).unwrap());
+            assert!(store.model(other).unwrap().is_none());
+        }
+        // A sweep removes the write cut short, and nothing else that is not a model.
+        store.sweep_models(&[], 0, at(1_000)).unwrap();
+        assert!(!models.join(format!("{cut}.step.writing")).exists());
+        assert!(models.join(format!("{folder}.step")).is_dir());
+        assert!(models.join("notes.txt").is_file());
+        assert!(store.keeps_model(&kept).unwrap());
+    }
+
+    /// Makes a link to a file, where the system lets one be made.
+    fn link(target: &Path, at: &Path) -> bool {
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, at).is_ok();
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(target, at).is_ok();
+    }
+
+    #[test]
+    fn a_link_in_the_models_is_not_a_model_and_is_not_gone_through() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let outside = scratch.0.join("outside.step");
+        fs::write(&outside, b"outside").unwrap();
+        let fingerprint = token_of(b"outside");
+        let at_link = scratch.0.join("models").join(format!("{fingerprint}.step"));
+        if !link(&outside, &at_link) {
+            // Windows without the right to make links.
+            return;
+        }
+        assert!(store.models().unwrap().is_empty());
+        assert!(!store.keeps_model(&fingerprint).unwrap());
+        assert!(store.model(&fingerprint).unwrap().is_none());
+        // Kept, it takes the link's place; what the link led to is as it was.
+        assert!(store.save_model(&fingerprint, b"outside").unwrap());
+        assert!(fs::symlink_metadata(&at_link).unwrap().is_file());
+        assert_eq!(fs::read(&outside).unwrap(), b"outside");
+        assert_eq!(store.models().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_sweep_takes_the_models_nothing_needs_to_the_backups() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let fingerprint = |name: &str| token_of(name.as_bytes());
+        let [named, deep, kept, new, old, deleted] =
+            ["named", "deep", "kept", "new", "old", "deleted"].map(fingerprint);
+        for (f, name) in [
+            (&named, "named"),
+            (&deep, "deep"),
+            (&kept, "kept"),
+            (&new, "new"),
+            (&old, "old"),
+            (&deleted, "deleted"),
+        ] {
+            store.save_model(f, name.as_bytes()).unwrap();
+            let when = if f == &new { at(2_000) } else { at(1_000) };
+            written_at(&scratch.0.join("models").join(format!("{f}.step")), when);
+        }
+        store
+            .save_project("p-1", &placing(&[&*named, &*named]), "")
+            .unwrap();
+        store
+            .save_project("p-2", &placing(&[&*deep]), "Gifts/Christmas")
+            .unwrap();
+        // A project taken off the list does not keep its model.
+        store
+            .save_project("p-3", &placing(&[&*deleted]), "")
+            .unwrap();
+        store.delete_project("p-3", at(1_500)).unwrap();
+        // Backups of models a sweep took before: one older than 60 days, one not.
+        let backups = scratch.0.join("backups");
+        let now = at(1_794_993_123);
+        let day = 86_400;
+        let older = format!("model-{}-{old}.step", stamp(at(1_794_993_123 - 61 * day)));
+        let younger = format!("model-{}-{old}.step", stamp(at(1_794_993_123 - 59 * day)));
+        for name in [&older, &younger] {
+            fs::write(backups.join(name), b"old").unwrap();
+        }
+
+        let taken = store
+            .sweep_models(std::slice::from_ref(&kept), 1_500_000, now)
+            .unwrap();
+        let mut gone = vec![old.clone(), deleted.clone()];
+        gone.sort();
+        assert_eq!(taken, gone);
+        let left: Vec<String> = store
+            .models()
+            .unwrap()
+            .into_iter()
+            .map(|m| m.fingerprint)
+            .collect();
+        let mut stayed = vec![named, deep, kept.clone(), new];
+        stayed.sort();
+        assert_eq!(left, stayed);
+        for f in &gone {
+            let moved = backups.join(format!("model-20261118-091203-000-{f}.step"));
+            assert!(moved.is_file(), "{f}");
+        }
+        assert_eq!(
+            fs::read(backups.join(format!("model-20261118-091203-000-{old}.step"))).unwrap(),
+            b"old"
+        );
+        assert!(!backups.join(&older).exists());
+        assert!(backups.join(&younger).exists());
+        // Taken away again in the same millisecond, a model has a name of its own.
+        store.save_model(&old, b"old").unwrap();
+        written_at(
+            &scratch.0.join("models").join(format!("{old}.step")),
+            at(1_000),
+        );
+        assert_eq!(
+            store.sweep_models(&[kept], 1_500_000, now).unwrap(),
+            [old.as_str()]
+        );
+        assert!(backups
+            .join(format!("model-20261118-091203-001-{old}.step"))
+            .is_file());
+        // The tool file's backups are none of these.
+        assert!(store.backups().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_sweep_takes_nothing_when_a_project_cannot_be_read() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let lone = token_of(b"lone");
+        store.save_model(&lone, b"lone").unwrap();
+        written_at(
+            &scratch.0.join("models").join(format!("{lone}.step")),
+            at(1_000),
+        );
+        let old = format!("model-{}-{lone}.step", stamp(at(0)));
+        fs::write(scratch.0.join("backups").join(&old), b"old").unwrap();
+        for text in [
+            &b"not JSON"[..],
+            b"{\"app\": \"wooden-inlays\"}",
+            b"\xff\xfe{\x00}\x00",
+        ] {
+            fs::write(scratch.0.join("projects/bad.json"), text).unwrap();
+            let refused = store
+                .sweep_models(&[], 1_500_000, at(1_794_993_123))
+                .unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
+            assert!(refused.to_string().contains("\"bad.json\""), "{refused}");
+            assert!(store.keeps_model(&lone).unwrap());
+            assert!(scratch.0.join("backups").join(&old).exists());
+        }
+        // Read, a project that names nothing keeps nothing.
+        fs::write(scratch.0.join("projects/bad.json"), "{\"project\": {}}").unwrap();
+        assert_eq!(
+            store
+                .sweep_models(&[], 1_500_000, at(1_794_993_123))
+                .unwrap(),
+            [lone]
+        );
+    }
+
+    #[test]
+    fn the_models_a_project_names_are_read_as_the_page_reads_them() {
+        let f = "ab".repeat(32);
+        let g = "cd".repeat(32);
+        let named = |text: &str| models_of_text(text);
+        assert_eq!(named("x"), None);
+        assert_eq!(named("[]"), None);
+        assert_eq!(named("{}"), None);
+        assert_eq!(named("{\"project\": null}"), None);
+        assert_eq!(named("{\"project\": 3}"), None);
+        assert_eq!(named("{\"project\": []}"), Some(vec![]));
+        assert_eq!(named("{\"project\": {\"design\": null}}"), Some(vec![]));
+        assert_eq!(
+            named("{\"project\": {\"design\": {\"models\": {}}}}"),
+            Some(vec![])
+        );
+        // Each once, in the order placed, whatever else is in an entry or beside it.
+        let text = format!(
+            "{{\"formatVersion\": 99, \"project\": {{\"design\": {{\"models\": [{{\"fingerprint\": \"{g}\", \"new\": 1}}, null, 7, {{\"fingerprint\": 5}}, {{\"fingerprint\": \"{f}\"}}, {{\"fingerprint\": \"{g}\"}}]}}}}}}"
+        );
+        assert_eq!(named(&text), Some(vec![g.clone(), f.clone()]));
+    }
+
+    /// The cases of `modelsOfText` and `modelsOf` in
+    /// `web/src/storage/modelFile.test.ts`, so that the two readers do not
+    /// drift apart unseen.
+    #[test]
+    fn the_models_a_project_names_are_read_by_the_pages_own_cases() {
+        let named = |project: serde_json::Value| {
+            models_of_text(&serde_json::json!({ "project": project }).to_string())
+        };
+        let placing = |fingerprints: &[&str]| {
+            let models: Vec<serde_json::Value> = fingerprints
+                .iter()
+                .enumerate()
+                .map(|(i, f)| serde_json::json!({ "id": i, "fingerprint": f, "name": "part.step", "up": "+z", "at": [0, 0], "size": [1, 1, 1] }))
+                .collect();
+            serde_json::json!({ "design": { "sourceName": "", "width": 100, "height": 80, "scale": 1, "mirror": false, "regions": [], "models": models } })
+        };
+        let some = |list: &[&str]| Some(list.iter().map(|f| f.to_string()).collect::<Vec<_>>());
+        // modelsOf.
+        assert_eq!(named(placing(&["b", "a", "b"])), some(&["b", "a"]));
+        assert_eq!(named(placing(&[])), some(&[]));
+        assert_eq!(named(serde_json::json!({ "design": null })), some(&[]));
+        assert_eq!(
+            named(serde_json::json!({ "design": { "models": "none" } })),
+            some(&[])
+        );
+        assert_eq!(
+            named(
+                serde_json::json!({ "design": { "models": [null, { "fingerprint": 7 }, { "fingerprint": "b" }, {}] } })
+            ),
+            some(&["b"])
+        );
+        // modelsOfText.
+        let text = serde_json::json!({ "app": "wooden-inlays", "kind": "project", "project": placing(&["b", "a"]) });
+        assert_eq!(models_of_text(&text.to_string()), some(&["b", "a"]));
+        for none in [
+            "text of a",
+            "[1]",
+            "null",
+            "{}",
+            "{\"project\": null}",
+            "{\"project\": 3}",
+        ] {
+            assert_eq!(models_of_text(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_sweep_counts_every_project_file_there_is() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let projects = scratch.0.join("projects");
+        let names = ["outer", "inner", "deep", "hidden", "long", "odd", "loose"];
+        let [outer, inner, deep, hidden, long, odd, loose] = names.map(|n| token_of(n.as_bytes()));
+        for name in names {
+            store
+                .save_model(&token_of(name.as_bytes()), name.as_bytes())
+                .unwrap();
+        }
+        let put = |path: &str, text: String| {
+            let file = projects.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        // One id twice, in two folders: the list shows one, both count.
+        put("twin.json", placing(&[&*outer]));
+        put("Gifts/twin.json", placing(&[&*inner]));
+        // Deeper than folders go, in a folder whose name the app would not
+        // give, in one whose name is too long, and under a name that is
+        // not an id.
+        put("a/b/c/d/e/deep.json", placing(&[&*deep]));
+        put(".hidden/h-1.json", placing(&[&*hidden]));
+        put(&format!("{}/l-1.json", "x".repeat(61)), placing(&[&*long]));
+        put("not a project.JSON", placing(&[&*odd]));
+        // Litter, and files that are not project files, are none.
+        put("Thumbs.db", "not JSON".into());
+        put("Gifts/notes.txt", "not JSON".into());
+        put("Gifts/twin.json.writing", "{\"pro".into());
+        assert_eq!(store.projects().unwrap().len(), 1);
+
+        let far = at(1_794_993_123);
+        assert_eq!(store.sweep_models(&[], u64::MAX, far).unwrap(), [loose]);
+        let left: Vec<String> = store
+            .models()
+            .unwrap()
+            .into_iter()
+            .map(|m| m.fingerprint)
+            .collect();
+        let mut kept = vec![outer, inner, deep, hidden, long, odd];
+        kept.sort();
+        assert_eq!(left, kept);
+    }
+
+    /// What a sweep cannot look into or read: it takes nothing, and drops
+    /// no old backup.
+    fn takes_nothing(store: &Store, scratch: &Scratch, what: &str) {
+        let refused = store
+            .sweep_models(&[], u64::MAX, at(1_794_993_123))
+            .unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData, "{what}");
+        assert!(refused.to_string().contains(what), "{refused}");
+        assert_eq!(store.models().unwrap().len(), 1, "{what}");
+        let backups = fs::read_dir(scratch.0.join("backups")).unwrap().count();
+        assert_eq!(backups, 1, "{what}");
+    }
+
+    /// A store with one model no project names, and a model backup older
+    /// than 60 days.
+    fn one_loose_model() -> (Scratch, Store) {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let loose = token_of(b"loose");
+        store.save_model(&loose, b"loose").unwrap();
+        let old = format!("model-{}-{loose}.step", stamp(at(0)));
+        fs::write(scratch.0.join("backups").join(old), b"old").unwrap();
+        (scratch, store)
+    }
+
+    #[test]
+    fn a_sweep_takes_nothing_while_a_project_file_anywhere_cannot_be_read() {
+        let (scratch, store) = one_loose_model();
+        // Where the list of projects does not look.
+        let deep = scratch.0.join("projects/a/b/c/d/e");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("broken.json"), "{\"project\"").unwrap();
+        takes_nothing(&store, &scratch, "\"a/b/c/d/e/broken.json\"");
+        fs::remove_file(deep.join("broken.json")).unwrap();
+        assert_eq!(
+            store
+                .sweep_models(&[], u64::MAX, at(1_794_993_123))
+                .unwrap(),
+            [token_of(b"loose")]
+        );
+    }
+
+    #[test]
+    fn a_sweep_takes_nothing_while_a_link_is_in_the_projects() {
+        let (scratch, store) = one_loose_model();
+        let outside = scratch.0.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("p.json"), "{\"project\": {}}").unwrap();
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&outside, scratch.0.join("projects/Link")).is_ok();
+        #[cfg(windows)]
+        let made =
+            std::os::windows::fs::symlink_dir(&outside, scratch.0.join("projects/Link")).is_ok();
+        if !made {
+            // Windows without the right to make links.
+            return;
+        }
+        takes_nothing(&store, &scratch, "\"Link\"");
+        // A link to a file is no better.
+        fs::remove_file(scratch.0.join("projects/Link"))
+            .or_else(|_| fs::remove_dir(scratch.0.join("projects/Link")))
+            .unwrap();
+        assert!(link(
+            &outside.join("p.json"),
+            &scratch.0.join("projects/p.json")
+        ));
+        takes_nothing(&store, &scratch, "\"p.json\"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_takes_nothing_while_a_folder_of_projects_cannot_be_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        let (scratch, store) = one_loose_model();
+        let shut = scratch.0.join("projects/Gifts/Shut");
+        fs::create_dir_all(&shut).unwrap();
+        fs::write(shut.join("p-1.json"), "{\"project\": {}}").unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+        // Whoever may read anything (root) can list it all the same.
+        if fs::read_dir(&shut).is_err() {
+            takes_nothing(&store, &scratch, "\"Gifts/Shut\"");
+        }
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_model_is_kept_only_with_its_bytes_and_hashed_once_while_it_stays() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let bytes = b"ISO-10303-21;".to_vec();
+        let f = token_of(&bytes);
+        let path = scratch.0.join("models").join(format!("{f}.step"));
+        assert!(store.save_model(&f, &bytes).unwrap());
+        // Written here, its bytes are known to be right.
+        assert!(store.keeps_model(&f).unwrap());
+        assert_eq!(store.hashed(), 0);
+
+        // Opened again, as when the server starts: hashed once.
+        let store = Store::open(&scratch.0, "one").unwrap();
+        assert!(store.keeps_model(&f).unwrap());
+        assert!(store.keeps_model(&f).unwrap());
+        assert_eq!(
+            store.lacking_models(&[f.clone(), f.clone()]).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(store.hashed(), 1);
+
+        // Changed by hand, or emptied: not kept, and hashed once for each.
+        fs::write(&path, b"changed by hand").unwrap();
+        assert!(!store.keeps_model(&f).unwrap());
+        assert!(!store.keeps_model(&f).unwrap());
+        assert_eq!(store.hashed(), 2);
+        fs::write(&path, b"").unwrap();
+        assert!(!store.keeps_model(&f).unwrap());
+        assert_eq!(store.hashed(), 3);
+        // Listed as a file all the same: the list does not check.
+        assert_eq!(store.models().unwrap().len(), 1);
+        // Put again, it is written over, and not hashed again after.
+        assert!(store.save_model(&f, &bytes).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(store.keeps_model(&f).unwrap());
+        assert_eq!(store.hashed(), 3);
+
+        // Which are lacking: in the order given, each once, fingerprints only.
+        let (g, h) = (token_of(b"g"), token_of(b"h"));
+        let asked = [h.clone(), f.clone(), "not one".into(), g.clone(), h.clone()];
+        assert_eq!(store.lacking_models(&asked).unwrap(), [h, g]);
+    }
+
+    #[test]
+    fn a_folder_in_a_models_place_is_not_written_over() {
+        let scratch = Scratch::new();
+        let store = Store::open(&scratch.0, "one").unwrap();
+        let f = token_of(b"x");
+        let place = scratch.0.join("models").join(format!("{f}.step"));
+        fs::create_dir(&place).unwrap();
+        fs::write(place.join("inside"), b"mine").unwrap();
+        assert!(!store.keeps_model(&f).unwrap());
+        let refused = store.save_model(&f, b"x").unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::IsADirectory);
+        assert_eq!(fs::read(place.join("inside")).unwrap(), b"mine");
+        assert!(!scratch
+            .0
+            .join("models")
+            .join(format!("{f}.step.writing"))
+            .exists());
+    }
+
+    #[test]
+    fn a_model_backup_is_known_by_its_name() {
+        let f = "0123456789abcdef".repeat(4);
+        let name = format!("model-20261118-091203-000-{f}.step");
+        assert_eq!(model_backup_stamp(&name), Some("20261118-091203-000"));
+        for other in [
+            format!("model-20261118-091203-000-{f}.stp"),
+            format!("model-2026111-091203-000-{f}.step"),
+            format!("model-20261118-091203-000-{}.step", f.to_uppercase()),
+            format!("model-20261118-091203-000{f}.step"),
+            "model-.step".to_string(),
+            "tools-20261118-091203-000.json".to_string(),
+        ] {
+            assert_eq!(model_backup_stamp(&other), None, "{other}");
+        }
     }
 
     #[test]

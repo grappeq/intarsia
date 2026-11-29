@@ -1499,3 +1499,618 @@ fn an_item_that_could_not_be_used_is_refused() {
     assert_eq!(served.send("HEAD", "/api/groups", &[], b"").status, 405);
     assert_eq!(served.send("OPTIONS", "/api/nothing", &[], b"").status, 404);
 }
+
+const OCTETS: (&str, &str) = ("content-type", "application/octet-stream");
+
+impl Served {
+    /// Puts a model's bytes under a fingerprint, as the page sends them.
+    fn put_model(&self, fingerprint: &str, bytes: &[u8]) -> (u16, Value) {
+        let response = self.send(
+            "PUT",
+            &format!("/api/models/{fingerprint}"),
+            &[OCTETS],
+            bytes,
+        );
+        (
+            response.status,
+            serde_json::from_slice(&response.body).unwrap(),
+        )
+    }
+
+    /// The fingerprints of the models kept, as listed.
+    fn model_list(&self) -> Vec<String> {
+        let (status, list) = self.get("/api/models");
+        assert_eq!(status, 200);
+        list["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["fingerprint"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// What is in the data folder's `models/`.
+    fn model_files(&self) -> usize {
+        std::fs::read_dir(self._scratch.0.join("models"))
+            .unwrap()
+            .count()
+    }
+}
+
+fn header<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
+    response
+        .headers
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.as_str())
+}
+
+/// The text of a project file that places these models, from a project of
+/// the present format.
+fn placing(id: &str, fingerprints: &[&str]) -> String {
+    let mut file: Value = serde_json::from_str(include_str!(
+        "../../../inlay-core/tests/fixtures/project-v5.json"
+    ))
+    .unwrap();
+    file["project"]["id"] = id.into();
+    file["project"]["design"]["models"] = fingerprints
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            json!({ "id": i + 1, "fingerprint": f, "name": "part.step", "up": "+z", "at": [5.0, 5.0], "size": [10.0, 10.0, 5.0] })
+        })
+        .collect();
+    file.to_string()
+}
+
+#[test]
+fn a_model_is_kept_once_and_read_back_byte_for_byte() {
+    let served = served();
+    assert!(served.model_list().is_empty());
+    // Bytes that are not text: every byte there is, a zero and a lone 0xff among them.
+    let bytes: Vec<u8> = (0..=255u8).rev().chain(0..=255u8).collect();
+    let fingerprint = crate::store::token_of(&bytes);
+    let (status, answer) = served.put_model(&fingerprint, &bytes);
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        answer,
+        json!({ "ok": true, "fingerprint": fingerprint, "size": 512, "kept": true })
+    );
+    // Put again, nothing is written.
+    let path = served
+        ._scratch
+        .0
+        .join("models")
+        .join(format!("{fingerprint}.step"));
+    let written = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let (status, answer) = served.put_model(&fingerprint, &bytes);
+    assert_eq!(status, 200);
+    assert_eq!(answer["kept"], false);
+    assert_eq!(answer["size"], 512);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().modified().unwrap(),
+        written
+    );
+
+    let read = served.send("GET", &format!("/api/models/{fingerprint}"), &[], b"");
+    assert_eq!(read.status, 200);
+    assert_eq!(read.body, bytes);
+    // A file to be saved, never a page.
+    assert_eq!(read.content_type, "application/octet-stream");
+    assert_eq!(
+        header(&read, "Content-Disposition"),
+        Some(format!("attachment; filename=\"{fingerprint}.step\"").as_str())
+    );
+    assert_eq!(
+        header(&read, "ETag"),
+        Some(format!("\"{fingerprint}\"").as_str())
+    );
+    assert_eq!(header(&read, "Cache-Control"), Some("no-store"));
+
+    // Listed by fingerprint, with size and time of writing.
+    let other = crate::store::token_of(b"ISO-10303-21;");
+    assert_eq!(served.put_model(&other, b"ISO-10303-21;").0, 200);
+    let mut order = vec![fingerprint.clone(), other.clone()];
+    order.sort();
+    assert_eq!(served.model_list(), order);
+    let (_, list) = served.get("/api/models");
+    for listed in list["models"].as_array().unwrap() {
+        assert_eq!(listed.as_object().unwrap().len(), 3);
+        let size = if listed["fingerprint"] == fingerprint.as_str() {
+            512
+        } else {
+            13
+        };
+        assert_eq!(listed["size"], size);
+        assert!(listed["modified"].as_u64().unwrap() > 1_700_000_000_000);
+    }
+    // A model not kept.
+    let none = crate::store::token_of(b"none");
+    let (status, answer) = served.get(&format!("/api/models/{none}"));
+    assert_eq!((status, code(&answer)), (404, "not_found"));
+}
+
+#[test]
+fn a_path_part_that_is_not_a_fingerprint_is_not_found() {
+    let served = served();
+    let fingerprint = crate::store::token_of(b"part");
+    for part in [
+        fingerprint.to_uppercase(),
+        fingerprint[..63].to_string(),
+        format!("{fingerprint}0"),
+        format!("{}g", &fingerprint[..63]),
+        "..%2F..".to_string(),
+        "..%2F..%2Ftools.json".to_string(),
+        format!("{fingerprint}.step"),
+    ] {
+        let path = format!("/api/models/{part}");
+        for (method, headers) in [
+            ("GET", &[][..]),
+            ("PUT", &[OCTETS][..]),
+            ("POST", &[][..]),
+            ("DELETE", &[][..]),
+        ] {
+            let response = served.send(method, &path, headers, b"part");
+            let answer: Value = serde_json::from_slice(&response.body).unwrap();
+            assert_eq!(
+                (response.status, code(&answer)),
+                (404, "not_found"),
+                "{method} {path}"
+            );
+        }
+    }
+    // "sweep" is no fingerprint either, but to POST.
+    assert_eq!(served.get("/api/models/sweep").0, 404);
+    assert_eq!(served.put_model("sweep", b"x").0, 404);
+    // A fingerprint with a method it does not have.
+    let (status, answer) = served.write("POST", &format!("/api/models/{fingerprint}"), json!({}));
+    assert_eq!((status, code(&answer)), (405, "method_not_allowed"));
+    assert!(served.model_list().is_empty());
+    assert_eq!(served.model_files(), 0);
+}
+
+#[test]
+fn a_model_that_is_not_what_its_fingerprint_says_is_not_kept() {
+    let served = served();
+    let fingerprint = crate::store::token_of(b"one");
+    let (status, answer) = served.put_model(&fingerprint, b"two");
+    assert_eq!((status, code(&answer)), (422, "invalid"), "{answer}");
+    let (status, answer) = served.put_model(&fingerprint, b"");
+    assert_eq!((status, code(&answer)), (400, "bad_request"), "{answer}");
+    assert!(served.model_list().is_empty());
+    assert_eq!(served.model_files(), 0);
+}
+
+#[test]
+fn only_this_servers_own_page_may_put_or_sweep_models() {
+    let served = served();
+    let bytes = b"a model";
+    let fingerprint = crate::store::token_of(bytes);
+    let path = format!("/api/models/{fingerprint}");
+    let send = |path: &str, method: &str, headers: &[(&str, &str)], body: &[u8]| {
+        let response = served.send(method, path, headers, body);
+        let answer: Value = serde_json::from_slice(&response.body).unwrap();
+        (response.status, code(&answer).to_string())
+    };
+    let refused = |status: u16, code: &str| (status, code.to_string());
+    let forbidden = refused(403, "forbidden_origin");
+    let media = refused(415, "unsupported_media_type");
+    for headers in [
+        vec![OCTETS, ("x-inlay", "0")],
+        vec![OCTETS, ("origin", "https://elsewhere.example")],
+        vec![OCTETS, ("sec-fetch-site", "cross-site")],
+    ] {
+        assert_eq!(
+            send(&path, "PUT", &headers, bytes),
+            forbidden,
+            "{headers:?}"
+        );
+        assert_eq!(
+            send("/api/models/sweep", "POST", &headers[1..], b"{}"),
+            forbidden,
+            "{headers:?}"
+        );
+    }
+    // A model is sent as bytes, and a sweep as JSON.
+    assert_eq!(send(&path, "PUT", &[], bytes), media);
+    assert_eq!(send(&path, "PUT", &[("content-type", "")], bytes), media);
+    assert_eq!(
+        send(&path, "PUT", &[("content-type", "text/plain")], bytes),
+        media
+    );
+    assert_eq!(send("/api/models/sweep", "POST", &[OCTETS], b"{}"), media);
+    assert_eq!(
+        send(&path, "PUT", &[OCTETS, ("host", "evil.example")], bytes),
+        refused(403, "forbidden_host")
+    );
+    assert!(served.model_list().is_empty());
+    assert_eq!(served.model_files(), 0);
+    // The page itself, as a browser sends it; the type may say more.
+    let page = [
+        ("content-type", "Application/Octet-Stream; charset=binary"),
+        ("origin", "http://localhost:8000"),
+        ("sec-fetch-site", "same-origin"),
+    ];
+    assert_eq!(send(&path, "PUT", &page, bytes).0, 200);
+    assert_eq!(served.model_list(), [fingerprint.as_str()]);
+    // No query parameters.
+    for target in [
+        "/api/models?sort=size".to_string(),
+        format!("/api/models/{fingerprint}?download=1"),
+    ] {
+        let (status, answer) = served.get(&target);
+        assert_eq!((status, code(&answer)), (400, "bad_request"), "{target}");
+    }
+}
+
+#[test]
+fn a_model_is_as_large_as_one_may_be_and_all_together_are_too() {
+    let fingerprint = crate::store::token_of(b"x");
+    assert_eq!(
+        Api::body_limit("PUT", &format!("/api/models/{fingerprint}")),
+        MAX_MODEL_BODY
+    );
+    assert_eq!(MAX_MODEL_BODY, 64 * 1024 * 1024);
+    // Only a model's write is let be so large.
+    for (method, path) in [
+        ("GET", format!("/api/models/{fingerprint}")),
+        ("POST", "/api/models/sweep".to_string()),
+        ("PUT", "/api/models/sweep".to_string()),
+        ("PUT", format!("/api/models/{}", fingerprint.to_uppercase())),
+        ("PUT", "/api/models".to_string()),
+    ] {
+        assert_eq!(Api::body_limit(method, &path), MAX_BODY, "{method} {path}");
+    }
+
+    let mut served = served();
+    served.api.models_limit = 10;
+    let (a, b, c) = (b"12345".as_slice(), b"67890".as_slice(), b"x".as_slice());
+    let [fa, fb, fc] = [a, b, c].map(crate::store::token_of);
+    assert_eq!(served.put_model(&fa, a).0, 200);
+    assert_eq!(served.put_model(&fb, b).0, 200);
+    let (status, answer) = served.put_model(&fc, c);
+    assert_eq!((status, code(&answer)), (507, "models_full"), "{answer}");
+    assert!(answer["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("10 bytes"));
+    // One that is there takes no more room.
+    assert_eq!(served.put_model(&fa, a).1["kept"], false);
+    let mut order = vec![fa, fb];
+    order.sort();
+    assert_eq!(served.model_list(), order);
+    assert_eq!(served.model_files(), 2);
+}
+
+#[test]
+fn a_project_is_answered_with_the_models_it_names_that_are_not_kept() {
+    let served = served();
+    let (a, b) = (b"model a".as_slice(), b"model b".as_slice());
+    let [fa, fb] = [a, b].map(crate::store::token_of);
+    let put_project = |text: &str| {
+        let response = served.send("PUT", "/api/projects/p-1", &[], text.as_bytes());
+        let answer: Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(response.status, 200, "{answer}");
+        answer["lacking"].clone()
+    };
+    assert_eq!(
+        put_project(&placing("p-1", &[&fa, &fb, &fa])),
+        json!([fa, fb])
+    );
+    assert_eq!(served.put_model(&fb, b).0, 200);
+    assert_eq!(put_project(&placing("p-1", &[&fa, &fb])), json!([fa]));
+    assert_eq!(served.put_model(&fa, a).0, 200);
+    assert_eq!(put_project(&placing("p-1", &[&fa, &fb])), json!([]));
+    // A project that places none lacks none.
+    assert_eq!(put_project(&placing("p-1", &[])), json!([]));
+}
+
+#[test]
+fn a_sweep_moves_the_models_nothing_needs_to_the_backups() {
+    let mut served = served();
+    let names = ["placed", "kept", "loose"];
+    let [placed, kept, loose] = names.map(|n| crate::store::token_of(n.as_bytes()));
+    for name in names {
+        let fingerprint = crate::store::token_of(name.as_bytes());
+        assert_eq!(served.put_model(&fingerprint, name.as_bytes()).0, 200);
+    }
+    let text = placing("p-1", &[&placed]);
+    let response = served.send("PUT", "/api/projects/p-1", &[], text.as_bytes());
+    assert_eq!(response.status, 200);
+    // Written a moment ago, none is a day old: a sweep that does not say when takes none.
+    let (status, answer) = served.write("POST", "/api/models/sweep", json!({}));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer, json!({ "ok": true, "removed": [] }));
+
+    // Two days on, what is placed and what is to be kept stay.
+    served.api.clock = || SystemTime::now() + Duration::from_secs(2 * 86_400);
+    let (status, answer) = served.write(
+        "POST",
+        "/api/models/sweep",
+        json!({ "keep": [kept, "not one"] }),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["removed"], json!([loose]));
+    let mut left = vec![placed.clone(), kept.clone()];
+    left.sort();
+    assert_eq!(served.model_list(), left);
+    let backups: Vec<String> = std::fs::read_dir(served._scratch.0.join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("model-"))
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert!(
+        backups[0].ends_with(&format!("-{loose}.step")),
+        "{backups:?}"
+    );
+    // One that names a time, one that names nothing, and one with no body at all.
+    let (_, answer) = served.write("POST", "/api/models/sweep", json!({ "before": 0 }));
+    assert_eq!(answer["removed"], json!([]));
+    let (_, answer) = served.write(
+        "POST",
+        "/api/models/sweep",
+        json!({ "keep": null, "before": null }),
+    );
+    assert_eq!(answer["removed"], json!([kept]));
+    assert_eq!(served.model_list(), [placed]);
+    let response = served.send("POST", "/api/models/sweep", &[], b"");
+    assert_eq!(response.status, 200);
+
+    // What a sweep does not take.
+    for body in [
+        json!({ "keep": "x" }),
+        json!({ "keep": [1] }),
+        json!({ "before": "yesterday" }),
+        json!({ "before": -1 }),
+        json!({ "before": 1.5 }),
+        json!({ "other": 1 }),
+        json!([]),
+    ] {
+        let (status, answer) = served.write("POST", "/api/models/sweep", body.clone());
+        assert_eq!((status, code(&answer)), (400, "bad_request"), "{body}");
+    }
+}
+
+#[test]
+fn a_sweep_takes_nothing_while_a_project_cannot_be_read() {
+    let mut served = served();
+    let loose = crate::store::token_of(b"loose");
+    assert_eq!(served.put_model(&loose, b"loose").0, 200);
+    let bad = served._scratch.0.join("projects").join("bad.json");
+    std::fs::write(&bad, [0xff, 0xfe, b'{', 0, b'}', 0]).unwrap();
+    served.api.clock = || SystemTime::now() + Duration::from_secs(2 * 86_400);
+    let (status, answer) = served.write("POST", "/api/models/sweep", json!({}));
+    assert_eq!((status, code(&answer)), (409, "unreadable"), "{answer}");
+    assert_eq!(served.model_list(), [loose.as_str()]);
+    std::fs::remove_file(&bad).unwrap();
+    let (_, answer) = served.write("POST", "/api/models/sweep", json!({}));
+    assert_eq!(answer["removed"], json!([loose]));
+}
+
+impl Served {
+    /// What `POST /api/models/lacking` answers for these.
+    fn lacking(&self, fingerprints: Value) -> (u16, Value) {
+        self.write(
+            "POST",
+            "/api/models/lacking",
+            json!({ "fingerprints": fingerprints }),
+        )
+    }
+
+    /// The models a project's PUT says are lacking.
+    fn lacking_of_project(&self, fingerprints: &[&str]) -> Value {
+        let text = placing("p-1", fingerprints);
+        let response = self.send("PUT", "/api/projects/p-1", &[], text.as_bytes());
+        let answer: Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(response.status, 200, "{answer}");
+        answer["lacking"].clone()
+    }
+}
+
+#[test]
+fn a_model_whose_file_is_damaged_is_lacking_until_it_is_put_again() {
+    let served = served();
+    let (a, b) = (b"model a".as_slice(), b"model b".as_slice());
+    let [fa, fb] = [a, b].map(crate::store::token_of);
+    assert_eq!(served.put_model(&fa, a).0, 200);
+    assert_eq!(served.put_model(&fb, b).0, 200);
+    assert_eq!(served.lacking_of_project(&[&fa, &fb]), json!([]));
+    // One emptied, one changed by hand.
+    let models = served._scratch.0.join("models");
+    std::fs::write(models.join(format!("{fa}.step")), b"").unwrap();
+    std::fs::write(models.join(format!("{fb}.step")), b"changed by hand").unwrap();
+    assert_eq!(served.lacking_of_project(&[&fa, &fb]), json!([fa, fb]));
+    assert_eq!(
+        served.lacking(json!([fb, fa])),
+        (200, json!({ "lacking": [fb, fa] }))
+    );
+    // The list does not check: both files are there.
+    assert_eq!(served.model_list().len(), 2);
+    // Put again, each is written over and kept.
+    for (f, bytes) in [(&fa, a), (&fb, b)] {
+        let (status, answer) = served.put_model(f, bytes);
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["kept"], true);
+        assert_eq!(
+            std::fs::read(models.join(format!("{f}.step"))).unwrap(),
+            bytes
+        );
+    }
+    assert_eq!(served.lacking_of_project(&[&fa, &fb]), json!([]));
+    assert_eq!(served.lacking(json!([fa, fb])).1, json!({ "lacking": [] }));
+}
+
+#[test]
+fn a_model_is_hashed_once_while_its_file_stays_as_it_is() {
+    let served = served();
+    let bytes = b"ISO-10303-21;".as_slice();
+    let f = crate::store::token_of(bytes);
+    assert_eq!(served.put_model(&f, bytes).0, 200);
+    // Written here: known to be right without hashing it again.
+    for _ in 0..3 {
+        assert_eq!(served.lacking_of_project(&[&f]), json!([]));
+        assert_eq!(served.lacking(json!([f])).1, json!({ "lacking": [] }));
+        assert_eq!(served.put_model(&f, bytes).1["kept"], false);
+    }
+    assert_eq!(served.api.store.hashed(), 0);
+    // Changed, it is hashed once more, and then not again.
+    let path = served._scratch.0.join("models").join(format!("{f}.step"));
+    std::fs::write(&path, b"changed").unwrap();
+    for _ in 0..3 {
+        assert_eq!(served.lacking(json!([f])).1, json!({ "lacking": [f] }));
+    }
+    assert_eq!(served.api.store.hashed(), 1);
+}
+
+#[test]
+fn the_models_lacking_are_asked_for_by_fingerprint() {
+    let served = served();
+    let (a, b, c) = (b"a".as_slice(), b"b".as_slice(), b"c".as_slice());
+    let [fa, fb, fc] = [a, b, c].map(crate::store::token_of);
+    assert_eq!(served.put_model(&fb, b).0, 200);
+    // In the order given, each once, fingerprints only.
+    let (status, answer) = served.lacking(json!([fc, fb, "not one", fa.to_uppercase(), fa, fc]));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer, json!({ "lacking": [fc, fa] }));
+    assert_eq!(served.lacking(json!([])).1, json!({ "lacking": [] }));
+    // What it does not take.
+    for body in [
+        json!({}),
+        json!({ "fingerprints": null }),
+        json!({ "fingerprints": fa }),
+        json!({ "fingerprints": [fa, 7] }),
+        json!({ "fingerprints": [], "other": 1 }),
+    ] {
+        let (status, answer) = served.write("POST", "/api/models/lacking", body.clone());
+        assert_eq!((status, code(&answer)), (400, "bad_request"), "{body}");
+    }
+    // A write like any other, though it changes nothing.
+    let body = json!({ "fingerprints": [fa] }).to_string();
+    let send = |headers: &[(&str, &str)]| {
+        let response = served.send("POST", "/api/models/lacking", headers, body.as_bytes());
+        let answer: Value = serde_json::from_slice(&response.body).unwrap();
+        (response.status, code(&answer).to_string())
+    };
+    assert_eq!(send(&[("x-inlay", "0")]), (403, "forbidden_origin".into()));
+    assert_eq!(
+        send(&[("origin", "https://elsewhere.example")]),
+        (403, "forbidden_origin".into())
+    );
+    assert_eq!(send(&[OCTETS]), (415, "unsupported_media_type".into()));
+    // Not a fingerprint: no other method has it, and it takes no query.
+    assert_eq!(served.get("/api/models/lacking").0, 404);
+    assert_eq!(served.put_model("lacking", b"x").0, 404);
+    assert_eq!(
+        served
+            .send("DELETE", "/api/models/lacking", &[], b"")
+            .status,
+        404
+    );
+    let response = served.send("POST", "/api/models/lacking?all=1", &[], body.as_bytes());
+    assert_eq!(response.status, 400);
+}
+
+#[test]
+fn a_project_names_no_model_by_what_is_not_a_fingerprint() {
+    let served = served();
+    // The core refuses such a project, so `lacking` never holds one.
+    let response = served.send(
+        "PUT",
+        "/api/projects/p-1",
+        &[],
+        placing("p-1", &["not one"]).as_bytes(),
+    );
+    assert_eq!(response.status, 422);
+    let f = crate::store::token_of(b"f");
+    assert_eq!(served.lacking_of_project(&[&f, &f.to_string()]), json!([f]));
+}
+
+#[test]
+fn a_sweep_takes_nothing_written_in_the_last_day_whatever_before_it_names() {
+    let served = served();
+    let loose = crate::store::token_of(b"loose");
+    assert_eq!(served.put_model(&loose, b"loose").0, 200);
+    let now = millis(SystemTime::now());
+    for before in [now - 1_000, now + 86_400_000, u64::MAX] {
+        let (status, answer) =
+            served.write("POST", "/api/models/sweep", json!({ "before": before }));
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["removed"], json!([]), "{before}");
+    }
+    assert_eq!(served.model_list(), [loose.as_str()]);
+}
+
+#[test]
+fn a_folder_in_a_models_place_is_said_in_the_servers_own_words() {
+    let served = served();
+    let f = crate::store::token_of(b"x");
+    std::fs::create_dir(served._scratch.0.join("models").join(format!("{f}.step"))).unwrap();
+    let (status, answer) = served.put_model(&f, b"x");
+    assert_eq!((status, code(&answer)), (409, "unreadable"), "{answer}");
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("not a file"), "{message}");
+    assert!(!message.to_lowercase().contains("os error"), "{message}");
+    assert_eq!(served.lacking(json!([f])).1, json!({ "lacking": [f] }));
+}
+
+#[test]
+fn a_method_a_model_path_does_not_have_is_told_before_its_content_type() {
+    let served = served();
+    let f = crate::store::token_of(b"x");
+    let one = format!("/api/models/{f}");
+    for (method, path) in [
+        ("POST", one.as_str()),
+        ("PATCH", one.as_str()),
+        ("DELETE", one.as_str()),
+        ("HEAD", one.as_str()),
+        ("PUT", "/api/models"),
+        ("POST", "/api/models"),
+        ("DELETE", "/api/models"),
+    ] {
+        for headers in [
+            &[OCTETS][..],
+            &[("content-type", "application/json")][..],
+            &[("content-type", "")][..],
+            &[("content-type", "text/plain"), ("x-inlay", "")][..],
+        ] {
+            let response = served.send(method, path, headers, b"x");
+            let answer: Value = serde_json::from_slice(&response.body).unwrap();
+            assert_eq!(
+                (response.status, code(&answer)),
+                (405, "method_not_allowed"),
+                "{method} {path} {headers:?}"
+            );
+        }
+    }
+    assert_eq!(served.model_files(), 0);
+}
+
+#[test]
+fn each_write_is_sent_as_its_own_type() {
+    let served = served();
+    let f = crate::store::token_of(b"x");
+    let text = placing("p-1", &[]);
+    let response = served.send("PUT", "/api/projects/p-1", &[OCTETS], text.as_bytes());
+    let answer: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(
+        (response.status, code(&answer)),
+        (415, "unsupported_media_type")
+    );
+    let response = served.send(
+        "PUT",
+        &format!("/api/models/{f}"),
+        &[("content-type", "application/json")],
+        b"x",
+    );
+    let answer: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(
+        (response.status, code(&answer)),
+        (415, "unsupported_media_type")
+    );
+    assert!(served.get("/api/projects").1["projects"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(served.model_files(), 0);
+}

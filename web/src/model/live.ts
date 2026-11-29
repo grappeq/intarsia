@@ -2,9 +2,10 @@
 // are free of the window, over the reader's worker, the browser's store of
 // models and the core. The worker is not started until a part is asked for.
 
-import type { Host } from "../agent/host";
+import { host, type Host } from "../agent/host";
 import { core } from "../core/client";
 import * as models from "../storage/db";
+import * as home from "../storage/home";
 import { bodyRange } from "./bodies";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
@@ -36,11 +37,15 @@ const keptParts: PartCache = {
   },
 };
 
-/** The part of a model: see `createParts`. */
+// A model fetched from the place in use is kept in the browser under the name of its part in the open project.
+home.nameModelsBy((fingerprint) => host()?.state().project.design?.models?.find((model) => model.fingerprint === fingerprint)?.name);
+
+/** The part of a model: see `createParts`. A model the browser does not have is fetched from the place in use. */
 export const partOf = createParts(
   (bytes) => reader.read(bytes),
-  async (fingerprint) => (await models.getModel(fingerprint))?.bytes,
+  async (fingerprint) => (await home.models.get(fingerprint))?.bytes,
   keptParts,
+  home.modelsWhere,
 );
 
 /** The part's triangles when the core is to be sent them with a question, and nothing when it holds them: see `withGiven`. */

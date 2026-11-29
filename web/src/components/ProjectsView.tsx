@@ -43,7 +43,7 @@ import { inTurn, tasks, type TaskHandle, type TaskStart } from "../state/tasks";
 import { fillThumbs, thumbOf } from "../state/thumbs";
 import { mayLeave } from "../state/unsaved";
 import * as db from "../storage/home";
-import { modelStore, type Thumb } from "../storage/db";
+import type { Thumb } from "../storage/db";
 import { packed, packedText } from "../storage/modelFile";
 import { keptText, placeName } from "../storage/places";
 import { recall, remember } from "../storage/view";
@@ -283,9 +283,9 @@ export function ProjectsView() {
         for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n}).task.json`;
         taken.add(name.toLowerCase());
         // A file to pass on has the project's 3D models inside it.
-        const { text, lacking } = await packed(await textOf(id), modelStore);
+        const { text, lacking } = await packed(await textOf(id), db.models);
         files.push({ name, text });
-        if (lacking.length > 0) without.push(packedText(name, lacking));
+        if (lacking.length > 0) without.push(packedText(name, lacking, db.modelsWhere()));
       });
       if (error) throw error;
       // Stopped: nothing is saved, as a .zip of some of them would pass for all.

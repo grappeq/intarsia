@@ -98,7 +98,7 @@ export interface AppState {
   tools: Tool[];
   /** The materials, profiles and groups the tools refer to. Kept with the tools. */
   lists: ToolLists;
-  /** Where everything is kept: in this browser, or on the server the app came from, shared by everyone who opens it. Never some of it in one and some in the other. */
+  /** Where everything is kept: in this browser, in a folder on this computer, or on the server the app came from, shared by everyone who opens it. Never some of it in one and some in another. */
   home: db.Home;
   /** The machine the files are for. Like the tools, it is copied into the open project. */
   machine: Machine;
@@ -766,6 +766,8 @@ export async function loadStoredProject(id: string): Promise<Project> {
   const stored = await db.getProject(id);
   if (!stored) throw new Error("That project is no longer kept.");
   bases.set(id, { text: stored.text, token: stored.token });
+  // Its models go to the place it is kept in, as for one kept there before models were.
+  db.settleOpened(stored.text);
   return core.call("projectFromFile", stored.text);
 }
 
@@ -881,7 +883,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const route = opened.route;
       // The models nothing uses any more are taken away, now that nothing is being brought in. Not waited for, and not said when
       // it fails: it is tidying, and is tried again at the next start.
-      void sweepAtStart({ onlyHere: keepsOnlyHere(), open: project, now: Date.now() }, sweepModels).catch(() => undefined);
+      // With a folder or a server in use, it is that place that is swept.
+      void sweepAtStart({ onlyHere: keepsOnlyHere(), place: home, open: project, now: Date.now() }, sweepModels, db.sweepPlaceModels).catch(() => undefined);
       problem ??= opened.problem ?? startProblem();
       const { projects, folders } = await db
         .readShelf()
@@ -1276,6 +1279,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [waiting]);
+
+  // A model that could not be kept in the folder or on the server in use is said, once: it is tried again.
+  useEffect(
+    () =>
+      db.subscribeModelTrouble((text) =>
+        dispatch({ type: "notice", notice: { kind: "error", text } }),
+      ),
+    [],
+  );
 
   useEffect(() => {
     if (!state.ready || state.machine === asLoaded.current.machine) return;

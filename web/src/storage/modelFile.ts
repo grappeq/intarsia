@@ -22,6 +22,12 @@ interface FileModel {
   step: string;
 }
 
+/**
+ * The most bytes a model may have: 64 MiB. A larger STEP file is not brought in, and a larger model is not sent to a server, which
+ * refuses one (413 `too_large`). It and `MAX_MODEL_BODY` in crates/inlay-server/src/api.rs belong together: change both.
+ */
+export const MOST_MODEL_BYTES = 64 * 1024 * 1024;
+
 /** True for text that a fingerprint can be: 64 digits of 0 to 9 and a to f, as the core's `is_fingerprint` has it. */
 export function isFingerprint(text: unknown): text is string {
   return typeof text === "string" && /^[0-9a-f]{64}$/.test(text);
@@ -149,6 +155,7 @@ function namesOf(project: Pick<Project, "design">, fingerprints: string[]): stri
 /**
  * A project file's text as it is written to be passed on: with the models its project uses inside it, taken from the store.
  * `lacking` are the names of the models the store does not have, which the file then goes without: whoever opens it is asked for them.
+ * A model the store cannot give, as when it is to be fetched from a server out of reach, is lacking as one it does not have.
  */
 export async function packed(text: string, store: Pick<ModelStore, "get">): Promise<{ text: string; lacking: string[] }> {
   const used = modelsOfText(text) ?? [];
@@ -157,7 +164,7 @@ export async function packed(text: string, store: Pick<ModelStore, "get">): Prom
   const models: Model[] = [];
   const lacking: string[] = [];
   for (const fingerprint of used) {
-    const model = await store.get(fingerprint);
+    const model = await store.get(fingerprint).catch(() => undefined);
     if (model) models.push({ fingerprint, name: model.name, bytes: model.bytes });
     else lacking.push(fingerprint);
   }
@@ -215,19 +222,19 @@ export async function unpacked(
 
 const listed = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
-/** What is said of the models when a project file has been opened, or nothing when there is nothing to say. */
-export function unpackedText(report: Unpacked): string {
+/** What is said of the models when a project file has been opened, or nothing when there is nothing to say. `where` ends "not kept ...": where models are kept. */
+export function unpackedText(report: Unpacked, where = "in this browser"): string {
   const said: string[] = [];
   if (report.failed !== undefined) said.push(`Its 3D models could not be taken from the file: ${report.failed}`);
   if (report.bad.length > 0)
     said.push(`${listed(report.bad)} in the file ${report.bad.length === 1 ? "is" : "are"} not the STEP file${report.bad.length === 1 ? "" : "s"} the project names, and ${report.bad.length === 1 ? "was" : "were"} left out.`);
   if (report.lacking.length > 0)
-    said.push(`The project uses ${listed(report.lacking)}, which ${report.lacking.length === 1 ? "is" : "are"} not kept in this browser: drop the STEP file${report.lacking.length === 1 ? "" : "s"} here to bring ${report.lacking.length === 1 ? "it" : "them"}.`);
+    said.push(`The project uses ${listed(report.lacking)}, which ${report.lacking.length === 1 ? "is" : "are"} not kept ${where}: drop the STEP file${report.lacking.length === 1 ? "" : "s"} here to bring ${report.lacking.length === 1 ? "it" : "them"}.`);
   return said.join(" ");
 }
 
-/** What is said when a project file is written without some of its models, or nothing when it has them all. */
-export function packedText(name: string, lacking: string[]): string {
+/** What is said when a project file is written without some of its models, or nothing when it has them all. `where` as for `unpackedText`. */
+export function packedText(name: string, lacking: string[], where = "in this browser"): string {
   if (lacking.length === 0) return "";
-  return `${name} was written without ${listed(lacking)}, which ${lacking.length === 1 ? "is" : "are"} not kept in this browser.`;
+  return `${name} was written without ${listed(lacking)}, which ${lacking.length === 1 ? "is" : "are"} not kept ${where}.`;
 }

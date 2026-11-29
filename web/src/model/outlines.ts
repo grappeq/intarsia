@@ -90,8 +90,8 @@ export function createOutlines<T = Outline[]>(
   };
 }
 
-/** What is said beside a part's name of an outline that is not there, or nothing. */
-export function unreadNote(known: Known<unknown> | undefined): string {
+/** What is said beside a part's name of an outline that is not there, or nothing. `where` ends "not kept ...": where models are kept. */
+export function unreadNote(known: Known<unknown> | undefined, where = "in this browser"): string {
   if (!known || "outlines" in known) return "";
-  return "missing" in known ? " (its STEP file is not kept in this browser)" : " (its STEP file could not be read)";
+  return "missing" in known ? ` (its STEP file is not kept ${where})` : " (its STEP file could not be read)";
 }

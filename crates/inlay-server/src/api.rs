@@ -27,7 +27,8 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::store::{is_folder_path, is_project_id, iso, millis, Loaded, Store};
+use crate::store::{is_folder_path, is_project_id, iso, millis, models_of_text, Loaded, Store};
+use inlay_core::model::is_fingerprint;
 use inlay_core::project::project_from_file_json;
 use lists::List;
 
@@ -35,6 +36,14 @@ use lists::List;
 const MAX_FILE_BODY: usize = 8 * 1024 * 1024;
 /// The largest project: its drawing is in it.
 const MAX_PROJECT_BODY: usize = 32 * 1024 * 1024;
+/// The largest model, a STEP file. A body is read whole into memory, and
+/// the page reads a file whole to import it: the page refuses a larger
+/// file at import, in `web/src/model/bring.ts`. The two limits belong
+/// together.
+const MAX_MODEL_BODY: usize = 64 * 1024 * 1024;
+/// All models together, so that a page that puts models without end does
+/// not fill the disk.
+const MAX_MODELS: u64 = 4 * 1024 * 1024 * 1024;
 /// What the app keeps besides tools and projects, each a text of its own.
 const SETTING_KEYS: [&str; 4] = ["machine", "inlayDefaults", "lastProjectId", "view"];
 /// The settings whose last change is dated, under `saved` in
@@ -42,6 +51,9 @@ const SETTING_KEYS: [&str; 4] = ["machine", "inlayDefaults", "lastProjectId", "v
 /// things in. A folder the app keeps things in by itself dates them alike.
 const DATED_KEYS: [&str; 2] = ["machine", "inlayDefaults"];
 const SAVED: &str = "saved";
+/// How old a model must be before a sweep takes it, when the sweep does
+/// not say: what a page put a moment ago its project may not name yet.
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const MAX_BODY: usize = 256 * 1024;
 /// Characters in one query value.
 const MAX_QUERY: usize = 300;
@@ -199,6 +211,11 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("DELETE", "/api/folders/<path>", "Take a folder away. Its projects stay, in no folder."),
     ("GET", "/api/settings", "What the app keeps besides: the machine, the inlay defaults, the last project, the view. saved: when the machine and the inlay defaults were last changed, in milliseconds since 1970."),
     ("PUT", "/api/settings/<key>", "Keep one setting. {value: <text> | null, saved?: <when it was changed, where it is copied from elsewhere>}"),
+    ("GET", "/api/models", "The models kept, by fingerprint: {fingerprint, size, modified}."),
+    ("GET", "/api/models/<fingerprint>", "One model: the STEP file's bytes."),
+    ("PUT", "/api/models/<fingerprint>", "Keep a model. The body is its bytes, Content-Type: application/octet-stream. Written once."),
+    ("POST", "/api/models/sweep", "Move the models no project names to backups/. {keep?: [fingerprint], before?: <ms since 1970, a day ago at the latest>}"),
+    ("POST", "/api/models/lacking", "Which of these models are not kept here with the right bytes. {fingerprints: [fingerprint]}"),
 ];
 
 pub struct Api {
@@ -208,6 +225,8 @@ pub struct Api {
     /// Answer whatever the `Host` header says.
     any_host: bool,
     clock: fn() -> SystemTime,
+    /// The most bytes all models may come to together.
+    models_limit: u64,
 }
 
 impl Api {
@@ -217,6 +236,7 @@ impl Api {
             lock: Mutex::new(()),
             any_host,
             clock: SystemTime::now,
+            models_limit: MAX_MODELS,
         }
     }
 
@@ -226,6 +246,12 @@ impl Api {
             MAX_FILE_BODY
         } else if method == "PUT" && path.starts_with("/api/projects/") {
             MAX_PROJECT_BODY
+        } else if method == "PUT"
+            && path
+                .strip_prefix("/api/models/")
+                .is_some_and(is_fingerprint)
+        {
+            MAX_MODEL_BODY
         } else {
             MAX_BODY
         }
@@ -285,6 +311,11 @@ impl Api {
             }
         }
         let method = request.method.as_str();
+        // A path of the models with a method it does not have writes
+        // nothing: it is told so before the guards, whatever it was sent as.
+        if let Some(refused) = models_method(method, &segments, &request.path) {
+            return Err(refused);
+        }
         if !matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
             // HEAD, OPTIONS and the rest: no path has them.
             return Err(if known_path(&segments) {
@@ -301,7 +332,7 @@ impl Api {
             });
         }
         if method != "GET" {
-            guard_write(request)?;
+            guard_write(request, &segments)?;
         }
         match (method, segments.as_slice()) {
             ("GET", ["api"]) => Ok(index()),
@@ -351,6 +382,11 @@ impl Api {
             ("DELETE", ["api", "folders", path]) => self.delete_folder(path),
             ("GET", ["api", "settings"]) => self.settings(),
             ("PUT", ["api", "settings", key]) => self.save_setting(request, key),
+            ("GET", ["api", "models"]) => self.models(),
+            ("POST", ["api", "models", "sweep"]) => self.sweep_models(request),
+            ("POST", ["api", "models", "lacking"]) => self.lacking_models(request),
+            ("GET", ["api", "models", fingerprint]) => self.model(fingerprint),
+            ("PUT", ["api", "models", fingerprint]) => self.save_model(request, fingerprint),
             (_, path) => Err(if known_path(path) {
                 Refusal::new(
                     405,
@@ -986,9 +1022,18 @@ impl Api {
             .save_project(id, text, &folder)
             .map_err(unreadable_or_folder_refusal)?;
         let token = crate::store::token_of(text.as_bytes());
+        // The models it places that are not kept here, for the page to put.
+        // The project is written: a model that cannot be looked for is said
+        // to lack, and putting it changes nothing if it is there.
+        let lacking: Vec<String> = models_of_text(text)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|fingerprint| is_fingerprint(fingerprint))
+            .filter(|fingerprint| !self.store.keeps_model(fingerprint).unwrap_or(false))
+            .collect();
         Ok(Response::json(
             200,
-            &json!({ "ok": true, "id": id, "name": project.name, "modified": modified, "token": token, "folder": folder }),
+            &json!({ "ok": true, "id": id, "name": project.name, "modified": modified, "token": token, "folder": folder, "lacking": lacking }),
         ))
     }
 
@@ -1003,6 +1048,172 @@ impl Api {
             return Err(Refusal::not_found(format!("There is no project \"{id}\".")));
         }
         Ok(Response::json(200, &json!({ "ok": true, "deleted": id })))
+    }
+
+    fn models(&self) -> Answer {
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let models: Vec<Value> = self
+            .store
+            .models()
+            .map_err(Refusal::internal)?
+            .into_iter()
+            .map(
+                |m| json!({ "fingerprint": m.fingerprint, "size": m.size, "modified": m.modified }),
+            )
+            .collect();
+        Ok(Response::json(200, &json!({ "models": models })))
+    }
+
+    /// A model's bytes, as a file to be saved and never as a page: its
+    /// type is not one a browser shows or runs, and it comes as an
+    /// attachment, with `nosniff` beside it (`main.rs`).
+    fn model(&self, fingerprint: &str) -> Answer {
+        if !is_fingerprint(fingerprint) {
+            return Err(no_model(fingerprint));
+        }
+        // Not under the lock: a model is renamed into place whole, and a
+        // large one is not to hold up every write while it is read.
+        let bytes = self
+            .store
+            .model(fingerprint)
+            .map_err(Refusal::internal)?
+            .ok_or_else(|| no_model(fingerprint))?;
+        let mut response = Response::file(
+            "application/octet-stream",
+            &format!("{fingerprint}.step"),
+            bytes,
+        );
+        response
+            .headers
+            .push(("ETag".into(), format!("\"{fingerprint}\"")));
+        Ok(response)
+    }
+
+    /// Keeps a model under its fingerprint: the body is the STEP file's
+    /// bytes, and must be what the fingerprint says.
+    fn save_model(&self, request: &Request, fingerprint: &str) -> Answer {
+        if !is_fingerprint(fingerprint) {
+            return Err(no_model(fingerprint));
+        }
+        let bytes = &request.body;
+        if bytes.is_empty() {
+            return Err(Refusal::bad(
+                "the body is empty: a model is its STEP file's bytes",
+            ));
+        }
+        if bytes.len() > MAX_MODEL_BODY {
+            return Err(Refusal::new(
+                413,
+                "too_large",
+                format!("The body may have {MAX_MODEL_BODY} bytes at most."),
+            ));
+        }
+        if crate::store::token_of(bytes) != fingerprint {
+            return Err(Refusal::invalid(
+                "The SHA-256 of the body is not the fingerprint in the path: the model was not kept.",
+            ));
+        }
+        let size = bytes.len() as u64;
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let models = self.store.models().map_err(Refusal::internal)?;
+        let there = models.iter().find(|m| m.fingerprint == fingerprint);
+        let others: u64 = models
+            .iter()
+            .filter(|m| m.fingerprint != fingerprint)
+            .map(|m| m.size)
+            .sum();
+        // One that is there needs no room; one whose file is damaged is
+        // written over, in the room it had.
+        if there.is_none() && others + size > self.models_limit {
+            return Err(Refusal::new(
+                507,
+                "models_full",
+                format!(
+                    "The models kept here would come to more than {} bytes together: this one was not kept.",
+                    self.models_limit
+                ),
+            ));
+        }
+        let kept = self
+            .store
+            .save_model(fingerprint, bytes)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::IsADirectory => Refusal::new(
+                    409,
+                    "unreadable",
+                    format!("The place of model {fingerprint} in the data folder is taken by something that is not a file, such as a folder: move it away to keep the model here."),
+                ),
+                _ => Refusal::internal(e),
+            })?;
+        Ok(Response::json(
+            200,
+            &json!({ "ok": true, "fingerprint": fingerprint, "size": size, "kept": kept }),
+        ))
+    }
+
+    /// Of the fingerprints given, those not kept here with the right
+    /// bytes, in the order given, each once.
+    fn lacking_models(&self, request: &Request) -> Answer {
+        let mut body = body_object(request, &["fingerprints"])?;
+        let not_a_list = || Refusal::bad("fingerprints is required: a list of fingerprints");
+        let fingerprints: Vec<String> = match body.remove("fingerprints") {
+            Some(Value::Array(items)) => items
+                .into_iter()
+                .map(|item| match item {
+                    Value::String(fingerprint) => Ok(fingerprint),
+                    _ => Err(not_a_list()),
+                })
+                .collect::<Result<_, _>>()?,
+            _ => return Err(not_a_list()),
+        };
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let lacking = self
+            .store
+            .lacking_models(&fingerprints)
+            .map_err(Refusal::internal)?;
+        Ok(Response::json(200, &json!({ "lacking": lacking })))
+    }
+
+    /// Moves to `backups/` the models no project names that are not in
+    /// `keep` and were written before `before`, a day ago unless given.
+    fn sweep_models(&self, request: &Request) -> Answer {
+        let mut body = body_object(request, &["keep", "before"])?;
+        let keep: Vec<String> = match body.remove("keep") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items
+                .into_iter()
+                .map(|item| match item {
+                    Value::String(fingerprint) => Ok(fingerprint),
+                    _ => Err(Refusal::bad("keep is a list of fingerprints")),
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err(Refusal::bad("keep is a list of fingerprints")),
+        };
+        let now = (self.clock)();
+        // The client's clock may be wrong, or its `before` too late: nothing
+        // written in the last day by this server's clock is taken.
+        let latest = millis(now).saturating_sub(DAY_MS);
+        let before = match body.remove("before") {
+            None | Some(Value::Null) => latest,
+            Some(Value::Number(at)) if at.is_u64() => at.as_u64().expect("checked").min(latest),
+            Some(_) => {
+                return Err(Refusal::bad(
+                    "before is a time in milliseconds since 1970, when given",
+                ))
+            }
+        };
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let removed = self
+            .store
+            .sweep_models(&keep, before, now)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::InvalidData => Refusal::new(409, "unreadable", e.to_string()),
+                _ => Refusal::internal(e),
+            })?;
+        Ok(Response::json(
+            200,
+            &json!({ "ok": true, "removed": removed }),
+        ))
     }
 
     fn read_settings(&self) -> Result<Map<String, Value>, Refusal> {
@@ -1197,6 +1408,37 @@ fn folder_refusal(e: std::io::Error) -> Refusal {
     }
 }
 
+/// A model not kept, or a path part that is not a fingerprint.
+fn no_model(part: &str) -> Refusal {
+    Refusal::not_found(format!("There is no model \"{part}\"."))
+}
+
+/// For a path of the models, what a method it does not have is answered,
+/// before anything else is looked at: `404` for a part that is not a
+/// fingerprint (`sweep` and `lacking` are none, and have only `POST`),
+/// `405` for a method the path does not have. `None` for a method the
+/// path has, and for every other path.
+fn models_method(method: &str, segments: &[&str], path: &str) -> Option<Refusal> {
+    let has: &[&str] = match segments {
+        ["api", "models"] => &["GET"],
+        ["api", "models", "sweep" | "lacking"] => &["POST"],
+        ["api", "models", part] if is_fingerprint(part) => &["GET", "PUT"],
+        ["api", "models", part] => return Some(no_model(part)),
+        _ => return None,
+    };
+    if has.contains(&method) {
+        return None;
+    }
+    Some(match segments {
+        [_, _, part] if !is_fingerprint(part) => no_model(part),
+        _ => Refusal::new(
+            405,
+            "method_not_allowed",
+            format!("{method} is not a method of {path}"),
+        ),
+    })
+}
+
 /// A kept project file that is not UTF-8 text is `409 unreadable`: it is
 /// not written over unread. Any other failure is as for a folder.
 fn unreadable_or_folder_refusal(e: std::io::Error) -> Refusal {
@@ -1261,7 +1503,7 @@ fn index() -> Response {
             "name": "inlay-cam",
             "version": inlay_core::version(),
             "docs": "docs/api.md in https://github.com/grappeq/inlay-cam",
-            "writes": "Send X-Inlay: 1, Content-Type: application/json, and the token of your last read. dryRun: true checks without writing; diff: true answers the change to the file.",
+            "writes": "Send X-Inlay: 1, Content-Type: application/json (application/octet-stream for a model), and the token of your last read. dryRun: true checks without writing; diff: true answers the change to the file.",
             "routes": routes,
         }),
     )
@@ -1288,6 +1530,7 @@ fn known_path(segments: &[&str]) -> bool {
                     | "projects"
                     | "folders"
                     | "settings"
+                    | "models"
             ]
             | [
                 "api",
@@ -1296,11 +1539,12 @@ fn known_path(segments: &[&str]) -> bool {
             ]
             | ["api", "tools", _, "suggestions"]
             | ["api", "tools", _, "rows", _, "log"]
-    )
+    ) || matches!(segments, ["api", "models", part] if is_fingerprint(part))
 }
 
 /// What keeps a page of another site from writing: see the top of the file.
-fn guard_write(request: &Request) -> Result<(), Refusal> {
+/// A model is sent as its bytes, every other write as JSON.
+fn guard_write(request: &Request, segments: &[&str]) -> Result<(), Refusal> {
     let forbidden = |message: &str| Refusal::new(403, "forbidden_origin", message);
     if request.header("x-inlay") != Some("1") {
         return Err(forbidden("A write needs the header X-Inlay: 1."));
@@ -1319,18 +1563,23 @@ fn guard_write(request: &Request) -> Result<(), Refusal> {
             return Err(forbidden("A write must come from this server's own page."));
         }
     }
-    let json = request.header("content-type").is_some_and(|t| {
+    let wanted = if request.method == "PUT" && matches!(segments, ["api", "models", _]) {
+        "application/octet-stream"
+    } else {
+        "application/json"
+    };
+    let typed = request.header("content-type").is_some_and(|t| {
         t.split(';')
             .next()
             .unwrap_or("")
             .trim()
-            .eq_ignore_ascii_case("application/json")
+            .eq_ignore_ascii_case(wanted)
     });
-    if !json && !(request.method == "DELETE" && request.body.is_empty()) {
+    if !typed && !(request.method == "DELETE" && request.body.is_empty()) {
         return Err(Refusal::new(
             415,
             "unsupported_media_type",
-            "A write needs Content-Type: application/json.",
+            format!("This write needs Content-Type: {wanted}."),
         ));
     }
     Ok(())

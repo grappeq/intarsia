@@ -128,4 +128,9 @@ describe("what is said beside a part whose outline is not there", () => {
     expect(unreadNote({ outlines: [] })).toBe("");
     expect(unreadNote(undefined)).toBe("");
   });
+
+  it("says where models are kept, where they are kept elsewhere than in this browser", () => {
+    expect(unreadNote({ missing: true }, "on the server")).toBe(" (its STEP file is not kept on the server)");
+    expect(unreadNote({ failed: "whatever" }, "on the server")).toBe(" (its STEP file could not be read)");
+  });
 });

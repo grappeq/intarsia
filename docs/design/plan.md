@@ -1954,7 +1954,7 @@ Nothing can be cut from it yet.
   project that has only a part is laid on the part's page, as a drawing added to any
   stock is; every part read is kept for the visit, 36 bytes a triangle, and the core
   copies it to work out an outline; a project kept in a folder or on a server has its
-  models in this browser only, which stage 2 mends; an agent's `project_get` and the
+  models in this browser only, which stage 2 mended; an agent's `project_get` and the
   pictures say nothing of models yet, and a project file with large models may pass the
   relay's 64 MB; and a project whose model is missing, opened from the list, says so
   beside the part and not in a notice.
@@ -2048,8 +2048,8 @@ which is seen but for a link.
   this browser, and its database does not know they are used; and a server that does
   not answer at one start is still where its projects are. A model that is kept already
   and brought again is noted as brought now, so that the day's grace is from when it
-  was last wanted. Stage 2 keeps their models with them, and the sweep then goes by
-  what each place uses. It is not waited for at the start, and says nothing when it
+  was last wanted. Stage 2 keeps their models with them, and the sweep of that place
+  goes by what it uses. It is not waited for at the start, and says nothing when it
   fails.
 - **What the reader makes of a model is kept beside it**, in a store of its own, one
   part to a model, under the model's fingerprint with the reader's name and version,
@@ -2170,3 +2170,75 @@ The last of stage 1 of [the 3D plan](3d-plan.md).
   the server draws a part as its box in its pictures, having no models; a project kept
   before this has its old picture until it is kept again; and `project_get` says which
   body a part is of and not how many its file has.
+
+### 3D: models in every place (2026-11-29)
+
+Stage 2 of [the 3D plan](3d-plan.md): a project kept in a folder or on a server has its
+models kept there too.
+
+- **A project kept in a place has its models kept in that place**, unless no place has
+  them. The browser's store stays what the page reads models from: with a folder or a
+  server it is a copy, filled from the place when a model is wanted and not there. A
+  model so fetched is checked against its fingerprint, kept in the browser, and named by
+  the part that places it, since the place keeps no name.
+- **A model is a file of its own**, in a picked folder and in the server's data folder
+  alike: `models/<fingerprint>.step`, the STEP file's bytes as they are, written once. One
+  that a sweep takes goes to `backups/` as `model-<stamp>-<fingerprint>.step`, and is
+  dropped from there after 60 days. A model's age is its file's modified time.
+- **The server has five routes for models**: the list, one model's bytes, a model put, the
+  sweep, and one that says which of some fingerprints it lacks. The answer to a project's
+  PUT says which of its models the server lacks. The routes are in [api.md](../api.md).
+- **Kept means the bytes are right.** On the server and in a folder a model's file is
+  checked against its name, and one with wrong or no bytes is lacking, so that a good copy
+  is put over it. The check is remembered for as long as the file's size and modified time
+  stay the same: a model is hashed once, not at every save. The list of models stays a
+  cheap list of the files as they are named. In a folder the core does the hashing, out of
+  the folder's turn, so that a save does not wait behind it.
+- **A model is put after the project is**, from the browser's store, and the project's own
+  save and its token are not undone by what becomes of its models. A folder is asked which
+  it lacks, and a server says so in its answer. This runs also when a project is opened
+  from the place, so that a project kept before stage 2 gets its models there.
+- **A model that could not be put is owed, and tried again** when the project is next
+  saved and when the server is reached again, not within a minute of failing. A refusal in
+  the server's own words, any 4xx and 507, would be the same again: it is final for the
+  visit, and said once. A model over 64 MiB is never sent.
+- **Syncing two places copies the models a project needs**, from the other place or else
+  from the browser's store, and says which could not be copied.
+- **The place in use is swept when the app starts**, keeping the open project's models,
+  and what was written within a day. A model that no project in the place names is moved
+  to `backups/`. The sweep counts every project file under `projects/`, also one the list
+  of projects leaves out, and takes nothing when it cannot look into or read one. The
+  server takes the time before which a sweep takes as no later than a day before its own
+  clock, so that a client with a wrong clock cannot take what was put a moment ago. The
+  browser's own sweep is as it was, and only where it is the one place.
+- **One model may be 64 MiB**, on the server and at import on the page. The server reads
+  a body whole into memory, and 256 MiB was the limit first chosen; all models together
+  may be 4 GiB, over which a model is refused with 507.
+- **A project written to a file when the place cannot answer for a model** names the model
+  as lacking and writes the project. What an agent is told, and what the page says when a
+  file is opened or written, names the place the projects are kept in and not the browser.
+- Tried by a tester and read by a reviewer. What they found and was mended: the sweep, on
+  the server and in a folder, took models of projects it had not seen: a folder under
+  `projects/` that could not be listed, a second file with the same id in another folder,
+  a folder too deep or with an odd name, so that it now counts every project file and
+  takes nothing where it cannot look; a model file on the server with wrong or no bytes
+  counted as kept, so a good copy was never put over it, so that kept now means the bytes
+  are right and the page asks a route of its own which models are lacking; a model the
+  place could not take was put again in full at every save and every time the server came
+  back into reach; writing a project to a file failed whole when the place could not
+  answer for a model; the folder's queue was held while the core hashed a model, so a
+  save waited behind it; the time before which a sweep takes was the client's alone; and
+  what agents are told still said models are kept in this browser. The server's limit of
+  256 MiB for one model was made 64 MiB, and the page refuses a larger file at import.
+- Known and left: copies of models in the browser are not swept while a folder or a server
+  is in use, since they would be fetched and read again; two tabs on one folder can race
+  a sweep against a save, as a folder has no lock, and a model taken is in `backups/` for
+  60 days and is put again when its project is next opened in a browser that has it; the
+  server holds its lock while a model is written and while a sweep reads the projects; the
+  server allocates a body before it checks who sent it, as it does for projects; model
+  backups are not counted in the limit for all models; a model in `backups/` is not put
+  back by the app and is copied back by hand; a model has no name in a folder or on a
+  server, so one fetched there is named by the part that places it; an outline whose model
+  could not be fetched because the server is out of reach says it could not be read; and
+  the test of a sweep past a link is skipped where the process may not make one, as on
+  Windows without the right.

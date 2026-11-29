@@ -3,6 +3,7 @@ import type { Design, DesignRegion, Ring } from "../core/types";
 import { addLine, addShape, boxOf, modelBox, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
 import { boxPath, outlinePath } from "../model/outline";
 import { unreadNote } from "../model/outlines";
+import { modelsWhere } from "../storage/home";
 import { draggedBy, inDrawing, movedBy, withModel } from "../model/place";
 import { Parts3D } from "./Parts3D";
 import type { KeptCamera } from "./Viewer3D";
@@ -711,7 +712,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               const known = outlines.get(model.id);
               const box = modelBox(model);
               const drawn = known && "outlines" in known;
-              const note = unreadNote(known);
+              const note = unreadNote(known, modelsWhere());
               const outline = drawn ? outlinePath(known.outlines, model.at, height) : boxPath(box, height);
               const grip = gripping && pixel > 0;
               const held = grip && carried?.id === model.id ? carried : null;
