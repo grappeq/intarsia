@@ -90,9 +90,10 @@ its own accord.
 
 It is worked out on the triangles: the outline from above of all that rises above the
 height, taken away from the part's outline grown into the waste. The same serves the
-levels of "to the model", and says what can be seen from above. Whether the core's 2D
-shapes (`geom/boolean.rs`) do this for a whole part in good time is not known: the trial
-finds out.
+levels of "to the model", and says what can be seen from above. It is built, as
+`model.rs`, on the core's 2D shapes (`geom/boolean.rs`), and tried on parts made by hand:
+half a million triangles take 0.06 s at one height in a native build. In the browser, and
+on the triangles of a real STEP file, it is still to be tried.
 
 Not found as features of their own: a countersink is a chamfer on a hole's edge, and an
 inner corner sharper than the tool keeps its wood, which the check shows and nothing
@@ -285,14 +286,22 @@ None was decided.
    that it can say when the model's heights no longer match.
 7. **One depth to a step, or a depth to each shape** (before stage 3). Recommended: one,
    as [above](#one-depth-to-a-step).
-8. **How "to the model" is written in a pocket** (before stage 5). A pocket's depth is a
+8. **A hole right through the part: floor or waste** (before stage 3). As built it is
+   floor, below any height: a counterbore over it is a whole disc, and the cut that makes
+   the hole may start from the counterbore's floor. Over a wide window, a picture
+   frame's, that clears the whole window down to the step round it. The other way it is
+   waste, as a slot open to the side is: an area runs into it by its margin only, and a
+   wide hole keeps a core standing that the hole's own cut must start above.
+   Recommended: floor, with the other way for a hole wider than some width, to be set
+   when a real part asks for it.
+9. **How "to the model" is written in a pocket** (before stage 5). A pocket's depth is a
    number today. An older app must refuse a file that says "to the model" and not cut the
    number, so the file's version is raised: again, or once with stage 1.
-9. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of its
-   own. For a ball, dropping it onto triangles is exact and a known method
-   ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
-   two are measured.
-10. **A bull-nose end mill**, the usual tool for a floor's fillet: a tool kind the app
+10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
+    its own. For a ball, dropping it onto triangles is exact and a known method
+    ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
+    two are measured.
+11. **A bull-nose end mill**, the usual tool for a floor's fillet: a tool kind the app
     does not have. Not planned. To decide when floor fillets are cut.
 
 ## The order
@@ -361,6 +370,7 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | A new step type | `project.rs` `Task`, `build.rs` `build_with`, `web/src/state/model.ts`, `DesignPanel.tsx`, `web/src/agent/commands.ts`, `docs/formats.md` | Drilling touched 25 files. The list is its commit, 93329ce. |
 | A change to the project file | `project.rs` `PROJECT_FORMAT_VERSION`, `MIGRATIONS`, `write_fixtures` | Version 4. Open lines raised it with a migration that changes nothing, so that an older app refuses the file and does not misread it. The same is right for a model. |
 | A shape | `project.rs` `DesignRegion`; `web/src/state/arrange.ts` | An outline, holes, a layer. No height, nothing but 2D. Moving, turning and removing shapes, and the steps they empty, are worked out on these. |
+| A model's areas | `model.rs` `Model` | Built for this plan: from triangles, the areas at a height, the floors that can be seen, the outline. No face numbers or kinds yet. |
 | An operation's depth | `project.rs` `Task` | One depth and one start to a step, for all its shapes. |
 | The stock's size | `project.rs` `Design`, `placed_size` | The drawing's page. There is no stock without a drawing. |
 | Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
@@ -441,6 +451,7 @@ interpreter and the simulation.
 - [ ] A model that changes
 - [ ] A step's depth: a number or a link
 - [ ] One depth to a step, or a depth to each shape
+- [ ] A hole right through the part: floor or waste
 - [ ] How "to the model" is written in a pocket
 - [ ] The kernel for finishing
 - [ ] A bull-nose end mill
@@ -456,7 +467,9 @@ interpreter and the simulation.
       lies between
 - [ ] Triangles got per face, to a tolerance that is asked for
 - [ ] Units, axes and bodies read
-- [ ] The area at each flat height worked out from the triangles, and the time it takes
+- [x] The area at each flat height worked out from triangles, on parts made by hand, and
+      the time it takes in a native build
+- [ ] The same on the triangles of both STEP files, and timed in the browser
 - [ ] The table of features held against both parts, row by row
 - [ ] Another reader tried if the first falls short
 - [ ] Decisions 1 to 4 taken

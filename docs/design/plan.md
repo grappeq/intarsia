@@ -1641,3 +1641,54 @@ against the code. What they found and was mended:
   made by hand on Linux that differ only in case show as one; a menu near the bottom of a
   long list of folders needs scrolling to; and in a browser two tabs changing folders at
   the same moment can bring a deleted folder's name back.
+
+### 3D: a model's areas at a height (2026-11-29)
+
+The first piece of [the 3D plan](3d-plan.md), from its stage 0: the one part of the trial
+that needs no reader of STEP.
+
+- **`model.rs` takes a model as triangles** and says what it leaves at a height, seen
+  from above. `Model::areas_at` gives the areas at or below a height, each inside the
+  walls that rise above it: the shape a pocket needs, where a face of the model is not.
+  `floors_at` gives the flat faces at a height that can be seen, `flat_heights` the
+  heights that have any, `outline` what a contour runs along, and `shadow` what rises
+  above a height.
+- **It is made of the 2D shapes that were there**: every triangle's part above the height
+  is laid flat and the lot is merged (`geom/boolean.rs`), and the result is cut from the
+  model's ground. Nothing is sampled on a grid, so an upright wall is where its triangles
+  put it.
+- **Open areas are carried into the waste from their open edges only.** An area is grown
+  by a hundredth of a millimetre; where that leaves the model's ground it is open, and
+  the waste is grown from those strips by the margin. Grown from the whole area, as it
+  first was, the waste came out past a wall thinner than the margin and ran along its
+  far side.
+- **Nothing depends on which way triangles are wound.** A floor is a level face that can
+  be seen from above: an underside has the model over it. A model exported inside out
+  gives the same as one exported right.
+- **One tolerance for heights, 0.0001 mm**, wide enough for a model kept in single
+  precision. A floor's height is that of its highest corner, so that all of it counts as
+  at its height.
+- **Time**, in a release build on this PC, for a hill of 500,000 triangles: 0.2 s to
+  make the model, 0.06 s for the areas at one height, 1.3 s at twenty heights. The
+  tester's plate of 10,000 pockets in 2 million triangles took 1.9 s for one height,
+  before the model's ground was worked out once and kept. So the plan's
+  question, whether the core's 2D shapes do this for a whole part in good time, is
+  answered for a native build. In the browser it was not measured.
+- **To decide, and so in the 3D plan**: a hole right through the part is counted as floor
+  below any height, so that a counterbore over it is a whole disc and the cut that makes
+  the hole may start from the counterbore's floor. Over a wide window, a picture frame's,
+  that clears more than is needed. A slot open to the side is waste, and an area runs
+  into it by its margin only.
+- Tried by a tester and read by a reviewer. What they found and was mended: the waste
+  round a thin wall, above; a floor whose corners were a little off its height lost part
+  of its area, and a model kept in single precision lost the floor from the list; an
+  inside-out model gave its undersides as floors; a floor under a shelf was listed
+  though nothing of it can be cut; a margin without end made the shapes' library panic
+  and is now held to a metre; a triangle with a corner that is not a number is left
+  out; the footprint was worked out again at every height; and a pocket whose corner
+  just reaches the model's edge is closed, not open.
+- Known and left: the flat end of a finely made dome is taken for a floor, since only
+  the kind of a face tells it from a small one, and triangles do not carry kinds; what
+  rises above a height is merged anew at each height, which a sweep of many levels
+  could do once; triangles have no face numbers yet; and a part put kilometres from the
+  origin loses exactness in the shapes' library.

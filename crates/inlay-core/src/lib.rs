@@ -10,6 +10,7 @@ pub mod file;
 pub mod gcode;
 pub mod geom;
 pub mod import;
+pub mod model;
 pub mod naming;
 pub mod ops;
 pub mod post;
