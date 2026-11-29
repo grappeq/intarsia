@@ -10,6 +10,13 @@ const looked: string[] = [];
 const kept = new Set<string>();
 vi.mock("../model/live", () => ({
   lookAgain: (fingerprint: string) => looked.push(fingerprint),
+  // The model whose fingerprint is all c is a file of three bodies: a plate 80 by 60 by 12, a pin 10 by 10 by 30 and a strip 40 by
+  // 5 by 2, each one triangle that spans its box. Any other model is not kept.
+  partOf: async (fingerprint: string) => {
+    if (fingerprint !== "c".repeat(64)) throw new Error("This model is not kept in this browser.");
+    const spanning = (low: number[], high: number[]) => [...low, high[0], low[1], low[2], ...high];
+    return { triangles: new Float32Array([...spanning([0, 0, 0], [80, 60, 12]), ...spanning([100, 0, 0], [110, 10, 30]), ...spanning([0, 70, 0], [40, 75, 2])]), size: [110, 75, 30], bodies: 3, kinds: {}, starts: [0, 1, 2] };
+  },
   // The app's own, but for the reader, the store and the core: a file is a part 80 by 60 by 12, or what its first line says.
   bringingTo: (app: Host): Bringing => ({
     fingerprintOf: async (bytes) => String.fromCharCode(bytes[0]).repeat(64),
@@ -117,6 +124,44 @@ describe("an agent placing a model's part", () => {
       expect((await run(host, "model_place", bad)).refused, JSON.stringify(bad)).toBeTruthy();
     }
     expect(host.now().project.design?.models).toEqual([part()]);
+  });
+});
+
+describe("an agent choosing a body of a file with several", () => {
+  it("makes the part be of that body, with its size as it stands, and is told how many bodies there are", async () => {
+    const host = app([part({ size: [110, 75, 30] })]);
+    const pin = await run(host, "model_place", { id: 1, body: 1 });
+    expect(pin.bodies).toBe(3);
+    expect(pin.model).toMatchObject({ body: 1, width: 10, height: 10, tall: 30 });
+    expect(host.now().project.design?.models?.[0]).toMatchObject({ body: 1, size: [10, 10, 30] });
+    // With another side up in the same call: the body first, then stood.
+    const strip = (await run(host, "model_place", { id: 1, body: 2, sideUp: "+x" })).model;
+    expect(strip).toMatchObject({ body: 2, width: 2, height: 5, tall: 40, sideUp: "+x" });
+  });
+
+  it("makes it be of all of them again with -1, which is then not said of the part", async () => {
+    const host = app([part({ body: 1, size: [10, 10, 30] })]);
+    const all = await run(host, "model_place", { id: 1, body: -1 });
+    expect("body" in all.model).toBe(false);
+    expect(all.model).toMatchObject({ width: 110, height: 75, tall: 30 });
+    expect("body" in host.now().project.design!.models![0]).toBe(false);
+    expect("body" in (await run(host, "project_get", {})).models[0]).toBe(false);
+  });
+
+  it("is refused for a body the file does not have, and for a model that is not at hand, with nothing changed", async () => {
+    const host = app([part({ size: [110, 75, 30] }), part({ id: 2, fingerprint: "d".repeat(64) })]);
+    expect((await run(host, "model_place", { id: 1, body: 3, x: 0 })).refused).toContain("3 bodies, counted from 0, and no body 3");
+    expect((await run(host, "model_place", { id: 2, body: 0 })).refused).toContain("The body cannot be chosen: This model is not kept in this browser.");
+    expect((await run(host, "model_place", { id: 1, body: -2 })).refused).toBeTruthy();
+    expect((await run(host, "model_place", { id: 1, body: 0.5 })).refused).toBeTruthy();
+    expect(host.now().project.design?.models?.[0]).toEqual(part({ size: [110, 75, 30] }));
+    expect(host.now().undo.length).toBe(0);
+  });
+
+  it("is not asked of the model when no body is named", async () => {
+    // The second part's model is not kept: it can be moved all the same.
+    const host = app([part(), part({ id: 2, fingerprint: "d".repeat(64) })]);
+    expect((await run(host, "model_place", { id: 2, x: 7 })).model).toMatchObject({ x: 7 });
   });
 });
 

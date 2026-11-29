@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { Design, PlacedModel, Up } from "../core/types";
+import { bodyCount } from "../model/bodies";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
-import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, opposite, SIDES, stoodOn, tidyTurn, turnedTo, withModel, withoutModel } from "../model/place";
+import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, SIDES, stoodOn, tidyTurn, turnedTo, withModel, withoutModel } from "../model/place";
 import { useModelChecks } from "../model/useModelChecks";
-import { useOutlines } from "../model/useOutlines";
+import { useOutlines, useParts } from "../model/useOutlines";
 import { fmt } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { NumberField } from "./NumberField";
@@ -16,6 +17,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
   const dispatch = useDispatch();
   const checks = useModelChecks(project);
   const outlines = useOutlines(design.models);
+  const parts = useParts(design.models);
   // A turn typed as 270 is kept as -90: the field is made anew to show what is kept.
   const [typed, setTyped] = useState(0);
   const models = design.models ?? [];
@@ -68,6 +70,25 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
               }}
             />
           </div>
+          {(() => {
+            // A file with several bodies: which of them the part is, or all together.
+            const part = parts.get(model.fingerprint);
+            const count = part ? bodyCount(part) : 1;
+            if (!part || count < 2) return null;
+            return (
+              <label className="field">
+                <span className="field-label">Body</span>
+                <select value={model.body ?? "all"} onChange={(e) => change(model.id, (m) => ofBody(m, e.target.value === "all" ? undefined : Number(e.target.value), part))}>
+                  <option value="all">All {count} together</option>
+                  {Array.from({ length: count }, (_, body) => (
+                    <option key={body} value={body}>
+                      {body + 1} of {count}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })()}
           <div className="row tools">
             <button onClick={() => change(model.id, (m) => stoodOn(m, opposite(m.up)))}>Turn over</button>
             <button onClick={() => change(model.id, (m) => turnedTo(m, (m.turn ?? 0) + 90))}>Turn 90°</button>

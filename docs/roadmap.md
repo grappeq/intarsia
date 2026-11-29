@@ -151,9 +151,11 @@ stage leaves this list when its lines there are all ticked. In the order propose
 
 - Stage 0: a trial read of real STEP files and of a test part, before anything is built
   on a reader. Done, and the four decisions before stage 1 are taken.
-- Stages 1 to 3, of which stage 1 is begun: a CAD part comes in from its STEP file, and the areas at its flat
-  heights, its outline, holes and edges become shapes with heights for the pocket,
-  contour, drilling and chamfer that are there.
+- Stage 1: a CAD part comes in from its STEP file, is kept, placed in the stock and seen
+  there. Done, for a browser that keeps its own projects.
+- Stages 2 and 3: models are kept wherever projects are, in a folder and on a server; and
+  the areas at a part's flat heights, its outline, holes and edges become shapes with
+  heights for the pocket, contour, drilling and chamfer that are there.
 - Stage 4: the stock as cut is checked against the model.
 - Stages 5 to 7, which can wait or be dropped: what those operations cannot make is
   cleared "to the model" by levels and finished with a ball end mill.

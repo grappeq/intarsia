@@ -5,7 +5,8 @@ import type { ReadPart } from "./reader";
 
 const fp = (digit: string) => digit.repeat(64);
 const bytesOf = (text: string) => new TextEncoder().encode(text);
-const partOf = (size: [number, number, number], bodies = 1): ReadPart => ({ triangles: new Float32Array(9), size, bodies, kinds: {} });
+/** A part of so many bodies, each one triangle. */
+const partOf = (size: [number, number, number], bodies = 1): ReadPart => ({ triangles: new Float32Array(9 * bodies), size, bodies, kinds: {}, ...(bodies > 1 ? { starts: Array.from({ length: bodies }, (_, i) => i) } : {}) });
 const design = (extra: Partial<Design> = {}): Design => ({ sourceName: "", width: 200, height: 100, scale: 1, mirror: false, regions: [], ...extra });
 const project = (id: string, d: Design | null = null) => ({ id, name: id, design: d, steps: [] }) as unknown as Project;
 
@@ -71,7 +72,7 @@ describe("a STEP file brought into a project", () => {
     const { to } = app(project("p1", there), { part: partOf([3.14159, 40, 20.5], 2), checks });
     const brought = await bringModel(file(), to);
     // The thinnest side, 3.14 mm along the x of the file, is up: the height is said last.
-    expect(brought.text).toBe("bracket.step: a part 20.5 by 40 by 3.14 mm, stood on its thinnest side. The file has 2 bodies, taken together. The part does not fit in the stock.");
+    expect(brought.text).toBe("bracket.step: a part 20.5 by 40 by 3.14 mm, stood on its thinnest side. The file has 2 bodies, taken together: one of them can be chosen under 3D models. The part does not fit in the stock.");
     expect(brought.how === "placed" && [brought.placed.id, brought.placed.up]).toEqual([2, "+x"]);
   });
 

@@ -30,22 +30,31 @@ async function read(request: ReadRequest): Promise<ReadPart> {
       const kind = k.surfaceType(face);
       kinds[kind] = (kinds[kind] ?? 0) + 1;
     }
-    const mesh = k.meshShape(shape, { linearDeflection: request.deflection, angularDeflection: ANGLE });
+    // A file with several bodies is read body by body, so that one of them can be placed by itself. What of such a file is in no
+    // body is then left out.
+    const solids = bodies > 1 ? k.getSubShapes(shape, "solid") : [shape];
+    // A body the reader makes no triangle of is none that can be placed: it is left out, and not counted.
+    const meshes = solids.map((solid) => k.meshShape(solid, { linearDeflection: request.deflection, angularDeflection: ANGLE })).filter((mesh) => mesh.indices.length >= 3);
     // Nine numbers a triangle, and the box round them all.
-    const triangles = new Float32Array(mesh.indices.length * 3);
+    const triangles = new Float32Array(meshes.reduce((sum, mesh) => sum + mesh.indices.length, 0) * 3);
+    const starts: number[] = [];
     const low = [Infinity, Infinity, Infinity];
     const high = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < mesh.indices.length; i++) {
-      const p = mesh.indices[i] * 3;
-      for (let axis = 0; axis < 3; axis++) {
-        const value = mesh.positions[p + axis];
-        triangles[i * 3 + axis] = value;
-        if (value < low[axis]) low[axis] = value;
-        if (value > high[axis]) high[axis] = value;
+    let at = 0;
+    for (const mesh of meshes) {
+      starts.push(at / 9);
+      for (let i = 0; i < mesh.indices.length; i++) {
+        const p = mesh.indices[i] * 3;
+        for (let axis = 0; axis < 3; axis++) {
+          const value = mesh.positions[p + axis];
+          triangles[at++] = value;
+          if (value < low[axis]) low[axis] = value;
+          if (value > high[axis]) high[axis] = value;
+        }
       }
     }
     if (triangles.length === 0) throw new Error("the file has no body with a surface in it");
-    return { triangles, size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]], bodies, kinds };
+    return { triangles, size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]], bodies: bodies > 1 ? starts.length : bodies, kinds, ...(starts.length > 1 ? { starts } : {}) };
   } finally {
     // The shapes of this file are done with, read or not; the reader stays for the next.
     k.releaseAll();

@@ -2,6 +2,8 @@
 // the window, the reader and the core, so that it can be tested.
 
 import type { Design, PlacedModel, Up } from "../core/types";
+import { bodyOffset, bodyRange, bodySize } from "./bodies";
+import type { ReadPart } from "./reader";
 import { thinnest } from "./turn";
 
 /** The stock left round a part when the page is made from the part, mm: what a DXF, which has no page either, is given. */
@@ -175,4 +177,22 @@ export function inDrawing<P extends { design: Design | null }>(project: P, chang
 export function draggedBy(from: readonly [number, number], to: readonly [number, number], pixel: number): [number, number] {
   if (!(pixel > 0)) return [0, 0];
   return [(to[0] - from[0]) * pixel + 0, -(to[1] - from[1]) * pixel + 0];
+}
+
+/**
+ * The part made to be of one body of its file, counted from 0, or of all of them for no body. Its size is said anew, as that body
+ * stands, and it is moved so that the body stays where it lay among the others: a part of all the bodies made to be of one has
+ * that one where it was, and made to be of all again is where it was before. `part` is what the reader made of the model. Fails for
+ * a body the file does not have.
+ */
+export function ofBody(model: PlacedModel, named: number | undefined, part: Pick<ReadPart, "triangles" | "starts" | "size">): PlacedModel {
+  // The one body of a file is all of it: named or not, it is not written.
+  const body = bodyRange(part, named) ? named : undefined;
+  const size = stoodSize(bodySize(part, body), model.up);
+  // A body that has nothing in it has no size, and a part without a size is none the core takes.
+  if (size.some((mm) => !(mm > 0))) throw new Error("This body has nothing in it that can be placed.");
+  if (body === model.body && size.every((mm, i) => mm === model.size[i])) return model;
+  const [was, is] = [bodyOffset(part, model.body, model.up, model.turn), bodyOffset(part, body, model.up, model.turn)];
+  const { body: _was, ...rest } = model;
+  return { ...rest, ...(body === undefined ? {} : { body }), size, at: [within(model.at[0] - was[0] + is[0]), within(model.at[1] - was[1] + is[1])] };
 }

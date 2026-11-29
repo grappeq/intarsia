@@ -340,7 +340,7 @@
  {
   "name": "model_place",
   "title": "Place a model's part",
-  "description": "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
+  "description": "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -378,6 +378,11 @@
      "type": "number",
      "minimum": -360,
      "maximum": 360
+    },
+    "body": {
+     "type": "integer",
+     "minimum": -1,
+     "description": "Which body of the file, from 0; -1 for all of them together."
     }
    },
    "required": [

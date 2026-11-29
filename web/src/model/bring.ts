@@ -4,6 +4,7 @@
 
 import type { ModelCheck, PlacedModel, Project } from "../core/types";
 import { modelsOf } from "../storage/modelFile";
+import { bodyCount } from "./bodies";
 import { placeNew } from "./place";
 import type { ReadPart } from "./reader";
 
@@ -104,7 +105,9 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   if (!placed) return elsewhere;
 
   const said = [`${file.name}: a part ${mm(placed.size)} mm, stood on its thinnest side.`];
-  if (part.bodies > 1) said.push(`The file has ${part.bodies} bodies, taken together.`);
+  // As many as can be chosen from: those the reader told apart.
+  const bodies = bodyCount(part);
+  if (bodies > 1) said.push(`The file has ${bodies} bodies, taken together: one of them can be chosen under 3D models.`);
   try {
     said.push(...(await to.checks(after)).filter((check) => check.model === placed.id).map((check) => check.text));
   } catch (error) {

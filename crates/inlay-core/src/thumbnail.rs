@@ -58,12 +58,23 @@ pub fn thumbnail(design: &Design) -> Option<Thumbnail> {
             placed
         })
         .collect();
-    let lines: Vec<Vec<Point>> = design
+    let mut lines: Vec<Vec<Point>> = design
         .regions
         .iter()
         .filter(|r| !hidden.contains(&r.layer) && r.open)
         .map(|r| r.outer.iter().map(place).collect())
         .collect();
+    // The parts of the 3D models: the box round each, as a line that
+    // comes back to where it began. The model itself is not at hand here,
+    // only where its part lies and how large it is; and a part's place is
+    // in the stock's millimetres, whatever the drawing's scale and mirror.
+    lines.extend(design.models.iter().map(|model| {
+        let [x0, y0, x1, y1] = model.bounds();
+        [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+            .iter()
+            .map(|p| [p[0] * k, h - p[1] * k])
+            .collect()
+    }));
     let mut step = FIRST_STEP;
     loop {
         let (d, points) = path(&rings, step);
@@ -215,6 +226,48 @@ mod tests {
         assert_eq!((t.w, t.h), (100.0, 50.0));
         // Y up at the bottom left becomes Y down: the square sits at the foot of the box.
         assert_eq!(t.d, "M0 50L10 50L10 40L0 40Z");
+    }
+
+    #[test]
+    fn the_parts_of_models_are_the_boxes_round_them_drawn_as_lines() {
+        use crate::project::{PlacedModel, Up};
+        let part = |id: u32, at: [f64; 2], turn: f64| PlacedModel {
+            id,
+            fingerprint: "0123456789abcdef".repeat(4),
+            name: "bracket.step".into(),
+            body: None,
+            up: Up::PlusZ,
+            turn,
+            at,
+            lift: 0.0,
+            size: [40.0, 20.0, 6.0],
+        };
+        let mut d = design(vec![square(1, 0.0, 0.0, 20.0)]);
+        d.models = vec![part(1, [100.0, 40.0], 0.0)];
+        let t = thumbnail(&d).unwrap();
+        // The shape is as without the part.
+        assert_eq!(t.d, "M0 50L10 50L10 40L0 40Z");
+        // The stock is 200 by 100 and the picture 100 by 50: a part 40 by 20
+        // at (100, 40) is a box 20 by 10 at (50, 20) from the bottom, drawn
+        // round to where it began.
+        assert_eq!(t.l, "M50 30L70 30L70 20L50 20L50 30");
+
+        // Turned a quarter its box is 20 by 40, and a drawing's scale and
+        // mirror do not move it: its place is in the stock's millimetres.
+        let mut turned = design(vec![]);
+        turned.width = 100.0;
+        turned.height = 50.0;
+        turned.scale = 2.0;
+        turned.mirror = true;
+        turned.models = vec![part(1, [100.0, 40.0], 90.0)];
+        assert_eq!(thumbnail(&turned).unwrap().l, "M50 30L60 30L60 10L50 10L50 30");
+
+        // Two parts are two boxes, and a design with parts alone has a picture.
+        let mut two = design(vec![]);
+        two.models = vec![part(1, [0.0, 0.0], 0.0), part(2, [100.0, 40.0], 0.0)];
+        let t = thumbnail(&two).unwrap();
+        assert_eq!(t.d, "");
+        assert_eq!(t.l.matches('M').count(), 2);
     }
 
     #[test]

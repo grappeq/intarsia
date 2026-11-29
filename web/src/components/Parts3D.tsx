@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PlacedModel } from "../core/types";
-import { partsBox, shownNote, viewDistance, type Shown } from "../model/shown";
-import { useMeshes } from "../model/useOutlines";
+import { partsBox, shownNote, viewDistance } from "../model/shown";
+import { useShownParts } from "../model/useOutlines";
 import type { KeptCamera } from "./Viewer3D";
 
 /** The colour of a part: apart from every wood, as a thing that is not yet cut. */
@@ -22,22 +22,11 @@ interface Props {
 /** The stock as a block that can be seen through, with the parts of the 3D models where they lie in it. Z is up from the stock's bottom. */
 export function Parts3D({ stock, color, models, keepCamera }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const meshes = useMeshes(models);
   const [broken, setBroken] = useState(false);
-  // The parts that can be shown, each with where it lies.
-  const now: Shown[] = [];
-  let reading = 0;
-  for (const model of models) {
-    const known = meshes.get(model.id);
-    if (!known) reading++;
-    else if ("outlines" in known) now.push({ triangles: known.outlines, at: [model.at[0], model.at[1], model.lift ?? 0] });
-  }
-  // While a part that was turned or stood anew is being worked out, what was shown stays: a part does not blink out and in.
-  const shown = useRef<Shown[]>([]);
-  if (reading === 0 || shown.current.length === 0) shown.current = now;
-  const parts = shown.current;
-  // What the scene is made of: it is made anew only when this changes.
-  const key = parts.map((part) => `${part.triangles.length}:${part.triangles[0]}:${part.triangles[part.triangles.length - 1]}:${part.at.join(",")}`).join("|");
+  const { parts, key, shown: showable, reading } = useShownParts(models);
+  // The parts as the scene is made of them, read when it is made.
+  const shown = useRef(parts);
+  shown.current = parts;
   const [width, depth, thickness] = stock;
 
   useEffect(() => {
@@ -138,7 +127,7 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, width, depth, thickness, color, keepCamera]);
 
-  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, now.length, reading);
+  const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading);
   return (
     <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts of the models in it">
       {note && <p className="parts-3d-note">{note}</p>}

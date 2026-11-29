@@ -4,6 +4,7 @@
 // window, the reader and the store, which it is given, so that it can be
 // tested.
 
+import { areStarts } from "./bodies";
 import type { ReadPart } from "./reader";
 
 /** Said of a model that a project uses and the browser does not keep. */
@@ -35,7 +36,8 @@ export function isPart(value: unknown): value is ReadPart {
     part.size.every((mm) => typeof mm === "number" && Number.isFinite(mm)) &&
     typeof part.bodies === "number" &&
     typeof part.kinds === "object" &&
-    part.kinds !== null
+    part.kinds !== null &&
+    (part.starts === undefined || areStarts(part.starts, part.triangles.length / 9))
   );
 }
 
