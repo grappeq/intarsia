@@ -39,6 +39,9 @@ A file written by any released version of the app opens in every later version.
 
 - Adding a field that has a default does not change `formatVersion`. Old files simply lack
   the field and get the default.
+- A field whose loss would lose what the file holds raises `formatVersion` all the same,
+  though it has a default: an older app would read the file without it and write it back
+  without it. Open lines and models were added so.
 - Any other change (renaming, removing, changing meaning or units) raises `formatVersion`
   and adds a migration that rewrites the old JSON into the new shape. Loading runs every
   migration between the file's version and the current one, in order.
@@ -204,7 +207,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 4,
+  "formatVersion": 5,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -216,9 +219,13 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 4** is the current one. It lets a region of the drawing be an open line
-(`open`). Nothing in a version 3 file changes on reading: the version is raised so that
-an older app refuses a file that may hold lines instead of closing them into areas.
+**Version 5** is the current one. It lets a drawing hold 3D models placed in the stock
+(`models`). Nothing in a version 4 file changes on reading: the version is raised so that
+an older app refuses a file that may hold a model instead of opening it without its part.
+
+Version 4 let a region of the drawing be an open line (`open`). Nothing in a version 3
+file changes on reading: the version was raised so that an older app refuses a file that
+may hold lines instead of closing them into areas.
 
 In version 2 every step said what it was cut in, under
 its `material`. The stock is one board, so version 3 says it once, under `base`, and a
@@ -228,7 +235,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 4, and a version of the app
+by renaming the two. Older files are written back as version 5, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -283,6 +290,7 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 | `mirror` | Flip the whole design left to right. Default false. The app now writes false: on opening a project it works a mirrored design into the regions. |
 | `regions` | The shapes of the drawing: filled areas, and open lines. |
 | `layers` | The drawing's layers, the top one first. May be missing: a drawing without layers is one layer, with the id 0, and is written without them. |
+| `models` | The 3D models placed in the stock, each a part to be cut from it: see Model. May be missing, and is not written when there are none. |
 
 ### Layer
 
@@ -297,6 +305,90 @@ layers lie on top of each other whole.
 | `hidden` | `true`: not drawn on the screens. Its shapes are cut all the same by the steps that use them. Default false; not written when false. |
 | `locked` | `true`: its shapes are not moved, resized or deleted on the screens. Default false; not written when false. |
 | `color` | The colour of its shapes' lines on the screens, as `#rrggbb`. May be missing: the screens then choose one by the layer's id. |
+
+### Model
+
+A 3D model placed in the stock: a part to be cut from it. The model itself, a STEP file,
+is not in the project. It is kept beside the projects under its fingerprint, and put into
+a project file that is written to be passed on: see "A project file with its models"
+below. What is here is which model it is and how the part sits.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | Unique within the design. |
+| `fingerprint` | yes | The SHA-256 of the STEP file's bytes, as 64 digits of 0 to 9 and a to f. The same file is the same model wherever it is met; a file that has changed is another. |
+| `name` | yes | The name of the file it was read from. Not empty, not spaces alone, and at most 255 characters. |
+| `body` | no | Which body of the file, counted from 0 in the file's order. Missing for all of its bodies together. |
+| `up` | yes | Which side of the model is up in the stock, by the axes of its file: `+z`, `-z`, `+y`, `-y`, `+x` or `-x`. A STEP file does not say. Each side has its one turn: see below. |
+| `turn` | no | How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above, from -360 to 360. Default 0; not written when 0. |
+| `at` | yes | Where the part lies: the lower left corner of the box round the part's own box, turned as the part is, in mm from the stock's lower left corner, each within 100000 mm of it. It is in the stock's millimetres as they are: the design's `scale` and `mirror` are of its regions alone. |
+| `lift` | no | How far the part's bottom is above the stock's bottom, mm, from 0 to 100000. Default 0, a part that stands on the stock's bottom, which a cut right through the stock frees at its true size; not written when 0. |
+| `size` | yes | The size of the box round the part as it stands with `up` up, before it is turned by `turn`: along x, along y, and its height, mm, each from 0.001 to 100000. It follows from the model, `body` and `up`, and whoever changes one of them writes it anew. Kept so that the project says how large its part is where the model is not at hand. |
+
+A field of a model that is not in this table is not kept. `models` may be missing, but
+not `null`.
+
+A side alone does not say how the part lies about the upright axis once it is up, so
+each side has its one turn, a turn and never a mirror. A point (x, y, z) of the file
+stands at:
+
+| `up` | The point stands at | Which is |
+|---|---|---|
+| `+z` | (x, y, z) | as it is in the file |
+| `-z` | (x, -y, -z) | turned over about the file's x axis |
+| `+y` | (x, -z, y) | a quarter turn about the file's x axis |
+| `-y` | (x, z, -y) | a quarter turn the other way about it |
+| `+x` | (-z, y, x) | a quarter turn about the file's y axis |
+| `-x` | (z, y, -x) | a quarter turn the other way about it |
+
+The part is then moved so that the box round it has its lower left corner at `at`, once
+turned by `turn`, and its bottom `lift` above the stock's bottom.
+
+How a part sits in the stock is not refused when a file is read. The core says of it,
+for the app to show: a part that with its `lift` is higher than the stock is thick does
+not fit in the stock, and cannot be cut; one whose box reaches past the edge of the
+stock is cut only where it lies on it; and one that is lifted has that much left under it
+by a cut through the stock, and an underside that is not cut. The box is that of `size`
+turned by `turn`: a part that is not itself a box, turned off the square, lies inside it
+without filling it, and may be said to reach past an edge that only its box crosses.
+
+#### A project file with its models
+
+A project that is kept, in a browser, a folder or on a server, holds only the
+fingerprints of its models. A project file that is written to be passed on carries the
+models themselves, in a section beside `project`:
+
+```json
+{
+  "app": "wooden-inlays",
+  "kind": "project",
+  "formatVersion": 5,
+  "project": { "…": "as above" },
+  "models": [
+    { "fingerprint": "9f86d0…", "name": "bracket.step", "step": "SVNPLTEwMzAzLTIxOw…" }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `fingerprint` | As in the project's `models`. |
+| `name` | The name of the file. |
+| `step` | The STEP file's bytes in base64, with `+` and `/`. Spaces and line breaks in it are passed over. |
+
+A model that is in the section twice is taken once. A section that is `null` is none.
+
+When such a file is opened, each model's bytes are to be checked against its
+fingerprint, and the models kept beside the projects unless they are there already. One
+whose bytes are not what its fingerprint says is not kept, and is named. The project is
+then kept without the section. So what is kept and what is written to a file are the same
+text only for a project without a model: for one with a model, the one is the other with
+its models put in. The core takes no notice of the section. A file without it, for a
+project that has models, opens all the same: the app is to ask for the STEP files it
+lacks.
+
+The app does not yet write or open such files: the workings are there
+(`web/src/storage/modelFile.ts`), and the importer of STEP files brings them into use.
 
 ### Region
 

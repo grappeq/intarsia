@@ -87,6 +87,22 @@ pub fn design_thumbnail(design_json: &str) -> Result<String, JsError> {
     Ok(to_json(&inlay_core::thumbnail::thumbnail(&design)))
 }
 
+/// The fingerprint of a model's file, which it is kept and named by: the
+/// SHA-256 of its bytes as 64 digits of 0 to 9 and a to f.
+#[wasm_bindgen(js_name = modelFingerprint)]
+pub fn model_fingerprint(bytes: &[u8]) -> String {
+    inlay_core::model::fingerprint(bytes)
+}
+
+/// What is to be said of how each model's part sits in the stock. Takes
+/// `Project` as JSON; returns `ModelCheck[]` as JSON.
+#[wasm_bindgen(js_name = modelChecks)]
+pub fn model_checks(project_json: &str) -> Result<String, JsError> {
+    let project: Project = from_json(project_json, "project")?;
+    project.validate().map_err(err)?;
+    Ok(to_json(&project.model_checks()))
+}
+
 /// The starter set: tools with their cutting rows, and the materials those
 /// rows are for. Returns `ToolLibrary` as JSON.
 #[wasm_bindgen(js_name = starterLibrary)]
@@ -877,6 +893,28 @@ mod tests {
         let top: serde_json::Value = serde_json::from_str(&model.areas_at(4.0, 1.0)).unwrap();
         assert_eq!(top[0]["open"], true);
         assert!(top[0]["area"].as_f64().unwrap() > 100.0);
+    }
+
+    #[test]
+    fn a_models_fingerprint_reaches_the_page_as_the_core_has_it() {
+        assert_eq!(
+            model_fingerprint(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn how_a_part_sits_reaches_the_page_as_the_core_says_it() {
+        // A stock 18 thick, and a part 20 high placed in it.
+        let project = r#"{"id": "p", "name": "n", "design": {"sourceName": "", "width": 100, "height": 80,
+            "regions": [], "models": [{"id": 1, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "name": "block.step", "up": "+z", "at": [5, 5], "size": [40, 20, 20]}]}}"#;
+        let checks: serde_json::Value =
+            serde_json::from_str(&model_checks(project).ok().unwrap()).unwrap();
+        assert_eq!(checks.as_array().unwrap().len(), 1);
+        assert_eq!(checks[0]["model"], 1);
+        assert_eq!(checks[0]["refused"], true);
+        assert!(checks[0]["text"].as_str().unwrap().contains("18 mm thick"));
     }
 
     #[test]

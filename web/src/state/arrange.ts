@@ -15,7 +15,7 @@
 // All of this holds within a layer. Shapes on different layers lie on top of
 // each other whole: neither is a hole in the other, whatever lies inside what.
 
-import type { Design, DesignRegion, Project, Ring } from "../core/types";
+import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 
 type Point = [number, number];
 /** Left, bottom, right, top. */
@@ -468,9 +468,21 @@ export function moveToLayer(design: Design, ids: number[], layer: number): Desig
   return settle(out, freed.left);
 }
 
-/** Makes the page the extent of the shapes plus `margin` on every side. */
+/** The box round a placed model's own box, turned as the part is: what the core's `PlacedModel::bounds` gives. */
+export function modelBox(model: PlacedModel): Box {
+  const turn = ((model.turn ?? 0) * Math.PI) / 180;
+  const [sin, cos] = [Math.abs(Math.sin(turn)), Math.abs(Math.cos(turn))];
+  const [x, y] = model.at;
+  return [x, y, x + model.size[0] * cos + model.size[1] * sin, y + model.size[0] * sin + model.size[1] * cos];
+}
+
+/** Makes the page the extent of the shapes and the placed models plus `margin` on every side. What lies on the page moves with it. */
 export function trimBoard(design: Design, margin: number): Design {
-  const box = boxOf(design.regions);
+  let box = boxOf(design.regions);
+  for (const model of design.models ?? []) {
+    const b = modelBox(model);
+    box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+  }
   if (!box) return design;
   const dx = margin - box[0];
   const dy = margin - box[1];
@@ -480,6 +492,8 @@ export function trimBoard(design: Design, margin: number): Design {
     width: box[2] - box[0] + 2 * margin,
     height: box[3] - box[1] + 2 * margin,
     regions: design.regions.map((r) => ({ ...r, outer: shift(r.outer), holes: r.holes.map(shift) })),
+    // A model lies where the shapes do: it moves as they do, or the part would shift in the stock.
+    ...(design.models ? { models: design.models.map((m): PlacedModel => ({ ...m, at: [m.at[0] + dx, m.at[1] + dy] })) } : {}),
   };
 }
 

@@ -211,6 +211,7 @@ pub fn import_svg_joined(text: &str, source_name: &str, gap: f64) -> Result<SvgI
             mirror: false,
             regions: importer.regions,
             layers: layers_named(names),
+            models: Vec::new(),
         },
         report: importer.report,
     })

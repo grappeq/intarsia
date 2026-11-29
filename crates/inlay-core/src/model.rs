@@ -20,6 +20,23 @@ use crate::toolpath::P3;
 
 pub type Triangle = [P3; 3];
 
+/// The fingerprint of a model's file: the SHA-256 of its bytes as 64 digits
+/// of 0 to 9 and a to f. A model is kept and named by it, so that the same
+/// file is the same model wherever it is met, and a file that has changed
+/// is another.
+pub fn fingerprint(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// True for text that a fingerprint can be: 64 digits of 0 to 9 and a to f.
+pub fn is_fingerprint(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Heights closer together than this are one height, mm. It is how far a
 /// flat face's corners may lie off its plane, how far apart two faces of one
 /// floor may be, and how far above a height the model must rise to count as
@@ -582,6 +599,36 @@ mod tests {
 
     fn sum(areas: &[Area]) -> f64 {
         areas.iter().map(|area| area.region.area()).sum()
+    }
+
+    #[test]
+    fn a_fingerprint_is_the_sha_256_of_the_bytes() {
+        // The standard's own examples.
+        assert_eq!(
+            fingerprint(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            fingerprint(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // One byte's difference is another model.
+        assert_ne!(
+            fingerprint(b"ISO-10303-21;"),
+            fingerprint(b"ISO-10303-21; ")
+        );
+        assert!(is_fingerprint(&fingerprint(b"anything")));
+    }
+
+    #[test]
+    fn what_is_no_fingerprint_is_told() {
+        let good = "0123456789abcdef".repeat(4);
+        assert!(is_fingerprint(&good));
+        assert!(!is_fingerprint(&good[1..]));
+        assert!(!is_fingerprint(&format!("{good}0")));
+        assert!(!is_fingerprint(&good.to_uppercase()));
+        assert!(!is_fingerprint(&good.replace('0', "g")));
+        assert!(!is_fingerprint(""));
     }
 
     #[test]

@@ -269,6 +269,44 @@ export interface Design {
   regions: DesignRegion[];
   /** The layers, the top one first. A drawing without any is one layer, with the id 0. */
   layers?: Layer[];
+  /** The 3D models placed in the stock, each a part to be cut from it. Missing for none. */
+  models?: PlacedModel[];
+}
+
+/** Which side of a model is up in the stock, by the axes of its file. */
+export type Up = "+z" | "-z" | "+y" | "-y" | "+x" | "-x";
+
+/**
+ * A 3D model placed in the stock: a part to be cut from it. The model itself, a STEP file, is not in the project: it is kept beside the
+ * projects under its fingerprint, and put into a project file when one is written to be passed on.
+ */
+export interface PlacedModel {
+  /** Unique within the design. */
+  id: number;
+  /** The fingerprint of the model's file: the SHA-256 of its bytes as 64 digits of 0 to 9 and a to f. */
+  fingerprint: string;
+  /** The name of the file it was read from. */
+  name: string;
+  /** Which body of the file, counted from 0. Missing for all of its bodies together. */
+  body?: number;
+  up: Up;
+  /** How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above. Missing for 0. */
+  turn?: number;
+  /** The lower left corner of the box round the part, turned as it is, in mm from the stock's lower left corner. */
+  at: [number, number];
+  /** How far the part's bottom is above the stock's bottom, mm. Missing for a part that stands on it. */
+  lift?: number;
+  /** The part's size as it stands, before it is turned: along x, along y and its height, mm. */
+  size: [number, number, number];
+}
+
+/** What is to be said of how a part sits in the stock. */
+export interface ModelCheck {
+  /** The id of the model it is about. */
+  model: number;
+  /** True for what cannot be cut as it is; false for what is to be known. */
+  refused: boolean;
+  text: string;
 }
 
 export interface VcarveInlay {

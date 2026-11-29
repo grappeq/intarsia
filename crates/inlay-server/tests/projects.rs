@@ -64,7 +64,7 @@ fn request(s: &Server, method: &str, path: &str, body: &str) -> (u16, String) {
 fn project(id: &str) -> String {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../inlay-core/tests/fixtures/project-v4.json"
+        "/../inlay-core/tests/fixtures/project-v5.json"
     );
     let mut v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

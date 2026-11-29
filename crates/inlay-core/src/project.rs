@@ -11,11 +11,20 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 4;
+pub const PROJECT_FORMAT_VERSION: u32 = 5;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material, open_lines];
+const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material, open_lines, models];
+
+/// Version 4 to 5. A drawing may hold 3D models placed in the stock
+/// (`models`). Nothing in an older file changes: the version is raised so
+/// that an older app refuses a file with a model in it instead of opening
+/// it without its part.
+fn models(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 5.into();
+    Ok(file)
+}
 
 /// Version 3 to 4. A shape of the drawing may be an open line (`open`).
 /// Nothing in an older file changes: the version is raised so that an older
@@ -416,6 +425,177 @@ pub struct Design {
     /// layer, with the id 0, and is written without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<Layer>,
+    /// The 3D models placed in the stock, each a part to be cut from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<PlacedModel>,
+}
+
+/// Which side of a model is up in the stock, by the axes of its file. A
+/// side alone does not say how the part then lies about the upright axis,
+/// so each side has its one turn: see [`Up::stand`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Up {
+    #[serde(rename = "+z")]
+    PlusZ,
+    #[serde(rename = "-z")]
+    MinusZ,
+    #[serde(rename = "+y")]
+    PlusY,
+    #[serde(rename = "-y")]
+    MinusY,
+    #[serde(rename = "+x")]
+    PlusX,
+    #[serde(rename = "-x")]
+    MinusX,
+}
+
+impl Up {
+    pub const ALL: [Up; 6] = [
+        Up::PlusZ,
+        Up::MinusZ,
+        Up::PlusY,
+        Up::MinusY,
+        Up::PlusX,
+        Up::MinusX,
+    ];
+
+    /// A point of the model's file as it lies once this side is up: the
+    /// side named is turned to +Z, by a quarter or a half turn about the
+    /// file's x axis, or for `+x` and `-x` about its y axis. A turn, never a
+    /// mirror. Where the part then stands in the stock is the placing's to
+    /// say: this only turns it.
+    pub fn stand(self, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        match self {
+            Up::PlusZ => [x, y, z],
+            Up::MinusZ => [x, -y, -z],
+            Up::PlusY => [x, -z, y],
+            Up::MinusY => [x, z, -y],
+            Up::PlusX => [-z, y, x],
+            Up::MinusX => [z, y, -x],
+        }
+    }
+}
+
+/// A 3D model placed in the stock: a part to be cut from it.
+///
+/// The model itself, a STEP file, is not in the project. It is kept beside
+/// the projects under its fingerprint, and put into a project file when one
+/// is written to be passed on. What is here is which model it is and how
+/// the part sits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacedModel {
+    /// Unique within the design.
+    pub id: u32,
+    /// The fingerprint of the model's file: see [`crate::model::fingerprint`].
+    pub fingerprint: String,
+    /// The name of the file it was read from.
+    pub name: String,
+    /// Which body of the file, counted from 0 in the file's order. Missing
+    /// for all of its bodies together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<u32>,
+    /// Which side of the model is up.
+    pub up: Up,
+    /// How far the part is turned about the upright axis once it stands,
+    /// degrees, counter-clockwise seen from above.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn: f64,
+    /// Where the part lies on the stock: the lower left corner of
+    /// [`PlacedModel::bounds`], the box round the part's own box turned as
+    /// the part is, in mm from the stock's lower left corner. It is in the
+    /// stock's millimetres as they are, whatever the drawing's `scale` and
+    /// `mirror`, which are of the drawing's shapes alone.
+    pub at: [f64; 2],
+    /// How far the part's bottom is above the stock's bottom, mm. 0 for a
+    /// part that stands on it, which a cut right through the stock then
+    /// frees at its true size.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lift: f64,
+    /// The size of the box round the part as it stands with `up` up,
+    /// before it is turned by `turn`: along x, along y and its height, mm.
+    /// It follows from the model, `body` and `up`, and whoever changes one
+    /// of them writes it anew. It is kept so that the project says how
+    /// large its part is where the model is not at hand.
+    pub size: [f64; 3],
+}
+
+/// What is to be said of how a part sits in the stock.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCheck {
+    /// The id of the model it is about.
+    pub model: u32,
+    /// True for what cannot be cut as it is; false for what is to be known.
+    pub refused: bool,
+    pub text: String,
+}
+
+impl PlacedModel {
+    /// The longest a model's name may be, in characters.
+    pub const MOST_NAME: usize = 255;
+    /// The furthest a part may lie from the stock's corner, and the largest
+    /// it may be, mm: far past any machine, and well within what the
+    /// numbers hold exactly.
+    pub const MOST_LENGTH: f64 = 100_000.0;
+    /// The smallest a part may be along a side, mm.
+    pub const LEAST_SIZE: f64 = 0.001;
+    /// The most a part may be turned either way, degrees: a whole turn.
+    pub const MOST_TURN: f64 = 360.0;
+
+    /// The box round the part's own box as it lies on the stock, turned:
+    /// x0, y0, x1, y1. The part is inside it, and fills it only when the
+    /// part is itself a box or is not turned off the square: a disc turned
+    /// by an eighth lies well within.
+    pub fn bounds(&self) -> [f64; 4] {
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        // The box round a rectangle turned about a corner: its sides laid
+        // along each axis.
+        let wide = self.size[0] * cos.abs() + self.size[1] * sin.abs();
+        let deep = self.size[0] * sin.abs() + self.size[1] * cos.abs();
+        [self.at[0], self.at[1], self.at[0] + wide, self.at[1] + deep]
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let fail = |what: &str| Err(format!("model \"{}\": {what}", self.name));
+        if !crate::model::is_fingerprint(&self.fingerprint) {
+            return fail("its fingerprint must be 64 digits of 0 to 9 and a to f");
+        }
+        if self.name.trim().is_empty() {
+            return Err(format!("model {} has no name", self.id));
+        }
+        if self.name.chars().count() > Self::MOST_NAME {
+            return Err(format!(
+                "model {} has a name of more than {} characters",
+                self.id,
+                Self::MOST_NAME
+            ));
+        }
+        let within = |v: f64, low: f64, high: f64| v.is_finite() && v >= low && v <= high;
+        if !self
+            .size
+            .iter()
+            .all(|v| within(*v, Self::LEAST_SIZE, Self::MOST_LENGTH))
+        {
+            return fail("its size must be from 0.001 to 100000 mm each way");
+        }
+        if !self
+            .at
+            .iter()
+            .all(|v| within(*v, -Self::MOST_LENGTH, Self::MOST_LENGTH))
+        {
+            return fail("its place must be within 100000 mm of the stock's corner");
+        }
+        if !within(self.turn, -Self::MOST_TURN, Self::MOST_TURN) {
+            return fail("its turn must be from -360 to 360 degrees");
+        }
+        if !within(self.lift, 0.0, Self::MOST_LENGTH) {
+            return fail(
+                "it cannot sit below the stock's bottom, nor be lifted more than 100000 mm",
+            );
+        }
+        Ok(())
+    }
 }
 
 /// A layer of the drawing: shapes that are named, shown, locked and coloured
@@ -1502,6 +1682,12 @@ impl Project {
                     return Err(format!("two design regions share the id {id}"));
                 }
             }
+            for (i, model) in design.models.iter().enumerate() {
+                if design.models[..i].iter().any(|other| other.id == model.id) {
+                    return Err(format!("two models share the id {}", model.id));
+                }
+                model.validate()?;
+            }
             for (i, layer) in design.layers.iter().enumerate() {
                 if design.layers[..i].iter().any(|other| other.id == layer.id) {
                     return Err(format!("two layers share the id {}", layer.id));
@@ -1586,6 +1772,84 @@ impl Project {
     }
 }
 
+impl Project {
+    /// How far a part may stand past the stock before it is said: what the
+    /// rounding of a file's numbers leaves. mm.
+    const MODEL_SLACK: f64 = 1e-6;
+
+    /// What is to be said of how each model's part sits in the stock: a
+    /// part too thick for it cannot be cut, and one that reaches past the
+    /// board or is lifted off the stock's bottom is cut otherwise than it
+    /// may seem.
+    pub fn model_checks(&self) -> Vec<ModelCheck> {
+        let Some(design) = &self.design else {
+            return Vec::new();
+        };
+        let (width, height) = design.placed_size();
+        let mut checks = Vec::new();
+        for model in &design.models {
+            let mut say = |refused: bool, text: String| {
+                checks.push(ModelCheck {
+                    model: model.id,
+                    refused,
+                    text,
+                })
+            };
+            // A lift too small to be said is none.
+            let lift = if model.lift > Self::MODEL_SLACK {
+                model.lift
+            } else {
+                0.0
+            };
+            let top = lift + model.size[2];
+            if top > self.base.thickness + Self::MODEL_SLACK {
+                say(
+                    true,
+                    format!(
+                        "\"{}\" is {} mm high{} and the stock is {} mm thick: the part does not fit in the stock.",
+                        model.name,
+                        millimetres(model.size[2]),
+                        if lift > 0.0 {
+                            format!(", lifted {} mm", millimetres(lift))
+                        } else {
+                            String::new()
+                        },
+                        millimetres(self.base.thickness),
+                    ),
+                );
+            }
+            let [x0, y0, x1, y1] = model.bounds();
+            let slack = Self::MODEL_SLACK;
+            if x0 < -slack || y0 < -slack || x1 > width + slack || y1 > height + slack {
+                say(
+                    false,
+                    format!(
+                        "The box round \"{}\" reaches past the edge of the stock: what of the part lies outside is not cut.",
+                        model.name
+                    ),
+                );
+            }
+            if lift > 0.0 {
+                say(
+                    false,
+                    format!(
+                        "\"{}\" is lifted {} mm off the stock's bottom: a cut through the stock leaves that much under it, and its underside is not cut in this setup.",
+                        model.name,
+                        millimetres(lift)
+                    ),
+                );
+            }
+        }
+        checks
+    }
+}
+
+/// A length as it is said: to a thousandth, without zeros that say nothing.
+fn millimetres(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 #[derive(Serialize, Deserialize)]
 struct ProjectBody {
     project: Project,
@@ -1626,6 +1890,7 @@ mod tests {
                 scale: 1.0,
                 mirror: false,
                 layers: Vec::new(),
+                models: Vec::new(),
                 regions: vec![
                     DesignRegion {
                         open: false,
@@ -2099,7 +2364,7 @@ mod tests {
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
-        assert!(project_to_file_json(&old).contains("\"formatVersion\": 4"));
+        assert!(project_to_file_json(&old).contains("\"formatVersion\": 5"));
     }
 
     /// Version 3 says what the stock is made of, once.
@@ -2120,13 +2385,300 @@ mod tests {
         let text = include_str!("../tests/fixtures/project-v4.json");
         let project = project_from_file_json(text).unwrap();
         assert_eq!(project, sample());
-        assert_eq!(project_to_file_json(&project).trim(), text.trim());
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v3.json")).unwrap();
-        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
         // No shape of an older file is a line, and an area does not say so.
         assert!(old.design.as_ref().unwrap().regions.iter().all(|r| !r.open));
         assert!(!text.contains("\"open\""));
+    }
+
+    /// Version 5 lets a drawing hold 3D models. A version 4 file means what
+    /// it meant, and is written back as version 5.
+    #[test]
+    fn version_5_fixture_loads_and_is_what_version_4_becomes() {
+        let text = include_str!("../tests/fixtures/project-v5.json");
+        let project = project_from_file_json(text).unwrap();
+        assert_eq!(project, sample());
+        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        let old =
+            project_from_file_json(include_str!("../tests/fixtures/project-v4.json")).unwrap();
+        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        // No older file has a model, and a drawing without one does not say so.
+        assert!(old.design.as_ref().unwrap().models.is_empty());
+        assert!(!text.contains("\"models\""));
+    }
+
+    /// A project file written to be passed on carries its models in a
+    /// section beside the project. The core takes no notice of it: the
+    /// models are the page's to take out and keep.
+    #[test]
+    fn a_section_of_models_beside_the_project_is_left_alone() {
+        let text = project_to_file_json(&sample());
+        let end = text.rfind('}').unwrap();
+        let with = format!(
+            "{},\n  \"models\": [{{\"fingerprint\": \"aa\", \"name\": \"a.step\", \"step\": \"YWJj\"}}]\n}}\n",
+            text[..end].trim_end()
+        );
+        assert!(serde_json::from_str::<serde_json::Value>(&with).unwrap()["models"].is_array());
+        assert_eq!(project_from_file_json(&with).unwrap(), sample());
+    }
+
+    /// The sample with two models placed in it: one as a model usually
+    /// stands, one with everything that can be said of a placing.
+    fn sample_with_model() -> Project {
+        let mut project = sample();
+        let design = project.design.as_mut().unwrap();
+        design.models.push(placed_model());
+        design.models.push(PlacedModel {
+            id: 2,
+            name: "bracket \"B\".step".into(),
+            body: Some(1),
+            up: Up::PlusX,
+            turn: 90.0,
+            at: [50.0, 4.0],
+            lift: 1.5,
+            ..placed_model()
+        });
+        project
+    }
+
+    fn placed_model() -> PlacedModel {
+        PlacedModel {
+            id: 1,
+            fingerprint: "0123456789abcdef".repeat(4),
+            name: "bracket.step".into(),
+            body: None,
+            up: Up::MinusY,
+            turn: 0.0,
+            at: [5.0, 4.0],
+            lift: 0.0,
+            size: [40.0, 20.0, 6.0],
+        }
+    }
+
+    /// A model placed in the stock is kept as it was, with what is usual
+    /// left out of the file.
+    #[test]
+    fn a_placed_model_round_trips() {
+        let mut project = sample();
+        let design = project.design.as_mut().unwrap();
+        design.models.push(placed_model());
+        design.models.push(PlacedModel {
+            id: 2,
+            body: Some(1),
+            up: Up::PlusX,
+            turn: 90.0,
+            lift: 1.5,
+            ..placed_model()
+        });
+        project.validate().unwrap();
+        let text = project_to_file_json(&project);
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+        assert!(text.contains("\"up\": \"-y\"") && text.contains("\"up\": \"+x\""));
+        // The first model stands as a model usually does: no turn, no lift, all bodies.
+        let models = &serde_json::from_str::<serde_json::Value>(&text).unwrap()["project"]
+            ["design"]["models"];
+        let first = models[0].as_object().unwrap();
+        assert!(!first.contains_key("turn") && !first.contains_key("lift"));
+        assert!(!first.contains_key("body"));
+        assert_eq!(models[1]["turn"], 90.0);
+        assert_eq!(models[1]["body"], 1);
+    }
+
+    #[test]
+    fn a_model_that_does_not_add_up_is_refused() {
+        let with = |change: &dyn Fn(&mut PlacedModel)| {
+            let mut project = sample();
+            let mut model = placed_model();
+            change(&mut model);
+            project.design.as_mut().unwrap().models.push(model);
+            project.validate()
+        };
+        with(&|_| {}).unwrap();
+        assert!(with(&|m| m.fingerprint = "abc".into())
+            .unwrap_err()
+            .contains("fingerprint"));
+        assert!(with(&|m| m.fingerprint = "0123456789ABCDEF".repeat(4))
+            .unwrap_err()
+            .contains("fingerprint"));
+        assert!(with(&|m| m.name = "  ".into())
+            .unwrap_err()
+            .contains("no name"));
+        assert!(with(&|m| m.size[2] = 0.0).unwrap_err().contains("size"));
+        assert!(with(&|m| m.size[0] = f64::NAN)
+            .unwrap_err()
+            .contains("size"));
+        assert!(with(&|m| m.at[1] = f64::INFINITY)
+            .unwrap_err()
+            .contains("place"));
+        assert!(with(&|m| m.turn = f64::NAN).unwrap_err().contains("turn"));
+        assert!(with(&|m| m.lift = -0.1).unwrap_err().contains("below"));
+        // Two models with one id.
+        let mut project = sample();
+        let models = &mut project.design.as_mut().unwrap().models;
+        models.push(placed_model());
+        models.push(placed_model());
+        assert!(project.validate().unwrap_err().contains("share the id 1"));
+        // A side that is none of the six.
+        let text = project_to_file_json(&{
+            let mut project = sample();
+            project.design.as_mut().unwrap().models.push(placed_model());
+            project
+        })
+        .replace("\"up\": \"-y\"", "\"up\": \"sideways\"");
+        assert!(project_from_file_json(&text).is_err());
+    }
+
+    #[test]
+    fn each_side_stood_up_is_turned_to_plus_z_and_nothing_is_mirrored() {
+        let cross = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        // Without the difference between 0 and -0, which means nothing.
+        let plain = |p: [f64; 3]| p.map(|v| v + 0.0);
+        let named = [
+            (Up::PlusZ, [0.0, 0.0, 1.0]),
+            (Up::MinusZ, [0.0, 0.0, -1.0]),
+            (Up::PlusY, [0.0, 1.0, 0.0]),
+            (Up::MinusY, [0.0, -1.0, 0.0]),
+            (Up::PlusX, [1.0, 0.0, 0.0]),
+            (Up::MinusX, [-1.0, 0.0, 0.0]),
+        ];
+        assert_eq!(named.map(|(up, _)| up), Up::ALL);
+        for (up, side) in named {
+            assert_eq!(plain(up.stand(side)), [0.0, 0.0, 1.0], "{up:?}");
+            // The three axes stay square to each other and keep their hand.
+            let (x, y, z) = (
+                up.stand([1.0, 0.0, 0.0]),
+                up.stand([0.0, 1.0, 0.0]),
+                up.stand([0.0, 0.0, 1.0]),
+            );
+            assert_eq!(plain(cross(x, y)), plain(z), "{up:?}");
+            // And a point goes where its parts go.
+            let p = up.stand([2.0, 3.0, 5.0]);
+            let sum = [0, 1, 2].map(|i| 2.0 * x[i] + 3.0 * y[i] + 5.0 * z[i]);
+            assert_eq!(plain(p), plain(sum), "{up:?}");
+        }
+    }
+
+    #[test]
+    fn a_placed_model_with_numbers_that_mean_nothing_is_refused() {
+        let with = |change: &dyn Fn(&mut PlacedModel)| {
+            let mut project = sample();
+            let mut model = placed_model();
+            change(&mut model);
+            project.design.as_mut().unwrap().models.push(model);
+            project.validate()
+        };
+        // At the limits it is taken.
+        with(&|m| m.turn = 360.0).unwrap();
+        with(&|m| m.turn = -360.0).unwrap();
+        with(&|m| m.size = [0.001, 100_000.0, 1.0]).unwrap();
+        with(&|m| m.at = [-100_000.0, 100_000.0]).unwrap();
+        with(&|m| m.name = "n".repeat(255)).unwrap();
+        // Past them it is not.
+        assert!(with(&|m| m.turn = 360.5).unwrap_err().contains("turn"));
+        assert!(with(&|m| m.turn = 1e300).unwrap_err().contains("turn"));
+        assert!(with(&|m| m.size[1] = 1e-300).unwrap_err().contains("size"));
+        assert!(with(&|m| m.size[2] = 1e300).unwrap_err().contains("size"));
+        assert!(with(&|m| m.at[0] = 1e300).unwrap_err().contains("place"));
+        assert!(with(&|m| m.lift = 1e300).unwrap_err().contains("lifted"));
+        assert!(with(&|m| m.name = "n".repeat(256))
+            .unwrap_err()
+            .contains("255 characters"));
+        // A name of spaces alone, of any kind, is none.
+        assert!(with(&|m| m.name = "\u{a0} \t".into())
+            .unwrap_err()
+            .contains("no name"));
+    }
+
+    /// A second fixture of version 5: a project with a model placed in it.
+    #[test]
+    fn version_5_fixture_with_a_model_loads_and_is_written_back_as_it_was() {
+        let text = include_str!("../tests/fixtures/project-v5-model.json");
+        let project = project_from_file_json(text).unwrap();
+        assert_eq!(project, sample_with_model());
+        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        assert!(text.contains("\"models\"") && text.contains("\"up\": \"-y\""));
+        // Neither part is refused; of the second it is said that it is lifted.
+        let checks = project.model_checks();
+        assert!(checks.iter().all(|check| !check.refused));
+        assert!(checks
+            .iter()
+            .any(|check| check.model == 2 && check.text.contains("lifted 1.5 mm")));
+        assert!(checks.iter().all(|check| check.model != 1));
+    }
+
+    #[test]
+    fn the_box_round_a_part_follows_its_turn() {
+        let close = |a: [f64; 4], b: [f64; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
+        let at = |turn: f64| {
+            PlacedModel {
+                turn,
+                ..placed_model()
+            }
+            .bounds()
+        };
+        assert!(close(at(0.0), [5.0, 4.0, 45.0, 24.0]));
+        assert!(close(at(90.0), [5.0, 4.0, 25.0, 44.0]));
+        assert!(close(at(180.0), [5.0, 4.0, 45.0, 24.0]));
+        assert!(close(at(-90.0), [5.0, 4.0, 25.0, 44.0]));
+        // Turned an eighth, a part 40 by 20 is as wide as it is deep.
+        let eighth = at(45.0);
+        assert!((eighth[2] - eighth[0] - (eighth[3] - eighth[1])).abs() < 1e-9);
+        assert!((eighth[2] - eighth[0] - 60.0 * 0.5_f64.sqrt()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn how_a_part_sits_in_the_stock_is_said() {
+        let checks = |change: &dyn Fn(&mut Project, &mut PlacedModel)| {
+            let mut project = sample();
+            let mut model = placed_model();
+            change(&mut project, &mut model);
+            project.design.as_mut().unwrap().models.push(model);
+            project.validate().unwrap();
+            project.model_checks()
+        };
+        // As it is: 6 high in a stock of 18, well inside the board.
+        assert!(checks(&|_, _| {}).is_empty());
+        // As high as the stock is thick: it fits.
+        assert!(checks(&|p, m| m.size[2] = p.base.thickness).is_empty());
+        // Higher: refused, and said with both numbers.
+        let thick = checks(&|p, m| m.size[2] = p.base.thickness + 0.5);
+        assert_eq!(thick.len(), 1);
+        assert!(thick[0].refused && thick[0].model == 1);
+        assert!(thick[0].text.contains("18.5 mm high") && thick[0].text.contains("18 mm thick"));
+        // Lifted: said, and refused only when it then stands out of the top.
+        let lifted = checks(&|_, m| m.lift = 2.0);
+        assert_eq!(lifted.len(), 1);
+        assert!(!lifted[0].refused && lifted[0].text.contains("lifted 2 mm"));
+        // A lift too small to be said is none.
+        assert!(checks(&|_, m| m.lift = 1e-12).is_empty());
+        let out = checks(&|_, m| m.lift = 13.0);
+        assert_eq!(out.iter().filter(|c| c.refused).count(), 1);
+        assert!(out[0].text.contains("lifted 13 mm"));
+        // Past the edge of the board, on any side, and when turned.
+        let (width, height) = sample().design.unwrap().placed_size();
+        for at in [
+            [-0.5, 4.0],
+            [5.0, -0.5],
+            [width - 39.0, 4.0],
+            [5.0, height - 19.0],
+        ] {
+            let off = checks(&|_, m| m.at = at);
+            assert_eq!(off.len(), 1, "{at:?}");
+            assert!(!off[0].refused && off[0].text.contains("past the edge"));
+        }
+        assert!(checks(&|_, m| m.at = [width - 40.0, height - 20.0]).is_empty());
+        // No drawing, no models, nothing to say.
+        let mut bare = sample();
+        bare.design = None;
+        assert!(bare.model_checks().is_empty());
     }
 
     /// An open line is kept as one, placed as the areas are, and is no area.
@@ -2157,7 +2709,10 @@ mod tests {
         let width = design.width;
         assert_eq!(
             design.placed_lines(&[9]),
-            [vec![[(width - 10.0) * 2.0, 10.0], [(width - 20.0) * 2.0, 10.0]]]
+            [vec![
+                [(width - 10.0) * 2.0, 10.0],
+                [(width - 20.0) * 2.0, 10.0]
+            ]]
         );
         assert!(design.placed_regions(&[9]).is_empty());
 
@@ -2230,13 +2785,13 @@ mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v4.json")
-            .replace("\"formatVersion\": 4", "\"formatVersion\": 5");
+        let text = include_str!("../tests/fixtures/project-v5.json")
+            .replace("\"formatVersion\": 5", "\"formatVersion\": 6");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 5,
-                supported: 4
+                found: 6,
+                supported: 5
             })
         ));
     }
@@ -2325,6 +2880,11 @@ mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}.json"),
             project_to_file_json(&sample()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-model.json"),
+            project_to_file_json(&sample_with_model()),
         )
         .unwrap();
         std::fs::write(

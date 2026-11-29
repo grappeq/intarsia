@@ -313,7 +313,7 @@ of the real ones, in a browser. The scripts are in
 ## To decide
 
 In the order the decisions are needed. A recommendation is given where there is one.
-The first three are decided; the rest are not.
+The first four are decided; the rest are not.
 
 1. **Which reader.** Decided by the owner on 2026-11-29: OpenCASCADE as occt-wasm. The
    trial found nothing against it, and tried no other.
@@ -361,14 +361,27 @@ The first three are decided; the rest are not.
    - Not chosen: the STEP file's text inside the project. The owner's parts are 35 to
      380 KB as STEP, and for those it would have cost little and kept a project one text
      everywhere; it was set aside for a project that stays small whatever its model.
-4. **How features lie in the drawing** (before stage 1, since it sets what the part's
-   place is). Steps name shapes by number, and a drawn shape has its place in its points.
-   - Recommended: features are written into the drawing as shapes, marked as the
-     model's, and written anew when the part is moved. So all that works on shapes works
-     on them: choosing, layers, the agents' numbers, the pictures in the project list.
-   - Or: features are made from the part whenever they are asked for and are not in the
-     drawing. Nothing is written twice, and everything that works on shapes needs a
-     second way in.
+4. **How features lie in the drawing.** Decided by the owner on 2026-11-29: as shapes.
+   What follows is how that was put to the owner when it was decided; the first point is
+   the decision, and the rest is how it is meant to be built.
+   - Features are written into the drawing as shapes, marked as the model's, on a layer
+     of their own that is locked, and written anew by the app when the part is moved or
+     its file changes. They are never changed by hand. So all that works on shapes works
+     on them: choosing, layers, the agents' numbers, the pictures in the project list,
+     and an inlay into a model's pocket.
+   - Each such shape carries a key that says which feature of which model it is. By it a
+     shape is known again after a move, and by it this could be changed later to
+     features that are not in the drawing, with a migration of the file.
+   - A face that is curved or sloped in height is a shape too: its outline from above,
+     marked as a surface, with the heights it runs between. The shape says where; an
+     operation "to the model" takes its depth from the model.
+   - How far an open area runs into the waste is fixed when its shape is written: one
+     margin for the part, a little more than the widest end mill of the project, and the
+     shapes are written anew when it changes. From stage 5 the core has the model while
+     it builds, and an operation may take its area from it with its own tool's margin.
+   - Not chosen: features made from the part whenever they are asked for, and not in the
+     drawing. Nothing would be written twice, and everything that works on shapes would
+     need a second way in.
 5. **A model that changes** (before stage 3). A STEP file exported again numbers its
    faces anew, so nothing can be kept by a face's number. Recommended: when the file
    changes, new features are matched to the old by height and outline, and a step whose
@@ -462,7 +475,7 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | What | Where | As it is now |
 |---|---|---|
 | A new step type | `project.rs` `Task`, `build.rs` `build_with`, `web/src/state/model.ts`, `DesignPanel.tsx`, `web/src/agent/commands.ts`, `docs/formats.md` | Drilling touched 25 files. The list is its commit, 93329ce. |
-| A change to the project file | `project.rs` `PROJECT_FORMAT_VERSION`, `MIGRATIONS`, `write_fixtures` | Version 4. Open lines raised it with a migration that changes nothing, so that an older app refuses the file and does not misread it. The same is right for a model. |
+| A change to the project file | `project.rs` `PROJECT_FORMAT_VERSION`, `MIGRATIONS`, `write_fixtures` | Version 4 when this was written. Open lines had raised it with a migration that changes nothing, so that an older app refuses the file and does not misread it. Models raised it to 5 the same way. |
 | A shape | `project.rs` `DesignRegion`; `web/src/state/arrange.ts` | An outline, holes, a layer. No height, nothing but 2D. Moving, turning and removing shapes, and the steps they empty, are worked out on these. |
 | A model's areas | `model.rs` `Model` | Built for this plan: from triangles, the areas at a height, the floors that can be seen, the outline. No face numbers or kinds yet. |
 | An operation's depth | `project.rs` `Task` | One depth and one start to a step, for all its shapes. |
@@ -542,7 +555,7 @@ interpreter and the simulation.
 - [x] The licence of the reader: used, as a file of its own
 - [x] Where the model is kept: in a store beside the projects, and inside a project
       that is written to a file
-- [ ] How features lie in the drawing
+- [x] How features lie in the drawing: as shapes, marked as the model's
 - [ ] A model that changes
 - [ ] A step's depth: a number or a link
 - [ ] One depth to a step, or a depth to each shape
@@ -570,7 +583,7 @@ interpreter and the simulation.
 - [x] The same timed in the browser
 - [x] The table of features held against the parts, row by row
 - [x] No other reader was tried: under Node the first did not fall short
-- [ ] Decisions 1 to 4 taken: 1, 2 and 3 are, 4 is not
+- [x] Decisions 1 to 4 taken
 
 ### 1. STEP in
 
@@ -583,26 +596,41 @@ interpreter and the simulation.
       use is
 - [ ] The app's server sends the reader's module compressed
 - [ ] At import: which body, which way is up, and the units, chosen or confirmed
-- [ ] Models kept in the browser, in a store of their own: the STEP file's bytes under a
-      fingerprint of them, written once
-- [ ] A model removed when a project is deleted for good and no other project uses it
+- [x] The fingerprint of a model's file, worked out by the core
+- [x] A store for models in the browser: the STEP file's bytes under a fingerprint of
+      them, written once
+- [x] Which models a kept project uses, worked out from its own text whenever it is kept
+- [x] Taking away the models that no project kept in the browser uses, and none that it
+      is told are still wanted
+- [x] The browser's database raised to hold the store, and a tab that holds it in an
+      older version said, not waited on
+- [ ] The app puts a model in the store when a STEP file is imported, and sweeps when it
+      starts: telling the sweep of the open project, the states it can be taken back to,
+      and the projects kept in a folder or on a server
 - [ ] What is worked out from a model kept beside it, to be thrown away at any time
-- [ ] Project file version 5: the model's hash and the part's place, a migration, a fixture
-- [ ] The part's place: position, turn, which face is up; standing on the stock's bottom
-      unless moved
+- [x] Project file version 5: the model's fingerprint and the part's place, a migration,
+      a fixture
+- [x] The part's place in the file: position, turn, which face is up, and how far it is
+      lifted off the stock's bottom; and the one turn that each face up means
+- [x] Trimming the board moves the models with the shapes, and makes room for them
+- [ ] Whatever else moves or sizes the whole drawing takes the models with it
+- [ ] The part's place set in the app: standing on the stock's bottom unless moved
 - [ ] A project with only a model gets its page from the part
-- [ ] Refused or warned of: thicker than the stock, off the board, lifted off the bottom
+- [x] Worked out by the core: thicker than the stock, off the board, lifted off the bottom
+- [ ] Said by the app, and a part that does not fit refused
 - [ ] The core is given the part once and keeps it, and is given it again when its
       worker is started anew
 - [ ] The part in the 3D view, its outline in the drawing, and a picture for the project
       list
-- [ ] A project written to a file carries its models inside it; several at once are a
+- [x] The workings of a project file with its models inside: putting them in, taking
+      them out, checking them against their fingerprints, and telling which a project
+      lacks
+- [ ] The app writes a project to a file with its models inside; several at once are a
       zip of such files
-- [ ] A file that is opened has its models taken out, checked against their
-      fingerprints, and put in the store
+- [ ] The app takes the models out of a file that is opened and puts them in the store
 - [ ] A project whose model is missing opens, says so, asks for the STEP file, and builds
       what does not need it
-- [ ] In [formats.md](../formats.md): the section of models, and that what is kept is
+- [x] In [formats.md](../formats.md): the section of models, and that what is kept is
       the file without it
 - [ ] An agent can import a model
 - [ ] Tests, agents, undo and docs, as under "In every stage"
