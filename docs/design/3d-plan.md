@@ -7,10 +7,11 @@ The checklist at the end is where progress is kept: tick a line when it is done.
 done and why goes into [plan.md](plan.md), as for the rest of the app. When every line of
 a stage is ticked, the stage leaves [the roadmap](../roadmap.md).
 
-Nothing here was tried. The readers of STEP were judged from their own pages and from
-published scores, not from use; the trial that starts the work is there to confirm them.
-What is said of the app's code was read from the code. Times and sizes given for work not
-yet done are estimates.
+When it was written nothing in it had been tried: the readers of STEP were judged from
+their own pages and from published scores, and what is said of the app's code was read
+from the code. Since then stage 0, the trial, has been done but for its part in a
+browser, and [What the trial found](#what-the-trial-found) says what it showed. Times and
+sizes given for work not yet done are estimates.
 
 ## What is agreed, and what is only proposed
 
@@ -92,8 +93,9 @@ It is worked out on the triangles: the outline from above of all that rises abov
 height, taken away from the part's outline grown into the waste. The same serves the
 levels of "to the model", and says what can be seen from above. It is built, as
 `model.rs`, on the core's 2D shapes (`geom/boolean.rs`), and tried on parts made by hand:
-half a million triangles take 0.06 s at one height in a native build. In the browser, and
-on the triangles of a real STEP file, it is still to be tried.
+half a million triangles take 0.09 s at one height in a native build. It was then tried on
+the triangles of real STEP files: see [What the trial found](#what-the-trial-found). In
+the browser it is still to be tried.
 
 Not found as features of their own: a countersink is a chamfer on a hole's edge, and an
 inner corner sharper than the tool keeps its wood, which the check shows and nothing
@@ -121,7 +123,8 @@ and the panels are new.
 - A part thicker than the stock is refused. A part lifted off the stock's bottom is
   warned of: its underside is then a second setup.
 - Which face is up is kept with the part's place in the project, not with the model, so
-  that a second setup later adds to the file and moves nothing in it.
+  that a second setup later adds to the file and moves nothing in it. The file does not
+  say which it is: the part's thinnest side is offered, and the user chooses the side.
 
 A way round until there is a second setup, not part of the plan: two projects of the same
 STEP file, one per face up. Lining the sides up is the user's own work, with pins or an
@@ -245,12 +248,62 @@ the holder are not. The simulation looks today for wood within the cutting width
 the flutes (`rubbed`), not for wood the wider shank meets. So the shank is checked from
 stage 5 on, and the holder and the machine's Z travel in stage 8.
 
+## What the trial found
+
+Stage 0 as far as it could be done outside a browser, on 2026-11-29: the test part and
+five real parts of the owner's, read with occt-wasm 5.18.6 under Node and put through
+`model.rs`. The scripts are in [tools/step-trial](../../tools/step-trial/README.md); how
+it was done is in [plan.md](plan.md).
+
+- **The reader gives what the plan needs.** All six files read as valid bodies. Every
+  face came with its kind and exact numbers, every edge with its curve, its numbers and
+  the faces it lies between, and every triangle with its face. A file written in inches
+  read back in millimetres, and a file of two bodies as two.
+- **Which way is up has to be chosen.** A STEP file does not say, and the real parts lay
+  along Y as often as along Z. Along the part's thinnest side is a good first guess for
+  the axis, and right for all five; which of its two sides is up was the other one for
+  two of them. Wrong side up, a blind hole is closed above and opens downward.
+- **Three of the five real parts have faces that one setup does not reach**: faces that
+  face down and lie above the bottom, with the better side up. The wallet back has
+  recesses underneath, 282 mm². A knife scale's edge leans outwards, 125 mm², and the
+  coin box's bottom edge is bevelled, 790 mm².
+- **Upright is told from the triangles, not from a face's kind.** The edges of the knife
+  scales are free surfaces, and they slope. A wall along a spline would be upright all
+  the same.
+- **Upright faces lean by the rounding of their numbers.** Seen from above their
+  triangles are slivers a wall long and a micron wide. With the wallet back stood on its
+  edge, 132 of them lay across one another and the merging of shapes did not finish in
+  minutes. `model.rs` now leaves out what leans by less than a tenth of a millimetre to
+  the metre.
+- **Slivers.** Wherever a slope or a curved face meets a floor's height, a real part
+  gave hair-thin areas, dozens at a height. `model.rs` now drops what is narrower than
+  0.02 mm; no part made by hand had shown it.
+- **A window through a part** bears on decision 8. The wallet back's window is 1394 of
+  its 3075 mm². Counted as floor, the area at the height of the step round it is
+  1436 mm², of which 41 are the step.
+- **Ways through are areas at every height below the top.** So a feature is an area that
+  holds a floor at its height, not any area found there.
+- **Every blind hole in the real parts has a flat bottom.** By the table those are
+  pockets or inside contours. Only the holes right through are drilled. Each hole's wall
+  came as one face; a wall in two halves, as some programs write it, is put together by
+  the script and was met in no file.
+- **Of this reader**: the triangles are in single precision; a face's group of triangles
+  is given as a start and a count of index entries, three to a triangle, where its
+  pages say triangles; and it writes to the console when it writes STEP.
+- **What it costs under Node**: 55 ms and 51 MB to start, 0.16 to 0.37 s to read a file
+  of 35 to 380 KB, up to 0.24 s for its triangles, and 250 to 320 MB in all. The areas
+  at one height take 0.2 to 51 ms on these parts; the slowest is the wallet back's top,
+  253 faces with 78 rounded corners.
+- **Not done**: reading in a worker in a browser, the download as served, the core's
+  areas timed there, and any other reader.
+
 ## To decide
 
 In the order the decisions are needed. A recommendation is given where there is one.
 None was decided.
 
-1. **Which reader** (the trial decides): OpenCASCADE as occt-wasm, or another.
+1. **Which reader** (the trial decides): OpenCASCADE as occt-wasm, or another. The trial
+   found nothing against occt-wasm, and tried no other.
 2. **The licence of the reader** (before stage 1). OpenCASCADE is LGPL-2.1 where this
    project is MIT. Shipped as a file of its own that can be replaced, the two are usually
    taken to go together. To be weighed by the owner.
@@ -292,8 +345,9 @@ None was decided.
    frame's, that clears the whole window down to the step round it. The other way it is
    waste, as a slot open to the side is: an area runs into it by its margin only, and a
    wide hole keeps a core standing that the hole's own cut must start above.
-   Recommended: floor, with the other way for a hole wider than some width, to be set
-   when a real part asks for it.
+   Recommended: floor, with the other way for a hole wider than some width. A real part
+   asks for it already: the wallet back's window, under
+   [What the trial found](#what-the-trial-found).
 9. **How "to the model" is written in a pocket** (before stage 5). A pocket's depth is a
    number today. An older app must refuse a file that says "to the model" and not cut the
    number, so the file's version is raised: again, or once with stage 1.
@@ -309,10 +363,10 @@ None was decided.
 Each stage leaves the app usable. Within a stage the lines of the checklist are in the
 order to take them.
 
-0. **A trial.** A real STEP file and a test part through the reader: faces, edges and
+0. **A trial.** Real STEP files and a test part through the reader: faces, edges and
    triangles listed, and the areas at each height worked out and held against the part.
-   Nothing is kept from it but what was learned, and nothing is built on a reader before
-   it. Much of the risk of stages 1 and 3 is met here.
+   Nothing is built on a reader before it, and of the trial itself only its scripts and
+   what was learned are kept. Much of the risk of stages 1 and 3 is met here.
 1. **STEP in.** The importer, the part's format, models kept in the browser, the part's
    place in the stock, the part in the 3D view, a project and its model as one file.
    Project file version 5. The largest stage before anything is cut.
@@ -458,20 +512,22 @@ interpreter and the simulation.
 
 ### 0. A trial
 
-- [ ] A test part of the project's own making, as STEP: a counterbore, a pocket open to
+- [x] A test part of the project's own making, as STEP: a counterbore, a pocket open to
       the side, a floor with a fillet, a drafted wall, an island, holes through and
       blind, flat and pointed, a bevel, a rounded edge; and a file with two bodies
-- [ ] One real STEP file of the owner's
-- [ ] Both read in a worker; download size, memory and time noted
-- [ ] Faces listed with kind and numbers; edges with kind, numbers and the faces each
+- [x] Real STEP files of the owner's: five
+- [x] All read under Node; memory and time noted
+- [ ] Read in a worker in the browser; download size as served, memory and time noted
+- [x] Faces listed with kind and numbers; edges with kind, numbers and the faces each
       lies between
-- [ ] Triangles got per face, to a tolerance that is asked for
-- [ ] Units, axes and bodies read
+- [x] Triangles got per face, to a tolerance that is asked for
+- [x] Units, axes and bodies read
 - [x] The area at each flat height worked out from triangles, on parts made by hand, and
       the time it takes in a native build
-- [ ] The same on the triangles of both STEP files, and timed in the browser
-- [ ] The table of features held against both parts, row by row
-- [ ] Another reader tried if the first falls short
+- [x] The same on the triangles of the STEP files, in a native build
+- [ ] The same timed in the browser
+- [x] The table of features held against the parts, row by row
+- [x] No other reader was tried: under Node the first did not fall short
 - [ ] Decisions 1 to 4 taken
 
 ### 1. STEP in

@@ -1,0 +1,9 @@
+node_modules/
+target/
+Cargo.lock
+*.step
+*.tris
+*.faces
+*.json
+!package.json
+!package-lock.json

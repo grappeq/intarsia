@@ -1692,3 +1692,63 @@ that needs no reader of STEP.
   rises above a height is merged anew at each height, which a sweep of many levels
   could do once; triangles have no face numbers yet; and a part put kilometres from the
   origin loses exactness in the shapes' library.
+
+### 3D: the trial read of STEP (2026-11-29)
+
+Stage 0 of [the 3D plan](3d-plan.md), as far as it goes outside a browser. What it found
+is listed there; here is how it was done and what it changed.
+
+- **The reader was occt-wasm 5.18.6**, OpenCASCADE 8 compiled to WebAssembly, fetched
+  from npm without its scripts being run, and run under Node from a folder outside the
+  repository. Its module is 21.4 MB as it comes, before it is compressed to be served.
+- **The scripts are kept**, in `tools/step-trial`, though the plan first said nothing of
+  the trial would be: `make-part.mjs` makes the test part with the reader's own
+  modelling calls and writes it as STEP, in millimetres, in inches and with a second
+  body; `read-part.mjs` reads any STEP file and lists its faces, its edges and its
+  features; and `areas` runs `model.rs` on the triangles. The reader itself is not in
+  the repository, and nor is any file read.
+- **Six parts were read**: the test part, and five of the owner's, which stay where they
+  lie and are not in the repository: two knife scales, the back of a wallet, the bottom
+  of a coin box and a mounting plate for a chuck. Between them: pockets at several
+  depths with rounded inner corners, blind holes, counterbores, holes right through, a
+  wide window, drafted and sloping edges, and faces that one setup does not reach.
+- **The areas agree with the reader.** Hole by hole and floor by floor, the area the
+  core finds at a height is the one the reader's numbers give: a hole of diameter 5 is
+  19.6 mm², the coin box's five slots are 256.8 mm² each, and the chuck plate's
+  counterbores, with the plate turned over, are whole discs of 83.3 mm² over their
+  through holes.
+- **`model.rs` drops slivers.** What of an area is narrower than 0.02 mm is no area, and
+  no floor. It is found by opening an area, which alone would round every corner, so
+  what the opening keeps is grown again and the area is cut to that. Before, the foot of
+  a bevel, a tenth of a micron wide, opened the whole edge it ran along into the waste
+  and joined areas that had nothing to do with each other. Each area is looked at by
+  itself: looked at together, a sliver was kept for lying beside a wide area, and it
+  took ten times as long.
+- **What that costs a corner**: none down to about 30 degrees. A sharper one loses its
+  tip where the tip is narrower than 0.03 mm, 0.02 mm of it at 20 degrees and 0.08 mm at
+  10, where no tool reaches.
+- **`model.rs` leaves out triangles that stand upright but for the rounding of their
+  numbers.** Upright was first told by what a triangle covers from above, a millionth of
+  a millionth of a square millimetre: a wall 50 mm long that leans by a micron covers
+  far more. Such slivers, lying across one another by the hundred, made the wallet back
+  stood on its edge take minutes. Upright is now told by how a triangle leans. Merging
+  the pieces in batches was tried for the same trouble and taken out again: it was not
+  what cured it, and on a large model it gave other areas.
+- **Time for the areas**, in a release build on this PC: on the real parts 0.2 to 51 ms
+  at one height. The hill of 500,000 triangles takes 0.09 s at one height and 1.7 s at
+  twenty, where it took 0.06 s and 1.3 s before slivers were dropped.
+- Tried by a tester and read by a reviewer, twice. What they found and was mended, beside
+  what is above: the script called a hole through that is closed above and opens
+  downward, and did not know a hole that runs out into a wider one; it counted edges
+  by kind where the plan asked for each edge's numbers and faces, and took the file's
+  unit from the part's size where it now reads it from the file; a hole whose wall is
+  written as two halves would have been taken for two round corners; the plan's
+  checklist had three lines ticked for what was done only in part; and "features on both
+  sides" was said of faces of which some are edges that lean or are bevelled.
+- Known and left: a neck narrower than 0.02 mm and shorter than 0.06 mm still joins two
+  areas; a slot from 0.02 to 0.1 mm wide that reaches the model's edge is taken as
+  closed; a ramp flatter than 0.3 degrees has a foot wide enough to be an area; the
+  tester's own model of 500,000 triangles with 100 pockets took 1 to 1.5 s at a height
+  with slivers dropped all together, and was not timed again since each area is looked
+  at by itself; and the trial's `areas` program is built without the workspace's
+  settings, so its times are a little above the core's own.
