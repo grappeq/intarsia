@@ -221,7 +221,7 @@ fn serve(mut connection: http::Connection, api: &Api, web: Option<&Path>) {
         plain(405, "Method not allowed", "text/plain; charset=utf-8")
     } else {
         match web {
-            Some(web) => page(web, path),
+            Some(web) => page(web, path, head.header("accept-encoding")),
             None => plain(
                 404,
                 "This server has no pages, only the API under /api.",
@@ -253,9 +253,39 @@ fn plain(status: u16, text: &str, content_type: &str) -> Response {
     }
 }
 
+/// True when a client that sent this `Accept-Encoding` takes `coding`:
+/// it names it, and not with a weight of nothing.
+fn accepts(accept: Option<&str>, coding: &str) -> bool {
+    accept.unwrap_or("").split(',').any(|entry| {
+        let mut parts = entry.split(';').map(str::trim);
+        if !parts
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case(coding))
+        {
+            return false;
+        }
+        // q=0, q=0.0 and so on: named to be refused.
+        !parts.any(|param| {
+            param
+                .strip_prefix("q=")
+                .or_else(|| param.strip_prefix("Q="))
+                .and_then(|q| q.trim().parse::<f64>().ok())
+                .is_some_and(|q| q <= 0.0)
+        })
+    })
+}
+
+/// The codings a file of the app may lie ready in beside itself, the
+/// smaller first: the name a client asks by, and what the file's name
+/// ends in. The build makes them for the large files, the reader of STEP
+/// among them, which is 21 MB as it is.
+const READY: [(&str, &str); 2] = [("br", "br"), ("gzip", "gz")];
+
 /// A file of the built app. Only a path made of plain names reaches the
-/// folder, so nothing outside it can be asked for.
-fn page(web: &Path, path: &str) -> Response {
+/// folder, so nothing outside it can be asked for. `accept` is the
+/// request's `Accept-Encoding`: a file that lies ready compressed beside
+/// the one asked for is sent in its place to a client that takes it.
+fn page(web: &Path, path: &str, accept: Option<&str>) -> Response {
     let not_found = || plain(404, "Not found", "text/plain; charset=utf-8");
     let Some(decoded) = api::decode(path) else {
         return not_found();
@@ -271,8 +301,36 @@ fn page(web: &Path, path: &str) -> Response {
     if file.is_dir() {
         file.push("index.html");
     }
-    let Ok(body) = std::fs::read(&file) else {
+    // What is asked for must be there itself: a compressed file alone
+    // answers for nothing.
+    if !file.is_file() {
         return not_found();
+    }
+    let written = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let ready = READY.iter().find_map(|(coding, ending)| {
+        if !accepts(accept, coding) {
+            return None;
+        }
+        let mut name = file.clone().into_os_string();
+        name.push(".");
+        name.push(ending);
+        let beside = PathBuf::from(name);
+        // Older than the file it lies beside, it is of a file that was
+        // there before: whoever put their own build of the reader in its
+        // place gets that build, not what was made of the one before.
+        let made = std::fs::metadata(&beside).and_then(|m| m.modified()).ok();
+        match (written, made) {
+            (Some(written), Some(made)) if made >= written => {}
+            _ => return None,
+        }
+        std::fs::read(beside).ok().map(|body| (*coding, body))
+    });
+    let (coding, body) = match ready {
+        Some((coding, body)) => (Some(coding), body),
+        None => match std::fs::read(&file) {
+            Ok(body) => (None, body),
+            Err(_) => return not_found(),
+        },
     };
     let content_type = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "html" => "text/html; charset=utf-8",
@@ -288,17 +346,34 @@ fn page(web: &Path, path: &str) -> Response {
         "dxf" | "txt" | "cnc" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
-    // The build names everything under assets/ by its content, so those
-    // never change; everything else is asked for again each time.
-    let cache = if relative.starts_with("assets") {
-        "public, max-age=31536000, immutable"
-    } else {
+    // The build names what is under assets/ by its content, so those
+    // never change; everything else is asked for again each time. The
+    // reader of STEP files is named by its version and not by its content,
+    // so that a build of one's own can be put in its place: it is kept for
+    // a day, and no longer.
+    let named_by_version = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("occt-wasm-"));
+    let cache = if !relative.starts_with("assets") {
         "no-cache"
+    } else if named_by_version {
+        "public, max-age=86400"
+    } else {
+        "public, max-age=31536000, immutable"
     };
+    let mut headers = vec![
+        ("Cache-Control".to_string(), cache.to_string()),
+        // What is sent depends on what the client takes, whichever it got.
+        ("Vary".to_string(), "Accept-Encoding".to_string()),
+    ];
+    if let Some(coding) = coding {
+        headers.push(("Content-Encoding".to_string(), coding.to_string()));
+    }
     Response {
         status: 200,
         content_type: content_type.into(),
-        headers: vec![("Cache-Control".into(), cache.into())],
+        headers,
         body,
     }
 }
@@ -315,4 +390,185 @@ fn printable(path: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of its own for a test, with these files in it.
+    fn web(name: &str, files: &[(&str, &[u8])]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "inlay-server-page-{name}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, bytes) in files {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        }
+        dir
+    }
+
+    fn header<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
+        response
+            .headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn a_client_takes_a_coding_it_names_and_does_not_weigh_at_nothing() {
+        assert!(accepts(Some("gzip, deflate, br"), "br"));
+        assert!(accepts(Some("gzip, deflate, br"), "gzip"));
+        assert!(accepts(Some("BR;q=0.8"), "br"));
+        assert!(accepts(Some("gzip ; q=1.0 , br;q=0.5"), "gzip"));
+        assert!(!accepts(Some("gzip, deflate"), "br"));
+        assert!(!accepts(Some("br;q=0, gzip"), "br"));
+        assert!(!accepts(Some("br; q=0.000"), "br"));
+        assert!(!accepts(Some("brotli"), "br"));
+        assert!(!accepts(Some(""), "gzip"));
+        assert!(!accepts(None, "gzip"));
+        // A star is not taken for a name: the file as it is serves.
+        assert!(!accepts(Some("*"), "br"));
+    }
+
+    #[test]
+    fn a_file_that_lies_ready_compressed_is_sent_to_a_client_that_takes_it() {
+        let dir = web(
+            "ready",
+            &[
+                ("assets/reader.wasm", b"the reader as it is"),
+                ("assets/reader.wasm.br", b"smallest"),
+                ("assets/reader.wasm.gz", b"smaller"),
+                ("assets/core.wasm", b"the core as it is"),
+                ("assets/core.wasm.gz", b"core, smaller"),
+                ("index.html", b"<html></html>"),
+            ],
+        );
+        // The smallest a client takes.
+        let both = page(&dir, "/assets/reader.wasm", Some("gzip, deflate, br"));
+        assert_eq!((both.status, both.body.as_slice()), (200, &b"smallest"[..]));
+        assert_eq!(header(&both, "Content-Encoding"), Some("br"));
+        // The type is that of the file asked for, not of what was sent.
+        assert_eq!(both.content_type, "application/wasm");
+        assert_eq!(header(&both, "Vary"), Some("Accept-Encoding"));
+        assert!(header(&both, "Cache-Control")
+            .unwrap()
+            .contains("immutable"));
+
+        let gzip = page(&dir, "/assets/reader.wasm", Some("gzip"));
+        assert_eq!(gzip.body, b"smaller");
+        assert_eq!(header(&gzip, "Content-Encoding"), Some("gzip"));
+        // Only one coding lies ready: a client that would take the other gets this one.
+        let core = page(&dir, "/assets/core.wasm", Some("br, gzip"));
+        assert_eq!(core.body, b"core, smaller");
+        assert_eq!(header(&core, "Content-Encoding"), Some("gzip"));
+
+        // A client that takes neither, or says nothing, gets the file as it is.
+        for accept in [None, Some("identity"), Some("br;q=0, gzip;q=0")] {
+            let plain = page(&dir, "/assets/reader.wasm", accept);
+            assert_eq!(plain.body, b"the reader as it is", "{accept:?}");
+            assert_eq!(header(&plain, "Content-Encoding"), None);
+            assert_eq!(header(&plain, "Vary"), Some("Accept-Encoding"));
+        }
+        // A file with nothing ready beside it is sent as it is.
+        let html = page(&dir, "/", Some("gzip, br"));
+        assert_eq!(html.body, b"<html></html>");
+        assert_eq!(header(&html, "Content-Encoding"), None);
+        assert_eq!(header(&html, "Cache-Control"), Some("no-cache"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_compressed_file_older_than_the_file_it_lies_beside_is_not_sent() {
+        let dir = web(
+            "stale",
+            &[
+                ("assets/occt-wasm-1.2.3.wasm.br", b"of the build before"),
+                ("assets/occt-wasm-1.2.3.wasm.gz", b"of the build before"),
+            ],
+        );
+        // The file itself is written later: a build of one's own, put in
+        // the place of the one the compressed files were made of.
+        let file = dir.join("assets/occt-wasm-1.2.3.wasm");
+        std::fs::write(&file, b"a build of my own").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let sent = page(&dir, "/assets/occt-wasm-1.2.3.wasm", Some("br, gzip"));
+        assert_eq!(sent.body, b"a build of my own");
+        assert_eq!(header(&sent, "Content-Encoding"), None);
+        // Made anew after it, they are sent again.
+        for ending in ["br", "gz"] {
+            let beside = dir.join(format!("assets/occt-wasm-1.2.3.wasm.{ending}"));
+            std::fs::write(&beside, b"of my own, smaller").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&beside)
+                .unwrap()
+                .set_modified(later)
+                .unwrap();
+        }
+        let again = page(&dir, "/assets/occt-wasm-1.2.3.wasm", Some("br, gzip"));
+        assert_eq!(again.body, b"of my own, smaller");
+        assert_eq!(header(&again, "Content-Encoding"), Some("br"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_reader_is_kept_by_a_browser_for_a_day_and_what_is_named_by_its_content_for_good() {
+        let dir = web(
+            "kept",
+            &[
+                ("assets/occt-wasm-1.2.3.wasm", b"reader"),
+                ("assets/occt-wasm-1.2.3.js", b"loader"),
+                ("assets/index-Ab12Cd34.js", b"app"),
+                ("licences/NOTICES.txt", b"notices"),
+            ],
+        );
+        let kept = |path: &str| {
+            let response = page(&dir, path, None);
+            assert_eq!(response.status, 200, "{path}");
+            header(&response, "Cache-Control").unwrap().to_string()
+        };
+        // Named by its version, so that another build can take its place: not kept for good.
+        assert_eq!(
+            kept("/assets/occt-wasm-1.2.3.wasm"),
+            "public, max-age=86400"
+        );
+        assert_eq!(kept("/assets/occt-wasm-1.2.3.js"), "public, max-age=86400");
+        assert!(kept("/assets/index-Ab12Cd34.js").contains("immutable"));
+        assert_eq!(kept("/licences/NOTICES.txt"), "no-cache");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_compressed_file_answers_for_nothing_but_the_file_it_is_of() {
+        let dir = web(
+            "alone",
+            &[
+                ("assets/gone.wasm.gz", b"smaller"),
+                ("assets/there.wasm", b"as it is"),
+            ],
+        );
+        // The file itself is not there: what lies beside it is not sent for it.
+        assert_eq!(page(&dir, "/assets/gone.wasm", Some("gzip")).status, 404);
+        // Asked for by its own name it is a file like any other, and not said to be coded.
+        let own = page(&dir, "/assets/gone.wasm.gz", Some("gzip"));
+        assert_eq!((own.status, own.body.as_slice()), (200, &b"smaller"[..]));
+        assert_eq!(header(&own, "Content-Encoding"), None);
+        // Nothing outside the folder, and nothing that is not there.
+        assert_eq!(page(&dir, "/../secret", Some("gzip")).status, 404);
+        assert_eq!(page(&dir, "/assets/none.wasm", Some("gzip")).status, 404);
+        assert_eq!(page(&dir, "/assets", Some("gzip")).status, 404);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

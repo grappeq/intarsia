@@ -352,6 +352,36 @@ by a cut through the stock, and an underside that is not cut. The box is that of
 turned by `turn`: a part that is not itself a box, turned off the square, lies inside it
 without filling it, and may be said to reach past an edge that only its box crosses.
 
+#### A model's part
+
+What the reader of STEP files makes of a model, and what everything that works with the
+model is given. It is not written in any file: it follows from the model, and is made
+anew whenever it is wanted and not at hand.
+
+| Field | Meaning |
+|---|---|
+| `triangles` | The model's surface as triangles, nine numbers each: the x, y and z of three corners, mm, in the axes of the file. As 32-bit numbers. Which way a triangle is wound says nothing. No further off the true surface than 0.01 mm. |
+| `size` | The size of the box round the triangles along the file's x, y and z, mm. |
+| `bodies` | How many bodies the file holds. |
+| `kinds` | How many faces of each kind the file has: `plane`, `cylinder` and so on, as the reader names them. |
+
+The file's unit is the reader's to know: whatever the file is drawn in, the part is in
+millimetres. Which side is up, how far the part is turned and where it lies are not of the
+part: the same triangles serve every way the part may be placed, and the core places
+them (`PlacedModel::place`).
+
+A browser keeps the part beside the model, so that the model need not be read again, nor
+the reader fetched, each time a project that uses it is opened. It is kept under the
+model's fingerprint with the reader's name and version, the 0.01 mm and the angle it was
+asked to keep to, and a number for how the app makes and holds a part, so that a part
+made otherwise is never taken for it. One part is kept to a model. It goes with its model, and may be thrown away
+at any time. A part whose triangles are more than 64 MB is not kept.
+
+The core holds the parts it was given by their models' fingerprints, six at most, and
+lets go of the one it was asked about longest ago. It is asked about a part by that
+fingerprint, and says so when it does not hold it, as after its worker was started anew:
+it is then asked again with the part, which it keeps.
+
 #### A project file with its models
 
 A project that is kept, in a browser, a folder or on a server, holds only the

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 import type { Design, PlacedModel, Project } from "../core/types";
-import { newProject, newStep, withModelsOf } from "./model";
+import { newProject, newStep, normaliseDesign, withModelsOf } from "./model";
 import { initial as start, reducer, type Action, type AppState } from "./store";
 
 const sq = (id: number, x: number) => ({ id, outer: [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]] as [number, number][], holes: [] });
@@ -47,5 +47,16 @@ describe("a drawing put in place of another", () => {
     expect(state.project.design?.regions.length).toBe(2);
     // Taking the drawing back leaves the part.
     expect(reducer(state, { type: "undoDrawing" }).project.design?.models).toEqual([part]);
+  });
+});
+
+describe("a drawing made anew from one with an old scale or mirror", () => {
+  it("leaves the parts where they lie: their place is in the stock's millimetres, and the scale and mirror are of the shapes alone", () => {
+    const old = drawing({ width: 50, height: 40, scale: 2, mirror: true, models: [part] });
+    const made = normaliseDesign(old);
+    expect([made.width, made.height, made.scale, made.mirror]).toEqual([100, 80, 1, false]);
+    expect(made.models).toEqual([part]);
+    // The shape, drawn from 0 to 10 on a page of 50 that is mirrored and doubled, lies from 80 to 100.
+    expect(made.regions[0].outer.map(([x]) => x).sort((a, b) => a - b)).toEqual([80, 80, 100, 100]);
   });
 });

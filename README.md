@@ -188,5 +188,6 @@ the browser (occt-wasm's own code is MIT or Apache 2.0). It is not in this repos
 not part of the app's code: `npm ci` fetches the version `web/package.json` names, and
 the built app has it as files of its own, `assets/occt-wasm-<version>.wasm` and the
 `assets/occt-wasm-<version>.js` that loads it, which another build of the same version
-can replace together. Its source is in occt-wasm's repository, at the tag of that
-version.
+can replace together. Its source is in occt-wasm's repository, at the release of that
+version. The built app carries this as a notice with the licence's text, under
+`licences/`, which Settings links to.

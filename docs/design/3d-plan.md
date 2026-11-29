@@ -587,15 +587,15 @@ interpreter and the simulation.
 
 ### 1. STEP in
 
-- [ ] The app's own format for a part, as the importer hands it to the core, in
+- [x] The app's own format for a part, as the importer hands it to the core, in
       [formats.md](../formats.md)
 - [x] The importer, in a worker of its own, loaded on the first import
 - [x] The reader's module under a name that stays from build to build: its own, with
       its version
-- [ ] With what is given out: a notice of OpenCASCADE and occt-wasm, of the reader's own
-      JavaScript and of comlink, the LGPL's text, and where the source of the version in
-      use is
-- [ ] The app's server sends the reader's module compressed
+- [x] With what is given out: a notice of OpenCASCADE and occt-wasm and of the reader's
+      own JavaScript, the LGPL's text, and where the source of the version in use is. Not
+      of comlink, which the app has none of
+- [x] The app's server sends the reader's module compressed
 - [ ] At import: which body, which way is up, and the units, chosen or confirmed
 - [x] The fingerprint of a model's file, worked out by the core
 - [x] A store for models in the browser: the STEP file's bytes under a fingerprint of
@@ -606,15 +606,17 @@ interpreter and the simulation.
 - [x] The browser's database raised to hold the store, and a tab that holds it in an
       older version said, not waited on
 - [x] The app puts a model in the store when a STEP file is imported
-- [ ] The app sweeps when it starts: telling the sweep of the open project, the states it
-      can be taken back to, and the projects kept in a folder or on a server
-- [ ] What is worked out from a model kept beside it, to be thrown away at any time
+- [x] The app sweeps when it starts, keeping the open project's models and what was kept
+      within a day, and only where the browser is the one place projects are kept in:
+      with a folder or a server it does not sweep, until stage 2 keeps their models there
+- [x] What is worked out from a model kept beside it, to be thrown away at any time
 - [x] Project file version 5: the model's fingerprint and the part's place, a migration,
       a fixture
 - [x] The part's place in the file: position, turn, which face is up, and how far it is
       lifted off the stock's bottom; and the one turn that each face up means
 - [x] Trimming the board moves the models with the shapes, and makes room for them
-- [ ] Whatever else moves or sizes the whole drawing takes the models with it
+- [x] Whatever else moves or sizes the whole drawing takes the models with it: nothing
+      else does, and making an old drawing anew leaves them where they lie
 - [x] A part is placed when it is imported: its thinnest side up, in the middle of the
       page, standing on the stock's bottom
 - [x] The part's place changed in the app: moved, turned, another side up, lifted, and
@@ -624,8 +626,7 @@ interpreter and the simulation.
 - [x] Said by the app when a part is imported
 - [x] Said by the app in the panel, beside the part, whenever the part or the stock is
       changed, and to an agent that places a part
-- [ ] A part that does not fit refused when a step is built from it
-- [ ] The core is given the part once and keeps it, and is given it again when its
+- [x] The core is given the part once and keeps it, and is given it again when its
       worker is started anew
 - [x] The part's outline in the drawing, with the ways right through it
 - [x] The part in 3D: the stock as a block seen through, with the parts in it
@@ -638,7 +639,7 @@ interpreter and the simulation.
 - [x] The app takes the models out of a file that is opened and puts them in the store
 - [x] A project whose model is missing opens, says so, and takes the STEP file when it is
       brought
-- [ ] A project whose model is missing builds what does not need it
+- [x] A project whose model is missing builds what does not need it
 - [x] In [formats.md](../formats.md): the section of models, and that what is kept is
       the file without it
 - [x] An agent can import a model, is told of the parts, and can place one and take it
@@ -656,6 +657,7 @@ interpreter and the simulation.
 ### 3. Features as shapes with heights
 
 - [ ] A shape can carry the height of its top and of its floor, and that it is the model's
+- [ ] A part that does not fit the stock is refused when a step is built from it
 - [ ] The area at each flat height: closed ones as they are, open ones carried into the
       waste, islands kept
 - [ ] The part's outline from above

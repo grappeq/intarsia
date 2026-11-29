@@ -46,6 +46,12 @@ export function SettingsView() {
         <p className="set-nav-foot">
           {keptText(home)}
         </p>
+        <p className="set-nav-foot">
+          {/* What comes with the app under licences of its own, the reader of STEP files first. Beside the page, wherever it is served from. */}
+          <a href="licences/NOTICES.txt" target="_blank" rel="noreferrer">
+            Licences
+          </a>
+        </p>
       </nav>
       <main className="tool-pane">
         <div className="card set-card">{settingsPage === "materials" ? <MaterialsPage /> : settingsPage === "profiles" ? <ProfilesPage /> : settingsPage === "machine" ? <MachinePage /> : settingsPage === "storage" ? <StoragePage /> : settingsPage === "agent" ? <AgentPage /> : <DefaultsPage />}</div>

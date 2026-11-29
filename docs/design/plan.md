@@ -2031,3 +2031,85 @@ belongs, and looked at in the stock.
   where the drawing under it still takes the keys; the wide stroke a part is taken by
   takes the press meant for a shape whose edge runs along the part's outline, in Edit
   only; and a part is not shown in the view of the simulated stock.
+
+### 3D: what stage 1 still lacked, behind the screens (2026-11-29)
+
+More of stage 1 of [the 3D plan](3d-plan.md): the keeping and the giving out, none of
+which is seen but for a link.
+
+- **The models nothing uses are swept when the app starts.** Kept are those of every
+  project kept in the browser, those of the project that is open, and whatever was kept
+  within the last day, which may be on its way into a project in this tab or another.
+  For that the models are listed by when they were kept, so that the old ones are found
+  without their bytes being read. **It sweeps only where the browser is the one place
+  projects are kept in**: no server, no folder known, neither chosen, and neither ever
+  used from this browser, which it remembers for good once it has found a server or
+  been given a folder. Projects kept in a folder or on a server have their models in
+  this browser, and its database does not know they are used; and a server that does
+  not answer at one start is still where its projects are. A model that is kept already
+  and brought again is noted as brought now, so that the day's grace is from when it
+  was last wanted. Stage 2 keeps their models with them, and the sweep then goes by
+  what each place uses. It is not waited for at the start, and says nothing when it
+  fails.
+- **What the reader makes of a model is kept beside it**, in a store of its own, one
+  part to a model, under the model's fingerprint with the reader's name and version,
+  how finely it read, and a number for how the app holds a part. A project opened on a
+  later visit has its part from there: the model is not read again and the reader, 21 MB
+  of it, is not fetched. It goes with its model, can be thrown away at any time, and is
+  read anew when what is kept is not a part as this version holds one. A part of more
+  than 64 MB is not kept. The browser's database is at version 3.
+- **The core is given a part once.** It holds the triangles by the model's fingerprint,
+  six parts at most, and is asked for an outline or for the placed triangles by that
+  fingerprint. Asked about a part it does not hold, as after its worker was started
+  anew, it says so, and the page asks again with the part, which the core then keeps.
+  The part goes with the question, and not before it, so that nothing can come between
+  the giving and the asking. Before, the triangles went with every question.
+- **The built app's large files lie ready compressed** beside themselves, as `.br` and
+  `.gz`, made after the build by a script of plain JavaScript. The app's server sends
+  one in the file's place to a browser that takes it, with the type of the file asked
+  for, never for a file that is not itself there, and never one older than the file it
+  lies beside: whoever puts a build of their own in the reader's place gets that build.
+  For the same reason a browser keeps the reader for a day and not for good, since it is
+  named by its version and not by its content. The reader is 5.4 MB so, and the
+  core 1 MB. Brotli at 9 of 11: the last two steps make the reader a tenth smaller and
+  take half a minute of every build. The server has no library for it and needs none.
+- **The notices are files of the built app**, `licences/NOTICES.txt` with the LGPL's
+  text beside it, linked from Settings. They say whose the reader is, under which
+  licence, that a build of one's own can take its place and how, and where the source of
+  the version given out is. They name React, three.js and the typeface too, each with
+  the licence text it comes with. A test holds the notice to the reader's version in
+  `web/package.json`, since nothing writes the notice anew when that is raised, and
+  fails for a library added to the app and not to the notices. The LGPL's text is the
+  one that came with a Rust package on the machine this was written on; nothing was
+  fetched for it.
+- **A project builds the same with a part placed as without**, also a part whose model
+  is nowhere: the core never has the models, and a test says so of the file it writes.
+- **Making an old drawing anew**, one with a scale or a mirror, leaves the parts where
+  they lie: their place is in the stock's millimetres. Nothing but fitting the stock
+  moves a whole drawing, and that takes the parts with it.
+- Tried in a browser: the database raised from version 2 with its models in it; a part
+  read, kept, and after a reload drawn in a third of a second with no reader started;
+  and the built app under its own server, which sent the reader as `.br` and the two
+  notices as they are.
+- Tried by a tester and read by a reviewer. What they found and was mended: with more
+  than six different models in a project, some were said to be unreadable after a
+  reload, since the core let go of a part between being given it and being asked about
+  it; a server that did not answer at one start, or was the place chosen, was taken for
+  no server, and the sweep would then have taken the models of the projects kept on it;
+  a model kept long ago and brought again kept its old date, so that a sweep in the
+  moment before its project was saved could take it; a build of one's own put in the
+  reader's place was never sent, the old one compressed being sent for it, and a
+  browser kept the old one for a year; the build's script wrote nothing, without a
+  word, when its folder was reached through a link; a part was kept under a key that
+  did not name the angle it was read to; the notice named a release that was not
+  checked to be one; and a comment in the core's tests stood over the wrong test.
+- Known and left: the sweep knows nothing of a project open in another tab whose undo
+  could bring back a part of a model kept more than a day ago and since taken out of
+  every kept project; a model kept before models were listed by when they were kept,
+  if it lacks its date, is never swept; parts kept are not counted against what the
+  browser has room for, and are thrown away only with their models; the core copies a
+  part's triangles into its own memory for each question; a browser that asks for gzip
+  rather than brotli gets brotli if it takes both; the notice points to where the
+  reader's source is published and does not carry it, and says nothing of the small
+  libraries inside the reader's own module; and a tab of the app from before this
+  cannot keep anything once this one has raised the database, until it is reloaded.

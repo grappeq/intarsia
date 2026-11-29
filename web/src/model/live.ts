@@ -6,28 +6,55 @@ import type { Host } from "../agent/host";
 import { core } from "../core/client";
 import * as models from "../storage/db";
 import type { Bringing } from "./bring";
+import { withGiven } from "./given";
 import { createOutlines } from "./outlines";
-import { createParts } from "./parts";
-import { createReader, type ReaderWorker } from "./reader";
+import type { ReadPart } from "./reader";
+import { dependencies } from "../../package.json";
+import { createParts, type PartCache } from "./parts";
+import { ANGLE, createReader, DEFLECTION, type ReaderWorker } from "./reader";
 
 const reader = createReader(() => new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" }) as unknown as ReaderWorker);
+
+/** The largest a part's triangles may be to be kept from one visit to the next, bytes: a larger one is read again each visit. */
+const MOST_KEPT = 64 * 1024 ** 2;
+
+/** How the app makes a part of what the reader gives and holds it: raised when that changes, so that parts kept before are read anew. */
+const PART_MADE = 1;
+
+/**
+ * What a part is kept under beside its model: the model, the reader and its version, how finely it was asked to read, and how
+ * the app makes and holds a part, so that a part made otherwise is never taken for it.
+ */
+export const partKey = (fingerprint: string, reader = dependencies["occt-wasm"]): string => `${fingerprint}|occt-wasm@${reader}|${DEFLECTION}|${ANGLE}|${PART_MADE}`;
+
+/** The parts read on earlier visits, in the browser's store beside the models. */
+const keptParts: PartCache = {
+  get: async (fingerprint) => (await models.getPart<Parameters<PartCache["put"]>[1]>(partKey(fingerprint)))?.part,
+  put: async (fingerprint, part) => {
+    if (part.triangles.byteLength <= MOST_KEPT) await models.putPart({ key: partKey(fingerprint), fingerprint, added: Date.now(), part });
+  },
+};
 
 /** The part of a model: see `createParts`. */
 export const partOf = createParts(
   (bytes) => reader.read(bytes),
   async (fingerprint) => (await models.getModel(fingerprint))?.bytes,
+  keptParts,
 );
+
+/** The part's triangles when the core is to be sent them with a question, and nothing when it holds them: see `withGiven`. */
+const sent = (part: ReadPart, withPart: boolean) => (withPart ? part.triangles : undefined);
 
 /** The outlines of placed models: see `createOutlines`. */
 export const outlines = createOutlines(
   (fingerprint) => partOf(fingerprint),
-  (part, model) => core.call("modelOutline", part.triangles, model),
+  (part, model) => withGiven((withPart) => core.call("modelOutline", model.fingerprint, model, sent(part, withPart))),
 );
 
 /** The triangles of placed models as they stand, for showing them: nine numbers each, with the part at the stock's corner. */
 export const meshes = createOutlines<Float32Array>(
   (fingerprint) => partOf(fingerprint),
-  (part, model) => core.call("modelMesh", part.triangles, model),
+  (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, sent(part, withPart))),
 );
 
 /** Looks for a model again whose file has been brought: what could not be had of it is forgotten. */
