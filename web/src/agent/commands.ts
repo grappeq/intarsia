@@ -95,6 +95,9 @@ import {
 } from "../state/store";
 import { hasUnsaved } from "../state/unsaved";
 import * as db from "../storage/home";
+import { modelStore } from "../storage/db";
+import { packed, unpacked } from "../storage/modelFile";
+import { outlines } from "../model/live";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
@@ -894,19 +897,19 @@ export const COMMANDS: Command[] = [
     name: "project_save",
     title: "Save the project to a file",
     description:
-      "Writes the open project as a project file (.task.json), which the app opens again on any computer.",
+      "Writes the open project as a project file (.task.json), which the app opens again on any computer. The STEP files of its 3D models are written inside it; modelsMissing names those this browser does not keep, which the file goes without.",
     inputSchema: object({}),
     givesFiles: true,
     run: async (_input, host) => {
       const project = host.state().project;
       try {
+        const { text, lacking } = await packed(
+          await core.call("projectToFile", project),
+          modelStore,
+        );
         return {
-          files: [
-            {
-              name: `${fileStem(project.name)}.task.json`,
-              text: await core.call("projectToFile", project),
-            },
-          ],
+          files: [{ name: `${fileStem(project.name)}.task.json`, text }],
+          ...(lacking.length > 0 ? { modelsMissing: lacking } : {}),
         };
       } catch (e) {
         throw new CommandError("failed", message(e));
@@ -917,7 +920,7 @@ export const COMMANDS: Command[] = [
     name: "project_load",
     title: "Open a project file",
     description:
-      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy.",
+      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. The 3D models the file carries are kept in the browser: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file nor the browser has.",
     inputSchema: object(
       {
         file: object({ name: { type: "string" }, text: { type: "string" } }, [
@@ -939,6 +942,13 @@ export const COMMANDS: Command[] = [
           `${input.file.name}: ${message(e)}`,
         );
       }
+      const report = await unpacked(
+        input.file.text,
+        project,
+        modelStore,
+        (bytes) => core.call("modelFingerprint", bytes),
+      );
+      report.taken.forEach(outlines.lookAgain);
       const clash =
         project.id !== host.state().project.id &&
         (await db.listProjects()).some((p) => p.id === project.id);
@@ -946,7 +956,13 @@ export const COMMANDS: Command[] = [
         type: "openProject",
         project: clash ? { ...project, id: newId() } : project,
       });
-      return { openedAsCopy: clash, ...describeProject(state) };
+      return {
+        openedAsCopy: clash,
+        ...(report.bad.length > 0 ? { modelsLeftOut: report.bad } : {}),
+        ...(report.lacking.length > 0 ? { modelsMissing: report.lacking } : {}),
+        ...(report.failed !== undefined ? { modelsFailed: report.failed } : {}),
+        ...describeProject(state),
+      };
     },
   },
   {

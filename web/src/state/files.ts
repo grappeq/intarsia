@@ -2,7 +2,12 @@
 
 import { core } from "../core/client";
 import * as db from "../storage/home";
+import * as models from "../storage/db";
+import { unpacked, unpackedText } from "../storage/modelFile";
 import type { ImportReport } from "../core/types";
+import { host } from "../agent/host";
+import { bringModel, inOrder, isDrawingName, isModelName } from "../model/bring";
+import { outlines, partOf } from "../model/live";
 import { addStarter, mergeLists, mergeTools, newId } from "./model";
 import { message, useApp, useDispatch } from "./store";
 import type { InFile } from "../util/files";
@@ -117,10 +122,13 @@ export function useFileActions() {
 
   async function openProject(file: TextFile) {
     const imported = await core.call("projectFromFile", file.text);
+    // The models the file carries go to the store before the project is shown, which then finds them there.
+    const report = await unpacked(file.text, imported, models.modelStore, (bytes) => core.call("modelFingerprint", bytes));
+    report.taken.forEach(outlines.lookAgain);
     // Opening a file must never overwrite a stored project that happens to share its id.
     const clash = imported.id !== project.id && (await db.listProjects()).some((p) => p.id === imported.id);
     dispatch({ type: "openProject", project: clash ? { ...imported, id: newId() } : imported });
-    info(`Opened ${file.name}${clash ? " as a copy" : ""}.`);
+    info([`Opened ${file.name}${clash ? " as a copy" : ""}.`, unpackedText(report)].filter(Boolean).join(" "));
   }
 
   async function importToolsYaml(file: TextFile) {
@@ -161,19 +169,52 @@ export function useFileActions() {
     info(`Added ${result.added} tool${result.added === 1 ? "" : "s"} from the starter set${kept > 0 ? `; ${kept} you already have ${kept === 1 ? "was" : "were"} left alone` : ""}. Their cutting settings are a starting point: check them before you cut.`);
   }
 
-  const isDrawing = (file: TextFile) => /\.(svg|dxf)$/i.test(file.name);
+  const isDrawing = (file: TextFile) => isDrawingName(file.name);
+  const isModel = (file: TextFile) => isModelName(file.name);
+
+  /**
+   * Brings in a 3D model, a STEP file: see `bringModel`. The project it goes into is the one open when the file has been read, which
+   * takes a while, and not the one this was drawn with.
+   */
+  async function importModel(file: TextFile) {
+    const task = tasks.start({ key: IMPORT, label: `Reading ${file.name}`, total: null, place: "notice", view: "design" });
+    try {
+      const app = host();
+      if (!file.bytes || !app) throw new Error(`${file.name} could not be read as a file of bytes.`);
+      const brought = await bringModel(
+        { name: file.name, bytes: file.bytes },
+        {
+          fingerprintOf: (bytes) => core.call("modelFingerprint", bytes),
+          read: partOf,
+          has: models.hasModel,
+          keep: (model) => models.putModel({ ...model, added: Date.now() }),
+          project: () => app.state().project,
+          change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
+          checks: (changed) => core.call("modelChecks", changed),
+        },
+      );
+      if (brought.how === "awaited") outlines.lookAgain(brought.fingerprint);
+      if (brought.how !== "kept") dispatch({ type: "setView", view: "design" });
+      info(brought.text);
+    } finally {
+      task.end();
+    }
+  }
 
   /** Brings in whatever was dropped or picked: drawings together, the rest one by one. */
   async function importAll(files: TextFile[]) {
-    for (const file of files.filter((f) => !isDrawing(f))) await guarded(importAny)(file);
-    const drawings = files.filter(isDrawing);
-    if (drawings.length > 0) await importDrawings(drawings);
+    const { others, drawings, models: parts } = inOrder(files);
+    for (const file of others) await guarded(importAny)(file);
+    if (drawings.length > 0) await importDrawings(drawings).catch(fail);
+    // A model among them is placed on the stock the drawings made.
+    for (const file of parts) await guarded(importModel)(file);
   }
 
   /** Works out what a file is from its name and content, and brings it in. */
   async function importAny(file: TextFile) {
     const name = file.name.toLowerCase();
     if (isDrawing(file)) return importSvg(file);
+    if (isModel(file)) return importModel(file);
     if (name.endsWith(".yaml") || name.endsWith(".yml")) return importToolsYaml(file);
     if (name.endsWith(".tlslibrary")) return takeMakeraValues(file);
     if (name.endsWith(".json")) {
@@ -185,7 +226,7 @@ export function useFileActions() {
       }
       return kind === "tool-library" ? importToolLibrary(file) : openProject(file);
     }
-    throw new Error(`${file.name} is not a file this app reads. It takes SVG and DXF drawings, project and tool files (.json), tools.yaml, and Makera exports (.tlslibrary) to take values from.`);
+    throw new Error(`${file.name} is not a file this app reads. It takes SVG and DXF drawings, STEP models, project and tool files (.json), tools.yaml, and Makera exports (.tlslibrary) to take values from.`);
   }
 
   /** Wraps an action so that a failure is shown to the user. */
@@ -204,7 +245,10 @@ export function useFileActions() {
     importSvg: guarded(importSvg),
     /** Adds drawings to the stock, or sets it from the first when there is none. */
     addDrawings: async (files: TextFile[]) => {
-      if (files.length > 0) await importDrawings(files).catch(fail);
+      const { others, drawings, models: parts } = inOrder(files);
+      if (drawings.length + others.length > 0) await importDrawings([...drawings, ...others]).catch(fail);
+      // A model among them is placed on the stock the drawings made.
+      for (const file of parts) await importModel(file).catch(fail);
     },
     /** Puts a drawing in place of the one there is. */
     replaceDrawing: async (file: TextFile | null) => {

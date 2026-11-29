@@ -103,6 +103,44 @@ pub fn model_checks(project_json: &str) -> Result<String, JsError> {
     Ok(to_json(&project.model_checks()))
 }
 
+/// Triangles as the page hands them over, nine numbers each: the x, y and z
+/// of three corners. Numbers past the last whole triangle are left out.
+fn triangles_of(numbers: &[f32]) -> Vec<Triangle> {
+    numbers
+        .chunks_exact(9)
+        .map(|v| {
+            let corner = |i: usize| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64];
+            [corner(0), corner(3), corner(6)]
+        })
+        .collect()
+}
+
+/// One outline of a part seen from above, with the ways through it.
+#[derive(serde::Serialize)]
+struct Outline {
+    outer: Vec<[f64; 2]>,
+    holes: Vec<Vec<[f64; 2]>>,
+}
+
+/// The outline from above of a model as it is placed in the stock, in the
+/// stock's millimetres. `triangles` are those of the model's file, nine
+/// numbers each; `placed_json` is its `PlacedModel`. Returns `Outline[]` as
+/// JSON: an outer ring and the ways right through it, for each piece.
+#[wasm_bindgen(js_name = modelOutline)]
+pub fn model_outline(triangles: &[f32], placed_json: &str) -> Result<String, JsError> {
+    let placed: inlay_core::project::PlacedModel = from_json(placed_json, "model")?;
+    let model = Model::new(&placed.place(&triangles_of(triangles)));
+    let outlines: Vec<Outline> = model
+        .outline()
+        .iter()
+        .map(|region| Outline {
+            outer: region.outer.clone(),
+            holes: region.holes.clone(),
+        })
+        .collect();
+    Ok(to_json(&outlines))
+}
+
 /// The starter set: tools with their cutting rows, and the materials those
 /// rows are for. Returns `ToolLibrary` as JSON.
 #[wasm_bindgen(js_name = starterLibrary)]
@@ -820,15 +858,8 @@ impl ModelAreas {
     /// mm, with up as +Z. Numbers past the last whole triangle are left out.
     #[wasm_bindgen(constructor)]
     pub fn new(triangles: &[f32]) -> ModelAreas {
-        let triangles: Vec<Triangle> = triangles
-            .chunks_exact(9)
-            .map(|v| {
-                let corner = |i: usize| [v[i] as f64, v[i + 1] as f64, v[i + 2] as f64];
-                [corner(0), corner(3), corner(6)]
-            })
-            .collect();
         ModelAreas {
-            model: Model::new(&triangles),
+            model: Model::new(&triangles_of(triangles)),
         }
     }
 
@@ -915,6 +946,24 @@ mod tests {
         assert_eq!(checks[0]["model"], 1);
         assert_eq!(checks[0]["refused"], true);
         assert!(checks[0]["text"].as_str().unwrap().contains("18 mm thick"));
+    }
+
+    #[test]
+    fn a_placed_models_outline_reaches_the_page_in_the_stocks_millimetres() {
+        let placed = r#"{"id": 1, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "name": "plate.step", "up": "+z", "at": [20, 30], "size": [10, 10, 2]}"#;
+        let outlines: serde_json::Value =
+            serde_json::from_str(&model_outline(&plate(), placed).ok().unwrap()).unwrap();
+        assert_eq!(outlines.as_array().unwrap().len(), 1);
+        let outer = outlines[0]["outer"].as_array().unwrap();
+        let xs: Vec<f64> = outer.iter().map(|p| p[0].as_f64().unwrap()).collect();
+        let ys: Vec<f64> = outer.iter().map(|p| p[1].as_f64().unwrap()).collect();
+        let (low, high) = (f64::min, f64::max);
+        assert_eq!(xs.iter().copied().fold(f64::INFINITY, low), 20.0);
+        assert_eq!(xs.iter().copied().fold(f64::NEG_INFINITY, high), 30.0);
+        assert_eq!(ys.iter().copied().fold(f64::INFINITY, low), 30.0);
+        assert_eq!(ys.iter().copied().fold(f64::NEG_INFINITY, high), 40.0);
+        assert!(outlines[0]["holes"].as_array().unwrap().is_empty());
     }
 
     #[test]

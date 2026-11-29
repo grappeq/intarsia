@@ -54,6 +54,7 @@ import {
   isInlay,
   newProject,
   normaliseDesign,
+  withModelsOf,
   profileSnapshots,
   readMachine,
   readSetup,
@@ -528,7 +529,8 @@ function step(state: AppState, action: Action): AppState {
           ...state,
           project: {
             ...state.project,
-            design: normaliseDesign(action.design),
+            // The parts of 3D models are not of the drawing that goes: they stay where they lie.
+            design: withModelsOf(normaliseDesign(action.design), current),
             steps: action.replace ? [] : state.project.steps,
           },
           selection: [],

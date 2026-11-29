@@ -2,7 +2,7 @@
 // here once, so the worker and the client cannot drift apart.
 
 import type { Thumb } from "../storage/db";
-import type { Attention, Built, Design, EdgePlan, ModelCheck, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { Attention, Built, Design, EdgePlan, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
 
 export interface CoreApi {
   coreVersion(): string;
@@ -21,6 +21,9 @@ export interface CoreApi {
   modelFingerprint(bytes: Uint8Array): string;
   /** What is to be said of how each model's part sits in the stock. */
   modelChecks(project: Project): ModelCheck[];
+  /** The size of the box round a model as it stands with `up` up: along x, along y and its height, mm. `triangles`: those of its file, nine numbers each. Empty for none. */
+  /** The outline from above of a model as it is placed, in the stock's millimetres: an outer ring and the ways through it, for each piece. */
+  modelOutline(triangles: Float32Array, placed: PlacedModel): { outer: Ring; holes: Ring[] }[];
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */

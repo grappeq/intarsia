@@ -1868,3 +1868,97 @@ need before a STEP file can be imported. Nothing of it shows in the app yet.
   open the database once this one has raised it.
 - Not done, and so not ticked in the plan: none of it is called by the app yet. That
   comes with the importer.
+
+### 3D: a STEP file comes into the app (2026-11-29)
+
+More of stage 1 of [the 3D plan](3d-plan.md): a STEP file dropped on the page or picked
+under "Add drawing" is read, kept and placed, and its part is drawn on the stock.
+Nothing can be cut from it yet.
+
+- **The reader runs in a worker of its own**, started when the first STEP file is
+  brought in or the first project with a model is drawn: an app that never sees a model
+  never loads it. The page talks to it through `createReader`, which is free of the
+  worker and tested: each read has a number, so answers cannot be crossed, and a worker
+  that fails is dropped and started anew for the next read.
+- **A part as the reader hands it on** is triangles in the file's own axes, in
+  millimetres, with the size of the box round them, the number of bodies and the kinds
+  of faces. Which side is up is not the reader's: the same triangles serve every way the
+  part may be stood.
+- **The core places the triangles**, `PlacedModel::place`: stood with the side that is
+  up, turned, and moved so that the corner of the box round the turned part is where
+  the project says and its lowest point the lift above the stock's bottom. The outline
+  the drawing shows is the core's, of the placed triangles.
+- **When a part is imported** it is stood on its thinnest side, which for a flat part is
+  how it lies on the table, and put in the middle of the page. A project without a
+  drawing gets its page from the part, with 5 mm round it. The notice says the part's
+  size, that a file has more than one body, and what the core says of how it sits.
+- **The model is kept before the part is placed**, so that a project never names a
+  model that is nowhere. Placing is one step of the drawing's undo; the model stays
+  kept when the step is taken back, as bringing it forward again wants it.
+- **The outline is worked out once** for a model, a side up and a turn, and moved to
+  where the part lies, so that moving a part will cost nothing. Which body is in what it
+  is kept under, for when a body can be chosen; today the bodies of a file are taken
+  together. A part whose model is not kept in the browser, or cannot be read, is drawn
+  as the box its size gives, dashed, with why beside its name; that it could not be had
+  is taken as known for ten seconds, and then tried again when the drawing next asks.
+- **A project file is written with its models inside**, from the Projects tab and by an
+  agent's `project_save`, and several at once are a zip of such files. A model the
+  browser does not keep is left out and named. **A file that is opened** has its models
+  checked against their fingerprints and kept before the project is shown; one that is
+  not the file the project names is left out and named, as is one the project uses and
+  nobody has. None of that stops the project from opening.
+- **A STEP file brought to a project that was waiting for it**, a part placed whose
+  model the browser does not keep, is kept and the part drawn: it is not placed a second
+  time.
+- **Reading takes a while, so the project is looked at when the file has been read**,
+  not as it was when the file came: the part goes into the project as it then is, and
+  if another project was opened meanwhile it is kept and placed nowhere, which is said.
+  Bringing a model is a function of its own, `bringModel`, given the reader, the store
+  and the core, and tested without them.
+- **Files brought together are taken in one order**, dropped or picked: what is neither
+  drawing nor model, then the drawings, which make the stock, then the models, which
+  are placed on it.
+- **Replacing the drawing leaves the parts where they lie**: they are not of the
+  drawing that goes.
+- **A part that is flat, or beyond 100 m, is refused when it is brought**: the core
+  takes no such part in a project, so one placed would have left a project that could
+  not be written.
+- **The reader's module has a name of its own in the built app**,
+  `assets/occt-wasm-<version>.wasm`, and so has the code that loads it,
+  `assets/occt-wasm-<version>.js`, where a build would name them after their contents.
+  The version is that which `web/package.json` holds the reader to, and a build fails if
+  that is a range. The reader is now among the web app's dependencies, as the app
+  itself asks for it. The README says under which licences it comes and where its source
+  is.
+- Tried in a browser: the test part and one of the owner's parts, which was read and
+  drawn in 2 s; a reload, which reads the part from the store; a file written, the store
+  emptied, and the file opened; the store emptied and the STEP file dropped again; undo.
+- Tried by a tester and read by a reviewer. What they found and was mended: replacing
+  the drawing took the placed parts with it, and undo could not bring them back; a STEP
+  file dropped together with a drawing was placed first, so the page came from the part
+  and the drawing was laid on it, while the same files picked went the other way; a
+  flat part was placed and the project could then not be saved; an outline that could
+  not be had once was not asked for again in the visit; the project a part went into,
+  and whether a part was waiting for the file, were judged by the project as it was
+  before the file was read; a part asked for by the drawing a moment before its file
+  was dropped could be said to be unreadable; a file brought while it was being looked
+  for could still be said to be missing; a reader whose answer could not be taken in,
+  or could not be sent, left the read waiting for ever; the reader's own function name
+  stood in what was said of a file it could not read; a STEP file was made into text as
+  well as bytes; the core's size of a stood model was asked for by nothing, and is gone;
+  the README named comlink, which the built app has none of; and the plan said the
+  outline was worked out for a body, which it is not yet.
+- Known and left: a part brought a second time is placed exactly on the first, as
+  there is nothing yet to move it with; several files brought at once each say their
+  piece in the same notice, and the last is what stays; a first drawing added to a
+  project that has only a part is laid on the part's page, as a drawing added to any
+  stock is; every part read is kept for the visit, 36 bytes a triangle, and the core
+  copies it to work out an outline; a project kept in a folder or on a server has its
+  models in this browser only, which stage 2 mends; an agent's `project_get` and the
+  pictures say nothing of models yet, and a project file with large models may pass the
+  relay's 64 MB; and a project whose model is missing, opened from the list, says so
+  beside the part and not in a notice.
+- Not done, and so not ticked in the plan: moving and turning a part, choosing the body
+  and the side that is up, the part in the 3D view and in the project list's picture,
+  the sweep at start, the notices in the built app with the LGPL's text, the server
+  sending the reader compressed, and an agent bringing a model.

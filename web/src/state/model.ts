@@ -899,6 +899,11 @@ export function normaliseDesign(design: Design): Design {
  * Puts the shapes of another drawing on the stock, beside what is there: in
  * the middle of the stock, which keeps its size. Returns the new shapes' ids.
  */
+/** A drawing that takes the place of another, with the parts of the 3D models that lay in that one: they are not of the drawing, and stay where they are. */
+export function withModelsOf(design: Design, before: Design | null): Design {
+  return before?.models?.length ? { ...design, models: before.models } : design;
+}
+
 export function addDrawing(design: Design, incoming: Design): { design: Design; ids: number[] } {
   const added = normaliseDesign(incoming);
   let box = [Infinity, Infinity, -Infinity, -Infinity];

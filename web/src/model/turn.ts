@@ -1,7 +1,9 @@
 // Turning a part read from a STEP file so that up is +Z, and standing it on
 // z = 0. Free of the window and of the reader, so that it can be tested.
 
-export type Up = "+z" | "-z" | "+y" | "-y" | "+x" | "-x";
+import type { Up } from "../core/types";
+
+export type { Up };
 
 export const UPS: readonly Up[] = ["+z", "-z", "+y", "-y", "+x", "-x"];
 

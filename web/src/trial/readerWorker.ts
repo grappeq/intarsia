@@ -8,7 +8,7 @@
 
 import { OcctKernel } from "occt-wasm";
 import wasmUrl from "occt-wasm/dist/occt-wasm.wasm?url";
-import { stood, thinnest, type Up } from "./turn";
+import { stood, thinnest, type Up } from "../model/turn";
 
 export interface ReadRequest {
   /** Given back with the answer, so that answers are not taken for one another. */

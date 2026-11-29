@@ -130,3 +130,104 @@ export function missingModels(project: Pick<Project, "design">, have: Iterable<s
   const there = new Set(have);
   return modelsOf(project).filter((fingerprint) => !there.has(fingerprint));
 }
+
+/** Where models are kept, as far as writing and opening project files ask of it. */
+export interface ModelStore {
+  /** The model kept under a fingerprint, or undefined. */
+  get(fingerprint: string): Promise<Model | undefined>;
+  /** Keeps a model. One kept already is left as it is. */
+  put(model: Model): Promise<unknown>;
+  has(fingerprint: string): Promise<boolean>;
+}
+
+/** The names of the placed models of a project whose fingerprints are among `fingerprints`, each once. */
+function namesOf(project: Pick<Project, "design">, fingerprints: string[]): string[] {
+  const placed = project.design?.models ?? [];
+  return [...new Set(fingerprints.map((fingerprint) => placed.find((model) => model.fingerprint === fingerprint)?.name ?? fingerprint.slice(0, 12)))];
+}
+
+/**
+ * A project file's text as it is written to be passed on: with the models its project uses inside it, taken from the store.
+ * `lacking` are the names of the models the store does not have, which the file then goes without: whoever opens it is asked for them.
+ */
+export async function packed(text: string, store: Pick<ModelStore, "get">): Promise<{ text: string; lacking: string[] }> {
+  const used = modelsOfText(text) ?? [];
+  if (used.length === 0) return { text, lacking: [] };
+  const project = (JSON.parse(text) as { project: Pick<Project, "design"> }).project;
+  const models: Model[] = [];
+  const lacking: string[] = [];
+  for (const fingerprint of used) {
+    const model = await store.get(fingerprint);
+    if (model) models.push({ fingerprint, name: model.name, bytes: model.bytes });
+    else lacking.push(fingerprint);
+  }
+  return { text: withModels(text, models), lacking: namesOf(project, lacking) };
+}
+
+/** What came of taking the models out of an opened project file. */
+export interface Unpacked {
+  /** The fingerprints of the models the file carried and the store now has. */
+  taken: string[];
+  /** The names of the models whose bytes are not what their fingerprint says. They are not kept. */
+  bad: string[];
+  /** The names of the models the project uses that neither the file nor the store has. */
+  lacking: string[];
+  /** Why the file's models could not be read or kept at all, when they could not. The project is opened all the same. */
+  failed?: string;
+}
+
+/**
+ * Takes the models out of an opened project file's text and keeps them: each is checked against its fingerprint first, and one that
+ * is not what it says is left out. `project` is the project the core read from the file. Nothing here throws for what is wrong with
+ * the models: a project whose models cannot be had is still a project, and is opened with that said.
+ */
+export async function unpacked(
+  text: string,
+  project: Pick<Project, "design">,
+  store: Pick<ModelStore, "put" | "has">,
+  fingerprintOf: (bytes: Uint8Array) => Promise<string> | string,
+): Promise<Unpacked> {
+  const taken: string[] = [];
+  let bad: string[] = [];
+  let failed: string | undefined;
+  try {
+    const sorted = await checked(modelsIn(text), fingerprintOf);
+    bad = sorted.bad;
+    for (const model of sorted.good) {
+      await store.put(model);
+      taken.push(model.fingerprint);
+    }
+  } catch (error) {
+    failed = error instanceof Error ? error.message : String(error);
+  }
+  const lacking: string[] = [];
+  for (const fingerprint of modelsOf(project)) {
+    let there = taken.includes(fingerprint);
+    try {
+      there ||= await store.has(fingerprint);
+    } catch (error) {
+      failed ??= error instanceof Error ? error.message : String(error);
+    }
+    if (!there) lacking.push(fingerprint);
+  }
+  return { taken, bad, lacking: namesOf(project, lacking), ...(failed === undefined ? {} : { failed }) };
+}
+
+const listed = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** What is said of the models when a project file has been opened, or nothing when there is nothing to say. */
+export function unpackedText(report: Unpacked): string {
+  const said: string[] = [];
+  if (report.failed !== undefined) said.push(`Its 3D models could not be taken from the file: ${report.failed}`);
+  if (report.bad.length > 0)
+    said.push(`${listed(report.bad)} in the file ${report.bad.length === 1 ? "is" : "are"} not the STEP file${report.bad.length === 1 ? "" : "s"} the project names, and ${report.bad.length === 1 ? "was" : "were"} left out.`);
+  if (report.lacking.length > 0)
+    said.push(`The project uses ${listed(report.lacking)}, which ${report.lacking.length === 1 ? "is" : "are"} not kept in this browser: drop the STEP file${report.lacking.length === 1 ? "" : "s"} here to bring ${report.lacking.length === 1 ? "it" : "them"}.`);
+  return said.join(" ");
+}
+
+/** What is said when a project file is written without some of its models, or nothing when it has them all. */
+export function packedText(name: string, lacking: string[]): string {
+  if (lacking.length === 0) return "";
+  return `${name} was written without ${listed(lacking)}, which ${lacking.length === 1 ? "is" : "are"} not kept in this browser.`;
+}

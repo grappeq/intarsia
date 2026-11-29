@@ -589,8 +589,9 @@ interpreter and the simulation.
 
 - [ ] The app's own format for a part, as the importer hands it to the core, in
       [formats.md](../formats.md)
-- [ ] The importer, in a worker of its own, loaded on the first import
-- [ ] The reader's module under a name that stays from build to build
+- [x] The importer, in a worker of its own, loaded on the first import
+- [x] The reader's module under a name that stays from build to build: its own, with
+      its version
 - [ ] With what is given out: a notice of OpenCASCADE and occt-wasm, of the reader's own
       JavaScript and of comlink, the LGPL's text, and where the source of the version in
       use is
@@ -604,9 +605,9 @@ interpreter and the simulation.
       is told are still wanted
 - [x] The browser's database raised to hold the store, and a tab that holds it in an
       older version said, not waited on
-- [ ] The app puts a model in the store when a STEP file is imported, and sweeps when it
-      starts: telling the sweep of the open project, the states it can be taken back to,
-      and the projects kept in a folder or on a server
+- [x] The app puts a model in the store when a STEP file is imported
+- [ ] The app sweeps when it starts: telling the sweep of the open project, the states it
+      can be taken back to, and the projects kept in a folder or on a server
 - [ ] What is worked out from a model kept beside it, to be thrown away at any time
 - [x] Project file version 5: the model's fingerprint and the part's place, a migration,
       a fixture
@@ -614,22 +615,27 @@ interpreter and the simulation.
       lifted off the stock's bottom; and the one turn that each face up means
 - [x] Trimming the board moves the models with the shapes, and makes room for them
 - [ ] Whatever else moves or sizes the whole drawing takes the models with it
-- [ ] The part's place set in the app: standing on the stock's bottom unless moved
-- [ ] A project with only a model gets its page from the part
+- [x] A part is placed when it is imported: its thinnest side up, in the middle of the
+      page, standing on the stock's bottom
+- [ ] The part's place changed in the app: moved, turned, another side up, lifted
+- [x] A project with only a model gets its page from the part
 - [x] Worked out by the core: thicker than the stock, off the board, lifted off the bottom
-- [ ] Said by the app, and a part that does not fit refused
+- [x] Said by the app when a part is imported
+- [ ] Said by the app wherever the part or the stock is changed, and a part that does not
+      fit refused
 - [ ] The core is given the part once and keeps it, and is given it again when its
       worker is started anew
-- [ ] The part in the 3D view, its outline in the drawing, and a picture for the project
-      list
+- [x] The part's outline in the drawing, with the ways right through it
+- [ ] The part in the 3D view, and a picture for the project list
 - [x] The workings of a project file with its models inside: putting them in, taking
       them out, checking them against their fingerprints, and telling which a project
       lacks
-- [ ] The app writes a project to a file with its models inside; several at once are a
+- [x] The app writes a project to a file with its models inside; several at once are a
       zip of such files
-- [ ] The app takes the models out of a file that is opened and puts them in the store
-- [ ] A project whose model is missing opens, says so, asks for the STEP file, and builds
-      what does not need it
+- [x] The app takes the models out of a file that is opened and puts them in the store
+- [x] A project whose model is missing opens, says so, and takes the STEP file when it is
+      brought
+- [ ] A project whose model is missing builds what does not need it
 - [x] In [formats.md](../formats.md): the section of models, and that what is kept is
       the file without it
 - [ ] An agent can import a model
