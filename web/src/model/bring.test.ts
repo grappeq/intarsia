@@ -64,8 +64,8 @@ describe("a STEP file brought into a project", () => {
 
   it("says the size as the part stands, that there are several bodies, and what the core says of this part and no other", async () => {
     const checks = [
-      { model: 1, refused: false, text: "About the part that was there." },
-      { model: 2, refused: true, text: "The part does not fit in the stock." },
+      { model: 1, kind: "pastEdge" as const, refused: false, text: "About the part that was there." },
+      { model: 2, kind: "tooHigh" as const, refused: true, text: "The part does not fit in the stock." },
     ];
     const there = design({ models: [{ id: 1, fingerprint: fp("z"), name: "old.step", up: "+z", at: [0, 0], size: [1, 1, 1] }] });
     const { to } = app(project("p1", there), { part: partOf([3.14159, 40, 20.5], 2), checks });

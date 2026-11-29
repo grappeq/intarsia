@@ -68,6 +68,7 @@ import { Grip, useSortable } from "./sortable";
 import { ArrangePanel } from "./ArrangePanel";
 import { byHandFacing, facingDepthMin } from "./facingNumbers";
 import { NumberField } from "./NumberField";
+import { ModelsSection } from "./ModelsPanel";
 import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
@@ -90,6 +91,7 @@ type InlayStep = Step & { task: TrueInlay };
 
 const DRAWINGS = ".svg,.dxf,image/svg+xml";
 /** What can be put on the stock: drawings, and 3D models. */
+// (The parts of the models have a section of their own: ModelsPanel.tsx.)
 const ON_STOCK = `${DRAWINGS},.step,.stp`;
 
 /** Picks one or more drawings or 3D models and puts them on the stock. */
@@ -133,6 +135,7 @@ export function DesignPanel({ design }: { design: Design }) {
           <>
             <StepsSection design={design} />
             <StockSection design={design} report={importReport} />
+            <ModelsSection design={design} />
           </>
         )}
       </div>
@@ -296,7 +299,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
       <details className="more">
         <summary>More</summary>
         <div className="row">
-          <button disabled={count === 0} onClick={() => dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: trimBoard(p.design, 5) } : p) })}>
+          <button disabled={count === 0 && !design.models?.length} onClick={() => dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: trimBoard(p.design, 5) } : p) })}>
             Fit the stock to the shapes
           </button>
           <button

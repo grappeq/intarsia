@@ -24,6 +24,8 @@ export interface CoreApi {
   /** The size of the box round a model as it stands with `up` up: along x, along y and its height, mm. `triangles`: those of its file, nine numbers each. Empty for none. */
   /** The outline from above of a model as it is placed, in the stock's millimetres: an outer ring and the ways through it, for each piece. */
   modelOutline(triangles: Float32Array, placed: PlacedModel): { outer: Ring; holes: Ring[] }[];
+  /** The triangles of a model as its part lies in the stock: nine numbers each, mm, z up from the stock's bottom. */
+  modelMesh(triangles: Float32Array, placed: PlacedModel): Float32Array;
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */

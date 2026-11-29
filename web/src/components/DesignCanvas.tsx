@@ -3,6 +3,9 @@ import type { Design, DesignRegion, Ring } from "../core/types";
 import { addLine, addShape, boxOf, modelBox, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
 import { boxPath, outlinePath } from "../model/outline";
 import { unreadNote } from "../model/outlines";
+import { draggedBy, inDrawing, movedBy, withModel } from "../model/place";
+import { Parts3D } from "./Parts3D";
+import type { KeptCamera } from "./Viewer3D";
 import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
@@ -180,6 +183,21 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   }, [design, width, height]);
   const view = zoomed ?? whole;
   const outlines = useOutlines(design.models);
+  // A part being dragged, in Edit: which, where the press was, and how far it has come, mm of the stock.
+  const [carried, setCarried] = useState<{ id: number; x0: number; y0: number; dx: number; dy: number } | null>(null);
+  // Whether the stock is looked at in 3D, with the parts in it, in place of the drawing.
+  const [solid, setSolid] = useState(false);
+  const camera = useRef<KeptCamera>({});
+  const hasModels = (design.models ?? []).length > 0;
+  // A part is carried only while the drawing is edited and nothing is being drawn: leaving that lets go of it where it was.
+  const gripping = arranging && !drawTool;
+  useEffect(() => {
+    if (!gripping) setCarried(null);
+  }, [gripping]);
+  // Without parts there is nothing to look at in 3D, and it is not come back to unasked when one is brought again.
+  useEffect(() => {
+    if (!hasModels) setSolid(false);
+  }, [hasModels]);
   const viewNow = useRef(view);
   viewNow.current = view;
 
@@ -686,20 +704,55 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           </g>
         )}
         {(design.models ?? []).length > 0 && (
-          // The parts of the 3D models, as they lie in the stock. Not to be clicked: what is under them is.
+          // The parts of the 3D models, as they lie in the stock. Not to be clicked: what is under them is. While the drawing is
+          // edited a part is taken by its outline or its name and dragged; the shapes inside it are still to be clicked.
           <g className="models" pointerEvents="none">
             {(design.models ?? []).map((model) => {
               const known = outlines.get(model.id);
               const box = modelBox(model);
               const drawn = known && "outlines" in known;
               const note = unreadNote(known);
+              const outline = drawn ? outlinePath(known.outlines, model.at, height) : boxPath(box, height);
+              const grip = gripping && pixel > 0;
+              const held = grip && carried?.id === model.id ? carried : null;
+              const drag = grip
+                ? {
+                    onPointerDown: (e: React.PointerEvent<SVGElement>) => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setCarried({ id: model.id, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 });
+                    },
+                    onPointerMove: (e: React.PointerEvent<SVGElement>) => {
+                      if (!held) return;
+                      e.stopPropagation();
+                      const [dx, dy] = draggedBy([held.x0, held.y0], [e.clientX, e.clientY], pixel);
+                      setCarried({ ...held, dx, dy });
+                    },
+                    onPointerUp: (e: React.PointerEvent<SVGElement>) => {
+                      if (!held) return;
+                      e.stopPropagation();
+                      setCarried(null);
+                      // One step of the drawing, made when the part is let go.
+                      dispatch({ type: "editDrawing", update: (p) => inDrawing(p, (drawing) => withModel(drawing, model.id, (m) => movedBy(m, held.dx, held.dy))) });
+                    },
+                    onPointerCancel: () => setCarried(null),
+                    // The pointer taken away in any other way: the part is let go where it was.
+                    onLostPointerCapture: () => setCarried(null),
+                    // Two clicks on a part are not two clicks on the empty stock, which show the whole board.
+                    onDoubleClick: (e: React.MouseEvent<SVGElement>) => e.stopPropagation(),
+                  }
+                : {};
               return (
-                <g key={model.id} className={drawn ? "model" : "model unread"}>
-                  <path d={drawn ? outlinePath(known.outlines, model.at, height) : boxPath(box, height)} fillRule="evenodd" />
+                <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${held ? " held" : ""}`} transform={held ? `translate(${held.dx} ${-held.dy})` : undefined}>
+                  <path d={outline} fillRule="evenodd" />
+                  {/* What is taken hold of: a wider stroke along the outline that is not seen. */}
+                  {grip && <path className="model-grip" d={outline} pointerEvents="stroke" {...drag} />}
                   {pixel > 0 && (
-                    <text x={box[0]} y={height - box[1] + 15 * pixel} fontSize={12 * pixel}>
+                    <text x={box[0]} y={height - box[1] + 15 * pixel} fontSize={12 * pixel} pointerEvents={grip ? "auto" : undefined} {...drag}>
                       {model.name}
                       {note}
+                      {grip && <title>Drag to move the part</title>}
                     </text>
                   )}
                 </g>
@@ -756,16 +809,24 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           />
         )}
       </svg>
+      {solid && hasModels && (
+        <Parts3D stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={wood} models={design.models ?? []} keepCamera={camera.current} />
+      )}
       <LayersPanel design={design} />
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
-        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom in" title="Zoom in">
+        {hasModels && (
+          <button aria-pressed={solid} onClick={() => setSolid(!solid)} title="The stock in 3D, with the parts of the models in it">
+            3D
+          </button>
+        )}
+        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom in" title="Zoom in" disabled={solid && hasModels}>
           +
         </button>
-        <button onClick={() => zoomBy(1.4)} aria-label="Zoom out" title="Zoom out" disabled={!zoomed}>
+        <button onClick={() => zoomBy(1.4)} aria-label="Zoom out" title="Zoom out" disabled={!zoomed || (solid && hasModels)}>
           −
         </button>
-        <button onClick={() => setZoomed(null)} disabled={!zoomed}>
+        <button onClick={() => setZoomed(null)} disabled={!zoomed || (solid && hasModels)}>
           Whole board
         </button>
       </div>

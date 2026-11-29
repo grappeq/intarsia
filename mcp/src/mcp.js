@@ -166,11 +166,12 @@ export class Mcp {
       try {
         if (statSync(path).size > FILE_MAX) return failure(`${path} is larger than 32 MB.`);
         const bytes = readFileSync(path);
-        // A file that is not text, such as a binary DXF, goes as its bytes.
+        // A file that is not text, such as a binary DXF, goes as its bytes. So does a STEP file, which is text: it is known by the
+        // fingerprint of its bytes as they are, and made into text it would lose a mark at its start that some programs write.
         const text = new TextDecoder("utf-8", { fatal: true });
         let decoded = null;
         try {
-          decoded = text.decode(bytes);
+          if (!/\.(step|stp)$/i.test(path)) decoded = text.decode(bytes);
         } catch {
           // Not UTF-8.
         }

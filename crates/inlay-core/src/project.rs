@@ -520,12 +520,26 @@ pub struct PlacedModel {
     pub size: [f64; 3],
 }
 
+/// Which of the things that are said of how a part sits in the stock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelCheckKind {
+    /// It stands higher than the stock is thick.
+    TooHigh,
+    /// The box round it reaches past the stock's edge.
+    PastEdge,
+    /// It is lifted off the stock's bottom.
+    Lifted,
+}
+
 /// What is to be said of how a part sits in the stock.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCheck {
     /// The id of the model it is about.
     pub model: u32,
+    /// Which thing it says, for whoever says it in fewer words than `text`.
+    pub kind: ModelCheckKind,
     /// True for what cannot be cut as it is; false for what is to be known.
     pub refused: bool,
     pub text: String,
@@ -1833,10 +1847,12 @@ impl Project {
         let (width, height) = design.placed_size();
         let mut checks = Vec::new();
         for model in &design.models {
-            let mut say = |refused: bool, text: String| {
+            let mut say = |kind: ModelCheckKind, text: String| {
                 checks.push(ModelCheck {
                     model: model.id,
-                    refused,
+                    kind,
+                    // Only a part that does not fit cannot be cut as it is.
+                    refused: kind == ModelCheckKind::TooHigh,
                     text,
                 })
             };
@@ -1849,7 +1865,7 @@ impl Project {
             let top = lift + model.size[2];
             if top > self.base.thickness + Self::MODEL_SLACK {
                 say(
-                    true,
+                    ModelCheckKind::TooHigh,
                     format!(
                         "\"{}\" is {} mm high{} and the stock is {} mm thick: the part does not fit in the stock.",
                         model.name,
@@ -1867,7 +1883,7 @@ impl Project {
             let slack = Self::MODEL_SLACK;
             if x0 < -slack || y0 < -slack || x1 > width + slack || y1 > height + slack {
                 say(
-                    false,
+                    ModelCheckKind::PastEdge,
                     format!(
                         "The box round \"{}\" reaches past the edge of the stock: what of the part lies outside is not cut.",
                         model.name
@@ -1876,7 +1892,7 @@ impl Project {
             }
             if lift > 0.0 {
                 say(
-                    false,
+                    ModelCheckKind::Lifted,
                     format!(
                         "\"{}\" is lifted {} mm off the stock's bottom: a cut through the stock leaves that much under it, and its underside is not cut in this setup.",
                         model.name,
@@ -2783,15 +2799,23 @@ mod tests {
         let thick = checks(&|p, m| m.size[2] = p.base.thickness + 0.5);
         assert_eq!(thick.len(), 1);
         assert!(thick[0].refused && thick[0].model == 1);
+        assert_eq!(thick[0].kind, ModelCheckKind::TooHigh);
         assert!(thick[0].text.contains("18.5 mm high") && thick[0].text.contains("18 mm thick"));
         // Lifted: said, and refused only when it then stands out of the top.
         let lifted = checks(&|_, m| m.lift = 2.0);
         assert_eq!(lifted.len(), 1);
         assert!(!lifted[0].refused && lifted[0].text.contains("lifted 2 mm"));
+        assert_eq!(lifted[0].kind, ModelCheckKind::Lifted);
         // A lift too small to be said is none.
         assert!(checks(&|_, m| m.lift = 1e-12).is_empty());
         let out = checks(&|_, m| m.lift = 13.0);
         assert_eq!(out.iter().filter(|c| c.refused).count(), 1);
+        let kinds: Vec<ModelCheckKind> = out.iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [ModelCheckKind::TooHigh, ModelCheckKind::Lifted]);
+        // Only a part that does not fit is refused.
+        assert!(out
+            .iter()
+            .all(|c| c.refused == (c.kind == ModelCheckKind::TooHigh)));
         assert!(out[0].text.contains("lifted 13 mm"));
         // Past the edge of the board, on any side, and when turned.
         let (width, height) = sample().design.unwrap().placed_size();
@@ -2804,6 +2828,7 @@ mod tests {
             let off = checks(&|_, m| m.at = at);
             assert_eq!(off.len(), 1, "{at:?}");
             assert!(!off[0].refused && off[0].text.contains("past the edge"));
+            assert_eq!(off[0].kind, ModelCheckKind::PastEdge);
         }
         assert!(checks(&|_, m| m.at = [width - 40.0, height - 20.0]).is_empty());
         // No drawing, no models, nothing to say.
