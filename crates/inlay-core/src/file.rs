@@ -104,14 +104,15 @@ pub fn read<T: DeserializeOwned>(
         .get("formatVersion")
         .and_then(Value::as_u64)
         .filter(|v| *v >= 1)
-        .ok_or_else(|| FileError::Invalid("formatVersion is missing".into()))?
-        as u32;
-    if version > current {
+        .ok_or_else(|| FileError::Invalid("formatVersion is missing".into()))?;
+    if version > u64::from(current) {
         return Err(FileError::NewerVersion {
-            found: version,
+            // A version past what a u32 holds is newer all the same.
+            found: u32::try_from(version).unwrap_or(u32::MAX),
             supported: current,
         });
     }
+    let version = version as u32;
 
     for step in version..current {
         value = migrations[(step - 1) as usize](value)
@@ -239,6 +240,16 @@ mod tests {
         assert!(matches!(
             read::<Body>(&sample(), "thing", 2, &[broken]),
             Err(FileError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn a_version_beyond_u32_is_newer_not_wrapped() {
+        // 2^32 + 1 would wrap to 1 with a cast and load as a current file.
+        let newer = sample().replace("\"formatVersion\": 1", "\"formatVersion\": 4294967297");
+        assert!(matches!(
+            read::<Body>(&newer, "thing", 1, &[]),
+            Err(FileError::NewerVersion { supported: 1, .. })
         ));
     }
 }

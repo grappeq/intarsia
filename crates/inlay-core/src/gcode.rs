@@ -7,6 +7,19 @@
 
 use crate::toolpath::P3;
 
+/// Whether `text` is a number as the post writes one: an optional minus,
+/// digits, and a fraction of digits after a point if any. Rust's parser also
+/// takes `NaN`, `inf`, exponents, a plus sign and a bare point, which a
+/// firmware's parser does not read the same way.
+pub fn is_plain_number(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = digits
+        .split_once('.')
+        .map_or((digits, None), |(w, f)| (w, Some(f)));
+    let all = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    all(whole) && fraction.is_none_or(all)
+}
+
 /// Height the tool is taken to be at after a tool change: well above any work.
 pub const TOOL_CHANGE_Z: f64 = 100.0;
 
@@ -135,7 +148,11 @@ pub fn interpret(text: &str) -> Result<Interpreted, GcodeError> {
         for word in raw.split(' ') {
             let mut chars = word.chars();
             let letter = chars.next().filter(char::is_ascii_uppercase);
-            let value = chars.as_str().parse::<f64>().ok().filter(|v| v.is_finite());
+            let number = chars.as_str();
+            let value = is_plain_number(number)
+                .then(|| number.parse::<f64>().ok())
+                .flatten()
+                .filter(|v| v.is_finite());
             let (Some(letter), Some(value)) = (letter, value) else {
                 return Err(fail(format!(
                     "\"{word}\" is not a letter followed by a number"
@@ -591,5 +608,27 @@ mod tests {
         let stopped = text.replace("G4 S3\n", "").replace("M5\n", "M5\nG4 S3\n");
         assert!(interpret(&stopped).unwrap_err().message.contains("spindle off"));
         assert_eq!(interpret(&text.replace("G4 S3", "G4 S30")).unwrap().dwells, [(1, 30.0)]);
+    }
+
+    #[test]
+    fn numbers_the_post_never_writes_are_refused() {
+        for word in [
+            "X1E1", "X1e1", "X+5.000", "X.5", "X5.", "XNAN", "XINF", "X-INF", "X--1", "X1.2.3",
+        ] {
+            let text = format!(
+                "{HEADER}G1 Z-1.000 F90
+G1 {word} F600
+{FOOTER}"
+            );
+            assert!(interpret(&text).is_err(), "{word} is accepted");
+        }
+        for word in ["X-5.000", "X5", "X0.250", "X-0.000"] {
+            let text = format!(
+                "{HEADER}G1 Z-1.000 F90
+G1 {word} F600
+{FOOTER}"
+            );
+            assert!(interpret(&text).is_ok(), "{word} is refused");
+        }
     }
 }

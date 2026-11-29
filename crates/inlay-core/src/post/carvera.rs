@@ -291,7 +291,7 @@ pub fn lint(gcode: &str) -> Vec<String> {
             let mut chars = word.chars();
             let letter_ok = chars.next().is_some_and(|c| c.is_ascii_uppercase());
             let rest = chars.as_str();
-            if !letter_ok || rest.is_empty() || rest.parse::<f64>().is_err() {
+            if !letter_ok || rest.is_empty() || !crate::gcode::is_plain_number(rest) {
                 fail("words must be one letter and a number, separated by single spaces");
                 break;
             }
@@ -536,5 +536,23 @@ M30
         }
         let long = format!("G1 X1.000 {}", "Y1.000 ".repeat(20));
         assert!(lint(long.trim_end())[0].contains("128"));
+    }
+
+    #[test]
+    fn lint_refuses_numbers_the_post_never_writes() {
+        for word in [
+            "XNAN",
+            "XINF",
+            "X-INF",
+            "X1E3",
+            "X+5.000",
+            "XINFINITY",
+            "X.5",
+            "X5.",
+        ] {
+            let line = format!("G1 {word} Y2.000 F600");
+            assert!(!lint(&line).is_empty(), "lint accepts {line:?}");
+        }
+        assert!(lint("G1 X-5.000 Y2.000 F600").is_empty());
     }
 }

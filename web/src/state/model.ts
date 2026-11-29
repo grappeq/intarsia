@@ -756,6 +756,54 @@ export function drillingTool(design: Design | null, regionIds: number[], tools: 
   return (design && matchingDrill(design, regionIds, tools, "flat_end")?.id) ?? null;
 }
 
+/**
+ * What is wrong with the numbers a step's settings give, as the core refuses them when a project is kept (project.rs,
+ * Task::validate): a sentence, or null when nothing is wrong. With `keys`, only those settings are looked at, so that a
+ * step holding a value an older build let through can still be changed in other ways.
+ */
+export function taskSettingsProblem(given: { type: string }, keys?: readonly string[]): string | null {
+  const task = given as { type: string } & Record<string, unknown>;
+  const num = (key: string) => (typeof task[key] === "number" && Number.isFinite(task[key]) ? (task[key] as number) : null);
+  const rules: [string, (v: number) => boolean, string][] = [];
+  const above = (key: string) => rules.push([key, (v) => v > 0, `${key} must be a number greater than 0.`]);
+  const orMore = (key: string) => rules.push([key, (v) => v >= 0, `${key} must be a number, 0 or more.`]);
+  const within = (key: string, low: number, high: number) =>
+    rules.push([key, (v) => v >= low && v <= high, `${key} must be a number from ${low} to ${high}.`]);
+  switch (task.type) {
+    case "vcarve":
+      orMore("startDepth"); above("plugMargin"); above("plugThickness"); above("engagementDepth"); orMore("glueGap"); above("sawGap");
+      within("floorRidge", 0.01, 1); within("reliefKeep", 0, 5); within("trimDepth", 0, 2);
+      break;
+    case "flat":
+      orMore("startDepth"); orMore("sawGap"); above("insertThickness"); above("insertMargin"); above("pocketDepth"); orMore("allowance");
+      break;
+    case "pocket": above("depth"); orMore("startDepth"); break;
+    case "facing": orMore("above"); orMore("startDepth"); orMore("margin"); break;
+    case "contour": case "drill": orMore("startDepth"); break;
+    case "chamfer": above("width"); orMore("startDepth"); within("tipClearance", 0, 5); break;
+    case "saw": orMore("leave"); break;
+    default: return null;
+  }
+  for (const [key, ok, message] of rules) {
+    if ((keys && !keys.includes(key)) || task[key] === undefined) continue;
+    const v = num(key);
+    if (v === null || !ok(v)) return message;
+  }
+  // A contour or a drilling goes right through the stock with no depth; any other depth is a number above 0.
+  if ((task.type === "contour" || task.type === "drill") && task.depth !== null && (!keys || keys.includes("depth")) && task.depth !== undefined) {
+    const v = num("depth");
+    if (v === null || v <= 0) return "depth must be a number greater than 0.";
+  }
+  // A facing ends no higher than the wood above the surface it starts on, unless that height comes from the list.
+  if (task.type === "facing" && (!keys || keys.includes("depth") || keys.includes("above") || keys.includes("aboveAuto"))) {
+    const depth = num("depth");
+    if (task.depth !== undefined && depth === null) return "depth must be a number.";
+    if (depth !== null && task.aboveAuto !== true && depth < -(num("above") ?? 0))
+      return "depth cannot be higher than the wood above the surface (above).";
+  }
+  return null;
+}
+
 /** What is wrong with the settings a drilling has beside its depths and its tool, as a sentence; null when nothing is. */
 export function drillSettingsProblem(task: { pause?: unknown; depthOf?: unknown }): string | null {
   const { pause, depthOf } = task;

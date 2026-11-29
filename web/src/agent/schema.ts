@@ -60,7 +60,7 @@ export function problemWith(value: unknown, schema: Schema, at = "input"): strin
       for (const key of schema.required ?? []) if (given[key] === undefined) return `${at}.${key} is needed`;
       for (const [key, item] of Object.entries(given)) {
         if (item === undefined) continue;
-        if (known[key]) {
+        if (Object.hasOwn(known, key)) {
           const problem = problemWith(item, known[key], `${at}.${key}`);
           if (problem) return problem;
         } else if (schema.properties && schema.additionalProperties !== true) {

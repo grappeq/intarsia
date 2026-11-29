@@ -234,8 +234,9 @@ fn spline(groups: &Groups) -> Option<Curve> {
 /// Reads one entity. `None` is an entity that draws nothing to cut.
 fn entity(kind: &str, groups: &Groups, report: &mut ImportReport) -> Option<Curve> {
     // Arcs, circles and light polylines lie in their own plane, which is
-    // mirrored when the drawing's Z axis points away from the viewer.
-    let mirrored = number(groups, 230).is_some_and(|z| z < 0.0);
+    // mirrored when the drawing's Z axis points away from the viewer. A
+    // LINE's points are world coordinates already.
+    let mirrored = kind != "LINE" && number(groups, 230).is_some_and(|z| z < 0.0);
     let mut curve = match kind {
         "LINE" => Curve {
             points: vec![point(groups, 10, 20)?, point(groups, 11, 21)?],
@@ -280,7 +281,13 @@ fn entity(kind: &str, groups: &Groups, report: &mut ImportReport) -> Option<Curv
             let full = sweep < 1e-9 || (TAU - sweep) < 1e-9;
             let sweep = if full { TAU } else { sweep };
             let a = major[0].hypot(major[1]);
-            let minor = [-major[1] * ratio, major[0] * ratio];
+            // Extrusion x major axis: the other way in a mirrored plane.
+            let side = if number(groups, 230).is_some_and(|z| z < 0.0) {
+                -1.0
+            } else {
+                1.0
+            };
+            let minor = [-major[1] * ratio * side, major[0] * ratio * side];
             // As fine as a circle of the larger radius needs.
             let tolerance = tolerance();
             let step = if a > tolerance {
@@ -363,6 +370,10 @@ fn units(code: Option<i32>) -> (f64, Option<String>) {
         Some(4) => (1.0, None),
         Some(5) => (10.0, Some("centimetres".into())),
         Some(6) => (1000.0, Some("metres".into())),
+        Some(code) if code != 0 => (
+            1.0,
+            Some(format!("unit {code} is not known, taken as millimetres")),
+        ),
         _ => (1.0, Some("no unit, taken as millimetres".into())),
     }
 }
@@ -388,8 +399,9 @@ pub fn import_dxf_joined(text: &str, source_name: &str, gap: f64) -> Result<SvgI
             "This is a binary DXF file, which has to be read as bytes, not as text.".into(),
         );
     }
-    // The file is pairs of lines: a group code, then its value.
-    let mut lines = text.lines();
+    // The file is pairs of lines: a group code, then its value. A UTF-8
+    // byte order mark in front of the first is not part of it.
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
     let mut groups: Vec<(i32, &str)> = Vec::new();
     while let (Some(code), Some(value)) = (lines.next(), lines.next()) {
         let Ok(code) = code.trim().parse::<i32>() else {
@@ -505,13 +517,23 @@ fn read_items<'a>(groups: &'a Groups<'a>, report: &mut ImportReport) -> Vec<Item
                 }
             }
             "VERTEX" => {
-                if let (Some((vertices, _, _)), Some(p)) = (&mut heavy, point(body, 10, 20)) {
+                // A spline-fit polyline's frame points (vertex flag 16) are not on its curve.
+                let frame = number(body, 70).is_some_and(|f| f as i32 & 16 != 0);
+                if let (Some((vertices, _, _)), Some(p), false) =
+                    (&mut heavy, point(body, 10, 20), frame)
+                {
                     vertices.push((p, number(body, 42).unwrap_or(0.0)));
                 }
             }
             "SEQEND" => {
                 if let Some((vertices, closed, of)) = heavy.take() {
-                    if let Some(curve) = polyline(&vertices, closed) {
+                    if let Some(mut curve) = polyline(&vertices, closed) {
+                        // Its vertices are in its own plane, as a light polyline's are.
+                        if number(of, 230).is_some_and(|z| z < 0.0) {
+                            for p in &mut curve.points {
+                                p[0] = -p[0];
+                            }
+                        }
                         items.push(Item::Curve(curve, layer(of)));
                     }
                 }
@@ -1028,5 +1050,97 @@ mod tests {
             assert!(out.design.regions.iter().all(|r| r.layer == 0));
             assert_eq!(out.design.regions.len(), 2);
         }
+    }
+
+    /// (min x, max x, min y, max y) of every region, in file order.
+    fn boxes(entities: &str) -> Vec<(f64, f64, f64, f64)> {
+        drawing(&[entities.to_string()])
+            .design
+            .regions
+            .iter()
+            .map(|r| {
+                let mut a = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+                for p in &r.outer {
+                    a = (a.0.min(p[0]), a.1.max(p[0]), a.2.min(p[1]), a.3.max(p[1]));
+                }
+                a
+            })
+            .collect()
+    }
+
+    const REFERENCE: &str = "0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n";
+
+    #[test]
+    fn a_text_dxf_with_a_byte_order_mark_is_read() {
+        let text = "0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n0\n20\n0\n40\n10\n0\nENDSEC\n0\nEOF\n";
+        assert!(import_dxf(&format!("\u{feff}{text}"), "t").is_ok());
+        let bytes = [b"\xEF\xBB\xBF".as_slice(), text.as_bytes()].concat();
+        assert!(import_dxf_bytes(&bytes, "t", JOIN_GAP).is_ok());
+    }
+
+    #[test]
+    fn a_line_with_a_downward_extrusion_is_not_mirrored() {
+        let line = "0\nLINE\n10\n10\n20\n0\n11\n20\n21\n0\n";
+        let plain = boxes(&format!("{REFERENCE}{line}"));
+        let with = boxes(&format!("{REFERENCE}{line}230\n-1\n"));
+        assert_eq!(plain.len(), 2);
+        assert_eq!(with, plain);
+    }
+
+    #[test]
+    fn an_old_polyline_in_a_mirrored_plane_is_turned_like_a_light_one() {
+        let heavy = "0\nPOLYLINE\n66\n1\n70\n0\n230\n-1\n0\nVERTEX\n10\n10\n20\n0\n0\nVERTEX\n10\n20\n20\n0\n0\nSEQEND\n";
+        let light = "0\nLWPOLYLINE\n90\n2\n70\n0\n230\n-1\n10\n10\n20\n0\n10\n20\n20\n0\n";
+        assert_eq!(
+            boxes(&format!("{REFERENCE}{heavy}")),
+            boxes(&format!("{REFERENCE}{light}"))
+        );
+    }
+
+    #[test]
+    fn a_half_ellipse_in_a_mirrored_plane_bulges_the_way_it_is_drawn() {
+        let half = "0\nELLIPSE\n10\n0\n20\n0\n11\n10\n21\n0\n40\n0.5\n41\n0\n42\n3.14159265\n";
+        let up = boxes(&format!("{REFERENCE}{half}"));
+        assert!(up[1].3 > up[0].3 + 4.9 && up[1].2 > up[0].2 - 0.1, "{up:?}");
+        let down = boxes(&format!("{REFERENCE}{half}230\n-1\n"));
+        assert!(
+            down[1].2 < down[0].2 - 4.9 && down[1].3 < down[0].3 + 0.1,
+            "{down:?}"
+        );
+    }
+
+    #[test]
+    fn the_frame_of_a_spline_fit_polyline_is_not_part_of_the_line() {
+        let v = |x: f64, y: f64, f: i32| format!("0\nVERTEX\n10\n{x}\n20\n{y}\n70\n{f}\n");
+        let text = format!(
+            "0\nPOLYLINE\n66\n1\n70\n4\n{}{}{}{}{}{}{}{}0\nSEQEND\n",
+            v(0., 0., 16),
+            v(50., 100., 16),
+            v(100., 0., 16),
+            v(0., 0., 8),
+            v(25., 40., 8),
+            v(50., 50., 8),
+            v(75., 40., 8),
+            v(100., 0., 8)
+        );
+        let b = boxes(&text);
+        assert_eq!(b.len(), 1);
+        assert!((b[0].3 - b[0].2 - 50.0).abs() < 1e-6, "{b:?}");
+    }
+
+    #[test]
+    fn a_unit_the_importer_does_not_know_is_not_reported_as_no_unit() {
+        let note = |code: u32| {
+            let text = format!(
+                "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n{code}\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n0\n20\n0\n40\n10\n0\nENDSEC\n0\nEOF\n"
+            );
+            import_dxf(&text, "t").unwrap().report.unit_note.unwrap()
+        };
+        assert_eq!(note(0), "no unit, taken as millimetres");
+        let declared = note(14);
+        assert!(
+            declared.contains("14") && !declared.contains("no unit"),
+            "{declared}"
+        );
     }
 }

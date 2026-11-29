@@ -598,7 +598,9 @@ deeper than the pocket the shorter end mills go.
 - **Pocket depth** and **fit allowance**. The allowance is the gap all round: half comes
   off the insert and half is added to the pocket.
 - **Start depth**, as for a V-carve inlay: the pocket cut into a lower surface. The wood
-  above must be gone over the plug's blank, or over loose inserts.
+  above must be gone over the plug's blank, or over loose inserts. Where a tool of loose
+  inserts would come down past the drawing, as into an inside corner rounded off for the
+  insert, it is fed down from above the surface instead of coming down fast.
 - The insert can be made two ways, under "Insert":
   - **Loose pieces**: each shape is cut right through its board as its own piece, the same
     way up as it goes in, or mirrored where a longer end mill has to cut it out (above). A board thicker than the pocket is deep leaves the insert proud,
@@ -681,8 +683,13 @@ click adds a shape to it or takes it away.
   the tool runs round them, and inside their holes. To cut round the outside of a part
   only, add everything inside it to the operation too. *Inside the shapes* cuts them away,
   leaving an opening of their size. *On the line* puts the tool's centre on the outline.
+  What the tool cannot enter is left standing: a hole or a gap narrower than it, cut
+  outside, a neck, cut inside. The file says how much, and what is cut is dashed on the
+  drawing.
   The cut goes to a depth, or right through the stock and a little into the spoilboard,
-  with or without tabs. "Start depth" begins the cut below the surface, for a cut on the
+  with or without tabs. Tabs are left on the outline of each part. What is cut right
+  round without one, such as the waste in a hole, an island, a part too small for tabs or
+  what a line closes round, comes loose: the file says to hold it down with tape. "Start depth" begins the cut below the surface, for a cut on the
   floor of a pocket or one that goes on where another stopped: nothing is cut above it,
   and the wood there must be gone where the tool runs. Its file alone is simulated with
   that wood taken out.
@@ -730,7 +737,8 @@ click adds a shape to it or takes it away.
   or with a flat end mill plunged straight down, which leaves a flat floor and has to be
   one that cuts at its centre. A hole is as wide as the tool, whatever size its shape is drawn: draw a circle where
   each hole goes. The file says when a shape is not a circle, which is drilled at its
-  centre of area, when that centre lies outside a shape bent round it, and when circles
+  centre of area, when that centre lies outside a shape bent round it or in a hole of the
+  shape's own, as a ring's does, and when circles
   are drawn at another width than the drill's. Shapes that overlap are a hole each. After
   generating, the holes as they are drilled are drawn dashed. The holes are drilled
   nearest first, from the stock's lower left corner.

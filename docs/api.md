@@ -72,6 +72,7 @@ dry run has `"dryRun": true`, the present `token`, and neither `savedAt` nor `ba
 | 404 | `not_found` | No such path, tool, row, profile, export or backup | |
 | 405 | `method_not_allowed` | A path that exists, with a method it does not have; `HEAD` and `OPTIONS` on any | |
 | 409 | `conflict` | The tool file changed since `token` was read; or a project, since the version `If-Match` names | `token`, `savedAt` (`modified` for a project) |
+| 409 | `unreadable` | The project's file on the server is not UTF-8 text (saved as UTF-16, say): it is left out of the list and is not written over; move it away first | |
 | 413 | `too_large` | A body over 256 KB; over 8 MB for `PUT /api/library`; over 32 MB for a project | |
 | 415 | `unsupported_media_type` | A write without `Content-Type: application/json` | |
 | 422 | `invalid` | The write would leave the tool file invalid, or would delete a material or profile a tool names | `ids` (for the last) |
@@ -303,7 +304,7 @@ in case are one folder, the one that is there. In a URL a path is one segment, i
 written `%2F`.
 
 - `PATCH /api/projects/<id>` with `{"folder": "<path>"}` files a project there, making the
-  folder when it is not there; `{"folder": ""}` files it in none. The file is renamed, not
+  folder when it is not there; `{"folder": ""}` files it in none; a body without `folder`, or with `"folder": null`, is refused with `400`. The file is renamed, not
   written: its text, its token and its `modified` stay, so a copy of it open somewhere
   saves as before. It answers `{ok, id, folder}`, the folder as it is spelt on disk.
 - `GET /api/folders` answers `{"folders": [{"path", "projects"}]}`, a folder before the

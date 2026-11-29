@@ -49,6 +49,7 @@ import {
   defaultInlay,
   drillingTool,
   drillSettingsProblem,
+  taskSettingsProblem,
   contourSettingsProblem,
   contourAsSaid,
   feedMaterial,
@@ -555,7 +556,7 @@ function patchTask(task: Task, patch: Input): Task {
 }
 
 /** Checks that the tools a step names exist and are of the kind their place takes. */
-function checkTools(step: Step, state: AppState): void {
+function checkTools(step: Step, state: AppState, only?: readonly string[]): void {
   const task = step.task;
   const need = (id: string | null, kinds: ToolKind[], what: string) => {
     if (id === null) return;
@@ -585,6 +586,8 @@ function checkTools(step: Step, state: AppState): void {
       );
     for (const id of value) need(id, ["flat_end"], what);
   };
+  const numbers = taskSettingsProblem(task, only);
+  if (numbers) throw new CommandError("invalid_input", `task.${numbers}`);
   if (task.type === "vcarve") {
     list(task.clearingToolIds, "task.clearingToolIds");
     need(task.vbitToolId, ["v_bit"], "task.vbitToolId");
@@ -1900,7 +1903,7 @@ export const COMMANDS: Command[] = [
           step.regionIds,
           state.tools,
         );
-      step = applyStepInput(step, input, state);
+      step = applyStepInput(step, input, state, true);
       const added = step;
       const next = await change(host, {
         type: "updateProject",
@@ -2390,7 +2393,7 @@ async function transformShapes(
 }
 
 /** A step with what a step_add or step_update names made to it, checked as far as the page can. */
-function applyStepInput(step: Step, input: Input, state: AppState): Step {
+function applyStepInput(step: Step, input: Input, state: AppState, added = false): Step {
   let out: Step = { ...step };
   if (input.name !== undefined) {
     if (input.name.trim() === "")
@@ -2452,7 +2455,8 @@ function applyStepInput(step: Step, input: Input, state: AppState): Step {
   }
   if (input.suppressed !== undefined)
     out = withSuppressed([out], out.id, input.suppressed === true)[0];
-  checkTools(out, state);
+  // A new step is checked whole; a changed one only in what is set, so that a stored value an older build allowed does not lock it.
+  checkTools(out, state, added ? undefined : Object.keys(input.task ?? {}));
   checkOwners(out, state);
   return out;
 }

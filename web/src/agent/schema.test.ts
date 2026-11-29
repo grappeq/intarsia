@@ -34,3 +34,15 @@ describe("problemWith", () => {
     expect(problemWith([], schema)).toBe("input must be an object");
   });
 });
+
+describe("a key named like a member of Object.prototype", () => {
+  it("is refused by name, as a misspelt key is", () => {
+    for (const key of ["constructor", "toString", "hasOwnProperty", "valueOf"]) {
+      expect(problemWith({ shape: "ellipse", [key]: 5 }, schema), key).toMatch(/is not something this command takes/);
+    }
+  });
+
+  it("is refused as a JSON key __proto__ too", () => {
+    expect(problemWith(JSON.parse('{"shape": "ellipse", "__proto__": {"x": 1}}'), schema)).toMatch(/is not something this command takes/);
+  });
+});

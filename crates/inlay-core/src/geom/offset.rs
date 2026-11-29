@@ -4,9 +4,11 @@
 //! (inside corners rounded); closing gives the shape it can cut from outside.
 
 use i_overlay::mesh::float::outline::offset::OutlineOffset;
-use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+use i_overlay::mesh::float::stroke::offset::StrokeOffset;
+use i_overlay::mesh::float::style::{LineCap, LineJoin, OutlineStyle, StrokeStyle};
 
-use super::{ring_area, Region, Ring};
+use super::boolean::union;
+use super::{ring_area, Point, Region, Ring};
 
 /// Largest allowed gap between a true arc and the polyline that replaces it, in mm.
 pub const ARC_TOLERANCE: f64 = 0.005;
@@ -22,6 +24,14 @@ pub fn offset(regions: &[Region], delta: f64) -> Vec<Region> {
         return regions.to_vec();
     }
     let radius = delta.abs();
+    // Growing, regions that overlap grow into one. Shrinking, they must be made
+    // one shape first, or each shrinks, and is judged below, by itself.
+    let merged = if delta < 0.0 {
+        merge_touching(regions)
+    } else {
+        None
+    };
+    let regions = merged.as_deref().unwrap_or(regions);
     // A region narrower than twice the distance cannot survive shrinking.
     // Leaving it to the offset proper is correct but very slow: its outline
     // turns inside out and every side crosses every other.
@@ -29,13 +39,7 @@ pub fn offset(regions: &[Region], delta: f64) -> Vec<Region> {
         if delta > 0.0 {
             return true;
         }
-        let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        for p in &region.outer {
-            for k in 0..2 {
-                low[k] = low[k].min(p[k]);
-                high[k] = high[k].max(p[k]);
-            }
-        }
+        let (low, high) = bounds(region);
         (high[0] - low[0]).min(high[1] - low[1]) > 2.0 * radius
     };
     let shapes: Vec<Vec<Ring>> = regions.iter().filter(survives).map(oriented).collect();
@@ -71,8 +75,114 @@ pub fn close(regions: &[Region], radius: f64) -> Vec<Region> {
     offset(&offset(regions, radius), -radius)
 }
 
+/// What a round tool of `radius` covers with its centre taken along
+/// `paths`: open lines, or rings with `closed`. Where a path crosses itself
+/// or another, what they close round is left out.
+pub fn stroke(paths: &[Vec<Point>], closed: bool, radius: f64) -> Vec<Region> {
+    if paths.is_empty() || radius <= 0.0 {
+        return Vec::new();
+    }
+    let step = (2.0 * (1.0 - (ARC_TOLERANCE / radius).min(1.0)).acos()).max(0.01);
+    let style = StrokeStyle::new(2.0 * radius)
+        .line_join(LineJoin::Round(step))
+        .start_cap(LineCap::Round(step))
+        .end_cap(LineCap::Round(step));
+    paths
+        .to_vec()
+        .stroke(style, closed)
+        .into_iter()
+        .filter(|shape| !shape.is_empty())
+        .map(|mut shape| {
+            let outer = shape.remove(0);
+            Region::with_holes(outer, shape)
+        })
+        .filter(|region| region.area() > SCRAP_AREA)
+        .collect()
+}
+
 pub fn total_area(regions: &[Region]) -> f64 {
     regions.iter().map(Region::area).sum()
+}
+
+/// Lowest and highest corner of a region's outer ring.
+fn bounds(region: &Region) -> ([f64; 2], [f64; 2]) {
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in &region.outer {
+        for k in 0..2 {
+            low[k] = low[k].min(p[k]);
+            high[k] = high[k].max(p[k]);
+        }
+    }
+    (low, high)
+}
+
+/// `regions` with those that touch or overlap merged into the shapes they make,
+/// or `None` when none do. Regions that touch no other keep their place.
+fn merge_touching(regions: &[Region]) -> Option<Vec<Region>> {
+    // Boxes this close may hold outlines that meet, give or take rounding. mm.
+    const NEAR: f64 = 1e-6;
+    let boxes: Vec<_> = regions.iter().map(bounds).collect();
+    let mut group: Vec<usize> = (0..regions.len()).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    // Sweep along x: a box is checked only against those that start before it ends.
+    let mut by_x: Vec<usize> = (0..regions.len()).collect();
+    by_x.sort_by(|&a, &b| boxes[a].0[0].total_cmp(&boxes[b].0[0]));
+    for (n, &i) in by_x.iter().enumerate() {
+        let (low, high) = boxes[i];
+        for &j in &by_x[n + 1..] {
+            let (other_low, other_high) = boxes[j];
+            if other_low[0] > high[0] + NEAR {
+                break;
+            }
+            if other_low[1] <= high[1] + NEAR && low[1] <= other_high[1] + NEAR {
+                let (a, b) = (root(&mut group, i), root(&mut group, j));
+                group[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..regions.len()).map(|i| root(&mut group, i)).collect();
+    let mut size = vec![0usize; regions.len()];
+    for &r in &roots {
+        size[r] += 1;
+    }
+    if size.iter().all(|&n| n < 2) {
+        return None;
+    }
+    let mut members: Vec<Vec<Region>> = vec![Vec::new(); regions.len()];
+    for (i, region) in regions.iter().enumerate() {
+        if size[roots[i]] > 1 {
+            members[roots[i]].push(region.clone());
+        }
+    }
+    // A group whose boxes meet becomes the shapes it makes, if any of it merged
+    // (two regions that meet make one); they take the place of its first region.
+    let mut merged: Vec<Option<Vec<Region>>> = vec![None; regions.len()];
+    for (r, members) in members.iter().enumerate() {
+        if members.len() > 1 {
+            let shapes = union(members);
+            if shapes.len() < members.len() {
+                merged[r] = Some(shapes);
+            }
+        }
+    }
+    if merged.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(regions.len());
+    for (i, region) in regions.iter().enumerate() {
+        match &merged[roots[i]] {
+            None => out.push(region.clone()),
+            Some(shapes) if roots[i] == i => out.extend(shapes.iter().cloned()),
+            Some(_) => {}
+        }
+    }
+    Some(out)
 }
 
 /// Outer ring counter-clockwise, holes clockwise, as the offset library requires.
@@ -201,6 +311,38 @@ mod tests {
     }
 
     #[test]
+    fn a_stroke_leaves_out_what_a_path_closes_round() {
+        // Round a 20 x 20 square and on across its first side.
+        let crossing = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 20.0],
+            [5.0, 20.0],
+            [5.0, -10.0],
+        ];
+        let band = stroke(&[crossing.clone()], false, 1.0);
+        assert_eq!(band.len(), 1);
+        assert_eq!(band[0].holes.len(), 1);
+        assert!(!band[0].contains([12.0, 10.0]) && band[0].contains([12.0, 0.5]));
+        // Left open it closes round nothing; as a ring it does.
+        let open_path = &crossing[..4];
+        assert!(stroke(&[open_path.to_vec()], false, 1.0)
+            .iter()
+            .all(|r| r.holes.is_empty()));
+        assert_eq!(
+            stroke(&[rect(0.0, 0.0, 20.0, 20.0)], true, 1.0)[0]
+                .holes
+                .len(),
+            1
+        );
+        // As wide as the tool, round at the ends.
+        assert_area(
+            &stroke(&[vec![[0.0, 0.0], [10.0, 0.0]]], false, 1.0),
+            20.0 + PI,
+        );
+    }
+
+    #[test]
     fn a_shape_opened_then_closed_can_be_cut_from_both_sides() {
         // The "cuttable shape" for flat inlays: opening it again changes nothing.
         let r = 1.5;
@@ -225,6 +367,94 @@ mod tests {
                     .fold(f64::INFINITY, f64::min)
             })
             .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn regions_sharing_an_edge_shrink_as_the_shape_they_make() {
+        // Two 10 x 1 bars make a 10 x 2 bar: each alone is too thin to survive
+        // an inset of 0.6, the bar they make leaves 8.8 x 0.8.
+        let parts = [
+            Region::new(rect(0.0, 0.0, 10.0, 1.0)),
+            Region::new(rect(0.0, 1.0, 10.0, 2.0)),
+        ];
+        let out = offset(&parts, -0.6);
+        assert_eq!(out.len(), 1);
+        assert_area(&out, 8.8 * 0.8);
+    }
+
+    #[test]
+    fn overlapping_regions_shrink_as_the_shape_they_make() {
+        // Bars at y 0..1 and 0.5..1.5 make a 10 x 1.5 bar; inset 0.5 leaves 9 x 0.5.
+        let parts = [
+            Region::new(rect(0.0, 0.0, 10.0, 1.0)),
+            Region::new(rect(0.0, 0.5, 10.0, 1.5)),
+        ];
+        assert_area(&offset(&parts, -0.5), 4.5);
+        // A bar across a square, too thin to keep anything of its own where it
+        // sticks out: the square they make shrinks as the square alone.
+        let crossed = [
+            Region::new(rect(0.0, 0.0, 10.0, 10.0)),
+            Region::new(rect(-5.0, 4.5, 15.0, 5.5)),
+        ];
+        let out = offset(&crossed, -2.0);
+        assert_eq!(out.len(), 1);
+        assert_area(&out, 36.0);
+    }
+
+    #[test]
+    fn a_group_that_merges_to_fewer_shapes_but_not_one_shrinks_as_those_shapes() {
+        // A frame, an island in its hole and a thin bar across the frame's
+        // edge and onto the island make one shape; a second island in the
+        // hole, which the bar does not reach, stays a shape of its own. The
+        // bar is too thin to survive the inset alone.
+        let frame = Region::with_holes(
+            rect(0.0, 0.0, 30.0, 30.0),
+            vec![rect_cw(5.0, 5.0, 25.0, 25.0)],
+        );
+        let island = Region::new(rect(10.0, 10.0, 20.0, 20.0));
+        let bar = Region::new(rect(3.0, 14.5, 12.0, 15.5));
+        let other = Region::new(rect(21.0, 21.0, 24.0, 24.0));
+        let all = [frame.clone(), island.clone(), bar.clone(), other.clone()];
+        assert_eq!(union(&all).len(), 2);
+        let delta = -0.6;
+        let mut expected = offset(&union(&[frame, island, bar]), delta);
+        expected.extend(offset(&[other], delta));
+        let out = offset(&all, delta);
+        assert_eq!(out.len(), expected.len());
+        assert_area(&out, total_area(&expected));
+    }
+
+    #[test]
+    fn regions_apart_shrink_as_they_do_alone() {
+        // An island in a frame's hole, a thin bar and a circle beside it: none
+        // touches another, so each shrinks, or goes, as it does alone.
+        let regions = [
+            Region::with_holes(
+                rect(0.0, 0.0, 30.0, 30.0),
+                vec![rect_cw(5.0, 5.0, 25.0, 25.0)],
+            ),
+            Region::new(star(15.0, 15.0, 8.0, 4.0)),
+            Region::new(rect(32.0, 0.0, 33.0, 30.0)),
+            Region::new(circle(29.0, 34.0, 3.0, 64)),
+        ];
+        for delta in [-0.4, -0.6, -1.0] {
+            let areas = |out: Vec<Region>| {
+                let mut areas: Vec<f64> = out.iter().map(Region::area).collect();
+                areas.sort_by(f64::total_cmp);
+                areas
+            };
+            let together = areas(offset(&regions, delta));
+            let alone = areas(
+                regions
+                    .iter()
+                    .flat_map(|r| offset(std::slice::from_ref(r), delta))
+                    .collect(),
+            );
+            assert_eq!(together.len(), alone.len(), "inset {delta}");
+            for (a, b) in together.iter().zip(&alone) {
+                assert!((a - b).abs() < 1e-4, "inset {delta}: {a} against {b}");
+            }
+        }
     }
 
     #[test]

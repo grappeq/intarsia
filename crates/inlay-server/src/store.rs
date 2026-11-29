@@ -273,12 +273,19 @@ impl Store {
     }
 
     /// Every project's id, folder, file text and time of writing, in no
-    /// order.
+    /// order. A file that cannot be read (one saved as UTF-16, say) is left
+    /// out, as `walk` leaves out an entry it cannot read: it must not hide
+    /// the others.
     pub fn projects(&self) -> io::Result<Vec<Kept>> {
         let mut out = Vec::new();
         for (folder, id) in self.walk()?.1 {
-            if let Some(kept) = self.read_project(&folder, &id)? {
-                out.push(kept);
+            match self.read_project(&folder, &id) {
+                Ok(Some(kept)) => out.push(kept),
+                Ok(None) => {}
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                    eprintln!("Skipping project \"{id}\": its file is not UTF-8 text ({e}).");
+                }
+                Err(e) => return Err(e),
             }
         }
         Ok(out)
@@ -312,6 +319,8 @@ impl Store {
     /// writing and the folder it is in. `AlreadyExists` for a new project
     /// whose id differs only in case from one that is kept: on a disk that
     /// takes the two names for one, its file would go over the other's.
+    /// `InvalidData` for a kept file that is not UTF-8 text: it is not written
+    /// over unread.
     pub fn save_project(&self, id: &str, text: &str, folder: &str) -> io::Result<(u64, String)> {
         let folder = match self.locate(id)? {
             Some(folder) => folder,
@@ -332,7 +341,17 @@ impl Store {
             }
         };
         let path = self.project_path(&folder, id);
-        if fs::read(&path).ok().as_deref() != Some(text.as_bytes()) {
+        let there = fs::read(&path).ok();
+        if there
+            .as_ref()
+            .is_some_and(|bytes| std::str::from_utf8(bytes).is_err())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("The file of project \"{id}\" is not UTF-8 text and is not written over: move it away to keep a project under this id."),
+            ));
+        }
+        if there.as_deref() != Some(text.as_bytes()) {
             write_whole(&path, text)?;
         }
         Ok((millis(fs::metadata(&path)?.modified()?), folder))

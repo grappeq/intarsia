@@ -881,6 +881,12 @@ impl Api {
     /// writing stay, and a copy of it open somewhere saves as before.
     fn move_project(&self, request: &Request, id: &str) -> Answer {
         let mut body = body_object(request, &["folder"])?;
+        // Only `{"folder": ""}` files a project in none: a missing key is a mistake.
+        if !body.contains_key("folder") {
+            return Err(Refusal::bad(
+                "folder is required: a folder path, or \"\" for none",
+            ));
+        }
         let folder = folder_of(body.remove("folder"), "folder", true)?;
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let moved = if is_project_id(id) {
@@ -955,7 +961,11 @@ impl Api {
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(based_on) = based_on {
             // A project deleted meanwhile is kept again: nothing is lost.
-            if let Some(kept) = self.store.project(id).map_err(Refusal::internal)? {
+            if let Some(kept) = self
+                .store
+                .project(id)
+                .map_err(unreadable_or_folder_refusal)?
+            {
                 let token = crate::store::token_of(kept.text.as_bytes());
                 if token != based_on {
                     let mut refusal = Refusal::new(
@@ -974,7 +984,7 @@ impl Api {
         let (modified, folder) = self
             .store
             .save_project(id, text, &folder)
-            .map_err(folder_refusal)?;
+            .map_err(unreadable_or_folder_refusal)?;
         let token = crate::store::token_of(text.as_bytes());
         Ok(Response::json(
             200,
@@ -1184,6 +1194,15 @@ fn folder_refusal(e: std::io::Error) -> Refusal {
         std::io::ErrorKind::DirectoryNotEmpty => Refusal::new(409, "not_empty", e.to_string()),
         std::io::ErrorKind::InvalidInput => Refusal::bad(e.to_string()),
         _ => Refusal::internal(e),
+    }
+}
+
+/// A kept project file that is not UTF-8 text is `409 unreadable`: it is
+/// not written over unread. Any other failure is as for a folder.
+fn unreadable_or_folder_refusal(e: std::io::Error) -> Refusal {
+    match e.kind() {
+        std::io::ErrorKind::InvalidData => Refusal::new(409, "unreadable", e.to_string()),
+        _ => folder_refusal(e),
     }
 }
 

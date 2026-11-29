@@ -626,19 +626,7 @@ function step(state: AppState, action: Action): AppState {
         project: {
           ...state.project,
           design: other.design,
-          steps: [
-            ...other.steps.map((old) => {
-              const now = state.project.steps.find((j) => j.id === old.id);
-              return now ? { ...now, regionIds: old.regionIds } : old;
-            }),
-            ...state.project.steps.filter(
-              (j) =>
-                !other.steps.some((old) => old.id === j.id) &&
-                j.regionIds.every((id) =>
-                  other.design?.regions.some((r) => r.id === id),
-                ),
-            ),
-          ],
+          steps: stepsAfterUndo(state.project.steps, other),
         },
         undo: action.type === "undoDrawing" ? rest : kept,
         redo: action.type === "undoDrawing" ? kept : rest,
@@ -652,6 +640,29 @@ function step(state: AppState, action: Action): AppState {
       });
     }
   }
+}
+
+/**
+ * The steps after the drawing goes back to `other`: the steps there are keep the order they have now, with their present
+ * settings; one made since is kept where its shapes are still in the drawing; one `other` has and the list lost goes back
+ * after the step that stood before it.
+ */
+function stepsAfterUndo(now: Project["steps"], other: Project): Project["steps"] {
+  const out = now.flatMap((step) => {
+    const old = other.steps.find((j) => j.id === step.id);
+    if (old) return [{ ...step, regionIds: old.regionIds }];
+    return step.regionIds.every((id) => other.design?.regions.some((r) => r.id === id)) ? [step] : [];
+  });
+  other.steps.forEach((old, i) => {
+    if (out.some((j) => j.id === old.id)) return;
+    let at = 0;
+    for (let k = i - 1; k >= 0; k--) {
+      const found = out.findIndex((j) => j.id === other.steps[k].id);
+      if (found >= 0) { at = found + 1; break; }
+    }
+    out.splice(at, 0, old);
+  });
+  return out;
 }
 
 /** The project with the drawing's scale and mirroring worked into its shapes. */

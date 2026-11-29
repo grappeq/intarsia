@@ -288,13 +288,6 @@ impl ToolProfile {
             // for a cell right under a pointed tip's path, where the height
             // has a kink that none of the other candidates finds reliably.
             add(-b / (2.0 * a));
-            // A rounding bit's underside has no slope to solve for: on a move
-            // that also changes height, try points along it.
-            if self.round > 0.0 && dz != 0.0 {
-                for k in 1..16 {
-                    add(k as f64 / 16.0);
-                }
-            }
             if self.slope > 0.0 && dz != 0.0 {
                 {
                     // d/dt [dz t + slope * sqrt(q)] = 0, with q = a t² + b t + c.
@@ -322,12 +315,98 @@ impl ToolProfile {
             }
         }
 
+        let at = |t: f64| {
+            let d = (a * t * t + b * t + c).max(0.0).sqrt();
+            self.height(d).map(|h| z0 + dz * t + h)
+        };
         let mut best: Option<f64> = None;
         for &t in &candidates[..n] {
-            let d = (a * t * t + b * t + c).max(0.0).sqrt();
-            if let Some(h) = self.height(d) {
-                let z = z0 + dz * t + h;
+            if let Some(z) = at(t) {
                 best = Some(best.map_or(z, |current: f64| current.min(z)));
+            }
+        }
+        // A rounding bit's underside has no slope to solve for: on a move
+        // that also changes height, look for the lowest point along each
+        // stretch where the tool covers the cell with its rounded part, then
+        // narrow in on it. Over the tip's flat the underside is the line of
+        // the move and its ends are candidates already. The error stays far
+        // below a hundredth of a millimetre however long the move, for the
+        // stretches, not the whole move, are sampled.
+        if a > 0.0 && self.round > 0.0 && dz != 0.0 {
+            let roots = |radius: f64| {
+                let disc = b * b - 4.0 * a * (c - radius * radius);
+                (disc > 0.0).then(|| {
+                    let root = disc.sqrt();
+                    ((-b - root) / (2.0 * a), (-b + root) / (2.0 * a))
+                })
+            };
+            if let Some((edge_in, edge_out)) = roots(self.radius) {
+                let (from, to) = (edge_in.max(0.0), edge_out.min(1.0));
+                let mut stretches = [(from, to), (1.0, 0.0)];
+                if let Some((flat_in, flat_out)) =
+                    roots(self.tip_radius).filter(|_| self.tip_radius > 0.0)
+                {
+                    stretches = [(from, flat_in.min(to)), (flat_out.max(from), to)];
+                }
+                // Nothing in a span can be lower than the lowest the tip gets
+                // there plus the least the underside is at the nearest the
+                // axis comes to the cell in it.
+                let floor = |lo: f64, hi: f64| {
+                    let t_near = (-b / (2.0 * a)).clamp(lo, hi);
+                    let near = (a * t_near * t_near + b * t_near + c).max(0.0).sqrt();
+                    (z0 + dz * lo).min(z0 + dz * hi) + self.height(near).unwrap_or(0.0)
+                };
+                for (from, to) in stretches {
+                    if from >= to || best.is_some_and(|best| floor(from, to) >= best) {
+                        continue;
+                    }
+                    const STEPS: usize = 8;
+                    let step = (to - from) / STEPS as f64;
+                    let mut samples = [f64::INFINITY; STEPS + 1];
+                    for (k, sample) in samples.iter_mut().enumerate() {
+                        *sample = at(from + step * k as f64).unwrap_or(f64::INFINITY);
+                    }
+                    // Where the underside rises after the closest approach and
+                    // falls again, there is a dip of its own beside the one at
+                    // the stretch's end: each sample lower than its neighbours
+                    // may sit beside a dip between them, so it is narrowed in
+                    // on, whichever end of the stretch it is at.
+                    for k in 0..=STEPS {
+                        let z = samples[k];
+                        let before = if k > 0 { samples[k - 1] } else { f64::INFINITY };
+                        let after = samples.get(k + 1).copied().unwrap_or(f64::INFINITY);
+                        if !z.is_finite() || z > before || z > after {
+                            continue;
+                        }
+                        let (mut lo, mut hi) = (
+                            from + step * k.saturating_sub(1) as f64,
+                            (from + step * (k + 1) as f64).min(to),
+                        );
+                        if best.is_some_and(|best| floor(lo, hi) >= best) {
+                            continue;
+                        }
+                        // Golden section: one evaluation to a round.
+                        const G: f64 = 0.381_966_011_250_105;
+                        let at_or_high = |t: f64| at(t).unwrap_or(f64::INFINITY);
+                        let (mut m1, mut m2) = (lo + G * (hi - lo), hi - G * (hi - lo));
+                        let (mut z1, mut z2) = (at_or_high(m1), at_or_high(m2));
+                        for _ in 0..10 {
+                            if z1 < z2 {
+                                hi = m2;
+                                (m2, z2) = (m1, z1);
+                                m1 = lo + G * (hi - lo);
+                                z1 = at_or_high(m1);
+                            } else {
+                                lo = m1;
+                                (m1, z1) = (m2, z2);
+                                m2 = hi - G * (hi - lo);
+                                z2 = at_or_high(m2);
+                            }
+                        }
+                        let z = z.min(z1).min(z2);
+                        best = Some(best.map_or(z, |current: f64| current.min(z)));
+                    }
+                }
             }
         }
         best
@@ -726,6 +805,52 @@ mod tests {
             let z = map.interpolate(x, y).unwrap();
             // Sampled up to half a cell off the path, where the cone is 0.04 higher.
             assert!((z - (-2.0 + 2.0 * t)).abs() < 0.06, "at {t}: {z}");
+        }
+    }
+
+    #[test]
+    fn a_sloped_corner_rounding_bit_move_matches_a_brute_force_sweep() {
+        let tool = ToolProfile::corner_round(8.0, 2.0, 3.0);
+        let (from, y) = ([3.0, 10.0], 6.0);
+        for degrees in [5.0f64, 10.0, 20.0, 45.0] {
+            let start = [from[0], from[1], -1.0];
+            let end = [23.0, from[1] + y, -1.0 - 20.0 * degrees.to_radians().tan()];
+            let mut map = HeightMap::new(40.0, 20.0, 0.1);
+            map.cut(&tool, start, end);
+            let (mut too_high, mut too_deep) = (0.0f64, 0.0f64);
+            // Only the cells the tool can reach are swept: the rest stay as they were.
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let [x, y] = map.centre(ix, iy);
+                    if x < 3.0 - 4.2 || x > 23.0 + 4.2 || y < 10.0 - 4.2 || y > 16.0 + 4.2 {
+                        assert_eq!(map.at(ix, iy), 0.0);
+                        continue;
+                    }
+                    let mut brute = 0.0f64;
+                    for k in 0..=3000 {
+                        let t = k as f64 / 3000.0;
+                        let p = [
+                            start[0] + (end[0] - start[0]) * t,
+                            start[1] + (end[1] - start[1]) * t,
+                            start[2] + (end[2] - start[2]) * t,
+                        ];
+                        if let Some(h) = tool.height((p[0] - x).hypot(p[1] - y)) {
+                            brute = brute.min(p[2] + h);
+                        }
+                    }
+                    let found = map.at(ix, iy) as f64;
+                    too_high = too_high.max(found - brute);
+                    too_deep = too_deep.max(brute - found);
+                }
+            }
+            assert!(
+                too_high < 0.01,
+                "at {degrees} degrees wood is left {too_high:.4} mm higher than the bit reaches"
+            );
+            assert!(
+                too_deep < 0.01,
+                "at {degrees} degrees wood is cut {too_deep:.4} mm deeper than the bit reaches"
+            );
         }
     }
 }

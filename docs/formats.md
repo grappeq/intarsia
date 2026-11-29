@@ -364,7 +364,7 @@ have their defaults.
 |---|---|
 | `type` | `flat` |
 | `pocketDepth` | Greater than 0. |
-| `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The wood above it is taken to be gone over the plug's blank, or over loose inserts. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
+| `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The wood above it is taken to be gone over the plug's blank, or over loose inserts. With loose inserts, a rapid descent where the tool would reach past the drawing grown by half `allowance`, as into an inside corner rounded off for the insert, stops at `plungeClearance` above the stock's surface instead, and the tool is fed down from there. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
 | `allowance` | Gap between insert and pocket wall all round. 0 or more. Half is added to the pocket and half taken off the insert. |
 | `tabs` | Leave tabs that hold whatever is cut out of the insert board (the loose inserts, or the plug) to it. Default false. |
 | `insertStyle` | `loose` (default): each shape is cut right through the board as its own piece, the same way up as it goes in (mirrored, to go in face down, where an end mill wider than the smallest has to cut it out: see `clearingToolIds`). `backer`: the shapes are left standing on a shared backer as one plug, mirrored, to be glued in face down. |
@@ -453,6 +453,8 @@ is then a quarter circle of that radius, ending level with the surface.
 In the G-code's header a corner-rounding bit is written as Fusion writes one: type
 `radius mill`, with `CR=` its corner radius and `TD=` its tip diameter. Whether the
 Carvera controller draws that type has not been checked.
+
+When a G-code file is read back (to check it or to simulate it), numbers are read as the post writes them: an optional minus, digits, and digits after a point if any, so no exponent (`1E1`), no plus sign, no bare point (`.5`, `5.`), and no `NaN` or `inf`; a word with such a number is refused.
 
 `task` for a drilling: a hole at the centre of each region, as wide as the tool.
 
@@ -550,7 +552,10 @@ text is Windows-1252 before AutoCAD 2007 (`AC1021`) and UTF-8 from it.
 - Entities read: `LINE`, `ARC`, `CIRCLE`, `ELLIPSE`, `LWPOLYLINE` and old-style
   `POLYLINE` with their bulges, and `SPLINE` (any degree, with weights; a spline given
   only by fit points is read as straight runs between them). Arcs and polylines drawn in a
-  mirrored plane (extrusion direction pointing down) are turned the right way.
+  mirrored plane (extrusion direction pointing down) are turned the right way; a `LINE`'s
+  points are in the drawing's own coordinates and are not. The frame points of a
+  spline-fit `POLYLINE` (vertex flag 16) are left out: only its curve is read. A text file
+  may start with a UTF-8 byte order mark.
 - The `ENTITIES` section is read, and the blocks its `INSERT`s place, from the `BLOCKS`
   section: moved, scaled (also mirrored), turned and in rows and columns as the `INSERT`
   says, and blocks in blocks to 16 deep. What is drawn on layer `0` in a block takes the
@@ -562,7 +567,7 @@ text is Windows-1252 before AutoCAD 2007 (`AC1021`) and UTF-8 from it.
   cannot hang the page. `HATCH`, dimensions and anything
   else not listed above are reported; text is reported as text.
 - Units come from `$INSUNITS`: inches, feet, millimetres, centimetres and metres. Without
-  it the numbers are taken as millimetres and the import says so. Curves are flattened to
+  it, or with a unit not listed, the numbers are taken as millimetres and the import says so. Curves are flattened to
   within 0.01 mm whatever the unit.
 - Lines, arcs and curves are joined end to end where their ends are within 0.01 mm, and
   the shapes are the areas between the closed outlines, exactly as for an SVG drawing

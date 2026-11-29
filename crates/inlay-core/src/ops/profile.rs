@@ -54,6 +54,9 @@ pub enum ProfileError {
 pub struct ProfileReport {
     /// Tabs left on each part, in the order the parts were given.
     pub tabs: Vec<usize>,
+    /// The wood of each tab: points along its track, from one end of what
+    /// is left standing to the other, half a millimetre apart at most.
+    pub tabs_at: Vec<Vec<Point>>,
 }
 
 /// Appends the moves that cut `parts` out. The tool must already be loaded
@@ -197,6 +200,15 @@ pub fn follow(
                     _ => Vec::new(),
                 };
                 tabs_left += tabs.len();
+                report.tabs_at.extend(tabs.iter().map(|&(from, to)| {
+                    // The stretch less the half of the tool that cuts into
+                    // each end.
+                    let (a, b) = (from + p.tool_diameter / 2.0, to - p.tool_diameter / 2.0);
+                    let n = ((b - a) / 0.5).ceil().max(1.0) as usize;
+                    (0..=n)
+                        .map(|k| point_at(&stations, a + (b - a) * k as f64 / n as f64))
+                        .collect()
+                }));
                 if roughed > p.start + 1e-9 {
                     // What was left on the wall, in one pass down its whole height.
                     let needed = if p.ramp > 0.0 {
@@ -332,6 +344,22 @@ fn stations(ring: &Ring, start: usize) -> Vec<(Point, f64)> {
         out.push((b, along));
     }
     out
+}
+
+/// The point `along` mm round the ring from its first station.
+fn point_at(stations: &[(Point, f64)], along: f64) -> Point {
+    for pair in stations.windows(2) {
+        let ((a, s0), (b, s1)) = (pair[0], pair[1]);
+        if along <= s1 {
+            let t = if s1 > s0 {
+                ((along - s0) / (s1 - s0)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        }
+    }
+    stations.last().map_or([0.0, 0.0], |s| s.0)
 }
 
 /// Stretches of the outline, as distances along it, over which the tool
@@ -535,6 +563,20 @@ mod tests {
         let (moves, report) = run(std::slice::from_ref(&part), &params(true));
         // 212 mm round the tool's track at 40 mm apart: six tabs.
         assert_eq!(report.tabs, [6]);
+        // Each is said where it is: on the track, the tool's radius out,
+        // as long as a tab is wide.
+        assert_eq!(report.tabs_at.len(), 6);
+        for tab in &report.tabs_at {
+            for at in tab {
+                assert!(
+                    (part.distance_to_boundary(*at) - 1.5).abs() < 0.01,
+                    "{at:?}"
+                );
+                assert!(!part.contains(*at));
+            }
+            let along: f64 = tab.windows(2).map(|w| distance(w[0], w[1])).sum();
+            assert!((along - 4.0).abs() < 0.01, "{tab:?}");
+        }
         let cuts = feeds(&moves);
         // Level cutting moves at the tab height on the last pass only.
         let mut tab_length = 0.0;

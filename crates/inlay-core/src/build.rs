@@ -11,8 +11,8 @@ use crate::analysis::{self, Fit, PlugFrame};
 use crate::feeds;
 use crate::gcode::{self, Interpreted};
 use crate::geom::boolean::{difference, intersection, union};
-use crate::geom::offset::{close, offset, open, total_area};
-use crate::geom::{distance, Point, Region};
+use crate::geom::offset::{close, offset, open, stroke, total_area};
+use crate::geom::{distance, point_segment_distance, Point, Region};
 use crate::ops::chamfer::{self, EdgeBit, EdgePlan, EdgeSpec};
 use crate::ops::pass_count;
 use crate::ops::clear::{centres, clear_centres, finish_walls, raster_centres, ClearParams};
@@ -457,15 +457,30 @@ pub fn build_with(
             num(thickness)
         ));
     } else if depth >= thickness && !loose && !through_stock {
+        // A V-bit has no such choice: it does not cut through the stock.
+        let v_bit = match &step.task {
+            Task::Contour {
+                tool_id: Some(id), ..
+            } => project
+                .tools
+                .iter()
+                .find(|t| &t.id == id && t.kind == ToolKind::VBit),
+            _ => None,
+        };
         errors.push(match part {
             _ if plain => format!(
                 "The cut is {} mm deep but the stock is only {} mm thick.{}",
                 num(depth),
                 num(thickness),
-                if matches!(&step.task, Task::Contour { .. } | Task::Drill { .. }) {
-                    " To cut right through, choose \"through the stock\"."
-                } else {
-                    ""
+                match v_bit {
+                    Some(tool) => format!(
+                        " \"{}\" is a V-bit, which does not cut through the stock: make the cut shallower.",
+                        tool.name
+                    ),
+                    None if matches!(&step.task, Task::Contour { .. } | Task::Drill { .. }) => {
+                        " To cut right through, choose \"through the stock\".".into()
+                    }
+                    None => String::new(),
                 }
             ),
             Part::Pocket => format!(
@@ -720,12 +735,16 @@ pub fn build_with(
         }
     };
     let cut = match cut {
-        Some(cut) if lowered > 0.0 => Some(lower_pocket(
-            cut,
-            lowered,
-            Setup::of(project, step).safe_height,
-            inlay_blank(&regions, &step.task),
-        )),
+        Some(cut) if lowered > 0.0 => {
+            let (blank, cleared) = inlay_blank(&regions, &cut.pocket, &step.task);
+            Some(lower_pocket(
+                cut,
+                lowered,
+                Setup::of(project, step),
+                blank,
+                &cleared,
+            ))
+        }
         other => other,
     };
     // Where the pocket ends up shallower than the plug needs to go in.
@@ -1961,8 +1980,8 @@ fn flat_insert<'a>(
             num(tool.diameter / 2.0)
         ));
     }
+    let without = report.tabs.iter().filter(|n| **n == 0).count();
     if tabbed {
-        let without = report.tabs.iter().filter(|n| **n == 0).count();
         if without > 0 {
             ctx.before.push(format!(
                 "Hold {} down with tape: {} too small for tabs and will come loose on the last pass.",
@@ -1986,6 +2005,31 @@ fn flat_insert<'a>(
         ctx.before.push(
             "Hold the inserts down with tape: without tabs they come loose on the last pass and can be thrown by the tool.".into(),
         );
+    }
+    // What comes loose besides the inserts without tabs: the waste in
+    // their holes.
+    let rings: Vec<Vec<Point>> = parts
+        .iter()
+        .flat_map(|part| offset(std::slice::from_ref(part), params.tool_diameter / 2.0))
+        .flat_map(|track| track.rings().cloned().collect::<Vec<_>>())
+        .collect();
+    let slugs = freed(
+        (width, height),
+        &rings,
+        &[],
+        params.tool_diameter / 2.0,
+        &report.tabs_at,
+    )
+    .saturating_sub(without);
+    if slugs > 0 {
+        ctx.before.push(format!(
+            "Hold the waste in the inserts' holes down with tape: {} cut round without a tab and will come loose on the last pass.",
+            if slugs == 1 {
+                "one piece is".to_string()
+            } else {
+                format!("{slugs} pieces are")
+            }
+        ));
     }
     ctx.before.push(format!(
         "Put a spoilboard under the insert board: the cut goes {} mm past its bottom.",
@@ -2840,6 +2884,86 @@ fn cuts_loose(project: &Project, through: &[Region]) -> bool {
         > 1
 }
 
+/// How many pieces a cut right through a `width` × `height` board frees
+/// from the rest. The tool's centre runs round `rings` and along `lines`,
+/// taking out `radius` on either side, but for the tabs, each given as
+/// points along the track it leaves standing: a tab holds together what
+/// runs beside it on either side.
+fn freed(
+    (width, height): (f64, f64),
+    rings: &[Vec<Point>],
+    lines: &[Vec<Point>],
+    radius: f64,
+    tabs: &[Vec<Point>],
+) -> usize {
+    let board = Region::new(vec![
+        [0.0, 0.0],
+        [width, 0.0],
+        [width, height],
+        [0.0, height],
+    ]);
+    let mut cut = stroke(rings, true, radius);
+    cut.extend(stroke(lines, false, radius));
+    // Slivers thinner than the simulation sees are not pieces.
+    let pieces: Vec<Region> = difference(&board, &cut)
+        .into_iter()
+        .filter(|r| r.area() > 0.01)
+        .collect();
+    let mut held: Vec<usize> = (0..pieces.len()).collect();
+    fn root(held: &mut [usize], mut i: usize) -> usize {
+        while held[i] != i {
+            held[i] = held[held[i]];
+            i = held[i];
+        }
+        i
+    }
+    // Each ring of each piece with the box round it: only those near a tab
+    // are measured, though the stock round the parts has a ring for each.
+    let reach = radius + 0.05;
+    let rings_of: Vec<Vec<(&Vec<Point>, [f64; 4])>> = pieces
+        .iter()
+        .map(|piece| {
+            piece
+                .rings()
+                .map(|ring| {
+                    (
+                        ring,
+                        extent(&[Region::new(ring.clone())]).unwrap_or_default(),
+                    )
+                })
+                .collect()
+        })
+        .collect();
+    let near = |i: usize, q: Point| {
+        rings_of[i].iter().any(|(ring, b)| {
+            q[0] > b[0] - reach
+                && q[0] < b[2] + reach
+                && q[1] > b[1] - reach
+                && q[1] < b[3] + reach
+                && (0..ring.len())
+                    .any(|k| point_segment_distance(q, ring[k], ring[(k + 1) % ring.len()]) < reach)
+        })
+    };
+    for tab in tabs {
+        // The pieces whose edge runs beside the tab, along half of it at
+        // least: a corner that touches it by a hair is not held.
+        let mut beside = (0..pieces.len()).filter(|&i| {
+            let along = tab.iter().filter(|q| near(i, **q)).count();
+            2 * along >= tab.len().max(1)
+        });
+        if let Some(first) = beside.next() {
+            for other in beside {
+                let (a, b) = (root(&mut held, first), root(&mut held, other));
+                held[a] = b;
+            }
+        }
+    }
+    let apart = (0..pieces.len())
+        .filter(|&i| root(&mut held, i) == i)
+        .count();
+    apart.saturating_sub(1)
+}
+
 /// The rectangle a facing covers: the whole stock without shapes, else the
 /// rectangle around the shapes grown by the margin.
 fn facing_rect(regions: &[Region], stock: (f64, f64), margin: f64) -> [f64; 4] {
@@ -3120,15 +3244,41 @@ fn facing(
 /// The pocket of an inlay worked out at the surface, lowered by `start` into
 /// a surface below it: every move but those at the travel height, which
 /// stays where it is. Its file alone is simulated with the wood above that
-/// surface gone over `blank`.
-fn lower_pocket(mut cut: Cut, start: f64, safe: f64, blank: Vec<Region>) -> Cut {
+/// surface gone over `blank`. A rapid comes down into it only where all the
+/// tool that is below the stock's surface is over `cleared`, where that wood
+/// is surely gone, give or take how far the path may lie off its track;
+/// elsewhere it stops at the plunge height above the surface, and the
+/// plunge feed that follows takes the tool on down.
+fn lower_pocket(
+    mut cut: Cut,
+    start: f64,
+    setup: Setup,
+    blank: Vec<Region>,
+    cleared: &[Region],
+) -> Cut {
+    let safe = setup.safe_height;
+    let above = setup.plunge_clearance.min(safe);
+    let profiles: HashMap<u32, ToolProfile> = cut
+        .tools
+        .iter()
+        .map(|t| (t.number, ToolProfile::of(&t.tool)))
+        .collect();
+    let mut tool: Option<&ToolProfile> = None;
     for m in &mut cut.moves {
         match m {
-            Move::Rapid { to } | Move::Feed { to, .. } | Move::Arc { to, .. }
-                if to[2] < safe - 1e-9 =>
-            {
-                to[2] -= start
+            Move::ToolChange { number } => tool = profiles.get(number),
+            Move::Rapid { to } if to[2] < safe - 1e-9 => {
+                to[2] -= start;
+                let reach = tool.map_or(f64::INFINITY, |t| reach_at(t, -to[2]));
+                let at = [to[0], to[1]];
+                let over = cleared
+                    .iter()
+                    .any(|r| r.contains(at) && r.distance_to_boundary(at) >= reach - ROUNDING_ROOM);
+                if to[2] < above && !over {
+                    to[2] = above;
+                }
             }
+            Move::Feed { to, .. } | Move::Arc { to, .. } if to[2] < safe - 1e-9 => to[2] -= start,
             _ => {}
         }
     }
@@ -3136,11 +3286,26 @@ fn lower_pocket(mut cut: Cut, start: f64, safe: f64, blank: Vec<Region>) -> Cut 
     cut
 }
 
+/// How far from its axis a tool reaches at `height` above its tip, mm.
+fn reach_at(tool: &ToolProfile, height: f64) -> f64 {
+    if tool.slope > 0.0 && tool.round == 0.0 {
+        (tool.tip_radius + height.max(0.0) / tool.slope).min(tool.radius)
+    } else {
+        tool.radius
+    }
+}
+
 /// What of an inlay rests on the surface its pocket is cut into: the plug's
 /// blank, the rectangle around the shapes grown by its margin, or loose
-/// inserts, inside their pockets. A little over for the grid the simulation
-/// runs on.
-fn inlay_blank(regions: &[Region], task: &Task) -> Vec<Region> {
+/// inserts, inside their pockets. The wood above must be gone over it.
+///
+/// Gives where the file alone is simulated with that wood gone, a little
+/// over for the grid the simulation runs on: the blank, or the pockets the
+/// tools cut, `pocket`, rounded inside corners and all. And where it is
+/// surely gone, for the tools to come down fast into: the blank, or the
+/// drawing grown by half the allowance, as an earlier pocket with sharp
+/// inside corners may have left it.
+fn inlay_blank(regions: &[Region], pocket: &[Region], task: &Task) -> (Vec<Region>, Vec<Region>) {
     let margin = match task {
         Task::Vcarve { plug_margin, .. } => *plug_margin,
         Task::Flat {
@@ -3148,10 +3313,12 @@ fn inlay_blank(regions: &[Region], task: &Task) -> Vec<Region> {
             insert_margin,
             ..
         } => *insert_margin,
-        Task::Flat { allowance, .. } => return offset(regions, allowance / 2.0 + 0.2),
+        Task::Flat { allowance, .. } => {
+            return (offset(pocket, 0.2), offset(regions, allowance / 2.0))
+        }
         _ => 0.0,
     };
-    match extent(regions) {
+    let blank = match extent(regions) {
         Some([x0, y0, x1, y1]) => {
             let m = margin + 0.2;
             vec![Region::new(vec![
@@ -3162,7 +3329,8 @@ fn inlay_blank(regions: &[Region], task: &Task) -> Vec<Region> {
             ])]
         }
         None => Vec::new(),
-    }
+    };
+    (blank.clone(), blank)
 }
 
 /// How much wider than the tool the wood counted as gone above a start
@@ -3289,6 +3457,69 @@ fn contour(
         ));
         return None;
     }
+    // What the tool cannot reach of the outlines: a hole or a gap narrower
+    // than it, cut outside, a neck or a corner, cut inside. Corners rounded
+    // to its radius go without saying; what lies further from where it runs
+    // is said, as a pocket says what it cannot cut. Shape by shape: what
+    // the tool leaves of each, and how much that differs from it.
+    let mut reached: Vec<Region> = Vec::new();
+    let mut missed = 0.0;
+    let mut beyond = 0.0;
+    for (region, track) in regions.iter().zip(&tracks) {
+        match side {
+            Side::Outside => {
+                let kept = offset(track, -radius);
+                missed += total_area(&kept) - region.area();
+                beyond += offset(&kept, -radius)
+                    .iter()
+                    .map(|deep| total_area(&difference(deep, std::slice::from_ref(region))))
+                    .sum::<f64>();
+                reached.extend(kept);
+            }
+            Side::Inside => {
+                let opened = offset(track, radius);
+                missed += region.area() - total_area(&opened);
+                beyond += total_area(&difference(region, &offset(&opened, radius)));
+                reached.extend(opened);
+            }
+            Side::On => {}
+        }
+    }
+    let short = beyond > 0.01;
+    if short {
+        let who = if engraving {
+            format!("\"{}\" at this depth", tool.name)
+        } else {
+            format!("\"{}\"", tool.name)
+        };
+        // A V-bit's width at a depth is any number: to a hundredth.
+        let round = |v: f64| {
+            if engraving {
+                num((v * 100.0).round() / 100.0)
+            } else {
+                num(v)
+            }
+        };
+        let area = num((missed.max(0.0) * 10.0).round() / 10.0);
+        ctx.warnings.push(if side == Side::Outside {
+            format!(
+                "{area} mm² is left on the shapes: {who} rounds their inside corners to a {} mm radius and cannot enter a hole or a gap narrower than {} mm. What is cut is dashed on the drawing.",
+                round(radius),
+                round(2.0 * radius)
+            )
+        } else {
+            format!(
+                "{area} mm² of the shapes is not cut: {who} rounds inside corners to a {} mm radius and cannot enter anything narrower than {} mm. What is cut is dashed on the drawing.",
+                round(radius),
+                round(2.0 * radius)
+            )
+        });
+    }
+    let cuttable = if short {
+        outlines(&reached)
+    } else {
+        Vec::new()
+    };
 
     let setup = ctx.setup();
     let thickness = ctx.project.base.thickness;
@@ -3360,6 +3591,7 @@ fn contour(
                 lines: vec![(lines.to_vec(), above, start)],
             }),
             lines: lines.to_vec(),
+            cuttable,
             ..Cut::default()
         });
     }
@@ -3427,9 +3659,34 @@ fn contour(
             .push("The outlines are too short for tabs, so none are left.".into());
     }
     if through {
-        // A line frees nothing by itself.
         if !regions.is_empty() && (!tabs || left == 0) {
             ctx.before.push("Hold what the cut frees down with tape: without tabs it comes loose on the last pass and can be thrown by the tool.".into());
+        } else {
+            // With tabs, what is cut round without one all the same: the
+            // waste in a hole, an island, a part too small for tabs. A line
+            // frees nothing by itself, but one that crosses itself, another
+            // line or an outline closes round wood.
+            let rings: Vec<Vec<Point>> = tracks
+                .iter()
+                .flatten()
+                .flat_map(|t| t.rings().cloned())
+                .collect();
+            let stock = ctx
+                .project
+                .design
+                .as_ref()
+                .map_or((0.0, 0.0), |d| d.placed_size());
+            let loose = freed(stock, &rings, lines, radius, &report.tabs_at);
+            if loose > 0 {
+                ctx.before.push(format!(
+                    "Hold what the cut frees down with tape: {} cut round without a tab and will come loose on the last pass.",
+                    if loose == 1 {
+                        "one piece is".to_string()
+                    } else {
+                        format!("{loose} pieces are")
+                    }
+                ));
+            }
         }
         ctx.before.push(format!(
             "Put a spoilboard under the stock: the cut goes {} mm past its bottom.",
@@ -3457,6 +3714,7 @@ fn contour(
             lines: vec![(lines.to_vec(), tool.diameter + ROUNDING_ROOM, start)],
         }),
         lines: lines.to_vec(),
+        cuttable,
         ..Cut::default()
     })
 }
@@ -3513,6 +3771,9 @@ struct Hole {
     /// Whether the centre lies within the outline: not so for a shape bent
     /// round it, like a C.
     inside: bool,
+    /// Whether the centre lies in a hole of the shape's own, as a ring's or
+    /// a frame's does.
+    hollow: bool,
 }
 
 impl Hole {
@@ -3534,9 +3795,11 @@ impl Hole {
             [(x0 + x1) / 2.0, (y0 + y1) / 2.0]
         };
         let outline = Region::new(ring.clone());
+        let inside = outline.contains(at);
         Hole {
             at,
-            inside: outline.contains(at),
+            inside,
+            hollow: inside && !region.contains(at),
             near: outline.distance_to_boundary(at),
             far: ring.iter().map(|p| distance(at, *p)).fold(0.0, f64::max),
         }
@@ -3734,6 +3997,16 @@ fn drill(
             if astray == 1 { "its" } else { "their" },
             if astray == 1 { "its hole lands" } else { "their holes land" },
             if astray == 1 { "it" } else { "them" }
+        ));
+    }
+    let hollow = holes.iter().filter(|h| h.hollow).count();
+    if hollow > 0 {
+        ctx.warnings.push(format!(
+            "{} hollow at {} centre of area, so {} in the hollow, outside {}. Draw a circle where the hole is to be.",
+            some_of(hollow, holes.len(), "shape", "shapes"),
+            if hollow == 1 { "its" } else { "their" },
+            if hollow == 1 { "its hole lands" } else { "their holes land" },
+            if hollow == 1 { "it" } else { "them" }
         ));
     }
     let drawn: Vec<f64> = holes
@@ -6964,6 +7237,23 @@ pub(crate) mod tests {
         let said = reasons(&engraving(Side::On, None, 0.0, true));
         assert!(said.contains("does not cut through the stock"), "{said}");
         assert!(said.contains("leaves no tabs"), "{said}");
+        // Deeper than the stock, it is not offered a cut through it.
+        let mut deep = engraving(Side::On, Some(20.0), 0.0, false);
+        deep.base.thickness = 18.0;
+        assert_eq!(
+            reasons(&deep),
+            "The cut is 20 mm deep but the stock is only 18 mm thick. \"60° V-groove Ø12 S6\" is a V-bit, which does not cut through the stock: make the cut shallower."
+        );
+        // An end mill is.
+        let mut milled = deep.clone();
+        if let Task::Contour { tool_id, .. } = &mut milled.steps[0].task {
+            *tool_id = Some("t-endmill".into());
+        }
+        let said = reasons(&milled);
+        assert!(
+            said.contains("To cut right through, choose \"through the stock\"."),
+            "{said}"
+        );
         // No deeper than its cone is high: 1.45 mm of slope at 30° a side.
         let mut narrow = engraving(Side::On, Some(3.0), 0.0, false);
         narrow.tools[1].diameter = 3.0;
@@ -7594,6 +7884,81 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_flat_inlay_from_a_start_depth_comes_down_fast_only_where_the_drawing_is() {
+        // An L with arms 5 mm wide, cleared by a 6 mm end mill and then a
+        // 3.175 mm one, whose radius rounds the inside corner: the pocket
+        // reaches past the drawing there, and the 6 mm one goes into it.
+        let drawing = vec![
+            [25.0, 5.0],
+            [45.0, 5.0],
+            [45.0, 10.0],
+            [30.0, 10.0],
+            [30.0, 35.0],
+            [25.0, 35.0],
+        ];
+        let at = |start: f64| {
+            let mut p = project();
+            p.base.thickness = 12.0;
+            let mut wide = end_mill();
+            wide.id = "t-wide".into();
+            wide.name = "6 mm".into();
+            wide.diameter = 6.0;
+            p.tools.push(wide);
+            p.design.as_mut().unwrap().regions = vec![DesignRegion {
+                open: false,
+                id: 1,
+                color: None,
+                layer: 0,
+                outer: drawing.clone(),
+                holes: vec![],
+            }];
+            p.steps[0].region_ids = vec![1];
+            if let Task::Flat {
+                clearing_tool_ids, ..
+            } = &mut p.steps[0].task
+            {
+                *clearing_tool_ids = vec!["t-wide".into(), "t-endmill".into()];
+            }
+            set_inlay_start(&mut p, start);
+            p
+        };
+        assert_eq!(preview(&at(0.0), "j", Part::Pocket).unwrap().problems, []);
+        // Its file alone is simulated with the wood above gone over the
+        // pocket it cuts, rounded corners and all.
+        let lowered = preview(&at(2.5), "j", Part::Pocket).unwrap();
+        assert_eq!(lowered.problems, []);
+        // Were the wood above gone over the drawing only, as an earlier
+        // pocket with sharp inside corners leaves it, no rapid goes into
+        // what stands.
+        let mut built = lowered.built.clone();
+        built.gone = Some(Gone::over(
+            &offset(&[Region::new(drawing.clone())], 0.2),
+            2.5,
+        ));
+        assert_eq!(simulated(built).problems, []);
+        // Where the drawing is, the tools still come down fast to 1 mm above
+        // the start.
+        // Every such rapid comes down over the drawing itself, never into
+        // the rounded corner beyond it, and there is one.
+        let region = Region::new(drawing.clone());
+        let fast: Vec<_> = lowered
+            .built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| s.rapid && s.to[2] < s.from[2] && (s.to[2] + 1.5).abs() < 1e-9)
+            .collect();
+        assert!(!fast.is_empty());
+        for s in fast {
+            assert!(
+                region.contains([s.to[0], s.to[1]]),
+                "rapid down to {:?} is off the drawing",
+                s.to
+            );
+        }
+    }
+
+    #[test]
     fn a_chamfer_can_shape_an_edge_below_the_surface() {
         let chamfer = |start_depth: f64, side: Side| {
             let mut p = op_project(Task::Chamfer {
@@ -7765,6 +8130,272 @@ pub(crate) mod tests {
         };
         let reasons = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
         assert!(reasons.contains("through the stock"), "{reasons}");
+    }
+
+    /// A through contour with tabs on the test board's rectangle, 6 mm stock.
+    fn tabbed_through(side: Side) -> Project {
+        let mut p = op_project(Task::Contour {
+            side,
+            depth: None,
+            start_depth: 0.0,
+            tabs: true,
+            tool_id: Some("t-endmill".into()),
+        });
+        p.base.thickness = 6.0;
+        p
+    }
+
+    /// A square hole `side` mm wide in the middle of the rectangle.
+    fn square_hole(p: &mut Project, side: f64) {
+        let (x0, x1, y0, y1) = (
+            20.0 - side / 2.0,
+            20.0 + side / 2.0,
+            15.0 - side / 2.0,
+            15.0 + side / 2.0,
+        );
+        p.design.as_mut().unwrap().regions[0].holes =
+            vec![vec![[x0, y0], [x0, y1], [x1, y1], [x1, y0]]];
+    }
+
+    fn tape(p: &Project) -> Option<String> {
+        build(p, "j", Part::Pocket)
+            .unwrap()
+            .before
+            .into_iter()
+            .find(|w| w.contains("tape"))
+    }
+
+    #[test]
+    fn a_tabbed_contour_through_the_stock_says_what_it_cuts_free_without_a_tab() {
+        // The part alone is held by its tabs.
+        assert_eq!(tape(&tabbed_through(Side::Outside)), None);
+        // The waste in its hole, cut outside, and the island in it, cut
+        // inside, are cut round without one: the waste wider than the tool
+        // twice over, the island narrow enough to leave the wood round it
+        // whole, and held.
+        for (side, width) in [(Side::Outside, 10.0), (Side::Inside, 4.0)] {
+            let mut p = tabbed_through(side);
+            square_hole(&mut p, width);
+            assert_eq!(
+                tape(&p).as_deref(),
+                Some("Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass."),
+                "{side:?}"
+            );
+        }
+        // A hole the tool takes out whole leaves nothing to come loose.
+        let mut p = tabbed_through(Side::Outside);
+        square_hole(&mut p, 4.0);
+        assert_eq!(tape(&p), None);
+        // A part too small for tabs, beside one that has them: with the
+        // waste in the hole, two pieces.
+        let mut p = tabbed_through(Side::Outside);
+        square_hole(&mut p, 10.0);
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
+            id: 2,
+            color: None,
+            layer: 0,
+            outer: vec![[52.0, 30.0], [55.0, 30.0], [55.0, 33.0], [52.0, 33.0]],
+            holes: vec![],
+        });
+        p.steps[0].region_ids = vec![0, 2];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(
+            built.warnings.iter().any(|w| w.contains("tabs 4 mm wide")),
+            "{:?}",
+            built.warnings
+        );
+        assert_eq!(
+            tape(&p).as_deref(),
+            Some("Hold what the cut frees down with tape: 2 pieces are cut round without a tab and will come loose on the last pass.")
+        );
+        // Not right through, nothing comes loose.
+        if let Task::Contour { depth, .. } = &mut p.steps[0].task {
+            *depth = Some(3.0);
+        }
+        assert_eq!(tape(&p), None);
+    }
+
+    #[test]
+    fn a_tab_holds_what_runs_beside_it_and_not_what_touches_its_end() {
+        let across = vec![vec![[20.0, -1.0], [20.0, 21.0]]];
+        let tab =
+            |from: f64| -> Vec<Point> { (0..=8).map(|k| [20.0, from + 0.5 * k as f64]).collect() };
+        // A slot right across the board leaves two pieces: one comes loose.
+        assert_eq!(freed((40.0, 20.0), &[], &across, 1.0, &[]), 1);
+        // A tab across it holds them together.
+        assert_eq!(freed((40.0, 20.0), &[], &across, 1.0, &[tab(8.0)]), 0);
+        // One that only just reaches the board does not.
+        assert_eq!(freed((40.0, 20.0), &[], &across, 1.0, &[tab(19.5)]), 1);
+        // Nor does a slot that does not cross the board free anything.
+        assert_eq!(
+            freed(
+                (40.0, 20.0),
+                &[],
+                &[vec![[20.0, 5.0], [20.0, 15.0]]],
+                1.0,
+                &[]
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn tabs_on_two_different_parts_each_hold_their_own_part() {
+        let square = |x: f64| vec![[x, 10.0], [x + 10.0, 10.0], [x + 10.0, 20.0], [x, 20.0]];
+        let rings = [square(5.0), square(30.0)];
+        // A tab along the left side of a square, across the cut that is there.
+        let tab = |x: f64| -> Vec<Point> { (0..=8).map(|k| [x, 13.0 + 0.5 * k as f64]).collect() };
+        let freed_with = |tabs: &[Vec<Point>]| freed((50.0, 30.0), &rings, &[], 1.0, tabs);
+        assert_eq!(freed_with(&[]), 2);
+        assert_eq!(freed_with(&[tab(5.0)]), 1);
+        assert_eq!(freed_with(&[tab(30.0)]), 1);
+        assert_eq!(freed_with(&[tab(5.0), tab(30.0)]), 0);
+    }
+
+    #[test]
+    fn a_line_cut_through_the_stock_says_what_it_closes_round() {
+        let slot = |points: Vec<[f64; 2]>| {
+            with_line(
+                op_project(Task::Contour {
+                    side: Side::On,
+                    depth: None,
+                    start_depth: 0.0,
+                    tabs: false,
+                    tool_id: Some("t-endmill".into()),
+                }),
+                points,
+                &[5],
+            )
+        };
+        let one = "Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass.";
+        // Round a square and on across its first side: the square comes loose.
+        let crossing = slot(vec![
+            [10.0, 10.0],
+            [30.0, 10.0],
+            [30.0, 22.0],
+            [18.0, 22.0],
+            [18.0, 6.0],
+        ]);
+        let built = build(&crossing, "j", Part::Pocket).unwrap();
+        assert!(cuts(&built).iter().any(|q| q[2] <= -built.stock.thickness));
+        assert_eq!(tape(&crossing).as_deref(), Some(one));
+        // So does the stock on either side of a slot right across it.
+        assert_eq!(
+            tape(&slot(vec![[-2.0, 15.0], [62.0, 15.0]])).as_deref(),
+            Some(one)
+        );
+        // Left open, the line frees nothing.
+        assert_eq!(
+            tape(&slot(vec![
+                [10.0, 10.0],
+                [30.0, 10.0],
+                [30.0, 22.0],
+                [18.0, 22.0]
+            ])),
+            None
+        );
+    }
+
+    #[test]
+    fn a_contour_says_what_it_cannot_reach_of_the_outlines() {
+        let contour = |side: Side| {
+            op_project(Task::Contour {
+                side,
+                depth: Some(3.0),
+                start_depth: 0.0,
+                tabs: false,
+                tool_id: Some("t-endmill".into()),
+            })
+        };
+        // Square corners rounded to the tool are what a contour does: unsaid.
+        for side in [Side::Outside, Side::Inside] {
+            let built = build(&contour(side), "j", Part::Pocket).unwrap();
+            assert_eq!(built.warnings, Vec::<String>::new(), "{side:?}");
+            assert!(built.cuttable.is_empty());
+        }
+        // Outside, a hole the tool cannot enter is left standing, and said.
+        let mut p = contour(Side::Outside);
+        square_hole(&mut p, 2.0);
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(!cuts(&built)
+            .iter()
+            .any(|q| distance([q[0], q[1]], [20.0, 15.0]) < 2.0));
+        assert_eq!(
+            built.warnings,
+            ["4 mm² is left on the shapes: \"Ø3.175×22 1F Downcut\" rounds their inside corners to a 1.588 mm radius and cannot enter a hole or a gap narrower than 3.175 mm. What is cut is dashed on the drawing."]
+        );
+        // What is cut is drawn: the rectangle, without its hole.
+        assert_eq!(built.cuttable.len(), 1);
+        // One it can enter is cut.
+        let mut p = contour(Side::Outside);
+        square_hole(&mut p, 8.0);
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(built.warnings, Vec::<String>::new());
+        assert!(cuts(&built)
+            .iter()
+            .any(|q| distance([q[0], q[1]], [20.0, 15.0]) < 3.0));
+        // Inside, a neck narrower than the tool between two squares.
+        let mut p = contour(Side::Inside);
+        p.design.as_mut().unwrap().regions[0].outer = vec![
+            [10.0, 10.0],
+            [20.0, 10.0],
+            [20.0, 14.0],
+            [30.0, 14.0],
+            [30.0, 10.0],
+            [40.0, 10.0],
+            [40.0, 20.0],
+            [30.0, 20.0],
+            [30.0, 16.0],
+            [20.0, 16.0],
+            [20.0, 20.0],
+            [10.0, 20.0],
+        ];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(!cuts(&built).iter().any(|q| q[0] > 21.0 && q[0] < 29.0));
+        assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
+        assert!(
+            built.warnings[0].contains(" mm² of the shapes is not cut: \"Ø3.175×22 1F Downcut\" rounds inside corners to a 1.588 mm radius and cannot enter anything narrower than 3.175 mm."),
+            "{:?}",
+            built.warnings
+        );
+        assert_eq!(built.cuttable.len(), 2);
+    }
+
+    #[test]
+    fn the_waste_in_a_loose_insert_s_hole_is_said_to_come_loose() {
+        let insert = |hole: bool, with_tabs: bool| {
+            let mut p = project();
+            if hole {
+                square_hole(&mut p, 10.0);
+            }
+            if let Task::Flat { tabs, .. } = &mut p.steps[0].task {
+                *tabs = with_tabs;
+            }
+            build(&p, "j", Part::Plug).unwrap().before
+        };
+        let waste = "Hold the waste in the inserts' holes down with tape: one piece is cut round without a tab and will come loose on the last pass.";
+        // Held by tabs, the inserts need no tape.
+        assert!(!insert(false, true).iter().any(|w| w.contains("tape")));
+        let before = insert(true, true);
+        assert!(before.iter().any(|w| w == waste), "{before:?}");
+        assert_eq!(
+            before.iter().filter(|w| w.contains("tape")).count(),
+            1,
+            "{before:?}"
+        );
+        // Without tabs, the inserts and the waste in the hole both.
+        let before = insert(true, false);
+        assert!(before.iter().any(|w| w == waste), "{before:?}");
+        assert!(
+            before
+                .iter()
+                .any(|w| w.starts_with("Hold the inserts down with tape")),
+            "{before:?}"
+        );
+        assert!(!insert(false, false)
+            .iter()
+            .any(|w| w.starts_with("Hold the waste")));
     }
 
     #[test]
@@ -8912,6 +9543,35 @@ pub(crate) mod tests {
             .warnings
             .join(" ")
             .contains("bent round"));
+
+        // A shape with a hole of its own round its centre of area, a frame,
+        // is drilled there, in the hole, and is told so.
+        let mut p = drill_project(Some(4.0), 0.0);
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
+            id: 16,
+            color: None,
+            layer: 0,
+            outer: crate::geom::fixtures::rect(10.0, 10.0, 40.0, 30.0),
+            holes: vec![crate::geom::fixtures::rect_cw(20.0, 15.0, 30.0, 25.0)],
+        });
+        p.steps[0].region_ids = vec![16];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(cuts(&built)
+            .iter()
+            .all(|q| distance([q[0], q[1]], [25.0, 20.0]) < 0.002));
+        let notes = built.warnings.join(" | ");
+        assert!(
+            notes.contains("The shape is hollow at its centre of area, so its hole lands in the hollow, outside it."),
+            "{notes}"
+        );
+        assert!(!notes.contains("bent round"), "{notes}");
+        // A hole beside the centre of area is not in the way.
+        let design = p.design.as_mut().unwrap();
+        let frame = design.regions.iter_mut().find(|r| r.id == 16).unwrap();
+        frame.holes = vec![crate::geom::fixtures::rect_cw(12.0, 12.0, 16.0, 16.0)];
+        let notes = build(&p, "j", Part::Pocket).unwrap().warnings.join(" | ");
+        assert!(!notes.contains("hollow"), "{notes}");
 
         // Two shapes round one centre are one hole.
         let twice = [
