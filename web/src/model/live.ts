@@ -5,6 +5,7 @@
 import type { Host } from "../agent/host";
 import { core } from "../core/client";
 import * as models from "../storage/db";
+import { bodyRange } from "./bodies";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
 import { createOutlines } from "./outlines";
@@ -19,7 +20,7 @@ const reader = createReader(() => new Worker(new URL("./reader.worker.ts", impor
 const MOST_KEPT = 64 * 1024 ** 2;
 
 /** How the app makes a part of what the reader gives and holds it: raised when that changes, so that parts kept before are read anew. */
-const PART_MADE = 1;
+const PART_MADE = 2;
 
 /**
  * What a part is kept under beside its model: the model, the reader and its version, how finely it was asked to read, and how
@@ -48,13 +49,13 @@ const sent = (part: ReadPart, withPart: boolean) => (withPart ? part.triangles :
 /** The outlines of placed models: see `createOutlines`. */
 export const outlines = createOutlines(
   (fingerprint) => partOf(fingerprint),
-  (part, model) => withGiven((withPart) => core.call("modelOutline", model.fingerprint, model, sent(part, withPart))),
+  (part, model) => withGiven((withPart) => core.call("modelOutline", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
 /** The triangles of placed models as they stand, for showing them: nine numbers each, with the part at the stock's corner. */
 export const meshes = createOutlines<Float32Array>(
   (fingerprint) => partOf(fingerprint),
-  (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, sent(part, withPart))),
+  (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
 /** Looks for a model again whose file has been brought: what could not be had of it is forgotten. */

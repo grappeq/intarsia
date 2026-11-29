@@ -6,6 +6,7 @@ import { STOCK, isCancelled, stockCalledOff, stockOf, stockRows } from "../state
 import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
+import { useShownParts } from "../model/useOutlines";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
 function troubled(step: TimelineStep): boolean {
@@ -150,6 +151,8 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const step = at > 0 ? result.steps[at - 1] : null;
   const stepOf = (id: string): Step | undefined => made.steps.find((j) => j.id === id);
   const camera = useRef<KeptCamera>({});
+  // The parts of the 3D models, as the project had them when this was worked out.
+  const { parts } = useShownParts(made.design?.models);
 
   // The wood of each glued-in inlay, by its number in the snapshots.
   const colors = useMemo(
@@ -258,6 +261,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         colors={colors}
         keepCamera={camera.current}
         simulatedCell={result.simulatedCell}
+        parts={parts}
       />
     </div>
   );

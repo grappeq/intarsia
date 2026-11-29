@@ -596,7 +596,9 @@ interpreter and the simulation.
       own JavaScript, the LGPL's text, and where the source of the version in use is. Not
       of comlink, which the app has none of
 - [x] The app's server sends the reader's module compressed
-- [ ] At import: which body, which way is up, and the units, chosen or confirmed
+- [x] Which body, which way is up, and the units: a part comes in as all of its file's
+      bodies, on its thinnest side, with its size said in millimetres, and the body and
+      the side are chosen beside the part afterwards
 - [x] The fingerprint of a model's file, worked out by the core
 - [x] A store for models in the browser: the STEP file's bytes under a fingerprint of
       them, written once
@@ -630,7 +632,8 @@ interpreter and the simulation.
       worker is started anew
 - [x] The part's outline in the drawing, with the ways right through it
 - [x] The part in 3D: the stock as a block seen through, with the parts in it
-- [ ] The part in the view of the simulated stock, and a picture for the project list
+- [x] The part in the view of the simulated stock, and in the picture for the project
+      list
 - [x] The workings of a project file with its models inside: putting them in, taking
       them out, checking them against their fingerprints, and telling which a project
       lacks
@@ -644,7 +647,7 @@ interpreter and the simulation.
       the file without it
 - [x] An agent can import a model, is told of the parts, and can place one and take it
       away
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] Tests, agents, undo and docs, as under "In every stage"
 
 ### 2. Models in every place
 

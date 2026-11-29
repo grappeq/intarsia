@@ -318,7 +318,7 @@ below. What is here is which model it is and how the part sits.
 | `id` | yes | Unique within the design. |
 | `fingerprint` | yes | The SHA-256 of the STEP file's bytes, as 64 digits of 0 to 9 and a to f. The same file is the same model wherever it is met; a file that has changed is another. |
 | `name` | yes | The name of the file it was read from. Not empty, not spaces alone, and at most 255 characters. |
-| `body` | no | Which body of the file, counted from 0 in the file's order. Missing for all of its bodies together. |
+| `body` | no | Which body of the file, counted from 0 in the file's order. Missing for all of its bodies together. `at` and `size` are then of that body alone. |
 | `up` | yes | Which side of the model is up in the stock, by the axes of its file: `+z`, `-z`, `+y`, `-y`, `+x` or `-x`. A STEP file does not say. Each side has its one turn: see below. |
 | `turn` | no | How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above, from -360 to 360. Default 0; not written when 0. |
 | `at` | yes | Where the part lies: the lower left corner of the box round the part's own box, turned as the part is, in mm from the stock's lower left corner, each within 100000 mm of it. It is in the stock's millimetres as they are: the design's `scale` and `mirror` are of its regions alone. |
@@ -362,7 +362,8 @@ anew whenever it is wanted and not at hand.
 |---|---|
 | `triangles` | The model's surface as triangles, nine numbers each: the x, y and z of three corners, mm, in the axes of the file. As 32-bit numbers. Which way a triangle is wound says nothing. No further off the true surface than 0.01 mm. |
 | `size` | The size of the box round the triangles along the file's x, y and z, mm. |
-| `bodies` | How many bodies the file holds. |
+| `bodies` | How many bodies the file holds that have a surface: those that can be placed. |
+| `starts` | For a file with more than one such body: at which triangle each body begins, the first at 0, each later than the one before. The triangles are then body by body, in the file's order, and what of the file is in no body is left out. Missing for a file with one body or none, which is read whole. |
 | `kinds` | How many faces of each kind the file has: `plane`, `cylinder` and so on, as the reader names them. |
 
 The file's unit is the reader's to know: whatever the file is drawn in, the part is in

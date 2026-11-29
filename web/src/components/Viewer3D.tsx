@@ -4,6 +4,10 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { isHole, openSurface } from "./holes";
+import type { Shown } from "../model/shown";
+
+/** The colour of a 3D model's part in the stock: apart from every wood. */
+const PART = "#5b7ea3";
 
 /** Most vertices per side of the displayed surface; finer height maps are thinned for display only. */
 const MAX_DISPLAY = 600;
@@ -62,13 +66,22 @@ interface Props {
   keepCamera?: KeptCamera;
   /** The cell size the heights were simulated at, when they were thinned before they got here. */
   simulatedCell?: number;
+  /**
+   * The parts of the 3D models that lie in this stock, to be seen through the wood: what is to come out of it. The same list for
+   * as long as nothing of it changes (`useShownParts`), since the view is made anew when it does.
+   */
+  parts?: Shown[];
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell }: Props) {
+export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell, parts }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
+  const modelGroup = useRef<THREE.Group | null>(null);
+  const [showModel, setShowModel] = useState(true);
+  // Read when the view is set up, which may be after the tick box was changed.
+  const modelOn = useRef(true);
   const redraw = useRef<() => void>(() => {});
   const dimensions = useRef<{ group: THREE.Group; labels: HTMLElement } | null>(null);
   // Draws the lines from the edges to the tool path; none for an empty list.
@@ -151,6 +164,22 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     const stock = buildStock(preview, thickness, color, owners, colors, below);
     scene.add(stock);
     stockGroup.current = stock;
+    // The parts of the 3D models, where they lie in the stock: drawn over the wood whatever is in front of them, as something
+    // seen through it, since the wood itself is not. Here z is 0 at the stock's top; a part's place is counted up from the
+    // stock's bottom.
+    const model = new THREE.Group();
+    for (const part of parts ?? []) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(part.triangles, 3));
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: PART, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, flatShading: true, side: THREE.DoubleSide }));
+      mesh.position.set(part.at[0], part.at[1], part.at[2] - thickness);
+      mesh.renderOrder = 4;
+      model.add(mesh);
+    }
+    model.visible = modelOn.current;
+    scene.add(model);
+    modelGroup.current = model;
     const path = buildPath(preview, reach);
     path.group.visible = false;
     scene.add(path.group);
@@ -281,8 +310,15 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       renderer.domElement.remove();
       pathView.current = null;
       stockGroup.current = null;
+      modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, colors, keepCamera]);
+  }, [preview, thickness, color, owners, below, colors, keepCamera, parts]);
+
+  useEffect(() => {
+    modelOn.current = showModel;
+    if (modelGroup.current) modelGroup.current.visible = showModel;
+    redraw.current();
+  }, [showModel, preview, thickness, color, owners, below, colors, keepCamera, parts]);
 
   useEffect(() => {
     const path = pathView.current;
@@ -332,6 +368,12 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
           <input type="checkbox" checked={showPath} onChange={(e) => setShowPath(e.target.checked)} />
           Show tool path
         </label>
+        {parts && parts.length > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} />
+            Show the model
+          </label>
+        )}
         {showPath && (
           <>
             <label className="check">

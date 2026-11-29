@@ -10,6 +10,29 @@ export interface Shown {
 
 type P3 = [number, number, number];
 
+/** What is known of a part's triangles as it stands, as the keeping of them has it: they, or why they are not there. */
+type KnownMesh = { outlines: Float32Array } | { missing: true } | { failed: string } | undefined;
+
+/**
+ * The parts that can be shown, each with where it lies, and how many are still being worked out. `meshOf` gives what is known of
+ * a part's triangles, for the part at the stock's corner on its bottom. One whose model is not kept or not read is in neither.
+ */
+export function shownOf(models: readonly { id: number; at: readonly [number, number]; lift?: number }[], meshOf: (id: number) => KnownMesh): { parts: Shown[]; reading: number } {
+  const parts: Shown[] = [];
+  let reading = 0;
+  for (const model of models) {
+    const known = meshOf(model.id);
+    if (!known) reading++;
+    else if ("outlines" in known) parts.push({ triangles: known.outlines, at: [model.at[0], model.at[1], model.lift ?? 0] });
+  }
+  return { parts, reading };
+}
+
+/** What a scene of parts is made of: it is made anew only when this changes. Triangles are told apart by how many they are and by their first and last numbers, which another side up or another turn changes. */
+export function shownKey(parts: readonly Shown[]): string {
+  return parts.map((part) => `${part.triangles.length}:${part.triangles[0]}:${part.triangles[part.triangles.length - 1]}:${part.at.join(",")}`).join("|");
+}
+
 /**
  * The box round the stock and every part shown, in the stock's millimetres with z up from the stock's bottom: its lowest and its
  * highest corner. A part that reaches out of the stock makes it larger, so that all of the part is in view.
@@ -46,4 +69,15 @@ export function shownNote(total: number, shown: number, reading: number): string
   const lacking = total - shown - reading;
   if (lacking > 0) return lacking === total ? (total === 1 ? "The part cannot be shown." : "No part can be shown.") : `${lacking} of ${total} parts cannot be shown.`;
   return reading > 0 && shown === 0 ? "Reading…" : "";
+}
+
+/**
+ * The list of parts a 3D view goes on showing, from the one it showed and the parts that can be shown now. While a part is being
+ * worked out, as after a turn, what was shown stays, so that a part does not blink out and in; with nothing shown yet, what there
+ * is is shown at once. The list is the same list for as long as nothing of it changes, so that a view is not made anew for nothing.
+ */
+export function keptShown(kept: { parts: Shown[]; key: string }, now: Shown[], reading: number): { parts: Shown[]; key: string } {
+  if (reading > 0 && kept.parts.length > 0) return kept;
+  const key = shownKey(now);
+  return key === kept.key ? kept : { parts: now, key };
 }

@@ -100,8 +100,10 @@ import * as db from "../storage/home";
 import { modelStore } from "../storage/db";
 import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
-import { bringingTo, lookAgain } from "../model/live";
-import { inDrawing, liftedTo, movedTo, MOST_AWAY, stoodOn, turnedTo, withModel, withoutModel } from "../model/place";
+import { bodyCount } from "../model/bodies";
+import { bringingTo, lookAgain, partOf } from "../model/live";
+import { inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, stoodOn, turnedTo, withModel, withoutModel } from "../model/place";
+import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
@@ -414,6 +416,8 @@ function describeModel(model: PlacedModel) {
     lift: r3(model.lift ?? 0),
     sideUp: model.up,
     turn: model.turn ?? 0,
+    // Which body of a file with several, counted from 0. Not said for all of them together.
+    ...(model.body === undefined ? {} : { body: model.body }),
   };
 }
 
@@ -1399,7 +1403,7 @@ export const COMMANDS: Command[] = [
     name: "model_place",
     title: "Place a model's part",
     description:
-      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
+      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
     inputSchema: object(
       {
         id: { type: "integer", description: "The model's id, from project_get." },
@@ -1408,6 +1412,7 @@ export const COMMANDS: Command[] = [
         lift: { type: "number", minimum: 0, maximum: MOST_AWAY },
         sideUp: { type: "string", enum: [...UPS] },
         turn: { type: "number", minimum: -360, maximum: 360 },
+        body: { type: "integer", minimum: -1, description: "Which body of the file, from 0; -1 for all of them together." },
       },
       ["id"],
     ),
@@ -1419,8 +1424,20 @@ export const COMMANDS: Command[] = [
           "not_found",
           `There is no model ${input.id}. project_get lists the models.`,
         );
+      // Which body is a question to the model itself, which has to be at hand for it.
+      let part: ReadPart | undefined;
+      if (input.body !== undefined) {
+        try {
+          part = await partOf(there(host.state())!.fingerprint);
+          // Asked here, so that a body the file does not have is refused before anything is changed.
+          ofBody(there(host.state())!, input.body === -1 ? undefined : input.body, part);
+        } catch (e) {
+          throw new CommandError("invalid_input", `The body cannot be chosen: ${message(e)}`);
+        }
+      }
       const place = (model: PlacedModel): PlacedModel => {
         let next = model;
+        if (part) next = ofBody(next, input.body === -1 ? undefined : input.body, part);
         if (input.sideUp !== undefined) next = stoodOn(next, input.sideUp);
         if (input.turn !== undefined) next = turnedTo(next, input.turn);
         if (input.lift !== undefined) next = liftedTo(next, input.lift);
@@ -1437,6 +1454,7 @@ export const COMMANDS: Command[] = [
         throw new CommandError("failed", "The part is no longer there.");
       return {
         model: describeModel(placed),
+        ...(part ? { bodies: bodyCount(part) } : {}),
         notes: await modelNotes(state.project, placed.id),
       };
     },

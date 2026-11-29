@@ -11,6 +11,11 @@ export interface ReadPart {
   size: [number, number, number];
   /** How many bodies the file holds. */
   bodies: number;
+  /**
+   * For a file with more than one body: at which triangle each body begins, the first at 0. The triangles are then body by body,
+   * in the file's order. Missing for a file with one body or none, whose triangles are of all of it.
+   */
+  starts?: number[];
   /** How many faces of each kind: plane, cylinder, cone and so on. */
   kinds: Record<string, number>;
 }

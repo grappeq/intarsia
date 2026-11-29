@@ -2113,3 +2113,60 @@ which is seen but for a link.
   reader's source is published and does not carry it, and says nothing of the small
   libraries inside the reader's own module; and a tab of the app from before this
   cannot keep anything once this one has raised the database, until it is reloaded.
+
+### 3D: one body of several, and the part where the stock is shown (2026-11-29)
+
+The last of stage 1 of [the 3D plan](3d-plan.md).
+
+- **A file with several bodies is read body by body.** The part says at which triangle
+  each body begins, and a placed part is of all of them, as it comes in, or of one,
+  chosen in its card or by an agent. What of such a file is in no body is left out. The
+  core is asked about a body by which of the part's triangles are its, and holds the
+  part once whichever body is asked about.
+- **A body chosen stays where it lay among the others.** A part's place is the corner of
+  its own box, so a part made to be of one body is moved by where that body's box lies
+  in the box of all of them, as the part stands and is turned; made to be of all again,
+  it is where it was. Its size is said anew. It is not lifted to where the body stood in
+  the assembly: it stands on the stock's bottom as before.
+- **At import nothing is asked.** A part comes in as all of its bodies, on its thinnest
+  side, and the notice says its size in millimetres, whatever unit the file is drawn in,
+  and that a body can be chosen. Which body and which side are then changed beside the
+  part, with the drawing and the 3D look to see what was chosen. A question before the
+  part is seen would be answered blind.
+- **The simulated stock shows the parts in it**, in a step's 3D view and in the stock
+  step by step, with a tick box. A part is drawn over the wood whatever is in front of
+  it, since the wood is not seen through: it is where the part lies in the stock, not a
+  judgement of what was cut. That is stage 4. A plug's board shows none.
+- **The picture in the list of projects has the parts in it.** The core draws a part as
+  the box round it, a line, since it has no models; the page, which has worked the
+  outline out for a drawing that was on screen, hands the core the outline as a shape
+  in the part's place. A project kept before this has its old picture until it is kept
+  again.
+- **Both 3D views take the parts from one place**, which keeps the list the same for as
+  long as nothing of it changes, so that neither view is made anew for nothing. A
+  part's triangles as placed are megabytes, worked out for each side and turn: they are
+  asked for only while a 3D view is what is looked at.
+- Stage 1 is done for a browser that keeps its own projects. What it leaves to stage 2:
+  models kept in a folder and on a server, and the sweep there.
+- Tried by a tester and read by a reviewer. The tester found nothing wrong in it, and
+  that the core's module in the working copy had not been built since the picture was
+  changed, so that the box round a part could not be seen in a browser: it was built and
+  seen. What the reviewer found and was mended: the part seen through the wood was drawn
+  with one side of its triangles only, where which way a triangle is wound says nothing;
+  a part whose model was missing and was then brought got its outline and not its
+  choice of bodies, until the page was loaded anew; a body the reader makes no triangle
+  of could be chosen, and was then a part without a size, which the core does not take,
+  so such a body is now left out by the reader and refused when it is met in a part
+  kept before; the one body of a file with one could be named and was then written; a
+  part whose outline came to nothing was left out of the picture, where its box is now
+  drawn; the triangles of every part were worked out as soon as a project with models
+  was open, whichever view was looked at; and the core was handed a range of triangles
+  without its being held to the part.
+- Known and left: a part of one body that is turned, or stood anew, and then made to be
+  of all the bodies again has the others arranged round that body as it now lies, which
+  may be off the stock; a chosen body stands on the stock's bottom, not as high as it
+  stood among the others; the stock step by step shows the parts as they lay when it was
+  worked out, as it shows everything else, and says that the project has changed since;
+  the server draws a part as its box in its pictures, having no models; a project kept
+  before this has its old picture until it is kept again; and `project_get` says which
+  body a part is of and not how many its file has.

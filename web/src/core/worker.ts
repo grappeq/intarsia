@@ -3,6 +3,7 @@
 
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createPace } from "./calls";
+import { rangeOf } from "../model/bodies";
 import { createGiven } from "../model/given";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, ProgressStage } from "./protocol";
 
@@ -31,6 +32,11 @@ const ready = init().then(() => {
 /** The parts of models the core was given: their triangles, kept for as long as this worker lives. */
 const given = createGiven<Float32Array>();
 
+/** The triangles a question is about: those of the part held or given, all of them or the ones `range` names. */
+function asked(fingerprint: string, range: [number, number] | null, triangles?: Float32Array): Float32Array {
+  return rangeOf(given.of(fingerprint, triangles), range);
+}
+
 const api: CoreApi = {
   coreVersion: () => wasm.coreVersion(),
   importSvg: (text, sourceName, gap) => JSON.parse(wasm.importSvg(text, sourceName, gap)),
@@ -41,8 +47,8 @@ const api: CoreApi = {
   designThumbnail: (design) => JSON.parse(wasm.designThumbnail(JSON.stringify(design))),
   modelFingerprint: (bytes) => wasm.modelFingerprint(bytes),
   modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
-  modelOutline: (fingerprint, placed, triangles) => JSON.parse(wasm.modelOutline(given.of(fingerprint, triangles), JSON.stringify(placed))),
-  modelMesh: (fingerprint, placed, triangles) => wasm.modelMesh(given.of(fingerprint, triangles), JSON.stringify(placed)),
+  modelOutline: (fingerprint, placed, range, triangles) => JSON.parse(wasm.modelOutline(asked(fingerprint, range, triangles), JSON.stringify(placed))),
+  modelMesh: (fingerprint, placed, range, triangles) => wasm.modelMesh(asked(fingerprint, range, triangles), JSON.stringify(placed)),
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),
