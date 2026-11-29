@@ -388,9 +388,10 @@ The first eight are decided; the rest are not.
      features that are not in the drawing, with a migration of the file.
    - A face that is curved or sloped in height is a shape too: its outline from above,
      marked as a surface, with the heights it runs between. The shape says where; an
-     operation "to the model" takes its depth from the model. The slices propose to name
-     such faces on the part's card in stage 3 and to write them as shapes from stage 5:
-     see [Stage 3 in slices](#stage-3-in-slices).
+     operation "to the model" takes its depth from the model. Agreed by the owner on
+     2026-11-30: such faces are named on the part's card in stage 3 and written as shapes
+     from stage 5, when something can cut them: see
+     [Stage 3 in slices](#stage-3-in-slices).
    - How far an open area runs into the waste is fixed when its shape is written: one
      margin for the part, a little more than the widest end mill of the project, and the
      shapes are written anew when it changes. From stage 5 the core has the model while
@@ -1127,14 +1128,14 @@ and "changed since made" come after.
 - **(b) When "built" is recorded.** In the project, in the step, when files are made for
   the machine: download, export, `gcode_export`; not at every Generate. Instead: at every
   Generate, or in the browser and not in the project.
-- **(c) The outline's start.** The stock's surface: never wrong, only slower, and a
-  contour round a part in thicker stock is the commonest first cut. Instead: the part's
-  top, assuming it was faced.
-- **(d) Sloped and curved faces.** Named on the part's card in stage 3 ("Sloped or curved:
-  12 faces, cut to the model later") and written as shapes from stage 5, since no stage 3
-  operation can cut them and a flat cut to their lowest point would cut into the part.
-  This changes one bullet of decision 4. Instead: shapes now, refused by every stage 3
-  step.
+- **(c) The outline's start.** Agreed by the owner on 2026-11-30: the stock's surface. It
+  is never wrong, only slower, and a contour round a part in thicker stock is the
+  commonest first cut. Not chosen: the part's top, assuming it was faced.
+- **(d) Sloped and curved faces.** Agreed by the owner on 2026-11-30: named on the part's
+  card in stage 3 ("Sloped or curved: 12 faces, cut to the model later") and written as
+  shapes from stage 5, since no stage 3 operation can cut them and a flat cut to their
+  lowest point would cut into the part. This changes one bullet of decision 4. Not
+  chosen: shapes now, refused by every stage 3 step.
 - **(e) A bevel along part of an edge.** Named on the card and not cut in stage 3.
   Instead: a chamfer along open stretches in stage 3, as a slice of its own of about 800
   lines.
