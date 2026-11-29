@@ -143,6 +143,30 @@ Recorded as limits when version 1 was finished, and not looked at again since.
   chosen region, were planned and not built.
 - Tapered ball-nose bits for deep, steep-walled V inlays.
 
+## 3D machining from a model
+
+A plan, not begun: [design/3d-plan.md](design/3d-plan.md). It says what in it is agreed
+and what is only proposed, and its checklist is where its progress is kept. A stage
+leaves this list when its lines there are all ticked. In the order proposed:
+
+- Stage 0: a trial read of a real STEP file and of a test part, before anything is built
+  on a reader.
+- Stages 1 to 3: a CAD part comes in from its STEP file, and the areas at its flat
+  heights, its outline, holes and edges become shapes with heights for the pocket,
+  contour, drilling and chamfer that are there.
+- Stage 4: the stock as cut is checked against the model.
+- Stages 5 to 7, which can wait or be dropped: what those operations cannot make is
+  cleared "to the model" by levels and finished with a ball end mill.
+- Stage 8: holder and Z travel.
+- Beside these, if it is wanted: adaptive clearing as a pattern of a pocket.
+- Left for later there: more than one setup, which covers cutting a part from both sides
+  and an indexed 4th axis.
+
+It reaches into "Toolpaths and checks" above: the shank in its stage 5 and the holder and
+Z travel in stage 8; a finer simulation over a model, and no more of that item, in stage
+7; a tapered ball-nose bit in the tool list and the simulation, but no inlay that cuts
+with one, in stage 6.
+
 ## Further out
 
 From the original requirements' list of what version 1 would not do.
