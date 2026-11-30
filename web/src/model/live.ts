@@ -5,12 +5,14 @@
 import { host, type Host } from "../agent/host";
 import { core } from "../core/client";
 import type { FoundShape, PlacedModel } from "../core/types";
+import type { GivenPart } from "../core/protocol";
 import * as models from "../storage/db";
 import * as home from "../storage/home";
 import { bodyRange } from "./bodies";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
 import { featureMargin } from "./features";
+import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
@@ -23,8 +25,11 @@ const reader = createReader(() => new Worker(new URL("./reader.worker.ts", impor
 /** The largest a part's triangles may be to be kept from one visit to the next, bytes: a larger one is read again each visit. */
 const MOST_KEPT = 64 * 1024 ** 2;
 
-/** How the app makes a part of what the reader gives and holds it: raised when that changes, so that parts kept before are read anew. */
-const PART_MADE = 2;
+/**
+ * How the app makes a part of what the reader gives and holds it: raised when that changes, so that parts kept before are read
+ * anew. 3: a part has its faces.
+ */
+export const PART_MADE = 3;
 
 /**
  * What a part is kept under beside its model: the model, the reader and its version, how finely it was asked to read, and how
@@ -51,8 +56,8 @@ export const partOf = createParts(
   home.modelsWhere,
 );
 
-/** The part's triangles when the core is to be sent them with a question, and nothing when it holds them: see `withGiven`. */
-const sent = (part: ReadPart, withPart: boolean) => (withPart ? part.triangles : undefined);
+/** The part, its triangles and its faces, when the core is to be sent it with a question, and nothing when it holds it: see `withGiven`. */
+const sent = (part: ReadPart, withPart: boolean): GivenPart | undefined => (withPart ? { triangles: part.triangles, ...(part.faces ? { faces: part.faces } : {}) } : undefined);
 
 /** The outlines of placed models: see `createOutlines`. */
 export const outlines = createOutlines(
@@ -66,9 +71,21 @@ export const meshes = createOutlines<Float32Array>(
   (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
-/** The core's shapes of a part, placed as `model` says, with open areas running `margin` mm into the waste. */
-export const featuresOf = (part: ReadPart, model: PlacedModel, margin: number): Promise<FoundShape[]> =>
-  withGiven((withPart) => core.call("modelFeatures", model.fingerprint, model, bodyRange(part, model.body), margin, sent(part, withPart)));
+/** The core's shapes of a part and what it found that is no shape, placed as `model` says, with open areas `margin` mm into the waste. */
+async function featuresNoted(part: ReadPart, model: PlacedModel, margin: number): Promise<Found> {
+  const found = await withGiven((withPart) => core.call("modelFeaturesNoted", model.fingerprint, model, bodyRange(part, model.body), margin, sent(part, withPart)));
+  return withSetAside(found, part);
+}
+
+/** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
+export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model.fingerprint), model, featureMargin(host()?.state().tools ?? [])));
+
+/** The core's shapes of a part, placed as `model` says, with open areas running `margin` mm into the waste. What it found that is no shape is kept beside, for the part's card. */
+export async function featuresOf(part: ReadPart, model: PlacedModel, margin: number): Promise<FoundShape[]> {
+  const found = await featuresNoted(part, model, margin);
+  featureNotes.put(model, found);
+  return found.shapes;
+}
 
 /** What `rewriteShapes` works with in the app: the reader, the core, the user's tool list for the margin, and the open project as `app` has it, changed as one step to undo. */
 export function writingTo(app: Host): Writing {
@@ -87,6 +104,7 @@ export const rewriteFeatures = (app: Host, modelId: number, change?: (model: Pla
 export function lookAgain(fingerprint: string): void {
   outlines.lookAgain(fingerprint);
   meshes.lookAgain(fingerprint);
+  featureNotes.lookAgain(fingerprint);
 }
 
 /** What `bringModel` works with in the app: the reader, the browser's store, the core, and the open project as `app` has it. */

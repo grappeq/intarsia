@@ -636,7 +636,7 @@ impl PlacedModel {
     /// the box round the part lies from the corner of its own box turned:
     /// what [`PlacedModel::place`] works with, for a part whose own box, as
     /// it stands, runs from `low` to `high`.
-    fn turning(&self, low: P3, high: P3) -> (f64, f64, [f64; 2]) {
+    pub(crate) fn turning(&self, low: P3, high: P3) -> (f64, f64, [f64; 2]) {
         let (sin, cos) = self.turn.to_radians().sin_cos();
         let turned = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos];
         // Where the corners of the part's own box go when it is turned about
@@ -890,7 +890,7 @@ impl Feature {
     pub const MOST_KEY: usize = 255;
 
     /// Checks its numbers, and that what it says fits its kind.
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let most = PlacedModel::MOST_LENGTH;
         let within = |v: f64, low: f64, high: f64| v.is_finite() && v >= low && v <= high;
         let positive = |v: f64| v.is_finite() && v > 0.0 && v <= most;

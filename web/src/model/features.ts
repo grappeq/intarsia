@@ -196,8 +196,15 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
   const through = feature.floor <= 1e-6;
   const depth = thickness - feature.floor;
   const deep = depth >= 0 ? `${mm(depth)} mm deep` : `${mm(-depth)} mm above the stock`;
-  const what =
-    feature.kind === "area"
+  // A hole ending in a point: its width, its point, and how deep its tip lies, where the drill goes.
+  const tip = feature.hole?.end === "point" ? feature.hole.tip : undefined;
+  const pointed =
+    tip !== undefined
+      ? `Ø ${mm(feature.hole!.diameter)}, point${feature.hole!.angle !== undefined ? ` ${mm(feature.hole!.angle)}°` : ""}, tip ${thickness - tip >= 0 ? `${mm(thickness - tip)} mm deep` : `${mm(tip - thickness)} mm above the stock`}`
+      : undefined;
+  const what = pointed
+    ? pointed
+    : feature.kind === "area"
       ? `${feature.hole ? `Ø ${mm(feature.hole.diameter)}, ` : ""}${through ? "through" : `floor ${deep}`}${feature.open !== undefined ? ", open" : ""}`
       : `${feature.kind}, ${through ? "through" : deep}`;
   return `on ${partName}, ${what}${feature.lost ? ", lost" : ""}`;

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 import pkg from "../../package.json";
-import { partKey } from "./live";
+import { PART_MADE, partKey } from "./live";
 import { ANGLE, DEFLECTION } from "./reader";
 
 const fp = (digit: string) => digit.repeat(64);
@@ -30,5 +30,15 @@ describe("what a read part is kept under", () => {
     // No key of one model begins as the key of another does.
     expect(partKey(fp("a")).split("|")[0]).toBe(fp("a"));
     expect(partKey(fp("a")).split("|").length).toBe(5);
+  });
+});
+
+describe("what a read part is kept under, now that it has faces", () => {
+  it("is not what a part kept before faces was kept under, so that such a part is read once more", () => {
+    expect(PART_MADE).toBe(3);
+    expect(partKey(fp("a")).endsWith("|3")).toBe(true);
+    // As it was kept before: the same but for how the app makes a part.
+    const before = `${fp("a")}|occt-wasm@${pkg.dependencies["occt-wasm"]}|${DEFLECTION}|${ANGLE}|2`;
+    expect(partKey(fp("a"))).not.toBe(before);
   });
 });

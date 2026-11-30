@@ -844,8 +844,16 @@ A step with no shapes left stays tied to the model, until a shape is chosen into
 a drawn one makes it a step on drawn shapes. A step made before steps took their heights
 from the model, on a part's shapes, is cut to the numbers typed into it, and offers **Take
 the heights from the model**. The list says "heights from the model" of each tied step.
-The part's holes that end in a point and its bevelled edges are not found yet: a drilling
-takes the round ways right through, and a chamfer has no part's edges to take.
+Round holes are told apart by how they end: right through, to a flat floor, or to a
+point, which is a shape of its own, the hole down to where its full width ends, with its
+point below. A drilling takes all three: its row says the hole's width and, for a point,
+how deep its tip lies ("Ø 3, point 118°, tip 6.2 mm"). What the app finds and cannot give
+as a shape is said on the part's card in a word or two, the sentences when you point at
+it: a hole that opens downward under the part or lies closed inside it ("1 hole not
+reached"), one whose bottom it cannot tell, and faces it set aside. A part whose shapes
+were written before holes were told apart says "Holes not told apart": **Write the shapes
+anew** tells them, and a step keeps the holes it holds. The part's bevelled edges are not
+found yet: a chamfer has no part's edges to take.
 
 ### Trimming a plug flush
 

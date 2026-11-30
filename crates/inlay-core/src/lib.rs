@@ -11,6 +11,7 @@ pub mod file;
 pub mod gcode;
 pub mod geom;
 pub mod heights;
+pub mod holes;
 pub mod import;
 pub mod model;
 pub mod naming;

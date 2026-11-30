@@ -812,12 +812,38 @@ BTreeMap<u32,[f64;2]> }`.
 
 **Holes, edges, and what cannot be seen** (slices 3.5b and 3.6, from faces after placing).
 
-- **Holes.** Candidates are upright hollow (reversed) cylinders, grouped by centre and
-  radius until they sweep 360 degrees; the z range comes from their triangles. The bottom
-  is read in this order: opens downward (a face looking down closes the hole above: not
-  reached, and named); through (the bottom is the part's bottom); point (it meets an
-  upright cone below: the angle is twice the cone's semi-angle, the tip its lowest
-  point); flat (it meets a level floor facing up).
+- **Holes.** Every face is first held against its own triangles (a plane's in one plane
+  square to its normal, a cylinder's at its radius from its axis, a cone's and a sphere's
+  on them, within 0.01 mm); one that disagrees, or lacks a number its kind needs, is set
+  aside and named once for the part. Candidates are upright cylinders, grouped by centre
+  and radius, split into pieces one above the other without a gap, each going 360
+  degrees (by their sweeps, and by no gap round the axis wider than 45 degrees in their
+  triangles); the z range and the circle are measured on their triangles. Hollow is read
+  from the triangles, at five heights, by whether points just inside and just outside the
+  wall lie in the part's solid; `reversed` (true of a hole's wall) is held against that,
+  and where it says otherwise the triangles are believed and it is named. A hollow
+  cylinder at an angle to upright is named once for its axis. The bottom is read in this
+  order: not reached (anything of the part over its rim: opens downward, closed inside or
+  covered in part, named once for an axis); through (the bottom is the part's bottom);
+  point (a cone goes on from it, beginning at the hole's radius, narrowing downward and
+  coming to a tip on its axis, each on the cone's triangles: the angle is twice the
+  cone's semi-angle, or its triangles' where the face has none; a tip on the part's
+  bottom is named); flat (the part's material just under it all round); otherwise open,
+  which is through where the triangles' way through the part is its circle (a chamfered
+  or rounded exit, a recess open underneath, a plate on feet) and its bottom not given,
+  named, where it is not.
+- A last guard holds every shape against the checks the project's file makes of a
+  feature; one that fails is left out and named.
+- The part's triangles are sorted once into a grid of squares seen from above, so that a
+  point is held against the triangles over its square alone; the faces' numbers and how
+  far round they go are looked at before the solid is asked. 400 holes in 200,000
+  triangles take some 66 ms in a release build, 2,000 fillet faces 3 ms.
+- What is found and is no shape reaches the page as sentences for the part's card,
+  through `modelFeaturesNoted`, which gives `{shapes, notes}`; `modelFeatures` gives the
+  shapes alone, as before. Faces that do not fit the triangles (runs that miss or overlap
+  a triangle, a number that is none, a `meets` out of range) are left aside and named,
+  and the holes are those of the triangles. `[]` is no faces. Of one body, `first` counts
+  from its first triangle and `meets` from its first face.
 - Through and flat holes give their `hole` to the area that matches the circle (centroid
   within 0.05 mm, area within 2%). A hole ending in a point has no flat floor and is a
   shape of kind `hole`: a circle, `floor` at the bottom of its cylinder and `tip` at the
@@ -1072,9 +1098,10 @@ fixes; after 3.4).
 - After it: round holes are told apart (through, flat, to a point), ones that open
   downward are named, holes ending in a point become shapes, and a tied drilling's panel
   words what fits.
-- Changes: `features.rs` gains `PartFace` with its parsing, the placing of points and
-  axes, and hole classification; wasm `modelFeatures` gains `faces_json`; the drilling
-  rows of `DesignPanel.tsx`.
+- Changes: a new `holes.rs` holds `PartFace` with its parsing, the placing of points and
+  axes, and hole classification; `features.rs` gains `features_with`, which takes the
+  faces and gives the notes; wasm `modelFeatures` gains `faces_json`, fourth and optional,
+  and `modelFeaturesNoted` gives the notes too; the drilling rows of `DesignPanel.tsx`.
 - Tests: `cargo test` on hand-made parts with faces (a counterbore, a pointed hole, a flat
   hole, a hole opening downward, a hole whose wall comes as two half faces); vitest for the
   panel's words.
@@ -1554,12 +1581,18 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.5a The reader gives faces**
 
-- [ ] The reader hands on the faces of a part as they are, and parts kept before are read
+- [x] The reader hands on the faces of a part as they are, and parts kept before are read
       once more
+- [x] A part is used without its faces where they do not fit its triangles, and the
+      card says that they were set aside
 
 **3.5b The core finds holes**
 
-- [ ] Holes: drilled where they go through or end in a drill's point, areas otherwise
+- [x] Holes: drilled where they go through or end in a drill's point, areas otherwise
+- [x] A round hole says how it ends, right through, flat or in a point, with the
+      cylinder's own diameter; a hole is told from a pin by the triangles
+- [x] What is found and cannot be given, a hole that opens downward, lies closed inside
+      or is at a slant, is named on the part's card
 
 **3.6 Level edges, and what cannot be seen from above**
 

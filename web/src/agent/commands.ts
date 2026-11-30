@@ -102,7 +102,7 @@ import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
 import { featureMargin, shapesLost, shapesOf as partShapes } from "../model/features";
-import { bringingTo, featuresOf, lookAgain, partOf } from "../model/live";
+import { bringingTo, featureNotes, featuresOf, lookAgain, partOf } from "../model/live";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
 import { rewriteShapes } from "../model/rewrite";
 import { canTie, isTied, shapeKinds, tieOf, vbitProblem, withShapesChosen } from "../model/tie";
@@ -506,6 +506,8 @@ function describeProject(state: AppState) {
             ...describeModel(model),
             // Those it has: not the lost ones, which steps keep and nothing cuts.
             shapes: partShapes(design, model.id).filter((r) => !r.feature?.lost).length,
+            // What the core found of it that is no shape, where it was worked out in this visit.
+            ...foundOf(model),
           })),
         }
       : {}),
@@ -893,7 +895,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole (one ending in a point has to at its point, and fullWidthTo where its full width ends) and lost for one the part no longer has; the parts of 3D models with how many shapes each has; and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends) and lost for one the part no longer has; the parts of 3D models with how many shapes each has and, where its shapes were worked out in this visit, found: what the core found of it that is no shape; and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -1429,7 +1431,7 @@ export const COMMANDS: Command[] = [
     name: "model_import",
     title: "Bring in a 3D model",
     description:
-      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
+      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, what the app says of it, and found: what the core found of the part that is no shape, such as a round hole that opens downward under the part, which nothing reaches from above.",
     inputSchema: object(
       {
         file: object(
@@ -1481,6 +1483,7 @@ export const COMMANDS: Command[] = [
           ? { model: describeModel(brought.placed) }
           : {}),
         said: brought.text,
+        ...(brought.how === "placed" ? foundOf(brought.placed) : {}),
       };
     },
   },
@@ -1488,7 +1491,7 @@ export const COMMANDS: Command[] = [
     name: "model_place",
     title: "Place a model's part",
     description:
-      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), and what the app says of it, such as that it is higher than the stock is thick.",
+      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), what the app says of it, such as that it is higher than the stock is thick, and found, where its shapes were worked out in this visit: what the core found of it that is no shape.",
     inputSchema: object(
       {
         id: { type: "integer", description: "The model's id, from project_get." },
@@ -1567,6 +1570,7 @@ export const COMMANDS: Command[] = [
         shapes: partShapes(designOf(state), placed.id).filter((r) => !r.feature?.lost).length,
         ...(lost.length > 0 ? { lostShapes: lost } : {}),
         notes: await modelNotes(state.project, placed.id),
+        ...foundOf(placed),
       };
     },
   },
@@ -2864,4 +2868,10 @@ async function withCuts<D extends { id: string }>(described: D, state: AppState)
     // The project as it is cannot be read by the core: what it said is said.
     return { ...described, cutsError: message(e) };
   }
+}
+
+/** What the core found of a part that is no shape of it, as `found`, where it is at hand: a round hole it cannot reach, and the like. */
+function foundOf(model: PlacedModel): { found?: string[] } {
+  const noted = featureNotes.get(model);
+  return noted && noted.notes.length > 0 ? { found: noted.notes } : {};
 }
