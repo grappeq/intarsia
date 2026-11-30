@@ -1538,14 +1538,19 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.4a A step takes its heights from the model; the panel shows them**
 
-- [ ] A step is tied when a model's shapes are chosen into it, and mixed shapes are refused
-- [ ] The panel shows the heights a step will cut, shape by shape
-- [ ] The panel's choice of tool containment: outside the part or inside it
+- [x] A step is tied when a model's shapes are chosen into it, and mixed shapes are refused
+- [x] An inlay refuses a model's shape when it is chosen
+- [x] The panel shows the heights a step will cut, shape by shape, with what is left
+      above the floors in place of a depth
+- [x] The panel's choice of tool containment: outside the part or inside it
+- [x] A step is not ready while a shape of it is lost or its part is gone
 - [ ] On the machine: a first part cut from its STEP file and measured against the drawing
 
 **3.4b Agents see and set the heights**
 
-- [ ] An agent sees the heights
+- [x] An agent sees the heights, each shape's and each step's cuts, makes a step tied
+      by naming a model's shapes, and sets what is left above floors and the tool's
+      containment
 
 **3.5a The reader gives faces**
 

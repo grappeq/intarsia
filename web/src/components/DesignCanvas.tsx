@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import type { Design, DesignRegion, Ring } from "../core/types";
 import { addLine, addShape, boxOf, modelBox, partsLayer, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
 import { boxPath, outlinePath } from "../model/outline";
-import { featureWords } from "../model/features";
+import { shapeLabel } from "../model/features";
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { draggedBy, inDrawing, movedBy, withModel } from "../model/place";
@@ -664,9 +664,18 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           const dimmed = !arranging && activeStepId !== null && owner !== undefined && !inActive;
           const fixed = arranging && !!layer.locked;
           // A model's shape says which part it is of and how deep it lies, in place of its layer, which is the part's.
-          const model = feature && design.models?.find((m) => m.id === feature.model);
-          const where = feature ? `, ${featureWords(feature, model?.name ?? "a part no longer there", project.base.thickness)}` : layered ? `, on ${layer.name}` : "";
-          const label = `${open ? "Line" : "Shape"} ${id + 1}${where}${fixed ? ", locked" : ""}${owner ? `, in ${owner.name}` : ""}${used.has(id) && active ? `, used by ${active.name}` : ""}${selected ? ", selected" : ""}`;
+          const label = shapeLabel({
+            id,
+            open,
+            feature,
+            partName: feature && design.models?.find((m) => m.id === feature.model)?.name,
+            layerName: layered ? layer.name : undefined,
+            locked: fixed,
+            inlay: owner?.name,
+            usedBy: used.has(id) ? active?.name : undefined,
+            selected,
+            thickness: project.base.thickness,
+          });
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
           return (
             <path

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
-import { boxOf, linesOf, removeShapes, shapesFor, trimBoard, unusedLines } from "../state/arrange";
+import { boxOf, linesOf, removeShapes, trimBoard, unusedLines } from "../state/arrange";
 import {
   DEFAULT_STOCK_COLOR,
   STEP_LABELS,
@@ -43,7 +43,6 @@ import {
   isSuppressed,
   stepColor,
   stepSetup,
-  newStep,
   flushTrim,
   sawRoom,
   regionOwners,
@@ -70,6 +69,10 @@ import { byHandFacing, facingDepthMin } from "./facingNumbers";
 import { NumberField } from "./NumberField";
 import { ModelsSection } from "./ModelsPanel";
 import { replaceWords } from "../model/features";
+import { deepestCut } from "../model/cuts";
+import { newStepOn, stepSummary } from "../state/model";
+import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
+import { ModelCuts, useStepCuts } from "./ModelCuts";
 import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
@@ -337,31 +340,6 @@ const OPERATION_HINTS: Record<StepType, string> = {
   glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that wood on it.",
 };
 
-function describeStep(step: Step, design: Design | null = null): string {
-  const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
-  const inlay = step.task;
-  switch (inlay.type) {
-    case "vcarve":
-      return `V-carve inlay${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
-    case "flat":
-      return `Flat inlay${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
-    case "pocket":
-      return `Pocket ${fmt(inlay.depth)} mm deep${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
-    case "facing":
-      return `Facing${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length === 0 ? "the whole stock" : `over ${shapes}`}`;
-    case "contour":
-      // With an open line among its shapes a contour runs on the line, whatever side it keeps.
-      return `Contour ${inlay.side === "on" || (design !== null && linesOf(design, step.regionIds).length > 0) ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
-    case "chamfer":
-      return `Chamfer or rounded edge${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
-    case "drill":
-      return `Drilling ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}`;
-    case "glue":
-    case "saw":
-      return "By hand, no file";
-  }
-}
-
 /** The colour of the wood a line of the list is about: an inlay's own, or that of the inlay a step done by hand is about. */
 function woodOf(step: Step, steps: Step[]): string | undefined {
   const task = step.task;
@@ -375,12 +353,18 @@ function StepsSection({ design }: { design: Design }) {
   const owners = regionOwners(project.steps);
   // Those that can be picked: not the ones on a hidden layer.
   const shown = pickable(design, false);
-  const free = design.regions.filter((r) => !owners.has(r.id) && shown(r.id)).map((r) => r.id);
+  // Drawn ones: a part's shapes and drawn shapes are not in one step, and a part's are chosen by clicking them.
+  const kindOf = shapeKinds(design);
+  const parted = design.regions.some((r) => kindOf(r) === "model");
+  const free = design.regions.filter((r) => !owners.has(r.id) && shown(r.id) && kindOf(r) === "drawn").map((r) => r.id);
   const owned = selection.filter((id) => owners.has(id)).length;
 
   const create = (type: StepType) => {
     // Open lines go into a contour only.
-    const step = newStep(type, shapesFor(design, type, selection), project.steps, defaults);
+    // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
+    const made = newStepOn(type, selection, design, project.steps, defaults);
+    if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
+    const step = made.step;
     // Where the tool list leaves no choice, make it.
     const only = (kind: ToolKind) => {
       const ofKind = tools.filter((t) => t.kind === kind);
@@ -501,7 +485,7 @@ function StepsSection({ design }: { design: Design }) {
                   <StepSymbol step={step} />
                 </span>
                 <span className="job-name">{step.name}</span>
-                <span className="muted">{isSuppressed(step, project.steps) ? `Suppressed · ${describeStep(step, project.design)}` : describeStep(step, project.design)}</span>
+                <span className="muted">{isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design)}` : stepSummary(step, project.design)}</span>
                 <span className="job-open" aria-hidden="true">
                   ›
                 </span>
@@ -611,10 +595,10 @@ function StepsSection({ design }: { design: Design }) {
               ? "Facing needs no shapes: without any it covers the whole stock. Point at a kind to read what it does."
               : "Point at a kind to read what it does."}
         </p>
-        {design.regions.length > 0 && (
+        {design.regions.length > 0 && !(parted && free.length === 0) && (
           <div className="row links">
             <button className="link" disabled={free.length === 0 || free.every((id) => selection.includes(id))} onClick={() => dispatch({ type: "setSelection", ids: free })}>
-              Select all {free.length} shape{free.length === 1 ? "" : "s"} without an inlay
+              Select all {free.length} {parted ? "drawn " : ""}shape{free.length === 1 ? "" : "s"} without an inlay
             </button>
             {!none && (
               <button className="link" onClick={() => dispatch({ type: "setSelection", ids: [] })}>
@@ -662,7 +646,20 @@ function OpEditor({ step }: { step: Step }) {
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp>) => update({ task: { ...step.task, ...change } as Task });
   const inlay = step.task;
+  // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
+  const tied = isTied(step);
+  const known = useStepCuts(step, tied);
   if (isInlay(inlay)) return null;
+  const offered = tieOffered(step, project.design);
+  // The tool list's reach, where it is the core's rule for a tied step: a contour's one tool against its deepest cut. A pocket's
+  // end mills, a drill and a chamfer's bit are each held to their own cuts, and are not filtered.
+  const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, project.base.thickness, setup.throughCut) : null;
+  const reach = tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
+  // A V-bit does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
+  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design).length > 0;
+  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project)) : null;
+  // What the step's last files said, for the rows they name.
+  const said = output.mine && !output.stale ? [...output.mine.errors, ...Object.values(output.mine.parts).flatMap((part) => part?.built.warnings ?? [])] : [];
   const label = STEP_LABELS[inlay.type];
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
   // A contour cut with a V-bit engraves a line: no way through the stock, no tabs, no ramp.
@@ -702,7 +699,50 @@ function OpEditor({ step }: { step: Step }) {
 
         <section>
           <h3>The cut</h3>
-          {inlay.type === "pocket" && (
+          {offered && (
+            <p className="callout" title="Its shapes are a part's, and it cuts them to the numbers typed here, as steps did before they took their heights from the model.">
+              A part's shapes · typed depths{" "}
+              <button className="link" onClick={() => dispatch({ type: "updateStep", id: step.id, update: (j) => withTie(j, {}) })}>
+                Take the heights from the model
+              </button>
+            </p>
+          )}
+          {tied && (
+            <>
+              <ModelCuts step={step} known={known} said={said} />
+              {vbit && (
+                <p className="hint warn" title={vbit}>
+                  V-bit · not through the stock
+                </p>
+              )}
+              {inlay.type === "pocket" && (
+                <PatternField value={inlay.pattern} walls onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
+              )}
+              {inlay.type === "contour" && (
+                <div className="check-row">
+                  <label className="check">
+                    <input type="checkbox" checked={inlay.tabs} onChange={(e) => setInlay({ tabs: e.target.checked })} />
+                    Leave tabs across cuts right through
+                  </label>
+                  <HelpTip topic="tabs" />
+                </div>
+              )}
+              {inlay.type === "chamfer" && resolveTool(inlay.toolId, tools, project)?.kind === "v_bit" && (
+                <NumberField
+                  label="Tip clearance"
+                  unit="mm"
+                  min={0}
+                  max={MAX_TIP_CLEARANCE}
+                  value={inlay.tipClearance ?? DEFAULT_TIP_CLEARANCE}
+                  onChange={(v) => v !== undefined && setInlay({ tipClearance: v === DEFAULT_TIP_CLEARANCE ? undefined : v })}
+                />
+              )}
+              {inlay.type === "drill" && (
+                <NumberField label="Wait between pecks" unit="s" whole min={0} max={MAX_PECK_PAUSE} value={inlay.pause ?? 0} help="drillPause" onChange={(v) => v !== undefined && setInlay({ pause: v > 0 ? v : undefined })} />
+              )}
+            </>
+          )}
+          {!tied && inlay.type === "pocket" && (
             <>
               <div className="row">
                 <NumberField label="Depth" unit="mm" min={0.01} value={inlay.depth} onChange={(v) => v !== undefined && setInlay({ depth: v })} />
@@ -724,8 +764,8 @@ function OpEditor({ step }: { step: Step }) {
               <PatternField value={inlay.pattern} onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
             </>
           )}
-          {inlay.type === "contour" && <ContourFields step={step} inlay={inlay} onChange={setInlay} />}
-          {inlay.type === "chamfer" && (
+          {!tied && inlay.type === "contour" && <ContourFields step={step} inlay={inlay} onChange={setInlay} />}
+          {!tied && inlay.type === "chamfer" && (
             <>
               <PictureChoice
                 label="The edge to bevel"
@@ -740,7 +780,7 @@ function OpEditor({ step }: { step: Step }) {
               <ChamferFields step={step} inlay={inlay} onChange={setInlay} />
             </>
           )}
-          {inlay.type === "drill" && <DrillFields step={step} inlay={inlay} onChange={setInlay} />}
+          {!tied && inlay.type === "drill" && <DrillFields step={step} inlay={inlay} onChange={setInlay} />}
         </section>
 
         <section>
@@ -750,11 +790,13 @@ function OpEditor({ step }: { step: Step }) {
           {inlay.type === "facing" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="facing" onChange={(id) => setInlay({ toolId: id })} />}
           {inlay.type === "contour" && (
             <ToolPicker
-              label="End mill or V-bit"
-              kind={["flat_end", "v_bit"]}
-              noun="end mills or V-bits"
+              label={endMillsOnly ? "End mill" : "End mill or V-bit"}
+              kind={endMillsOnly ? "flat_end" : ["flat_end", "v_bit"]}
+              noun={endMillsOnly ? "flat end mills" : "end mills or V-bits"}
+              hint={endMillsOnly ? "End mills only: it cuts right through" : undefined}
               value={inlay.toolId}
               use="contour"
+              depth={reach}
               onChange={(id) => setInlay(contourWithTool(inlay, resolveTool(id, tools, project), id, project.base.thickness))}
             />
           )}
@@ -1871,7 +1913,7 @@ function CutOutTool({ step, onChange }: { step: InlayStep; onChange: (id: string
 }
 
 /** An ordered list of end mills: add, remove, and move up or down. */
-function ClearingTools(props: { label: string; ids: string[]; use: CutUse; onChange: (ids: string[]) => void }) {
+function ClearingTools(props: { label: string; ids: string[]; use: CutUse; depth?: number; onChange: (ids: string[]) => void }) {
   const { tools, lists, project, activeStepId } = useApp();
   const dispatch = useDispatch();
   const { ids } = props;
@@ -1924,6 +1966,7 @@ function ClearingTools(props: { label: string; ids: string[]; use: CutUse; onCha
           noun="flat end mills"
           value={null}
           exclude={ids}
+          depth={props.depth}
           placeholder={chosen.length === 0 ? "Choose an end mill…" : "Add another end mill…"}
           onPick={(id) => id !== null && add(id)}
         />
@@ -1940,7 +1983,7 @@ function ClearingTools(props: { label: string; ids: string[]; use: CutUse; onCha
   );
 }
 
-function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; startKind?: ToolKind; noun?: string; value: string | null; use: CutUse; hint?: string; onChange: (id: string | null) => void }) {
+function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; startKind?: ToolKind; noun?: string; value: string | null; use: CutUse; hint?: string; depth?: number; onChange: (id: string | null) => void }) {
   const { tools, lists, project, activeStepId } = useApp();
   const dispatch = useDispatch();
   /** Chooses the tool, started on the profile for what it is chosen for. */
@@ -1962,6 +2005,7 @@ function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; startKi
         value={chosen ? chosen.id : null}
         placeholder="Choose…"
         none={chosen ? "None" : undefined}
+        depth={props.depth}
         onPick={pick}
       />
       {chosen && <span className="hint">{describeTool(chosen)}</span>}
