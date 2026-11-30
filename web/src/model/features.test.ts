@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Feature, FoundShape, PlacedModel, Project, Ring, Tool } from "../core/types";
-import { carried, carrying, featureMargin, featureWords, isModelShape, marginOf, movedFound, partLayer, replaceWords, shapesLost, shapesOf, withFeatures, withoutFeatures } from "./features";
+import { carried, carrying, featureMargin, featureWords, shapeLabel, isModelShape, marginOf, movedFound, partLayer, replaceWords, shapesLost, shapesOf, withFeatures, withoutFeatures } from "./features";
 import { modelBox } from "../state/arrange";
 import { writtenNotice } from "./rewrite";
 import { liftedTo, movedBy, removeModel, stoodOn, turnedTo, withModel, withoutModel } from "./place";
@@ -315,5 +315,19 @@ describe("the question asked before the drawing is replaced", () => {
     expect(replaceWords({ design, steps: steps([0]) as Project["steps"] })).toBe("");
     // A shape of a part that is gone is drawn.
     expect(replaceWords({ design: { ...design, models: [] }, steps: steps([4]) as Project["steps"] })).toBe("");
+  });
+});
+
+describe("a shape's label in the drawing", () => {
+  const base = { id: 12, open: false, locked: false, selected: false, thickness: 12 };
+  it("names it by its id, as the panel's rows, the files and agents do, with its layer where there are several", () => {
+    expect(shapeLabel(base)).toBe("Shape 12");
+    expect(shapeLabel({ ...base, open: true, layerName: "Marks", locked: true, inlay: "Walnut", selected: true })).toBe("Line 12, on Marks, locked, in Walnut, selected");
+    expect(shapeLabel({ ...base, usedBy: "Pocket 1" })).toBe("Shape 12, used by Pocket 1");
+  });
+
+  it("says of a part's shape which part it is of and how deep it lies, in place of its layer", () => {
+    expect(shapeLabel({ ...base, feature: feature("a", { floor: 8 }), partName: "bracket.step", layerName: "bracket.step" })).toBe("Shape 12, on bracket.step, floor 4 mm deep");
+    expect(shapeLabel({ ...base, feature: feature("a", { floor: 8 }) })).toBe("Shape 12, on a part no longer there, floor 4 mm deep");
   });
 });

@@ -41,6 +41,7 @@ import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
+import { chooseShape } from "../model/tie";
 import {
   DEFAULT_DRAW_OPTIONS,
   type DrawOptions,
@@ -715,13 +716,16 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
         },
       };
     }
-    const regionIds = active.regionIds.includes(id)
-      ? active.regionIds.filter((r) => r !== id)
-      : [...active.regionIds, id];
+    // A part's shape ties a pocket, contour, chamfer or drilling to the model; it and a drawn shape are never in one step.
+    const chosen = state.project.design
+      ? chooseShape(active, state.project.design, id)
+      : { step: { ...active, regionIds: active.regionIds.includes(id) ? active.regionIds.filter((r) => r !== id) : [...active.regionIds, id] } };
+    if ("refused" in chosen)
+      return { ...state, notice: { kind: "info", text: chosen.refused } };
     return reducer(state, {
       type: "updateStep",
       id: active.id,
-      update: (step) => ({ ...step, regionIds }),
+      update: () => chosen.step,
     });
   }
   // A shape that already has an inlay opens that inlay; with Shift it is selected, for an operation.

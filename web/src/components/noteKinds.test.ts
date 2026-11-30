@@ -121,3 +121,50 @@ describe("messages by kind", () => {
     expect(checkCount(["An open line is left out: x.", "3 open lines are left out: x."])).toBe(1);
   });
 });
+
+// Sentences of steps tied to the model, as the core writes them (crates/inlay-core/src/build.rs, heights.rs).
+const TIED_CHECKS: [string, string][] = [
+  ["Shape 14 has nothing to cut: its floor is not below its top. It is left out.", "Nothing to cut"],
+  ["Shape 12 has nothing to cut: it begins at the stock's bottom. It is left out.", "Nothing to cut"],
+  ["Leaving 1 mm above the floor leaves nothing of shape 14 to cut: it is 1 mm from its top to its floor. It is left out.", "Nothing to cut"],
+  ["Shape 12 reaches past the edge of the stock: what of it lies outside it is not cut.", "Shapes outside the stock"],
+  ["Shapes 10 and 12 reach past the edge of the stock: what of them lies outside it is not cut.", "Shapes outside the stock"],
+  ["Nothing is left of shape 10 once it is kept within the stock and the part's outline and off the other parts, so it is not cut.", "Shapes outside the stock"],
+  ["Nothing of shape 10 lies within the stock, so it is not cut.", "Shapes outside the stock"],
+  ["The centre of shape 13 lies outside the stock, so it is not drilled. It is left out.", "Shapes outside the stock"],
+  ['No end mill of the step fits in shape 13, so it is not cut: the smallest, "Ø8", is 8 mm wide.', "No tool fits a shape"],
+  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls. Write the part\'s shapes anew on its card for the tool, or choose a smaller one.', "Short of an open edge"],
+  ['The radius of "Ø6" is 3 mm, and the stock\'s edge or another part leaves shape 10 less than that past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.', "Short of an open edge"],
+  ['Shape 13 is a hole wider than "Ø3×12 Drill S3.175", which is 3 mm: it comes out 3 mm wide.', "Not drilled as wide as drawn"],
+  ['Shapes 13 and 16 are holes wider than "Ø3", which is 3 mm: they come out 3 mm wide.', "Not drilled as wide as drawn"],
+  ["Shape 16 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.", "Not drilled to its point"],
+  ['"Ø3" leaves a flat floor in shape 16 where its full width ends, 6 mm deep: the point below it is not cut.', "Not drilled to its point"],
+  ['The point of "Ø3 Drill" is blunter than that of shape 16: so as not to cut the hole\'s sides wider, it stops 0.2 mm short of where it is to end, above the hole\'s point, at 6.1 mm deep.', "Not drilled to its point"],
+  ['Shape 17 has a flat floor, and "Ø3 Drill" leaves a point in it: its full width ends 0.9 mm above the floor. An end mill plunged cuts it flat.', "A point in a flat hole"],
+  ['Shapes 17 and 18 have a flat floor, and "Ø3 Drill" leaves a point in them: its full width ends 0.9 mm above their floors. An end mill plunged cuts them flat.', "A point in a flat hole"],
+];
+
+const TIED_NOTES: [string, string][] = [
+  ["Shape 13 is cut right through the stock, as it goes through the part.", "Cut through"],
+  ["Shapes 11 and 13 are cut right through the stock, as they go through the part.", "Cut through"],
+  ["No tabs are left: they hold what is cut right through, and nothing is.", "Tabs"],
+  ["Shape 16 is drilled to its point, 6.2 mm deep.", "Hole depth"],
+  ['Shape 16 is drilled to 1 mm above its point, 5.2 mm deep. The point of "Ø3 Drill" is sharper than the hole\'s, so its full width ends 0.1 mm higher than the hole\'s.', "Hole depth"],
+];
+
+describe("the kind of a message of a step tied to the model", () => {
+  it.each(TIED_CHECKS)("knows the check %s", (sentence, title) => {
+    expect(kindOf(sentence, CHECKS, OTHER_CHECK).title).toBe(title);
+    expect(kindOf(sentence, NOTES, OTHER_NOTE)).toBe(OTHER_NOTE);
+  });
+
+  it.each(TIED_NOTES)("knows the note %s", (sentence, title) => {
+    expect(kindOf(sentence, NOTES, OTHER_NOTE).title).toBe(title);
+    expect(kindOf(sentence, CHECKS, OTHER_CHECK)).toBe(OTHER_CHECK);
+  });
+
+  it("does not take a drawn step's messages for a tied one's", () => {
+    for (const [sentence, title] of SAID_CHECKS) expect(kindOf(sentence, CHECKS, OTHER_CHECK).title).toBe(title);
+    for (const [sentence, title] of SAID_NOTES) expect(kindOf(sentence, NOTES, OTHER_NOTE).title).toBe(title);
+  });
+});

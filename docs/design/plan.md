@@ -2419,3 +2419,50 @@ in the core and the other on the page.
   part, less than an open area runs; a step cannot yet be made on a part's shapes from
   the panel in the way meant, which is slice 3.4a; and only in Edit does Ctrl+Z undo a
   change of the drawing, a part's move among them, as before.
+
+### 3D: a step takes its heights from the model (2026-11-30)
+
+Slices 3.4a and 3.4b of stage 3 of [the 3D plan](3d-plan.md). With them a part can be
+taken from its STEP file to files for the machine.
+
+- **Choosing a part's shapes into a pocket, a contour, a chamfer or a drilling ties the
+  step to the model.** The panel shows no depth and no start: it shows each shape with
+  where it is cut from and to, "through" where it goes through, and what a hole or an
+  edge is. What a depth was for is "Leave above the floors", and for a pocket and a
+  contour the choice of where the tool may go at the part's open edges.
+- **One step holds a part's shapes or drawn ones, not both**, and an inlay holds drawn
+  ones only: the other kind is refused when it is clicked, with a word. A step whose
+  shapes are a part's is not untied: its shapes are taken out to make it a step on drawn
+  shapes.
+- **The rows come from the core**, asked again whenever the project changes, and are
+  dimmed while the answer for the present project is awaited. Where the core refuses,
+  its words are shown, and the rows say only what each shape is.
+- **A step is not ready while the core would refuse it for what the page knows**: a
+  shape lost from its part, a shape whose part is gone, a V-bit on a contour that cuts
+  right through, which is offered end mills only.
+- **Agents see and set the same**: each shape of a part with where its wood begins and
+  ends below the surface, each tied step with its cuts or the core's refusal, a step
+  made tied by naming a part's shapes, what is left above floors and the open edges.
+- **A shape is named by its number everywhere**: the drawing's label showed the number
+  plus one, and now shows the number the panel's rows, the core's words and agents use,
+  so the first shape is Shape 0.
+- Tried in the running app from a STEP file: the part brought, three of its shapes
+  chosen into a pocket and its outline into a contour, a tool whose cutting edges were
+  too short refused in words, files made with another, and the stock taken through the
+  list, which marked the step whose hole began under wood that no step had cut.
+- Tried by a tester and read by a reviewer. The tester's 12000 clicks at random broke
+  none of the tie's rules, and 612 tied steps agreed with the core. What they found and
+  was mended: an agent could give a tied step a kept depth the core refuses, after which
+  the project could be neither built nor kept; a V-bit on a contour right through was
+  refused with a word about a depth that such a step has no field for; rows stayed as
+  they were beside changed numbers; a step counted as ready with a lost shape; the
+  filter of tools by reach judged every tool by the step's deepest shape; an agent could
+  untie a step on a part's shapes and have them cut to typed numbers; a number after a
+  comma in the core's words was taken for a shape; and sentences that drawn steps
+  already said had moved under a new heading.
+- Known and left: the mends were checked by their own tests, not by a second pass; a
+  tied chamfer has nothing to take from a real part until edges are found, nor a
+  drilling a hole that ends in a point, which are slices 3.5 and 3.6; a row shows the
+  model's heights, and where a drill blunter than its hole stops is said in a note once
+  the file is made; one end mill too wide for every shape is said of the step and names
+  no shape; and the first part on the machine is the owner's to cut and measure.

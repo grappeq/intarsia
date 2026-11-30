@@ -105,6 +105,7 @@ import { featureMargin, shapesLost, shapesOf as partShapes } from "../model/feat
 import { bringingTo, featuresOf, lookAgain, partOf } from "../model/live";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
 import { rewriteShapes } from "../model/rewrite";
+import { canTie, isTied, shapeKinds, tieOf, vbitProblem, withShapesChosen } from "../model/tie";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
@@ -235,7 +236,18 @@ function boxOf(ring: Ring): [number, number, number, number] {
   return box;
 }
 
-function describeShape(r: DesignRegion, owners: Map<number, Step>) {
+/** A model's shape's heights as depths below the surface of stock `thickness` mm thick: where its wood begins, and its floor or "through". */
+function shapeDepths(feature: NonNullable<DesignRegion["feature"]>, thickness: number) {
+  const tip = feature.hole?.end === "point" ? feature.hole.tip : undefined;
+  return {
+    from: r3(Math.max(0, thickness - (feature.top ?? thickness))),
+    // A hole ending in a point goes down to its point; the bottom of its cylinder, where its full width ends, is said beside.
+    to: feature.floor <= 1e-6 ? ("through" as const) : r3(thickness - (tip ?? feature.floor)),
+    ...(tip !== undefined ? { fullWidthTo: r3(thickness - feature.floor) } : {}),
+  };
+}
+
+function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: number) {
   const [x0, y0, x1, y1] = boxOf(r.outer);
   return {
     id: r.id,
@@ -250,6 +262,10 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>) {
       ? {
           model: r.feature.model,
           kind: r.feature.kind,
+          ...(thickness !== undefined ? shapeDepths(r.feature, thickness) : {}),
+          ...(r.feature.open !== undefined ? { openMargin: r.feature.open } : {}),
+          ...(r.feature.hole ? { hole: r.feature.hole } : {}),
+          ...(r.feature.edge ? { edge: r.feature.edge } : {}),
           ...(r.feature.lost ? { lost: true } : {}),
         }
       : {}),
@@ -425,7 +441,7 @@ function describeStep(step: Step, state: AppState) {
     })),
     /** What has to be chosen before its files can be made, or null. */
     missing:
-      missingFor(step) ??
+      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project)) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };
 }
@@ -479,7 +495,7 @@ function describeProject(state: AppState) {
     shapes: design
       ? design.regions
           .slice(0, SHAPES_MOST)
-          .map((r) => describeShape(r, owners))
+          .map((r) => describeShape(r, owners, project.base.thickness))
       : [],
     ...(design && design.regions.length > SHAPES_MOST
       ? { shapesNote: `Only the first ${SHAPES_MOST} shapes are listed.` }
@@ -550,11 +566,11 @@ function leaveGuard() {
 const OPTIONAL_KEYS: Record<StepType, string[]> = {
   vcarve: ["startDepth", "floorRidge", "reliefKeep", "trimDepth"],
   flat: ["startDepth"],
-  pocket: ["startDepth", "direction"],
+  pocket: ["startDepth", "direction", "fromModel"],
   facing: ["startDepth", "aboveAuto", "marginAuto", "direction"],
-  contour: ["startDepth"],
-  chamfer: ["startDepth", "tipClearance"],
-  drill: ["startDepth", "depthOf", "pause"],
+  contour: ["startDepth", "fromModel"],
+  chamfer: ["startDepth", "tipClearance", "fromModel"],
+  drill: ["startDepth", "depthOf", "pause", "fromModel"],
   glue: [],
   saw: [],
 };
@@ -610,6 +626,8 @@ const SETTING_NOTES: Record<string, string> = {
     "Drilling: whole seconds the tool waits out of the hole after each lift between two pecks, 0 to 30. Default 0. For chips to fall off a small drill, or lubricant to run back in.",
   inlayId: "The inlay this step is done for. Set by forInlay.",
   leave: "How far above the surface the saw leaves the plug standing.",
+  fromModel:
+    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of wood left above each floor, 0 to 10, default 0, not for a chamfer; openEdges: "outside" (default), the tool runs past a part\'s open edges into the waste, or "inside", it stays within the part }. Set by choosing a model\'s shapes; null unties the step.',
 };
 
 /** A step's settings with a patch made to them: a key named is set, an optional one given as null is taken away. */
@@ -628,9 +646,33 @@ function patchTask(task: Task, patch: Input): Task {
       );
     }
     if (value === null && optional.includes(key)) delete out[key];
+    else if (key === "fromModel") out[key] = fromModelPatch(out[key], value, type);
     else out[key] = value;
   }
   return out as Task;
+}
+
+/** A step's tie to the model with what an agent named set over it: leave and openEdges, each checked. What was cut when it was last made stays. */
+function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new CommandError("invalid_input", "task.fromModel must be an object, { leave, openEdges }, or null.");
+  const out: Input = { ...(typeof had === "object" && had !== null ? had : {}) };
+  for (const [key, v] of Object.entries(value as Input)) {
+    if (key === "leave") {
+      if (type === "chamfer" && v !== null && v !== 0)
+        throw new CommandError("invalid_input", "task.fromModel.leave is not for a chamfer: it shapes each edge whole, and leaves nothing above a floor.");
+      if (v === null || v === 0) delete out.leave;
+      else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 10) out.leave = v;
+      else throw new CommandError("invalid_input", "task.fromModel.leave must be a number from 0 to 10.");
+    } else if (key === "openEdges") {
+      if (type !== "pocket" && type !== "contour" && v !== null && v !== "outside")
+        throw new CommandError("invalid_input", "task.fromModel.openEdges is for a pocket or a contour: a drilling or a chamfer does not run out past a part's open edges.");
+      if (v === null || v === "outside") delete out.openEdges;
+      else if (v === "inside") out.openEdges = v;
+      else throw new CommandError("invalid_input", 'task.fromModel.openEdges must be "outside" or "inside".');
+    } else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave and openEdges.`);
+  }
+  return out;
 }
 
 /** Checks that the tools a step names exist and are of the kind their place takes. */
@@ -851,10 +893,14 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, and kind (area, outline), the parts of 3D models with how many shapes each has, and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole (one ending in a point has to at its point, and fullWidthTo where its full width ends) and lost for one the part no longer has; the parts of 3D models with how many shapes each has; and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
-    run: async (_input, host) => describeProject(host.state()),
+    run: async (_input, host) => {
+      const state = host.state();
+      const described = describeProject(state);
+      return { ...described, steps: await Promise.all(described.steps.map((step) => withCuts(step, state))) };
+    },
   },
   {
     name: "projects_list",
@@ -2050,7 +2096,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -2189,14 +2235,17 @@ export const COMMANDS: Command[] = [
         }),
       });
       await host.apply({ type: "setActiveStep", id: added.id });
-      return { step: describeStep(stepOf(next, added.id), next) };
+      return {
+        step: await withCuts(describeStep(stepOf(next, added.id), next), next),
+        ...(isTied(added) ? { became: "tied to the model" } : {}),
+      };
     },
   },
   {
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket or a contour, openEdges (\"outside\": the tool runs past a part's open edges into the waste, the usual; \"inside\": it stays within the part). A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -2222,14 +2271,18 @@ export const COMMANDS: Command[] = [
     ),
     run: async (input, host) => {
       const state = host.state();
-      const updated = applyStepInput(stepOf(state, input.id), input, state);
+      const was = stepOf(state, input.id);
+      const updated = applyStepInput(was, input, state);
       const next = await change(host, {
         type: "updateStep",
         id: input.id,
         update: () => updated,
       });
       await host.apply({ type: "setActiveStep", id: input.id });
-      return { step: describeStep(stepOf(next, input.id), next) };
+      return {
+        step: await withCuts(describeStep(stepOf(next, input.id), next), next),
+        ...(isTied(was) !== isTied(updated) ? { became: isTied(updated) ? "tied to the model" : "cut to its own numbers" } : {}),
+      };
     },
   },
   {
@@ -2298,7 +2351,7 @@ export const COMMANDS: Command[] = [
           `"${step.name}" is done by hand: it has no file.`,
         );
       const missing =
-        missingFor(step) ??
+        missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project)) ??
         missingSettings(step, everyTool(state), state.lists, state.project);
       if (missing) throw new CommandError("invalid_state", missing);
       const project = state.project;
@@ -2681,6 +2734,11 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
       );
     out.regionIds =
       input.shapeIds.length > 0 ? shapesOf(state, input.shapeIds) : [];
+    // A model's shapes tie a pocket, contour, chamfer or drilling to the model; drawn ones untie it; the two together are refused.
+    // By the rule of a click: a step made before steps were tied, on a part's shapes and untied, stays untied.
+    const chosen = withShapesChosen(out, state.project.design, added ? undefined : step);
+    if ("refused" in chosen) throw new CommandError("invalid_input", chosen.refused);
+    out = chosen.step;
   }
   if (input.material !== undefined) {
     if (!allMaterials(state.lists).some((m) => m.value === input.material)) {
@@ -2701,7 +2759,23 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     out.color = input.color;
   }
   if (input.task !== undefined) {
+    // A tied step on a model's shapes is not untied: it would cut them to its typed numbers.
+    if (input.task.fromModel === null && isTied(step)) {
+      const kind = state.project.design ? shapeKinds(state.project.design) : () => "drawn";
+      if (state.project.design?.regions.some((r) => out.regionIds.includes(r.id) && kind(r) === "model"))
+        throw new CommandError(
+          "invalid_input",
+          "A step on a model's shapes takes its heights from the model: take the shapes out, with shapeIds, to make it a step on drawn shapes.",
+        );
+    }
     out.task = patchTask(out.task, input.task);
+    // Tied by hand: only on a model's shapes.
+    if (input.task.fromModel !== undefined && input.task.fromModel !== null && canTie(out.task)) {
+      const chosen = withShapesChosen(out, state.project.design);
+      if ("refused" in chosen) throw new CommandError("invalid_input", chosen.refused);
+      const drawn = state.project.design?.regions.some((r) => out.regionIds.includes(r.id) && r.feature === undefined);
+      if (drawn) throw new CommandError("invalid_input", "task.fromModel is for a model's shapes, and this step has drawn shapes: choose the model's shapes.");
+    }
     if (out.task.type === "contour")
       out.task = contourAsSaid(
         out.task,
@@ -2711,6 +2785,11 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
         Object.keys(input.task),
         state.project.base.thickness,
       );
+  }
+  // A V-bit does not cut right through, and a tied contour has no depth to give it.
+  if (out.task.type === "contour") {
+    const vbit = vbitProblem(out, state.project.design, typeof out.task.toolId === "string" ? resolveTool(out.task.toolId, state.tools, state.project) : undefined);
+    if (vbit) throw new CommandError("invalid_input", vbit);
   }
   for (const key of ["rowProfiles", "cutOverrides", "cutOutToolId"] as const) {
     if (input[key] === undefined) continue;
@@ -2761,5 +2840,28 @@ export async function runCommand(
   } catch (e) {
     if (e instanceof CommandError) throw e;
     throw new CommandError("failed", message(e));
+  }
+}
+
+/** A step as an agent is told of it, with, for one tied to the model, what the core says it cuts: each shape's from and to, mm below the surface, or why it cannot be cut as it is. */
+async function withCuts<D extends { id: string }>(described: D, state: AppState): Promise<D> {
+  const step = state.project.steps.find((j) => j.id === described.id);
+  if (!step || !tieOf(step)) return described;
+  try {
+    const said = await core.call("stepCuts", state.project, step.id);
+    if (!said) return described;
+    if ("refused" in said) return { ...described, refused: said.refused };
+    return {
+      ...described,
+      cuts: said.cuts.map((cut) => ({
+        shape: cut.shape,
+        from: r3(cut.start),
+        to: cut.through ? "through" : cut.depth === null ? null : r3(cut.depth),
+        ...(cut.nothingToCut ? { nothingToCut: cut.nothingToCut } : {}),
+      })),
+    };
+  } catch (e) {
+    // The project as it is cannot be read by the core: what it said is said.
+    return { ...described, cutsError: message(e) };
   }
 }

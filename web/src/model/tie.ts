@@ -1,0 +1,162 @@
+// A step tied to the model: a pocket, contour, chamfer or drilling on a
+// part's shapes, which cuts each from the top to the floor the model gives
+// it. What is chosen into a step decides whether it is tied: a part's
+// shapes tie it, drawn shapes untie it, and the two are never in one step;
+// an inlay is for drawn shapes. Free of the window and the core, so that it
+// can be tested.
+
+import type { Design, DesignRegion, FromModel, Step, Task } from "../core/types";
+import { heldByPart } from "../state/arrange";
+
+/** The kinds of step that can take their heights from the model. */
+export const TIEABLE = ["pocket", "contour", "chamfer", "drill"] as const;
+type Tieable = Extract<Task, { type: (typeof TIEABLE)[number] }>;
+
+/** True for a pocket, a contour, a chamfer or a drilling: the steps that can take their heights from the model. */
+export function canTie(task: Task): task is Tieable {
+  return (TIEABLE as readonly string[]).includes(task.type);
+}
+
+/** How the step takes its heights from the model, or undefined for a step cut to its own numbers. */
+export function tieOf(step: Pick<Step, "task">): FromModel | undefined {
+  return canTie(step.task) ? step.task.fromModel : undefined;
+}
+
+/** True for a step tied to the model. */
+export const isTied = (step: Pick<Step, "task">): boolean => tieOf(step) !== undefined;
+
+/** The step tied to the model with these settings, or cut to its own numbers again with none. Only a step that can be tied is. */
+export function withTie(step: Step, tie: FromModel | undefined): Step {
+  if (!canTie(step.task)) return step;
+  const { fromModel: _was, ...task } = step.task;
+  return { ...step, task: (tie ? { ...task, fromModel: tie } : task) as Task };
+}
+
+/** What a shape is, to a step: a part's, one of a part that is gone, which no step cuts, or drawn. */
+export type ShapeIs = "model" | "orphan" | "drawn";
+
+/** Tells what each shape of the drawing is. */
+export function shapeKinds(design: Design): (region: DesignRegion) => ShapeIs {
+  const held = heldByPart(design);
+  return (region) => (held(region) ? "model" : region.feature !== undefined ? "orphan" : "drawn");
+}
+
+/** What is said when a part's shapes and drawn shapes would be in one step. */
+export const MIXED = "Model shapes and drawn shapes: not in one operation.";
+
+/** A shape chosen into a step: the step as it then is, or why it is not taken, in a line. */
+export type Chosen = { step: Step } | { refused: string };
+
+/**
+ * A click on shape `id` while `step` is open: a shape the step has is taken out, and any other is put in. A part's shape put into
+ * an empty pocket, contour, chamfer or drilling ties it to the model; a drawn shape put into a tied step that is empty unties it.
+ * Refused: a part's shape and a drawn shape in one step, either way; a part's shape in an inlay; a shape that is lost from its
+ * part, or of a part that is no longer in the drawing. A step that is tied stays tied when its last shape is taken out, with its
+ * settings, until the next shape chosen says otherwise. A step made before this that holds a part's shapes and is not tied stays
+ * untied: it is offered to be tied (`tieOffered`).
+ */
+export function chooseShape(step: Step, design: Design, id: number): Chosen {
+  const region = design.regions.find((r) => r.id === id);
+  if (!region) return { step };
+  if (step.regionIds.includes(id)) return { step: { ...step, regionIds: step.regionIds.filter((r) => r !== id) } };
+  const kind = shapeKinds(design);
+  const is = kind(region);
+  if (is === "orphan") return { refused: `Shape ${id}: its part is no longer in the drawing.` };
+  const others = design.regions.filter((r) => step.regionIds.includes(r.id)).map(kind);
+  const regionIds = [...step.regionIds, id];
+  if (is === "model") {
+    if (region.feature?.lost) return { refused: `Shape ${id} is lost: the part as it stands has no such shape.` };
+    if (isInlayTask(step.task)) return { refused: `Shape ${id} is the model's: an inlay is for drawn shapes.` };
+    if (!canTie(step.task)) return { step: { ...step, regionIds } };
+    if (others.includes("drawn")) return { refused: MIXED };
+    // The first shape ties the step; one made before this, on a part's shapes and not tied, stays as it is.
+    const tie = tieOf(step) ?? (others.includes("model") ? undefined : {});
+    return { step: withTie({ ...step, regionIds }, tie) };
+  }
+  if (canTie(step.task) && others.includes("model")) return { refused: MIXED };
+  // A drawn shape unties a tied step that has no shapes.
+  return { step: withTie({ ...step, regionIds }, undefined) };
+}
+
+/**
+ * A step made, or given its shapes, from shapes chosen all at once, as from the shapes selected or by an agent: tied to the model
+ * when they are a part's, keeping the settings it has; untied when they are drawn; as it is when it has none. Refused as
+ * `chooseShape` refuses. By the same rule as `chooseShape`: a step made before this, `was`, that holds a part's shapes and is not
+ * tied stays untied, and is offered to be tied.
+ */
+export function withShapesChosen(step: Step, design: Design | null, was?: Step): Chosen {
+  if (!design) return { step };
+  const kind = shapeKinds(design);
+  const regions = design.regions.filter((r) => step.regionIds.includes(r.id));
+  const ids = (is: ShapeIs) => regions.filter((r) => kind(r) === is).map((r) => r.id);
+  const [models, orphans, drawn] = [ids("model"), ids("orphan"), ids("drawn")];
+  if (orphans.length > 0) return { refused: `${named(orphans)}: ${orphans.length === 1 ? "its" : "their"} part is no longer in the drawing.` };
+  const lost = regions.filter((r) => kind(r) === "model" && r.feature?.lost).map((r) => r.id);
+  if (lost.length > 0) return { refused: `${named(lost)} ${lost.length === 1 ? "is" : "are"} lost: the part as it stands has no such shape.` };
+  if (models.length > 0 && isInlayTask(step.task)) return { refused: `${named(models)} ${models.length === 1 ? "is" : "are"} the model's: an inlay is for drawn shapes.` };
+  if (!canTie(step.task)) return { step };
+  if (models.length > 0 && drawn.length > 0) return { refused: MIXED };
+  const before = was && design ? design.regions.filter((r) => was.regionIds.includes(r.id)) : [];
+  const untiedOnPart = was !== undefined && !isTied(was) && before.some((r) => kind(r) === "model");
+  if (models.length > 0) return { step: withTie(step, tieOf(step) ?? (untiedOnPart ? undefined : {})) };
+  if (drawn.length > 0) return { step: withTie(step, undefined) };
+  return { step };
+}
+
+/** True for a step made before steps were tied that holds only a part's shapes, cut to its typed numbers: it is offered to take its heights from the model. */
+export function tieOffered(step: Step, design: Design | null): boolean {
+  if (!design || !canTie(step.task) || isTied(step) || step.regionIds.length === 0) return false;
+  const kind = shapeKinds(design);
+  const regions = design.regions.filter((r) => step.regionIds.includes(r.id));
+  return regions.length === step.regionIds.length && regions.every((r) => kind(r) === "model" && !r.feature?.lost);
+}
+
+/** The ids of the step's shapes that are lost from their part, in the step's order. */
+export function lostShapes(step: Pick<Step, "regionIds">, design: Design | null): number[] {
+  const lost = new Set((design?.regions ?? []).filter((r) => r.feature?.lost).map((r) => r.id));
+  return step.regionIds.filter((id) => lost.has(id));
+}
+
+/** The step without its lost shapes. */
+export function withoutLost(step: Step, design: Design | null): Step {
+  const lost = new Set(lostShapes(step, design));
+  return lost.size === 0 ? step : { ...step, regionIds: step.regionIds.filter((id) => !lost.has(id)) };
+}
+
+const named = (list: number[]) => (list.length === 1 ? `Shape ${list[0]}` : `Shapes ${list.join(", ")}`);
+
+/** The step's shapes of a part that go right through the stock: its outline and ways through, where the part stands on the bottom. */
+export function throughShapes(step: Pick<Step, "regionIds">, design: Design | null): number[] {
+  if (!design) return [];
+  const kind = shapeKinds(design);
+  const through = new Set(design.regions.filter((r) => kind(r) === "model" && r.feature!.floor <= 1e-6).map((r) => r.id));
+  return step.regionIds.filter((id) => through.has(id));
+}
+
+/**
+ * Why a contour tied to the model cannot be cut with `tool`, in words, or null: a V-bit does not cut right through the stock, and
+ * a tied contour has no depth to give it instead.
+ */
+export function vbitProblem(step: Step, design: Design | null, tool: { kind: string } | undefined): string | null {
+  if (step.task.type !== "contour" || !isTied(step) || tool?.kind !== "v_bit") return null;
+  const through = throughShapes(step, design);
+  if (through.length === 0) return null;
+  const one = through.length === 1;
+  return `${named(through)} ${one ? "goes" : "go"} right through the stock, which a V-bit does not cut: choose an end mill, or take ${one ? "it" : "them"} out.`;
+}
+
+/** What keeps a step from being cut, as far as the drawing says it, in a line, or null: shapes lost from their part, and shapes of a part that is gone. */
+export function shapesProblem(step: Pick<Step, "regionIds">, design: Design | null): string | null {
+  if (!design) return null;
+  const kind = shapeKinds(design);
+  const regions = design.regions.filter((r) => step.regionIds.includes(r.id));
+  const orphans = regions.filter((r) => kind(r) === "orphan").map((r) => r.id);
+  if (orphans.length > 0) return `${named(orphans)}: ${orphans.length === 1 ? "its" : "their"} part is no longer in the drawing. Take ${orphans.length === 1 ? "it" : "them"} out first.`;
+  const lost = lostShapes(step, design);
+  if (lost.length > 0) return `${named(lost)} ${lost.length === 1 ? "is" : "are"} lost from the part. Take ${lost.length === 1 ? "it" : "them"} out first.`;
+  return null;
+}
+
+function isInlayTask(task: Task): boolean {
+  return task.type === "vcarve" || task.type === "flat";
+}

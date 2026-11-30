@@ -1,0 +1,142 @@
+// What a step tied to the model cuts, shape by shape, in a few words for a
+// row of the panel: from the core's cuts (`stepCuts`), with what the shape
+// is. Free of the window and the core, so that it can be tested.
+
+import type { Design, Feature, ShapeCut, Step, Task } from "../core/types";
+import { fmt } from "../state/model";
+import { shapeKinds } from "./tie";
+
+const mm = (value: number) => fmt(Math.round(value * 100) / 100);
+
+/** One row: the shape, what is cut of it in a few words, and the sentence behind them where there is one. */
+export interface CutRow {
+  shape: number;
+  text: string;
+  title?: string;
+  /** Nothing is cut of it, and the step leaves it out. */
+  nothing?: boolean;
+  /** Not in the part as it stands now: cut by nothing. */
+  lost?: boolean;
+}
+
+/** From where to where a cut goes, mm below the surface: "2 to 5 mm", "through", "2 mm to through". */
+export function heightsWords(cut: Pick<ShapeCut, "start" | "depth" | "through">): string {
+  if (cut.through) return cut.start > 0 ? `${mm(cut.start)} mm to through` : "through";
+  return cut.depth === null ? `from ${mm(cut.start)} mm` : `${mm(cut.start)} to ${mm(cut.depth)} mm`;
+}
+
+/** The titles of a row, joined. */
+const titled = (...titles: (string | undefined)[]) => {
+  const said = titles.filter((t): t is string => t !== undefined);
+  return said.length > 0 ? { title: said.join(" ") } : {};
+};
+
+/**
+ * The row of a shape a step cuts, by the kind of step, in stock `thickness` mm thick. A cut that starts above the part's wood, as
+ * it does where a step leaves wood on the floor round the shape, says so in its title, and by how much.
+ */
+export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number): CutRow {
+  const shape = cut.shape;
+  if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true };
+  const wood = feature ? Math.max(0, thickness - (feature.top ?? thickness)) : cut.start;
+  const raised = wood - cut.start > 0.005 ? `Starts ${mm(wood - cut.start)} mm above the part's wood: what may be left on the floor round it.` : undefined;
+  if (type === "chamfer") {
+    const edge = feature?.edge;
+    const width = edge?.width ?? cut.width;
+    const what = edge?.angle !== undefined ? `${mm(edge.width)} × ${mm(edge.angle)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : width !== undefined ? `${mm(width)} wide` : "edge";
+    return { shape, text: cut.start > 0 ? `${what}, ${mm(cut.start)} mm down` : what, ...titled(cut.side ? `The wood is cut away ${cut.side} it.` : undefined, raised) };
+  }
+  if (type === "drill") {
+    const hole = feature?.hole;
+    const size = hole ? `Ø ${mm(hole.diameter)}` : "hole";
+    if (cut.through) return { shape, text: cut.start > 0 ? `${size}, ${mm(cut.start)} mm to through` : `${size}, through`, ...titled(raised) };
+    if (hole?.end === "point" && cut.depth !== null) {
+      // The number is where the point ends; the full width ends higher, at the bottom of the hole's cylinder.
+      const full = feature ? ` Full width to ${mm(thickness - feature.floor)} mm.` : "";
+      return {
+        shape,
+        text: `${size}${hole.angle !== undefined ? `, point ${mm(hole.angle)}°` : ""}, tip ${mm(cut.depth)} mm`,
+        title: `From ${mm(cut.start)} mm down to the point, ${mm(cut.depth)} mm deep.${full}${raised ? ` ${raised}` : ""}`,
+      };
+    }
+    return { shape, text: `${size}, ${heightsWords(cut)}`, ...titled(raised) };
+  }
+  return { shape, text: heightsWords(cut), ...titled(type === "contour" && cut.side ? `The tool runs ${cut.side} its outline.` : undefined, raised) };
+}
+
+/**
+ * The row of a shape while the core's cuts are not known, or the core refuses the step as a whole: what the shape is, and nothing
+ * that could be read as what is cut of it.
+ */
+export function shapeRow(shape: number, design: Design | null, thickness: number): CutRow {
+  const region = design?.regions.find((r) => r.id === shape);
+  if (!region || !design) return { shape, text: "not in the drawing" };
+  const is = shapeKinds(design)(region);
+  if (is === "drawn") return { shape, text: "drawn shape" };
+  if (is === "orphan") return { shape, text: "part gone", title: "Its part is no longer in the drawing: cut by nothing." };
+  const feature = region.feature!;
+  if (feature.lost) return { shape, text: "lost", title: "Not in the part as it stands now: cut by nothing.", lost: true };
+  return { shape, text: "—", title: `The part's floor here: ${feature.floor <= 1e-6 ? "through the stock" : `${mm(thickness - feature.floor)} mm below the surface`}.` };
+}
+
+/** What the core answered of a step's cuts: its cuts, why it refuses the step, or what it said when it failed. */
+export type CutsAnswer = { cuts: ShapeCut[] } | { refused: string[] } | { failed: string };
+
+/** The table of a tied step's panel: the heading of its second column, or none for rows that say no cut, its rows, and whether they are dimmed. */
+export interface CutTable {
+  heading: string | null;
+  rows: CutRow[];
+  /** The answer is for the project as it was before the last change, and the present one is awaited. */
+  dim: boolean;
+  /** Why the step cannot be cut as it is, as the core says it. */
+  said: string[];
+}
+
+/**
+ * The table of a tied step: the core's cuts when they are known, dimmed while those of the project as it is now are awaited; else
+ * a row to a shape that says what the shape is, with the core's refusal, or what it said when it failed. `fresh`: the answer is for
+ * the project as it is now.
+ */
+export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design | null, answer: CutsAnswer | null, fresh: boolean, thickness: number): CutTable {
+  const dim = answer !== null && !fresh;
+  if (answer && "cuts" in answer) {
+    const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
+    const type = step.task.type;
+    return {
+      heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "From · to, mm deep",
+      rows: answer.cuts.map((cut) => cutRow(cut, regions.get(cut.shape)?.feature, type, thickness)),
+      dim,
+      said: [],
+    };
+  }
+  return {
+    heading: null,
+    rows: step.regionIds.map((id) => shapeRow(id, design, thickness)),
+    dim,
+    said: answer === null ? [] : "refused" in answer ? answer.refused : [answer.failed],
+  };
+}
+
+/** How deep the deepest of the cuts goes, mm below the surface, a cut right through past the bottom by `throughCut`: what a tool has to reach. Null for none. */
+export function deepestCut(cuts: readonly ShapeCut[], thickness: number, throughCut: number): number | null {
+  const depths = cuts.filter((cut) => !cut.nothingToCut).map((cut) => (cut.through ? thickness + throughCut : cut.depth)).filter((depth): depth is number => depth !== null);
+  return depths.length > 0 ? Math.max(...depths) : null;
+}
+
+/** The shapes a sentence of the core names: "shape 12", "shapes 10, 11 and 12". After "shape" comes one number; a list only after "shapes". */
+export function shapesNamed(sentence: string): number[] {
+  const out: number[] = [];
+  const add = (id: string) => {
+    if (!out.includes(Number(id))) out.push(Number(id));
+  };
+  for (const found of sentence.matchAll(/\b[Ss]hapes (\d+(?:, \d+)* and \d+)/g)) for (const id of found[1].split(/, | and /)) add(id);
+  for (const found of sentence.matchAll(/\b[Ss]hape (\d+)\b/g)) add(found[1]);
+  return out;
+}
+
+/** The sentences that name each shape, by shape: for a mark beside its row. */
+export function sayingsByShape(texts: readonly string[]): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  for (const text of texts) for (const id of shapesNamed(text)) out.set(id, [...(out.get(id) ?? []), text]);
+  return out;
+}

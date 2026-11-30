@@ -81,7 +81,10 @@ export const KINDS: Kind[] = [
   { title: "Tape", begins: /^Hold .* down with tape/, glyph: "M2 11l9-9 3 3-9 9z", picture: TAPE },
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },
-  { title: "Edge first", begins: /^Run this after the edge has been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
+  { title: "Edge first", begins: /^Run this after .* ha(?:s|ve) been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
+  // A step tied to the model whose shapes start below the surface, as those of a part inside another do: what is above them is
+  // cut first. What drawn steps say of the wood above their start stays where it was, under "Before cutting".
+  { title: "Wood above first", begins: /^Run this after the wood above/, glyph: "M2 13h12M4 9h8M6 5h4M8 2v2" },
 ];
 export const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };
 

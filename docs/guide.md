@@ -789,6 +789,64 @@ click adds a shape to it or takes it away.
   right along X, or to and from the front along Y, which matters for the look of a faced
   surface in wood. "The tool's path" can make it go in rings instead.
 
+### Cutting a part from its 3D model
+
+A STEP file (`.step`, `.stp`) brought onto the stock is a part to be cut out of it: drop it
+on the window, or choose it where drawings are added. It is stood on its thinnest side in
+the middle of the stock, and **3D models** in the panel moves it, turns it, lifts it off
+the bottom and stands it on another side. The part brings its **shapes**, worked out from
+the model, on a locked layer named after it: the area at each flat height with what is
+deeper inside it, each way right through as a shape of its own, and the outline. An area
+that runs out to the side of the part runs on past it into the waste, by the widest end
+mill of your tool list and 1 mm, at least 6 mm. The shapes move with the part and cannot
+be changed by hand. A part's card says how many it has, with **Write the shapes anew**
+for when the tool list has changed or a project from before had none.
+
+Click a part's shapes into a pocket, a contour, a chamfer or a drilling, or select them
+and choose the operation: the step then **takes its heights from the model**. Each shape
+is cut from its own top to its own floor, and there is no depth or start to type. The
+panel shows a row to a shape, from where to where it is cut, in mm below the surface:
+
+- "6 to 11 mm"; the outline and the ways through go down to the part's bottom, which is
+  "through" where the part stands on the stock's bottom, and a depth where it is lifted
+  off it. A contour leaves its tabs on what it cuts right through;
+- for a drilling the hole's width and how it ends, "Ø 6, through"; for a chamfer the edge,
+  "1.5 × 45°";
+- a row whose start lies above the part's wood, where wood may be left on the floor round
+  it, says so and by how much when you point at it;
+- "nothing to cut", with why when you point at it: such a shape is left out, and the file
+  says so.
+
+**Leave above the floors** leaves that much wood on every floor, for a finishing step
+later. Nothing is left on the outline or the ways through: they go to the part's bottom.
+A chamfer leaves nothing, and has no such field. Where a pocket or a contour has an area
+open to the side, **At the part's open edges** chooses whether the tool runs on past them into the
+waste (*Outside the part*, the usual) or stays within the part, as where another part or
+a clamp lies beside it (*Inside the part*). A contour's tool list offers to show only
+tools long enough for its deepest row. A contour that cuts right through the stock takes
+an end mill: a V-bit does not cut through, and the panel says so.
+
+A shape inside another starts on that one's floor. Cut the one round it first, in the same
+step or one before it: the file says what has to be gone before it runs. Choose the
+outline and the ways through for a contour right through, with tabs, and the areas for
+pockets.
+
+What is refused, with a line at the top:
+
+- a part's shapes and drawn shapes in one step, whichever comes first;
+- a part's shape in an inlay, which is for drawn shapes: draw the inlay over the part, as
+  on any stock;
+- a shape the part no longer has after it was stood on another side or made another body:
+  its row says "lost", and **Take lost shapes out** takes them out of the step; until
+  then, and while a shape of a part that is gone is in it, the step cannot be generated.
+
+A step with no shapes left stays tied to the model, until a shape is chosen into it again:
+a drawn one makes it a step on drawn shapes. A step made before steps took their heights
+from the model, on a part's shapes, is cut to the numbers typed into it, and offers **Take
+the heights from the model**. The list says "heights from the model" of each tied step.
+The part's holes that end in a point and its bevelled edges are not found yet: a drilling
+takes the round ways right through, and a chamfer has no part's edges to take.
+
 ### Trimming a plug flush
 
 An inlay with a plug on a backer (a V-carve inlay, or a flat inlay made as "One plug")

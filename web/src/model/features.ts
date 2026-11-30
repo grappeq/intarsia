@@ -202,3 +202,27 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
       : `${feature.kind}, ${through ? "through" : deep}`;
   return `on ${partName}, ${what}${feature.lost ? ", lost" : ""}`;
 }
+
+/**
+ * What a shape of the drawing is called where it is pointed at: by its id, as the panel's rows, the files' messages and agents name
+ * it. A part's shape says which part it is of and how deep it lies, in place of its layer, which is the part's.
+ */
+export function shapeLabel(shape: {
+  id: number;
+  open: boolean;
+  feature?: Feature;
+  /** The part's name, or undefined for a part no longer in the drawing. */
+  partName?: string;
+  /** The layer's name where the drawing has several layers of drawn shapes. */
+  layerName?: string;
+  locked: boolean;
+  /** The inlay it is in. */
+  inlay?: string;
+  /** The operation open that uses it. */
+  usedBy?: string;
+  selected: boolean;
+  thickness: number;
+}): string {
+  const where = shape.feature ? `, ${featureWords(shape.feature, shape.partName ?? "a part no longer there", shape.thickness)}` : shape.layerName ? `, on ${shape.layerName}` : "";
+  return `${shape.open ? "Line" : "Shape"} ${shape.id}${where}${shape.locked ? ", locked" : ""}${shape.inlay ? `, in ${shape.inlay}` : ""}${shape.usedBy ? `, used by ${shape.usedBy}` : ""}${shape.selected ? ", selected" : ""}`;
+}
