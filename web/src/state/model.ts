@@ -901,13 +901,53 @@ export function normaliseDesign(design: Design): Design {
  * Puts the shapes of another drawing on the stock, beside what is there: in
  * the middle of the stock, which keeps its size. Returns the new shapes' ids.
  */
-/** A drawing that takes the place of another, with the parts of the 3D models that lay in that one: they are not of the drawing, and stay where they are. */
+/**
+ * A drawing that takes the place of another, with the parts of the 3D models that lay in that one: they are not of the drawing, and
+ * stay where they are, with their shapes and their layers. The shapes get ids above those of the new drawing, and the layers ids
+ * above its layers', under them. What the new drawing brings of models' shapes or parts' layers is not taken: it is drawn.
+ */
 export function withModelsOf(design: Design, before: Design | null): Design {
-  return before?.models?.length ? { ...design, models: before.models } : design;
+  const drawn = asDrawn(design);
+  if (!before?.models?.length) return drawn;
+  const parts = new Set(before.models.map((m) => m.id));
+  const shapes = before.regions.filter((r) => r.feature !== undefined && parts.has(r.feature.model));
+  const theirs = (before.layers ?? []).filter((l) => l.model !== undefined && parts.has(l.model));
+  if (theirs.length === 0 && shapes.length === 0) return { ...drawn, models: before.models };
+  const layers = layersOf(drawn);
+  let nextLayer = layers.reduce((most, l) => Math.max(most, l.id), -1) + 1;
+  const layerIds = new Map(theirs.map((l) => [l.id, nextLayer++]));
+  let next = drawn.regions.reduce((most, r) => Math.max(most, r.id), -1) + 1;
+  return {
+    ...drawn,
+    models: before.models,
+    layers: [...layers, ...theirs.map((l) => ({ ...l, id: layerIds.get(l.id)! }))],
+    // A shape whose layer was not its part's is put on it: a part's shapes are on its layer and nowhere else.
+    regions: [
+      ...drawn.regions,
+      ...shapes.map((r) => {
+        const layer = layerIds.get(r.layer ?? 0) ?? layerIds.get(theirs.find((l) => l.model === r.feature!.model)?.id ?? -1);
+        const { layer: _was, ...rest } = r;
+        return { ...rest, id: next++, ...(layer !== undefined ? { layer } : {}) };
+      }),
+    ],
+  };
+}
+
+/** A drawing as one brought in is taken: its shapes drawn, and its layers of drawn shapes, whatever it says. */
+export function asDrawn(design: Design): Design {
+  const shapes = design.regions.some((r) => r.feature !== undefined);
+  const layers = design.layers?.some((l) => l.model !== undefined);
+  if (!shapes && !layers) return design;
+  return {
+    ...design,
+    regions: design.regions.map(({ feature: _model, ...r }) => r),
+    ...(design.layers ? { layers: design.layers.map(({ model: _part, ...l }) => l) } : {}),
+  };
 }
 
 export function addDrawing(design: Design, incoming: Design): { design: Design; ids: number[] } {
-  const added = normaliseDesign(incoming);
+  // What comes in is drawn: a model's shapes are written by the app, for a part that is placed.
+  const added = normaliseDesign(asDrawn(incoming));
   let box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const r of added.regions) for (const [x, y] of r.outer) box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
   if (added.regions.length === 0) return { design, ids: [] };

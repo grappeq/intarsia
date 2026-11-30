@@ -1,8 +1,12 @@
 import { useState } from "react";
+import { host } from "../agent/host";
 import type { Design, PlacedModel, Up } from "../core/types";
 import { bodyCount } from "../model/bodies";
+import { featureMargin, marginOf, partLayer, shapesLost, shapesOf } from "../model/features";
+import { rewriteFeatures } from "../model/live";
+import { writtenNotice, type Asked } from "../model/rewrite";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
-import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, SIDES, stoodOn, tidyTurn, turnedTo, withModel, withoutModel } from "../model/place";
+import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, removeModel, SIDES, stoodOn, tidyTurn, turnedTo, withModel } from "../model/place";
 import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines, useParts } from "../model/useOutlines";
 import { fmt } from "../state/model";
@@ -13,20 +17,48 @@ const mm = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The parts of the 3D models placed in the stock: where each lies, which side is up, and what the core says of how it sits. */
 export function ModelsSection({ design, heading: Heading = "h2" }: { design: Design; heading?: "h2" | "h3" }) {
-  const { project } = useApp();
+  const { project, tools } = useApp();
   const dispatch = useDispatch();
   const checks = useModelChecks(project);
   const outlines = useOutlines(design.models);
   const parts = useParts(design.models);
   // A turn typed as 270 is kept as -90: the field is made anew to show what is kept.
   const [typed, setTyped] = useState(0);
+  // The parts whose shapes are being worked out.
+  const [writing, setWriting] = useState<number[]>([]);
   const models = design.models ?? [];
   if (models.length === 0) return null;
+  const margin = featureMargin(tools);
 
-  /** Changes one part, as one step of the drawing. */
+  /** Changes one part, as one step of the drawing. Moved, turned or lifted, its shapes go with it. */
   const change = (id: number, how: (model: PlacedModel) => PlacedModel) =>
     dispatch({ type: "editDrawing", update: (p) => inDrawing(p, (d) => withModel(d, id, how)) });
-  const remove = (id: number) => dispatch({ type: "editDrawing", update: (p) => inDrawing(p, (d) => withoutModel(d, id)) });
+  /** Changes one part so that it has other shapes, stood on another side or made of another body, or writes its shapes anew: through the core, as one step once they are found. */
+  const rewrite = (model: PlacedModel, asked: Asked, how?: (model: PlacedModel) => PlacedModel) => {
+    const app = host();
+    if (!app) return;
+    setWriting((now) => [...now, model.id]);
+    rewriteFeatures(app, model.id, how)
+      .then((written) => {
+        // Come to nothing, the part stays as it was, and that is said.
+        const notice = writtenNotice(written, model.name, asked);
+        if (notice) dispatch({ type: "notice", notice });
+      })
+      .finally(() => setWriting((now) => now.filter((id) => id !== model.id)));
+  };
+  /** Takes a part away with its shapes, as one step; the steps lose its shapes, as when drawn shapes are deleted. */
+  const remove = (model: PlacedModel) => {
+    const losing = shapesLost(project, model.id);
+    if (losing.length > 0) {
+      const emptied = losing.filter((step) => step.emptied).map((step) => `"${step.name}"`);
+      const used = losing.reduce((sum, step) => sum + step.shapes.length, 0);
+      const consequence = emptied.length > 0 ? `${emptied.join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${losing.length === 1 ? "it" : "them"}.`;
+      if (!confirm(`${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Remove ${model.name}?`)) return;
+    }
+    dispatch({ type: "editDrawing", update: (p) => removeModel(p, model.id) });
+  };
+  /** Whether the part's model is read, so that its shapes can be worked out: side and body wait for it, rather than leave stale shapes, and for shapes being worked out. */
+  const read = (model: PlacedModel) => parts.has(model.fingerprint) && !writing.includes(model.id);
 
   return (
     <section className="models-section">
@@ -47,7 +79,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
           <div className="row">
             <label className="field">
               <span className="field-label">Side up</span>
-              <select value={model.up} onChange={(e) => change(model.id, (m) => stoodOn(m, e.target.value as Up))}>
+              <select value={model.up} disabled={!read(model)} title={read(model) || writing.includes(model.id) ? undefined : "Not while its STEP file is not read"} onChange={(e) => rewrite(model, "side", (m) => stoodOn(m, e.target.value as Up))}>
                 {SIDES.map((side) => (
                   <option key={side.up} value={side.up}>
                     {side.name}
@@ -78,7 +110,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
             return (
               <label className="field">
                 <span className="field-label">Body</span>
-                <select value={model.body ?? "all"} onChange={(e) => change(model.id, (m) => ofBody(m, e.target.value === "all" ? undefined : Number(e.target.value), part))}>
+                <select value={model.body ?? "all"} disabled={!read(model)} title={read(model) || writing.includes(model.id) ? undefined : "Not while its STEP file is not read"} onChange={(e) => rewrite(model, "body", (m) => ofBody(m, e.target.value === "all" ? undefined : Number(e.target.value), part))}>
                   <option value="all">All {count} together</option>
                   {Array.from({ length: count }, (_, body) => (
                     <option key={body} value={body}>
@@ -90,13 +122,16 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
             );
           })()}
           <div className="row tools">
-            <button onClick={() => change(model.id, (m) => stoodOn(m, opposite(m.up)))}>Turn over</button>
+            <button disabled={!read(model)} title={read(model) || writing.includes(model.id) ? undefined : "Not while its STEP file is not read"} onClick={() => rewrite(model, "side", (m) => stoodOn(m, opposite(m.up)))}>
+              Turn over
+            </button>
             <button onClick={() => change(model.id, (m) => turnedTo(m, (m.turn ?? 0) + 90))}>Turn 90°</button>
             <button onClick={() => change(model.id, (m) => centredOn(m, design))}>Centre</button>
-            <button className="danger" onClick={() => remove(model.id)}>
+            <button className="danger" onClick={() => remove(model)}>
               Remove
             </button>
           </div>
+          <ShapesLine design={design} model={model} margin={margin} writing={writing.includes(model.id)} canWrite={parts.has(model.fingerprint)} write={() => rewrite(model, "shapes")} />
           {(unreadMark(outlines.get(model.id)) || (checks.get(model.id) ?? []).length > 0) && (
             <p className="model-marks" role="status">
               {unreadMark(outlines.get(model.id)) && <span className="mark warn">{unreadMark(outlines.get(model.id))}</span>}
@@ -110,5 +145,33 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
         </div>
       ))}
     </section>
+  );
+}
+
+/** A part's shapes in a line: how many, how many are lost, the margin they were written with when the tool list now asks another, and the button that writes them anew. */
+function ShapesLine({ design, model, margin, writing, canWrite, write }: { design: Design; model: PlacedModel; margin: number; writing: boolean; canWrite: boolean; write: () => void }) {
+  const shapes = shapesOf(design, model.id);
+  const lost = shapes.filter((region) => region.feature?.lost).length;
+  const written = marginOf(design, model.id);
+  const count = shapes.length - lost;
+  // A part of a project kept before parts had shapes has none until they are asked for: nothing is written by itself.
+  const never = !partLayer(design, model.id);
+  return (
+    <p className="model-marks model-shapes">
+      <span className="muted">{writing ? "Writing shapes…" : count === 0 ? "No shapes" : `${count} shape${count === 1 ? "" : "s"}`}</span>
+      {lost > 0 && (
+        <span className="mark warn" title="Not in the part as it stands now, and used by a step: cut by nothing">
+          {lost} lost
+        </span>
+      )}
+      {written !== null && written !== margin && (
+        <span className="mark warn" title={`Open areas run ${fmt(written)} mm into the waste. Your widest end mill now asks for ${fmt(margin)} mm: write the shapes anew for that.`}>
+          Margin {fmt(written)} mm, now {fmt(margin)} mm
+        </span>
+      )}
+      <button type="button" className="link" disabled={writing || !canWrite} title={canWrite ? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste` : "Not while its STEP file is not read"} onClick={write}>
+        {never ? "Write the shapes" : "Write the shapes anew"}
+      </button>
+    </p>
   );
 }

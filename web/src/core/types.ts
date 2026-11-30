@@ -270,6 +270,13 @@ export interface Feature {
   lost?: boolean;
 }
 
+/** A shape of a model's part as the core finds it: a `DesignRegion` but for its id and layer, which the page gives. */
+export interface FoundShape {
+  outer: Ring;
+  holes: Ring[];
+  feature: Feature;
+}
+
 /** A round hole of a model's part: its diameter, how it ends, and of a point its angle (degrees) and the height of its tip above the stock's bottom. */
 export interface HoleShape {
   diameter: number;

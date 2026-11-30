@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { Design, Layer } from "../core/types";
-import { emptiedSteps } from "../state/arrange";
+import { emptiedSteps, partsLayer } from "../state/arrange";
 import { LAYER_COLORS, LAYER_COLOR_NAMES, activeLayerOf, addLayer, changeLayer, layerColor, layerOf, layersOf, removeLayer, reorderLayers, shapesOn } from "../state/layers";
 import { useApp, useDispatch } from "../state/store";
 import { ToolIcon } from "./icons";
@@ -72,7 +72,8 @@ function MoveToLayerItems({ design, done }: { design: Design; done: () => void }
         Move to layer
       </span>
       <div className="menu-group" role="group" aria-labelledby="move-to-layer">
-        {layersOf(design).map((layer) => {
+        {/* A part's layer holds its part's shapes and nothing else. */}
+        {layersOf(design).filter((layer) => !partsLayer(design, layer.id)).map((layer) => {
           const here = selectedOn.size === 1 && selectedOn.has(layer.id);
           const off = layer.hidden ? "hidden" : layer.locked ? "locked" : "";
           return (
@@ -319,7 +320,10 @@ export function LayersPanel({ design }: { design: Design }) {
     edit((d) => addLayer(d, active.id).design, made.id);
     setRenaming(made.id);
   };
+  // A part's layer goes only with its part, and the last layer of drawn shapes stays.
+  const drawnLayers = layers.filter((layer) => !partsLayer(design, layer.id)).length;
   const remove = (layer: Layer) => {
+    if (partsLayer(design, layer.id)) return;
     const ids = shapesOn(design, layer.id);
     if (ids.length > 0) {
       const emptied = emptiedSteps(project, ids);
@@ -354,7 +358,8 @@ export function LayersPanel({ design }: { design: Design }) {
           const ids = shapesOn(design, layer.id);
           const holds = selectedOn.has(layer.id);
           // The selection can come here when some of it is elsewhere and the layer takes shapes.
-          const takes = arranging && selection.length > 0 && !layer.hidden && !layer.locked && !(holds && selectedOn.size === 1);
+          const part = partsLayer(design, layer.id);
+          const takes = arranging && !part && selection.length > 0 && !layer.hidden && !layer.locked && !(holds && selectedOn.size === 1);
           const canSelect = ids.length > 0 && !layer.hidden && !(arranging && layer.locked) && activeStepId === null;
           const shapes = `${ids.length} shape${ids.length === 1 ? "" : "s"}`;
           return (
@@ -391,7 +396,7 @@ export function LayersPanel({ design }: { design: Design }) {
                       e.currentTarget.blur();
                     }}
                   />
-                ) : arranging ? (
+                ) : arranging && !part ? (
                   <button
                     type="button"
                     className="layer-name"
@@ -404,7 +409,7 @@ export function LayersPanel({ design }: { design: Design }) {
                     {layer.name}
                   </button>
                 ) : (
-                  <span className="layer-name" title={layer.name}>
+                  <span className="layer-name" title={part ? `${layer.name}: the part's shapes, written from its model` : layer.name}>
                     {layer.name}
                   </span>
                 )}
@@ -424,7 +429,12 @@ export function LayersPanel({ design }: { design: Design }) {
                 <button type="button" className={`layer-count${holds ? " holds" : ""}`} disabled={!canSelect} onClick={() => selectLayer(layer.id)} aria-label={`${shapes} on ${layer.name}${holds ? ", some selected" : ""}. Select them.`} title={canSelect ? `Select the ${shapes} on this layer` : shapes}>
                   {ids.length}
                 </button>
-                {arranging && (
+                {arranging && part && (
+                  <span className="tool" role="img" aria-label={`${layer.name} is locked: its shapes move with the part`} title="Locked: the part's shapes move with it">
+                    <ToolIcon name="lock" />
+                  </span>
+                )}
+                {arranging && !part && (
                   <button type="button" className="tool" aria-pressed={!!layer.locked} onClick={() => edit((d) => changeLayer(d, layer.id, { locked: !layer.locked }))} aria-label={`${layer.locked ? "Unlock" : "Lock"} ${layer.name}`} title={layer.locked ? "Locked: its shapes cannot be changed. Click to unlock." : "Lock, so that its shapes cannot be changed"}>
                     <ToolIcon name={layer.locked ? "lock" : "unlock"} />
                   </button>
@@ -432,7 +442,7 @@ export function LayersPanel({ design }: { design: Design }) {
                 <button type="button" className="tool" aria-pressed={!layer.hidden} onClick={() => edit((d) => changeLayer(d, layer.id, { hidden: !layer.hidden }))} aria-label={`${layer.hidden ? "Show" : "Hide"} ${layer.name}`} title={layer.hidden ? "Hidden. Click to show." : "Hide"}>
                   <ToolIcon name={layer.hidden ? "eyeOff" : "eye"} />
                 </button>
-                {arranging && layers.length > 1 && (
+                {arranging && !part && drawnLayers > 1 && (
                   <button type="button" className="tool danger quiet" onClick={() => remove(layer)} aria-label={`Delete ${layer.name}`} title="Delete the layer and its shapes">
                     <ToolIcon name="remove" />
                   </button>

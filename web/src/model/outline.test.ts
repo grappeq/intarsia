@@ -99,3 +99,24 @@ describe("a drawing with its parts made into shapes, for its picture", () => {
     expect(from.models?.length).toBe(1);
   });
 });
+
+describe("a part with its shapes, in a picture of the drawing", () => {
+  const ring: [number, number][] = [[20, 30], [60, 30], [60, 50], [20, 50]];
+  const design = (extra: Partial<Design> = {}): Design => ({ sourceName: "", width: 100, height: 80, scale: 1, mirror: false, regions: [{ id: 0, outer: [[0, 0], [5, 0], [5, 5], [0, 5]], holes: [] }], ...extra });
+  const known = () => [{ outer: ring, holes: [] }];
+
+  it("is drawn by its shapes, its outline among them, and not once more by its outline", () => {
+    const outline = { id: 1, layer: 1, outer: ring, holes: [], feature: { model: 1, key: "outline@0", kind: "outline" as const, floor: 0 } };
+    const made = partsAsShapes(design({ regions: [design().regions[0], outline], models: [model()] }), known);
+    expect(made.regions).toEqual([design().regions[0], outline]);
+    expect("models" in made).toBe(false);
+  });
+
+  it("is drawn by its outline when it has no shapes, and another part with shapes beside it by those", () => {
+    const outline = { id: 1, layer: 1, outer: ring, holes: [], feature: { model: 2, key: "outline@0", kind: "outline" as const, floor: 0 } };
+    const made = partsAsShapes(design({ regions: [design().regions[0], outline], models: [model(), model({ id: 2 })] }), known);
+    expect(made.regions.length).toBe(3);
+    expect(made.regions[2].feature).toBeUndefined();
+    expect("models" in made).toBe(false);
+  });
+});

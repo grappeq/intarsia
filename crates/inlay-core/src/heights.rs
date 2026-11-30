@@ -355,9 +355,20 @@ fn to_the_model(
         _ => ("step", false),
     };
     // What is left above the floors is for a pocket, a contour and a
-    // drilling: a chamfer shapes its edge whole.
+    // drilling: a chamfer shapes its edge whole. And it is for floors: a
+    // shape whose floor is the part's own bottom, its outline or a way
+    // right through it, goes down to that bottom, lifted or not. Left
+    // short of it, a hole would meet the bottom narrower than it is.
+    let lift = project
+        .design
+        .as_ref()
+        .and_then(|d| d.models.iter().find(|m| m.id == feature.model))
+        .map_or(0.0, |m| m.lift);
+    let on_its_bottom =
+        feature.kind != FeatureKind::Hole && (feature.floor - lift).abs() <= ON_THE_BOTTOM;
     let leave = match step.task {
         Task::Chamfer { .. } => 0.0,
+        _ if on_its_bottom => 0.0,
         _ => leave,
     };
     if !cuts {
@@ -462,7 +473,24 @@ fn to_the_model(
 /// be fed straight down into it. None for a shape with no top of its own,
 /// which begins at the stock's surface. A chamfer leaves nothing above a
 /// floor, and is no such step.
+///
+/// A chamfer's own edge is not raised: its bevel is shaped from the edge's
+/// own top, where the model has it, and would be cut that much too high.
+/// What is left above it, if anything, its bit's flank takes on the way.
 fn left_above(project: &Project, step: &Step, feature: &Feature) -> f64 {
+    if matches!(step.task, Task::Chamfer { .. }) {
+        return 0.0;
+    }
+    left_on_the_floor_under(project, step, feature)
+}
+
+/// The most wood that tied steps may leave on the floor a model's shape's
+/// top is on: this step's own `leave`, but for a chamfer's, which leaves
+/// nothing, and that of every other step tied to the model that holds a
+/// shape of the same part with that floor. 0 for a shape with no top of its
+/// own. A chamfer, whose bevel is not raised by it, comes down to its edge
+/// from that much higher.
+pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &Feature) -> f64 {
     let Some(top) = feature.top else {
         return 0.0;
     };
@@ -681,11 +709,12 @@ mod tests {
             cuts(&p, "m-chamfer"),
             [ShapeCut {
                 width: Some(1.0),
-                ..on(Side::Outside, cut(15, 18.0 - 6.0 - 0.5, 18.0 - 5.0))
+                ..on(Side::Outside, cut(15, 18.0 - 6.0, 18.0 - 5.0))
             }]
         );
-        // A drill to the point of a hole that ends in one. Both start 0.5
-        // mm above the part's top: the pocket leaves that on its top.
+        // A drill to the point of a hole that ends in one. It starts 0.5 mm
+        // above the part's top, which the pocket leaves on it; the chamfer
+        // shapes its edge where the model has it.
         assert_eq!(
             cuts(&p, "m-drill"),
             [on(Side::Inside, cut(14, 18.0 - 6.0 - 0.5, 18.0 - 1.4))]
@@ -1186,7 +1215,7 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!([{
-                "shape": 15, "start": 11.5, "depth": 13.0, "through": false,
+                "shape": 15, "start": 12.0, "depth": 13.0, "through": false,
                 "side": "outside", "width": 1.0
             }])
         );

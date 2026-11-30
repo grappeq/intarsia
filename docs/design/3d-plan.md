@@ -414,7 +414,9 @@ The first eight are decided; the rest are not.
    meant to be built, to be settled when stage 3 is planned in detail.
    - The step holds no start and no depth for such shapes. The panel shows the heights it
      will cut, and they are not typed over. What a number was for is given as an offset:
-     so much left above the floor, so much past the bottom for a cut right through.
+     so much left above the floors, so much past the bottom for a cut right through. What
+     is left is for floors: a shape whose floor is the part's own bottom, its outline or a
+     way right through it, goes down to that bottom, lifted or not.
    - A cut can then change without the step being touched. So a step tied to the model
      says when what it cuts has changed since it was last built, with the heights before
      and after, and files made before the change are stale, as after any change.
@@ -680,14 +682,19 @@ slivers. `features.rs` writes:
   `top` is missing, and never above the surface), `depth = thickness - floor - leave`,
   through where `floor` is within 1e-6 of the stock's bottom (and `throughCut` goes past
   it as today), and `side` from the shape: `area` inside, `outline` outside, `edge.side`
-  for an edge.
+  for an edge. `leave` is not taken off a floor that is the part's own bottom, lifted or
+  not: the outline, and an area or a hole right through the part, go down to it. Left
+  short of it, a hole through a lifted part would meet the part's bottom narrower than
+  it is.
 - `L` is the most wood that may be left on the floor the shape's top is on: the largest
   `leave` of this step and of every other tied step that holds a shape of the same part
   with that floor. The shape round it may be cut by another step with another `leave`,
   and a cut begun below wood that is there by less than the plunge clearance is fed
   straight down into it, unreported. Begun too high, it only cuts air. A chamfer leaves
   nothing above a floor and counts for none. So the panel, agents, `built` and the file
-  have one number.
+  have one number. A chamfer's own start is not raised, its bevel being anchored to its
+  edge's top; it comes down to it from `L` higher, so as not to be fed fast into what
+  another step left there.
 - It refuses: a drawn shape in a tied step (mixed steps are refused at build and not at
   reading, since a project being changed passes through them); a lost shape; and a shape
   of a part that does not fit the stock (`model_checks` `TooHigh`).
@@ -1500,8 +1507,13 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.2b Drilling and chamfer take a start and a depth for each shape**
 
-- [ ] Drilling and chamfer take a start and a depth for each shape, in the toolpaths, the
+- [x] Drilling and chamfer take a start and a depth for each shape, in the toolpaths, the
       simulation and the time
+- [x] A drilling tied to the model drills each hole as it ends: right through, to its
+      point and no wider than the hole, or to a flat floor with a word about the point
+- [x] A chamfer tied to the model shapes each edge from its own height, width and side,
+      and refuses an edge its bit does not fit, a tip below the floor beside the edge,
+      and a bit whose body would reach a wall of the part or another part
 
 **3.3a The core finds areas, the outline and holes right through**
 
@@ -1512,15 +1524,17 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 - [x] The part's outline from above, its outer edge alone: a way through is a shape of
       its own, and a round one says so with its diameter
 - [x] Each feature has a key that is the same after a move, a turn or a lift
-- [ ] The page's side of it: the call through the core's worker (with 3.3b)
+- [x] The page's side of it: the call through the core's worker (with 3.3b)
 
 **3.3b The page writes a part's shapes and carries them**
 
-- [ ] Features follow the part when it is moved or turned, and steps keep their shapes
-- [ ] Features are written when a part is placed, and anew for another side up or body
-- [ ] A model's shapes cannot be changed by hand, by the user or by an agent: the guards
+- [x] Features follow the part when it is moved or turned, and steps keep their shapes
+- [x] Features are written when a part is placed, and anew for another side up or body
+- [x] A model's shapes cannot be changed by hand, by the user or by an agent: the guards
       in `arrange.ts`, in the layers and in the agent's commands
-- [ ] A part taken away takes its shapes and its layer with it
+- [x] A part taken away takes its shapes and its layer with it
+- [x] A part without shapes says so on its card, with a button that writes them: nothing
+      is written by itself
 
 **3.4a A step takes its heights from the model; the panel shows them**
 

@@ -4,12 +4,15 @@
 
 import { host, type Host } from "../agent/host";
 import { core } from "../core/client";
+import type { FoundShape, PlacedModel } from "../core/types";
 import * as models from "../storage/db";
 import * as home from "../storage/home";
 import { bodyRange } from "./bodies";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
+import { featureMargin } from "./features";
 import { createOutlines } from "./outlines";
+import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
 import { createParts, type PartCache } from "./parts";
@@ -63,6 +66,23 @@ export const meshes = createOutlines<Float32Array>(
   (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
+/** The core's shapes of a part, placed as `model` says, with open areas running `margin` mm into the waste. */
+export const featuresOf = (part: ReadPart, model: PlacedModel, margin: number): Promise<FoundShape[]> =>
+  withGiven((withPart) => core.call("modelFeatures", model.fingerprint, model, bodyRange(part, model.body), margin, sent(part, withPart)));
+
+/** What `rewriteShapes` works with in the app: the reader, the core, the user's tool list for the margin, and the open project as `app` has it, changed as one step to undo. */
+export function writingTo(app: Host): Writing {
+  return {
+    project: () => app.state().project,
+    margin: () => featureMargin(app.state().tools),
+    find: async (model, margin) => featuresOf(await partOf(model.fingerprint), model, margin),
+    change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
+  };
+}
+
+/** Writes a part's shapes anew through the core, with `change` made to the part in the same step to undo: see `rewriteShapes`. */
+export const rewriteFeatures = (app: Host, modelId: number, change?: (model: PlacedModel) => PlacedModel): Promise<Written> => rewriteShapes(writingTo(app), modelId, change);
+
 /** Looks for a model again whose file has been brought: what could not be had of it is forgotten. */
 export function lookAgain(fingerprint: string): void {
   outlines.lookAgain(fingerprint);
@@ -79,5 +99,6 @@ export function bringingTo(app: Host): Bringing {
     project: () => app.state().project,
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
     checks: (changed) => core.call("modelChecks", changed),
+    features: (part, placed) => featuresOf(part, placed, featureMargin(app.state().tools)),
   };
 }

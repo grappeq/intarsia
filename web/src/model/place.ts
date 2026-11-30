@@ -1,8 +1,10 @@
 // Where a part goes when its model is first brought into a project. Free of
 // the window, the reader and the core, so that it can be tested.
 
-import type { Design, PlacedModel, Up } from "../core/types";
+import type { Design, PlacedModel, Project, Up } from "../core/types";
+import { stepsWithout } from "../state/arrange";
 import { bodyOffset, bodyRange, bodySize } from "./bodies";
+import { carried, shapesOf, withoutFeatures } from "./features";
 import type { ReadPart } from "./reader";
 import { thinnest } from "./turn";
 
@@ -145,22 +147,48 @@ export function centredOn(model: PlacedModel, design: Pick<Design, "width" | "he
   return movedTo(model, [(design.width * design.scale - (box[2] - box[0])) / 2, (design.height * design.scale - (box[3] - box[1])) / 2]);
 }
 
-/** The drawing with one of its parts changed. The same drawing when there is no such part, or the change changes nothing. */
+/**
+ * The drawing with one of its parts moved, turned or lifted: its shapes are carried with it by the same motion, at once and without
+ * the core. That is all it takes: a change of anything else, such as another side up or another body, which gives the part other
+ * shapes, is refused with an error, since its shapes would be left where they were. Those changes go through `rewriteShapes`, which
+ * writes the shapes anew. The same drawing when there is no such part, or the change changes nothing.
+ */
 export function withModel(design: Design, id: number, change: (model: PlacedModel) => PlacedModel): Design {
   const models = design.models ?? [];
   const at = models.findIndex((model) => model.id === id);
   if (at < 0) return design;
   const changed = change(models[at]);
-  return changed === models[at] ? design : { ...design, models: models.map((model, i) => (i === at ? changed : model)) };
+  if (changed === models[at]) return design;
+  if (!carriable(models[at], changed)) throw new Error("withModel moves, turns and lifts a part; another side, body or file goes through rewriteShapes, which writes its shapes anew.");
+  return carried({ ...design, models: models.map((model, i) => (i === at ? changed : model)) }, models[at], changed);
 }
 
-/** The drawing without one of its parts. The model itself stays kept: taking the part away can be undone. */
+/** True when `after` is `before` moved, turned or lifted and nothing more: what carrying its shapes follows. */
+export function carriable(before: PlacedModel, after: PlacedModel): boolean {
+  const rest = ({ at: _at, turn: _turn, lift: _lift, ...other }: PlacedModel) => other;
+  return JSON.stringify(rest(before)) === JSON.stringify(rest(after));
+}
+
+/** The drawing without one of its parts, its shapes and its layer. The model itself stays kept: taking the part away can be undone. */
 export function withoutModel(design: Design, id: number): Design {
   const models = design.models ?? [];
   if (!models.some((model) => model.id === id)) return design;
-  const { models: _all, ...rest } = design;
+  const { models: _all, ...rest } = withoutFeatures(design, id);
   const left = models.filter((model) => model.id !== id);
   return left.length > 0 ? { ...rest, models: left } : rest;
+}
+
+/**
+ * The project without one of its parts: the part, its shapes and its layer go, and the steps lose those shapes, as when drawn shapes
+ * are deleted; a step left without shapes goes too. One step to undo, which brings them all back. The same project when there is no
+ * such part.
+ */
+export function removeModel<P extends Pick<Project, "design" | "steps">>(project: P, id: number): P {
+  if (!project.design) return project;
+  const gone = new Set(shapesOf(project.design, id).map((region) => region.id));
+  const design = withoutModel(project.design, id);
+  if (design === project.design) return project;
+  return { ...project, design, steps: gone.size > 0 ? stepsWithout(project.steps, gone) : project.steps };
 }
 
 /** A project with its drawing changed. The same project when it has no drawing or the change changes nothing, so that it is no step to undo. */

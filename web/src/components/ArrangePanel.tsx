@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Design } from "../core/types";
-import { trimBoard } from "../state/arrange";
+import { heldByPart, trimBoard } from "../state/arrange";
 import { pickable } from "../state/layers";
 import { useApp, useDispatch } from "../state/store";
 import { keysFor } from "./editKeys";
@@ -22,7 +22,9 @@ export function ArrangePanel({ design }: { design: Design }) {
   const edit = (update: (d: Design) => Design) => dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: update(p.design) } : p) });
   const none = selection.length === 0;
   const count = `${selection.length} shape${selection.length === 1 ? "" : "s"}`;
-  const shapes = design.regions.length;
+  // The drawn shapes: a part's are written from its model, and are not edited here.
+  const held = heldByPart(design);
+  const shapes = design.regions.filter((r) => !held(r)).length;
   const can = pickable(design, true);
   const everything = selection.length === design.regions.filter((r) => can(r.id)).length;
 

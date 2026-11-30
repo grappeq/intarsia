@@ -7,6 +7,7 @@ import type { ImportReport } from "../core/types";
 import { host } from "../agent/host";
 import { bringModel, inOrder, isDrawingName, isModelName } from "../model/bring";
 import { bringingTo, lookAgain } from "../model/live";
+import { replaceWords } from "../model/features";
 import { addStarter, mergeLists, mergeTools, newId } from "./model";
 import { message, useApp, useDispatch } from "./store";
 import type { InFile } from "../util/files";
@@ -106,7 +107,7 @@ export function useFileActions() {
   /** Brings the drawing that was last brought in again, with the ends of its outlines joined across gaps up to `gap`, mm, in place of what it gave. */
   async function joinGaps({ file, replace }: { file: TextFile; replace: boolean }, gap: number) {
     const made = project.steps.length;
-    if (replace && made > 0 && !confirm(`Bring the drawing in again with gaps up to ${gap} mm joined? The ${made === 1 ? "inlay or operation" : `${made} inlays and operations`} made from it will be removed.`)) return;
+    if (replace && made > 0 && !confirm(`Bring the drawing in again with gaps up to ${gap} mm joined? The ${made === 1 ? "inlay or operation" : `${made} inlays and operations`} made from it will be removed.${replaceWords(project)}`)) return;
     await importDrawings([file], replace, gap);
   }
 

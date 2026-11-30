@@ -52,6 +52,7 @@ import {
   DEFAULT_MACHINE,
   DEFAULT_SETUP,
   addDrawing,
+  asDrawn,
   isByHand,
   isInlay,
   newProject,
@@ -532,7 +533,7 @@ function step(state: AppState, action: Action): AppState {
           project: {
             ...state.project,
             // The parts of 3D models are not of the drawing that goes: they stay where they lie.
-            design: withModelsOf(normaliseDesign(action.design), current),
+            design: withModelsOf(normaliseDesign(asDrawn(action.design)), current),
             steps: action.replace ? [] : state.project.steps,
           },
           selection: [],

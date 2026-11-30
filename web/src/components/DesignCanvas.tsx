@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Design, DesignRegion, Ring } from "../core/types";
-import { addLine, addShape, boxOf, modelBox, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
+import { addLine, addShape, boxOf, modelBox, partsLayer, moveOnBoard, placedBox, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
 import { boxPath, outlinePath } from "../model/outline";
+import { featureWords } from "../model/features";
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { draggedBy, inDrawing, movedBy, withModel } from "../model/place";
@@ -45,7 +46,9 @@ function ringArea(ring: Ring): number {
 
 function regionPath(region: DesignRegion, design: Design): string {
   if (region.open) return ringPath(region.outer, design, true);
-  return ringPath(region.outer, design) + region.holes.map((h) => ringPath(h, design)).join("");
+  // A model's shape is in the stock's millimetres, as its part is, whatever an old drawing's scale.
+  const on = region.feature ? { ...design, width: design.width * design.scale, height: design.height * design.scale, scale: 1, mirror: false } : design;
+  return ringPath(region.outer, on) + region.holes.map((h) => ringPath(h, on)).join("");
 }
 
 interface Props {
@@ -141,15 +144,16 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   }, [sketching]);
 
   const layers = layersOf(design);
-  // With one layer the lines are drawn in the ink of the wood, as ever; with more, each layer has its colour.
-  const layered = layers.length > 1;
+  // With one layer of drawn shapes the lines are drawn in the ink of the wood, as ever; with more, each layer has its colour. A part's
+  // layer does not count: placing a part does not change the colours of what is drawn.
+  const layered = layers.filter((layer) => !partsLayer(design, layer.id)).length > 1;
   const paths = useMemo(() => {
     const list = layersOf(design);
     const place = new Map(list.map((layer, i) => [layer.id, { layer, depth: i }]));
     return (
       design.regions
         // A line has no area: it is drawn last of its layer, over the shapes it crosses.
-        .map((region) => ({ id: region.id, open: region.open === true, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
+        .map((region) => ({ id: region.id, open: region.open === true, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
         .filter((shape) => !shape.layer.hidden)
         // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
         .sort((a, b) => b.depth - a.depth || b.area - a.area)
@@ -634,7 +638,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
         </g>
         {/* What lies beside the stock is drawn for the background there, not for the wood. */}
         <g className="off-stock" clipPath={`url(#${clip}-off)`} aria-hidden="true">
-          {paths.map(({ id, d, layer, open }) => {
+          {paths.map(({ id, d, layer, open, part, feature }) => {
             const owner = owners.get(id);
             const selected = selection.includes(id);
             const inActive = (owner !== undefined && owner.id === activeStepId) || used.has(id);
@@ -644,22 +648,25 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
                 data-region={id}
                 d={d}
                 fillRule="evenodd"
-                className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked ? " locked" : ""}`}
+                className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
                 style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}) } as React.CSSProperties}
-                transform={selected ? shift : undefined}
+                transform={part !== undefined && carried?.id === part ? `translate(${carried.dx} ${-carried.dy})` : selected ? shift : undefined}
                 onClick={arranging ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
               />
             );
           })}
         </g>
         <g className="on-stock" clipPath={`url(#${clip}-on)`}>
-        {paths.map(({ id, d, layer, open }) => {
+        {paths.map(({ id, d, layer, open, part, feature }) => {
           const owner = owners.get(id);
           const selected = selection.includes(id);
           const inActive = (owner !== undefined && owner.id === activeStepId) || used.has(id);
           const dimmed = !arranging && activeStepId !== null && owner !== undefined && !inActive;
           const fixed = arranging && !!layer.locked;
-          const label = `${open ? "Line" : "Shape"} ${id + 1}${layered ? `, on ${layer.name}` : ""}${fixed ? ", locked" : ""}${owner ? `, in ${owner.name}` : ""}${used.has(id) && active ? `, used by ${active.name}` : ""}${selected ? ", selected" : ""}`;
+          // A model's shape says which part it is of and how deep it lies, in place of its layer, which is the part's.
+          const model = feature && design.models?.find((m) => m.id === feature.model);
+          const where = feature ? `, ${featureWords(feature, model?.name ?? "a part no longer there", project.base.thickness)}` : layered ? `, on ${layer.name}` : "";
+          const label = `${open ? "Line" : "Shape"} ${id + 1}${where}${fixed ? ", locked" : ""}${owner ? `, in ${owner.name}` : ""}${used.has(id) && active ? `, used by ${active.name}` : ""}${selected ? ", selected" : ""}`;
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
           return (
             <path
@@ -667,10 +674,11 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}`}
+              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}) } as React.CSSProperties}
-              transform={selected ? shift : undefined}
+              // A part's shapes go with it while it is dragged.
+              transform={part !== undefined && carried?.id === part ? `translate(${carried.dx} ${-carried.dy})` : selected ? shift : undefined}
               tabIndex={fixed ? -1 : 0}
               role="button"
               aria-label={label}
