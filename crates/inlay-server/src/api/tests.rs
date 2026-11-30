@@ -719,6 +719,25 @@ fn projects_are_kept_listed_and_taken_off() {
     assert_eq!(served.get("/api/projects").1["projects"], json!([]));
 }
 
+/// A project with a model's shapes and steps that take their heights from
+/// the model is checked by the core it was built with, and kept as sent.
+#[test]
+fn a_project_with_a_models_shapes_is_kept() {
+    let served = served();
+    let text = include_str!("../../../inlay-core/tests/fixtures/project-v6-model-shapes.json");
+    let response = served.send("PUT", "/api/projects/p1", &[], text.as_bytes());
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(
+        served.send("GET", "/api/projects/p1", &[], b"").body,
+        text.as_bytes()
+    );
+}
+
 /// The text of a project file with this id and name.
 fn project_text(id: &str, name: &str) -> String {
     let mut project = inlay_core::project::project_from_file_json(include_str!(
@@ -1549,7 +1568,7 @@ fn header<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
 /// the present format.
 fn placing(id: &str, fingerprints: &[&str]) -> String {
     let mut file: Value = serde_json::from_str(include_str!(
-        "../../../inlay-core/tests/fixtures/project-v5.json"
+        "../../../inlay-core/tests/fixtures/project-v6.json"
     ))
     .unwrap();
     file["project"]["id"] = id.into();

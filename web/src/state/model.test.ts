@@ -51,6 +51,20 @@ describe("normaliseDesign", () => {
     }, 0);
     expect(area / 2).toBeCloseTo(1600);
   });
+
+  it("leaves a model's shapes alone, which are where its part is already", () => {
+    const feature = { model: 1, key: "area@1.00,2.00,3.00", kind: "area" as const, top: 6, floor: 3 };
+    const part = { ...square(1, 10, 10, 20), layer: 2, feature };
+    const d = { ...design([square(0, 10, 10, 20), part]), layers: [{ id: 0, name: "Drawing" }, { id: 2, name: "bracket.step", locked: true, model: 1 }] };
+    // As a version 6 file has it: neither scaled nor mirrored, and so not touched.
+    expect(normaliseDesign(d)).toBe(d);
+    // Even in a drawing that is, the drawn shapes move and the model's do not.
+    const n = normaliseDesign({ ...d, scale: 2, mirror: true });
+    expect(n.regions[1]).toBe(part);
+    expect(n.regions[1].feature).toEqual(feature);
+    expect(n.regions[0].outer).not.toEqual(d.regions[0].outer);
+    expect(n.layers).toEqual(d.layers);
+  });
 });
 
 describe("addDrawing", () => {

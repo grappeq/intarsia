@@ -1344,6 +1344,7 @@ mod tests {
             cut_overrides: Default::default(),
             suppressed: false,
             task,
+            from_model: None,
         }
     }
 

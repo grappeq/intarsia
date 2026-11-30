@@ -78,6 +78,10 @@ const api: CoreApi = {
     const planned = wasm.chamferPlan(JSON.stringify(project), stepId);
     return planned ? JSON.parse(planned) : null;
   },
+  stepCuts: (project, stepId) => {
+    const cuts = wasm.stepCuts(JSON.stringify(project), stepId);
+    return cuts ? JSON.parse(cuts) : null;
+  },
   stockTimeline: (project) => {
     const timeline = wasm.stockTimeline(JSON.stringify(project));
     try {

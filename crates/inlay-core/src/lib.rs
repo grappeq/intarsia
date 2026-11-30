@@ -9,6 +9,7 @@ pub mod feeds;
 pub mod file;
 pub mod gcode;
 pub mod geom;
+pub mod heights;
 pub mod import;
 pub mod model;
 pub mod naming;

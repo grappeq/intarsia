@@ -875,6 +875,8 @@ export function withDefaultProfile(step: Step, toolId: string, use: CutUse, tool
  * The drawing with its scale and mirroring worked into the shapes, so that
  * its width and height are the stock's own and a shape's numbers are where it
  * lies on the stock. Older projects scaled and mirrored the drawing as a whole.
+ * A model's shapes are in the stock's own millimetres already, as its part is,
+ * and are left as they are.
  */
 export function normaliseDesign(design: Design): Design {
   if (design.scale === 1 && !design.mirror) return design;
@@ -891,7 +893,7 @@ export function normaliseDesign(design: Design): Design {
     scale: 1,
     mirror: false,
     // A line has no way round to put back: its points stay in their order.
-    regions: design.regions.map((r) => ({ ...r, outer: r.open && mirror ? place(r.outer).reverse() : place(r.outer), holes: r.holes.map(place) })),
+    regions: design.regions.map((r) => (r.feature ? r : { ...r, outer: r.open && mirror ? place(r.outer).reverse() : place(r.outer), holes: r.holes.map(place) })),
   };
 }
 

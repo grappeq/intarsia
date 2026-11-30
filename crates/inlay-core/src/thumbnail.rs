@@ -213,6 +213,7 @@ mod tests {
             layer: 0,
             outer: vec![[x, y], [x + side, y], [x + side, y + side], [x, y + side]],
             holes: vec![],
+            feature: None,
         }
     }
 
@@ -272,14 +273,14 @@ mod tests {
 
     #[test]
     fn open_lines_are_a_path_of_their_own_that_nothing_closes() {
-        let line = |id: u32, layer: u32, outer: Vec<Point>| DesignRegion { open: true, id, color: None, layer, outer, holes: vec![] };
+        let line = |id: u32, layer: u32, outer: Vec<Point>| DesignRegion { open: true, id, color: None, layer, outer, holes: vec![], feature: None };
         let mut d = design(vec![
             square(1, 0.0, 0.0, 20.0),
             line(2, 0, vec![[40.0, 0.0], [40.0, 20.0], [60.0, 20.0]]),
             line(3, 7, vec![[100.0, 0.0], [120.0, 0.0]]),
             line(4, 0, vec![[80.0, 0.0], [80.05, 0.0]]),
         ]);
-        d.layers = vec![Layer { id: 7, name: "Hidden".into(), hidden: true, locked: false, color: None }];
+        d.layers = vec![Layer { id: 7, name: "Hidden".into(), hidden: true, locked: false, color: None, model: None }];
         let t = thumbnail(&d).unwrap();
         // The shapes are as without the lines; the lines stand beside them, the hidden and the tiny one left out.
         assert_eq!(t.d, "M0 50L10 50L10 40L0 40Z");
@@ -316,7 +317,7 @@ mod tests {
         hidden.layer = 7;
         let speck = square(3, 120.0, 0.0, 0.1);
         let mut d = design(vec![framed, hidden, speck]);
-        d.layers = vec![Layer { id: 7, name: "Hidden".into(), hidden: true, locked: false, color: None }];
+        d.layers = vec![Layer { id: 7, name: "Hidden".into(), hidden: true, locked: false, color: None, model: None }];
         let t = thumbnail(&d).unwrap();
         assert_eq!(t.d.matches('M').count(), 2, "{}", t.d);
         assert!(t.d.contains("M12.5 37.5L12.5 12.5L37.5 12.5L37.5 37.5Z"), "{}", t.d);
@@ -357,7 +358,7 @@ mod tests {
                 [100.0 + 50.0 * a.cos(), 50.0 + 50.0 * a.sin()]
             })
             .collect();
-        let region = DesignRegion { open: false, id: 1, color: None, layer: 0, outer: circle, holes: vec![] };
+        let region = DesignRegion { open: false, id: 1, color: None, layer: 0, outer: circle, holes: vec![], feature: None };
         let t = thumbnail(&design(vec![region])).unwrap();
         let points = t.d.matches(['M', 'L']).count();
         assert!(points > 50 && points <= MOST_POINTS, "{points}");

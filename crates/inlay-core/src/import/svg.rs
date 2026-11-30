@@ -98,6 +98,7 @@ pub(crate) fn layers_named(names: Vec<String>) -> Vec<Layer> {
             hidden: false,
             locked: false,
             color: None,
+            model: None,
         });
     }
     layers.reverse();
@@ -354,6 +355,7 @@ impl Importer {
                     layer,
                     outer: line,
                     holes: Vec::new(),
+                    feature: None,
                 });
                 self.outlines.push(false);
             }
@@ -396,6 +398,7 @@ impl Importer {
                 layer,
                 outer,
                 holes: shape,
+                feature: None,
             });
             self.outlines.push(outline);
         }
@@ -463,6 +466,7 @@ impl Importer {
                         layer: region.layer,
                         outer: piece.outer,
                         holes: piece.holes,
+                        feature: None,
                     });
                 }
             }
