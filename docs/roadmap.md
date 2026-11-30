@@ -145,9 +145,14 @@ Recorded as limits when version 1 was finished, and not looked at again since.
 
 Found while the 3D work was tried, older than it, and not mended:
 
-- A smaller end mill's pass over what a larger one left can go down further in one move
-  than its own stepdown: 1 mm was seen with a tool of 0.5. Mending it changes the files
-  of pockets with several tools, so it is the owner's to decide.
+- The pass that finishes a pocket's walls goes down in steps as deep as its tool is wide,
+  not by the stepdown of the tool's row: a 1.5 mm end mill set to 0.5 mm takes up to
+  1.33 mm at once there. It takes only the allowance left on the walls, a tenth of a
+  millimetre, and it is written so on purpose. It was first taken for a fault of the
+  passes that clear what a larger tool left, which it is not: those take no more than
+  the stepdown, and the deep moves seen in them go down through air. Holding the
+  finishing pass to the stepdown would change the files of nearly every pocket, so it
+  is the owner's to decide.
 - A V-carve on an outline that is nearly degenerate can fail inside the library that
   finds the middle of a shape, and not fail on the next run of the same project. It was
   seen on shapes made at random, not on a drawing.
