@@ -1152,9 +1152,10 @@ and "changed since generated" come after.
   shapes from stage 5, since no stage 3 operation can cut them and a flat cut to their
   lowest point would cut into the part. This changes one bullet of decision 4. Not
   chosen: shapes now, refused by every stage 3 step.
-- **(e) A bevel along part of an edge.** Named on the card and not cut in stage 3.
-  Instead: a chamfer along open stretches in stage 3, as a slice of its own of about 800
-  lines.
+- **(e) A bevel along part of an edge.** Decided by the owner on 2026-11-30: named on the
+  card and not cut in stage 3. A chamfer along part of an outline, which would cut it, is
+  wanted by the owner later and is on the [roadmap](../roadmap.md): a slice of its own
+  of about 800 lines, which can be added without redoing anything of stage 3.
 - **(f) An inlay on a model's shapes.** Not tied in stage 3, and keeps typed numbers.
   Instead: tied.
 
