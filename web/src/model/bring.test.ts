@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Design, ModelCheck, Project } from "../core/types";
+import type { Design, FoundShape, ModelCheck, PlacedModel, Project } from "../core/types";
 import { bringModel, bytesFault, inOrder, isDrawingName, isModelName, MOST_MODEL_BYTES, sizeFault, type Bringing } from "./bring";
 import type { ReadPart } from "./reader";
 
@@ -11,7 +11,7 @@ const design = (extra: Partial<Design> = {}): Design => ({ sourceName: "", width
 const project = (id: string, d: Design | null = null) => ({ id, name: id, design: d, steps: [] }) as unknown as Project;
 
 /** An app for the test: one open project, a store, a reader and a core that are made up, and a record of what was done in which order. */
-function app(open: Project, options: { part?: ReadPart; kept?: string[]; checks?: ModelCheck[] | Error; readFails?: string; duringRead?: () => void; duringKeep?: () => void } = {}) {
+function app(open: Project, options: { part?: ReadPart; kept?: string[]; checks?: ModelCheck[] | Error; readFails?: string; duringRead?: () => void; duringKeep?: () => void; features?: (placed: PlacedModel) => FoundShape[]; duringFeatures?: () => void } = {}) {
   const state = { open, kept: new Set(options.kept ?? []), did: [] as string[], changes: 0 };
   const to: Bringing = {
     // A fingerprint for the test: the first letter of the bytes, 64 times.
@@ -39,6 +39,10 @@ function app(open: Project, options: { part?: ReadPart; kept?: string[]; checks?
     checks: async () => {
       if (options.checks instanceof Error) throw options.checks;
       return options.checks ?? [];
+    },
+    features: async (_part, placed) => {
+      options.duringFeatures?.();
+      return options.features?.(placed) ?? [];
     },
   };
   return { to, state };
@@ -167,6 +171,55 @@ describe("a STEP file brought into a project", () => {
     expect((await bringModel(file(), late.to)).how).toBe("kept");
     expect(late.state.changes).toBe(0);
     expect(other.design?.models).toBeUndefined();
+  });
+});
+
+describe("a STEP file brought in, with its part's shapes", () => {
+  /** The core's shapes of the part, for the test: its outline and a pocket 10 mm from its corner. */
+  const shapes = (placed: PlacedModel): FoundShape[] => {
+    const [x, y] = placed.at;
+    return [
+      { outer: [[x, y], [x + 80, y], [x + 80, y + 60], [x, y + 60]], holes: [], feature: { model: placed.id, key: "outline@0", kind: "outline", floor: 0 } },
+      { outer: [[x + 10, y + 10], [x + 20, y + 10], [x + 20, y + 20], [x + 10, y + 20]], holes: [], feature: { model: placed.id, key: "area@7", kind: "area", floor: 7 } },
+    ];
+  };
+
+  it("is placed with its shapes on a layer of its own, in one step", async () => {
+    const { to, state } = app(project("p1", design()), { features: shapes });
+    await bringModel(file(), to);
+    expect(state.changes).toBe(1);
+    const placed = state.open.design!;
+    expect(placed.layers).toEqual([
+      { id: 0, name: "Layer 1" },
+      { id: 1, name: "bracket.step", locked: true, model: 1 },
+    ]);
+    expect(placed.regions.map((r) => [r.id, r.layer, r.feature?.key, r.outer[0]])).toEqual([
+      [0, 1, "outline@0", [60, 20]],
+      [1, 1, "area@7", [70, 30]],
+    ]);
+  });
+
+  it("has its shapes carried to where it goes when the drawing changed while they were worked out", async () => {
+    // A drawing came in meanwhile and made the page larger: the part goes to the middle of that.
+    const world = app(project("p1", design()), { features: shapes, duringFeatures: () => (world.state.open = project("p1", design({ width: 300, height: 200 }))) });
+    await bringModel(file(), world.to);
+    const placed = world.state.open.design!;
+    expect(placed.models?.[0].at).toEqual([110, 70]);
+    expect(placed.regions.find((r) => r.feature?.key === "area@7")?.outer[0]).toEqual([120, 80]);
+  });
+
+  it("is placed without shapes when they cannot be worked out, and that is said", async () => {
+    const { to, state } = app(project("p1", design()), {
+      features: () => {
+        throw new Error("How far an open area runs into the waste must be more than 0 and at most 1000 mm.");
+      },
+    });
+    const brought = await bringModel(file(), to);
+    expect(state.open.design?.models?.length).toBe(1);
+    expect(state.open.design?.regions).toEqual([]);
+    // Its layer is made all the same: the part was given its shapes, and had none.
+    expect(state.open.design?.layers?.[1]).toMatchObject({ model: 1 });
+    expect(brought.text).toBe("bracket.step: a part 80 by 60 by 12 mm, stood on its thinnest side. Its shapes were not written: How far an open area runs into the waste must be more than 0 and at most 1000 mm.");
   });
 });
 

@@ -2,7 +2,7 @@
 // here once, so the worker and the client cannot drift apart.
 
 import type { Thumb } from "../storage/db";
-import type { Attention, Built, Design, EdgePlan, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { Attention, Built, Design, EdgePlan, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
 
 export interface CoreApi {
   coreVersion(): string;
@@ -33,6 +33,12 @@ export interface CoreApi {
   modelOutline(fingerprint: string, placed: PlacedModel, range: [number, number] | null, triangles?: Float32Array): { outer: Ring; holes: Ring[] }[];
   /** The triangles of a model's part as it lies in the stock: nine numbers each, mm, z up from the stock's bottom. Asked as `modelOutline` is. */
   modelMesh(fingerprint: string, placed: PlacedModel, range: [number, number] | null, triangles?: Float32Array): Float32Array;
+  /**
+   * The shapes of a model's part as it is placed, largest first, each with its heights above the stock's bottom and its key, and
+   * `feature.model` the id of `placed`. `margin`: how far an area open to the side runs into the waste, mm. Asked as `modelOutline`
+   * is. Fails, in words, for a margin that is not more than 0 and at most 1000 mm, and a part that reaches too high.
+   */
+  modelFeatures(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, triangles?: Float32Array): FoundShape[];
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */

@@ -4,9 +4,14 @@
 // A drawing without layers is one layer, with the id 0, and stays written
 // without them until a layer is added or changed. The first layer of the list
 // is the top one.
+//
+// A part's layer (`model`) holds the shapes written from its model. It is
+// made and taken away with the part, stays locked and keeps its name, and
+// nothing is drawn or moved onto it. One whose part is no longer in the
+// drawing, which a file may hold, is a layer like any other.
 
 import type { Design, DesignRegion, Layer, Project } from "../core/types";
-import { removeShapes } from "./arrange";
+import { partsLayer, removeShapes } from "./arrange";
 
 /** The colours layers take in turn for their shapes' lines. Not the blue of the selection, the red of the marks or the orange of the focus. */
 export const LAYER_COLORS = ["#0f8a7a", "#8a3fc4", "#3f8f1f", "#c2317f", "#0b7fb0", "#8a7a00", "#4a5568"] as const;
@@ -57,9 +62,12 @@ export function layersOf(design: Design): Layer[] {
   return design.layers && design.layers.length > 0 ? design.layers : ONLY_LIST;
 }
 
-/** The layer that is drawn on: the one wanted while the drawing has it, else the topmost that can be drawn on, else the top one. */
+/** The layer that is drawn on: the one wanted while the drawing has it, else the topmost that can be drawn on, else the top one. Never a part's layer. */
 export function activeLayerOf(design: Design, wanted: number | null): Layer {
-  const layers = layersOf(design);
+  const all = layersOf(design);
+  const layers = all.filter((l) => !partsLayer(design, l.id));
+  // A drawing whose every layer is a part's, which the app does not make: what is drawn goes on a layer that is none of theirs.
+  if (layers.length === 0) return all.some((l) => l.id === 0) ? { id: all.reduce((most, l) => Math.max(most, l.id), -1) + 1, name: "Layer 1" } : ONLY;
   return layers.find((l) => l.id === wanted) ?? layers.find((l) => !l.hidden && !l.locked) ?? layers[0];
 }
 
@@ -110,6 +118,13 @@ export function changeLayer(design: Design, id: number, change: Partial<Omit<Lay
   const layers = layersOf(design);
   const layer = layers.find((l) => l.id === id);
   if (!layer) return design;
+  // A part's layer keeps its name, its part and its lock; it may be shown, hidden and coloured. No layer becomes a part's by a change.
+  const { model: _model, ...asked } = change;
+  if (partsLayer(design, id)) {
+    change = {};
+    if (asked.hidden !== undefined) change.hidden = asked.hidden;
+    if (asked.color !== undefined) change.color = asked.color;
+  } else change = asked;
   const wanted = change.name?.trim() || layer.name;
   const others = layers.filter((l) => l.id !== id).map((l) => l.name);
   const next: Layer = { ...layer, ...change, name: wanted === layer.name ? wanted : freeName(wanted, others) };
@@ -130,12 +145,13 @@ export function reorderLayers(design: Design, from: number, to: number): Design 
   return { ...design, layers };
 }
 
-/** Removes a layer with its shapes, as deleting the shapes does. The last layer stays. */
+/** Removes a layer with its shapes, as deleting the shapes does. The last layer of drawn shapes stays, and a part's layer goes only with its part. */
 export function removeLayer(project: Project, id: number): Project {
   const design = project.design;
   if (!design) return project;
   const layers = layersOf(design);
-  if (layers.length < 2 || !layers.some((l) => l.id === id)) return project;
+  const drawn = layers.filter((l) => !partsLayer(design, l.id));
+  if (drawn.length < 2 || !drawn.some((l) => l.id === id)) return project;
   const without = removeShapes(project, shapesOn(design, id));
   return without.design ? { ...without, design: { ...without.design, layers: layers.filter((l) => l.id !== id) } } : without;
 }

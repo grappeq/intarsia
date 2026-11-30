@@ -30,6 +30,7 @@ import type {
 import { isCancelled, remakeOutput, stockOf } from "../state/work";
 import {
   addLine,
+  heldByPart,
   linesRefused,
   modelBox,
   addShape,
@@ -100,8 +101,10 @@ import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
-import { bringingTo, lookAgain, partOf } from "../model/live";
-import { inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, stoodOn, turnedTo, withModel, withoutModel } from "../model/place";
+import { featureMargin, shapesLost, shapesOf as partShapes } from "../model/features";
+import { bringingTo, featuresOf, lookAgain, partOf } from "../model/live";
+import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
+import { rewriteShapes } from "../model/rewrite";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
@@ -186,6 +189,26 @@ function shapesOf(state: AppState, wanted: number[]): number[] {
   return [...new Set(wanted)];
 }
 
+/**
+ * The shapes named, for a command that changes shapes by hand: a part's shape is refused, since it is written from its model and
+ * moves with its part. A model's shape whose part is no longer in the drawing is taken as drawn.
+ */
+function drawnShapesOf(state: AppState, wanted: number[]): number[] {
+  const picked = shapesOf(state, wanted);
+  const design = designOf(state);
+  const held = heldByPart(design);
+  const models = new Set(design.regions.filter(held).map((r) => r.id));
+  const theirs = picked.filter((id) => models.has(id));
+  if (theirs.length > 0)
+    throw new CommandError(
+      "invalid_input",
+      theirs.length === 1
+        ? `Shape ${theirs[0]} is the model's: it moves with its part. model_place moves the part, model_remove takes it away.`
+        : `Shapes ${theirs.join(", ")} are the model's: they move with their part. model_place moves the part, model_remove takes it away.`,
+    );
+  return picked;
+}
+
 function stepOf(state: AppState, id: string): Step {
   const step = state.project.steps.find((j) => j.id === id);
   if (!step)
@@ -222,6 +245,14 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>) {
     height: r3(y1 - y0),
     holes: r.holes.length,
     inlay: owners.get(r.id)?.id ?? null,
+    // A model's shape: which part it is of, and what of it; written from the model, never changed by hand.
+    ...(r.feature
+      ? {
+          model: r.feature.model,
+          kind: r.feature.kind,
+          ...(r.feature.lost ? { lost: true } : {}),
+        }
+      : {}),
     // An open line: no area, and only a contour runs along it.
     ...(r.open
       ? {
@@ -453,7 +484,15 @@ function describeProject(state: AppState) {
     ...(design && design.regions.length > SHAPES_MOST
       ? { shapesNote: `Only the first ${SHAPES_MOST} shapes are listed.` }
       : {}),
-    ...(design?.models?.length ? { models: design.models.map(describeModel) } : {}),
+    ...(design?.models?.length
+      ? {
+          models: design.models.map((model) => ({
+            ...describeModel(model),
+            // Those it has: not the lost ones, which steps keep and nothing cuts.
+            shapes: partShapes(design, model.id).filter((r) => !r.feature?.lost).length,
+          })),
+        }
+      : {}),
     steps: project.steps.map((step) => describeStep(step, state)),
     undo: { steps: state.undo.length, redoSteps: state.redo.length },
     screen: {
@@ -812,7 +851,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, and kind (area, outline), the parts of 3D models with how many shapes each has, and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => describeProject(host.state()),
@@ -1102,7 +1141,7 @@ export const COMMANDS: Command[] = [
     name: "drawing_import",
     title: "Bring in a drawing",
     description:
-      "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
+      "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes, those on a part's shapes too; the parts stay, with their shapes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
     inputSchema: object(
       {
         file: object(
@@ -1197,7 +1236,8 @@ export const COMMANDS: Command[] = [
       const owners = regionOwners(state.project.steps);
       const added =
         replace || had.size === 0
-          ? design.regions
+          ? // The parts' shapes, which stay with their parts, did not come with the drawing.
+            design.regions.filter((r) => r.feature === undefined)
           : design.regions.filter((r) => !had.has(r.id));
       return {
         added: added.length,
@@ -1343,7 +1383,7 @@ export const COMMANDS: Command[] = [
     name: "model_import",
     title: "Bring in a 3D model",
     description:
-      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. Nothing is cut from a model yet: its part is shown, and model_place puts it where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
+      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
     inputSchema: object(
       {
         file: object(
@@ -1402,7 +1442,7 @@ export const COMMANDS: Command[] = [
     name: "model_place",
     title: "Place a model's part",
     description:
-      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
+      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), and what the app says of it, such as that it is higher than the stock is thick.",
     inputSchema: object(
       {
         id: { type: "integer", description: "The model's id, from project_get." },
@@ -1444,16 +1484,42 @@ export const COMMANDS: Command[] = [
           next = movedTo(next, [input.x ?? next.at[0], input.y ?? next.at[1]]);
         return next;
       };
-      const state = await change(
-        host,
-        editDrawing((p) => inDrawing(p, (d) => withModel(d, input.id, place))),
-      );
+      let state: AppState;
+      let lost: number[] = [];
+      const before = there(host.state())!;
+      if (carriable(before, place(before))) {
+        // Moved, turned or lifted: its shapes go with it.
+        state = await change(
+          host,
+          editDrawing((p) => inDrawing(p, (d) => withModel(d, input.id, place))),
+        );
+      } else {
+        // Another side up or another body: other shapes, worked out first, then written with the change as one step.
+        const written = await rewriteShapes(
+          {
+            project: () => host.state().project,
+            margin: () => featureMargin(host.state().tools),
+            find: async (model, margin) => featuresOf(await partOf(model.fingerprint), model, margin),
+            change: async (update) => (await change(host, editDrawing(update))).project,
+          },
+          input.id,
+          place,
+        );
+        if (written.how === "failed")
+          throw new CommandError("failed", `Nothing was changed: the part's shapes could not be worked out. ${written.why}`);
+        if (written.how === "dropped")
+          throw new CommandError("failed", "Nothing was changed: the part was changed or taken away while its shapes were worked out.");
+        lost = written.lost;
+        state = host.state();
+      }
       const placed = there(state);
       if (!placed)
         throw new CommandError("failed", "The part is no longer there.");
       return {
         model: describeModel(placed),
         ...(part ? { bodies: bodyCount(part) } : {}),
+        shapes: partShapes(designOf(state), placed.id).filter((r) => !r.feature?.lost).length,
+        ...(lost.length > 0 ? { lostShapes: lost } : {}),
         notes: await modelNotes(state.project, placed.id),
       };
     },
@@ -1462,7 +1528,7 @@ export const COMMANDS: Command[] = [
     name: "model_remove",
     title: "Take a model's part away",
     description:
-      "Takes the part of a 3D model off the stock. Its STEP file stays kept, so taking it away can be undone. One undo step.",
+      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
     inputSchema: object(
       { id: { type: "integer", description: "The model's id, from project_get." } },
       ["id"],
@@ -1477,17 +1543,22 @@ export const COMMANDS: Command[] = [
           "not_found",
           `There is no model ${input.id}. project_get lists the models.`,
         );
+      const losing = shapesLost(host.state().project, input.id);
       const state = await change(
         host,
-        editDrawing((p) => inDrawing(p, (d) => withoutModel(d, input.id))),
+        editDrawing((p) => removeModel(p, input.id)),
       );
-      return { models: (state.project.design?.models ?? []).map(describeModel) };
+      return {
+        models: (state.project.design?.models ?? []).map(describeModel),
+        stepsLosingShapes: losing.map((step) => ({ step: step.id, name: step.name, shapes: step.shapes })),
+        removedSteps: losing.filter((step) => step.emptied).map((step) => step.id),
+      };
     },
   },
   {
     name: "shapes_move",
     title: "Move shapes",
-    description: "Moves shapes by dx and dy, mm (Y up). One undo step.",
+    description: "Moves shapes by dx and dy, mm (Y up). One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
@@ -1505,7 +1576,7 @@ export const COMMANDS: Command[] = [
     name: "shapes_rotate",
     title: "Turn shapes",
     description:
-      "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step.",
+      "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       { ids: ids("The shapes' ids."), degrees: { type: "number" } },
       ["ids", "degrees"],
@@ -1519,7 +1590,7 @@ export const COMMANDS: Command[] = [
     name: "shapes_scale",
     title: "Scale shapes",
     description:
-      "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step.",
+      "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
@@ -1536,7 +1607,7 @@ export const COMMANDS: Command[] = [
     name: "shapes_mirror",
     title: "Mirror shapes",
     description:
-      'Mirrors shapes together within their box: axis "x" swaps left and right, "y" swaps top and bottom. One undo step.',
+      'Mirrors shapes together within their box: axis "x" swaps left and right, "y" swaps top and bottom. One undo step. A model\'s shape is refused: it moves with its part.',
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
@@ -1553,13 +1624,13 @@ export const COMMANDS: Command[] = [
     name: "shapes_duplicate",
     title: "Copy shapes",
     description:
-      "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step.",
+      "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       { ids: ids("The shapes' ids."), gap: { type: "number", minimum: 0 } },
       ["ids"],
     ),
     run: async (input, host) => {
-      const picked = shapesOf(host.state(), input.ids);
+      const picked = drawnShapesOf(host.state(), input.ids);
       let made: number[] = [];
       const state = await change(
         host,
@@ -1582,11 +1653,11 @@ export const COMMANDS: Command[] = [
     name: "shapes_remove",
     title: "Delete shapes",
     description:
-      "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back.",
+      "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back. A model's shape is refused: it moves with its part.",
     inputSchema: object({ ids: ids("The shapes' ids.") }, ["ids"]),
     run: async (input, host) => {
       const before = host.state();
-      const picked = shapesOf(before, input.ids);
+      const picked = drawnShapesOf(before, input.ids);
       if (picked.length === designOf(before).regions.length) {
         throw new CommandError(
           "invalid_input",
@@ -2579,7 +2650,7 @@ async function transformShapes(
     picked: number[],
   ) => NonNullable<Project["design"]>,
 ) {
-  const picked = shapesOf(host.state(), wanted);
+  const picked = drawnShapesOf(host.state(), wanted);
   const state = await change(
     host,
     editDrawing((p) =>

@@ -69,6 +69,7 @@ import { ArrangePanel } from "./ArrangePanel";
 import { byHandFacing, facingDepthMin } from "./facingNumbers";
 import { NumberField } from "./NumberField";
 import { ModelsSection } from "./ModelsPanel";
+import { replaceWords } from "../model/features";
 import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
@@ -252,8 +253,10 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
   const setDesign = (change: Partial<Design>) =>
     dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: { ...p.design, ...change } } : p) });
   const setBase = (change: Partial<typeof project.base>) => dispatch({ type: "updateProject", update: (p) => ({ ...p, base: { ...p.base, ...change } }) });
-  const count = design.regions.length;
-  const box = boxOf(design.regions);
+  // The drawn shapes: a part's are said on its card, and its open areas run past it into the waste by design.
+  const drawn = design.regions.filter((r) => r.feature === undefined);
+  const count = drawn.length;
+  const box = boxOf(drawn);
   const outside = box !== null && (box[0] < -1e-6 || box[1] < -1e-6 || box[2] > design.width + 1e-6 || box[3] > design.height + 1e-6);
   const machine = project.machine;
   const tooLarge = design.width > machine.travel[0] || design.height > machine.travel[1];
@@ -305,7 +308,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
           <button
             onClick={async () => {
               const made = project.steps.length;
-              if (made === 0 || confirm("Replace the drawing? The inlays and operations made from this one will be removed.")) replaceDrawing(await pickTextFile(DRAWINGS));
+              if (made === 0 || confirm(`Replace the drawing? The inlays and operations made from this one will be removed.${replaceWords(project)}`)) replaceDrawing(await pickTextFile(DRAWINGS));
             }}
           >
             Replace the drawing…

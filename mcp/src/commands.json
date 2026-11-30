@@ -2,7 +2,7 @@
  {
   "name": "project_get",
   "title": "Read the project",
-  "description": "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+  "description": "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, and kind (area, outline), the parts of 3D models with how many shapes each has, and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -181,7 +181,7 @@
  {
   "name": "drawing_import",
   "title": "Bring in a drawing",
-  "description": "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
+  "description": "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes, those on a part's shapes too; the parts stay, with their shapes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -306,7 +306,7 @@
  {
   "name": "model_import",
   "title": "Bring in a 3D model",
-  "description": "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. Nothing is cut from a model yet: its part is shown, and model_place puts it where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
+  "description": "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, and what the app says of it.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -340,7 +340,7 @@
  {
   "name": "model_place",
   "title": "Place a model's part",
-  "description": "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. One undo step. Answers the part as it lies and what the app says of it, such as that it is higher than the stock is thick.",
+  "description": "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), and what the app says of it, such as that it is higher than the stock is thick.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -394,7 +394,7 @@
  {
   "name": "model_remove",
   "title": "Take a model's part away",
-  "description": "Takes the part of a 3D model off the stock. Its STEP file stays kept, so taking it away can be undone. One undo step.",
+  "description": "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -412,7 +412,7 @@
  {
   "name": "shapes_move",
   "title": "Move shapes",
-  "description": "Moves shapes by dx and dy, mm (Y up). One undo step.",
+  "description": "Moves shapes by dx and dy, mm (Y up). One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -443,7 +443,7 @@
  {
   "name": "shapes_rotate",
   "title": "Turn shapes",
-  "description": "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step.",
+  "description": "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -470,7 +470,7 @@
  {
   "name": "shapes_scale",
   "title": "Scale shapes",
-  "description": "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step.",
+  "description": "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -498,7 +498,7 @@
  {
   "name": "shapes_mirror",
   "title": "Mirror shapes",
-  "description": "Mirrors shapes together within their box: axis \"x\" swaps left and right, \"y\" swaps top and bottom. One undo step.",
+  "description": "Mirrors shapes together within their box: axis \"x\" swaps left and right, \"y\" swaps top and bottom. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -529,7 +529,7 @@
  {
   "name": "shapes_duplicate",
   "title": "Copy shapes",
-  "description": "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step.",
+  "description": "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -556,7 +556,7 @@
  {
   "name": "shapes_remove",
   "title": "Delete shapes",
-  "description": "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back.",
+  "description": "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {

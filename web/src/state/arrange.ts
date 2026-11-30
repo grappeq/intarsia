@@ -14,6 +14,13 @@
 //
 // All of this holds within a layer. Shapes on different layers lie on top of
 // each other whole: neither is a hole in the other, whatever lies inside what.
+//
+// A model's shapes (`feature`) are written from the model, on a layer of
+// their part's own, and are never changed by hand: nothing here moves,
+// changes, copies or deletes one, and none is a hole in another or has one
+// cut into it, since a part's layer holds areas inside areas by design. A
+// model's shape whose part is no longer in the drawing, which a file may
+// hold, belongs to nothing that writes it: it is taken as a drawn one.
 
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 
@@ -23,6 +30,15 @@ export type Box = [number, number, number, number];
 
 /** The id of the layer a shape is on. */
 const on = (region: DesignRegion): number => region.layer ?? 0;
+
+/**
+ * Tells the shapes of the drawing's parts: a model's shape whose part is in the drawing, which nothing here changes. One whose part
+ * is gone is not: it is taken as drawn.
+ */
+export function heldByPart(design: Pick<Design, "models">): (region: Pick<DesignRegion, "feature">) => boolean {
+  const parts = new Set((design.models ?? []).map((model) => model.id));
+  return (region) => region.feature !== undefined && parts.has(region.feature.model);
+}
 
 function ringBox(ring: Ring): Box {
   let box: Box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -107,13 +123,15 @@ function links(design: Design): Links {
   if (cached) return cached;
   const parent = new Map<number, { id: number; hole: number }>();
   const children = new Map<number, number[]>();
+  const fixed = heldByPart(design);
   const boxes = design.regions.map((r) => ringBox(r.outer));
   design.regions.forEach((around, i) => {
+    if (fixed(around)) return;
     around.holes.forEach((hole, h) => {
       const hb = ringBox(hole);
       design.regions.forEach((inner, k) => {
         // An open line fills no hole: it has no area.
-        if (k === i || inner.open || parent.has(inner.id) || on(inner) !== on(around)) return;
+        if (k === i || inner.open || fixed(inner) || parent.has(inner.id) || on(inner) !== on(around)) return;
         if (Math.abs(boxes[k][0] - hb[0]) > MATCH || Math.abs(boxes[k][2] - hb[2]) > MATCH) return;
         if (!fills(inner.outer, hole)) return;
         parent.set(inner.id, { id: around.id, hole: h });
@@ -154,9 +172,10 @@ function tops(design: Design, chosen: Set<number>): number[] {
   return [...chosen].filter((id) => !chosen.has(parent.get(id)?.id ?? -1));
 }
 
-/** The outlines an action is for: the ones named that are in the drawing, each once. */
+/** The outlines an action is for: the ones named that are in the drawing and are not a model's, each once. */
 function pick(design: Design, ids: number[]): Set<number> {
-  const known = new Set(design.regions.map((r) => r.id));
+  const fixed = heldByPart(design);
+  const known = new Set(design.regions.filter((r) => !fixed(r)).map((r) => r.id));
   return new Set(ids.filter((id) => known.has(id)));
 }
 
@@ -208,15 +227,16 @@ function closeHoles(design: Design, chosen: Set<number>): Design {
  * `into`, only those shapes are looked at for the one around.
  */
 function openHoles(design: Design, moved: number[], chosen: Set<number>, into?: Set<number>): Design {
+  const fixed = heldByPart(design);
   let regions = design.regions;
   for (const id of moved) {
     const shape = regions.find((r) => r.id === id);
-    // An open line cuts no hole, and none is cut into it.
-    if (!shape || shape.open) continue;
+    // An open line cuts no hole, and none is cut into it; nor a model's shape.
+    if (!shape || shape.open || fixed(shape)) continue;
     const box = ringBox(shape.outer);
     let best: DesignRegion | null = null;
     for (const around of regions) {
-      if (around.open || chosen.has(around.id) || on(around) !== on(shape) || (into && !into.has(around.id))) continue;
+      if (around.open || fixed(around) || chosen.has(around.id) || on(around) !== on(shape) || (into && !into.has(around.id))) continue;
       const b = ringBox(around.outer);
       if (box[0] < b[0] || box[1] < b[1] || box[2] > b[2] || box[3] > b[3]) continue;
       // Every point of the outline in the other's wood, and none of the
@@ -317,9 +337,9 @@ export function centreShapes(design: Design, ids: number[], axis: "x" | "y"): De
   return moveShapes(design, ids, dx, dy);
 }
 
-/** The project's inlays without the shapes that are gone; an inlay that loses all its shapes goes too. */
-function withoutShapes(project: Project, gone: Set<number>): Project["steps"] {
-  return project.steps.flatMap((step) => {
+/** The steps without the shapes that are gone; a step that loses all its shapes goes too. */
+export function stepsWithout(steps: Project["steps"], gone: Set<number>): Project["steps"] {
+  return steps.flatMap((step) => {
     if (!step.regionIds.some((id) => gone.has(id))) return [step];
     const regionIds = step.regionIds.filter((id) => !gone.has(id));
     return regionIds.length > 0 ? [{ ...step, regionIds }] : [];
@@ -340,7 +360,7 @@ export function removeShapes(project: Project, ids: number[]): Project {
   return {
     ...project,
     design: settle({ ...closed, regions: closed.regions.filter((r) => !gone.has(r.id)) }, left),
-    steps: withoutShapes(project, gone),
+    steps: stepsWithout(project.steps, gone),
   };
 }
 
@@ -356,14 +376,16 @@ export function keepOnly(project: Project, ids: number[], margin: number): Proje
   if (!project.design) return project;
   const kept = pick(project.design, ids);
   if (kept.size === 0) return project;
-  const others = project.design.regions.filter((r) => !kept.has(r.id)).map((r) => r.id);
+  // A model's shapes stay with their part.
+  const fixed = heldByPart(project.design);
+  const others = project.design.regions.filter((r) => !kept.has(r.id) && !fixed(r)).map((r) => r.id);
   const gone = new Set(others);
   // A kept outline loses the holes of what was inside it and is not kept.
-  const design = { ...project.design, regions: release(project.design, kept).design.regions.filter((r) => kept.has(r.id)) };
+  const design = { ...project.design, regions: release(project.design, kept).design.regions.filter((r) => kept.has(r.id) || fixed(r)) };
   return {
     ...project,
     design: trimBoard(design, margin),
-    steps: withoutShapes(project, gone),
+    steps: stepsWithout(project.steps, gone),
   };
 }
 
@@ -379,7 +401,10 @@ export function duplicateShapes(design: Design, ids: number[], gap: number): { d
   let next = design.regions.reduce((max, r) => Math.max(max, r.id), -1) + 1;
   const dx = box[2] - box[0] + gap;
   const shift = (ring: Ring): Ring => ring.map(([x, y]) => [x + dx, y]);
-  const copies = release(design, chosen).design.regions.filter((r) => chosen.has(r.id)).map((r) => ({ ...r, id: next++, outer: shift(r.outer), holes: r.holes.map(shift) }));
+  // A copy is a drawn shape, whatever it was copied from.
+  const copies = release(design, chosen)
+    .design.regions.filter((r) => chosen.has(r.id))
+    .map(({ feature: _model, ...r }) => ({ ...r, id: next++, outer: shift(r.outer), holes: r.holes.map(shift) }));
   const copied = new Set(copies.map((c) => c.id));
   const added = { ...design, regions: [...design.regions, ...copies] };
   return { design: openHoles(added, tops(added, copied), copied), ids: [...copied] };
@@ -395,13 +420,16 @@ export function duplicateShapes(design: Design, ids: number[], gap: number): { d
  * other. `layer` is the id of the layer it goes on.
  */
 export function addShape(design: Design, outline: Ring, layer = 0): { design: Design; id: number } {
+  // Nothing is drawn on a part's layer: refused, with no id.
+  if (partsLayer(design, layer)) return { design, id: -1 };
   const id = design.regions.reduce((max, r) => Math.max(max, r.id), -1) + 1;
   const outer = signedArea(outline) < 0 ? [...outline].reverse() : outline;
   const box = ringBox(outer);
   const { parent } = links(design);
+  const fixed = heldByPart(design);
   const holes = design.regions
     .filter((r) => {
-      if (r.open || parent.has(r.id) || on(r) !== layer) return false;
+      if (r.open || fixed(r) || parent.has(r.id) || on(r) !== layer) return false;
       const b = ringBox(r.outer);
       if (b[0] < box[0] || b[1] < box[1] || b[2] > box[2] || b[3] > box[3]) return false;
       return r.outer.every((p) => inRing(p as Point, outer) && distanceToRing(p as Point, outer) >= INSIDE);
@@ -418,8 +446,15 @@ export function addShape(design: Design, outline: Ring, layer = 0): { design: De
  * it, and nothing is a hole in it.
  */
 export function addLine(design: Design, points: Ring, layer = 0): { design: Design; id: number } {
+  if (partsLayer(design, layer)) return { design, id: -1 };
   const id = design.regions.reduce((max, r) => Math.max(max, r.id), -1) + 1;
   return { design: { ...design, regions: [...design.regions, { id, ...(layer !== 0 ? { layer } : {}), outer: points, holes: [], open: true }] }, id };
+}
+
+/** True for the layer of a part that is in the drawing: it holds that part's shapes and nothing else. */
+export function partsLayer(design: Pick<Design, "layers" | "models">, layer: number): boolean {
+  const model = design.layers?.find((l) => l.id === layer)?.model;
+  return model !== undefined && (design.models ?? []).some((m) => m.id === model);
 }
 
 /** The open lines among the shapes. */
@@ -453,6 +488,8 @@ export function unusedLines(project: Project): number[] {
  * layer, as a hole in whatever is around it there.
  */
 export function moveToLayer(design: Design, ids: number[], layer: number): Design {
+  // A part's layer holds its part's shapes and nothing else.
+  if (partsLayer(design, layer)) return design;
   const all = pick(design, ids);
   const chosen = new Set(design.regions.filter((r) => all.has(r.id) && on(r) !== layer).map((r) => r.id));
   if (chosen.size === 0) return design;
@@ -476,9 +513,13 @@ export function modelBox(model: PlacedModel): Box {
   return [x, y, x + model.size[0] * cos + model.size[1] * sin, y + model.size[0] * sin + model.size[1] * cos];
 }
 
-/** Makes the page the extent of the shapes and the placed models plus `margin` on every side. What lies on the page moves with it. */
+/**
+ * Makes the page the extent of the shapes and the placed models plus `margin` on every side. What lies on the page moves with it. A
+ * part counts by its box: its open areas, which run past it into the waste, do not make the page larger.
+ */
 export function trimBoard(design: Design, margin: number): Design {
-  let box = boxOf(design.regions);
+  const fixed = heldByPart(design);
+  let box = boxOf(design.regions.filter((r) => !fixed(r)));
   for (const model of design.models ?? []) {
     const b = modelBox(model);
     box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;

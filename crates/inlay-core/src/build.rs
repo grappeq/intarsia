@@ -318,31 +318,17 @@ pub fn build_with(
             step.name
         )]);
     }
-    // What of a model's shapes keeps the step from being cut. A pocket or a
-    // contour that takes its heights from the model cuts each shape from
-    // where to where the model says; a chamfer or a drilling that does is
-    // not cut to them yet, and is not to be cut to the depths typed into it.
-    let mut refused = crate::heights::refusals(project, step);
+    // What of a model's shapes keeps the step from being cut. A pocket, a
+    // contour, a chamfer or a drilling that takes its heights from the model
+    // cuts each shape from where to where the model says, and never to the
+    // depths typed into it.
+    let refused = crate::heights::refusals(project, step);
     let cuts = match (&step.from_model, &step.task) {
-        (None, _) => None,
-        (Some(_), Task::Pocket { .. } | Task::Contour { .. }) => {
-            Some(crate::heights::shape_cuts(project, step)?)
-        }
-        (Some(_), task) => {
-            refused.insert(
-                0,
-                format!(
-                    "\"{}\" takes its heights from the model, and a {} that does is not cut yet: this version of the app makes no file for it.",
-                    step.name,
-                    match task {
-                        Task::Chamfer { .. } => "chamfer",
-                        Task::Drill { .. } => "drilling",
-                        _ => "step",
-                    }
-                ),
-            );
-            None
-        }
+        (
+            Some(_),
+            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. },
+        ) => Some(crate::heights::shape_cuts(project, step)?),
+        _ => None,
     };
     if !refused.is_empty() {
         return Err(refused);
@@ -352,11 +338,16 @@ pub fn build_with(
         .design
         .as_ref()
         .ok_or_else(|| vec!["The project has no design.".to_string()])?;
-    // Of a step tied to the model, its shapes band by band, and what is to
-    // be said of them.
+    // Of a step tied to the model, its shapes band by band, or a drilling's
+    // and a chamfer's shape by shape, and what is to be said of them.
+    let shape_by_shape = matches!(step.task, Task::Chamfer { .. } | Task::Drill { .. });
     let (bands, said_of_bands) = match &cuts {
-        Some(cuts) => tied_bands(project, step, cuts, through_cut)?,
-        None => (Vec::new(), Vec::new()),
+        Some(cuts) if !shape_by_shape => tied_bands(project, step, cuts, through_cut)?,
+        _ => (Vec::new(), Vec::new()),
+    };
+    let (shapes, said_of_shapes) = match &cuts {
+        Some(cuts) if shape_by_shape => tied_shapes(project, step, cuts)?,
+        _ => (Vec::new(), Vec::new()),
     };
 
     let plain = !step.task.is_inlay();
@@ -432,6 +423,8 @@ pub fn build_with(
     // Tied to the model, as deep as the deepest shape, which may go through.
     let tied = cuts.is_some();
     let depth = if tied {
+        // A drilling's and a chamfer's depths are each shape's own, checked
+        // with it.
         bands.iter().map(|b| b.depth).fold(0.0, f64::max)
     } else {
         depth
@@ -458,7 +451,9 @@ pub fn build_with(
     // A drilling takes each shape for itself: shapes that overlap are still
     // a hole each, where any other operation cuts them as one area.
     // A model's shapes are taken band by band, each band's joined in it.
-    let regions = if tied {
+    let regions = if tied && shape_by_shape {
+        shapes.iter().map(|s| s.region.clone()).collect()
+    } else if tied {
         bands.iter().flat_map(|b| b.regions.iter().cloned()).collect()
     } else if matches!(&step.task, Task::Drill { .. }) {
         design.placed_regions(&step.region_ids)
@@ -473,6 +468,7 @@ pub fn build_with(
     }
     lines.retain(|line| line.len() >= 2);
     let mut warnings: Vec<String> = said_of_bands;
+    warnings.extend(said_of_shapes);
     if !matches!(&step.task, Task::Contour { .. }) && !lines.is_empty() {
         let count = lines.len();
         lines.clear();
@@ -584,10 +580,22 @@ pub fn build_with(
             material_name(ctx.material)
         ));
     }
-    if tied && plain {
-        if let Some(said) = wood_above(project, step, &bands) {
-            ctx.before.push(said);
+    // What is to be gone first: of a pocket's or a contour's bands; of a
+    // drilling's holes and a chamfer's edges, each from where it starts. A
+    // chamfer says too what is to be cut beside its edges first.
+    let first = match &step.task {
+        Task::Drill { .. } | Task::Chamfer { .. } => {
+            let below: Vec<(f64, Vec<u32>)> = shapes
+                .iter()
+                .filter(|s| s.cut.start > 0.0)
+                .map(|s| (s.cut.start, vec![s.shape]))
+                .collect();
+            wood_above_shapes(project, &below, shapes.len())
         }
+        _ => wood_above(project, step, &bands),
+    };
+    if let (true, Some(said)) = (tied && plain, first) {
+        ctx.before.push(said);
     }
     // A step on drawn shapes is one band, with its own numbers.
     let drawn = |start: f64, through: bool, side: Side| Band {
@@ -671,6 +679,14 @@ pub fn build_with(
         (
             _,
             Task::Chamfer {
+                tip_clearance,
+                tool_id,
+                ..
+            },
+        ) if tied => chamfer_tied(&mut ctx, &shapes, *tip_clearance, tool_id.as_deref()),
+        (
+            _,
+            Task::Chamfer {
                 side,
                 width,
                 start_depth,
@@ -686,6 +702,10 @@ pub fn build_with(
             *tip_clearance,
             tool_id.as_deref(),
         ),
+        (
+            _,
+            Task::Drill { pause, tool_id, .. },
+        ) if tied => drill_tied(&mut ctx, &shapes, *pause, tool_id.as_deref()),
         (
             _,
             Task::Drill {
@@ -1463,17 +1483,28 @@ fn tied_bands(
 /// wood above its shapes that start below the surface and that no band
 /// before them in the step clears. None when there is none.
 fn wood_above(project: &Project, step: &Step, bands: &[Band]) -> Option<String> {
-    use crate::heights::{list_of_shapes, shapes_named};
     let clears_areas = matches!(step.task, Task::Pocket { .. });
+    let below: Vec<(f64, Vec<u32>)> = bands
+        .iter()
+        .enumerate()
+        .filter(|(i, band)| band.start > 0.0 && !uncovered(bands, *i, clears_areas).is_empty())
+        .map(|(_, band)| (band.start, band.shapes.clone()))
+        .collect();
+    let all = bands.iter().map(|b| b.shapes.len()).sum();
+    wood_above_shapes(project, &below, all)
+}
+
+/// What is to be gone before a step tied to the model runs: the wood above
+/// `below`, each shape that starts below the surface with how deep, of `all`
+/// the shapes the step cuts. None when there are none.
+fn wood_above_shapes(project: &Project, below: &[(f64, Vec<u32>)], all: usize) -> Option<String> {
+    use crate::heights::{list_of_shapes, shapes_named};
     // Each depth, with the shapes that start there.
     let mut starts: Vec<(f64, Vec<u32>)> = Vec::new();
-    for (i, band) in bands.iter().enumerate() {
-        if band.start <= 0.0 || uncovered(bands, i, clears_areas).is_empty() {
-            continue;
-        }
-        match starts.iter_mut().find(|(s, _)| (s - band.start).abs() < 1e-9) {
-            Some((_, shapes)) => shapes.extend(&band.shapes),
-            None => starts.push((band.start, band.shapes.clone())),
+    for (start, its) in below {
+        match starts.iter_mut().find(|(s, _)| (s - start).abs() < 1e-9) {
+            Some((_, shapes)) => shapes.extend(its),
+            None => starts.push((*start, its.clone())),
         }
     }
     let design = project.design.as_ref()?;
@@ -1495,7 +1526,7 @@ fn wood_above(project: &Project, step: &Step, bands: &[Band]) -> Option<String> 
     match starts.as_slice() {
         [] => None,
         [(start, shapes)] if shapes.iter().all(at_the_top) => {
-            let all = bands.iter().map(|b| b.shapes.len()).sum::<usize>() == shapes.len();
+            let all = all == shapes.len();
             Some(format!(
                 "Run this after the wood above {} mm is gone: {} at the part's top.",
                 num(*start),
@@ -1521,6 +1552,1030 @@ fn wood_above(project: &Project, step: &Step, bands: &[Band]) -> Option<String> 
                 .join(", ")
         )),
     }
+}
+
+/// A shape of a drilling or a chamfer tied to the model: where it lies,
+/// what the model says of it, and from where to where the step cuts it.
+#[derive(Debug, Clone)]
+struct TiedShape {
+    shape: u32,
+    /// Where it lies on the stock.
+    region: Region,
+    feature: crate::project::Feature,
+    cut: crate::heights::ShapeCut,
+}
+
+/// The shapes of a drilling or a chamfer tied to the model, one by one, and
+/// what is to be said of them. A shape with nothing to cut, and one that
+/// lies outside the stock (a hole whose centre does, an edge wholly), is
+/// left out with a word; the step is refused when nothing else is left.
+fn tied_shapes(
+    project: &Project,
+    step: &Step,
+    cuts: &[crate::heights::ShapeCut],
+) -> Result<(Vec<TiedShape>, Vec<String>), Vec<String>> {
+    let Some(design) = &project.design else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let (width, height) = design.placed_size();
+    let stock = Region::new(vec![[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]]);
+    let drilling = matches!(step.task, Task::Drill { .. });
+    let mut shapes: Vec<TiedShape> = Vec::new();
+    let mut nothing: Vec<String> = Vec::new();
+    let mut past_the_edge: Vec<u32> = Vec::new();
+    for cut in cuts {
+        let Some(feature) = design
+            .regions
+            .iter()
+            .find(|r| r.id == cut.shape)
+            .and_then(|r| r.feature.clone())
+        else {
+            continue;
+        };
+        if let Some(why) = &cut.nothing_to_cut {
+            nothing.push(format!("{why} It is left out."));
+            continue;
+        }
+        let Some(region) = design.placed_regions(&[cut.shape]).into_iter().next() else {
+            continue;
+        };
+        let within: Vec<Region> = intersection(&region, std::slice::from_ref(&stock))
+            .into_iter()
+            .filter(|r| r.area() > SLIVER_AREA)
+            .collect();
+        // A hole is drilled at its centre; an edge is shaped wherever it
+        // runs, past the edge of the stock in air.
+        let lies_in = if drilling {
+            stock.contains(Hole::of(&region).at)
+        } else {
+            !within.is_empty()
+        };
+        if !lies_in {
+            nothing.push(if drilling {
+                format!(
+                    "The centre of shape {} lies outside the stock, so it is not drilled. It is left out.",
+                    cut.shape
+                )
+            } else {
+                format!(
+                    "Nothing of shape {} lies within the stock, so it is not cut. It is left out.",
+                    cut.shape
+                )
+            });
+            continue;
+        }
+        if region.area() - total_area(&within) > SLIVER_AREA {
+            past_the_edge.push(cut.shape);
+        }
+        shapes.push(TiedShape {
+            shape: cut.shape,
+            region,
+            feature,
+            cut: cut.clone(),
+        });
+    }
+    if shapes.is_empty() && !nothing.is_empty() {
+        return Err(nothing
+            .into_iter()
+            .map(|why| why.trim_end_matches(" It is left out.").to_string())
+            .collect());
+    }
+    let mut warnings = Vec::new();
+    if !past_the_edge.is_empty() {
+        warnings.push(format!(
+            "{} past the edge of the stock: what of {} lies outside it is not cut.",
+            crate::heights::capital(&crate::heights::shapes_named(&past_the_edge, "reaches", "reach")),
+            if past_the_edge.len() == 1 { "it" } else { "them" }
+        ));
+    }
+    warnings.extend(nothing);
+    Ok((shapes, warnings))
+}
+
+/// One hole of a drilling tied to the model.
+#[derive(Debug, Clone)]
+struct ModelHole {
+    /// The shapes it is drilled for: two with one centre are one hole.
+    shapes: Vec<u32>,
+    at: Point,
+    /// How wide the model has it.
+    diameter: f64,
+    /// How deep it starts, where the wood above is gone already.
+    start: f64,
+    /// How deep the tool's tip goes.
+    bottom: f64,
+    /// Right through the stock.
+    through: bool,
+}
+
+/// A drilling tied to the model: each hole from where it starts to its own
+/// depth, with the step's drill or end mill. A hole right through is
+/// drilled through as any is, its point past the stock's bottom. A hole of
+/// a part lifted off the stock's bottom goes through the part: full width
+/// down to the part's bottom, the point below it. A hole that ends in a
+/// point is drilled to its point, less what is left above it, and no
+/// deeper than a drill's own point lets it go without cutting the hole's
+/// sides wider: a blunter drill stops short of the point, at the hole's
+/// full width. An end mill leaves a flat floor where the hole's full width
+/// ends. A flat-bottomed hole is plunged to its floor, by an end mill flat
+/// and by a drill with its point, which then ends at the floor.
+fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Option<&str>) -> Option<Cut> {
+    use crate::heights::{capital, shapes_named};
+    use crate::project::HoleEnd;
+    let setup = ctx.setup();
+    let thickness = ctx.project.base.thickness;
+    let leave = ctx.step.from_model.as_ref().map_or(0.0, |f| f.leave);
+    let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
+    let mill = chosen.is_some_and(|t| t.kind == ToolKind::FlatEnd);
+    let point = chosen
+        .filter(|t| t.kind == ToolKind::Drill)
+        .map_or(0.0, drill_point);
+    // Checked below, hole by hole.
+    ctx.depth = 0.0;
+    let (tool, cutting) = ctx.tool(
+        tool_id,
+        if mill {
+            ToolKind::FlatEnd
+        } else {
+            ToolKind::Drill
+        },
+        "a drill or an end mill",
+    )?;
+    if !ctx.errors.is_empty() || shapes.is_empty() {
+        return None;
+    }
+    let cents = |v: f64| num((v * 100.0).round() / 100.0);
+    // To a thousandth, upwards, as the file is written: rounded there a cut
+    // right through could end a hair above what it is said to cut.
+    let upwards = |v: f64| (v * 1000.0 - 1e-6).ceil() / 1000.0;
+
+    let mut holes: Vec<ModelHole> = Vec::new();
+    let mut flat_with_a_drill: Vec<u32> = Vec::new();
+    let mut said: Vec<(bool, String)> = Vec::new();
+    // How steep a drill's point is: the tangent of its half-angle.
+    let steep_d = (chosen.and_then(|t| t.tip_angle).unwrap_or(118.0) / 2.0)
+        .to_radians()
+        .tan();
+    let on_the_bottom = |depth: f64| depth >= thickness - crate::heights::ON_THE_BOTTOM;
+    for s in shapes {
+        let Some(hole) = s.feature.hole else {
+            continue;
+        };
+        let n = s.shape;
+        let start = s.cut.start;
+        // Where the model has the hole full width down to, less what is
+        // left above its floor.
+        let full = thickness - s.feature.floor - leave;
+        let short_of = if leave > 0.0 {
+            format!("{} mm above", num(leave))
+        } else {
+            "at".to_string()
+        };
+        let (bottom, through) = match hole.end {
+            HoleEnd::Through if s.cut.through => (upwards(thickness + setup.through_cut + point), true),
+            // Through a part lifted off the stock's bottom: full width down
+            // to the part's bottom, the point on below it.
+            HoleEnd::Through => {
+                let bottom = s.cut.depth.unwrap_or(full) + point;
+                (bottom, bottom >= thickness)
+            }
+            HoleEnd::Flat => {
+                if s.cut.through || on_the_bottom(full) {
+                    ctx.errors.push(format!(
+                        "Shape {n} has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."
+                    ));
+                    continue;
+                }
+                if !mill {
+                    flat_with_a_drill.push(n);
+                }
+                (full, false)
+            }
+            HoleEnd::Point => {
+                let tip = hole.tip.map(|tip| thickness - tip - leave);
+                if tip.is_some_and(on_the_bottom) || on_the_bottom(full) {
+                    ctx.errors.push(format!(
+                        "Shape {n} ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."
+                    ));
+                    continue;
+                }
+                match tip {
+                    None => {
+                        said.push((
+                            true,
+                            format!(
+                                "Shape {n} ends in a point whose depth is not known: the {} goes down to where the hole's full width ends, {} mm deep, and no further.",
+                                if mill { "end mill" } else { "drill's tip" },
+                                cents(full)
+                            ),
+                        ));
+                        (full, false)
+                    }
+                    Some(_) if mill => {
+                        said.push((
+                            true,
+                            format!(
+                                "\"{}\" leaves a flat floor in shape {n} where its full width ends, {} mm deep: the point below it is not cut.",
+                                tool.name,
+                                cents(full)
+                            ),
+                        ));
+                        (full, false)
+                    }
+                    Some(tip) => {
+                        // How steep the hole's point is: from its angle, or
+                        // from how long it is for its width.
+                        // Of the two, the sharper, where they differ: the
+                        // safer to keep within.
+                        let long = tip - full;
+                        let by_length = if long > 1e-9 {
+                            hole.diameter / 2.0 / long
+                        } else {
+                            f64::INFINITY
+                        };
+                        let steep_h = hole
+                            .angle
+                            .map_or(by_length, |angle| (angle / 2.0).to_radians().tan().min(by_length));
+                        // A drill blunter than the hole's point, its tip at
+                        // the point, would cut the point's sides wider where
+                        // its full width begins: it stops short by as much
+                        // as keeps it within them.
+                        let radius = tool.diameter / 2.0;
+                        let short = if steep_d > steep_h {
+                            radius * (1.0 / steep_h - 1.0 / steep_d)
+                        } else {
+                            0.0
+                        };
+                        let bottom = tip - short;
+                        if short > 0.005 {
+                            said.push((
+                                true,
+                                format!(
+                                    "The point of \"{}\" is blunter than that of shape {n}: so as not to cut the hole's sides wider, it stops {} mm short of where it is to end, {short_of} the hole's point, at {} mm deep.",
+                                    tool.name,
+                                    cents(short),
+                                    cents(bottom)
+                                ),
+                            ));
+                        } else {
+                            let mut text = if leave > 0.0 {
+                                format!(
+                                    "Shape {n} is drilled to {} mm above its point, {} mm deep.",
+                                    num(leave),
+                                    cents(bottom)
+                                )
+                            } else {
+                                format!("Shape {n} is drilled to its point, {} mm deep.", cents(bottom))
+                            };
+                            let higher = full - (bottom - point);
+                            let as_wide = (tool.diameter - hole.diameter).abs() <= HOLE_SIZE_TOLERANCE;
+                            if as_wide && higher > 0.005 {
+                                text.push_str(&format!(
+                                    " The point of \"{}\" is sharper than the hole's, so its full width ends {} mm higher than the hole's.",
+                                    tool.name,
+                                    cents(higher)
+                                ));
+                            }
+                            said.push((false, text));
+                        }
+                        (bottom, false)
+                    }
+                }
+            }
+        };
+        if bottom <= start + 1e-9 {
+            ctx.errors.push(format!(
+                "Shape {n} starts {} mm deep, and the {} would go only {} mm deep in it.",
+                cents(start),
+                if mill { "end mill" } else { "drill" },
+                cents(bottom)
+            ));
+            continue;
+        }
+        let at = Hole::of(&s.region).at;
+        let alike = |h: &&mut ModelHole| {
+            distance(h.at, at) <= 0.01 && (h.diameter - hole.diameter).abs() <= HOLE_SIZE_TOLERANCE
+        };
+        match holes.iter_mut().find(alike) {
+            // Two shapes of one width on one centre are one hole, the
+            // deeper, drilled from where the higher starts: the wood of the
+            // one above the other is drilled on the way down. Of two widths
+            // they are holes of their own.
+            Some(other) => {
+                other.shapes.push(n);
+                other.start = other.start.min(start);
+                if bottom > other.bottom {
+                    other.bottom = bottom;
+                    other.through = through;
+                }
+            }
+            None => holes.push(ModelHole {
+                shapes: vec![n],
+                at,
+                diameter: hole.diameter,
+                start,
+                bottom,
+                through,
+            }),
+        }
+    }
+    // A tool wider than a hole cuts into the part round it.
+    let wide: Vec<&ModelHole> = holes
+        .iter()
+        .filter(|h| tool.diameter > h.diameter + HOLE_SIZE_TOLERANCE)
+        .collect();
+    for hole in &wide {
+        ctx.errors.push(format!(
+            "{} a hole {} mm wide, and \"{}\" is {} mm: it would cut into the part round it. Choose one no wider than the hole.",
+            capital(&shapes_named(&hole.shapes, "is", "are")),
+            cents(hole.diameter),
+            tool.name,
+            num(tool.diameter)
+        ));
+    }
+    if !ctx.errors.is_empty() {
+        return None;
+    }
+    let narrow: Vec<u32> = holes
+        .iter()
+        .filter(|h| tool.diameter < h.diameter - HOLE_SIZE_TOLERANCE)
+        .flat_map(|h| h.shapes.iter().copied())
+        .collect();
+    if !narrow.is_empty() {
+        ctx.warnings.push(format!(
+            "{} wider than \"{}\", which is {} mm: {} out {} mm wide.",
+            capital(&shapes_named(&narrow, "is a hole", "are holes")),
+            tool.name,
+            num(tool.diameter),
+            if narrow.len() == 1 { "it comes" } else { "they come" },
+            num(tool.diameter)
+        ));
+    }
+    // What the cutting edges have to reach, hole by hole, as a drawn
+    // drilling holds them: a drill's from where it starts to feed, an end
+    // mill's the whole depth.
+    let reach_of = |h: &ModelHole| {
+        if mill {
+            h.bottom
+        } else {
+            h.bottom - (h.start - setup.plunge_clearance).max(0.0)
+        }
+    };
+    let deepest = holes
+        .iter()
+        .max_by(|a, b| reach_of(a).total_cmp(&reach_of(b)))?
+        .clone();
+    if let Some(flutes) = tool.flute_length.filter(|f| reach_of(&deepest) > *f) {
+        let reach = reach_of(&deepest);
+        ctx.errors.push(format!(
+            "{} drilled {} mm deep{}, but the cutting edges of \"{}\" are only {} mm long.",
+            capital(&shapes_named(&deepest.shapes, "is", "are")),
+            cents(deepest.bottom),
+            if reach < deepest.bottom {
+                format!(", {} mm of it below where the drill starts to feed", cents(reach))
+            } else {
+                String::new()
+            },
+            tool.name,
+            num(flutes)
+        ));
+        return None;
+    }
+    // Above its cutting edges a drill is as wide as its shank from the
+    // shoulder up: below the surface only the user knows how wide the wood
+    // above a hole is gone.
+    let neck = tool.shoulder_length.or(tool.flute_length);
+    if let Some(neck) = neck.filter(|_| !mill && tool.shank_diameter > tool.diameter + 1e-9) {
+        if let Some(hole) = holes.iter().filter(|h| reach_of(h) > neck).max_by(|a, b| a.bottom.total_cmp(&b.bottom)) {
+            ctx.errors.push(format!(
+                "{} drilled {} mm deep, but \"{}\" is as wide as its shank, {} mm, from {} mm up.",
+                capital(&shapes_named(&hole.shapes, "is", "are")),
+                cents(hole.bottom),
+                tool.name,
+                num(tool.shank_diameter),
+                num(neck)
+            ));
+            return None;
+        }
+        let lowest = holes.iter().map(|h| h.bottom).fold(0.0, f64::max);
+        if lowest > neck {
+            ctx.before.push(format!(
+                "Make sure the wood above the start is gone at least {} mm wide over each hole: the shank of \"{}\", that wide, comes {} mm below the surface.",
+                num(tool.shank_diameter),
+                tool.name,
+                cents(lowest - neck)
+            ));
+        }
+    }
+    if mill {
+        ctx.warnings.push(format!(
+            "\"{}\" is plunged straight down, which only an end mill that cuts at its centre can do. The {} a flat floor.",
+            tool.name,
+            if holes.len() == 1 { "hole has" } else { "holes have" }
+        ));
+    }
+    if !flat_with_a_drill.is_empty() {
+        let them = if flat_with_a_drill.len() == 1 { "it" } else { "them" };
+        ctx.warnings.push(format!(
+            "{} a flat floor, and \"{}\" leaves a point in {them}: its full width ends {} mm above {}. An end mill plunged cuts {them} flat.",
+            capital(&shapes_named(&flat_with_a_drill, "has", "have")),
+            tool.name,
+            cents(point),
+            if leave > 0.0 {
+                format!("where it stops, {} mm above the floor", num(leave))
+            } else {
+                "the floor".to_string()
+            }
+        ));
+    }
+    for (warn, text) in said {
+        let list = if warn { &mut ctx.warnings } else { &mut ctx.notes };
+        if !list.contains(&text) {
+            list.push(text);
+        }
+    }
+
+    // Nearest first, from the origin; of holes on one centre, the one that
+    // starts highest first, so that each starts where the one above ends.
+    let mut ordered: Vec<ModelHole> = Vec::with_capacity(holes.len());
+    let mut from = [0.0, 0.0];
+    while !holes.is_empty() {
+        let next = (0..holes.len())
+            .min_by(|a, b| {
+                let (da, db) = (distance(from, holes[*a].at), distance(from, holes[*b].at));
+                if (da - db).abs() <= 0.01 {
+                    holes[*a].start.total_cmp(&holes[*b].start)
+                } else {
+                    da.total_cmp(&db)
+                }
+            })
+            .unwrap_or(0);
+        let hole = holes.remove(next);
+        from = hole.at;
+        ordered.push(hole);
+    }
+    let number = ctx.project.machine.first_tool;
+    let mut path = ctx.path();
+    path.start_tool(number, cutting.rpm);
+    let back_off = PECK_BACK_OFF.min(path.clearance());
+    let mut lifts = 0;
+    for hole in &ordered {
+        let above = -hole.start + path.clearance();
+        path.rapid_to(hole.at, above);
+        let mut z = -hole.start;
+        loop {
+            z = (z - cutting.stepdown).max(-hole.bottom);
+            path.feed_to([hole.at[0], hole.at[1], z], cutting.plunge);
+            if z <= -hole.bottom + 1e-9 {
+                break;
+            }
+            // Out of the hole, to clear the chips, and back to just above
+            // where it stopped.
+            path.rapid_z(above);
+            path.dwell(pause);
+            path.rapid_z((z + back_off).min(above));
+            lifts += 1;
+        }
+        path.retract();
+    }
+    if lifts > 0 {
+        ctx.notes.push(format!(
+            "\"{}\" {} {} mm at a time, its depth per pass, and lifts out of the hole between to clear the chips{}.",
+            tool.name,
+            if mill { "plunges" } else { "drills" },
+            num(cutting.stepdown),
+            match pause {
+                0 => String::new(),
+                1 => ", waiting 1 second there".to_string(),
+                n => format!(", waiting {n} seconds there"),
+            }
+        ));
+    }
+    let past = ordered
+        .iter()
+        .filter(|h| h.through)
+        .map(|h| h.bottom - thickness)
+        .fold(0.0, f64::max);
+    if ordered.iter().any(|h| h.through) {
+        ctx.before.push(format!(
+            "Put a spoilboard under the stock: the {} goes {} mm past its bottom.",
+            if mill { "end mill" } else { "drill's point" },
+            cents(past)
+        ));
+    }
+    // Over each hole, a little wider than the tool for the grid the
+    // simulation runs on, down to where it starts.
+    let gone = ordered
+        .iter()
+        .filter(|h| h.start > 0.0)
+        .map(|h| Gone::over(&[disc(h.at, tool.diameter / 2.0 + 0.2)], h.start))
+        .reduce(Gone::and);
+    Some(Cut {
+        tools: vec![ProgramTool {
+            number,
+            tool: tool.clone(),
+        }],
+        moves: path.finish(),
+        pocket: shapes.iter().map(|s| s.region.clone()).collect(),
+        cuttable: outlines(
+            &ordered
+                .iter()
+                .map(|h| disc(h.at, tool.diameter / 2.0))
+                .collect::<Vec<_>>(),
+        ),
+        through: past,
+        gone,
+        ..Cut::default()
+    })
+}
+
+/// One edge of a chamfer tied to the model, as its bit goes round it.
+struct EdgeRun<'a> {
+    shape: &'a TiedShape,
+    side: Side,
+    /// Where the edge's top is, which its bevel is shaped from.
+    start: f64,
+    /// Where the bit comes down to before it feeds: higher than `start` by
+    /// what tied steps may leave on the floor round the edge.
+    approach: f64,
+    /// How deep the bit's tip goes.
+    bottom: f64,
+    /// Its tracks, each with the depths the tip goes round it at.
+    tracks: Vec<(Vec<Region>, Vec<f64>)>,
+    /// How far the last pass's axis is from the edge.
+    aside: f64,
+    /// What is to be cut beside the edge first, in words.
+    firsts: Vec<String>,
+}
+
+/// Places along tracks, at every corner and at least every millimetre
+/// between, for what lies under a bit that runs round them.
+fn along(tracks: &[Region]) -> Vec<Point> {
+    let mut out = Vec::new();
+    for ring in tracks.iter().flat_map(Region::rings) {
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let steps = distance(a, b).ceil().max(1.0) as usize;
+            for i in 0..steps {
+                let t = i as f64 / steps as f64;
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+    }
+    out
+}
+
+/// How high above its tip an edge bit's surface is at `rho` from its axis:
+/// its cone or its rounding, then its body. None beyond the bit.
+fn bit_lift(bit: &EdgeBit, rho: f64) -> Option<f64> {
+    match *bit {
+        EdgeBit::V {
+            half_angle,
+            tip_radius,
+            radius,
+            ..
+        } => (rho <= radius).then(|| (rho - tip_radius).max(0.0) / half_angle.tan()),
+        EdgeBit::Round {
+            tip_radius,
+            corner,
+            radius,
+            ..
+        } => (rho <= radius.max(tip_radius + corner)).then(|| {
+            let out = (rho - tip_radius).clamp(0.0, corner);
+            (corner * corner - (corner - out) * (corner - out)).max(0.0).sqrt()
+        }),
+    }
+}
+
+/// A chamfer tied to the model: each edge shaped from its own top, as wide
+/// as the model has it and on its own side, with the step's V-bit or
+/// corner-rounding bit, which must be the edge's: a V-bit of the bevel's
+/// angle, a corner-rounding bit of the rounding's radius. The passes are
+/// planned once for each width. Nothing is left above a floor: the edge is
+/// shaped whole.
+///
+/// The bit's tip runs below the foot of the edge, beside it, where the wood
+/// is to be gone already: never below the floor of the shape beside the
+/// edge, nor so near another part that the bit's body reaches it.
+fn chamfer_tied(
+    ctx: &mut Context,
+    shapes: &[TiedShape],
+    tip_clearance: f64,
+    tool_id: Option<&str>,
+) -> Option<Cut> {
+    let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
+    let rounding = chosen.is_some_and(|t| t.kind == ToolKind::CornerRound);
+    // The plan checks the bit's reach itself.
+    ctx.depth = 0.0;
+    let (bit, cutting) = ctx.tool(
+        tool_id,
+        if rounding {
+            ToolKind::CornerRound
+        } else {
+            ToolKind::VBit
+        },
+        "a V-bit or a corner-rounding bit",
+    )?;
+    if !ctx.errors.is_empty() || shapes.is_empty() {
+        return None;
+    }
+    let thickness = ctx.project.base.thickness;
+    let degrees = |v: f64| num((v * 10.0).round() / 10.0);
+    // Each edge is the bit's, or is refused.
+    let half = vbit_shape(bit).0.to_degrees();
+    let corner = bit.corner_radius.unwrap_or(0.0);
+    for s in shapes {
+        let n = s.shape;
+        let Some(edge) = s.feature.edge else {
+            continue;
+        };
+        let width = num(edge.width);
+        let refused = match (rounding, edge.angle, edge.radius) {
+            (false, Some(angle), _) if (angle - half).abs() > 0.5 => Some(format!(
+                "Shape {n} is a bevel of {}° off upright, {width} mm wide, and \"{}\" cuts one of {}°: choose a V-bit of {}°.",
+                degrees(angle),
+                bit.name,
+                degrees(half),
+                degrees(2.0 * angle)
+            )),
+            (false, None, Some(radius)) => Some(format!(
+                "Shape {n} is rounded to a radius of {} mm, which a V-bit does not cut: choose a corner-rounding bit of {} mm.",
+                num(radius),
+                num(radius)
+            )),
+            (true, Some(angle), _) => Some(format!(
+                "Shape {n} is a bevel of {}° off upright, which \"{}\" does not cut: it rounds. Choose a V-bit of {}°.",
+                degrees(angle),
+                bit.name,
+                degrees(2.0 * angle)
+            )),
+            (true, None, Some(radius)) if (radius - corner).abs() > 0.05 => Some(format!(
+                "Shape {n} is rounded to a radius of {} mm, and \"{}\" rounds to {} mm: choose a corner-rounding bit of {} mm.",
+                num(radius),
+                bit.name,
+                num(corner),
+                num(radius)
+            )),
+            _ => None,
+        };
+        if let Some(refused) = refused {
+            ctx.errors.push(refused);
+        }
+    }
+    if !ctx.errors.is_empty() {
+        return None;
+    }
+    // A plan for each width.
+    let mut plans: Vec<(f64, EdgePlan)> = Vec::new();
+    for s in shapes {
+        let width = s.cut.width.or(s.feature.edge.map(|e| e.width)).unwrap_or(0.0);
+        if plans.iter().any(|(w, _)| (w - width).abs() < 1e-9) {
+            continue;
+        }
+        match edge_plan(bit, &cutting, width, tip_clearance) {
+            Ok(plan) => plans.push((width, plan)),
+            Err(reason) => {
+                ctx.errors.push(format!("Shape {}: {reason}", s.shape));
+                return None;
+            }
+        }
+    }
+    let plan_of = |s: &TiedShape| -> &EdgePlan {
+        let width = s.cut.width.or(s.feature.edge.map(|e| e.width)).unwrap_or(0.0);
+        &plans.iter().find(|(w, _)| (w - width).abs() < 1e-9).expect("planned above").1
+    };
+    let body = edge_bit(bit).map_or(bit.diameter / 2.0, |b| b.body_radius());
+    let shape_of_bit = edge_bit(bit)?;
+    let project = ctx.project;
+    let design = project.design.as_ref()?;
+    let mm = |v: f64| num((v * 100.0).round() / 100.0);
+    let mut runs: Vec<EdgeRun> = Vec::new();
+    for s in shapes {
+        let n = s.shape;
+        let plan = plan_of(s);
+        let start = s.cut.start;
+        let bottom = start + plan.depth();
+        if bottom >= thickness {
+            ctx.errors.push(format!(
+                "Going round shape {n}, the bit's tip would run {} mm deep, but the stock is only {} mm thick.",
+                mm(bottom),
+                num(thickness)
+            ));
+            return None;
+        }
+        let side = s.cut.side.unwrap_or(Side::Outside);
+        let toward = if side == Side::Inside { -1.0 } else { 1.0 };
+        // Each track, with the depths its tip goes round it at; and which
+        // of them run beside the edge, and not over the bevel.
+        let mut tracks = Vec::new();
+        let mut beside_the_edge = Vec::new();
+        for (aside, depths) in plan.tracks() {
+            beside_the_edge.push(aside >= 0.0);
+            let track = offset(std::slice::from_ref(&s.region), toward * aside);
+            if track.is_empty() {
+                ctx.errors.push(if aside < 0.0 {
+                    format!(
+                        "Shape {n} is too narrow for its bevel, {} mm wide.",
+                        num(plan_width(s))
+                    )
+                } else {
+                    format!("Shape {n} is too small for \"{}\" to run inside it.", bit.name)
+                });
+                return None;
+            }
+            tracks.push((track, depths));
+        }
+        let aside = plan.passes.last().map_or(0.0, |p| p.aside);
+        let outline = outlines_of(design, s.feature.model, true);
+        // The areas of the part, with the floor of each and how high the
+        // part stands round it: up to the floor of the area round it, or
+        // the stock's surface for one that has none.
+        let areas: Vec<(u32, Region, f64, Option<f64>)> = design
+            .regions
+            .iter()
+            .filter_map(|r| {
+                let f = r.feature.as_ref()?;
+                (f.model == s.feature.model && f.kind == FeatureKind::Area && !f.lost)
+                    .then(|| (r.id, r.to_region(), f.floor, f.top))
+            })
+            .collect();
+        let on_the_part = |q: Point| outline.iter().any(|r| r.contains(q));
+        // The floor beside the edge, where the tip runs: of each place along
+        // each track beside the edge and on the part, the smallest area of
+        // the part there; the shallowest of those floors holds. Off the
+        // part's outline is its waste, which the outline's contour cuts.
+        // Over the bevel the tip runs above the bevel, by its plan.
+        let mut beside: Option<(u32, f64)> = None;
+        let mut firsts: Vec<String> = Vec::new();
+        let mut off_the_part = false;
+        for ((track, depths), _) in tracks.iter().zip(&beside_the_edge).filter(|(_, b)| **b) {
+            let tip = start + depths.iter().copied().fold(0.0, f64::max);
+            for q in along(track) {
+                if !on_the_part(q) {
+                    off_the_part = true;
+                    continue;
+                }
+                let Some((id, _, floor, _)) = areas
+                    .iter()
+                    .filter(|(_, r, _, _)| r.contains(q))
+                    .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+                else {
+                    continue;
+                };
+                let first = format!("shape {id}");
+                if !firsts.contains(&first) {
+                    firsts.push(first);
+                }
+                let limit = thickness - floor;
+                if tip > limit + 1e-6 && beside.is_none_or(|(_, l)| limit < l) {
+                    beside = Some((*id, limit));
+                }
+            }
+        }
+        if let Some((id, limit)) = beside {
+            // What would help: a V-bit's tip comes up as its tip clearance
+            // is lessened; a corner-rounding bit's goes as deep as its
+            // radius takes it, whatever the step says.
+            let help = if rounding {
+                format!(
+                    "a corner-rounding bit's tip goes as deep as its radius takes it, so this edge cannot be rounded with \"{}\" over that floor.",
+                    bit.name
+                )
+            } else {
+                let fits = |c: f64| {
+                    edge_plan(bit, &cutting, plan_width(s), c)
+                        .is_ok_and(|p| start + p.depth() <= limit + 1e-6)
+                };
+                if !fits(0.0) {
+                    format!(
+                        "even with no tip clearance it would, so this edge cannot be shaped with \"{}\" over that floor.",
+                        bit.name
+                    )
+                } else {
+                    let (mut low, mut high) = (0.0, tip_clearance);
+                    for _ in 0..30 {
+                        let mid = (low + high) / 2.0;
+                        if fits(mid) {
+                            low = mid;
+                        } else {
+                            high = mid;
+                        }
+                    }
+                    format!(
+                        "lessen the step's tip clearance from {} mm to {} mm or less.",
+                        num(tip_clearance),
+                        num((low * 100.0).floor() / 100.0)
+                    )
+                }
+            };
+            ctx.errors.push(format!(
+                "Going round shape {n}, the tip of \"{}\" would run {} mm deep, below the floor of shape {id} beside the edge, {} mm deep: {help}",
+                bit.name,
+                mm(bottom),
+                mm(limit)
+            ));
+            return None;
+        }
+        if off_the_part && !outline.is_empty() {
+            firsts.push("the part's outline".into());
+        }
+        if firsts.is_empty() {
+            firsts.push(format!("the wood beside shape {n}"));
+        }
+        // The bit's body against the part's own walls: round each area the
+        // bit runs in, the part stands up to the floor of the area round it,
+        // and the bit's surface at that distance from its axis is to stay
+        // above. The edge's own outline is the wall it shapes. What stands
+        // in an area's island, or round an area with no floor round it, is
+        // not known: it is taken to stand to the stock's surface.
+        let own = std::slice::from_ref(&s.region);
+        let is_own = |ring: &[Point]| {
+            ring.iter()
+                .all(|q| own.iter().any(|r| r.distance_to_boundary(*q) <= plan_width(s) + 0.05))
+        };
+        let mut hit: Option<(u32, f64, bool)> = None;
+        for (track, depths) in &tracks {
+            let tip = thickness - (start + depths.iter().copied().fold(0.0, f64::max));
+            for q in along(track) {
+                for (id, region, _, top) in areas.iter().filter(|a| a.1.contains(q)) {
+                    let rings = std::iter::once((&region.outer, *top)).chain(region.holes.iter().map(|h| (h, None)));
+                    for (ring, stands) in rings {
+                        if is_own(ring) {
+                            continue;
+                        }
+                        let rho = (0..ring.len())
+                            .map(|k| point_segment_distance(q, ring[k], ring[(k + 1) % ring.len()]))
+                            .fold(f64::INFINITY, f64::min);
+                        let Some(lift) = bit_lift(&shape_of_bit, rho) else {
+                            continue;
+                        };
+                        let known = stands.is_some();
+                        let wall = stands.unwrap_or(thickness);
+                        if tip + lift < wall - 0.01 && hit.is_none_or(|(_, r, _)| rho < r) {
+                            hit = Some((*id, rho, known));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((id, rho, known)) = hit {
+            let narrower = if rho < 0.05 {
+                "no bit of this kind passes there.".to_string()
+            } else {
+                format!(
+                    "choose a bit no more than {} mm wide.",
+                    num((2.0 * rho * 10.0).floor() / 10.0)
+                )
+            };
+            ctx.errors.push(if known {
+                format!(
+                    "Going round shape {n}, \"{}\" would cut into the wall of shape {id}, {} mm from its axis: {narrower}",
+                    bit.name,
+                    mm(rho)
+                )
+            } else {
+                format!(
+                    "Going round shape {n}, \"{}\" would come within {} mm of its axis to what stands in or round shape {id}, which is taken to stand to the stock's surface, to be safe, as how high it stands is not known: {narrower}",
+                    bit.name,
+                    mm(rho)
+                )
+            });
+            return None;
+        }
+        // Outside the edge, the bit's body is not to reach another part.
+        if side == Side::Outside {
+            let others = outlines_of(design, s.feature.model, false);
+            let reach = aside + body;
+            let swept = offset(std::slice::from_ref(&s.region), reach);
+            let into: f64 = swept
+                .iter()
+                .map(|r| total_area(&intersection(r, &others)))
+                .sum();
+            if into > SLIVER_AREA {
+                ctx.errors.push(format!(
+                    "Going round shape {n}, \"{}\" reaches {} mm out from the edge, and another part lies within that: move the parts further apart.",
+                    bit.name,
+                    mm(reach)
+                ));
+                return None;
+            }
+        }
+        // It comes down from as much higher as tied steps leave on the
+        // floor its edge's top is on: its bevel stays where the model has
+        // it, and its tip does not come fast down into what was left.
+        let approach =
+            (start - crate::heights::left_on_the_floor_under(project, ctx.step, &s.feature)).max(0.0);
+        runs.push(EdgeRun {
+            shape: s,
+            side,
+            start,
+            approach,
+            bottom,
+            tracks,
+            aside,
+            firsts,
+        });
+    }
+    // The shallowest first.
+    runs.sort_by(|a, b| a.start.total_cmp(&b.start));
+
+    let number = ctx.project.machine.first_tool;
+    let mut path = ctx.path();
+    path.start_tool(number, cutting.rpm);
+    for run in &runs {
+        let above = run.start - run.approach;
+        for (track, depths) in &run.tracks {
+            let depths: Vec<f64> = depths.iter().map(|d| d + above).collect();
+            follow_depths(&mut path, track, &depths, run.approach, cutting.feed, cutting.plunge);
+        }
+    }
+    // What is to be cut first beside the edges, and where the tip runs for
+    // the deepest.
+    if let Some(run) = runs.iter().max_by(|a, b| a.bottom.total_cmp(&b.bottom)) {
+        let mut firsts: Vec<String> = Vec::new();
+        for first in runs.iter().flat_map(|r| &r.firsts) {
+            if !firsts.contains(first) {
+                firsts.push(first.clone());
+            }
+        }
+        let first = match firsts.as_slice() {
+            [one] => format!("{one} has"),
+            [rest @ .., last] => format!("{} and {last} have", rest.join(", ")),
+            [] => "the wood beside the edges has".into(),
+        };
+        let where_to = format!(
+            "{} mm {} the outline of shape {}, {} mm deep",
+            mm(run.aside),
+            if run.side == Side::Inside {
+                "inside"
+            } else {
+                "outside"
+            },
+            run.shape.shape,
+            mm(run.bottom)
+        );
+        ctx.before.push(if rounding {
+            format!(
+                "Run this after {first} been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the wood to be gone already. In uncut wood it cuts a groove as wide as the bit instead.",
+                num(corner)
+            )
+        } else {
+            format!(
+                "Run this after {first} been cut. The V-bit's tip runs {where_to}, where it expects the wood to be gone already; in uncut wood it leaves a V-groove instead."
+            )
+        });
+    }
+    for (width, plan) in &plans {
+        if plan.layers > 1 {
+            let instead = one_track_bit(ctx, bit, *width, tip_clearance)
+                .map(|t| format!(" \"{}\" would cut it from one track.", t.name))
+                .unwrap_or_default();
+            ctx.notes.push(format!(
+                "\"{}\" bevels {} mm from one track, so a {} mm bevel is cut in {} layers, {} times round each outline.{instead}",
+                bit.name,
+                num((plan.one_track * 100.0).floor() / 100.0),
+                num(*width),
+                plan.layers,
+                plan.passes.len()
+            ));
+        }
+    }
+    // Beside each edge, room for the whole bit on its last track, down to
+    // its tip; and over the shape, where its wood begins below the surface:
+    // on the wood's side as far as the bevel and the bit's body over it
+    // reach, which the bit comes down over on its first layers.
+    let gone = runs
+        .iter()
+        .map(|run| {
+            let region = std::slice::from_ref(&run.shape.region);
+            let beside = Gone::beside(region, run.side, run.aside + body + 0.2, run.bottom);
+            if run.start > 0.0 {
+                let reach = if run.side == Side::Inside {
+                    plan_width(run.shape) + body + 0.2
+                } else {
+                    0.2
+                };
+                beside.and(Gone::over(&offset(region, reach), run.start))
+            } else {
+                beside
+            }
+        })
+        .reduce(Gone::and);
+    Some(Cut {
+        tools: vec![ProgramTool {
+            number,
+            tool: bit.clone(),
+        }],
+        moves: path.finish(),
+        pocket: shapes.iter().map(|s| s.region.clone()).collect(),
+        gone,
+        ..Cut::default()
+    })
+}
+
+/// How wide a tied chamfer's edge is.
+fn plan_width(s: &TiedShape) -> f64 {
+    s.cut.width.or(s.feature.edge.map(|e| e.width)).unwrap_or(0.0)
 }
 
 /// How far beyond the edge of a plug an end mill this wide may clear when the
@@ -5056,6 +6111,11 @@ pub fn chamfer_plan(project: &Project, step_id: &str) -> Option<Result<EdgePlan,
     else {
         return None;
     };
+    // A chamfer tied to the model has a width to each edge, which its
+    // panel shows shape by shape.
+    if step.from_model.is_some() {
+        return None;
+    }
     let Some(bit) = tool_id
         .as_deref()
         .and_then(|id| project.tools.iter().find(|t| t.id == id))
@@ -12826,31 +13886,1063 @@ pub(crate) mod tests {
         std::fs::write(gcode_hashes_file(), json).unwrap();
     }
 
-    /// A chamfer or a drilling tied to the model is not cut yet, and never
-    /// to the depths typed into it. If this fails, such a step makes a file
-    /// that cuts its typed numbers into a part, or says nothing of why it
-    /// makes none.
+    /// A chamfer or a drilling tied to the model is refused for what its
+    /// shapes cannot be, as `heights` says it.
     #[test]
-    fn a_chamfer_or_a_drilling_tied_to_the_model_is_not_cut_to_its_typed_depths() {
-        let p = crate::project::tests::sample_with_model_shapes();
-        for (id, what) in [("m-chamfer", "chamfer"), ("m-drill", "drilling")] {
-            let said = build(&p, id, Part::Pocket).unwrap_err();
-            assert_eq!(
-                said,
-                [format!(
-                    "\"{id}\" takes its heights from the model, and a {what} that does is not cut yet: this version of the app makes no file for it."
-                )]
-            );
-        }
-        // And what else is wrong with it, said with it.
-        let mut p = p;
+    fn a_chamfer_or_a_drilling_tied_to_the_model_is_refused_for_what_its_shapes_cannot_be() {
+        // What keeps it from being cut is said as `heights` says it, and
+        // nothing is made. If this fails, a step with a lost shape is cut.
+        let mut p = crate::project::tests::sample_with_model_shapes();
         p.steps.iter_mut().find(|s| s.id == "m-drill").unwrap().region_ids.push(16);
         let said = build(&p, "m-drill", Part::Pocket).unwrap_err();
-        assert_eq!(said.len(), 2, "{said:?}");
-        assert!(said[1].contains("not in the model's new file (shape 16)"));
-        // Taken into a file for the stock, it is refused there too.
-        let ids = vec!["m-chamfer".to_string()];
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("not in the model's new file (shape 16)"));
+        let ids = vec!["m-drill".to_string()];
         assert!(build_combined(&p, &ids).is_err());
+    }
+
+    // Drillings and chamfers tied to the model.
+
+    /// A drill of 3 mm with a point of 118 degrees: 0.901 mm long.
+    fn drill_point_3() -> f64 {
+        1.5 / 59f64.to_radians().tan()
+    }
+
+    fn circle_ring(at: [f64; 2], diameter: f64) -> Vec<Point> {
+        crate::geom::fixtures::circle(at[0], at[1], diameter / 2.0, 64)
+    }
+
+    /// A model's shape like `like`, as another of the same part or another.
+    fn another_shape(
+        p: &mut Project,
+        like: u32,
+        id: u32,
+        outer: Vec<Point>,
+        change: impl FnOnce(&mut crate::project::Feature),
+    ) {
+        let mut shape = region_mut(p, like).clone();
+        shape.id = id;
+        shape.outer = outer;
+        shape.holes.clear();
+        let feature = shape.feature.as_mut().unwrap();
+        feature.key = format!("shape@{id}");
+        feature.hole = None;
+        feature.edge = None;
+        feature.open = None;
+        change(feature);
+        p.design.as_mut().unwrap().regions.push(shape);
+    }
+
+    /// `on_a_part`, with round holes and edges of every kind. Of the first
+    /// part: a hole 3 mm wide right through the counterbore's floor (12, at
+    /// 15, 12); a hole 3 mm wide from the part's top ending in a point
+    /// whose angle is a drill's of 118 degrees (14, at 35, 12; full width
+    /// to 2 mm above the stock's bottom); a hole 3 mm wide with a flat floor
+    /// at 4 (30, at 25, 18); the bevel round the part's top, 45 degrees, 1
+    /// mm wide, outside (15); a bevel of 45 degrees, 0.5 mm wide, round the
+    /// counterbore's rim, inside (31). Of the second, lifted part: a bevel
+    /// of 45 degrees, 1.5 mm wide, round a block on it, from 7.5 down to 6
+    /// (33). And the tools: the 3 mm drill, a V-bit of 90 degrees 6 mm
+    /// wide, one 12 mm wide, and a corner-rounding bit of 2 mm.
+    fn with_holes_and_edges(steps: Vec<Step>) -> Project {
+        use crate::project::{EdgeShape, FeatureKind as Kind, HoleEnd, HoleShape};
+        let mut p = on_a_part(steps);
+        let hole = |diameter: f64, end: HoleEnd| HoleShape {
+            diameter,
+            end,
+            angle: None,
+            tip: None,
+        };
+        let bevel = |side: Side, width: f64| EdgeShape {
+            side,
+            width,
+            angle: Some(45.0),
+            radius: None,
+        };
+        region_mut(&mut p, 12).outer = circle_ring([15.0, 12.0], 3.0);
+        region_mut(&mut p, 12).feature.as_mut().unwrap().hole = Some(hole(3.0, HoleEnd::Through));
+        region_mut(&mut p, 14).outer = circle_ring([35.0, 12.0], 3.0);
+        region_mut(&mut p, 14).feature.as_mut().unwrap().hole = Some(HoleShape {
+            angle: Some(118.0),
+            tip: Some(2.0 - drill_point_3()),
+            ..hole(3.0, HoleEnd::Point)
+        });
+        another_shape(&mut p, 11, 30, circle_ring([25.0, 18.0], 3.175), |f| {
+            f.floor = 4.0;
+            f.hole = Some(hole(3.175, HoleEnd::Flat));
+        });
+        another_shape(&mut p, 11, 31, square_ring(10.0, 8.0, 20.0, 16.0), |f| {
+            f.kind = Kind::Edge;
+            f.floor = 5.5;
+            f.edge = Some(bevel(Side::Inside, 0.5));
+        });
+        another_shape(&mut p, 15, 33, square_ring(52.0, 6.0, 68.0, 42.0), |f| {
+            f.model = 2;
+            f.top = Some(7.5);
+            f.floor = 6.0;
+            f.edge = Some(bevel(Side::Outside, 1.5));
+        });
+        region_mut(&mut p, 33).layer = 2;
+        let v90 = |id: &str, diameter: f64| Tool {
+            id: id.into(),
+            tip_angle: Some(90.0),
+            tip_diameter: Some(0.1),
+            flute_length: Some(diameter / 2.0),
+            shank_diameter: diameter,
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 500.0, 150.0, 0.2, 1.0)],
+            ..Tool::new(format!("90° V Ø{diameter}"), ToolKind::VBit, diameter)
+        };
+        p.tools[1].cutting = vec![CuttingSettings::new(Material::HARDWOOD, 12000, 500.0, 150.0, 0.2, 1.0)];
+        p.tools.push(twist_drill());
+        p.tools.push(v90("t-v90", 6.0));
+        p.tools.push(v90("t-v90-wide", 12.0));
+        let mut round = crate::tools::fixtures::fillet_bit();
+        round.id = "t-round2".into();
+        round.name = "R2 corner rounding".into();
+        round.corner_radius = Some(2.0);
+        p.tools.push(round);
+        p.tools.push(crate::tools::fixtures::fillet_bit());
+        let steps = std::mem::take(&mut p.steps);
+        p.validate().unwrap();
+        p.steps = steps;
+        p
+    }
+
+    fn tied_drilling(id: &str, shapes: Vec<u32>, tool: &str) -> Step {
+        tied_step(
+            id,
+            shapes,
+            Task::Drill {
+                // Its typed numbers would drill 1 mm deep from the surface.
+                depth: Some(1.0),
+                depth_of: DrillDepth::Point,
+                start_depth: 0.0,
+                pause: 0,
+                tool_id: Some(tool.into()),
+            },
+        )
+    }
+
+    fn tied_chamfer(id: &str, shapes: Vec<u32>, tool: &str) -> Step {
+        tied_step(
+            id,
+            shapes,
+            Task::Chamfer {
+                // Its typed numbers would bevel 3 mm at the surface.
+                side: Side::Outside,
+                width: 3.0,
+                start_depth: 0.0,
+                tip_clearance: DEFAULT_TIP_CLEARANCE,
+                tool_id: Some(tool.into()),
+            },
+        )
+    }
+
+    /// The deepest and the shallowest a built file's cutting moves end at
+    /// over `at`, within `r` of it.
+    fn cut_over(built: &Built, at: [f64; 2], r: f64) -> (f64, f64) {
+        ends(built)
+            .iter()
+            .filter(|q| distance([q[0], q[1]], at) <= r)
+            .fold((0.0, f64::MIN), |(low, high), q| (low.min(q[2]), high.max(q[2])))
+    }
+
+    /// A hole right through the counterbore's floor is drilled from that
+    /// floor, right through and the drill's point past it; in the list
+    /// after the counterbore nothing goes into wood, and without it the
+    /// simulation finds the wood above. If this fails, the drill goes down
+    /// into standing wood, stops short of the stock's bottom, or starts a
+    /// hole from the surface where the model has a counterbore.
+    #[test]
+    fn a_hole_right_through_a_counterbore_is_drilled_from_its_floor() {
+        let p = with_holes_and_edges(vec![tied_drilling("d", vec![12], "t-drill")]);
+        let preview = preview(&p, "d", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        // From 5 mm down, the counterbore's floor, to 8 mm, the
+        // stock's bottom, 0.2 past it and the point past that.
+        let (low, high) = cut_over(built, [15.0, 12.0], 1e-6);
+        let bottom = ((8.0 + 0.2 + drill_point_3()) * 1000.0 - 1e-6).ceil() / 1000.0;
+        assert!((low + bottom).abs() < 1e-6, "{low}");
+        assert!(high <= -5.0 + 1e-6, "{high}");
+        assert!(ends(built).iter().all(|q| distance([q[0], q[1]], [15.0, 12.0]) < 1e-6));
+        assert!((built.stock.through - (bottom - 8.0)).abs() < 1e-9);
+        assert_eq!(
+            built.before,
+            [
+                "Run this after the wood above 5 mm is gone over shape 12, where it starts.",
+                &format!("Put a spoilboard under the stock: the drill's point goes {} mm past its bottom.", num(((bottom - 8.0) * 100.0).round() / 100.0)),
+            ]
+        );
+        // After the part's top and the counterbore, nothing in the way;
+        // alone in the list, the wood above the hole is found.
+        let mut list = with_holes_and_edges(vec![
+            tied_pocket("top", vec![10], &["t-six"]),
+            tied_pocket("bore", vec![11], &["t-endmill"]),
+            tied_drilling("d", vec![12], "t-drill"),
+        ]);
+        tie_of(&mut list, "top").open_edges = crate::project::OpenEdges::Inside;
+        for step in &crate::timeline::timeline(&list).unwrap().steps {
+            assert_eq!(step.problems, [], "{}", step.step_id);
+        }
+        let alone = crate::timeline::timeline(&p).unwrap();
+        assert!(alone.steps[0].problems.iter().any(|p| p.message == "a rapid move goes through the stock"));
+    }
+
+    /// A hole ending in a point is drilled to its point, less what is left
+    /// above it; a drill with a longer point stops there too, a blunter one
+    /// short of it, where the hole's full width ends; an end mill leaves a
+    /// flat floor there. If this fails, a drill goes below the hole's point
+    /// into the part, or cuts the sides of the hole's point wider than the
+    /// model has them, or goes through the stock where the hole does not.
+    #[test]
+    fn a_hole_ending_in_a_point_is_drilled_to_its_point_less_what_is_left() {
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        tie_of(&mut p, "d").leave = 0.3;
+        let point = drill_point_3();
+        // The tip at 2 - 0.901 above the bottom, less 0.3 left.
+        let tip = 8.0 - (2.0 - point) - 0.3;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        let (low, _) = cut_over(&built, [35.0, 12.0], 1e-6);
+        assert!((low + tip).abs() < 1e-3, "{low} {tip}");
+        assert!(built.notes.contains(&format!("Shape 14 is drilled to 0.3 mm above its point, {} mm deep.", num((tip * 100.0).round() / 100.0))), "{:?}", built.notes);
+        assert_eq!(built.stock.through, 0.0);
+        assert!(!built.before.iter().any(|b| b.contains("spoilboard")));
+        // The hole's own point shorter than the drill's: to its point, the
+        // drill's full width ending higher. Longer: short of its point.
+        for (its, warned) in [(0.4, false), (1.5, true)] {
+            region_mut(&mut p, 14).feature.as_mut().unwrap().hole.as_mut().unwrap().tip = Some(2.0 - its);
+            let built = build(&p, "d", Part::Pocket).unwrap();
+            let (low, _) = cut_over(&built, [35.0, 12.0], 1e-6);
+            let (tip, full) = (8.0 - (2.0 - its) - 0.3, 8.0 - 2.0 - 0.3);
+            // Never below the hole's point, never wider than its sides.
+            assert!(-low <= tip + 1e-3, "{its}: {low}");
+            assert!(-low - point <= full + 1e-3, "{its}: {low}");
+            let said = if warned { &built.warnings } else { &built.notes };
+            assert!(said.iter().any(|w| w.contains("shape 14") || w.starts_with("Shape 14")), "{its}: {said:?}");
+        }
+        // An end mill leaves a flat floor where the full width ends: in a
+        // hole as wide as it.
+        let mut mill = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-endmill")]);
+        tie_of(&mut mill, "d").leave = 0.3;
+        region_mut(&mut mill, 14).feature.as_mut().unwrap().hole.as_mut().unwrap().diameter = 3.175;
+        let built = build(&mill, "d", Part::Pocket).unwrap();
+        let (low, _) = cut_over(&built, [35.0, 12.0], 1e-6);
+        assert!((low + (8.0 - 2.0 - 0.3)).abs() < 1e-3, "{low}");
+        assert!(built.warnings.iter().any(|w| w.contains("leaves a flat floor in shape 14")));
+    }
+
+    /// A hole with a flat floor drilled with a drill: the point ends at the
+    /// floor, with a word that it is left there. If this fails, the drill's
+    /// point goes below the floor into the part, or the point left in the
+    /// floor is not said.
+    #[test]
+    fn a_flat_bottomed_hole_drilled_with_a_drill_is_said_to_keep_a_point() {
+        let p = with_holes_and_edges(vec![tied_drilling("d", vec![30], "t-drill")]);
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        let (low, high) = cut_over(&built, [25.0, 18.0], 1e-6);
+        assert!((low + 4.0).abs() < 1e-6, "{low}");
+        assert!(high <= -2.0 + 1e-6);
+        assert!(built.warnings.contains(&format!(
+            "Shape 30 has a flat floor, and \"Ø3 Drill\" leaves a point in it: its full width ends {} mm above the floor. An end mill plunged cuts it flat.",
+            num((drill_point_3() * 100.0).round() / 100.0)
+        )));
+        // With an end mill, flat to the floor and nothing said of a point.
+        let p = with_holes_and_edges(vec![tied_drilling("d", vec![30], "t-endmill")]);
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!((cut_over(&built, [25.0, 18.0], 1e-6).0 + 4.0).abs() < 1e-6);
+        assert!(!built.warnings.iter().any(|w| w.contains("leaves a point")));
+    }
+
+    /// Several holes in one drilling: each from its own start to its own
+    /// depth, one tool, nearest first; two shapes on one centre one hole,
+    /// the deeper. If this fails, a hole is drilled to another's depth, or
+    /// twice.
+    #[test]
+    fn a_drilling_drills_each_hole_to_its_own_depth() {
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12, 14, 30], "t-drill")]);
+        // A second shape on the through hole's centre, a flat hole there:
+        // one hole, drilled through.
+        another_shape(&mut p, 11, 32, circle_ring([15.0, 12.0], 3.0), |f| {
+            f.top = Some(3.0);
+            f.floor = 1.0;
+            f.hole = Some(crate::project::HoleShape {
+                diameter: 3.0,
+                end: crate::project::HoleEnd::Flat,
+                angle: None,
+                tip: None,
+            });
+        });
+        p.steps[0].region_ids.push(32);
+        // Starting higher than the through hole, at 4 mm down: the hole is
+        // drilled from there.
+        region_mut(&mut p, 32).feature.as_mut().unwrap().top = Some(4.0);
+        region_mut(&mut p, 32).feature.as_mut().unwrap().floor = 3.5;
+        let preview = preview(&p, "d", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        assert_eq!(tool_changes(built), [1]);
+        let through = ((8.0 + 0.2 + drill_point_3()) * 1000.0 - 1e-6).ceil() / 1000.0;
+        assert!((cut_over(built, [15.0, 12.0], 1e-6).0 + through).abs() < 1e-6);
+        assert!(built.before[0].contains("4 mm"), "{:?}", built.before);
+        assert!((cut_over(built, [35.0, 12.0], 1e-6).0 + (6.0 + drill_point_3())).abs() < 1e-3);
+        assert!((cut_over(built, [25.0, 18.0], 1e-6).0 + 4.0).abs() < 1e-6);
+        // Each hole once: the drill comes down over each centre from above
+        // once, the pecks aside.
+        // Each hole drilled once: the drill comes over each centre once.
+        for at in [[15.0, 12.0], [35.0, 12.0], [25.0, 18.0]] {
+            assert_eq!(comes_over(built, at), 1, "{at:?}");
+        }
+        assert!(built.stats.lines > 0 && built.stats.minutes > 0.0);
+    }
+
+    /// Of a drilling: a tool wider than a hole is refused, a hole outside
+    /// the stock left out with a word, a hole with nothing to drill left
+    /// out with a word, and the cutting edges held to the deepest hole. If
+    /// this fails, a drill cuts into the part round a hole, drills air or a
+    /// hole that is not there, or is buried past its flutes.
+    #[test]
+    fn a_drilling_says_what_of_its_holes_it_cannot_drill() {
+        // The 6 mm end mill in a hole of 3.
+        let p = with_holes_and_edges(vec![tied_drilling("d", vec![12], "t-six")]);
+        assert_eq!(
+            build(&p, "d", Part::Pocket).unwrap_err(),
+            ["Shape 12 is a hole 3 mm wide, and \"Ø6 end mill\" is 6 mm: it would cut into the part round it. Choose one no wider than the hole."]
+        );
+        // A hole outside the stock, beside one in it.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12, 30], "t-drill")]);
+        region_mut(&mut p, 30).outer = circle_ring([-5.0, 18.0], 3.0);
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!(built
+            .warnings
+            .contains(&"The centre of shape 30 lies outside the stock, so it is not drilled. It is left out.".to_string()));
+        assert!(ends(&built).iter().all(|q| q[0] > 0.0));
+        p.steps[0].region_ids = vec![30];
+        assert_eq!(
+            build(&p, "d", Part::Pocket).unwrap_err(),
+            ["The centre of shape 30 lies outside the stock, so it is not drilled."]
+        );
+        // One whose rim reaches in, its centre outside, is the same.
+        region_mut(&mut p, 30).outer = circle_ring([-0.5, 18.0], 3.0);
+        assert_eq!(
+            build(&p, "d", Part::Pocket).unwrap_err(),
+            ["The centre of shape 30 lies outside the stock, so it is not drilled."]
+        );
+        // What is left above the floors leaves nothing of the pointed hole.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12, 14], "t-drill")]);
+        tie_of(&mut p, "d").leave = 5.0;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!(built.warnings.iter().any(|w| w.starts_with("Leaving 5 mm above the floor leaves nothing of shape 14")));
+        // A drill whose flutes reach the shallow hole and not the through
+        // one is refused for the through one.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12, 30], "t-drill")]);
+        p.tools.iter_mut().find(|t| t.id == "t-drill").unwrap().flute_length = Some(4.5);
+        let said = build(&p, "d", Part::Pocket).unwrap_err();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].starts_with("Shape 12 is drilled 9.1 mm deep, 5.1 mm of it below where the drill starts to feed"), "{said:?}");
+        p.steps[0].region_ids = vec![30];
+        assert!(build(&p, "d", Part::Pocket).is_ok());
+    }
+
+    /// A drilling's pecks lift out to just above where its hole starts and
+    /// no higher than the stock's surface: in the list, after what is round
+    /// each hole is cut, no move of it goes into wood. If this fails, a peck
+    /// lifts into the wood above a hole and comes down through it.
+    #[test]
+    fn a_drillings_pecks_stay_in_the_wood_it_has_opened() {
+        let mut p = with_holes_and_edges(vec![
+            tied_pocket("top", vec![10], &["t-six"]),
+            tied_pocket("bore", vec![11], &["t-endmill"]),
+            tied_drilling("d", vec![12, 14, 30], "t-drill"),
+        ]);
+        tie_of(&mut p, "top").open_edges = crate::project::OpenEdges::Inside;
+        let list = crate::timeline::timeline(&p).unwrap();
+        for step in &list.steps {
+            assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
+            assert_eq!(step.problems, [], "{}", step.step_id);
+        }
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!(built.notes.iter().any(|n| n.contains("lifts out of the hole")));
+    }
+
+    /// The holes `features()` finds in a plate, drilled after the shapes
+    /// round them: a round plate with a counterbore and a hole right
+    /// through it, circles of 64 sides as the reader makes them. If this
+    /// fails, a part's own round hole is drilled off its centre, at another
+    /// size, from the wrong height, or into wood.
+    #[test]
+    fn the_holes_features_finds_are_drilled_through_from_their_counterbore() {
+        use crate::model::fixtures::counterbore;
+        let (mut p, found) = with_features(&counterbore(true), placing(0.0, [30.0, 30.0]), 12.0);
+        let top = found_id(&found, FeatureKind::Area, 10.0);
+        let disc = found_id(&found, FeatureKind::Area, 7.0);
+        let hole = found_id(&found, FeatureKind::Area, 0.0);
+        let mut six = twist_drill();
+        six.id = "t-drill6".into();
+        six.name = "Ø6 Drill".into();
+        six.diameter = 6.0;
+        p.tools.push(six);
+        p.steps = vec![
+            tied_pocket("top", vec![top], &["t-six"]),
+            tied_pocket("bore", vec![disc], &["t-six", "t-endmill"]),
+            tied_drilling("d", vec![hole], "t-drill6"),
+        ];
+        for step in &crate::timeline::timeline(&p).unwrap().steps {
+            assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
+            assert_eq!(step.problems, [], "{}", step.step_id);
+        }
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        // At the plate's centre, from the counterbore's floor, 5 down.
+        let (low, high) = cut_over(&built, [50.0, 50.0], 1e-3);
+        assert!(high <= -5.0 + 1e-6 && low < -12.0, "{low} {high}");
+        assert!(!built.warnings.iter().any(|w| w.contains("wide")), "{:?}", built.warnings);
+    }
+
+    /// Two edges at different heights and widths in one chamfer: each
+    /// shaped from its own top, as wide as the model has it, on its own
+    /// side. If this fails, an edge is bevelled at another's height or
+    /// width, or on the wrong side.
+    #[test]
+    fn a_chamfer_shapes_each_edge_from_its_own_height_and_width() {
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![31, 33], "t-v90")]);
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        assert_eq!(tool_changes(built), [1]);
+        // The counterbore's rim, cut away inside, from 2 mm down: 0.25 out
+        // into the part's top, the bevel 2.25 deep. The block on the lifted
+        // part, cut away outside, from 0.5 down: 0.75 in, 1.25 deep.
+        assert!((sampled(&preview, [9.75, 12.0]) + 2.25).abs() < 0.06, "{}", sampled(&preview, [9.75, 12.0]));
+        assert!((sampled(&preview, [52.75, 24.0]) + 1.25).abs() < 0.06, "{}", sampled(&preview, [52.75, 24.0]));
+        // Untouched further from each edge, into the wood that stays.
+        assert!(sampled(&preview, [9.0, 12.0]) >= -2.0 - 1e-6);
+        assert!(sampled(&preview, [54.0, 24.0]) >= -0.5 - 1e-6);
+        // The rim's moves inside the counterbore, the block's outside it.
+        let rim = Region::new(square_ring(10.0, 8.0, 20.0, 16.0));
+        let block = Region::new(square_ring(52.0, 6.0, 68.0, 42.0));
+        for q in ends(built) {
+            let at = [q[0], q[1]];
+            assert!(rim.contains(at) || !block.contains(at), "{q:?}");
+        }
+        assert!(built.before[0].starts_with("Run this after "), "{:?}", built.before);
+    }
+
+    /// A chamfer refuses an edge its bit does not fit, in words: a bevel of
+    /// another angle than its V-bit's, a rounding with a V-bit, a rounding
+    /// of another radius than its bit's. If this fails, a bevel is cut at
+    /// the wrong angle into the part, or a rounding as a bevel.
+    #[test]
+    fn a_chamfer_refuses_an_edge_its_bit_does_not_fit() {
+        // The sample's V-bit is of 60 degrees.
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![31], "t-vbit")]);
+        assert_eq!(
+            build(&p, "c", Part::Pocket).unwrap_err(),
+            ["Shape 31 is a bevel of 45° off upright, 0.5 mm wide, and \"60° V-groove Ø12 S6\" cuts one of 30°: choose a V-bit of 90°."]
+        );
+        // The second part's rounding, of 2 mm, with a V-bit, and with a
+        // rounding bit of 3.
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![22], "t-v90")]);
+        assert_eq!(
+            build(&p, "c", Part::Pocket).unwrap_err(),
+            ["Shape 22 is rounded to a radius of 2 mm, which a V-bit does not cut: choose a corner-rounding bit of 2 mm."]
+        );
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![22], "t-fillet")]);
+        assert_eq!(
+            build(&p, "c", Part::Pocket).unwrap_err(),
+            ["Shape 22 is rounded to a radius of 2 mm, and \"R3 corner rounding\" rounds to 3 mm: choose a corner-rounding bit of 2 mm."]
+        );
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![31], "t-round2")]);
+        assert!(build(&p, "c", Part::Pocket).unwrap_err()[0].contains("which \"R2 corner rounding\" does not cut: it rounds"));
+        // Of 2 mm, the rounding is cut.
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![22], "t-round2")]);
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+    }
+
+    /// What is unsafe at the machine round an edge: the bit's tip below the
+    /// floor beside the edge, its body reaching another part, a rounding bit
+    /// too large for the edge it runs inside. Each is refused in words; and
+    /// what is to be cut first beside the edge is named. If this fails, the
+    /// tip cuts into a floor of the part, the bit into the next part, or
+    /// across a small hole into its far side.
+    #[test]
+    fn a_chamfer_refuses_what_would_cut_into_the_part() {
+        use crate::project::{EdgeShape, FeatureKind as Kind};
+        // A bevel round the counterbore's rim all the way down to its floor.
+        let mut p = with_holes_and_edges(vec![]);
+        p.steps = vec![tied_chamfer("c", vec![34], "t-v90")];
+        another_shape(&mut p, 11, 34, square_ring(10.0, 8.0, 20.0, 16.0), |f| {
+            f.kind = Kind::Edge;
+            f.floor = 3.0;
+            f.edge = Some(EdgeShape {
+                side: Side::Inside,
+                width: 3.0,
+                angle: Some(45.0),
+                radius: None,
+            });
+        });
+        let said = build(&p, "c", Part::Pocket).unwrap_err();
+        assert!(said[0].starts_with("Going round shape 34, the tip of \"90° V Ø6\" would run"), "{said:?}");
+        assert!(said[0].contains("below the floor of shape 11 beside the edge, 5 mm deep"), "{said:?}");
+        // The part's top edge with a bit wide enough to reach the part
+        // beside, 5 mm away.
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![15], "t-v90-wide")]);
+        let said = build(&p, "c", Part::Pocket).unwrap_err();
+        assert!(said[0].starts_with("Going round shape 15, \"90° V Ø12\" reaches"), "{said:?}");
+        assert!(said[0].ends_with("and another part lies within that: move the parts further apart."));
+        // The narrow one goes round it, and says what is to be cut first:
+        // the wood above the edge, and beside it, the part's outline for the
+        // edge round the part, the counterbore for the edge round its rim.
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![15], "t-v90")]);
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(built.before[0], "Run this after the wood above 2 mm is gone: its shapes start at the part's top.");
+        assert!(built.before[1].starts_with("Run this after the part's outline has been cut."), "{:?}", built.before);
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![31], "t-v90")]);
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        assert!(built.before[1].starts_with("Run this after shape 11 has been cut."), "{:?}", built.before);
+        // A rounding round a hole narrower than the bit's tip, which is 2
+        // mm wide. Round a hole of 3 mm it fits: its body goes round
+        // within the rounding on every side.
+        let mut p = with_holes_and_edges(vec![]);
+        p.steps = vec![tied_chamfer("c", vec![35], "t-round2")];
+        another_shape(&mut p, 11, 35, circle_ring([15.0, 12.0], 1.5), |f| {
+            f.kind = Kind::Edge;
+            f.top = Some(3.0);
+            f.floor = 1.0;
+            f.edge = Some(EdgeShape {
+                side: Side::Inside,
+                width: 2.0,
+                angle: None,
+                radius: Some(2.0),
+            });
+        });
+        assert_eq!(
+            build(&p, "c", Part::Pocket).unwrap_err(),
+            ["Shape 35 is too small for \"R2 corner rounding\" to run inside it."]
+        );
+        // Round a hole of 3 mm it fits the hole, but its body, 8 mm wide,
+        // reaches the counterbore's wall round it, which stands 6 mm up.
+        region_mut(&mut p, 35).outer = circle_ring([15.0, 12.0], 3.0);
+        let said = build(&p, "c", Part::Pocket).unwrap_err();
+        assert!(
+            said[0].starts_with("Going round shape 35, \"R2 corner rounding\" would cut into the wall of shape 11,"),
+            "{said:?}"
+        );
+    }
+
+    /// A hole of a part lifted off the stock's bottom goes through the
+    /// part, its point on into the waste below it and not through the
+    /// stock; and a hole starts higher by what a step round it leaves. If
+    /// this fails, a drill goes through the stock under a part where nothing
+    /// asks it to, or comes down into wood another step left.
+    #[test]
+    fn a_hole_through_a_lifted_part_ends_in_the_waste_below_it() {
+        let mut p = with_holes_and_edges(vec![]);
+        another_shape(&mut p, 12, 36, circle_ring([60.0, 30.0], 3.0), |f| {
+            f.model = 2;
+            f.top = Some(7.5);
+            f.floor = 1.5;
+            f.hole = Some(crate::project::HoleShape {
+                diameter: 3.0,
+                end: crate::project::HoleEnd::Through,
+                angle: None,
+                tip: None,
+            });
+        });
+        region_mut(&mut p, 36).layer = 2;
+        p.steps = vec![tied_drilling("d", vec![36], "t-drill")];
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        let (low, high) = cut_over(&built, [60.0, 30.0], 1e-6);
+        assert!((low + (8.0 - 1.5 + drill_point_3())).abs() < 1e-3, "{low}");
+        assert!(high <= -0.5 + 1e-6);
+        assert_eq!(built.stock.through, 0.0);
+        assert!(!built.before.iter().any(|b| b.contains("spoilboard")));
+        // The through hole of the first part, after a pocket of its
+        // counterbore that leaves 0.5 mm on its floor: from 4.5 down.
+        let mut p = with_holes_and_edges(vec![
+            tied_pocket("bore", vec![11], &["t-endmill"]),
+            tied_drilling("d", vec![12], "t-drill"),
+        ]);
+        tie_of(&mut p, "bore").leave = 0.5;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        // The drill comes down fast to the plunge clearance above that,
+        // before it first feeds.
+        let moves = &built.program.moves;
+        let first_feed = moves.iter().position(|m| matches!(m, Move::Feed { .. })).unwrap();
+        let lowest_rapid = moves[..first_feed]
+            .iter()
+            .filter_map(|m| match m {
+                Move::Rapid { to } => Some(to[2]),
+                _ => None,
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!((lowest_rapid + 4.5 - Setup::default().plunge_clearance).abs() < 1e-9, "{lowest_rapid}");
+        // Its panel's diagram is for a drawn chamfer only.
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![31], "t-v90")]);
+        assert!(chamfer_plan(&p, "c").is_none());
+    }
+
+    /// How many times the tool comes down over a place from the safe
+    /// height: once for each hole drilled there, the pecks aside, which lift
+    /// it only out of the hole.
+    fn comes_over(built: &Built, at: [f64; 2]) -> usize {
+        let safe = Setup::default().safe_height;
+        let mut high = false;
+        let mut count = 0;
+        for m in &built.program.moves {
+            let to = match m {
+                Move::Rapid { to } | Move::Feed { to, .. } => *to,
+                Move::RapidXy { .. } => {
+                    high = true;
+                    continue;
+                }
+                _ => continue,
+            };
+            if high && to[2] < safe && distance([to[0], to[1]], at) < 1e-6 {
+                count += 1;
+            }
+            high = to[2] >= safe;
+        }
+        count
+    }
+
+    fn flat_hole(p: &mut Project, id: u32, at: [f64; 2], diameter: f64, top: f64, floor: f64) {
+        another_shape(p, 11, id, circle_ring(at, diameter), |f| {
+            f.top = Some(top);
+            f.floor = floor;
+            f.hole = Some(crate::project::HoleShape {
+                diameter,
+                end: crate::project::HoleEnd::Flat,
+                angle: None,
+                tip: None,
+            });
+        });
+    }
+
+    fn through_hole(p: &mut Project, id: u32, at: [f64; 2], diameter: f64, top: f64) {
+        another_shape(p, 12, id, circle_ring(at, diameter), |f| {
+            f.top = Some(top);
+            f.floor = 0.0;
+            f.hole = Some(crate::project::HoleShape {
+                diameter,
+                end: crate::project::HoleEnd::Through,
+                angle: None,
+                tip: None,
+            });
+        });
+    }
+
+    /// A wide flat-bottomed hole and a narrow one through its floor, on one
+    /// centre, in one drilling: holes of their own, the wide one first, each
+    /// said of as it is. If this fails, a 7 mm hole is drilled as a 3 mm
+    /// one with nothing said, said to keep a point though it is drilled
+    /// through, or refused for the narrow one's width.
+    #[test]
+    fn a_wide_and_a_narrow_hole_on_one_centre_are_holes_of_their_own() {
+        let mut p = with_holes_and_edges(vec![]);
+        flat_hole(&mut p, 37, [25.0, 10.0], 7.0, 6.0, 4.0);
+        through_hole(&mut p, 38, [25.0, 10.0], 3.0, 4.0);
+        p.steps = vec![tied_drilling("d", vec![38, 37], "t-drill")];
+        let preview = preview(&p, "d", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        assert_eq!(comes_over(built, [25.0, 10.0]), 2);
+        assert!(built.warnings.contains(
+            &"Shape 37 is a hole wider than \"Ø3 Drill\", which is 3 mm: it comes out 3 mm wide.".to_string()
+        ));
+        let flat = built.warnings.iter().find(|w| w.contains("flat floor")).unwrap();
+        assert!(flat.starts_with("Shape 37 has a flat floor"), "{flat}");
+        // The wide one from 2 mm to its floor at 4, then the narrow one from
+        // there through.
+        let moves = ends(built);
+        let first_below = moves.iter().position(|q| q[2] < -4.0 - 1e-6).unwrap();
+        assert!(moves[..first_below].iter().any(|q| (q[2] + 4.0).abs() < 1e-6));
+        // A drill of 6 mm is refused for the narrow one alone.
+        let mut six = twist_drill();
+        six.id = "t-drill6".into();
+        six.diameter = 6.0;
+        p.tools.push(six);
+        p.steps = vec![tied_drilling("d", vec![38, 37], "t-drill6")];
+        let said = build(&p, "d", Part::Pocket).unwrap_err();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].starts_with("Shape 38 is a hole 3 mm wide"), "{said:?}");
+    }
+
+    /// A lid's top bevelled all round, with a rebate 1.1 mm below it on one
+    /// side: the floor beside the edge steps up there, and the bevel is
+    /// judged by the shallowest floor along its whole track, wherever its
+    /// track begins. If this fails, the tip runs into the rebate's floor
+    /// because another stretch of the track lay over a deeper one.
+    #[test]
+    fn the_floor_beside_an_edge_is_read_all_along_it() {
+        use crate::project::{EdgeShape, FeatureKind as Kind};
+        let mut p = with_holes_and_edges(vec![]);
+        // Nothing else of the part where the lid is.
+        p.design.as_mut().unwrap().regions.retain(|r| ![11, 12, 30, 31].contains(&r.id));
+        let lid = square_ring(15.0, 8.0, 35.0, 20.0);
+        let island: Vec<Point> = lid.iter().rev().copied().collect();
+        // Round the lid, a floor at 3; on its east side, a rebate at 4.9,
+        // and the lower floor inside it.
+        another_shape(&mut p, 10, 51, square_ring(10.0, 6.0, 40.0, 22.0), |f| {
+            f.top = Some(6.0);
+            f.floor = 4.9;
+        });
+        another_shape(&mut p, 10, 52, square_ring(10.0, 6.0, 35.0, 22.0), |f| {
+            f.top = Some(4.9);
+            f.floor = 3.0;
+        });
+        for id in [51, 52] {
+            region_mut(&mut p, id).holes = vec![island.clone()];
+        }
+        another_shape(&mut p, 10, 50, lid.clone(), |f| {
+            f.kind = Kind::Edge;
+            f.top = Some(6.0);
+            f.floor = 5.0;
+            f.edge = Some(EdgeShape {
+                side: Side::Outside,
+                width: 1.0,
+                angle: Some(45.0),
+                radius: None,
+            });
+        });
+        // Every place the track might begin.
+        for turn in 0..4 {
+            let mut turned = lid.clone();
+            turned.rotate_left(turn);
+            region_mut(&mut p, 50).outer = turned;
+            p.steps = vec![tied_chamfer("c", vec![50], "t-v90")];
+            let said = build(&p, "c", Part::Pocket).unwrap_err();
+            assert!(
+                said[0].contains("below the floor of shape 51 beside the edge, 3.1 mm deep: lessen the step's tip clearance from 0.2 mm to "),
+                "{turn}: {said:?}"
+            );
+        }
+        // With what the words say, it is cut.
+        let said = build(&p, "c", Part::Pocket).unwrap_err().remove(0);
+        let to: f64 = said
+            .split("to ")
+            .last()
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        if let Task::Chamfer { tip_clearance, .. } = &mut p.steps[0].task {
+            *tip_clearance = to;
+        }
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+    }
+
+    /// A boss in a pocket, its top 2 mm below the pocket's rim, bevelled
+    /// round with a V-bit wide enough to reach the pocket's wall: the bit's
+    /// cone would shave the wall's top; refused, naming the wall's shape and
+    /// a bit narrow enough. With the wall low enough, it is cut. If this
+    /// fails, the cone takes a strip off the pocket's wall all along it,
+    /// which the simulation cannot hold against the model.
+    #[test]
+    fn a_chamfers_bit_is_held_against_the_parts_own_walls() {
+        use crate::project::{EdgeShape, FeatureKind as Kind};
+        let boss = square_ring(25.0, 9.0, 40.0, 19.0);
+        let with_rim = |rim: f64| {
+            let mut p = with_holes_and_edges(vec![]);
+            p.design.as_mut().unwrap().regions.retain(|r| r.id != 30);
+            another_shape(&mut p, 11, 40, square_ring(22.0, 6.0, 43.0, 22.0), |f| {
+                f.top = Some(rim);
+                f.floor = 2.0;
+            });
+            region_mut(&mut p, 40).holes = vec![boss.iter().rev().copied().collect()];
+            another_shape(&mut p, 11, 41, boss.clone(), |f| {
+                f.kind = Kind::Edge;
+                f.top = Some(4.0);
+                f.floor = 3.0;
+                f.edge = Some(EdgeShape {
+                    side: Side::Outside,
+                    width: 1.0,
+                    angle: Some(45.0),
+                    radius: None,
+                });
+            });
+            p.steps = vec![tied_chamfer("c", vec![41], "t-v90")];
+            p
+        };
+        let said = build(&with_rim(6.0), "c", Part::Pocket).unwrap_err();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with("Going round shape 41, \"90° V Ø6\" would cut into the wall of shape 40, "),
+            "{said:?}"
+        );
+        assert!(said[0].contains("choose a bit no more than 5."), "{said:?}");
+        let preview = preview(&with_rim(5.5), "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+    }
+
+    /// A chamfer after a pocket that leaves 1.5 mm on the floor its edge's
+    /// top is on, in the list: it comes down from above what was left, and
+    /// its bevel is where the model has it once the rest is taken. If this
+    /// fails, the bit comes fast down into the wood that was left.
+    #[test]
+    fn a_chamfer_after_wood_left_on_its_floor_comes_down_above_it() {
+        let mut p = with_holes_and_edges(vec![
+            tied_pocket("rough", vec![10], &["t-six"]),
+            tied_pocket("bore", vec![11], &["t-endmill"]),
+            tied_chamfer("c", vec![31], "t-v90"),
+            tied_pocket("finish", vec![10], &["t-six"]),
+        ]);
+        for id in ["rough", "finish"] {
+            tie_of(&mut p, id).open_edges = crate::project::OpenEdges::Inside;
+        }
+        tie_of(&mut p, "rough").leave = 1.5;
+        let list = crate::timeline::timeline(&p).unwrap();
+        for step in &list.steps {
+            assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
+            assert_eq!(step.problems, [], "{}", step.step_id);
+        }
+        // The bevel's depths are the model's: from 2 mm at 0.5 out from the
+        // rim to 2.5 at it.
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        let deepest = ends(&built).iter().map(|q| q[2]).fold(0.0, f64::min);
+        let alone = build(&with_holes_and_edges(vec![tied_chamfer("c", vec![31], "t-v90")]), "c", Part::Pocket).unwrap();
+        let alone_deepest = ends(&alone).iter().map(|q| q[2]).fold(0.0, f64::min);
+        assert!((deepest - alone_deepest).abs() < 1e-6, "{deepest} {alone_deepest}");
+    }
+
+    /// A wide inside bevel with a narrow V-bit: its first layers come down
+    /// over the wood beside the opening, which its own preview takes as
+    /// gone to the edge's top as far as the bevel and the bit reach. If
+    /// this fails, the step's own preview says a rapid goes into wood the
+    /// list knows is gone.
+    #[test]
+    fn a_wide_inside_bevels_own_preview_takes_the_wood_above_it_as_gone() {
+        let mut p = with_holes_and_edges(vec![]);
+        {
+            let f = region_mut(&mut p, 31).feature.as_mut().unwrap();
+            let edge = f.edge.as_mut().unwrap();
+            edge.angle = Some(60.0);
+            edge.width = 3.0;
+            f.floor = 6.0 - 3.0 / 60f64.to_radians().tan();
+        }
+        let mut narrow = p.tools.iter().find(|t| t.id == "t-v90").unwrap().clone();
+        narrow.id = "t-v120".into();
+        narrow.name = "120° V Ø3.175".into();
+        narrow.tip_angle = Some(120.0);
+        narrow.diameter = 3.175;
+        narrow.shank_diameter = 3.175;
+        p.tools.push(narrow);
+        p.steps = vec![tied_chamfer("c", vec![31], "t-v120")];
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        assert!(preview.built.notes.iter().any(|n| n.contains("layers")), "{:?}", preview.built.notes);
+    }
+
+    /// What a step leaves above floors is for floors: a lifted part's
+    /// outline, and a hole through it, go to the part's bottom whatever is
+    /// left. If this fails, a hole meets the part's bottom narrower than it
+    /// is, and the outline leaves the part on a skin of waste.
+    #[test]
+    fn what_is_left_above_floors_is_not_left_above_a_parts_bottom() {
+        let mut p = with_holes_and_edges(vec![tied_contour("c", vec![20], false)]);
+        tie_of(&mut p, "c").leave = 0.5;
+        let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+        assert_eq!(cuts[0].depth, Some(8.0 - 1.5));
+        through_hole(&mut p, 36, [60.0, 30.0], 3.0, 7.5);
+        {
+            let f = region_mut(&mut p, 36).feature.as_mut().unwrap();
+            f.model = 2;
+            f.floor = 1.5;
+        }
+        region_mut(&mut p, 36).layer = 2;
+        p.steps = vec![tied_drilling("d", vec![36], "t-drill")];
+        tie_of(&mut p, "d").leave = 0.5;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!((cut_over(&built, [60.0, 30.0], 1e-6).0 + (6.5 + drill_point_3())).abs() < 1e-3);
+    }
+
+    /// A pointed or flat hole whose bottom is the stock's bottom, and no
+    /// hole right through: refused in words, as a drawn drilling to the
+    /// bottom is. If this fails, the drill's tip ends on the spoilboard
+    /// with nothing said, or a pointed hole is said to be of no known depth.
+    #[test]
+    fn a_blind_hole_on_the_stocks_bottom_is_refused_in_words() {
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![30], "t-drill")]);
+        region_mut(&mut p, 30).feature.as_mut().unwrap().floor = 0.0;
+        assert_eq!(
+            build(&p, "d", Part::Pocket).unwrap_err(),
+            ["Shape 30 has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."]
+        );
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        region_mut(&mut p, 14).feature.as_mut().unwrap().hole.as_mut().unwrap().tip = Some(0.0);
+        assert_eq!(
+            build(&p, "d", Part::Pocket).unwrap_err(),
+            ["Shape 14 ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."]
+        );
+        // With wood left above, it is drilled short of the bottom.
+        tie_of(&mut p, "d").leave = 0.5;
+        assert!(build(&p, "d", Part::Pocket).is_ok());
+    }
+
+    /// The words of a drilling, true in each case: a narrower drill with
+    /// the hole's angle goes to the point; a hole whose point's depth is not
+    /// known; a flat floor with wood left above it; a drill to a point less
+    /// what is left. If this fails, the words say what the file does not.
+    #[test]
+    fn a_drillings_words_say_what_it_does() {
+        // A drill of 2 mm with the hole's angle in a hole of 3: to its point.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill2")]);
+        let mut two = twist_drill();
+        two.id = "t-drill2".into();
+        two.name = "Ø2 Drill".into();
+        two.diameter = 2.0;
+        p.tools.push(two);
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!(!built.warnings.iter().any(|w| w.contains("blunter")), "{:?}", built.warnings);
+        let tip = 8.0 - (2.0 - drill_point_3());
+        assert!((cut_over(&built, [35.0, 12.0], 1e-6).0 + tip).abs() < 1e-3);
+        assert!(built.notes.iter().any(|n| n.starts_with("Shape 14 is drilled to its point")));
+        // A hole whose point's depth is not known.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        region_mut(&mut p, 14).feature.as_mut().unwrap().hole.as_mut().unwrap().tip = None;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!(built.warnings.contains(
+            &"Shape 14 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.".to_string()
+        ));
+        assert!((cut_over(&built, [35.0, 12.0], 1e-6).0 + 6.0).abs() < 1e-3);
+        // A flat floor with 0.5 mm left above it.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![30], "t-drill")]);
+        tie_of(&mut p, "d").leave = 0.5;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!(built.warnings.iter().any(|w| w.ends_with(&format!(
+            "its full width ends {} mm above where it stops, 0.5 mm above the floor. An end mill plunged cuts it flat.",
+            num((drill_point_3() * 100.0).round() / 100.0)
+        ))), "{:?}", built.warnings);
+        assert!((cut_over(&built, [25.0, 18.0], 1e-6).0 + 3.5).abs() < 1e-3);
+    }
+
+    /// Edges with different shapes beside them are each named in what is to
+    /// be cut first. If this fails, the step names only one, and the other
+    /// edge's neighbour is not cut first.
+    #[test]
+    fn a_chamfer_names_what_is_to_be_cut_beside_each_edge() {
+        let p = with_holes_and_edges(vec![tied_chamfer("c", vec![15, 31], "t-v90")]);
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        let first = built.before.iter().find(|b| b.contains("has been cut") || b.contains("have been cut")).unwrap();
+        assert!(first.starts_with("Run this after the part's outline and shape 11 have been cut.") || first.starts_with("Run this after shape 11 and the part's outline have been cut."), "{first}");
+    }
+
+    /// A bevel wider than its bit cuts from one track: in layers, said once
+    /// for its width; and one on a shape too narrow for it is refused. If
+    /// this fails, the bit's body runs through wood on a wide bevel, or a
+    /// bevel is cut past the far side of a narrow shape.
+    #[test]
+    fn a_wide_bevel_is_cut_in_layers_and_a_narrow_shape_refused() {
+        let mut p = with_holes_and_edges(vec![tied_chamfer("c", vec![33], "t-v90")]);
+        {
+            let f = region_mut(&mut p, 33).feature.as_mut().unwrap();
+            f.edge.as_mut().unwrap().width = 2.9;
+            f.floor = 7.5 - 2.9;
+        }
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let notes: Vec<&String> = preview.built.notes.iter().filter(|n| n.contains("layers")).collect();
+        assert_eq!(notes.len(), 1, "{:?}", preview.built.notes);
+        assert!(notes[0].contains("so a 2.9 mm bevel is cut in"), "{notes:?}");
+        region_mut(&mut p, 33).outer = square_ring(60.0, 20.0, 61.0, 22.0);
+        assert_eq!(
+            build(&p, "c", Part::Pocket).unwrap_err(),
+            ["Shape 33 is too narrow for its bevel, 2.9 mm wide."]
+        );
+    }
+
+    /// A hole through a part lifted less than a drill's point goes through
+    /// the stock by its point, and says so. If this fails, the drill's point
+    /// cuts into the spoilboard unsaid.
+    #[test]
+    fn a_hole_through_a_part_lifted_less_than_the_point_says_where_the_point_goes() {
+        let mut p = with_holes_and_edges(vec![]);
+        through_hole(&mut p, 36, [60.0, 30.0], 3.0, 7.5);
+        {
+            let f = region_mut(&mut p, 36).feature.as_mut().unwrap();
+            f.model = 2;
+            f.top = Some(6.5);
+            f.floor = 0.5;
+        }
+        region_mut(&mut p, 36).layer = 2;
+        p.design.as_mut().unwrap().models[1].lift = 0.5;
+        p.steps = vec![tied_drilling("d", vec![36], "t-drill")];
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        let past = 7.5 + drill_point_3() - 8.0;
+        assert!((built.stock.through - past).abs() < 1e-9);
+        assert!(built.before.contains(&format!(
+            "Put a spoilboard under the stock: the drill's point goes {} mm past its bottom.",
+            num((past * 100.0).round() / 100.0)
+        )));
+    }
+
+    /// An end mill through a hole as wide as it: the stock's through cut
+    /// past the bottom, and its words. If this fails, an end mill stops
+    /// short of the bottom, or its plunge is unsaid.
+    #[test]
+    fn an_end_mill_goes_through_a_hole_as_wide_as_it() {
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12], "t-endmill")]);
+        region_mut(&mut p, 12).outer = circle_ring([15.0, 12.0], 3.175);
+        region_mut(&mut p, 12).feature.as_mut().unwrap().hole.as_mut().unwrap().diameter = 3.175;
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!((cut_over(&built, [15.0, 12.0], 1e-6).0 + 8.2).abs() < 1e-6);
+        assert!((built.stock.through - 0.2).abs() < 1e-9);
+        assert!(built.before.contains(&"Put a spoilboard under the stock: the end mill goes 0.2 mm past its bottom.".to_string()));
+        assert!(built.warnings.iter().any(|w| w.contains("is plunged straight down")));
+    }
+
+    /// A drill as wide as its shank only up to its shoulder is refused for a
+    /// hole its shank would go into. If this fails, the shank is driven into
+    /// the wood round the hole.
+    #[test]
+    fn a_drills_shank_is_held_to_its_shoulder() {
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12], "t-drill")]);
+        let drill = p.tools.iter_mut().find(|t| t.id == "t-drill").unwrap();
+        drill.shank_diameter = 6.0;
+        drill.shoulder_length = Some(4.0);
+        let said = build(&p, "d", Part::Pocket).unwrap_err();
+        assert_eq!(
+            said,
+            ["Shape 12 is drilled 9.1 mm deep, but \"Ø3 Drill\" is as wide as its shank, 6 mm, from 4 mm up."]
+        );
+    }
+
+    /// A tied chamfer in one file with other steps, and in the list after
+    /// what is beside its edge. If this fails, a file for the stock refuses
+    /// it, or the list finds it in wood.
+    #[test]
+    fn a_tied_chamfer_goes_into_one_file_and_into_the_list() {
+        let mut p = with_holes_and_edges(vec![
+            tied_pocket("top", vec![10], &["t-six"]),
+            tied_pocket("bore", vec![11], &["t-endmill"]),
+            tied_chamfer("c", vec![31], "t-v90"),
+        ]);
+        tie_of(&mut p, "top").open_edges = crate::project::OpenEdges::Inside;
+        let ids = vec!["top".to_string(), "bore".to_string(), "c".to_string()];
+        let joined = preview_combined(&p, &ids).unwrap();
+        assert_eq!(joined.problems, []);
+        assert_eq!(tool_changes(&joined.built).len(), 3);
+        for step in &crate::timeline::timeline(&p).unwrap().steps {
+            assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
+        }
+    }
+
+    /// A chamfer shapes its edge where the model has it, though a step
+    /// before leaves wood on the face round it: what is left there is not
+    /// its own to start above. If this fails, a bevel is cut too high by
+    /// what another step leaves.
+    #[test]
+    fn a_chamfer_starts_at_its_edge_whatever_is_left_round_it() {
+        let mut p = with_holes_and_edges(vec![
+            tied_pocket("top", vec![10], &["t-six"]),
+            tied_chamfer("c", vec![31], "t-v90"),
+        ]);
+        tie_of(&mut p, "top").leave = 0.5;
+        let cuts = crate::heights::shape_cuts(&p, &p.steps[1]).unwrap();
+        assert_eq!(cuts[0].start, 2.0);
     }
 
     /// What keeps a pocket or a contour tied to the model from being cut is

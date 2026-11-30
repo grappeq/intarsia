@@ -49,6 +49,7 @@ const api: CoreApi = {
   modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
   modelOutline: (fingerprint, placed, range, triangles) => JSON.parse(wasm.modelOutline(asked(fingerprint, range, triangles), JSON.stringify(placed))),
   modelMesh: (fingerprint, placed, range, triangles) => wasm.modelMesh(asked(fingerprint, range, triangles), JSON.stringify(placed)),
+  modelFeatures: (fingerprint, placed, range, margin, triangles) => JSON.parse(wasm.modelFeatures(asked(fingerprint, range, triangles), JSON.stringify(placed), margin)),
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),

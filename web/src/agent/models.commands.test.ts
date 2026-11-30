@@ -10,6 +10,8 @@ const looked: string[] = [];
 const kept = new Set<string>();
 vi.mock("../model/live", () => ({
   lookAgain: (fingerprint: string) => looked.push(fingerprint),
+  // The core's shapes of a part, for the test: its outline and a pocket at its corner, keyed by the side that is up.
+  featuresOf: async (_part: unknown, model: PlacedModel) => shapesFor(model),
   // The model whose fingerprint is all c is a file of three bodies: a plate 80 by 60 by 12, a pin 10 by 10 by 30 and a strip 40 by
   // 5 by 2, each one triangle that spans its box. Any other model is not kept.
   partOf: async (fingerprint: string) => {
@@ -30,11 +32,25 @@ vi.mock("../model/live", () => ({
     project: () => app.state().project,
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
     checks: async () => [],
+    features: async (_part, placed) => shapesFor(placed),
   }),
 }));
 
+/** The shapes the made-up core finds of a part placed as `model` says: its box as its outline, and a pocket 10 mm square at its corner. */
+function shapesFor(model: PlacedModel): FoundShape[] {
+  const [x, y] = model.at;
+  const [w, h] = (model.turn ?? 0) % 180 === 0 ? [model.size[0], model.size[1]] : [model.size[1], model.size[0]];
+  const ring = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][];
+  return [
+    { outer: ring(x, y, x + w, y + h), holes: [], feature: { model: model.id, key: `outline@${model.up}`, kind: "outline", floor: model.lift ?? 0 } },
+    { outer: ring(x, y, x + 10, y + 10), holes: [], feature: { model: model.id, key: `area@${model.up}`, kind: "area", floor: (model.lift ?? 0) + 6 } },
+  ];
+}
+
 import type { Bringing } from "../model/bring";
-import type { Design, PlacedModel, Project } from "../core/types";
+import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
+import { withFeatures } from "../model/features";
+import { newStep } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { listCommands, runCommand } from "./commands";
 import type { Host } from "./host";
@@ -69,9 +85,9 @@ describe("an agent told of a project's models", () => {
     const host = app([part(), part({ id: 2, at: [100, 10], turn: 90, lift: 2, up: "-z" })]);
     const { models } = await run(host, "project_get", {});
     expect(models).toEqual([
-      { id: 1, name: "bracket.step", x: 20, y: 30, width: 80, height: 60, tall: 12, lift: 0, sideUp: "+z", turn: 0 },
+      { id: 1, name: "bracket.step", x: 20, y: 30, width: 80, height: 60, tall: 12, lift: 0, sideUp: "+z", turn: 0, shapes: 0 },
       // Turned a quarter, the box round an 80 by 60 part is 60 by 80.
-      { id: 2, name: "bracket.step", x: 100, y: 10, width: 60, height: 80, tall: 12, lift: 2, sideUp: "-z", turn: 90 },
+      { id: 2, name: "bracket.step", x: 100, y: 10, width: 60, height: 80, tall: 12, lift: 2, sideUp: "-z", turn: 90, shapes: 0 },
     ]);
     expect("models" in (await run(app(), "project_get", {}))).toBe(false);
   });
@@ -217,5 +233,127 @@ describe("an agent bringing a model in", () => {
   it("takes a file from disk, as the commands that read one do", () => {
     const command = listCommands().find((c) => c.name === "model_import");
     expect(command?.takesFile).toBe(true);
+  });
+});
+
+/** A stock with a drawn square (0) and the part with its shapes written (1, the outline; 2, the pocket), a pocket step on the part's pocket and the square, and a step on the outline alone. */
+function withShapes(): Host & { now(): AppState } {
+  const host = app([part()]);
+  const design = host.now().project.design!;
+  const drawn = { ...design, regions: [{ id: 0, outer: [[150, 10], [190, 10], [190, 40], [150, 40]] as [number, number][], holes: [] }] };
+  const state = host.now();
+  const step = { ...newStep("pocket", [2, 0], [], state.project.setup), id: "pocket", name: "Pocket" };
+  const lone = { ...newStep("contour", [1], [], state.project.setup), id: "lone", name: "Lone" };
+  const project = { ...state.project, design: withFeatures(drawn, 1, shapesFor(part()), []), steps: [step, lone] } as Project;
+  let now: AppState = { ...state, project };
+  return {
+    state: () => now,
+    now: () => now,
+    preview: (action: Action) => reducer(now, action),
+    apply: async (action: Action) => (now = reducer(now, action)),
+  };
+}
+
+describe("an agent and a part's shapes", () => {
+  it("is told which shapes are a part's, of which part and what they are, and how many each part has", async () => {
+    const got = await run(withShapes(), "project_get", {});
+    expect(got.shapes.map((s: Record<string, unknown>) => [s.id, s.model, s.kind])).toEqual([
+      [0, undefined, undefined],
+      [1, 1, "outline"],
+      [2, 1, "area"],
+    ]);
+    expect(got.models[0].shapes).toBe(2);
+  });
+
+  it("is refused moving, turning, scaling, mirroring, copying or deleting them, in words, with nothing changed", async () => {
+    const host = withShapes();
+    const before = host.now().project;
+    for (const [name, input] of [
+      ["shapes_move", { ids: [2], dx: 5, dy: 0 }],
+      ["shapes_rotate", { ids: [0, 2], degrees: 90 }],
+      ["shapes_scale", { ids: [1], factor: 2 }],
+      ["shapes_mirror", { ids: [2], axis: "x" }],
+      ["shapes_duplicate", { ids: [2] }],
+      ["shapes_remove", { ids: [1, 2] }],
+    ] as const) {
+      const said = (await run(host, name, input)).refused;
+      expect(said, name).toMatch(/^Shapes? (1, 2|1|2) (is|are) the model's: (it moves|they move) with (its|their) part\./);
+    }
+    expect(host.now().project).toBe(before);
+    expect((await run(host, "shapes_move", { ids: [0], dx: 5, dy: 0 })).shapes[0].x).toBe(155);
+  });
+
+  it("has them carried when it moves, turns or lifts the part, in one step", async () => {
+    const host = withShapes();
+    const placed = await run(host, "model_place", { id: 1, x: 30, lift: 2 });
+    expect(placed.shapes).toBe(2);
+    const pocket = host.now().project.design!.regions.find((r) => r.id === 2)!;
+    expect(pocket.outer[0]).toEqual([30, 30]);
+    expect(pocket.feature?.floor).toBe(8);
+    expect(host.now().undo.length).toBe(1);
+  });
+
+  it("waits for them to be written anew when it stands the part on another side, and is told what was lost", async () => {
+    const host = withShapes();
+    const stood = await run(host, "model_place", { id: 1, sideUp: "-z" });
+    expect(stood.model.sideUp).toBe("-z");
+    expect(stood.shapes).toBe(2);
+    // The pocket and the outline that steps use are not found on the other side: kept, and lost.
+    expect(stood.lostShapes).toEqual([1, 2]);
+    const keys = host.now().project.design!.regions.filter((r) => r.feature).map((r) => [r.id, r.feature!.key, r.feature!.lost ?? false]);
+    expect(keys).toEqual([
+      [3, "outline@-z", false],
+      [4, "area@-z", false],
+      [1, "outline@+z", true],
+      [2, "area@+z", true],
+    ]);
+    expect(host.now().undo.length).toBe(1);
+    await run(host, "history_undo", {});
+    expect(host.now().project.design!.models![0].up).toBe("+z");
+    expect(host.now().project.design!.regions.filter((r) => r.feature).map((r) => [r.id, r.feature!.lost ?? false])).toEqual([
+      [1, false],
+      [2, false],
+    ]);
+  });
+
+  it("is refused standing the part on another side while its model is not at hand, with nothing changed", async () => {
+    const host = app([part({ fingerprint: "d".repeat(64) })]);
+    const before = host.now().project;
+    expect((await run(host, "model_place", { id: 1, sideUp: "-z" })).refused).toContain("Nothing was changed: the part's shapes could not be worked out. This model is not kept in this browser.");
+    expect(host.now().project).toBe(before);
+  });
+
+  it("is told which steps lost shapes when it takes the part away, and undo and redo take them back and forth", async () => {
+    const host = withShapes();
+    const removed = await run(host, "model_remove", { id: 1 });
+    expect(removed.stepsLosingShapes).toEqual([
+      { step: "pocket", name: "Pocket", shapes: [2] },
+      { step: "lone", name: "Lone", shapes: [1] },
+    ]);
+    expect(removed.removedSteps).toEqual(["lone"]);
+    const after = host.now().project;
+    expect(after.design!.regions.map((r) => r.id)).toEqual([0]);
+    expect(after.design!.layers).toBeUndefined();
+    expect(after.steps.map((s) => [s.id, s.regionIds])).toEqual([["pocket", [0]]]);
+    await run(host, "history_undo", {});
+    const back = host.now().project;
+    expect(back.design!.regions.map((r) => r.id)).toEqual([0, 1, 2]);
+    expect(back.steps.map((s) => [s.id, s.regionIds])).toEqual([
+      ["pocket", [2, 0]],
+      ["lone", [1]],
+    ]);
+    await run(host, "history_redo", {});
+    expect(host.now().project.steps.map((s) => [s.id, s.regionIds])).toEqual([["pocket", [0]]]);
+  });
+
+  it("brings a part in with its shapes", async () => {
+    const host = app();
+    await run(host, "model_import", { file: { name: "bracket.step", base64: b64("a part") } });
+    const design = host.now().project.design!;
+    expect(design.regions.map((r) => [r.id, r.feature?.key])).toEqual([
+      [0, "outline@+z"],
+      [1, "area@+z"],
+    ]);
+    expect(design.layers?.find((l) => l.model === 1)).toMatchObject({ name: "bracket.step", locked: true });
   });
 });

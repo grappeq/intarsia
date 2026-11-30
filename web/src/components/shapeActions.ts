@@ -1,5 +1,5 @@
 import type { Design, Project } from "../core/types";
-import { duplicateShapes, emptiedSteps, keepOnly, moveToLayer, removeShapes } from "../state/arrange";
+import { duplicateShapes, emptiedSteps, heldByPart, keepOnly, moveToLayer, removeShapes } from "../state/arrange";
 import { addLayer, layerOf, shapesOn } from "../state/layers";
 import { useApp, useDispatch } from "../state/store";
 
@@ -20,7 +20,10 @@ export function useShapeActions(design: Design) {
 
   const none = selection.length === 0;
   const count = `${selection.length} shape${selection.length === 1 ? "" : "s"}`;
-  const everything = selection.length === design.regions.length;
+  // The drawn shapes: a part's go only with their part, and are neither deleted nor counted here.
+  const held = heldByPart(design);
+  const drawn = design.regions.filter((r) => !held(r));
+  const everything = selection.length === drawn.length;
 
   const remove = () => {
     if (none) return;
@@ -45,10 +48,10 @@ export function useShapeActions(design: Design) {
   const keep = () => {
     if (none || everything) return;
     const kept = selection;
-    const others = design.regions.length - kept.length;
+    const others = drawn.length - kept.length;
     const emptied = emptiedSteps(
       project,
-      design.regions.map((r) => r.id).filter((id) => !kept.includes(id)),
+      drawn.map((r) => r.id).filter((id) => !kept.includes(id)),
     );
     const gone = emptied.length > 0 ? ` ${emptied.map((n) => `"${n}"`).join(" and ")} will be removed with them.` : "";
     if (!confirm(`Delete the other ${others} shape${others === 1 ? "" : "s"} and fit the stock to what is left?${gone}`)) return;

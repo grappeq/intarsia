@@ -2,9 +2,11 @@
 // placed. Free of the window, the reader, the store and the core, which it
 // is given, so that it can be tested.
 
-import type { ModelCheck, PlacedModel, Project } from "../core/types";
+import type { FoundShape, ModelCheck, PlacedModel, Project } from "../core/types";
+import { normaliseDesign } from "../state/model";
 import { modelsOf, MOST_MODEL_BYTES } from "../storage/modelFile";
 import { bodyCount } from "./bodies";
+import { movedFound, withFeatures } from "./features";
 import { placeNew } from "./place";
 import type { ReadPart } from "./reader";
 
@@ -60,6 +62,8 @@ export interface Bringing {
   change(update: (project: Project) => Project): Promise<Project>;
   /** What the core says of how a project's parts sit in its stock. */
   checks(project: Project): Promise<ModelCheck[]>;
+  /** The core's shapes of a part read, placed as `placed` says, with the margin of the user's tool list. */
+  features(part: ReadPart, placed: PlacedModel): Promise<FoundShape[]>;
 }
 
 /** What came of bringing a model, and what is to be said of it. */
@@ -109,12 +113,29 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   }
 
   const model = { fingerprint, name: file.name, size: part.size };
-  const after = await to.change((project) => (project.id === into ? { ...project, design: placeNew(model, project.design).design } : project));
+  // Its shapes, worked out for where it is to go before it is placed, so that it comes in with them in one step. When the drawing
+  // changed meanwhile and it goes elsewhere, they are carried there. When they cannot be worked out, it is placed without, and
+  // that is said.
+  const drawing = (project: Project) => project.design && normaliseDesign(project.design);
+  const asked = placeNew(model, drawing(now)).placed;
+  let found: FoundShape[] = [];
+  let unfound: string | null = null;
+  try {
+    found = await to.features(part, asked);
+  } catch (error) {
+    unfound = error instanceof Error ? error.message : String(error);
+  }
+  const after = await to.change((project) => {
+    if (project.id !== into) return project;
+    const { design, placed } = placeNew(model, drawing(project));
+    return { ...project, design: withFeatures(design, placed.id, movedFound(found, asked, placed), project.steps) };
+  });
   // The part just placed: the last of this model in the drawing.
   const placed = after.id === into ? (after.design?.models ?? []).filter((one) => one.fingerprint === fingerprint).at(-1) : undefined;
   if (!placed) return elsewhere;
 
   const said = [`${file.name}: a part ${mm(placed.size)} mm, stood on its thinnest side.`];
+  if (unfound) said.push(`Its shapes were not written: ${unfound}`);
   // As many as can be chosen from: those the reader told apart.
   const bodies = bodyCount(part);
   if (bodies > 1) said.push(`The file has ${bodies} bodies, taken together: one of them can be chosen under 3D models.`);

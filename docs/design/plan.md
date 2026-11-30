@@ -2359,3 +2359,63 @@ brought together.
   further than its tool's stepdown and a V-carve that can fail on an outline that is
   nearly degenerate; the hashes are still unproven on Linux; and nothing on the page
   makes a model's shapes yet, which is slice 3.3b.
+
+### 3D: a part's shapes in the drawing, and a drilling and a chamfer cut to the model (2026-11-30)
+
+Slices 3.2b and 3.3b of stage 3 of [the 3D plan](3d-plan.md), built side by side, the one
+in the core and the other on the page.
+
+- **A placed part shows its shapes**, on a locked layer of its own named after it: the
+  flat areas with how deep their floors lie, open ones said to be open, each way through
+  as a shape of its own, and the outline. They are written when the part is placed, in
+  the same step of the drawing.
+- **The shapes are carried with the part** when it is moved, turned or lifted: the same
+  motion, at once, without the core. For another side or another body they are worked
+  out anew by the core, and a shape keeps its number where its key is found again, so
+  that a step keeps its shapes. One that a step uses and that is not found again stays,
+  marked lost.
+- **A late answer does not fight what was done meanwhile.** Shapes that come back from
+  the core after the part was moved are carried to where it now lies; after another side
+  or body was chosen, or the part taken away, they are dropped, and the card says that
+  the side was not changed.
+- **Nothing but its part changes a part's shapes.** Moving, turning, scaling, mirroring,
+  deleting, duplicating, nesting and moving to a layer leave them out; a part's layer is
+  neither unlocked, renamed nor deleted; an agent's commands on shapes refuse them in
+  words. A shape whose part is gone is a drawn one again, so that it can be taken away.
+- **Nothing is written by itself.** Shapes were first written when a project from
+  before this was opened: that could act on the project open before it, be undone for
+  good, and keep a project that had only been looked at. A part without shapes says so
+  on its card, with a button, and writing them is one step of the drawing.
+- **A drilling tied to the model drills each hole as it ends.** Right through; to its
+  point, and no further than a drill blunter than the hole can go without cutting its
+  sides wider; to a flat floor, with its tip at the floor and a word that it leaves a
+  point. Holes on one centre are one hole where they are of one width, and holes of
+  their own, the shallowest first, where they are not.
+- **A chamfer tied to the model shapes each edge from its own height, width and side**,
+  with one plan to a width. It refuses an edge whose angle or radius its bit does not
+  fit, a tip that would run below the floor beside the edge anywhere along it, and a bit
+  whose body would reach a wall of the same part or another part, each with what would
+  help.
+- **What is left above floors is for floors.** It is not taken off the outline or a way
+  through, whose floor is the part's own bottom, also where the part is lifted.
+- Tried by a tester and read by two reviewers, the one for the cutting on the stronger
+  model. The tester built 1200 drawn drillings and chamfers on the code before and
+  after with no difference, some 630 tied ones made at random with nothing cut below a
+  floor or wider than a hole, and thousands of moves, turns and lifts with the shapes
+  carried as the core would find them. What was found and mended, besides the above: a
+  counterbore and the hole through it, chosen into one drilling, came out as one plain
+  hole; the tip was held against the floor at one point of an edge only; a chamfer came
+  down into wood that another step had left above its floor; a hole through a lifted
+  part stopped short; counts and hints took a part's shapes for drawn ones; drawn
+  shapes took layers' colours in any project with a part; the picture of a project drew
+  a part's outline twice.
+- Tried in the running app: a part brought and placed with its shapes, moved, turned
+  over, undone and redone, and a project from before this opened with its part saying
+  that it has no shapes until they are written.
+- Known and left: the mends were checked by their own tests, with each cutting mend
+  undone to see its test fail, not by a second pass of the tester; a part's place is
+  carried by the size the project holds, where the core goes by the triangles, and
+  writing the shapes anew puts a stale one right; fitting the stock leaves 5 mm round a
+  part, less than an open area runs; a step cannot yet be made on a part's shapes from
+  the panel in the way meant, which is slice 3.4a; and only in Edit does Ctrl+Z undo a
+  change of the drawing, a part's move among them, as before.

@@ -40,7 +40,8 @@ export function boxPath([x0, y0, x1, y1]: readonly [number, number, number, numb
 /**
  * A drawing with the parts whose outline is known made into shapes of it, for a picture of the drawing: a part is then drawn as
  * what it is and not as the box round it. Such a part is taken out of the drawing's models, so that it is not drawn twice; one
- * whose outline is not known stays, and is drawn as its box. `known` gives a part's outline, for the part at the stock's corner.
+ * whose outline is not known stays, and is drawn as its box. A part whose shapes are in the drawing is drawn by them, outline and
+ * all, and is taken out too. `known` gives a part's outline, for the part at the stock's corner.
  * The drawing so made is for drawing only: it is not one to keep.
  */
 export function partsAsShapes(design: Design, known: (model: PlacedModel) => Outline[] | undefined): Design {
@@ -51,7 +52,10 @@ export function partsAsShapes(design: Design, known: (model: PlacedModel) => Out
   const layer = (design.layers ?? []).reduce((most, one) => Math.max(most, one.id), 0) + 1;
   const regions = [...design.regions];
   const left: PlacedModel[] = [];
+  const drawn = new Set(design.regions.map((region) => region.feature?.model));
   for (const model of models) {
+    // Its shapes are in the drawing: they draw it.
+    if (drawn.has(model.id)) continue;
     const outlines = known(model);
     // Not known, or known to be nothing: the part is then drawn as the box round it, and not left out.
     if (!outlines?.length) {
