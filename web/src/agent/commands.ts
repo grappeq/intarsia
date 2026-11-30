@@ -27,7 +27,8 @@ import type {
   Tool,
   ToolKind,
 } from "../core/types";
-import { isCancelled, remakeOutput, stockOf } from "../state/work";
+import { buildBegins, builtByOutput, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
+import { changedCuts, changedSinceBuilt } from "../model/built";
 import {
   addLine,
   heldByPart,
@@ -897,7 +898,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -2394,7 +2395,7 @@ export const COMMANDS: Command[] = [
     name: "step_build",
     title: "Make and simulate one step's files",
     description:
-      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export.",
+      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
       const state = host.state();
@@ -2412,6 +2413,7 @@ export const COMMANDS: Command[] = [
       // The step is opened first, so that its panel shows the files being made.
       await host.apply({ type: "setActiveStep", id: step.id });
       // As from the step's own button: what was made last stays until the new is there, and comes back when the user calls this off.
+      const begun = buildBegins();
       const out: Output = await remakeOutput(
         project,
         step,
@@ -2422,6 +2424,8 @@ export const COMMANDS: Command[] = [
         throw isCancelled(e) ? new CommandError("failed", CALLED_OFF) : e;
       });
       await host.apply({ type: "setOutput", output: out });
+      // Generated: what the step cuts is recorded, as the panel's Generate records it.
+      await recordBuilt(out.project, builtByOutput(out), (action) => host.apply(action), begun);
       const stage: Stage = out.fit
         ? "fit"
         : out.parts.pocket
@@ -2462,10 +2466,13 @@ export const COMMANDS: Command[] = [
     name: "timeline_build",
     title: "Take the stock through the list",
     description:
-      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes.",
+      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({}),
     run: async (_input, host) => {
+      // Asked to build: its files are generated, and what each tied step cut is recorded.
+      const begun = buildBegins();
       const { result, timeline } = await workOut(host);
+      await recordTimeline(timeline, (action) => host.apply(action), begun);
       await host.apply({ type: "setTimelineAt", at: result.steps.length });
       await host.apply({ type: "setStage", stage: "timeline" });
       return describeTimeline(result, timeline.project);
@@ -2475,7 +2482,7 @@ export const COMMANDS: Command[] = [
     name: "gcode_export",
     title: "Write the G-code files",
     description:
-      "Writes the G-code files to disk: the files for the stock and, unless parts is false, each inlay's plug or insert file. With stepIds, only those steps: the picked steps of one stretch come to one file. The list is worked out first if the project changed since timeline_build. A file whose simulation found problems is withheld and named in `withheld` unless withProblems is true: such a file must not be run, and the user decides. Answers `made` (each file with what to do before it is run), `saved` (where each was written) and `notSaved` (a file of that name is there already: pass overwrite), `notMade` and why. After a change to the project, export again with overwrite.",
+      "Writes the G-code files to disk: the files for the stock and, unless parts is false, each inlay's plug or insert file. With stepIds, only those steps: the picked steps of one stretch come to one file. The list is worked out first if the project changed since timeline_build. A file whose simulation found problems is withheld and named in `withheld` unless withProblems is true: such a file must not be run, and the user decides. Answers `made` (each file with what to do before it is run), `saved` (where each was written) and `notSaved` (a file of that name is there already: pass overwrite), `notMade` and why. After a change to the project, export again with overwrite. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({
       stepIds: {
         type: "array",
@@ -2496,8 +2503,11 @@ export const COMMANDS: Command[] = [
     }),
     givesFiles: true,
     run: async (input, host) => {
+      const begun = buildBegins();
       const { result, timeline } = await freshTimeline(host);
       const project = timeline.project;
+      // The steps of the files given: what each tied one cut is recorded, once they are all made.
+      const given: string[] = [];
       const wanted: Set<string> | null = input.stepIds
         ? new Set(input.stepIds as string[])
         : null;
@@ -2519,7 +2529,7 @@ export const COMMANDS: Command[] = [
             steps,
             ...firstProblems(problems),
           });
-          return;
+          return false;
         }
         files.push({ name: built.fileName, text: built.gcode });
         made.push({
@@ -2527,6 +2537,7 @@ export const COMMANDS: Command[] = [
           ...describeBuilt(built),
           ...firstProblems(problems),
         });
+        return true;
       };
       // Left out of the list: there is no file to give.
       for (const s of result.steps)
@@ -2551,20 +2562,20 @@ export const COMMANDS: Command[] = [
           file.complete &&
           file.built
         ) {
-          put(file.built, names, file.problems);
+          if (put(file.built, names, file.problems)) given.push(...picked.map((s) => s.stepId));
           continue;
         }
         // Less than the whole stretch: its picked steps are joined into a file of their own.
         try {
-          put(
-            await core.call(
-              "exportSteps",
-              project,
-              picked.map((s) => s.stepId),
-            ),
-            names,
-            picked.flatMap((s) => s.problems),
-          );
+          const ids = picked.map((s) => s.stepId);
+          if (
+            put(
+              await core.call("exportSteps", project, ids),
+              names,
+              picked.flatMap((s) => s.problems),
+            )
+          )
+            given.push(...ids);
         } catch (e) {
           notMade.push({ steps: names, errors: message(e).split("\n") });
         }
@@ -2578,6 +2589,7 @@ export const COMMANDS: Command[] = [
           else notMade.push({ step: what, errors: part.errors });
         }
       }
+      await recordBuilt(project, given, (action) => host.apply(action), begun);
       return { files, made, notMade, withheld };
     },
   },
@@ -2913,6 +2925,8 @@ async function withCuts<D extends { id: string }>(described: D, state: AppState)
         to: cut.through ? "through" : cut.depth === null ? null : r3(cut.depth),
         ...(cut.nothingToCut ? { nothingToCut: cut.nothingToCut } : {}),
       })),
+      // What cuts otherwise than when the step was last generated: until it is generated again.
+      ...(changedCuts(said.cuts).length > 0 ? { changedSinceBuilt: changedSinceBuilt(said.cuts) } : {}),
     };
   } catch (e) {
     // The project as it is cannot be read by the core: what it said is said.

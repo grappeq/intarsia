@@ -72,7 +72,8 @@ import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
 import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
-import { ModelCuts, useStepCuts } from "./ModelCuts";
+import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
+import { changedMark } from "../model/built";
 import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
@@ -431,6 +432,8 @@ function StepsSection({ design }: { design: Design }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuStep = project.steps.find((j) => j.id === menu?.id);
   const files = useStepFiles();
+  // The steps whose shapes cut otherwise than when they were last generated.
+  const changed = useChangedSteps();
   // The step done by hand that is being added, while there are several inlays it could be for and one is still to be picked.
   const [picking, setPicking] = useState<"glue" | "saw" | null>(null);
   const byHand = (kind: "glue" | "saw") => {
@@ -486,6 +489,14 @@ function StepsSection({ design }: { design: Design }) {
                 </span>
                 <span className="job-name">{step.name}</span>
                 <span className="muted">{isSuppressed(step, project.steps) ? `Suppressed · ${stepSummary(step, project.design)}` : stepSummary(step, project.design)}</span>
+                {(() => {
+                  const mark = changedMark(changed.get(step.id) ?? 0);
+                  return mark && (
+                    <span className="mark warn changed" title={mark.title}>
+                      {mark.text}
+                    </span>
+                  );
+                })()}
                 <span className="job-open" aria-hidden="true">
                   ›
                 </span>

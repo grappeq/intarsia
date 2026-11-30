@@ -815,7 +815,24 @@ panel shows a row to a shape, from where to where it is cut, in mm below the sur
 - a row whose start lies above the part's wood, where wood may be left on the floor round
   it, says so and by how much when you point at it;
 - "nothing to cut", with why when you point at it: such a shape is left out, and the file
-  says so.
+  says so;
+- "was 5", "was through" or "was 2 to 5 mm" after the numbers, where the shape is cut
+  otherwise than when the step was last generated, as when the part's file, its side up,
+  what is left above the floors or the stock's thickness changed since; a chamfer's row says
+  "changed", with what it was when you point at it. The step's line in the list says
+  "changed" too. A shape added to the step since, or one that had nothing to cut then and
+  has a cut now, is not marked: there is nothing it was.
+
+Each time you or an agent ask for a tied step's files, the project keeps what each of its
+shapes was cut from and to, and the stock's thickness: **Generate** in the step's panel,
+the G-code file of the step's menu, **Download** in the export tab, and an agent's
+`step_build`, `timeline_build` and `gcode_export`. The stock step by step and the export
+tab working the list out by themselves, to be looked at, keep nothing. The files asked for
+say once among their notes what was cut otherwise than the time before ("Since it was last
+generated: shape 13 is cut 6 mm deep, was 5"), and the "was" and "changed" are gone. The
+export tab marks a step "changed" and shows that sentence with its file, before you
+download it. Undo of the drawing leaves the record as it is: it says what the files last
+made cut. A shape taken out of the step, or deleted, leaves the record with it.
 
 **Leave above the floors** leaves that much wood on every floor, for a finishing step
 later. Nothing is left on the outline or the ways through: they go to the part's bottom.
@@ -858,7 +875,10 @@ A level edge bevelled or rounded all the way round is a shape of its own, an **e
 with its bevel's width and the included angle of the V-bit that cuts it, or its rounding's
 radius, which side of the wood it lies on and how deep its foot is ("bevel 2 mm, V-bit 90°,
 outside, foot 4 mm deep"): a bevel 45° off upright is cut by a 90° V-bit. A chamfer takes
-it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. The card names what it cannot give: an
+it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is made, the row
+says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
+edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
+card names what it cannot give: an
 edge bevelled along part of its length ("Edge in part"), which no chamfer cuts; the area of
 faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 faces
 sloped or curved"), which are to be cut to the model later.

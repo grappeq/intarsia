@@ -424,6 +424,8 @@ export interface FromModel {
   openEdges?: "outside" | "inside";
   /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through. */
   built?: Record<string, [number, number]>;
+  /** The stock's thickness, mm, when `built` was written: what tells, with it, whether an old cut went right through. */
+  builtStock?: number;
 }
 
 /** Where a step cuts one of its shapes, mm below the stock's surface. */
@@ -440,6 +442,15 @@ export interface ShapeCut {
   width?: number;
   /** Of a shape of a step tied to the model that has nothing to cut, why, in words. The step leaves it out with a warning. */
   nothingToCut?: string;
+  /**
+   * Of a step tied to the model: what a Generate records of this cut in `fromModel.built`, its start and end mm below the surface,
+   * the stock's thickness for a cut right through; null where there is nothing to cut. Slice 3.8; missing from a core before it.
+   */
+  recorded?: [number, number] | null;
+  /** The pair `built` held, where it differs from `recorded` by more than a thousandth: what the step cut when it was last generated. */
+  was?: [number, number];
+  /** Where there is a `was`: the old cut went right through the stock as it was then. Missing for false. */
+  wasThrough?: boolean;
 }
 
 /** The shapes cleared to a flat floor. */

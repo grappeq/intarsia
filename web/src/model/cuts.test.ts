@@ -128,6 +128,11 @@ describe("how deep a tied step goes", () => {
 const NAMING: [string, number[]][] = [
   ['Going round shape 15, the tip of "90° Chamfer Ø3.175" would run 7.7 mm deep, below the floor of shape 10 beside the edge, 6 mm deep: even with no tip clearance it would.', [15, 10]],
   ['Going round shape 35, "Ø3" would cut into the wall of shape 40, 3.4 mm from its axis: choose a narrower bit.', [35, 40]],
+  // The core's refusal of a chamfer's bit, as it is worded now: the two shapes, and nothing of the bit's name or its numbers.
+  // The note of a tied step generated again: each "shape n" one shape, and none of the numbers after was, cut and starts.
+  ["Since it was last generated: shape 10 is cut 11.5 mm deep, was 10.5; shape 11 starts 1 mm deeper.", [10, 11]],
+  ["Since it was last generated: shape 12 starts 0.5 mm higher and now goes right through, was 16 mm deep; shape 4 no longer goes right through: it is cut 5 mm deep; shape 9 has nothing to cut now; and 3 more.", [12, 4, 9]],
+  ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of wood: a round bit does not reach into a corner.", [13]],
   ['Going round shape 41, "V" would come within 2.5 mm of its axis to what stands in or round shape 12, which is taken to stand to the stock\'s surface.', [41, 12]],
   ['Going round shape 15, "V" reaches 3 mm out from the edge, and another part lies within that: move the parts further apart.', [15]],
   ["Going round shape 15, the bit's tip would run 18.4 mm deep, but the stock is only 18 mm thick.", [15]],
@@ -153,6 +158,20 @@ const NAMING: [string, number[]][] = [
 describe("the shapes the core's sentences name", () => {
   it.each(NAMING)("are found in: %s", (sentence, ids) => {
     expect(shapesNamed(sentence)).toEqual(ids);
+  });
+
+  it("leave out the tools' names, by name, so that a name with a shape or an inch mark in it names nothing", () => {
+    const wall = (bit: string) => `Going round shape 35, "${bit}" would cut into the wall of shape 40, 3.4 mm from its axis: choose a bit no more than 6.8 mm wide.`;
+    expect(shapesNamed(wall("V 60° shape 7"), ["V 60° shape 7"])).toEqual([35, 40]);
+    expect(shapesNamed(wall("Shapes 1 and 2"), ["Shapes 1 and 2"])).toEqual([35, 40]);
+    // An inch mark in a name: what lies between two quote marks is not taken out, so no shape is swallowed.
+    expect(shapesNamed(wall('1/4" V-bit'), ['1/4" V-bit'])).toEqual([35, 40]);
+    expect(shapesNamed(`"1/4" V-bit" leaves shape 3 rough, and "Ø3" shape 4 too.`, ['1/4" V-bit', "Ø3"])).toEqual([3, 4]);
+    // The longer name first: one name inside another leaves nothing of it behind.
+    expect(shapesNamed(wall("V shape 7 long"), ["V", "V shape 7 long"])).toEqual([35, 40]);
+    // Without the names, a name's words are read as the sentence's.
+    expect(shapesNamed(wall("V 60° shape 7"))).toEqual([35, 7, 40]);
+    expect(sayingsByShape([wall("V 60° shape 7")], ["V 60° shape 7"]).has(7)).toBe(false);
   });
 
   it("give each shape the sentences that name it", () => {

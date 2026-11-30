@@ -3,10 +3,36 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+/** The made-up build of a step, as the core gives it: a file with the note of what changed since the step was last generated. */
+const NOTE = "Since it was last generated: shape 11 is cut 11 mm deep, was 10.";
+const BUILT = { fileName: "p.nc", gcode: "", stock: { width: 200, height: 150, thickness: 18 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [], warnings: [], notes: [NOTE], narrow: [] };
+
+/** The made-up stock step by step of a project whose one step is the one generated before, "changed": its file made. */
+const STEPS = (stepId: string) => ({
+  cell: 1, nx: 1, ny: 1, simulatedCell: 1, thickness: 18, glued: [], parts: [], snapshots: [],
+  files: [{ stepIds: [stepId], built: BUILT, complete: true, errors: [], problems: [] }],
+  steps: [{ stepId, byHand: false, file: 0, problems: [], errors: [], warnings: [], seat: null, startsAbove: null, suppressed: false, stats: BUILT.stats, path: new Float32Array() }],
+});
+
 vi.mock("../core/client", () => ({
   core: {
+    work: (_tag: string, _progress: unknown, method: string, project: { steps: { id: string }[] }) =>
+      method === "previewPart"
+        ? Promise.resolve({ built: BUILT, problems: [] })
+        : method === "stockTimeline"
+          ? Promise.resolve(STEPS(project.steps[0].id))
+          : Promise.reject(new Error("no core in a test")),
+    cancel: () => undefined,
     call: (method: string, _project: unknown, stepId: string) => {
       if (method !== "stepCuts") return Promise.reject(new Error("no core in a test"));
+      // A step generated before: the pocket is cut deeper now than then, the way through as it was.
+      if (stepId === "changed")
+        return Promise.resolve({
+          cuts: [
+            { shape: 11, start: 6, depth: 11, through: false, side: "inside", recorded: [6, 11], was: [6, 10] },
+            { shape: 12, start: 11, depth: null, through: true, side: "inside", recorded: [11, 18] },
+          ],
+        });
       if (stepId === "broken") return Promise.reject(new Error('operation "Pocket 1": depth must be greater than 0'));
       if (stepId === "refused") return Promise.resolve({ refused: ["1 of its shapes is not in the model's new file (shape 14): take it out, or choose another."] });
       return Promise.resolve({
@@ -197,6 +223,47 @@ describe("an agent changing a tied step", () => {
     const steps = (await run(host, "project_get", {})).steps;
     expect(steps[0].cutsError).toBe('operation "Pocket 1": depth must be greater than 0');
     expect("cuts" in steps[0]).toBe(false);
+  });
+
+  it("is told what a step cuts otherwise than when it was last generated, and nothing of a step that cuts as it did", async () => {
+    const host = app([{ ...tied(), id: "changed", regionIds: [11, 12] }, tied()]);
+    const steps = (await run(host, "project_get", {})).steps;
+    expect(steps[0].changedSinceBuilt).toEqual([{ shape: 11, was: { from: 6, to: 10 }, now: { from: 6, to: 11 } }]);
+    expect("changedSinceBuilt" in steps[1]).toBe(false);
+  });
+
+  it("has what a step cuts recorded when it builds it, and is told the note of what changed among the file's notes", async () => {
+    const host = app([{ ...tied(), id: "changed", regionIds: [11, 12] }]);
+    // The end mill with a row to cut with, so that the step has all it needs.
+    const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1, stepdown: 1 };
+    await host.apply({ type: "setTools", tools: host.now().tools.map((t) => (t.id === "m" ? { ...t, cutting: [row] } : t)) } as Action);
+    const built = await run(host, "step_build", { id: "changed" });
+    expect(built.parts.pocket.notes).toEqual([NOTE]);
+    expect((host.now().project.steps[0].task as { fromModel?: unknown }).fromModel).toEqual({ built: { "11": [6, 11], "12": [11, 18] }, builtStock: 18 });
+    // The files just made are of the project as it is now, the record aside: not stale.
+    expect(host.now().output?.project).toBe(host.now().project);
+  });
+
+  it("has what a step cuts recorded when it asks for the stock step by step, or for the files, and not when it only reads", async () => {
+    const recorded = (host: ReturnType<typeof app>) => (host.now().project.steps[0].task as { fromModel?: { built?: unknown } }).fromModel?.built;
+    const row = { material: "hardwood", rpm: 10000, feed: 1000, plunge: 300, stepover: 1, stepdown: 1 };
+    const ready = async () => {
+      const host = app([{ ...tied(), id: "changed", regionIds: [11, 12] }]);
+      await host.apply({ type: "setTools", tools: host.now().tools.map((t) => (t.id === "m" ? { ...t, cutting: [row] } : t)) } as Action);
+      return host;
+    };
+    const read = await ready();
+    await run(read, "project_get", {});
+    expect(recorded(read)).toEqual({ "11": [6, 11] });
+    const built = await ready();
+    const timeline = await run(built, "timeline_build", {});
+    expect(timeline.files[0].notes).toEqual([NOTE]);
+    expect(recorded(built)).toEqual({ "11": [6, 11], "12": [11, 18] });
+    // The stock step by step just worked out is of the project as it is now: not stale.
+    expect(built.now().timeline?.project).toBe(built.now().project);
+    const exported = await ready();
+    await run(exported, "gcode_export", {});
+    expect(recorded(exported)).toEqual({ "11": [6, 11], "12": [11, 18] });
   });
 
   it("is told why a step cannot be cut as it is", async () => {

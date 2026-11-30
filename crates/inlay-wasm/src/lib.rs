@@ -546,7 +546,8 @@ pub struct PocketPreview {
 }
 
 /// The last simulated pocket and plug, kept so that checking their fit does
-/// not simulate them a second time. Keyed by the project text and step.
+/// not simulate them a second time. Keyed by the project as it is cut, what
+/// its steps were last generated as left out, and the step.
 struct Kept {
     key: u64,
     part: build::Part,
@@ -568,11 +569,23 @@ fn key_of(project_json: &str, step_id: &str) -> u64 {
 /// fresh one, which is then kept. At most one of each part is kept.
 fn preview_of(
     project: &Project,
-    project_json: &str,
     step_id: &str,
     part: build::Part,
 ) -> Result<Rc<build::Preview>, Vec<String>> {
-    let key = key_of(project_json, step_id);
+    // Kept by the project as it is cut: what a step was last generated as
+    // changes nothing.
+    let cut = Project {
+        steps: project
+            .steps
+            .iter()
+            .map(|s| project::Step {
+                from_model: s.from_model.as_ref().map(|f| f.as_cut()),
+                ..s.clone()
+            })
+            .collect(),
+        ..project.clone()
+    };
+    let key = key_of(&to_json(&cut), step_id);
     let kept = KEPT.with(|k| {
         k.borrow()
             .iter()
@@ -890,7 +903,7 @@ fn preview_part_now(
             })
             .map_err(reasons);
     }
-    preview_of(&project, project_json, step_id, part)
+    preview_of(&project, step_id, part)
         .map(|preview| PocketPreview { preview })
         .map_err(reasons)
 }
@@ -932,12 +945,48 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
     let Some(step) = project.steps.iter().find(|s| s.id == step_id) else {
         return Ok(None);
     };
+    let thickness = project.base.thickness;
+    let built = step.from_model.as_ref().map(|f| f.built.clone()).unwrap_or_default();
+    let then = step
+        .from_model
+        .as_ref()
+        .map_or(thickness, |f| inlay_core::heights::built_in(f, thickness));
     Ok(Some(
         match inlay_core::heights::shape_cuts(&project, step) {
-            Ok(cuts) => to_json(&serde_json::json!({ "cuts": cuts })),
+            Ok(cuts) => {
+                let cuts: Vec<CutSince> = cuts
+                    .iter()
+                    .map(|cut| {
+                        let was = inlay_core::heights::was(cut, &built, thickness, then);
+                        CutSince {
+                            recorded: cut.recorded(thickness),
+                            was_through: was.is_some_and(|w| inlay_core::heights::went_through(w, then)),
+                            was,
+                            cut,
+                        }
+                    })
+                    .collect();
+                to_json(&serde_json::json!({ "cuts": cuts }))
+            }
             Err(refused) => to_json(&serde_json::json!({ "refused": refused })),
         },
     ))
+}
+
+/// A cut as [`step_cuts`] gives it: with what the page writes into
+/// `fromModel.built` at a Generate, null for a cut with nothing to cut, and
+/// what `built` held of it where that differs, with whether that went
+/// right through the stock it was taken in.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CutSince<'a> {
+    #[serde(flatten)]
+    cut: &'a inlay_core::heights::ShapeCut,
+    recorded: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    was: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    was_through: bool,
 }
 
 /// Both parts of a V-carve inlay simulated and fitted together.
@@ -1003,8 +1052,8 @@ fn check_fit_now(project_json: &str, step_id: &str) -> Result<FitCheck, JsError>
     let project: Project = from_json(project_json, "project")?;
     project.validate().map_err(err)?;
     let pocket =
-        preview_of(&project, project_json, step_id, build::Part::Pocket).map_err(reasons)?;
-    let plug = preview_of(&project, project_json, step_id, build::Part::Plug).map_err(reasons)?;
+        preview_of(&project, step_id, build::Part::Pocket).map_err(reasons)?;
+    let plug = preview_of(&project, step_id, build::Part::Plug).map_err(reasons)?;
     let fit = build::fit_of(&project, step_id, &pocket, &plug).map_err(reasons)?;
     Ok(FitCheck { fit, pocket, plug })
 }
@@ -1324,18 +1373,20 @@ mod tests {
         };
         // Tied to the model: each shape from its top to its floor, mm below
         // the surface of a stock 18 thick, 0.5 left above each floor and so
-        // each inner shape begun that much higher.
+        // each inner shape begun that much higher; with what a Generate
+        // records of it, which is what it recorded last: nothing was.
         assert_eq!(
             answer("m-pocket")["cuts"],
             serde_json::json!([
-                { "shape": 10, "start": 0.0, "depth": 11.5, "through": false, "side": "inside" },
-                { "shape": 11, "start": 11.5, "depth": 14.5, "through": false, "side": "inside" },
-                { "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside" },
+                { "shape": 10, "start": 0.0, "depth": 11.5, "through": false, "side": "inside", "recorded": [0.0, 11.5] },
+                { "shape": 11, "start": 11.5, "depth": 14.5, "through": false, "side": "inside", "recorded": [11.5, 14.5] },
+                { "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside", "recorded": [14.5, 18.0] },
             ])
         );
         // A shape with nothing to cut is kept, with why.
         let mut thin = project.clone();
         thin.base.thickness = 6.0;
+        thin.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().built_stock = Some(18.0);
         let thin = serde_json::to_string(&thin).unwrap();
         let cuts: serde_json::Value =
             serde_json::from_str(&step_cuts(&thin, "m-pocket").ok().unwrap().unwrap()).unwrap();
@@ -1344,6 +1395,16 @@ mod tests {
             "Shape 10 has nothing to cut: its floor is not below its top."
         );
         assert!(cuts["cuts"][1].get("nothingToCut").is_none());
+        // What it cut when last generated, where that is otherwise now: in
+        // a stock 6 thick, nothing of the first, the second higher.
+        assert_eq!(cuts["cuts"][0]["recorded"], serde_json::Value::Null);
+        assert_eq!(cuts["cuts"][0]["was"], serde_json::json!([0.0, 11.5]));
+        assert_eq!(cuts["cuts"][1]["was"], serde_json::json!([11.5, 14.5]));
+        // The third went right through the stock it was generated in, and
+        // goes through now, from higher up.
+        assert_eq!(cuts["cuts"][2]["was"], serde_json::json!([14.5, 18.0]));
+        assert_eq!(cuts["cuts"][2]["wasThrough"], true);
+        assert!(cuts["cuts"][1].get("wasThrough").is_none());
         // What keeps a step from being cut, in words.
         let lost = answer("m-lost");
         assert!(lost.get("cuts").is_none());

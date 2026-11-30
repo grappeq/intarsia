@@ -821,6 +821,26 @@ BTreeMap<u32,[f64;2]> }`.
   below. That Generate says once what it found changed, among its notes: "Since it was
   last generated: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1 mm deeper." After
   it the rows say nothing. A preview does not count.
+- As built in the core: `heights::was` gives what `built` held of a cut where it differs
+  from the cut's `recorded()` by more than a thousandth, or where the shape has nothing to
+  cut now; nothing for a shape `built` does not know or a cut of no depth of its own.
+  wasm `stepCuts` gives each cut its `recorded` (null for nothing to cut) and that `was`.
+  `heights::since_built` words the note; a build of a tied step adds it to its notes and
+  writes nothing. Each shape once, in the step's order, a changed start and depth in one
+  clause; of more than five, four named and "and N more". A cut through now is said with
+  what it was ("now goes right through, was 16 mm deep"), since `built` keeps a cut
+  through as the stock's thickness then, which a changed stock makes look blind.
+- `fromModel.builtStock` keeps the stock's thickness `built` was taken in, written with
+  it by the page: an old cut went through where its end is within a thousandth of it, a
+  cut through then and now has changed only where its start has, and a changed thickness
+  is said first and once ("the stock is 20 mm thick, was 18"). A `built` without it is
+  taken as of the stock's thickness now. `stepCuts` adds `wasThrough: true` to a `was`
+  that went through. Neither field is in what a step is kept by (`FromModel::as_cut`): the
+  stock through the list, the builds and plugs kept, and the kept previews, so a Generate
+  works nothing out again.
+- A chamfer's `recorded` and `was` are its edge's own top and foot, mm below the surface.
+- Known and left: a shape that had nothing to cut when the step was last generated and
+  has a cut now is not said, as it is not in `built`, as a shape added since is not.
 - **The trap.** Writing `built` changes the project, which would make
   `Output.project !== project` and the Export tab's `made !== project` mark fresh files
   stale. So recording is one reducer action, `recordBuilt`, which updates the step and, in
@@ -1654,7 +1674,7 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
       card
 - [x] A chamfer's bit is held against everything of the part within its reach, and what
       a round bit leaves in a corner is said
-- [ ] The panel says, before a file is made, when no V-bit of the tool list has a
+- [x] The panel says, before a file is made, when no V-bit of the tool list has a
       bevel's angle, or no bit a rounding's radius
 
 **3.7 A changed file: matching, and shapes that are lost**
@@ -1668,12 +1688,17 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.8 "Changed since it was last generated"**
 
-- [ ] A step tied to the model says when what it cuts has changed since it was last
+- [x] A step tied to the model says when what it cuts has changed since it was last
       generated, and generating clears it
+- [x] What was cut is remembered with the stock's thickness it was cut in, only when
+      files are asked for, and is left out of what a kept step is known by
 
 **All of stage 3**
 
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] Tests, agents, undo and docs, as under "In every stage"
+
+Stage 3 is built but for its one line that is the owner's: a first part cut on the
+machine from its STEP file and measured against the drawing.
 
 ### 4. The check against the model
 
