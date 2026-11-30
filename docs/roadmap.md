@@ -143,6 +143,15 @@ Recorded as limits when version 1 was finished, and not looked at again since.
   chosen region, were planned and not built.
 - Tapered ball-nose bits for deep, steep-walled V inlays.
 
+Found while the 3D work was tried, older than it, and not mended:
+
+- A smaller end mill's pass over what a larger one left can go down further in one move
+  than its own stepdown: 1 mm was seen with a tool of 0.5. Mending it changes the files
+  of pockets with several tools, so it is the owner's to decide.
+- A V-carve on an outline that is nearly degenerate can fail inside the library that
+  finds the middle of a shape, and not fail on the next run of the same project. It was
+  seen on shapes made at random, not on a drawing.
+
 ## 3D machining from a model
 
 A plan, begun with its trial: [design/3d-plan.md](design/3d-plan.md). It says what in it

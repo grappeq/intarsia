@@ -141,6 +141,46 @@ pub fn model_outline(triangles: &[f32], placed_json: &str) -> Result<String, JsE
     Ok(to_json(&outlines))
 }
 
+/// One shape of a part as the page is told of it: a `DesignRegion` but for
+/// its `id` and `layer`, which the page gives.
+#[derive(serde::Serialize)]
+struct FoundShape {
+    outer: Vec<[f64; 2]>,
+    holes: Vec<Vec<[f64; 2]>>,
+    feature: inlay_core::project::Feature,
+}
+
+/// The shapes of a model's part as it is placed in the stock, largest
+/// first, each with its heights above the stock's bottom and its key.
+/// `triangles` are those of the model's file, or of the body placed, nine
+/// numbers each; `placed_json` is its `PlacedModel`; `margin` is how far an
+/// area open to the side runs into the waste, mm. Returns `FoundShape[]` as
+/// JSON.
+#[wasm_bindgen(js_name = modelFeatures)]
+pub fn model_features(
+    triangles: &[f32],
+    placed_json: &str,
+    margin: f64,
+) -> Result<String, JsError> {
+    model_features_of(triangles, placed_json, margin).map_err(|e| JsError::new(&e))
+}
+
+/// [`model_features`] with its failure as text, which is tested natively.
+fn model_features_of(triangles: &[f32], placed_json: &str, margin: f64) -> Result<String, String> {
+    let placed: inlay_core::project::PlacedModel = serde_json::from_str(placed_json)
+        .map_err(|e| format!("Internal error: bad model data ({e})"))?;
+    let found = inlay_core::features::features(&triangles_of(triangles), &placed, margin)?;
+    let shapes: Vec<FoundShape> = found
+        .into_iter()
+        .map(|found| FoundShape {
+            outer: found.region.outer,
+            holes: found.region.holes,
+            feature: found.feature,
+        })
+        .collect();
+    Ok(to_json(&shapes))
+}
+
 /// The triangles of a model as its part lies in the stock, for showing it:
 /// nine numbers each, in the stock's millimetres, with z up from the
 /// stock's bottom. `triangles` are those of the model's file; `placed_json`
@@ -1033,6 +1073,52 @@ mod tests {
     }
 
     #[test]
+    fn a_parts_shapes_reach_the_page_as_the_core_finds_them() {
+        // Were they not as the core has them, the page would write shapes
+        // into the drawing that the file refuses, or cut at wrong heights.
+        // The plate with its underside at 0, lifted 1.
+        let mut part = plate();
+        part.extend([
+            0.0, 0.0, 0.0, 10.0, 10.0, 0.0, 10.0, 0.0, 0.0, //
+            0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0,
+        ]);
+        let placed = r#"{"id": 3, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "name": "plate.step", "up": "+z", "at": [20, 30], "lift": 1, "size": [10, 10, 4]}"#;
+        let shapes: serde_json::Value =
+            serde_json::from_str(&model_features_of(&part, placed, 6.0).unwrap()).unwrap();
+        let shapes = shapes.as_array().unwrap();
+        assert_eq!(shapes.len(), 3, "{shapes:#?}");
+        // The top, the recess and the outline, largest first.
+        let kinds: Vec<(&str, f64)> = shapes
+            .iter()
+            .map(|s| {
+                (
+                    s["feature"]["kind"].as_str().unwrap(),
+                    s["feature"]["floor"].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(kinds, [("area", 5.0), ("outline", 1.0), ("area", 3.0)]);
+        // The recess, as a DesignRegion has it but for its id and layer.
+        assert_eq!(
+            shapes[2],
+            serde_json::json!({
+                "outer": [[23.0, 37.0], [23.0, 33.0], [27.0, 33.0], [27.0, 37.0]],
+                "holes": [],
+                "feature": { "model": 3, "key": "area@5.00,5.00,2.00", "kind": "area", "top": 5.0, "floor": 3.0 },
+            })
+        );
+        assert_eq!(shapes[0]["feature"]["open"], 6.0);
+        assert!(shapes[0]["feature"].get("top").is_none());
+        // What the core refuses, in words, and what is no model.
+        let said = model_features_of(&part, placed, 0.0).unwrap_err();
+        assert!(said.contains("into the waste"), "{said}");
+        let said = model_features_of(&part, "{}", 6.0).unwrap_err();
+        assert!(said.starts_with("Internal error: bad model data"), "{said}");
+        assert_eq!(model_features_of(&[], placed, 6.0).unwrap(), "[]");
+    }
+
+    #[test]
     fn a_steps_cuts_reach_the_page_as_the_core_has_them() {
         let text = include_str!("../../inlay-core/tests/fixtures/project-v6-model-shapes.json");
         let project = project::project_from_file_json(text).unwrap();
@@ -1041,15 +1127,27 @@ mod tests {
             serde_json::from_str(&step_cuts(&json, step).ok().unwrap().unwrap()).unwrap()
         };
         // Tied to the model: each shape from its top to its floor, mm below
-        // the surface of a stock 18 thick, 0.5 left above each floor.
+        // the surface of a stock 18 thick, 0.5 left above each floor and so
+        // each inner shape begun that much higher.
         assert_eq!(
             answer("m-pocket")["cuts"],
             serde_json::json!([
                 { "shape": 10, "start": 0.0, "depth": 11.5, "through": false, "side": "inside" },
-                { "shape": 11, "start": 12.0, "depth": 14.5, "through": false, "side": "inside" },
-                { "shape": 12, "start": 15.0, "depth": null, "through": true, "side": "inside" },
+                { "shape": 11, "start": 11.5, "depth": 14.5, "through": false, "side": "inside" },
+                { "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside" },
             ])
         );
+        // A shape with nothing to cut is kept, with why.
+        let mut thin = project.clone();
+        thin.base.thickness = 6.0;
+        let thin = serde_json::to_string(&thin).unwrap();
+        let cuts: serde_json::Value =
+            serde_json::from_str(&step_cuts(&thin, "m-pocket").ok().unwrap().unwrap()).unwrap();
+        assert_eq!(
+            cuts["cuts"][0]["nothingToCut"],
+            "Shape 10 has nothing to cut: its floor is not below its top."
+        );
+        assert!(cuts["cuts"][1].get("nothingToCut").is_none());
         // What keeps a step from being cut, in words.
         let lost = answer("m-lost");
         assert!(lost.get("cuts").is_none());

@@ -431,6 +431,8 @@ export interface ShapeCut {
   side?: Side;
   /** For a chamfer: how wide its bevel is seen from above. */
   width?: number;
+  /** Of a shape of a step tied to the model that has nothing to cut, why, in words. The step leaves it out with a warning. */
+  nothingToCut?: string;
 }
 
 /** The shapes cleared to a flat floor. */

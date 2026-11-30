@@ -77,7 +77,7 @@ const NOTHING: f64 = 1e-12;
 /// and no more: the flat end of a finely made dome is larger than a small
 /// floor, and only the kind of a face, which triangles do not carry, tells
 /// the two apart.
-const FLOOR_AREA: f64 = 1e-3;
+pub(crate) const FLOOR_AREA: f64 = 1e-3;
 
 /// How far past its own edge an area is looked at for a wall, mm. A wall
 /// thinner than this is rounding and closes nothing.
@@ -90,7 +90,7 @@ const OPENING: f64 = 0.1;
 
 /// The widest margin an area is carried into the waste by, mm: wider than
 /// any machine this app writes for.
-const MOST_MARGIN: f64 = 1000.0;
+pub const MOST_MARGIN: f64 = 1000.0;
 
 /// Where the edge `a`-`b` passes through `height`, seen from above. Worked
 /// out from the lower end whichever way the edge is run, so that the two
@@ -169,7 +169,7 @@ fn seen(triangle: &Triangle) -> Ring {
 ///
 /// Each area is looked at by itself, so that a sliver is not kept for lying
 /// beside a wide one.
-fn thick(regions: &[Region]) -> Vec<Region> {
+pub(crate) fn thick(regions: &[Region]) -> Vec<Region> {
     regions
         .iter()
         .flat_map(|region| {
@@ -264,7 +264,8 @@ impl Model {
     /// is carried `margin` mm from that edge into the waste, so that a round
     /// tool kept inside it leaves no wood in the corners at the open edge;
     /// `margin` is to be more than the tool's radius. It is not carried
-    /// past a wall, however thin. Areas that meet in the waste are one.
+    /// over a wall, nor past one thicker than [`EDGE`], which thinner is
+    /// rounding. Areas that meet in the waste are one.
     ///
     /// From the model's top up this is its whole footprint grown by the
     /// margin: what a facing clears. Below its lowest floor only the ways
@@ -297,8 +298,20 @@ impl Model {
             .into_iter()
             .filter(|strip| strip.area() > EDGE * OPENING)
             .collect();
+        // Cut to the ground's edge, the waste meets the areas edge to edge,
+        // and once the model is turned the rounding of the merging can leave
+        // a hair between the two that keeps the waste a piece of its own. So
+        // it is grown back over the edge by EDGE, which no hair is as wide
+        // as, but neither further out nor over what rises above the height:
+        // it overlaps the areas it meets, and a wall thinner than EDGE, which
+        // is rounding and closes nothing.
         let waste = if margin > EDGE {
-            self.leaving(&offset(&openings, margin - EDGE))
+            let grown = offset(&openings, margin - EDGE);
+            offset(&self.leaving(&grown), EDGE)
+                .iter()
+                .flat_map(|piece| intersection(piece, &grown))
+                .flat_map(|piece| difference(&piece, &rising))
+                .collect()
         } else {
             Vec::new()
         };
@@ -342,6 +355,16 @@ impl Model {
     /// seen from above. Lowest first. Each is the height of the floor's
     /// highest corner, so that all of the floor counts as at it.
     pub fn flat_heights(&self) -> Vec<f64> {
+        self.flat_floors()
+            .into_iter()
+            .map(|(height, _)| height)
+            .collect()
+    }
+
+    /// The heights of [`Model::flat_heights`], each with its floors as
+    /// [`Model::floors_at`] gives them, which finding the heights works out
+    /// anyway.
+    pub fn flat_floors(&self) -> Vec<(f64, Vec<Region>)> {
         let mut level: Vec<(f64, f64)> = self
             .triangles
             .iter()
@@ -363,10 +386,9 @@ impl Model {
         heights
             .into_iter()
             .rev()
-            .filter(|&(height, covers)| {
-                covers >= FLOOR_AREA && total_area(&self.floors_at(height)) >= FLOOR_AREA
-            })
-            .map(|(height, _)| height)
+            .filter(|&(_, covers)| covers >= FLOOR_AREA)
+            .map(|(height, _)| (height, self.floors_at(height)))
+            .filter(|(_, floors)| total_area(floors) >= FLOOR_AREA)
             .collect()
     }
 }
@@ -938,6 +960,37 @@ mod tests {
         let most = 10.0 * 30.0 + (10.0 + 30.0 + 10.0) * MARGIN + std::f64::consts::PI * 9.0;
         let got = area.region.area();
         assert!(got > most * 0.995 && got <= most + 1e-6, "{got} of {most}");
+    }
+
+    #[test]
+    fn a_step_open_to_the_side_runs_into_the_waste_however_the_part_is_turned() {
+        // Turned, the waste beside the step and the step itself came out of
+        // the merging a hair apart: the waste was a piece of its own, and the
+        // step stopped at the part's edge, where a round tool leaves wood in
+        // the corners.
+        let straight = sum(&areas(&rebate(), 6.0, MARGIN));
+        for degrees in [43.0_f64, 57.0, 141.0, 330.0, 1.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let turned: Vec<Triangle> = rebate()
+                .iter()
+                .map(|t| {
+                    t.map(|p| {
+                        [
+                            p[0] * cos - p[1] * sin + 13.37,
+                            p[0] * sin + p[1] * cos + 4.2,
+                            p[2],
+                        ]
+                    })
+                })
+                .collect();
+            let areas = areas(&turned, 6.0, MARGIN);
+            assert_eq!(areas.len(), 1, "{degrees}: {areas:?}");
+            assert!(areas[0].open);
+            assert!(
+                (areas[0].region.area() - straight).abs() < 0.01 * straight,
+                "{degrees}"
+            );
+        }
     }
 
     #[test]
