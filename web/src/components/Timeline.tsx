@@ -25,6 +25,7 @@ export function useWorkOut() {
   const workOut = async (at?: number) => {
     try {
       const result = await stockOf(project);
+      // Worked out to be looked at: nothing is recorded of what the steps cut, which is for files asked for.
       dispatch({ type: "setTimeline", timeline: { project, result, errors: [] } });
       dispatch({ type: "setTimelineAt", at: at ?? result.steps.length });
     } catch (e) {

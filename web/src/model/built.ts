@@ -1,0 +1,151 @@
+// What a step tied to the model cut when it was last generated, and what it
+// cuts otherwise now. Each time files are asked for, the project records, in
+// the step, each shape's start and end as the core says them (`recorded`),
+// with the stock's thickness then; the core then says of a cut that differs
+// what it was (`was`, and `wasThrough`), and the build says so once among
+// its notes. Free of the window and the core, so that it can be tested.
+
+import type { Design, Project, ShapeCut, Step, StockTimeline, Task } from "../core/types";
+import { fmt } from "../state/model";
+import { canTie, tieOf } from "./tie";
+
+const mm = (value: number) => fmt(Math.round(value * 100) / 100);
+const r3 = (value: number) => Math.round(value * 1000) / 1000;
+
+/** By shape id: where its cut started and ended, mm below the surface, the stock's thickness for a cut right through. */
+export type BuiltPairs = Record<string, [number, number]>;
+
+/** The pairs the core gives for a generated step, for its present shapes only: an id given again after a shape is deleted would otherwise be spoken for. */
+export function builtFrom(step: Pick<Step, "regionIds">, cuts: readonly ShapeCut[]): BuiltPairs {
+  const out: BuiltPairs = {};
+  for (const cut of cuts) {
+    if (!step.regionIds.includes(cut.shape) || !Array.isArray(cut.recorded)) continue;
+    out[String(cut.shape)] = [cut.recorded[0], cut.recorded[1]];
+  }
+  return out;
+}
+
+const samePairs = (a: BuiltPairs | undefined, b: BuiltPairs): boolean => {
+  const [x, y] = [Object.entries(a ?? {}), Object.entries(b)];
+  return x.length === y.length && x.every(([id, pair]) => b[id] !== undefined && b[id][0] === pair[0] && b[id][1] === pair[1]);
+};
+
+/** Of a step's record, the shapes it still holds that are in the drawing: an id given again after a shape is deleted would otherwise be spoken for. */
+const keptOf = (pairs: BuiltPairs, step: Pick<Step, "regionIds">, design: Design | null) =>
+  Object.fromEntries(Object.entries(pairs).filter(([id]) => step.regionIds.includes(Number(id)) && (!design || design.regions.some((r) => r.id === Number(id)))));
+
+/**
+ * The project with `built` written into its tied steps, by step id, each for the step's present shapes only, with `stock`, the
+ * thickness of the stock they were cut in. The project itself where nothing changes: a step not there, not tied, or holding these
+ * pairs, of this stock, already.
+ */
+export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number): Project {
+  let changed = false;
+  const steps = project.steps.map((step) => {
+    const pairs = built[step.id];
+    const tie = tieOf(step);
+    if (!pairs || !tie || !canTie(step.task)) return step;
+    const kept: BuiltPairs = keptOf(pairs, step, project.design);
+    if (samePairs(tie.built, kept) && tie.builtStock === stock) return step;
+    changed = true;
+    return { ...step, task: { ...step.task, fromModel: { ...tie, built: kept, builtStock: stock } } } as Step;
+  });
+  return changed ? { ...project, steps } : project;
+}
+
+/**
+ * The project with each tied step's record held to the shapes the step holds and the drawing has: for wherever a shape leaves a
+ * step or the drawing. The project itself where nothing changes.
+ */
+export function withBuiltPruned(project: Project): Project {
+  let changed = false;
+  const steps = project.steps.map((step) => {
+    const tie = tieOf(step);
+    if (!tie?.built || !canTie(step.task)) return step;
+    const kept = keptOf(tie.built, step, project.design);
+    if (Object.keys(kept).length === Object.keys(tie.built).length) return step;
+    changed = true;
+    return { ...step, task: { ...step.task, fromModel: { ...tie, built: kept } } } as Step;
+  });
+  return changed ? { ...project, steps } : project;
+}
+
+/** Of two numbers that differ, the old as it reads differently from the new: to two decimals, or three where two read the same. */
+function oldNumber(old: number, now: number): string {
+  return mm(old) !== mm(now) ? mm(old) : fmt(r3(old));
+}
+
+/** Where a cut ends now, mm below the surface: as the core records it, else its depth. */
+const endNow = (cut: ShapeCut): number => (Array.isArray(cut.recorded) ? cut.recorded[1] : (cut.depth ?? cut.start));
+
+/** From where to where a pair cut, as the rows say it: "2 to 5 mm", "through", "2 mm to through". `through`: as the core says it went. */
+export function pairWords(pair: readonly [number, number], through: boolean, start = mm(pair[0]), end = mm(pair[1])): string {
+  if (through) return pair[0] > 0.0005 ? `${start} mm to through` : "through";
+  return `${start} to ${end} mm`;
+}
+
+/**
+ * What a row adds where its cut is not as when the step was last generated: "was 5" where only the end moved, "was through", or
+ * the whole of what it was, "was 2 to 5 mm", where the start moved too, each number to as many decimals as it takes to read
+ * otherwise than now; with the sentence for its title. For a chamfer, whose numbers are its edge's and not those of its row,
+ * "changed", the numbers in the title alone. Nothing for a cut as it was, nor for one that went through and goes through from
+ * where it started, whatever the stock's thickness then and now.
+ */
+export function wasWords(cut: ShapeCut, type?: Task["type"]): { text: string; title: string } | null {
+  if (!Array.isArray(cut.was)) return null;
+  const [start, end] = cut.was;
+  const through = cut.wasThrough === true;
+  const sameStart = Math.abs(start - cut.start) <= 0.001 && !cut.nothingToCut;
+  if (sameStart && through && cut.through) return null;
+  const then = pairWords(cut.was, through, oldNumber(start, cut.start), oldNumber(end, endNow(cut)));
+  const title = `When the step was last generated, this shape was cut ${then}${through ? "" : " below the surface"}: generate it again for files that cut it as it is now.`;
+  if (type === "chamfer") return { text: "changed", title };
+  const text = sameStart ? (through ? "was through" : `was ${oldNumber(end, endNow(cut))}`) : `was ${then}`;
+  return { text, title };
+}
+
+/** The cuts that read otherwise than when the step was last generated: see `wasWords`. */
+export const changedCuts = (cuts: readonly ShapeCut[]): ShapeCut[] => cuts.filter((cut) => wasWords(cut) !== null);
+
+/** The mark of a step's line where shapes of it cut otherwise than when it was last generated, with its sentence. */
+export function changedMark(changed: number): { text: string; title: string } | null {
+  if (changed === 0) return null;
+  return {
+    text: "changed",
+    title: `${changed === 1 ? "1 shape cuts" : `${changed} shapes cut`} otherwise than when the step was last generated: generate it again for files that cut ${changed === 1 ? "it" : "them"} as ${changed === 1 ? "it is" : "they are"} now.`,
+  };
+}
+
+/** The steps a taking of the stock through the list made files of: each with no error, a file of its own, and that file made. */
+export function stepsBuiltIn(result: Pick<StockTimeline, "steps" | "files">): string[] {
+  return result.steps.filter((s) => !s.byHand && !s.suppressed && s.errors.length === 0 && s.file !== null && result.files[s.file]?.built).map((s) => s.stepId);
+}
+
+/** Whether a step was generated tied to the model and has a record of what it cut: only such a step can have changed since. */
+export const wasGenerated = (step: Pick<Step, "task">): boolean => Object.keys(tieOf(step)?.built ?? {}).length > 0;
+
+/** The steps of a project the core is to be asked of whether they changed since they were last generated: those with a record. */
+export const stepsToAsk = (project: Pick<Project, "steps">): string[] => project.steps.filter(wasGenerated).map((step) => step.id);
+
+/** Whether two counts of changed shapes by step say the same, so that nothing is set where nothing changed. */
+export function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  return a.size === b.size && [...a].every(([id, n]) => b.get(id) === n);
+}
+
+/**
+ * For agents, the shapes of a tied step that cut otherwise than when it was last generated: each with what it was cut from and to
+ * then, and what it is cut from and to now, null where it has nothing to cut now; "through" as the core says it.
+ */
+export function changedSinceBuilt(cuts: readonly ShapeCut[]) {
+  return changedCuts(cuts).map((cut) => ({
+    shape: cut.shape,
+    was: { from: r3(cut.was![0]), to: cut.wasThrough ? ("through" as const) : r3(cut.was![1]) },
+    now: cut.nothingToCut || cut.recorded === null ? null : { from: r3(cut.start), to: cut.through ? ("through" as const) : r3(endNow(cut)) },
+  }));
+}
+
+/** The notes of a file that say what of its steps cut otherwise than when they were last generated: for where the files are taken. */
+export const changedNotes = (notes: readonly string[]): string[] => notes.filter((note) => CHANGED_NOTE.test(note));
+
+/** What the core's note of a step that cuts otherwise than when it was last generated says: its first words, or that the stock's thickness changed. */
+export const CHANGED_NOTE = /Since it was last generated:|[Tt]he stock is [\d.]+ mm thick, was [\d.]+/;

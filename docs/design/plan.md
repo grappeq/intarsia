@@ -2577,3 +2577,51 @@ and one on the page.
   its bottom rises in the stock; the panel does not yet say before a file is made that
   no bit of the tool list fits an edge, the build says it; and a real part's bevels as
   another CAD writes them were not tried.
+
+### 3D: a step says what changed since it was last generated (2026-11-30)
+
+Slice 3.8, the last of stage 3 of [the 3D plan](3d-plan.md).
+
+- **What a step tied to the model cut is remembered each time its files are asked for**,
+  in the project, in the step: each shape's start and end, and the stock's thickness
+  they were cut in. Where a shape now cuts otherwise, its row says what it was, the
+  step is marked in the list, and the Export tab says it beside the file. Generating
+  again clears it, as the owner decided, and that build says once among its notes what
+  had changed, the stock's thickness first where that did.
+- **Only asking for files counts**: Generate, a step's file from its menu, a download,
+  and an agent's build. The stock step by step and the Export tab work the stock out by
+  themselves when they are shown, and that records nothing, so that a mark is not
+  cleared by a look.
+- **Writing it does not make fresh files look out of date.** Files are out of date when
+  the project is another than the one they were made from, and the record changes the
+  project: it is written in one action that takes the made files along. A record of a
+  build that began before the latest one is not taken.
+- **A record leaves with its shape**, when the shape leaves the step or the drawing,
+  since a number is given again to another shape.
+- **A chamfer's rows say when no bit fits an edge**: no V-bit of the tool list for a
+  bevel's angle, no bit for a rounding's radius, or that another bit of the list would,
+  judged as the core judges.
+- Tried in the running app: a pocket generated, then given half a millimetre to leave,
+  read what it was beside what it is, and after another Generate said it once and no
+  more, with its files not out of date.
+- Tried by a tester and read by a reviewer. The G-code of every tied step was the same
+  with a record, without one and with another. What they found and was mended: a cut
+  right through was kept as the stock's thickness with nothing to say that it went
+  through, so that a thicker stock made it "now goes right through" and a thinner one
+  made a blind cut "no longer" do so; an older build that finished late recorded over a
+  newer one; a record outlived its shape and spoke for the next one given its number;
+  the stock was cut again from the first tied step after every record, 609 ms where it
+  had been 8, since a kept step was known by its whole text; opening a view cleared the
+  mark and threw the note away unseen; every step was asked of the core at every change
+  of the project; and a chamfer's row said "1.5 wide, was 5".
+- Known and left: the mends were checked by their own tests, not by a second pass; a
+  shape that had nothing to cut when the step was last generated and has a cut now is
+  not marked, as one added since is not; every Generate that changes what was cut keeps
+  the project, so that two windows on one project can meet the question of which to
+  keep; and a step that undo brings back comes with its older record.
+
+With this stage 3 is built. Its thirteen slices each went through a tester and a reviewer,
+the cutting ones on the stronger model, and the files of drawn shapes were held by hashes
+throughout, on Windows and on Linux. What stage 3 leaves: the first part on the machine;
+the cutting to the model's surface, the ball end mill and the check against the model,
+which are stages 4 to 7; and what the roadmap names beside them.

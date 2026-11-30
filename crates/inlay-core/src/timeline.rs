@@ -433,7 +433,15 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
     // What a step's outcome hangs on: everything that is not a step, then
     // every step up to it. A glue-up or a sawing also hangs on its inlay,
     // wherever in the list that is.
-    let text = |step: &Step| serde_json::to_string(step).unwrap_or_default();
+    // What a step was last generated as changes nothing it cuts: kept by
+    // without it.
+    let text = |step: &Step| {
+        let cut = Step {
+            from_model: step.from_model.as_ref().map(|f| f.as_cut()),
+            ..step.clone()
+        };
+        serde_json::to_string(&cut).unwrap_or_default()
+    };
     let base = {
         let mut bare = project.clone();
         bare.steps.clear();
@@ -2392,5 +2400,30 @@ mod tests {
         assert_eq!(of(&changed, Stage::List), vec![2, 3]);
         assert_eq!(of(&changed, Stage::Build), vec![2]);
         assert_eq!(of(&changed, Stage::Plug), Vec::<u32>::new());
+    }
+
+    /// A Generate writes what a step tied to the model cut, `built` and the
+    /// stock it was taken in, into the step: the stock is not taken through
+    /// the list again for it, nor are the steps' files made again; a change
+    /// to what the step cuts still is. If this fails, every Generate makes
+    /// the next export or joined file work out the whole list again.
+    #[test]
+    fn what_a_step_was_last_generated_as_is_not_worked_out_again() {
+        let mut p = crate::project::tests::sample_with_model_shapes();
+        let mut cache = Cache::default();
+        let first = timeline_with(&p, &mut cache).unwrap();
+        assert!(cache.redone > 0);
+        let builds = cache.builds.len();
+        let tie = p.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap();
+        tie.built = [(10, [0.0, 9.0])].into();
+        tie.built_stock = Some(12.0);
+        let again = timeline_with(&p, &mut cache).unwrap();
+        assert_eq!(cache.redone, 0);
+        assert_eq!(cache.builds.len(), builds);
+        assert_eq!(again, first);
+        // What it cuts, changed: worked out again from it on.
+        p.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().leave = 1.0;
+        timeline_with(&p, &mut cache).unwrap();
+        assert!(cache.redone > 0);
     }
 }

@@ -5,9 +5,11 @@
 
 import { useEffect, useState } from "react";
 import { core } from "../core/client";
-import type { FromModel, Step } from "../core/types";
+import type { Feature, FromModel, Step } from "../core/types";
 import { cutTable, sayingsByShape, type CutsAnswer } from "../model/cuts";
 import { lostShapes, tieOf, withTie, withoutLost } from "../model/tie";
+import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
+import { chosenBit, edgeFit } from "../model/edgeBits";
 import { fmt } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { HelpTip } from "./HelpTip";
@@ -45,9 +47,49 @@ export function useStepCuts(step: Step, on: boolean): KnownCuts {
   return { answer: mine?.answer ?? null, fresh: mine?.project === project };
 }
 
+/** How long the project is to stay as it is before the core is asked which steps changed since they were generated, ms: not at every move of a drag. */
+const CHANGED_AFTER = 333;
+
+const NONE: ReadonlyMap<string, number> = new Map();
+
+/**
+ * By step id, how many shapes of each step generated tied to the model cut otherwise than when it was last generated, as the core
+ * says it, for the list's lines. Asked only of the steps with a record (`stepsToAsk`), and not at all where none has one, a third
+ * of a second after the project last changed; an answer for an older project is dropped, and nothing is set where nothing changed.
+ * A step the core refuses or fails on counts none.
+ */
+export function useChangedSteps(): ReadonlyMap<string, number> {
+  const { project } = useApp();
+  const [changed, setChanged] = useState<ReadonlyMap<string, number>>(NONE);
+  const keep = (next: ReadonlyMap<string, number>) => setChanged((was) => (sameCounts(was, next) ? was : next));
+  useEffect(() => {
+    const ids = stepsToAsk(project);
+    if (ids.length === 0) {
+      keep(NONE);
+      return;
+    }
+    let current = true;
+    const timer = setTimeout(() => {
+      void Promise.all(
+        ids.map((id) =>
+          core
+            .call("stepCuts", project, id)
+            .then((answer) => [id, answer && "cuts" in answer ? changedCuts(answer.cuts).length : 0] as const)
+            .catch(() => [id, 0] as const),
+        ),
+      ).then((counts) => current && keep(new Map(counts.filter(([, n]) => n > 0))));
+    }, CHANGED_AFTER);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [project]);
+  return changed;
+}
+
 /** The leave field, the open edges' choice and the rows. `said`: what the last files of the step said, for a mark beside a row they name. */
 export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts; said: string[] }) {
-  const { project } = useApp();
+  const { project, tools } = useApp();
   const dispatch = useDispatch();
   const tie = tieOf(step);
   if (!tie) return null;
@@ -59,13 +101,17 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     if (next.openEdges !== "inside") delete next.openEdges;
     dispatch({ type: "updateStep", id: step.id, update: (j) => withTie(j, next) });
   };
-  const table = cutTable(step, design, known.answer, known.fresh, project.base.thickness);
+  // A chamfer's edges, held against the bits of the tool list and the step's own, as the core holds them when it builds the step.
+  const chosen = step.task.type === "chamfer" ? chosenBit(step.task.toolId, project, tools) : undefined;
+  const fitOf = step.task.type === "chamfer" ? (feature: Feature | undefined) => edgeFit(feature?.edge, tools, chosen, project.base.material) : undefined;
+  const table = cutTable(step, design, known.answer, known.fresh, project.base.thickness, fitOf);
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
   const parts = [...new Set(step.regionIds.map((id) => regions.get(id)?.feature?.model).filter((m): m is number => m !== undefined))]
     .map((id) => design?.models?.find((m) => m.id === id)?.name)
     .filter((name): name is string => name !== undefined);
   const lost = lostShapes(step, design);
-  const marks = sayingsByShape(said);
+  // The tools' names, which a sentence gives in quotes and which may hold "shape 3" or an inch mark of their own.
+  const marks = sayingsByShape(said, [...tools, ...project.tools].map((tool) => tool.name));
   // What is left above the floors is for floors: a chamfer shapes its edge whole. The open edges are a pocket's and a contour's.
   const leaves = step.task.type !== "chamfer";
   const open = (step.task.type === "pocket" || step.task.type === "contour") && step.regionIds.some((id) => regions.get(id)?.feature?.open !== undefined);
@@ -88,7 +134,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
             {table.rows.map((row) => {
               const notes = marks.get(row.shape) ?? [];
               return (
-                <tr key={row.shape} className={row.nothing || row.lost ? "off" : undefined}>
+                <tr key={row.shape} className={[row.nothing || row.lost ? "off" : "", row.changed ? "changed" : "", row.unfit ? "warn" : ""].filter(Boolean).join(" ") || undefined}>
                   <td>{row.shape}</td>
                   <td title={row.title}>
                     {row.text}

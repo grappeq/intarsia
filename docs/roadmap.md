@@ -165,10 +165,9 @@ stage leaves this list when its lines there are all ticked. In the order propose
 - Stage 2: models are kept wherever projects are, in a folder and on a server, synced and
   swept there. Done.
 - Stage 3: the areas at a part's flat heights, its outline, holes and edges become shapes
-  with heights for the pocket, contour, drilling and chamfer that are there. It is next.
-  Decisions 5 to 8 of the plan are taken: a step on a model's shapes is tied to the
-  model, each shape is cut to its own depth, and an area holds what is deeper inside it.
-  How such a step is written in the file is decided with the stage.
+  with heights, and a pocket, a contour, a drilling and a chamfer on them take their
+  heights from the model, each shape cut to its own. Built. What is left of it is the
+  owner's: a first part cut on the machine and measured against the drawing.
 - Stage 4: the stock as cut is checked against the model.
 - Stages 5 to 7, which can wait or be dropped: what those operations cannot make is
   cleared "to the model" by levels and finished with a ball end mill.

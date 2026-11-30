@@ -728,7 +728,8 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 |---|---|
 | `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and a chamfer, which shapes its edge whole, does not use it. Default 0; not written when 0. |
 | `openEdges` | Where the tool may go at the part's open edges, where an area runs out to its side. `outside` (default): past the edge into the waste, as far as the area runs into it, so that what a round bit leaves at the end of its run falls there. `inside`: within the part, as where another part or a clamp lies beside it; what the bit leaves stands at the open end. Not written when `outside`. |
-| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
+| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
+| `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
 
 A step tied to the model with none of these is written `"fromModel": {}`.
 

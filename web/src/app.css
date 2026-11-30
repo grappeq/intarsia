@@ -4712,6 +4712,16 @@ select.tool-number {
 .cut-table .mark {
   margin-left: 8px;
 }
+/* A shape cut otherwise than when the step was last generated, or an edge no bit of the step or the list cuts. */
+.cut-table tr.changed td:last-child,
+.cut-table tr.warn td:last-child {
+  color: var(--warn);
+}
+/* A step's line whose shapes cut otherwise than when it was last generated. */
+.job .mark.changed {
+  grid-column: 2;
+  font-size: 12px;
+}
 /* Rows of the project as it was, while what is cut in the project as it is now is worked out. */
 .cut-table.dim,
 .hint.dim {

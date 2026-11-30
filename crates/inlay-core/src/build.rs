@@ -958,7 +958,18 @@ pub fn build_with(
         gcode,
         before,
         warnings,
-        notes,
+        // What the step cuts otherwise than when it was last generated, for
+        // the user to see: not a fault.
+        notes: {
+            let mut notes = notes;
+            if let Some(changed) = cuts
+                .as_ref()
+                .and_then(|cuts| crate::heights::since_built(step, cuts, project.base.thickness))
+            {
+                notes.push(changed);
+            }
+            notes
+        },
         program,
         interpreted,
         pocket,

@@ -6,6 +6,7 @@ import type { Design, Feature, ShapeCut, Step, Task } from "../core/types";
 import { fmt } from "../state/model";
 import { shapeKinds } from "./tie";
 import { bitAngle } from "./features";
+import { wasWords } from "./built";
 
 const mm = (value: number) => fmt(Math.round(value * 100) / 100);
 
@@ -18,6 +19,16 @@ export interface CutRow {
   nothing?: boolean;
   /** Not in the part as it stands now: cut by nothing. */
   lost?: boolean;
+  /** Cut otherwise than when the step was last generated: the row says what it was. */
+  changed?: boolean;
+  /** Of an edge: no bit of the tool list cuts it, or the step's bit does not and another would. */
+  unfit?: boolean;
+}
+
+/** What a row of an edge adds of the bits that cut it: see `edgeFit`. */
+export interface FitWords {
+  text: string;
+  title: string;
 }
 
 /** From where to where a cut goes, mm below the surface: "2 to 5 mm", "through", "2 mm to through". */
@@ -34,9 +45,24 @@ const titled = (...titles: (string | undefined)[]) => {
 
 /**
  * The row of a shape a step cuts, by the kind of step, in stock `thickness` mm thick. A cut that starts above the part's wood, as
- * it does where a step leaves wood on the floor round the shape, says so in its title, and by how much.
+ * it does where a step leaves wood on the floor round the shape, says so in its title, and by how much. A cut that is not as when
+ * the step was last generated says what it was ("was 5"); `fit`, of an edge, what of the bits of the tool list cuts it.
  */
-export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number): CutRow {
+export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null): CutRow {
+  const row = rowOf(cut, feature, type, thickness);
+  const was = wasWords(cut, type);
+  const added = [was, fit ?? null].filter((one): one is FitWords => one !== null);
+  if (added.length === 0) return row;
+  return {
+    ...row,
+    text: [row.text, ...added.map((one) => one.text)].join(", "),
+    title: [row.title, ...added.map((one) => one.title)].filter((t) => t).join(" "),
+    ...(was ? { changed: true } : {}),
+    ...(fit ? { unfit: true } : {}),
+  };
+}
+
+function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number): CutRow {
   const shape = cut.shape;
   if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true };
   const wood = feature ? Math.max(0, thickness - (feature.top ?? thickness)) : cut.start;
@@ -100,14 +126,17 @@ export interface CutTable {
  * a row to a shape that says what the shape is, with the core's refusal, or what it said when it failed. `fresh`: the answer is for
  * the project as it is now.
  */
-export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design | null, answer: CutsAnswer | null, fresh: boolean, thickness: number): CutTable {
+export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design | null, answer: CutsAnswer | null, fresh: boolean, thickness: number, fitOf?: (feature: Feature | undefined) => FitWords | null): CutTable {
   const dim = answer !== null && !fresh;
   if (answer && "cuts" in answer) {
     const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
     const type = step.task.type;
     return {
       heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "From · to, mm deep",
-      rows: answer.cuts.map((cut) => cutRow(cut, regions.get(cut.shape)?.feature, type, thickness)),
+      rows: answer.cuts.map((cut) => {
+        const feature = regions.get(cut.shape)?.feature;
+        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature));
+      }),
       dim,
       said: [],
     };
@@ -126,20 +155,26 @@ export function deepestCut(cuts: readonly ShapeCut[], thickness: number, through
   return depths.length > 0 ? Math.max(...depths) : null;
 }
 
-/** The shapes a sentence of the core names: "shape 12", "shapes 10, 11 and 12". After "shape" comes one number; a list only after "shapes". */
-export function shapesNamed(sentence: string): number[] {
+/**
+ * The shapes a sentence of the core names: "shape 12", "shapes 10, 11 and 12". After "shape" comes one number; a list only after
+ * "shapes". The tools' names, `toolNames`, are the user's words, which a sentence gives in quotes and which may hold "shape 3" or
+ * an inch mark of their own: they are taken out by name first, the longest first, and nothing else is.
+ */
+export function shapesNamed(sentence: string, toolNames: readonly string[] = []): number[] {
   const out: number[] = [];
   const add = (id: string) => {
     if (!out.includes(Number(id))) out.push(Number(id));
   };
-  for (const found of sentence.matchAll(/\b[Ss]hapes (\d+(?:, \d+)* and \d+)/g)) for (const id of found[1].split(/, | and /)) add(id);
-  for (const found of sentence.matchAll(/\b[Ss]hape (\d+)\b/g)) add(found[1]);
+  let said = sentence;
+  for (const name of [...new Set(toolNames)].filter((n) => n.length > 0).sort((a, b) => b.length - a.length)) said = said.split(`"${name}"`).join('""');
+  for (const found of said.matchAll(/\b[Ss]hapes (\d+(?:, \d+)* and \d+)/g)) for (const id of found[1].split(/, | and /)) add(id);
+  for (const found of said.matchAll(/\b[Ss]hape (\d+)\b/g)) add(found[1]);
   return out;
 }
 
-/** The sentences that name each shape, by shape: for a mark beside its row. */
-export function sayingsByShape(texts: readonly string[]): Map<number, string[]> {
+/** The sentences that name each shape, by shape: for a mark beside its row. `toolNames`: see `shapesNamed`. */
+export function sayingsByShape(texts: readonly string[], toolNames: readonly string[] = []): Map<number, string[]> {
   const out = new Map<number, string[]>();
-  for (const text of texts) for (const id of shapesNamed(text)) out.set(id, [...(out.get(id) ?? []), text]);
+  for (const text of texts) for (const id of shapesNamed(text, toolNames)) out.set(id, [...(out.get(id) ?? []), text]);
   return out;
 }

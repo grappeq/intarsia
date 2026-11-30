@@ -1218,6 +1218,27 @@ pub struct FromModel {
     /// shapes the step no longer has are kept, and mean nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub built: BTreeMap<u32, [f64; 2]>,
+    /// How thick the stock was when `built` was last written, mm: a cut
+    /// right through is kept as that thickness, which tells it from a blind
+    /// cut that ended there once the stock's thickness has changed. Missing
+    /// where `built` was written before it was kept, and then taken as the
+    /// stock's thickness now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_stock: Option<f64>,
+}
+
+impl FromModel {
+    /// The step as it is to be cut: what it was last generated as left out,
+    /// which changes nothing it cuts. What a step is kept by, wherever what
+    /// is worked out of it is kept, so that a Generate that writes `built`
+    /// does not make everything after it be worked out again.
+    pub fn as_cut(&self) -> FromModel {
+        FromModel {
+            built: BTreeMap::new(),
+            built_stock: None,
+            ..self.clone()
+        }
+    }
 }
 
 /// Where the tool of a step tied to the model may go at the part's open
@@ -1249,6 +1270,9 @@ impl FromModel {
             return Err("the wood left above the floors must be from 0 to 10 mm".into());
         }
         let most = PlacedModel::MOST_LENGTH;
+        if self.built_stock.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
+            return Err("the stock's thickness when last generated must be greater than 0".into());
+        }
         for (shape, [start, end]) in &self.built {
             let fine = start.is_finite() && end.is_finite() && 0.0 <= *start && start < end;
             if !(fine && *end <= most) {
@@ -3392,6 +3416,7 @@ pub(crate) mod tests {
                     leave: 0.5,
                     open_edges: OpenEdges::Inside,
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
+                    built_stock: None,
                 },
             ),
             tied(

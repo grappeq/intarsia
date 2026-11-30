@@ -1,3 +1,5 @@
+import { CHANGED_NOTE } from "../model/built";
+
 // What a made file's messages are about, by how the core words them: each
 // kind with a short title and a 16 by 16 symbol, for a row of marks.
 
@@ -44,7 +46,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Too narrow for the plug", says: /too narrow for the plug to seat/, glyph: G.narrow },
   // Of a step tied to the model: a shape past the stock's edge, or of which nothing lies within it.
   { title: "Shapes outside the stock", says: /lie outside the stock|past the edge of the stock|lies (?:within|outside) the stock|kept within the stock/, glyph: G.outside },
-  { title: "Nothing to cut", says: /has nothing to cut|leaves nothing of shape/, glyph: G.unused },
+  // Not the note of what changed since a step was last generated, which may say that a shape has nothing to cut now.
+  { title: "Nothing to cut", says: /^(?!Since it was last generated:).*(?:has nothing to cut|leaves nothing of shape)/, glyph: G.unused },
   { title: "No tool fits a shape", says: /No end mill of the step fits in shape/, glyph: G.width },
   { title: "Short of an open edge", says: /past the part's open edges/, glyph: G.corner },
   { title: "Flute length unknown", says: /flute length of .* is unknown/, glyph: G.unknown },
@@ -64,6 +67,8 @@ export const CHECKS: NoteKind[] = [
   { title: "The facing starts in the wood", says: /into the wood at once/, glyph: G.plunge },
   { title: "Needs an end mill that cuts at its centre", says: /is plunged straight down/, glyph: G.plunge },
   { title: "Not drilled to full width", says: /drill's point is .* long, so a hole this shallow/, glyph: G.depth },
+  // A tied chamfer's round bit, which does not reach into a corner of an edge.
+  { title: "Left in the corners", says: /is left in its corners/, glyph: G.corner },
 ];
 /** A check the table does not know: its line is the core's sentence itself. */
 export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };
@@ -84,6 +89,8 @@ export const NOTES: NoteKind[] = [
   { title: "Hole depth", says: /The depth is that of|is drilled to (?:its point|[\d.]+ mm above its point)/, glyph: G.depth },
   { title: "Pecking", says: / at a time, its depth per pass/, glyph: G.peck },
   { title: "Layers", says: /bevels .* from one track/, glyph: G.layers },
+  // A step tied to the model whose shapes cut otherwise than when it was last generated: said once, by the Generate that records it.
+  { title: "Changed since last generated", says: CHANGED_NOTE, glyph: G.depth },
 ];
 export const OTHER_NOTE: NoteKind = { title: "Note", says: /./, glyph: G.info };
 

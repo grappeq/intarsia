@@ -42,6 +42,7 @@ import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
 import { chooseShape } from "../model/tie";
+import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import {
   DEFAULT_DRAW_OPTIONS,
   type DrawOptions,
@@ -162,6 +163,11 @@ export interface AppState {
   redo: Project[];
   /** The kind and time of the last change to the drawing, to fold a run of small ones into one undo step. */
   lastEdit: { tag: string; at: number } | null;
+  /**
+   * By step id: when the making of the files whose cuts were last recorded in the step began, as this page counts (`buildBegins`
+   * in work.ts). A recording of files begun earlier, which ends later, is not written over it. Not kept in the project.
+   */
+  builtBegun: Record<string, number>;
 }
 
 /** Everything generated for one inlay in one go: both files and their fit. */
@@ -255,7 +261,12 @@ export type Action =
     }
   | { type: "setActiveLayer"; id: number }
   | { type: "undoDrawing" }
-  | { type: "redoDrawing" };
+  | { type: "redoDrawing" }
+  /**
+   * What tied steps cut when their files were just generated, by step id, written into project `projectId`'s steps: see
+   * `recordBuilt` in work.ts. Not a step of the drawing to undo, and the files just made stay fresh.
+   */
+  | { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; stock: number; begun: number };
 
 /** The state before anything is loaded. */
 export const initial: AppState = {
@@ -296,6 +307,7 @@ export const initial: AppState = {
   undo: [],
   redo: [],
   lastEdit: null,
+  builtBegun: {},
 };
 
 /** Keeps the project's copies of the tools and the machine in step with its steps, the tool list and the machine. */
@@ -337,7 +349,7 @@ function withSnapshots(state: AppState): AppState {
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = step(state, action);
+  const next = withBuiltKept(state, step(state, action), action);
   // What was said of one view is not said on another, however the view changed:
   // an Undo on it would act on a view that is gone. An error stays until it is dismissed.
   return next.view !== state.view &&
@@ -346,6 +358,17 @@ export function reducer(state: AppState, action: Action): AppState {
     next.notice.kind === "info"
     ? { ...next, notice: null }
     : next;
+}
+
+/**
+ * The one place a tied step's record of what it cut is held to the shapes it holds and the drawing has, whatever took a shape out
+ * of a step or the drawing: a click, an agent, a deleted layer or part, an undo. Ids are given again after a shape is deleted, and
+ * an entry left for one would speak for a new one. Not on loading or opening a project, which is as its file has it.
+ */
+function withBuiltKept(before: AppState, next: AppState, action: Action): AppState {
+  if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
+  const project = withBuiltPruned(next.project);
+  return project === next.project ? next : { ...next, project };
 }
 
 function step(state: AppState, action: Action): AppState {
@@ -387,6 +410,7 @@ function step(state: AppState, action: Action): AppState {
         undo: [],
         redo: [],
         lastEdit: null,
+        builtBegun: {},
       });
     case "updateProject":
       return withSnapshots({ ...state, project: action.update(state.project) });
@@ -495,6 +519,20 @@ function step(state: AppState, action: Action): AppState {
       return { ...state, reconnects: state.reconnects + 1 };
     case "setOutput":
       return { ...state, output: action.output };
+    case "recordBuilt": {
+      if (action.projectId !== state.project.id) return state;
+      // A step whose files were made since this began, and recorded, keeps what those cut.
+      const later = (id: string) => (state.builtBegun[id] ?? -Infinity) > action.begun;
+      const built = Object.fromEntries(Object.entries(action.built).filter(([id]) => !later(id)));
+      if (Object.keys(built).length === 0) return state;
+      const builtBegun = { ...state.builtBegun, ...Object.fromEntries(Object.keys(built).map((id) => [id, action.begun])) };
+      const project = withBuilt(state.project, built, action.stock);
+      if (project === state.project) return Object.keys(built).every((id) => state.builtBegun[id] === action.begun) ? state : { ...state, builtBegun };
+      // Staleness is told by identity: what was made of the project as it was is of it as it is, the record aside. What was made
+      // of an older project stays stale. Undo and redo are left as they are: they keep the steps, and so what they cut when generated.
+      const repoint = <T extends { project: Project }>(made: T | null): T | null => (made && made.project === state.project ? { ...made, project } : made);
+      return { ...state, project, builtBegun, output: repoint(state.output), timeline: repoint(state.timeline) };
+    }
     case "setStage":
       return { ...state, stage: action.stage };
     case "setTimeline":

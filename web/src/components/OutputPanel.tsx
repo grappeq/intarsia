@@ -4,7 +4,7 @@ import { fmt, isInlay, missingFor, missingSettings, partName, partsOf, resolveTo
 import { stageMade } from "../state/route";
 import { useApp, useDispatch, type Stage } from "../state/store";
 import { tasks } from "../state/tasks";
-import { generateKey, isCancelled, remakeOutput } from "../state/work";
+import { buildBegins, builtByOutput, generateKey, isCancelled, recordBuilt, remakeOutput } from "../state/work";
 import { downloadText } from "../util/files";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
 import { cleanStatus, fileFacts, formatMinutes } from "./fileStatus";
@@ -41,8 +41,11 @@ export function useOutput(step: Step) {
     // Already being made: a second asking does not start it again.
     if (tasks.find(generateKey(step.id))) return;
     try {
+      const begun = buildBegins();
       const out = await remakeOutput(project, step, () => shown.current, (made) => dispatch({ type: "setOutput", output: made }));
       dispatch({ type: "setStage", stage: stageMade(out, want) });
+      // Generated: what the step cuts is recorded, and what it said of changes since is gone from its rows.
+      await recordBuilt(out.project, builtByOutput(out), dispatch, begun);
     } catch (e) {
       // Called off: what there was before is what there is, and nothing went wrong.
       if (!isCancelled(e)) throw e;

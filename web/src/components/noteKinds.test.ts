@@ -29,6 +29,9 @@ const SAID_CHECKS: [string, string][] = [
   ['"Ø3" is plunged straight down, which only an end mill that cuts at its centre can do. The holes have a flat floor.', "Needs an end mill that cuts at its centre"],
   ["The drill's point is 0.9 mm long, so a hole this shallow never gets as wide as the drill.", "Not drilled to full width"],
   ["The wood stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the wood at once.", "The facing starts in the wood"],
+  // A tied chamfer's round bit in the corners of an edge (slice 3.6's mends).
+  ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of wood: a round bit does not reach into a corner.", "Left in the corners"],
+  ["0.6 mm² of the rounding of shape 9 is left in its corners, up to 0.3 mm of wood: a round bit does not reach into a corner.", "Left in the corners"],
 ];
 
 const SAID_NOTES: [string, string][] = [
@@ -50,6 +53,13 @@ const SAID_NOTES: [string, string][] = [
   ["All 3 mm are cut above the stock's surface, and the cut ends 1 mm above it. The tool travels 9 mm above the surface.", "Above the surface"],
   ['"Ø3×12 Drill S3.175" drills 1 mm at a time, its depth per pass, and lifts out of the hole between to clear the chips.', "Pecking"],
   ['"60°" bevels 1.2 mm from one track, so this 3 mm bevel is cut in 3 layers, 6 times round each outline.', "Layers"],
+  // A step tied to the model generated again after its shapes changed (crates/inlay-core/src/heights.rs, slice 3.8).
+  ["Since it was last generated: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1 mm deeper.", "Changed since last generated"],
+  ["Since it was last generated: shape 12 now goes right through, was 16 mm deep.", "Changed since last generated"],
+  ["Since it was last generated: shape 10 has nothing to cut now.", "Changed since last generated"],
+  // The stock made of another thickness since, said by the core in the same note or in one of its own.
+  ["Since it was last generated: the stock is 20 mm thick, was 18; shape 12 now goes right through, was 16 mm deep.", "Changed since last generated"],
+  ["The stock is 20 mm thick, was 18.", "Changed since last generated"],
 ];
 
 describe("the kind of a file's message", () => {

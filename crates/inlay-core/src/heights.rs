@@ -6,6 +6,8 @@
 //! heights of its [`Feature`], measured from the stock's bottom, made into
 //! depths below the stock's surface.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use crate::project::{
@@ -67,6 +69,112 @@ impl ShapeCut {
             (None, false) => None,
         }
     }
+}
+
+/// Two numbers of a cut kept in `fromModel.built` are the same within this,
+/// mm: a thousandth, what the rounding of a model's numbers leaves.
+pub const SAME_CUT: f64 = 0.001;
+
+/// What `fromModel.built` held of a cut when its step was last generated,
+/// where that differs from what the cut is now by more than [`SAME_CUT`] in
+/// either number: `[start, end]`, mm below the surface. None where it is
+/// the same, where `built` does not know the shape (it was added since, or
+/// the step was never generated), and for a cut that has no depth of its
+/// own. A shape that had a cut and has nothing to cut now differs.
+///
+/// `then` is the stock's thickness `built` was taken in ([`built_in`]): a
+/// cut kept as ending there went right through, and a cut that went right
+/// through and goes through now has changed only where its start has.
+pub fn was(cut: &ShapeCut, built: &BTreeMap<u32, [f64; 2]>, thickness: f64, then: f64) -> Option<[f64; 2]> {
+    let before = *built.get(&cut.shape)?;
+    match cut.recorded(thickness) {
+        Some(now) => {
+            let start = (now[0] - before[0]).abs() > SAME_CUT;
+            let changed = if cut.through && went_through(before, then) {
+                start
+            } else {
+                start || (now[1] - before[1]).abs() > SAME_CUT
+            };
+            changed.then_some(before)
+        }
+        None if cut.nothing_to_cut.is_some() => Some(before),
+        None => None,
+    }
+}
+
+/// The stock's thickness a step's `built` was taken in: its `builtStock`,
+/// or, of a `built` written before that was kept, the stock's thickness now.
+pub fn built_in(from_model: &crate::project::FromModel, thickness: f64) -> f64 {
+    from_model.built_stock.unwrap_or(thickness)
+}
+
+/// Whether a cut kept in `built` went right through a stock `then` thick.
+pub fn went_through(before: [f64; 2], then: f64) -> bool {
+    (before[1] - then).abs() <= SAME_CUT
+}
+
+/// How many shapes the note of what changed names before it sums up the
+/// rest.
+const NAMED: usize = 4;
+
+/// What a step tied to the model cuts otherwise than when it was last
+/// generated, in one note, each shape once in the step's order: "Since it
+/// was last generated: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1
+/// mm deeper; shape 4 now goes right through, was 5 mm deep." Of more than
+/// five, four are named and the rest summed up ("and 7 more"). None where
+/// nothing changed, or the step was never generated.
+pub fn since_built(step: &Step, cuts: &[ShapeCut], thickness: f64) -> Option<String> {
+    let from_model = step.from_model.as_ref()?;
+    let built = &from_model.built;
+    let then = built_in(from_model, thickness);
+    let mm = millimetres;
+    let changed: Vec<String> = cuts
+        .iter()
+        .filter_map(|cut| {
+            let before = was(cut, built, thickness, then)?;
+            let n = cut.shape;
+            let Some(now) = cut.recorded(thickness) else {
+                return Some(format!("shape {n} has nothing to cut now"));
+            };
+            let start = match now[0] - before[0] {
+                d if d > SAME_CUT => Some(format!("starts {} mm deeper", mm(d))),
+                d if d < -SAME_CUT => Some(format!("starts {} mm higher", mm(-d))),
+                _ => None,
+            };
+            let through_before = went_through(before, then);
+            let end = match (cut.through, through_before) {
+                (true, false) => Some(format!("now goes right through, was {} mm deep", mm(before[1]))),
+                (false, true) => Some(format!("no longer goes right through: it is cut {} mm deep", mm(now[1]))),
+                (false, false) if (now[1] - before[1]).abs() > SAME_CUT => {
+                    Some(format!("is cut {} mm deep, was {}", mm(now[1]), mm(before[1])))
+                }
+                _ => None,
+            };
+            let said = match (start, end) {
+                (Some(s), Some(e)) => format!("{s} and {e}"),
+                (Some(s), None) => s,
+                (None, Some(e)) => e,
+                (None, None) => return None,
+            };
+            Some(format!("shape {n} {said}"))
+        })
+        .collect();
+    if changed.is_empty() {
+        return None;
+    }
+    let listed = if changed.len() > NAMED + 1 {
+        format!("{}; and {} more", changed[..NAMED].join("; "), changed.len() - NAMED)
+    } else {
+        changed.join("; ")
+    };
+    // The stock's own thickness first, and once, where it changed: each cut
+    // is then said by what it is in it and was in the other.
+    let stock = if (then - thickness).abs() > SAME_CUT {
+        format!("the stock is {} mm thick, was {}; ", mm(thickness), mm(then))
+    } else {
+        String::new()
+    };
+    Some(format!("Since it was last generated: {stock}{listed}."))
 }
 
 /// True for a shape of a model's part, which the app writes from the model.
@@ -1197,6 +1305,7 @@ mod tests {
                     .collect();
                 let from_model = FromModel {
                     built,
+                    built_stock: Some(p.base.thickness),
                     ..step.from_model.clone().unwrap()
                 };
                 from_model
@@ -1234,5 +1343,296 @@ mod tests {
         );
         // FromModel's defaults are its usual values.
         assert_eq!(FromModel::default().leave, 0.0);
+    }
+
+    /// The note of what the sample's tied pocket cuts otherwise than when it
+    /// was last generated, with `built` as given. Its cuts: shape 10 from 0
+    /// to 11.5, 11 from 11.5 to 14.5, 12 from 14.5 right through.
+    fn since(p: &Project, built: &[(u32, [f64; 2])]) -> Option<String> {
+        let mut p = p.clone();
+        step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().built = built.iter().copied().collect();
+        since_built(step_of(&p, "m-pocket"), &cuts(&p, "m-pocket"), p.base.thickness)
+    }
+
+    const AS_BUILT: [(u32, [f64; 2]); 3] = [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])];
+
+    fn but(changed: &[(u32, [f64; 2])]) -> Vec<(u32, [f64; 2])> {
+        AS_BUILT
+            .iter()
+            .map(|(id, cut)| changed.iter().find(|(c, _)| c == id).copied().unwrap_or((*id, *cut)))
+            .collect()
+    }
+
+    /// Each way a shape's cut can have changed since the step was last
+    /// generated, in its words; nothing said where nothing changed, where
+    /// the step was never generated, of a shape the step no longer holds
+    /// or one added since, or of less than a thousandth. If this fails, a
+    /// step tied to the model cuts deeper than the file the machine ran
+    /// last without a word, or says so when nothing changed.
+    #[test]
+    fn what_changed_since_a_step_was_generated_is_said() {
+        let p = sample_with_model_shapes();
+        let said = |changed: &[(u32, [f64; 2])]| since(&p, &but(changed));
+        assert_eq!(since(&p, &AS_BUILT), None);
+        assert_eq!(since(&p, &[]), None);
+        assert_eq!(said(&[(10, [0.0, 11.5004]), (11, [11.4996, 14.5])]), None);
+        // A shape gone from the step, and one added since.
+        assert_eq!(since(&p, &[(10, [0.0, 11.5]), (11, [11.5, 14.5]), (99, [1.0, 2.0])]), None);
+        let one = |changed: (u32, [f64; 2])| said(&[changed]).unwrap();
+        assert_eq!(one((10, [0.0, 10.5])), "Since it was last generated: shape 10 is cut 11.5 mm deep, was 10.5.");
+        assert_eq!(one((11, [10.5, 14.5])), "Since it was last generated: shape 11 starts 1 mm deeper.");
+        assert_eq!(one((11, [12.5, 14.5])), "Since it was last generated: shape 11 starts 1 mm higher.");
+        assert_eq!(
+            one((11, [11.0, 14.0])),
+            "Since it was last generated: shape 11 starts 0.5 mm deeper and is cut 14.5 mm deep, was 14."
+        );
+        assert_eq!(one((12, [14.5, 16.0])), "Since it was last generated: shape 12 now goes right through, was 16 mm deep.");
+        assert_eq!(
+            one((12, [14.0, 16.0])),
+            "Since it was last generated: shape 12 starts 0.5 mm deeper and now goes right through, was 16 mm deep."
+        );
+        assert_eq!(
+            said(&[(10, [0.0, 10.5]), (11, [10.5, 14.5])]).unwrap(),
+            "Since it was last generated: shape 10 is cut 11.5 mm deep, was 10.5; shape 11 starts 1 mm deeper."
+        );
+        // No longer right through: its floor raised off the part's bottom.
+        let mut blind = p.clone();
+        feature_mut(&mut blind, 12).floor = 1.0;
+        assert_eq!(
+            since(&blind, &AS_BUILT).unwrap(),
+            "Since it was last generated: shape 12 no longer goes right through: it is cut 16.5 mm deep."
+        );
+        // Nothing to cut now: its floor at its top.
+        let mut none = p.clone();
+        feature_mut(&mut none, 10).floor = 17.9;
+        assert_eq!(since(&none, &AS_BUILT).unwrap(), "Since it was last generated: shape 10 has nothing to cut now.");
+    }
+
+    /// More than five shapes changed: four named, the rest summed up; five,
+    /// all named. If this fails, the note of a large part runs on for a
+    /// screen.
+    #[test]
+    fn many_changed_shapes_are_summed_up() {
+        let mut p = sample_with_model_shapes();
+        let step = step_mut(&mut p, "m-pocket");
+        for (n, said) in [
+            (5, "Since it was last generated: shape 1 is cut 3 mm deep, was 2; shape 2 is cut 3 mm deep, was 2; shape 3 is cut 3 mm deep, was 2; shape 4 is cut 3 mm deep, was 2; shape 5 is cut 3 mm deep, was 2."),
+            (11, "Since it was last generated: shape 1 is cut 3 mm deep, was 2; shape 2 is cut 3 mm deep, was 2; shape 3 is cut 3 mm deep, was 2; shape 4 is cut 3 mm deep, was 2; and 7 more."),
+        ] {
+            step.from_model.as_mut().unwrap().built = (1..=n).map(|k| (k, [0.0, 2.0])).collect();
+            let cuts: Vec<ShapeCut> = (1..=n).map(|k| cut(k, 0.0, 3.0)).collect();
+            assert_eq!(since_built(step, &cuts, 18.0).unwrap(), said);
+        }
+        // A step never tied says nothing.
+        let untied = Step {
+            from_model: None,
+            ..step.clone()
+        };
+        assert_eq!(since_built(&untied, &[cut(1, 0.0, 3.0)], 18.0), None);
+    }
+
+    /// What `stepCuts` gives the page as `was`: what `built` held, where it
+    /// differs from the cut now. If this fails, the panel's "was" shows
+    /// against a shape that did not change, or not against one that did.
+    #[test]
+    fn was_is_what_built_held_where_it_differs() {
+        let built: BTreeMap<u32, [f64; 2]> = AS_BUILT.into_iter().collect();
+        let through = |shape: u32, start: f64| ShapeCut {
+            depth: None,
+            through: true,
+            ..cut(shape, start, 0.0)
+        };
+        // As it was.
+        assert_eq!(was(&cut(10, 0.0, 11.5), &built, 18.0, 18.0), None);
+        assert_eq!(was(&through(12, 14.5), &built, 18.0, 18.0), None);
+        assert_eq!(was(&cut(10, 0.0, 11.5009), &built, 18.0, 18.0), None);
+        // Its start, its depth, through to blind and blind to through.
+        assert_eq!(was(&cut(11, 11.0, 14.5), &built, 18.0, 18.0), Some([11.5, 14.5]));
+        assert_eq!(was(&cut(10, 0.0, 12.0), &built, 18.0, 18.0), Some([0.0, 11.5]));
+        assert_eq!(was(&cut(12, 14.5, 16.0), &built, 18.0, 18.0), Some([14.5, 18.0]));
+        assert_eq!(was(&through(10, 0.0), &built, 18.0, 18.0), Some([0.0, 11.5]));
+        // Nothing to cut now, where it had a cut.
+        let nothing = ShapeCut {
+            nothing_to_cut: Some("Shape 10 has nothing to cut.".into()),
+            ..cut(10, 0.0, -0.5)
+        };
+        assert_eq!(was(&nothing, &built, 18.0, 18.0), Some([0.0, 11.5]));
+        // Added since: nothing known of it.
+        assert_eq!(was(&cut(13, 0.0, 2.0), &built, 18.0, 18.0), None);
+        // A shape lost keeps the step from being cut at all, so there are
+        // no cuts to tell of.
+        let p = sample_with_model_shapes();
+        assert!(refused(&p, "m-lost").contains("not in the model's new file"));
+    }
+
+    /// The build of a tied step says what changed once, among its notes and
+    /// not its warnings; as built, and never generated, it says nothing;
+    /// and it writes nothing into `built`. If this fails, the files of a
+    /// changed model go to the machine without the word the owner asked
+    /// for, or a warning cries wolf at every generate.
+    #[test]
+    fn a_build_says_what_changed_among_its_notes() {
+        use crate::build::{build, Part};
+        let changed = "Since it was last generated: shape 10 is cut 11.5 mm deep, was 10.5.";
+        let with = |built: &[(u32, [f64; 2])]| {
+            let mut p = sample_with_model_shapes();
+            step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().built = built.iter().copied().collect();
+            let made = build(&p, "m-pocket", Part::Pocket).unwrap();
+            assert_eq!(step_of(&p, "m-pocket").from_model.as_ref().unwrap().built, built.iter().copied().collect());
+            made
+        };
+        let made = with(&but(&[(10, [0.0, 10.5])]));
+        assert_eq!(made.notes.iter().filter(|n| n.starts_with("Since it was last generated")).collect::<Vec<_>>(), [changed]);
+        assert!(!made.warnings.iter().any(|w| w.contains("Since it was last generated")));
+        for built in [&AS_BUILT[..], &[]] {
+            assert!(!with(built).notes.iter().any(|n| n.starts_with("Since it was last generated")));
+        }
+    }
+
+    /// A step as last generated in a stock `then` thick, with `built` as
+    /// given.
+    fn generated(p: &mut Project, id: &str, built: Vec<(u32, [f64; 2])>, then: Option<f64>) {
+        let tie = step_mut(p, id).from_model.as_mut().unwrap();
+        tie.built = built.into_iter().collect();
+        tie.built_stock = then;
+    }
+
+    /// What each cut of a step is recorded as now.
+    fn recorded_now(p: &Project, id: &str) -> Vec<(u32, [f64; 2])> {
+        cuts(p, id)
+            .iter()
+            .filter_map(|c| c.recorded(p.base.thickness).map(|r| (c.shape, r)))
+            .collect()
+    }
+
+    fn note(p: &Project, id: &str) -> Option<String> {
+        since_built(step_of(p, id), &cuts(p, id), p.base.thickness)
+    }
+
+    /// The stock made thicker or thinner since the step was last generated:
+    /// said first and once, and each cut by what it is now and was then; a
+    /// cut that went through and goes through, from where it started, says
+    /// nothing. If this fails, a cut that went right through is said to go
+    /// through now, or one that was blind to no longer go through, and the
+    /// user is told of changes that are none.
+    #[test]
+    fn a_changed_stock_is_said_and_each_cut_by_what_it_was_in_it() {
+        let mut p = sample_with_model_shapes();
+        for id in ["m-pocket", "m-contour"] {
+            let built = recorded_now(&p, id);
+            generated(&mut p, id, built, Some(18.0));
+        }
+        // Thicker, 18 to 20: shape 12 went through and goes through, 2 mm
+        // further down from its top.
+        p.base.thickness = 20.0;
+        assert_eq!(
+            note(&p, "m-pocket").unwrap(),
+            "Since it was last generated: the stock is 20 mm thick, was 18; shape 10 is cut 13.5 mm deep, was 11.5; shape 11 starts 2 mm deeper and is cut 16.5 mm deep, was 14.5; shape 12 starts 2 mm deeper."
+        );
+        // Thinner, 18 to 16: the lifted part's outline was blind at 16.5;
+        // the first part's outline goes through from the surface, as it did.
+        p.base.thickness = 16.0;
+        assert_eq!(
+            note(&p, "m-contour").unwrap(),
+            "Since it was last generated: the stock is 16 mm thick, was 18; shape 20 is cut 14.5 mm deep, was 16.5."
+        );
+        let built = step_of(&p, "m-contour").from_model.as_ref().unwrap().built.clone();
+        let contour = cuts(&p, "m-contour");
+        let outline = contour.iter().find(|c| c.shape == 13).unwrap();
+        assert!(outline.through);
+        assert_eq!(was(outline, &built, 16.0, 18.0), None);
+        // 18 to 8: the pocket 11.5 deep was blind.
+        p.base.thickness = 8.0;
+        let said = note(&p, "m-pocket").unwrap();
+        assert!(said.starts_with("Since it was last generated: the stock is 8 mm thick, was 18; shape 10 is cut 1.5 mm deep, was 11.5;"), "{said}");
+        assert!(!said.contains("no longer goes right through"), "{said}");
+        // Generated in the stock as it is: nothing.
+        let built = recorded_now(&p, "m-pocket");
+        generated(&mut p, "m-pocket", built, Some(8.0));
+        assert_eq!(note(&p, "m-pocket"), None);
+    }
+
+    /// Each form of a clause with the stock's thickness changed, 18 to 20,
+    /// and what a `built` written before `builtStock` was kept is taken as.
+    /// If this fails, a clause says what is not so of a cut in a stock of
+    /// another thickness.
+    #[test]
+    fn each_clause_is_true_in_a_stock_of_another_thickness() {
+        let mut step = step_of(&sample_with_model_shapes(), "m-pocket").clone();
+        let through = |shape: u32, start: f64| ShapeCut {
+            depth: None,
+            through: true,
+            ..cut(shape, start, 0.0)
+        };
+        let mut say = |now: ShapeCut, then: [f64; 2], stock: Option<f64>| {
+            let tie = step.from_model.as_mut().unwrap();
+            tie.built = [(now.shape, then)].into();
+            tie.built_stock = stock;
+            since_built(&step, &[now], 20.0)
+        };
+        let stock = "Since it was last generated: the stock is 20 mm thick, was 18; ";
+        for (now, then, said) in [
+            (cut(1, 0.0, 13.0), [0.0, 11.0], "shape 1 is cut 13 mm deep, was 11."),
+            (through(2, 3.0), [1.0, 18.0], "shape 2 starts 2 mm deeper."),
+            (through(3, 1.0), [1.0, 16.0], "shape 3 now goes right through, was 16 mm deep."),
+            (cut(4, 1.0, 19.0), [1.0, 18.0], "shape 4 no longer goes right through: it is cut 19 mm deep."),
+            (cut(5, 2.0, 13.0), [1.0, 11.0], "shape 5 starts 1 mm deeper and is cut 13 mm deep, was 11."),
+            (cut(6, 0.5, 13.0), [1.0, 11.0], "shape 6 starts 0.5 mm higher and is cut 13 mm deep, was 11."),
+            (
+                ShapeCut {
+                    nothing_to_cut: Some("Shape 7 has nothing to cut.".into()),
+                    ..cut(7, 0.0, -1.0)
+                },
+                [0.0, 2.0],
+                "shape 7 has nothing to cut now.",
+            ),
+        ] {
+            assert_eq!(say(now, then, Some(18.0)).unwrap(), format!("{stock}{said}"));
+        }
+        // Through then and now, from where it started: nothing.
+        assert_eq!(say(through(8, 1.0), [1.0, 18.0], Some(18.0)), None);
+        assert_eq!(was(&through(8, 1.0), &[(8, [1.0, 18.0])].into(), 20.0, 18.0), None);
+        // Without `builtStock`, `built` is taken as of the stock as it is:
+        // the end at 18 was not through a stock 20 thick.
+        assert_eq!(
+            say(through(2, 3.0), [1.0, 18.0], None).unwrap(),
+            "Since it was last generated: shape 2 starts 2 mm deeper and now goes right through, was 18 mm deep."
+        );
+    }
+
+    /// The thickness `built` was taken in is a thickness: more than 0, a
+    /// number; and none is none. If this fails, a file says its step was
+    /// generated in a stock of no thickness.
+    #[test]
+    fn the_stock_built_was_taken_in_is_held_as_the_stock_is() {
+        let p = sample_with_model_shapes();
+        let mut tie = step_of(&p, "m-pocket").from_model.clone().unwrap();
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            tie.built_stock = Some(bad);
+            assert!(tie.validate().is_err(), "{bad}");
+        }
+        for good in [18.0, 0.001] {
+            tie.built_stock = Some(good);
+            tie.validate().unwrap();
+        }
+        tie.built_stock = None;
+        tie.validate().unwrap();
+        // In the file as `builtStock`, left out when there is none.
+        tie.built_stock = Some(18.0);
+        let json = serde_json::to_value(&tie).unwrap();
+        assert_eq!(json["builtStock"], 18.0);
+        tie.built_stock = None;
+        assert!(serde_json::to_value(&tie).unwrap().get("builtStock").is_none());
+    }
+
+    /// What a tied chamfer records of its edge is the edge's own top and
+    /// foot, mm below the surface: the sample's edge, from 6 down to 5 above
+    /// the bottom of a stock 18 thick, is from 12 to 13. If this fails, the
+    /// panel words a chamfer's "was" as something it is not.
+    #[test]
+    fn a_chamfers_record_is_its_edges_top_and_foot() {
+        let p = sample_with_model_shapes();
+        let chamfer = cuts(&p, "m-chamfer");
+        assert_eq!(chamfer[0].recorded(18.0), Some([12.0, 13.0]));
     }
 }
