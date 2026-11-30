@@ -758,13 +758,15 @@ BTreeMap<u32,[f64;2]> }`.
   "Take out lost shapes" button; lost shapes nobody uses are swept at the part's next
   rewrite.
 
-**"Changed since the files were made", and the identity trap** (slice 3.8).
+**"Changed since it was last generated", and the identity trap** (slice 3.8).
 
 - For a tied step the project records `fromModel.built = { shapeId: [start, depth] }`.
-  When the build finds the present cuts differ, it warns: "Since its files were last
-  made: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1 mm deeper." The panel shows
-  the same per row ("was 5"), and agents get `changedSinceBuilt`.
-- When `built` is recorded is proposed: see (b) below. A preview does not count.
+  Where the present cuts differ, the panel says so per row ("was 5"), and agents get
+  `changedSinceBuilt`.
+- `built` is recorded whenever the step is generated, as the owner decided: see (b)
+  below. That Generate says once what it found changed, among its notes: "Since it was
+  last generated: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1 mm deeper." After
+  it the rows say nothing. A preview does not count.
 - **The trap.** Writing `built` changes the project, which would make
   `Output.project !== project` and the Export tab's `made !== project` mark fresh files
   stale. So recording is one reducer action, `recordBuilt`, which updates the step and, in
@@ -815,7 +817,7 @@ BTreeMap<u32,[f64;2]> }`.
 
 - one line, `Heights from "bracket.step".`, and a compact table of a row to a shape,
   `Shape · From · To`, in mm below the surface, with "through" where through, "was 5"
-  where changed since the files were made and "lost" where lost. A chamfer's row reads
+  where changed since the step was last generated and "lost" where lost. A chamfer's row reads
   "1.5 × 45°" or "r 3", with the fit word; a drilling's "Ø 6, through" or "Ø 3, point
   118°";
 - `Leave above the floors [0] mm` for pocket, contour and drilling;
@@ -1056,15 +1058,16 @@ beside 3.5 and 3.6).
   matched; one removed is lost; a part grown on one side keeps its features in place);
   vitest for `replaceModel` with a fake reader and core; the relay's snapshot.
 
-**3.8 "Changed since the files were made"** (about 500 lines; last).
+**3.8 "Changed since it was last generated"** (about 500 lines; last).
 
-- After it: a tied step says which shapes cut otherwise than when its files were last
-  made, with the numbers before and after.
-- Changes: the reducer's `recordBuilt`, called on download and export (`state/store.tsx`,
-  `components/OutputPanel.tsx`, `components/Export.tsx`) and by `gcode_export`
-  (`agent/commands.ts`); the core's warning from `built` against `shape_cuts`
-  (`build.rs`, `heights.rs`); the panel's "was" mark; `changedSinceBuilt`; a `noteKinds`
-  pattern.
+- After it: a tied step says which shapes cut otherwise than when it was last generated,
+  with the numbers before and after, until it is generated again.
+- Changes: the reducer's `recordBuilt`, called whenever a step's files are generated: by
+  Generate in the panel, by the list step by step, by export, and by an agent's
+  `step_build`, `timeline_build` and `gcode_export` (`state/store.tsx`,
+  `components/OutputPanel.tsx`, `components/Export.tsx`, `agent/commands.ts`); the
+  core's note from `built` against `shape_cuts` (`build.rs`, `heights.rs`); the panel's
+  "was" mark; `changedSinceBuilt`; a `noteKinds` pattern.
 - Tests: vitest (`recordBuilt` keeps the output and the timeline fresh); `cargo test` (the
   warning appears and lists the before and after).
 
@@ -1078,7 +1081,7 @@ then 3.4a and 3.4b together, then the first part on the machine, then 3.5a and 3
 3.4a: a user can pocket a part's areas, contour its outline through the stock with tabs,
 and drill round holes right through (3.2b; the drawing's circles come from the triangles,
 and today's drilling finds their centre). Holes ending in a point, edges, a changed file
-and "changed since made" come after.
+and "changed since generated" come after.
 
 ### Where this differs from the plan above
 
@@ -1135,9 +1138,12 @@ and "changed since made" come after.
     builds, and needs none: the part's outline is a shape of the same part in the
     drawing, and for inside an open area is cut off at it, in 3.2a. The panel offers it
     in 3.4a, and agents set it with `step_update`.
-- **(b) When "built" is recorded.** In the project, in the step, when files are made for
-  the machine: download, export, `gcode_export`; not at every Generate. Instead: at every
-  Generate, or in the browser and not in the project.
+- **(b) When "built" is recorded.** Decided by the owner on 2026-11-30: at every Generate.
+  The note that a shape cuts otherwise than before means that it has changed since the
+  step was last generated, and generating clears it. It is kept in the project, in the
+  step, so that it follows the project to another place. Recommended and not chosen:
+  only when files are made for the machine, by download or export, so that the note
+  would stay for as long as the machine has an older file.
 - **(c) The outline's start.** Agreed by the owner on 2026-11-30: the stock's surface. It
   is never wrong, only slower, and a contour round a part in thicker stock is the
   commonest first cut. Not chosen: the part's top, assuming it was faced.
@@ -1470,9 +1476,10 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 - [ ] A new version of a model's file can be brought, by the user and by an agent
       (`model_replace`)
 
-**3.8 "Changed since the files were made"**
+**3.8 "Changed since it was last generated"**
 
-- [ ] A step tied to the model says when what it cuts has changed since it was built
+- [ ] A step tied to the model says when what it cuts has changed since it was last
+      generated, and generating clears it
 
 **All of stage 3**
 
