@@ -381,8 +381,9 @@ The first eight are decided; the rest are not.
    - Features are written into the drawing as shapes, marked as the model's, on a layer
      of their own that is locked, and written anew by the app when the part is moved or
      its file changes. They are never changed by hand. So all that works on shapes works
-     on them: choosing, layers, the agents' numbers, the pictures in the project list,
-     and an inlay into a model's pocket.
+     on them: choosing, layers, the agents' numbers and the pictures in the project list.
+     An inlay is not among it: decided by the owner on 2026-11-30, an inlay is for drawn
+     shapes, and an inlay step refuses a model's.
    - Each such shape carries a key that says which feature of which model it is. By it a
      shape is known again after a move, and by it this could be changed later to
      features that are not in the drawing, with a migration of the file.
@@ -513,7 +514,8 @@ in of its own.
 
 ## Stage 3 in slices
 
-Proposed on 2026-11-29, and not yet agreed by the owner. It comes from a reading of the
+Proposed on 2026-11-29, and agreed by the owner on 2026-11-30 with what is said under
+[Proposed, for the owner to agree](#proposed-for-the-owner-to-agree). It comes from a reading of the
 code against decisions 4 to 8 under [To decide](#to-decide). What is said of how stage 3
 is built is how those decisions are meant to be built; what waits for the owner is
 gathered under [Proposed, for the owner to agree](#proposed-for-the-owner-to-agree).
@@ -1156,8 +1158,17 @@ and "changed since generated" come after.
   card and not cut in stage 3. A chamfer along part of an outline, which would cut it, is
   wanted by the owner later and is on the [roadmap](../roadmap.md): a slice of its own
   of about 800 lines, which can be added without redoing anything of stage 3.
-- **(f) An inlay on a model's shapes.** Not tied in stage 3, and keeps typed numbers.
-  Instead: tied.
+- **(f) An inlay on a model's shapes.** Decided by the owner on 2026-11-30: there is none.
+  An inlay is for drawn shapes, with typed numbers as today, and an inlay step refuses a
+  model's shape with a word, when it is chosen and when it is built. So nothing of an
+  inlay changes in stage 3, and no inlay follows a model in its shape and not in its
+  depth. An inlay on a part is drawn over it, as on any stock. Not chosen: an inlay on a
+  model's shape with typed numbers, and one tied to the model. A copy of a model's shape
+  as a drawn one, to inlay into without tracing it, is on the
+  [roadmap](../roadmap.md) for when it is missed.
+
+All of (a) to (f) are settled, and with them the slices are agreed by the owner on
+2026-11-30, who asked for them to be built.
 
 ## In every stage
 
