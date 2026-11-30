@@ -1120,11 +1120,21 @@ and "changed since made" come after.
 
 ### Proposed, for the owner to agree
 
-- **(a) The margin of open areas.** The widest flat end mill of the user's tool list plus
-  1 mm, at least 6 mm, with a warning at build when a tool's radius exceeds a shape's
-  `open`, and "Write the shapes anew" on the part's card; not rewritten by itself when the
-  tool list changes. Instead: written anew automatically, as one undo step with a notice,
-  whenever the tool list changes.
+- **(a) The margin of open areas.** Agreed by the owner on 2026-11-30: the widest flat end
+  mill of the user's tool list plus 1 mm, at least 6 mm, with a warning at build when a
+  tool's radius exceeds a shape's `open`, and "Write the shapes anew" on the part's card;
+  not rewritten by itself when the tool list changes. Not chosen: written anew
+  automatically, as one undo step with a notice, whenever the tool list changes.
+  - Asked for by the owner with it: **tool containment**, a choice on a step tied to the
+    model of where the tool may go at a part's open edges. Outside, as above: the cut
+    runs past the edge by the shape's margin, and what a round bit leaves at the end of
+    its run falls in the waste. Inside: the tool stays within the part, as where another
+    part or a clamp lies beside it, and what the bit leaves stands at the open end.
+  - How it is meant to be built: the choice is written in `fromModel`, outside when it is
+    not said, so it is part of the file settled in 3.1. The core has no model when it
+    builds, and needs none: the part's outline is a shape of the same part in the
+    drawing, and for inside an open area is cut off at it, in 3.2a. The panel offers it
+    in 3.4a, and agents set it with `step_update`.
 - **(b) When "built" is recorded.** In the project, in the step, when files are made for
   the machine: download, export, `gcode_export`; not at every Generate. Instead: at every
   Generate, or in the browser and not in the project.
@@ -1387,6 +1397,8 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 - [ ] The part's layer: `Layer.model`, one locked layer to a part
 - [ ] The file says that a step is tied to the model (`fromModel`), and its version is
       raised to 6 so that an older app refuses it
+- [ ] The file says of a tied step whether its tool may pass a part's open edge or stays
+      inside the part
 - [ ] `shape_cuts`: a start and a depth for each shape, from the task for drawn shapes and
       from the model's heights for a tied step, with its refusals (mixed, lost, too high,
       nothing to cut)
@@ -1398,6 +1410,8 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
       simulation and the time
 - [ ] A step on a model's shapes is tied to the model: it takes each shape's start and
       depth from it, with an offset in place of a number
+- [ ] Tool containment at a part's open edges: outside, the cut runs past the edge by
+      the shape's margin; inside, the area is cut off at the part's outline
 
 **3.2b Drilling and chamfer take a start and a depth for each shape**
 
@@ -1425,6 +1439,7 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 - [ ] A step is tied when a model's shapes are chosen into it, and mixed shapes are refused
 - [ ] The panel shows the heights a step will cut, shape by shape
+- [ ] The panel's choice of tool containment: outside the part or inside it
 - [ ] On the machine: a first part cut from its STEP file and measured against the drawing
 
 **3.4b Agents see and set the heights**
