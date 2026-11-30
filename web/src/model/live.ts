@@ -8,7 +8,8 @@ import type { FoundShape, PlacedModel } from "../core/types";
 import type { GivenPart } from "../core/protocol";
 import * as models from "../storage/db";
 import * as home from "../storage/home";
-import { bodyRange } from "./bodies";
+import { bodyRange, rangeOf } from "./bodies";
+import type { Replacing } from "./replace";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
 import { featureMargin } from "./features";
@@ -17,7 +18,7 @@ import { createOutlines } from "./outlines";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
 import type { ReadPart } from "./reader";
 import { dependencies } from "../../package.json";
-import { createParts, type PartCache } from "./parts";
+import { createParts, MissingModel, type PartCache } from "./parts";
 import { ANGLE, createReader, DEFLECTION, type ReaderWorker } from "./reader";
 
 const reader = createReader(() => new Worker(new URL("./reader.worker.ts", import.meta.url), { type: "module" }) as unknown as ReaderWorker);
@@ -105,6 +106,28 @@ export function lookAgain(fingerprint: string): void {
   outlines.lookAgain(fingerprint);
   meshes.lookAgain(fingerprint);
   featureNotes.lookAgain(fingerprint);
+}
+
+/** What `replaceModel` works with in the app: as `bringingTo`, with the core's placing and matching for a new version of a part's file. */
+export function replacingTo(app: Host): Replacing {
+  const bringing = bringingTo(app);
+  return {
+    fingerprintOf: bringing.fingerprintOf,
+    read: partOf,
+    keep: bringing.keep,
+    lookAgain,
+    // Not kept here, in the browser or the place in use: undefined; any other failure is the reader's, and said.
+    partOf: (fingerprint) => partOf(fingerprint).catch((error: unknown) => {
+      if (error instanceof MissingModel) return undefined;
+      throw error;
+    }),
+    // The triangles of the body placed, of the old file and of the new.
+    refit: (placed, before, after, body) => core.call("modelRefitted", placed, rangeOf(before.triangles, bodyRange(before, placed.body)), rangeOf(after.triangles, bodyRange(after, body))),
+    features: (part, placed) => featuresNoted(part, placed, featureMargin(app.state().tools)).then((found) => (featureNotes.put(placed, found), found)),
+    match: (old, found) => core.call("matchFeatures", old, found),
+    project: () => app.state().project,
+    change: bringing.change,
+  };
 }
 
 /** What `bringModel` works with in the app: the reader, the browser's store, the core, and the open project as `app` has it. */

@@ -42,6 +42,16 @@ function asked(fingerprint: string, range: [number, number] | null, part?: Given
 /** The triangles a question that needs no faces is about: those of the part held or given, all of them or the ones `range` names. */
 const trianglesAsked = (fingerprint: string, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(fingerprint, part).triangles, range);
 
+/**
+ * A call of the core that this build of it may not have yet (slice 3.7): the core's own function by its name, or one that fails in
+ * words. When the page's copy of the core has it, it is called as any other.
+ */
+function later(name: "modelRefitted" | "matchFeatures"): (...args: unknown[]) => string {
+  const call = (wasm as unknown as Record<string, unknown>)[name];
+  if (typeof call !== "function") throw new Error(`This build of the core cannot do ${name} yet: it comes with slice 3.7.`);
+  return call as (...args: unknown[]) => string;
+}
+
 const api: CoreApi = {
   coreVersion: () => wasm.coreVersion(),
   importSvg: (text, sourceName, gap) => JSON.parse(wasm.importSvg(text, sourceName, gap)),
@@ -63,10 +73,12 @@ const api: CoreApi = {
   modelFeaturesNoted: (fingerprint, placed, range, margin, part) => {
     const handed = asked(fingerprint, range, part);
     const { triangles, faces } = handed.part;
-    const found: { shapes: FoundShape[]; notes: string[] } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+    const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
     // Faces left out as not fitting the body's triangles: said, as the core says it of faces it sets aside.
     return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
   },
+  modelRefitted: (placed, before, after) => JSON.parse(later("modelRefitted")(JSON.stringify(placed), before, after)),
+  matchFeatures: (old, found) => JSON.parse(later("matchFeatures")(JSON.stringify(old), JSON.stringify(found))),
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),

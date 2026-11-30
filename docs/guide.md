@@ -810,8 +810,8 @@ panel shows a row to a shape, from where to where it is cut, in mm below the sur
 - "6 to 11 mm"; the outline and the ways through go down to the part's bottom, which is
   "through" where the part stands on the stock's bottom, and a depth where it is lifted
   off it. A contour leaves its tabs on what it cuts right through;
-- for a drilling the hole's width and how it ends, "Ø 6, through"; for a chamfer the edge,
-  "1.5 × 45°";
+- for a drilling the hole's width and how it ends, "Ø 6, through"; for a chamfer the edge's
+  width and the V-bit that cuts it, "1.5 mm, V-bit 90°";
 - a row whose start lies above the part's wood, where wood may be left on the floor round
   it, says so and by how much when you point at it;
 - "nothing to cut", with why when you point at it: such a shape is left out, and the file
@@ -852,8 +852,36 @@ as a shape is said on the part's card in a word or two, the sentences when you p
 it: a hole that opens downward under the part or lies closed inside it ("1 hole not
 reached"), one whose bottom it cannot tell, and faces it set aside. A part whose shapes
 were written before holes were told apart says "Holes not told apart": **Write the shapes
-anew** tells them, and a step keeps the holes it holds. The part's bevelled edges are not
-found yet: a chamfer has no part's edges to take.
+anew** tells them, and a step keeps the holes it holds.
+
+A level edge bevelled or rounded all the way round is a shape of its own, an **edge**, named
+with its bevel's width and the included angle of the V-bit that cuts it, or its rounding's
+radius, which side of the wood it lies on and how deep its foot is ("bevel 2 mm, V-bit 90°,
+outside, foot 4 mm deep"): a bevel 45° off upright is cut by a 90° V-bit. A chamfer takes
+it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. The card names what it cannot give: an
+edge bevelled along part of its length ("Edge in part"), which no chamfer cuts; the area of
+faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 faces
+sloped or curved"), which are to be cut to the model later.
+
+**New version of the file…** on a part's card brings a changed STEP file of it. The part
+keeps its side up, turn, lift and body, and is placed so that the file's origin stays where
+it was on the stock; where the new file has no such body, the part is all of it, and the
+notice says so. Its shapes are worked out anew and matched to the old ones: a shape found
+again keeps its number, and a step that holds it cuts it as the new file has it. A shape not
+found again that a step holds stays in that step as "lost", and the step is not ready until
+**Take lost shapes out**; one that no step holds goes. A new shape gets a new number. The
+notice says what came of it in short facts: the part's new size and how far its box moved,
+where the new file changed them ("part now 65 × 40 × 13 mm · its box moved (-2, 0) mm"),
+then "3 shapes changed · 2 changed in steps · 1 new · 2 lost in steps". "Changed in steps"
+counts the changed shapes a step holds whose cut is not as it was: their depth, through or
+not, a hole's width or how it ends; look at those steps before cutting again. A part that
+had no shapes gets all of the new file's written, as at **Write the shapes anew**.
+
+Where the part's old file is not kept here, the part is placed by the corner of its box
+instead, and the notice says so: check where it lies before cutting. Where the app cannot
+place the new file for another reason, it says why, and nothing is changed. Another part of
+the same file is left as it is: bring the new version to each. The same file changes
+nothing, and says so. Undo puts the old part, its shapes and its steps back as they were.
 
 ### Trimming a plug flush
 

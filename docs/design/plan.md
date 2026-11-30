@@ -2525,3 +2525,55 @@ on the page and the other in the core.
   grooved or threaded hole is given through at its smallest bore; a drill's point that
   ends on a smaller bore or a flat is not a point; and the faces of a hole that are
   splines throughout were not tried.
+
+### 3D: edges, what is not reached, and a part's file made anew (2026-11-30)
+
+Slices 3.6 and 3.7 of stage 3 of [the 3D plan](3d-plan.md), each with a side in the core
+and one on the page.
+
+- **A bevel or a rounding that goes all the way round a level edge is a shape**, of the
+  side it is on, with its width, its angle off upright or its radius, its top and its
+  foot, which a chamfer tied to the model shapes. A wall with draft is none: a face
+  steeper than ten degrees off upright is a wall. The label and the row name the bit, a
+  V-bit of twice that angle, since that is what is read at the machine.
+- **What a chamfer cannot do is named on the part's card**: a bevel or rounding along
+  part of an edge only, how many square millimetres are not reached from above, and how
+  many faces are sloped or curved and wait for the cutting to the model.
+- **A chamfer's bit is held against everything of the part within its reach**, all along
+  its tracks: where the part stands higher than the bit's surface there, the step is
+  refused with the width of bit that would pass. A chamfer says what a round bit leaves
+  in a corner, as a pocket and a contour say what they leave.
+- **A new version of a part's file is brought from its card**, and by an agent. The part
+  stays where its file's origin lay in the stock, standing and turned as it was. Its
+  shapes are matched to the old: by key where one old and one new shape of one sort
+  carry it, else by how much the outlines overlap, holes by centre and width. A shape
+  found again keeps its number and takes its new outline and heights; one that a step
+  uses and is not found stays, marked lost, and the step is not ready; one that nothing
+  uses goes. It is one step of the drawing.
+- **The notice says what changed**: the part's size or place where they did, how many
+  shapes changed, how many of those are in steps and changed in what is cut of them, how
+  many are new, lost or gone.
+- Tried in the running app: a plate with a hole in a drilling given another plate's
+  file, with the numbers kept, the hole lost and said so.
+- Tried by a tester and read by a reviewer on the stronger model. The tester made the
+  parts with OpenCASCADE and simulated a chamfer on every edge given, on four sides,
+  three turns and two lifts, and 24 changed files, with no cut gone wrong and no shape
+  matched silently to another. What they found and was mended: a chamfer on an outside
+  edge could cut into a higher tier of the same part on the wood's side; two features
+  could change places between steps, since keys made unlike by a number were trusted
+  and the outer of two bevels gone gave its key to the inner; every outside rounding
+  was refused for the bit that fits it, so that none had been taken through to a cut; a
+  rounded mouth of a hole was missed at the reader's own fineness and called an edge in
+  part; a countersink over a pointed hole was refused falsely; a hole at the limit was
+  matched or lost by a float's last digit; and a refit that failed for any reason said
+  that the old file was not there and placed the new one by its corner.
+- Known and left: the mends were checked by their own tests, each seen to fail with its
+  mend taken out, and a rounding by a sweep of the bit along the G-code of the
+  implementer's own, not by a second pass of the tester nor by the app's simulation;
+  what counts as the same feature has limits that are marked and not silent, a pocket
+  moved by more than a ninth of its length is lost, and so is the outline of a part
+  grown on every side; a matched shape's depth follows the model with only the count
+  said until slice 3.8; a body is kept by its number in the file; a part that grew at
+  its bottom rises in the stock; the panel does not yet say before a file is made that
+  no bit of the tool list fits an edge, the build says it; and a real part's bevels as
+  another CAD writes them were not tried.

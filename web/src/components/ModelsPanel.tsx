@@ -3,7 +3,9 @@ import { host } from "../agent/host";
 import type { Design, PlacedModel, Up } from "../core/types";
 import { bodyCount } from "../model/bodies";
 import { featureMargin, marginOf, partLayer, shapesLost, shapesOf } from "../model/features";
-import { featureNotes, rewriteFeatures } from "../model/live";
+import { featureNotes, replacingTo, rewriteFeatures } from "../model/live";
+import { replaceModel } from "../model/replace";
+import { pickBinaryFile } from "../util/files";
 import { holesBehind, noteMarks, type Noted } from "../model/notes";
 import { writtenNotice, type Asked } from "../model/rewrite";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
@@ -52,6 +54,21 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
         if (notice) dispatch({ type: "notice", notice });
       })
       .finally(() => setWriting((now) => now.filter((id) => id !== model.id)));
+  };
+  /** Brings a new version of a part's file: its shapes matched to the old, as one step once they are worked out. */
+  const replace = async (model: PlacedModel) => {
+    const app = host();
+    const file = await pickBinaryFile(".step,.stp");
+    if (!app || !file) return;
+    setWriting((now) => [...now, model.id]);
+    try {
+      const replaced = await replaceModel(file, model.id, replacingTo(app));
+      dispatch({ type: "notice", notice: { kind: "info", text: replaced.text } });
+    } catch (error) {
+      dispatch({ type: "notice", notice: { kind: "error", text: error instanceof Error ? error.message : String(error) } });
+    } finally {
+      setWriting((now) => now.filter((id) => id !== model.id));
+    }
   };
   /** Takes a part away with its shapes, as one step; the steps lose its shapes, as when drawn shapes are deleted. */
   const remove = (model: PlacedModel) => {
@@ -134,6 +151,9 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
             </button>
             <button onClick={() => change(model.id, (m) => turnedTo(m, (m.turn ?? 0) + 90))}>Turn 90°</button>
             <button onClick={() => change(model.id, (m) => centredOn(m, design))}>Centre</button>
+            <button disabled={writing.includes(model.id)} title="Bring a new version of this part's STEP file: its shapes are matched to the old, and steps keep those found again" onClick={() => replace(model)}>
+              New version of the file…
+            </button>
             <button className="danger" onClick={() => remove(model)}>
               Remove
             </button>

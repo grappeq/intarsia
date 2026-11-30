@@ -5,6 +5,7 @@
 import type { Design, Feature, ShapeCut, Step, Task } from "../core/types";
 import { fmt } from "../state/model";
 import { shapeKinds } from "./tie";
+import { bitAngle } from "./features";
 
 const mm = (value: number) => fmt(Math.round(value * 100) / 100);
 
@@ -43,8 +44,10 @@ export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["
   if (type === "chamfer") {
     const edge = feature?.edge;
     const width = edge?.width ?? cut.width;
-    const what = edge?.angle !== undefined ? `${mm(edge.width)} × ${mm(edge.angle)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : width !== undefined ? `${mm(width)} wide` : "edge";
-    return { shape, text: cut.start > 0 ? `${what}, ${mm(cut.start)} mm down` : what, ...titled(cut.side ? `The wood is cut away ${cut.side} it.` : undefined, raised) };
+    const bit = edge ? bitAngle(edge) : undefined;
+    const what = edge && bit !== undefined ? `${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : width !== undefined ? `${mm(width)} wide` : "edge";
+    const slope = edge?.angle !== undefined ? `A bevel ${mm(edge.angle)}° off upright, as a V-bit of ${mm(bit!)}° cuts it.` : undefined;
+    return { shape, text: cut.start > 0 ? `${what}, ${mm(cut.start)} mm down` : what, ...titled(cut.side ? `The wood is cut away ${cut.side} it.` : undefined, slope, raised) };
   }
   if (type === "drill") {
     const hole = feature?.hole;

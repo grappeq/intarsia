@@ -3,7 +3,7 @@
 
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
-import type { Attention, Built, Design, EdgePlan, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { Attention, Built, Design, EdgePlan, Feature, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -52,7 +52,19 @@ export interface CoreApi {
    * The faces it is given are those of the body `range` names, `first` and `meets` counted from that body's first triangle and
    * face (`facesInRange`).
    */
-  modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[] };
+  modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  /**
+   * A part placed for a new version of its file: `placed` as it is, for the old file's triangles `before` (those of the body
+   * placed), made to be of the new file's `after`, with `size` said anew and `at` put so that the file's origin stays where it was
+   * in the stock. Side up, turn, lift and body stay. Slice 3.7: the core's `modelRefitted`.
+   */
+  modelRefitted(placed: PlacedModel, before: Float32Array, after: Float32Array): PlacedModel;
+  /**
+   * Which of a part's new shapes each of its old shapes is, as long as `old`: the index in `found` of the shape it is, or null for
+   * one the new file does not have. `old` is the part's shapes as the drawing has them, in its order; `found` what
+   * `modelFeaturesNoted` gave for the new file. Slice 3.7: the core's `matchFeatures`.
+   */
+  matchFeatures(old: { outer: Ring; holes: Ring[]; feature: Feature }[], found: FoundShape[]): (number | null)[];
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */

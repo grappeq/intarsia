@@ -72,6 +72,16 @@ describe("the notes of the parts, kept for the visit", () => {
     expect(standingKey(part())).not.toBe(standingKey({ ...part(), fingerprint: "b".repeat(64) }));
   });
 
+  it("keep the area not reached from above beside the sentences, where the core gave it", () => {
+    const notes = createFeatureNotes(async () => found([]));
+    notes.put(part(), { ...found([]), unreached: 790 });
+    expect(notes.get(movedBy(part(), 5, -2))?.unreached).toBe(790);
+    notes.put(part(), { ...found([]), unreached: 0 });
+    expect(notes.get(part())?.unreached).toBe(0);
+    notes.put(part(), found([]));
+    expect(notes.get(part())).not.toHaveProperty("unreached");
+  });
+
   it("are asked of the core once for a part whose shapes were not worked out in this visit, and the card hears of them", async () => {
     const ask = vi.fn(async () => found([DOWN]));
     const notes = createFeatureNotes(ask);
@@ -114,6 +124,11 @@ const SAID: [string, string][] = [
   ["The part's faces could not be read: the part's faces are not as a reader writes them (expected value at line 1). Its holes are told from its triangles alone.", "faces set aside"],
   ["The part's faces say the round wall 6 mm wide at (20, 20) is a hole's, its triangles that it is a pin's: the triangles are believed.", "faces doubted"],
   ["The part's faces say the round wall 6 mm wide at (20, 20) is a pin's, its triangles that it is a hole's: the triangles are believed.", "faces doubted"],
+  // crates/inlay-core/src/edges.rs, slice 3.6.
+  ["A bevel or rounding along part of an edge only: 2, not cut by a chamfer.", "edge in part"],
+  ["Not reached from above: 790 mm² of faces that look down or lie under what is higher.", "unreached"],
+  ["Not reached from above: under 1 mm² of faces that look down or lie under what is higher.", "unreached"],
+  ["Sloped or curved: 12 faces, cut to the model later.", "sloped"],
 ];
 const FIXTURES = [point, counterbore, through].flatMap((fixture) => [...fixture.withFaces.notes, ...fixture.withoutFaces.notes]) as string[];
 
@@ -187,5 +202,42 @@ describe("a hole ending in a point, as the core gives it", () => {
     expect(now.top).toBeCloseTo(was.top! + 2, 12);
     expect(now.hole!.tip).toBeCloseTo(was.hole!.tip! + 2, 12);
     expect(carried(written, part(), part())).toBe(written);
+  });
+});
+
+describe("the notes of level edges and of what cannot be seen from above (slice 3.6)", () => {
+  // As the core words them (crates/inlay-core/src/edges.rs), and as the plan did.
+  const PART = "A bevel or rounding along part of an edge only: 1, not cut by a chamfer.";
+  const UNREACHED = "Not reached from above: 790 mm² of faces that look down or lie under what is higher.";
+  const SLOPED = "Sloped or curved: 12 faces, cut to the model later.";
+
+  it("are marks in a few words, with what they count", () => {
+    expect(noteMarks([PART])).toEqual([{ text: "Edge in part", title: PART }]);
+    expect(noteMarks([PART.replace(": 1,", ": 3,")]).map((m) => m.text)).toEqual(["3 edges in part"]);
+    expect(noteMarks(["A bevel along part of an edge: not cut by a chamfer."]).map((m) => m.text)).toEqual(["Edge in part"]);
+    expect(noteMarks(["Not reached from above: under 1 mm² of faces that look down or lie under what is higher."]).map((m) => m.text)).toEqual(["under 1 mm² not reached"]);
+    expect(noteMarks(["Sloped or curved: 1 face, cut to the model later."]).map((m) => m.text)).toEqual(["1 face sloped or curved"]);
+    expect(noteMarks([UNREACHED, "Not reached from above: 10.4 mm² under the shelf."]).map((m) => m.text)).toEqual(["800 mm² not reached"]);
+    expect(noteMarks([SLOPED]).map((m) => m.text)).toEqual(["12 faces sloped or curved"]);
+    expect(noteMarks(["Sloped or curved faces, cut to the model later."]).map((m) => m.text)).toEqual(["Sloped or curved"]);
+  });
+
+  it("are not taken for the notes of holes, nor these for them", () => {
+    expect(noteMarks([UNREACHED, CLOSED]).map((m) => m.text)).toEqual(["790 mm² not reached", "1 hole not reached"]);
+  });
+});
+
+describe("a level edge of a part, as the drawing names it", () => {
+  const edge = (extra: Partial<NonNullable<FoundShape["feature"]["edge"]>>, floor = 8): FoundShape["feature"] => ({ model: 1, key: "edge@1", kind: "edge", floor, top: 10, edge: { side: "outside", width: 2, ...extra } });
+
+  it("says a bevel's width and the V-bit that cuts it, twice its angle off upright, or a rounding's radius, its side and how deep its foot lies", () => {
+    expect(featureWords(edge({ angle: 45 }), "plate.step", 12)).toBe("on plate.step, bevel 2 mm, V-bit 90°, outside, foot 4 mm deep");
+    expect(featureWords(edge({ side: "inside", width: 1.5, angle: 30 }), "plate.step", 12)).toBe("on plate.step, bevel 1.5 mm, V-bit 60°, inside, foot 4 mm deep");
+    expect(featureWords(edge({ width: 3, radius: 3 }, 7), "plate.step", 12)).toBe("on plate.step, rounded r 3, outside, foot 5 mm deep");
+  });
+
+  it("is a chamfer's row in the same words", () => {
+    expect(cutRow({ shape: 4, start: 2, depth: 4, through: false, side: "outside", width: 2 }, edge({ angle: 45 }), "chamfer", 12).text).toBe("2 mm, V-bit 90°, 2 mm down");
+    expect(cutRow({ shape: 4, start: 0, depth: 3, through: false, side: "inside", width: 3 }, edge({ side: "inside", width: 3, radius: 3 }), "chamfer", 12).text).toBe("r 3");
   });
 });

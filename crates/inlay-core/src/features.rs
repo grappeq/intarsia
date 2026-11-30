@@ -34,7 +34,7 @@ use crate::geom::simplify::simplify;
 use crate::geom::{distance, ring_area, Point, Region, Ring};
 use crate::holes::{End, PartFace, Placing};
 use crate::model::{self, Model, Triangle, FLOOR_AREA, LEVEL, MOST_MARGIN};
-use crate::project::{Feature, FeatureKind, HoleEnd, HoleShape, PlacedModel};
+use crate::project::{EdgeShape, Feature, FeatureKind, HoleEnd, HoleShape, PlacedModel};
 use crate::toolpath::P3;
 
 /// How far a written shape's outline may lie from the one found, mm. A
@@ -73,6 +73,7 @@ struct Shape {
     top: Option<f64>,
     open: bool,
     hole: Option<HoleShape>,
+    edge: Option<EdgeShape>,
     /// Where it lies on the part itself, which the key is taken from: the
     /// waste beside the part changes with the margin.
     on_the_part: Vec<Region>,
@@ -105,6 +106,9 @@ pub struct Features {
     /// angle to upright or end where their bottom cannot be read; faces
     /// that do not fit the triangles. Each a sentence.
     pub notes: Vec<String>,
+    /// How much of the part's faces cannot be reached from above, mm²: 0
+    /// without faces.
+    pub unreached: f64,
 }
 
 /// As [`features`], with the faces of the part's file where the reader gave
@@ -138,6 +142,7 @@ pub fn features_with(
     let none = || Features {
         shapes: Vec::new(),
         notes: Vec::new(),
+        unreached: 0.0,
     };
     let Some(extent) = model::extent(&triangles) else {
         return Ok(none());
@@ -183,6 +188,7 @@ pub fn features_with(
                 floor: height,
                 open: area.open,
                 hole: None,
+                edge: None,
                 on_the_part,
             });
         }
@@ -207,6 +213,7 @@ pub fn features_with(
                 angle: None,
                 tip: None,
             }),
+            edge: None,
             on_the_part: vec![way.clone()],
             region: way,
         })
@@ -227,14 +234,31 @@ pub fn features_with(
         }
         fits
     });
-    let holes = match (faces, Placing::of(placed, &triangles)) {
+    let (holes, seen) = match (faces, Placing::of(placed, &triangles)) {
         (Some(faces), Some(placing)) => {
-            let (holes, said) = crate::holes::holes(&part, faces, &placing, bottom);
+            let reading = crate::holes::Reading::new(&part, faces, &placing, bottom);
+            let (holes, said) = crate::holes::holes_in(&reading);
             notes.extend(said);
-            holes
+            let seen = crate::edges::edges_in(&reading);
+            notes.extend(seen.notes.iter().cloned());
+            (holes, seen)
         }
-        _ => Vec::new(),
+        _ => (Vec::new(), crate::edges::Seen::default()),
     };
+    // Each level edge with a bevel or a rounding all round: a shape of its
+    // own, from the height of the top it is shaped from to its foot.
+    for edge in &seen.edges {
+        shapes.push(Shape {
+            region: edge.region.clone(),
+            kind: FeatureKind::Edge,
+            floor: edge.floor,
+            top: Some(edge.top),
+            open: false,
+            hole: None,
+            edge: Some(edge.edge),
+            on_the_part: vec![edge.region.clone()],
+        });
+    }
     // A hole ending in a point: a shape of its own, the circle measured on
     // its wall's triangles, from the floor of the area it lies in.
     for hole in &holes {
@@ -263,6 +287,7 @@ pub fn features_with(
                 angle: Some(*angle),
                 tip: Some(*tip),
             }),
+            edge: None,
             on_the_part: vec![circle.clone()],
             region: circle,
         });
@@ -276,6 +301,7 @@ pub fn features_with(
         top: None,
         open: false,
         hole: None,
+        edge: None,
         on_the_part: vec![Region::new(region.outer.clone())],
     }));
 
@@ -303,7 +329,7 @@ pub fn features_with(
                     floor: shape.floor,
                     open: shape.open.then_some(margin),
                     hole: shape.hole,
-                    edge: None,
+                    edge: shape.edge,
                     lost: false,
                 },
             }
@@ -354,7 +380,11 @@ pub fn features_with(
     }
     notes.extend(open.into_iter().map(|(_, said)| said.to_string()));
     let shapes = refused(found, &mut notes);
-    Ok(Features { shapes, notes })
+    Ok(Features {
+        shapes,
+        notes,
+        unreached: seen.unreached,
+    })
 }
 
 /// The shapes the project's file takes, the others left out, each in words:
@@ -492,6 +522,12 @@ fn key_of(shape: &Shape, placed: &PlacedModel, extent: (P3, P3)) -> String {
     );
     if let Some(hole) = &shape.hole {
         key.push_str(&format!("/d{}", hundredths(hole.diameter)));
+    }
+    if let Some(edge) = &shape.edge {
+        match edge.radius {
+            Some(radius) => key.push_str(&format!("/r{}", hundredths(radius))),
+            None => key.push_str(&format!("/w{}", hundredths(edge.width))),
+        }
     }
     key
 }

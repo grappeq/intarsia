@@ -167,12 +167,14 @@ pub fn model_features(
     faces_json: Option<String>,
 ) -> Result<String, JsError> {
     model_features_of(triangles, placed_json, margin, faces_json.as_deref().unwrap_or(""))
-        .map(|(shapes, _)| to_json(&shapes))
+        .map(|(shapes, _, _)| to_json(&shapes))
         .map_err(|e| JsError::new(&e))
 }
 
 /// As [`model_features`], with what was found of the part that is no shape,
-/// for its card: `{"shapes": FoundShape[], "notes": ["…"]}`.
+/// for its card: `{"shapes": FoundShape[], "notes": ["…"], "unreached":
+/// mm²}`, the last how much of its faces cannot be reached from above, 0
+/// without faces.
 #[wasm_bindgen(js_name = modelFeaturesNoted)]
 pub fn model_features_noted(
     triangles: &[f32],
@@ -181,8 +183,67 @@ pub fn model_features_noted(
     faces_json: Option<String>,
 ) -> Result<String, JsError> {
     model_features_of(triangles, placed_json, margin, faces_json.as_deref().unwrap_or(""))
-        .map(|(shapes, notes)| to_json(&serde_json::json!({ "shapes": shapes, "notes": notes })))
+        .map(|(shapes, notes, unreached)| {
+            to_json(&serde_json::json!({ "shapes": shapes, "notes": notes, "unreached": unreached }))
+        })
         .map_err(|e| JsError::new(&e))
+}
+
+/// A shape of a part as the page holds it: a region of the drawing without
+/// its id and layer, or what [`model_features`] gave.
+#[derive(Debug, serde::Deserialize)]
+struct GivenShape {
+    outer: Vec<[f64; 2]>,
+    #[serde(default)]
+    holes: Vec<Vec<[f64; 2]>>,
+    feature: inlay_core::project::Feature,
+}
+
+/// The shapes of a part found anew, when its file changed, matched to those
+/// it had: `old_json` the drawing's shapes of that part, `[{outer, holes,
+/// feature}]`, `new_json` what [`model_features`] gives for the new file.
+/// Returns a JSON array as long as the old one: for each, the index of the
+/// new shape it is, or null.
+#[wasm_bindgen(js_name = matchFeatures)]
+pub fn match_features(old_json: &str, new_json: &str) -> Result<String, JsError> {
+    match_features_of(old_json, new_json).map_err(|e| JsError::new(&e))
+}
+
+fn match_features_of(old_json: &str, new_json: &str) -> Result<String, String> {
+    let read = |json: &str, what: &str| -> Result<Vec<GivenShape>, String> {
+        serde_json::from_str(json).map_err(|e| format!("Internal error: bad {what} shapes ({e})"))
+    };
+    let region = |s: &GivenShape| inlay_core::geom::Region::with_holes(s.outer.clone(), s.holes.clone());
+    let old: Vec<(inlay_core::geom::Region, inlay_core::project::Feature)> =
+        read(old_json, "old")?.iter().map(|s| (region(s), s.feature.clone())).collect();
+    let new: Vec<inlay_core::features::Found> = read(new_json, "new")?
+        .iter()
+        .map(|s| inlay_core::features::Found {
+            region: region(s),
+            feature: s.feature.clone(),
+        })
+        .collect();
+    Ok(to_json(&inlay_core::matching::match_features(&old, &new)))
+}
+
+/// A placed model when its file has changed: `placed_json` its
+/// `PlacedModel`, `old_triangles` and `new_triangles` those of the old file
+/// and the new, nine numbers each. Returns the `PlacedModel` as JSON with
+/// `at` and `size` put right for the new triangles, so that what the change
+/// left as it was lies where it lay; `up`, `turn`, `lift` and `body` as
+/// they were.
+#[wasm_bindgen(js_name = modelRefitted)]
+pub fn model_refitted(placed_json: &str, old_triangles: &[f32], new_triangles: &[f32]) -> Result<String, JsError> {
+    model_refitted_of(placed_json, old_triangles, new_triangles).map_err(|e| JsError::new(&e))
+}
+
+fn model_refitted_of(placed_json: &str, old: &[f32], new: &[f32]) -> Result<String, String> {
+    let placed: inlay_core::project::PlacedModel =
+        serde_json::from_str(placed_json).map_err(|e| format!("Internal error: bad model data ({e})"))?;
+    placed
+        .refitted(&triangles_of(old), &triangles_of(new))
+        .map(|p| to_json(&p))
+        .ok_or_else(|| "The model's file has no triangles.".to_string())
 }
 
 /// [`model_features`] with its failure as text, which is tested natively:
@@ -193,7 +254,7 @@ fn model_features_of(
     placed_json: &str,
     margin: f64,
     faces_json: &str,
-) -> Result<(Vec<FoundShape>, Vec<String>), String> {
+) -> Result<(Vec<FoundShape>, Vec<String>, f64), String> {
     let placed: inlay_core::project::PlacedModel = serde_json::from_str(placed_json)
         .map_err(|e| format!("Internal error: bad model data ({e})"))?;
     let mut notes = Vec::new();
@@ -206,6 +267,7 @@ fn model_features_of(
     };
     let found = inlay_core::features::features_with(&triangles_of(triangles), faces.as_deref(), &placed, margin)?;
     notes.extend(found.notes);
+    let unreached = found.unreached;
     let shapes: Vec<FoundShape> = found
         .shapes
         .into_iter()
@@ -215,7 +277,7 @@ fn model_features_of(
             feature: found.feature,
         })
         .collect();
-    Ok((shapes, notes))
+    Ok((shapes, notes, unreached))
 }
 
 /// The triangles of a model as its part lies in the stock, for showing it:
@@ -1157,16 +1219,16 @@ mod tests {
         // part read from a mesh, are none, and nothing is said; faces that
         // cannot be read are left aside and said to be, with the same shapes.
         for none in ["", "null", " null ", "[]"] {
-            let (with, notes) = model_features_of(&part, placed, 6.0, none).unwrap();
+            let (with, notes, _) = model_features_of(&part, placed, 6.0, none).unwrap();
             assert_eq!(to_json(&with), to_json(&model_features_of(&part, placed, 6.0, "").unwrap().0));
             assert!(notes.is_empty());
         }
-        let (with, notes) = model_features_of(&part, placed, 6.0, "[{\"kind\": 3}]").unwrap();
+        let (with, notes, _) = model_features_of(&part, placed, 6.0, "[{\"kind\": 3}]").unwrap();
         assert_eq!(with.len(), 3);
         assert!(notes[0].starts_with("The part's faces could not be read"), "{notes:?}");
         // Faces of other triangles are left aside, in words.
         let faces = r#"[{"kind": "plane", "first": 0, "count": 99, "normal": [0, 0, 1]}]"#;
-        let (with, notes) = model_features_of(&part, placed, 6.0, faces).unwrap();
+        let (with, notes, _) = model_features_of(&part, placed, 6.0, faces).unwrap();
         assert_eq!(with.len(), 3);
         assert_eq!(notes, ["The part's faces do not fit its triangles, so its holes are told from its triangles alone."]);
         // With notes, for the part's card.
@@ -1174,6 +1236,38 @@ mod tests {
             serde_json::from_str(&model_features_noted(&part, placed, 6.0, Some(faces.into())).ok().unwrap()).unwrap();
         assert_eq!(noted["shapes"].as_array().unwrap().len(), 3);
         assert_eq!(noted["notes"][0], notes[0]);
+    }
+
+    /// A part's shapes matched across a new file as the page hands them
+    /// over, and its place refitted for the new file's box. If this fails,
+    /// the page keeps a step's shape that is gone, loses one that is there,
+    /// or moves a part whose file grew.
+    #[test]
+    fn a_new_files_shapes_are_matched_and_its_part_kept_where_it_lay() {
+        let old = r#"[
+            {"outer": [[0, 0], [90, 0], [90, 20], [0, 20]], "holes": [], "feature": {"model": 1, "key": "area@45.00,10.00,6.00", "kind": "area", "top": 10, "floor": 6}},
+            {"outer": [[100, 0], [110, 0], [110, 10], [100, 10]], "feature": {"model": 1, "key": "area@105.00,5.00,6.00", "kind": "area", "top": 10, "floor": 6}}
+        ]"#;
+        let new = r#"[
+            {"outer": [[100, 0], [110, 0], [110, 10], [100, 10]], "holes": [], "feature": {"model": 1, "key": "area@105.00,5.00,6.00", "kind": "area", "top": 10, "floor": 6}},
+            {"outer": [[5, 0], [95, 0], [95, 20], [5, 20]], "holes": [], "feature": {"model": 1, "key": "area@50.00,10.00,4.00", "kind": "area", "top": 10, "floor": 4}}
+        ]"#;
+        assert_eq!(match_features_of(old, new).unwrap(), "[1,0]");
+        assert_eq!(match_features_of(old, "[]").unwrap(), "[null,null]");
+        assert!(match_features_of("{", new).unwrap_err().starts_with("Internal error: bad old shapes"));
+        // A box 40 by 30 by 10 grown by 10 on its low side in x.
+        let a_box = |x0: f32| -> Vec<f32> {
+            let corners = [[x0, 0.0, 0.0], [40.0, 30.0, 10.0]];
+            corners.iter().flat_map(|c| [c[0], c[1], c[2], c[0], c[1], c[2], c[0], c[1], c[2]]).collect()
+        };
+        let placed = r#"{"id": 1, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "box.step", "up": "+z", "at": [5, 5], "lift": 1.5, "size": [40, 30, 10]}"#;
+        let refitted: serde_json::Value = serde_json::from_str(&model_refitted_of(placed, &a_box(0.0), &a_box(-10.0)).unwrap()).unwrap();
+        assert_eq!(
+            refitted,
+            serde_json::json!({"id": 1, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "box.step", "up": "+z", "at": [-5.0, 5.0], "lift": 1.5, "size": [50.0, 30.0, 10.0]})
+        );
+        assert!(model_refitted_of(placed, &a_box(0.0), &[]).is_err());
+        assert!(model_refitted_of("{}", &a_box(0.0), &a_box(0.0)).unwrap_err().starts_with("Internal error"));
     }
 
     /// A real part with a drilled hole, its triangles and faces as the

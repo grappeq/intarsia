@@ -1,0 +1,645 @@
+//! A part's shapes found anew, when its file changes, matched to the shapes
+//! it had (decision 5 of `docs/design/3d-plan.md`): a STEP file exported
+//! again numbers its faces anew, so a shape is known again by where it is
+//! and what it is.
+//!
+//! In this order, one to one, each new shape given to one old shape at most:
+//!
+//! - **By its key**: the same kind at the same place of the file, of the
+//!   same width, where one old shape has the key and one new one. Keys are
+//!   a first guess: a file may hold two shapes of one key, which are told
+//!   apart as the others are.
+//! - **A hole** (a shape with a hole's numbers): by its centre, within half
+//!   a millimetre or half its radius, whichever is more, and its radius
+//!   within a tenth; the nearest first.
+//! - **Any other shape**: of the same kind, an edge of the same side and the
+//!   same bevel or rounding, by how much the outlines overlap, the area
+//!   they share over the area they cover between them at least
+//!   [`SAME_OUTLINE`]; the most first, the nearest floor breaking a tie.
+//!
+//! What this lets through, and what it does not:
+//!
+//! - A pocket `L` long moved along its length by `s` overlaps by
+//!   `(L - s) / (L + s)`: it is the same pocket for `s` up to `L / 9`, so
+//!   10 mm for one 90 mm long, 2.2 mm for one 20 mm long. A square moved
+//!   corner-wise, by `s` along each side, is the same for `s` up to about a
+//!   seventeenth of its side. A step then cuts it where it lies now.
+//! - A pocket made wider by a tenth of its width is the same, and one made
+//!   deeper is the same, cut deeper, which a step says when it is generated
+//!   (slice 3.8).
+//! - A pocket split in two is neither half: each overlaps by a half at
+//!   most. Two pockets of one outline that change places are matched by
+//!   place, each step cutting where it cut, to the depth found there now.
+//! - A hole 6 mm wide made 7 mm wide is another hole: the step lacks it,
+//!   and says so. One 20 mm wide made 21 mm wide is the same hole, and the
+//!   drilling says the drill no longer fits when it is built.
+//! - Holes of a grid moved by one pitch: each is the hole found where it
+//!   lay, by its key; the first is lost and the last is new.
+
+use crate::features::Found;
+use crate::geom::boolean::intersection;
+use crate::geom::{distance, ring_area, Point, Region};
+use crate::project::{Feature, FeatureKind};
+
+/// The least share of the area two outlines cover between them that they
+/// must share to be one shape's.
+pub const SAME_OUTLINE: f64 = 0.8;
+
+/// A hole is the same where its radius is within this share of the old.
+pub const SAME_RADIUS: f64 = 0.1;
+
+/// A hole is the same where its centre is within this, mm, or half its
+/// radius where that is more.
+pub const NEAR_CENTRE: f64 = 0.5;
+
+/// What every comparison of the matching gives on the generous side: a
+/// thousandth, of a millimetre, of a share, so that a shape at a limit is
+/// the same however the part is turned, the last bit of a number aside.
+pub const SLACK: f64 = 0.001;
+
+/// A key without the number `features_with` gives a key found twice, which
+/// follows the order of the shapes and is no part of what a shape is.
+fn bare(key: &str) -> &str {
+    key.split('#').next().unwrap_or(key)
+}
+
+/// What a shape is, for matching: shapes of different sorts never match.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Sort {
+    Hole,
+    Area,
+    Outline,
+    Surface,
+    /// Of a side, and a rounding or not.
+    Edge(crate::project::Side, bool),
+}
+
+fn sort_of(feature: &Feature) -> Sort {
+    if feature.hole.is_some() {
+        return Sort::Hole;
+    }
+    match feature.kind {
+        FeatureKind::Area | FeatureKind::Hole => Sort::Area,
+        FeatureKind::Outline => Sort::Outline,
+        FeatureKind::Surface => Sort::Surface,
+        FeatureKind::Edge => Sort::Edge(
+            feature.edge.map_or(crate::project::Side::Outside, |e| e.side),
+            feature.edge.is_some_and(|e| e.radius.is_some()),
+        ),
+    }
+}
+
+/// For each old shape, in the order given, the index of the new shape it
+/// is, or none. See the module's words for how.
+pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<usize>> {
+    let mut found: Vec<Option<usize>> = vec![None; old.len()];
+    let mut taken = vec![false; new.len()];
+    // By key without its number, where one old shape and one new carry it,
+    // and of one sort: a key with siblings on either side, or of two sorts,
+    // is left to the outlines to tell apart.
+    let once = |key: &str| {
+        old.iter().filter(|(_, f)| bare(&f.key) == key).count() == 1
+            && new.iter().filter(|n| bare(&n.feature.key) == key).count() == 1
+    };
+    for (i, (_, feature)) in old.iter().enumerate() {
+        let key = bare(&feature.key);
+        if !once(key) {
+            continue;
+        }
+        if let Some(j) = (0..new.len()).find(|&j| {
+            !taken[j] && bare(&new[j].feature.key) == key && sort_of(&new[j].feature) == sort_of(feature)
+        }) {
+            found[i] = Some(j);
+            taken[j] = true;
+        }
+    }
+    // The rest, each pair that may be one with how near it is, the best
+    // first: a hole by its distance, any other shape by its overlap.
+    let olds: Vec<Measured> = old.iter().map(|(r, f)| Measured::of(r, f)).collect();
+    let news: Vec<Measured> = new.iter().map(|n| Measured::of(&n.region, &n.feature)).collect();
+    let mut pairs: Vec<(f64, f64, usize, usize)> = Vec::new();
+    for (i, o) in olds.iter().enumerate() {
+        if found[i].is_some() {
+            continue;
+        }
+        for (j, n) in news.iter().enumerate() {
+            if taken[j] || o.sort != n.sort {
+                continue;
+            }
+            let floors = (o.floor - n.floor).abs();
+            if o.sort == Sort::Hole {
+                let (Some(r), Some(rn)) = (o.radius, n.radius) else {
+                    continue;
+                };
+                let apart = distance(o.centre, n.centre);
+                if apart <= NEAR_CENTRE.max(r / 2.0) + SLACK && (rn - r).abs() <= SAME_RADIUS * r + SLACK {
+                    // Nearer is better: as a score, less is more.
+                    pairs.push((-apart, -floors, i, j));
+                }
+            } else if let Some(overlap) = overlap(o, n) {
+                pairs.push((overlap, -floors, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
+    for (_, _, i, j) in pairs {
+        if found[i].is_none() && !taken[j] {
+            found[i] = Some(j);
+            taken[j] = true;
+        }
+    }
+    found
+}
+
+/// What matching asks of a shape, worked out once.
+struct Measured<'a> {
+    region: &'a Region,
+    sort: Sort,
+    floor: f64,
+    area: f64,
+    low: Point,
+    high: Point,
+    centre: Point,
+    radius: Option<f64>,
+}
+
+impl<'a> Measured<'a> {
+    fn of(region: &'a Region, feature: &Feature) -> Measured<'a> {
+        let (low, high) = region.outer.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(l, h), p| {
+            ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])])
+        });
+        Measured {
+            region,
+            sort: sort_of(feature),
+            floor: feature.floor,
+            area: region.area(),
+            low,
+            high,
+            centre: centre_of(&region.outer).unwrap_or([(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0]),
+            radius: feature.hole.map(|h| h.diameter / 2.0),
+        }
+    }
+}
+
+/// How much two outlines overlap, the area they share over the area they
+/// cover between them, where it is at least [`SAME_OUTLINE`].
+fn overlap(a: &Measured, b: &Measured) -> Option<f64> {
+    // Asked first what is quick: two outlines of which the smaller is less
+    // than so much of the larger, or whose boxes do not meet, cannot.
+    let (small, large) = (a.area.min(b.area), a.area.max(b.area));
+    if small.is_nan() || small <= 0.0 || small < (SAME_OUTLINE - SLACK) * large {
+        return None;
+    }
+    if a.high[0] < b.low[0] || b.high[0] < a.low[0] || a.high[1] < b.low[1] || b.high[1] < a.low[1] {
+        return None;
+    }
+    let shared: f64 = intersection(a.region, std::slice::from_ref(b.region)).iter().map(Region::area).sum();
+    let share = shared / (a.area + b.area - shared);
+    (share >= SAME_OUTLINE - SLACK).then_some(share)
+}
+
+/// The centre of area of a ring. None for a ring of no area.
+fn centre_of(ring: &[Point]) -> Option<Point> {
+    let a = ring_area(ring);
+    if a.abs() < 1e-12 {
+        return None;
+    }
+    let (mut x, mut y) = (0.0, 0.0);
+    for i in 0..ring.len() {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        let cross = p[0] * q[1] - q[0] * p[1];
+        x += (p[0] + q[0]) * cross;
+        y += (p[1] + q[1]) * cross;
+    }
+    Some([x / (6.0 * a), y / (6.0 * a)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::features;
+    use crate::geom::fixtures::rect;
+    use crate::model::fixtures::{band, cap, cap_down};
+    use crate::model::Triangle;
+    use crate::project::{HoleEnd, HoleShape, PlacedModel, Up};
+
+    fn feature(key: &str, kind: FeatureKind, floor: f64) -> Feature {
+        Feature {
+            model: 1,
+            key: key.into(),
+            kind,
+            top: Some(10.0),
+            floor,
+            open: None,
+            hole: None,
+            edge: None,
+            lost: false,
+        }
+    }
+
+    fn area(key: &str, [x0, y0, x1, y1]: [f64; 4], floor: f64) -> Found {
+        Found {
+            region: Region::new(rect(x0, y0, x1, y1)),
+            feature: feature(key, FeatureKind::Area, floor),
+        }
+    }
+
+    fn hole(key: &str, at: Point, diameter: f64) -> Found {
+        Found {
+            region: Region::new(crate::geom::fixtures::circle(at[0], at[1], diameter / 2.0, 64)),
+            feature: Feature {
+                hole: Some(HoleShape {
+                    diameter,
+                    end: HoleEnd::Through,
+                    angle: None,
+                    tip: None,
+                }),
+                ..feature(key, FeatureKind::Area, 0.0)
+            },
+        }
+    }
+
+    fn old(shapes: &[Found]) -> Vec<(Region, Feature)> {
+        shapes.iter().map(|f| (f.region.clone(), f.feature.clone())).collect()
+    }
+
+    /// A plate 10 thick, its outline `outer`, with a pocket in its top
+    /// down to a floor, or none.
+    fn plate(outer: [f64; 4], pocket: Option<([f64; 4], f64)>) -> Vec<Triangle> {
+        let [x0, y0, x1, y1] = outer;
+        let outer = rect(x0, y0, x1, y1);
+        let mut part = band(&outer, 10.0, &outer, 0.0);
+        part.extend(cap_down(&outer, 0.0));
+        match pocket {
+            Some(([a, b, c, d], floor)) => {
+                let pocket = rect(a, b, c, d);
+                part.extend(band(&outer, 10.0, &pocket, 10.0));
+                part.extend(band(&pocket, 10.0, &pocket, floor));
+                part.extend(cap(&pocket, floor));
+            }
+            None => part.extend(cap(&outer, 10.0)),
+        }
+        part
+    }
+
+    const PLATE: [f64; 4] = [0.0, 0.0, 40.0, 30.0];
+    const POCKET: [f64; 4] = [10.0, 8.0, 30.0, 22.0];
+
+    fn placed() -> PlacedModel {
+        PlacedModel {
+            id: 1,
+            fingerprint: "0123456789abcdef".repeat(4),
+            name: "part.step".into(),
+            body: None,
+            up: Up::PlusZ,
+            turn: 0.0,
+            at: [5.0, 5.0],
+            lift: 0.0,
+            size: [40.0, 30.0, 10.0],
+        }
+    }
+
+    /// The old shapes of a part, the new, and what each old one is.
+    fn matched(before: &[Triangle], after: &[Triangle]) -> (Vec<Found>, Vec<Found>, Vec<Option<usize>>) {
+        let was = features(before, &placed(), 6.0).unwrap();
+        let now = features(after, &placed(), 6.0).unwrap();
+        let found = match_features(&old(&was), &now);
+        (was, now, found)
+    }
+
+    fn pocket_of(shapes: &[Found]) -> usize {
+        shapes
+            .iter()
+            .position(|f| f.feature.kind == FeatureKind::Area && f.feature.floor < 9.0)
+            .unwrap()
+    }
+
+    /// A pocket made deeper is the same pocket, now deeper, and one made
+    /// wider by a tenth too; one taken out is lost. If this fails, a step
+    /// loses its pocket when the model's file is exported again with it
+    /// deeper, or keeps cutting a pocket the model no longer has.
+    #[test]
+    fn a_pocket_deepened_or_widened_is_matched_and_one_removed_is_lost() {
+        let before = plate(PLATE, Some((POCKET, 6.0)));
+        let (was, now, found) = matched(&before, &plate(PLATE, Some((POCKET, 4.0))));
+        let (i, j) = (pocket_of(&was), pocket_of(&now));
+        assert_eq!(found[i], Some(j));
+        assert_eq!(now[j].feature.floor, 4.0);
+        let (was, now, found) = matched(&before, &plate(PLATE, Some(([10.0, 8.0, 32.0, 22.0], 6.0))));
+        assert_eq!(found[pocket_of(&was)], Some(pocket_of(&now)));
+        let (was, _, found) = matched(&before, &plate(PLATE, None));
+        assert_eq!(found[pocket_of(&was)], None);
+        // What did not change is the same.
+        let outline = was.iter().position(|f| f.feature.kind == FeatureKind::Outline).unwrap();
+        assert!(found[outline].is_some());
+    }
+
+    /// A part whose file grew on one side keeps, refitted, what did not
+    /// change where it lay, for every side up and turned by 37°: the same
+    /// keys, the same outlines. If this fails, a part brought anew moves in
+    /// the stock, and every step on it cuts beside the part.
+    #[test]
+    fn a_part_grown_on_one_side_keeps_its_shapes_where_they_lay() {
+        let before = plate(PLATE, Some((POCKET, 6.0)));
+        let after = plate([-10.0, 0.0, 40.0, 30.0], Some((POCKET, 6.0)));
+        for up in [Up::PlusZ, Up::MinusZ, Up::PlusY, Up::MinusY, Up::PlusX, Up::MinusX] {
+            for turn in [0.0, 37.0] {
+                let was = PlacedModel {
+                    up,
+                    turn,
+                    lift: 1.0,
+                    ..placed()
+                };
+                let now = was.refitted(&before, &after).unwrap();
+                assert_eq!((now.up, now.turn, now.lift, now.body), (up, turn, 1.0, None));
+                let a = features(&before, &was, 6.0).unwrap();
+                let b = features(&after, &now, 6.0).unwrap();
+                let mut kept = 0;
+                for f in &a {
+                    if let Some(g) = b.iter().find(|g| g.feature.key == f.feature.key) {
+                        kept += 1;
+                        let (p, q) = (&f.region.outer, &g.region.outer);
+                        assert_eq!(p.len(), q.len(), "{up:?} {turn} {}", f.feature.key);
+                        assert!(
+                            p.iter().zip(q).all(|(p, q)| distance(*p, *q) < 1e-6),
+                            "{up:?} {turn} {}",
+                            f.feature.key
+                        );
+                    }
+                }
+                // Its pocket, on its top; on another side up, what is found
+                // is of the part's sides and the box round them, which grew.
+                assert!(kept >= 1 || up != Up::PlusZ, "{up:?} {turn} {kept}");
+                // The pocket's walls and floor, the same triangles in both
+                // files, lie where they lay; in height too, but where the
+                // part grew under them.
+                let pocket = 4 * 2 + 2 + 4 * 2;
+                let (p, q) = (was.place(&before), now.place(&after));
+                let grew_under = (0..3).any(|k| (up.stand([1.0, 0.0, 0.0])[k] - [0.0, 0.0, -1.0][k]).abs() < 1e-9);
+                for (t, u) in p[pocket..].iter().zip(&q[pocket..]) {
+                    for (a, b) in t.iter().zip(u) {
+                        assert!(distance([a[0], a[1]], [b[0], b[1]]) < 1e-9, "{up:?} {turn}");
+                        assert!((a[2] - b[2]).abs() < 1e-9 || grew_under, "{up:?} {turn}");
+                    }
+                }
+                // Its size the new box's, as it stands.
+                let stood: Vec<Triangle> = after.iter().map(|t| t.map(|p| up.stand(p))).collect();
+                let (low, high) = crate::model::extent(&stood).unwrap();
+                assert!((0..3).all(|k| (now.size[k] - (high[k] - low[k])).abs() < 1e-9));
+            }
+        }
+        // Not grown, nothing moves.
+        let same = placed().refitted(&before, &before).unwrap();
+        assert_eq!(same, placed());
+        assert_eq!(placed().refitted(&before, &[]), None);
+    }
+
+    /// A pocket 90 long moved along its length is the same pocket up to a
+    /// ninth of its length, and another past it: the edge of "enough". If
+    /// this fails, a step follows a pocket that moved further than a ninth
+    /// of its length, or loses one that moved less.
+    #[test]
+    fn a_moved_pocket_is_the_same_up_to_a_ninth_of_its_length() {
+        let was = [area("area@a", [0.0, 0.0, 90.0, 20.0], 6.0)];
+        for (moved, same) in [(0.0, true), (9.9, true), (10.1, false), (30.0, false)] {
+            let now = [area("area@b", [moved, 0.0, 90.0 + moved, 20.0], 6.0)];
+            assert_eq!(match_features(&old(&was), &now)[0].is_some(), same, "{moved}");
+        }
+        // Across its width, 20: up to a ninth of that.
+        for (moved, same) in [(2.2, true), (2.3, false)] {
+            let now = [area("area@b", [0.0, moved, 90.0, 20.0 + moved], 6.0)];
+            assert_eq!(match_features(&old(&was), &now)[0].is_some(), same, "{moved}");
+        }
+    }
+
+    /// Two pockets of one outline that change places are matched by place,
+    /// each to the depth found there now; of two new ones of one outline,
+    /// the nearest floor; two of other outlines that change places are both
+    /// lost; a pocket split in two is neither half. If this fails, a step
+    /// cuts a pocket at another's place, or half a pocket as a whole one.
+    #[test]
+    fn swapped_and_split_pockets() {
+        let was = [area("area@a", [0.0, 0.0, 20.0, 10.0], 6.0), area("area@b", [40.0, 0.0, 60.0, 10.0], 4.0)];
+        let now = [area("area@c", [40.0, 0.0, 60.0, 10.0], 6.0), area("area@d", [0.0, 0.0, 20.0, 10.0], 4.0)];
+        assert_eq!(match_features(&old(&was), &now), [Some(1), Some(0)]);
+        let one = [area("area@a", [0.0, 0.0, 20.0, 10.0], 6.0)];
+        let two = [area("area@c", [0.0, 0.0, 20.0, 10.0], 4.0), area("area@d", [0.0, 0.0, 20.0, 10.0], 5.9)];
+        assert_eq!(match_features(&old(&one), &two), [Some(1)]);
+        let was = [area("area@a", [0.0, 0.0, 20.0, 10.0], 6.0), area("area@b", [40.0, 0.0, 50.0, 10.0], 4.0)];
+        let now = [area("area@c", [40.0, 0.0, 60.0, 10.0], 6.0), area("area@d", [0.0, 0.0, 10.0, 10.0], 4.0)];
+        assert_eq!(match_features(&old(&was), &now), [None, None]);
+        let was = [area("area@a", [0.0, 0.0, 40.0, 20.0], 6.0)];
+        let now = [area("area@c", [0.0, 0.0, 19.5, 20.0], 6.0), area("area@d", [20.5, 0.0, 40.0, 20.0], 6.0)];
+        assert_eq!(match_features(&old(&was), &now), [None]);
+    }
+
+    /// A hole is the same within half a millimetre or half its radius of
+    /// where it was and a tenth of its radius: 6 mm made 7 mm is another,
+    /// 20 mm made 21 mm the same. If this fails, a drilling drills a hole
+    /// of another size without a word, or loses one that barely moved.
+    #[test]
+    fn a_hole_is_the_same_by_its_centre_and_radius() {
+        let was = |d: f64| [hole("hole@a", [10.0, 10.0], d)];
+        let now = |at: f64, d: f64| [hole("hole@b", [10.0 + at, 10.0], d)];
+        assert_eq!(match_features(&old(&was(6.0)), &now(0.0, 7.0)), [None]);
+        assert_eq!(match_features(&old(&was(20.0)), &now(0.0, 21.0)), [Some(0)]);
+        assert_eq!(match_features(&old(&was(6.0)), &now(1.4, 6.0)), [Some(0)]);
+        assert_eq!(match_features(&old(&was(6.0)), &now(1.6, 6.0)), [None]);
+        assert_eq!(match_features(&old(&was(0.8)), &now(0.45, 0.8)), [Some(0)]);
+        assert_eq!(match_features(&old(&was(0.8)), &now(0.55, 0.8)), [None]);
+        // Never a hole for an area of its outline.
+        let area_of = [Found {
+            feature: feature("area@b", FeatureKind::Area, 0.0),
+            ..hole("x", [10.0, 10.0], 6.0)
+        }];
+        assert_eq!(match_features(&old(&was(6.0)), &area_of), [None]);
+    }
+
+    /// A grid of 20 equal holes, and of 20 equal pockets, moved by one
+    /// pitch: each is what is found where it lay; the first is lost. If this
+    /// fails, every hole of a grid is taken for its neighbour, and the
+    /// steps cut one pitch off.
+    #[test]
+    fn a_grid_moved_by_one_pitch_is_matched_by_place() {
+        let key = |x: f64| format!("hole@{x:.2},10.00,0.00/d6.00");
+        let was: Vec<Found> = (0..20).map(|k| hole(&key(10.0 * k as f64), [10.0 * k as f64, 10.0], 6.0)).collect();
+        let now: Vec<Found> = (1..21).map(|k| hole(&key(10.0 * k as f64), [10.0 * k as f64, 10.0], 6.0)).collect();
+        let found = match_features(&old(&was), &now);
+        assert_eq!(found[0], None);
+        assert!((1..20).all(|k| found[k] == Some(k - 1)), "{found:?}");
+        // The same without keys that say so: by centre, the nearest.
+        let bare: Vec<Found> = now
+            .iter()
+            .enumerate()
+            .map(|(k, f)| Found {
+                feature: Feature {
+                    key: format!("new{k}"),
+                    ..f.feature.clone()
+                },
+                ..f.clone()
+            })
+            .collect();
+        let found = match_features(&old(&was), &bare);
+        assert_eq!(found[0], None);
+        assert!((1..20).all(|k| found[k] == Some(k - 1)), "{found:?}");
+        let pockets = |from: usize| -> Vec<Found> {
+            (from..from + 20)
+                .map(|k| area(&format!("area@{k}"), [12.0 * k as f64, 0.0, 12.0 * k as f64 + 10.0, 10.0], 6.0))
+                .collect()
+        };
+        let found = match_features(&old(&pockets(0)), &pockets(1));
+        assert_eq!(found[0], None);
+        assert!((1..20).all(|k| found[k] == Some(k - 1)), "{found:?}");
+    }
+
+    /// Two shapes of one key, in the old file and the new, in another order:
+    /// told apart by their outlines, not by the order of their keys. If this
+    /// fails, two shapes of a part trade places in the steps.
+    #[test]
+    fn a_key_found_twice_is_not_trusted() {
+        let was = [area("area@k", [0.0, 0.0, 10.0, 10.0], 6.0), area("area@k", [20.0, 0.0, 30.0, 10.0], 6.0)];
+        let now = [area("area@k", [20.0, 0.0, 30.0, 10.0], 6.0), area("area@k", [0.0, 0.0, 10.0, 10.0], 6.0)];
+        assert_eq!(match_features(&old(&was), &now), [Some(1), Some(0)]);
+    }
+
+    /// Edges by their side and what they are, and by overlap: an outside
+    /// bevel is never an inside one, nor a rounding. If this fails, a
+    /// chamfer step takes another edge for its own.
+    #[test]
+    fn an_edge_is_matched_to_an_edge_of_its_side_and_sort() {
+        use crate::project::{EdgeShape, Side};
+        let edge = |key: &str, side: Side, rounding: bool| Found {
+            region: Region::new(rect(0.0, 0.0, 40.0, 30.0)),
+            feature: Feature {
+                edge: Some(EdgeShape {
+                    side,
+                    width: 1.5,
+                    angle: (!rounding).then_some(45.0),
+                    radius: rounding.then_some(1.5),
+                }),
+                ..feature(key, FeatureKind::Edge, 8.5)
+            },
+        };
+        let was = [edge("edge@a", Side::Outside, false)];
+        assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Outside, false)]), [Some(0)]);
+        assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Inside, false)]), [None]);
+        assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Outside, true)]), [None]);
+    }
+
+    /// A plate 40 by 40 by 10 with a round hole right through its middle.
+    fn plate_with_hole(diameter: f64) -> Vec<Triangle> {
+        let outer = crate::geom::fixtures::circle(0.0, 0.0, 20.0, 64);
+        let hole = crate::geom::fixtures::circle(0.0, 0.0, diameter / 2.0, 64);
+        let mut part = band(&outer, 10.0, &outer, 0.0);
+        part.extend(band(&outer, 10.0, &hole, 10.0));
+        part.extend(band(&hole, 10.0, &hole, 0.0));
+        part.extend(crate::model::fixtures::inside_out(&band(&outer, 0.0, &hole, 0.0)));
+        part
+    }
+
+    /// A hole 20 mm wide made 21 mm wide is the same hole, and a drilling
+    /// on it with its 20 mm drill says, when built, that the hole comes out
+    /// narrower than the model has it; made 19 mm wide, that the drill would
+    /// cut into the part. If this fails, a drilling drills a hole of another
+    /// size than the model's without a word.
+    #[test]
+    fn a_hole_made_wider_is_matched_and_the_drilling_says_its_drill_does_not_fit() {
+        use crate::build::{build, Part};
+        let drilled = |before: f64, after: f64| -> Result<crate::build::Built, Vec<String>> {
+            let placed = PlacedModel { at: [10.0, 10.0], ..placed() };
+            let was = features(&plate_with_hole(before), &placed, 6.0).unwrap();
+            let now = features(&plate_with_hole(after), &placed, 6.0).unwrap();
+            let found = match_features(&old(&was), &now);
+            let i = was.iter().position(|f| f.feature.hole.is_some()).unwrap();
+            let j = found[i].expect("the same hole");
+            let mut project = crate::project::tests::sample_with_model_shapes();
+            project.base.thickness = 10.0;
+            let design = project.design.as_mut().unwrap();
+            design.models = vec![placed];
+            design.regions.retain(|r| r.feature.is_none());
+            // The page writes the new shape at the old one's id.
+            design.regions.push(crate::project::DesignRegion {
+                id: 100,
+                color: None,
+                layer: 1,
+                outer: now[j].region.outer.clone(),
+                holes: now[j].region.holes.clone(),
+                open: false,
+                feature: Some(now[j].feature.clone()),
+            });
+            let mut step = project.steps.iter().find(|s| s.id == "m-drill").unwrap().clone();
+            step.region_ids = vec![100];
+            let mut drill = crate::tools::fixtures::end_mill();
+            drill.id = "t-drill20".into();
+            drill.kind = crate::tools::ToolKind::Drill;
+            drill.diameter = before;
+            drill.tip_angle = Some(118.0);
+            drill.shank_diameter = before;
+            project.tools.push(drill);
+            if let crate::project::Task::Drill { tool_id, .. } = &mut step.task {
+                *tool_id = Some("t-drill20".into());
+            }
+            project.steps = vec![step];
+            build(&project, "m-drill", Part::Pocket)
+        };
+        let wider = drilled(20.0, 21.0).unwrap();
+        assert!(wider.warnings.iter().any(|w| w.contains("is a hole wider than") && w.contains("it comes out 20 mm wide")), "{:?}", wider.warnings);
+        let narrower = drilled(20.0, 19.0).unwrap_err();
+        assert!(narrower.iter().any(|e| e.contains("it would cut into the part round it")), "{narrower:?}");
+    }
+
+    /// A pocket and a groove round it at one floor, keyed alike as
+    /// `features_with` keys them, `#2` on the smaller; the groove taken off
+    /// in the file, the pocket now carries the bare key: the pocket is the
+    /// pocket, and the groove is lost. If this fails, the step that cut the
+    /// groove cuts the pocket.
+    #[test]
+    fn a_key_is_exact_without_its_number_and_only_alone() {
+        let ring = |outer: [f64; 4], inner: [f64; 4]| Region {
+            outer: rect(outer[0], outer[1], outer[2], outer[3]),
+            holes: vec![rect(inner[0], inner[1], inner[2], inner[3]).into_iter().rev().collect()],
+        };
+        let groove = Found {
+            region: ring([0.0, 0.0, 40.0, 40.0], [2.0, 2.0, 38.0, 38.0]),
+            feature: feature("area@20.00,20.00,6.00", FeatureKind::Area, 6.0),
+        };
+        let pocket = area("area@20.00,20.00,6.00#2", [10.0, 10.0, 30.0, 30.0], 6.0);
+        let was = [groove, pocket.clone()];
+        let now = [Found {
+            feature: feature("area@20.00,20.00,6.00", FeatureKind::Area, 6.0),
+            ..pocket
+        }];
+        assert_eq!(match_features(&old(&was), &now), [None, Some(0)]);
+        // One key alone on both sides, but of another sort: not by its key.
+        let hole_now = [hole("area@20.00,20.00,6.00", [20.0, 20.0], 6.0)];
+        assert_eq!(match_features(&old(&was[1..]), &hole_now), [None]);
+    }
+
+    /// A hole 4 mm wide moved by exactly half its radius is the same, with
+    /// the part turned or not; a hole made a tenth wider too; and a pocket
+    /// moved by exactly a ninth of its length. If this fails, a shape at a
+    /// limit is the same or not by the last bit of a number, and a turned
+    /// part loses what a square one keeps.
+    #[test]
+    fn a_shape_at_a_limit_is_the_same_however_the_part_is_turned() {
+        for turn in [0.0f64, 37.0, 90.0, 123.0] {
+            let (s, c) = turn.to_radians().sin_cos();
+            let turned = |p: Point| [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+            let was = [hole("hole@a", turned([10.0, 10.0]), 4.0)];
+            let moved = [hole("hole@b", turned([11.0, 10.0]), 4.0)];
+            assert_eq!(match_features(&old(&was), &moved), [Some(0)], "{turn}");
+            let wider = [hole("hole@b", turned([10.0, 10.0]), 4.4)];
+            assert_eq!(match_features(&old(&was), &wider), [Some(0)], "{turn}");
+            let turned_rect = |r: [f64; 4]| Region::new(rect(r[0], r[1], r[2], r[3]).into_iter().map(turned).collect());
+            let pocket = Found {
+                region: turned_rect([0.0, 0.0, 90.0, 20.0]),
+                feature: feature("area@a", FeatureKind::Area, 6.0),
+            };
+            let along = Found {
+                region: turned_rect([10.0, 0.0, 100.0, 20.0]),
+                feature: feature("area@b", FeatureKind::Area, 6.0),
+            };
+            assert_eq!(match_features(&old(&[pocket]), &[along]), [Some(0)], "{turn}");
+        }
+    }
+}
