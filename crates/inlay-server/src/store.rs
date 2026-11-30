@@ -263,19 +263,25 @@ impl Store {
         for name in folder.split('/').filter(|name| !name.is_empty()) {
             let mut found = name.to_string();
             if dir.is_dir() {
-                let mut same: Vec<String> = Vec::new();
+                // Whatever is there under this name in another case, a
+                // folder or not: where names differ by case, a file or a
+                // link called "Notes" would otherwise let "notes" be made
+                // beside it, and where they do not it is refused below.
+                // Folders first, so that a folder is the one meant where
+                // there is one.
+                let mut same: Vec<(bool, String)> = Vec::new();
                 for entry in fs::read_dir(&dir)?.flatten() {
                     let other = entry.file_name();
                     let (Some(other), Ok(kind)) = (other.to_str(), entry.file_type()) else {
                         continue;
                     };
-                    if kind.is_dir() && other.to_lowercase() == name.to_lowercase() {
-                        same.push(other.to_string());
+                    if other.to_lowercase() == name.to_lowercase() {
+                        same.push((!kind.is_dir(), other.to_string()));
                     }
                 }
                 same.sort();
-                if !same.iter().any(|other| other == name) {
-                    if let Some(other) = same.into_iter().next() {
+                if !same.iter().any(|(_, other)| other == name) {
+                    if let Some((_, other)) = same.into_iter().next() {
                         found = other;
                     }
                 }
