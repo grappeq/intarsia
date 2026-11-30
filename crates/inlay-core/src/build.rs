@@ -2136,6 +2136,19 @@ fn along(tracks: &[Region]) -> Vec<Point> {
     out
 }
 
+/// What is said of a pass that finishes walls held to its row's stepdown,
+/// taking `allowance` off them, more than a light cut for its tool, where
+/// that made it take more passes.
+fn held_finish(tool: &Tool, allowance: f64, step: f64) -> String {
+    format!(
+        "\"{}\" finishes the walls {} mm at a time: the {} mm it takes off them is more than a tenth of its {} mm width.",
+        tool.name,
+        num((step * 1000.0).round() / 1000.0),
+        num(allowance),
+        num(tool.diameter)
+    )
+}
+
 /// How far beside an edge the floor beside it is asked for, past where the
 /// bit's tip runs, mm.
 const BESIDE_THE_EDGE: f64 = 0.01;
@@ -3173,14 +3186,21 @@ impl<'a> Context<'a> {
                     path.start_tool(its, cutting.rpm);
                     loaded = Some(&tool.id);
                 }
-                finish_walls(
+                let held = finish_walls(
                     path,
                     &level.walls,
                     &ClearParams {
                         start: level.start,
                         ..clear_params(tool, cutting, level.depth, ramp)
                     },
+                    setup.finish_allowance,
                 );
+                if let Some(step) = held {
+                    let note = held_finish(tool, setup.finish_allowance, step);
+                    if !self.notes.contains(&note) {
+                        self.notes.push(note);
+                    }
+                }
                 // What it went over, which in the waste it did not.
                 let swept = offset(&level.tracks, tool.diameter / 2.0);
                 match level.matters {
@@ -3898,6 +3918,12 @@ fn flat_insert<'a>(
             return None;
         }
     };
+    if let Some(step) = report.held {
+        let note = held_finish(tool, setup.finish_allowance, step);
+        if !ctx.notes.contains(&note) {
+            ctx.notes.push(note);
+        }
+    }
 
     let fit = flat_fit(
         ctx,
@@ -5777,6 +5803,12 @@ fn contour(
                 finish: allowance,
         };
         let report = follow(&mut path, its, further.as_deref(), &params);
+        if let Some(step) = report.held {
+            let note = held_finish(tool, allowance, step);
+            if !ctx.notes.contains(&note) {
+                ctx.notes.push(note);
+            }
+        }
         // The lines after the outlines: a slot as wide as the tool, without tabs.
         follow_line(&mut path, lines_of(i), &params);
         let these: usize = report.tabs.iter().sum();
@@ -17042,5 +17074,74 @@ pub(crate) mod tests {
             let bite = case.bite();
             assert!(bite < slack, "{}: {bite}", case.name);
         }
+    }
+
+    /// The pass that finishes the walls held to its row's stepdown, where it
+    /// takes more off them than a tenth of its tool, is said once among the
+    /// notes, of a pocket, of an inlay's pocket and of its insert, of a
+    /// contour, and of a pocket tied to the model over several levels;
+    /// with the default allowance nothing is said. If this fails, the user
+    /// is not told why a pocket takes longer, or is told when nothing
+    /// changed.
+    #[test]
+    fn a_finishing_pass_held_to_its_stepdown_is_said_once() {
+        let said = "\"Ø3.175×22 1F Downcut\" finishes the walls 0.62 mm at a time: the 0.4 mm it takes off them is more than a tenth of its 3.175 mm width.";
+        let held = |p: &Project, part: Part| -> usize {
+            let built = build(p, &p.steps[0].id, part).unwrap_or_else(|e| panic!("{e:?}"));
+            assert!(!built.warnings.iter().any(|w| w.contains("finishes the walls")));
+            built.notes.iter().filter(|n| n.contains("finishes the walls")).count()
+        };
+        let mut pocket = project();
+        pocket.steps[0].task = pocket_task(2.0, 0.0, Pattern::Offset, PassDirection::Longer, &["t-endmill"]);
+        let mut contour = project();
+        contour.steps[0].task = contour_task(Side::Outside, Some(3.0), 0.0, false, "t-endmill");
+        let inlay = project();
+        for (p, part) in [(&pocket, Part::Pocket), (&contour, Part::Pocket), (&inlay, Part::Pocket), (&inlay, Part::Plug)] {
+            assert_eq!(held(p, part), 0);
+            let mut p = p.clone();
+            p.setup.finish_allowance = 0.4;
+            assert_eq!(held(&p, part), 1, "{:?} {part:?}", p.steps[0].task);
+            let built = build(&p, &p.steps[0].id, part).unwrap();
+            assert!(built.notes.contains(&said.to_string()), "{:?}", built.notes);
+        }
+        // Exactly a tenth of the tool: as it was.
+        let mut tenth = pocket.clone();
+        tenth.setup.finish_allowance = 0.3175;
+        assert_eq!(held(&tenth, Part::Pocket), 0);
+        // An insert left standing on a backer: as the loose one.
+        let mut backer = inlay.clone();
+        if let Task::Flat { insert_style, .. } = &mut backer.steps[0].task {
+            *insert_style = crate::project::InsertStyle::Backer;
+        }
+        for allowance in [0.1, 0.4] {
+            backer.setup.finish_allowance = allowance;
+            let built = build(&backer, "j", Part::Plug).unwrap();
+            assert_eq!(built.notes.iter().filter(|n| n.contains("finishes the walls")).count() > 0, allowance > 0.3175, "{:?}", built.notes);
+        }
+        // A stepdown wider than the tool, over a tenth: the contour, which
+        // took the wall in one pass, goes down by the tool's width and says
+        // so; the pocket went by its width already, and says nothing.
+        let deep = |p: &Project, depth: f64, stepdown: f64| {
+            let mut p = p.clone();
+            p.setup.finish_allowance = 0.4;
+            p.tools[0].cutting[0].stepdown = stepdown;
+            p.steps[0].task = match &p.steps[0].task {
+                Task::Pocket { .. } => pocket_task(depth, 0.0, Pattern::Offset, PassDirection::Longer, &["t-endmill"]),
+                _ => contour_task(Side::Outside, Some(depth), 0.0, false, "t-endmill"),
+            };
+            p
+        };
+        let built = build(&deep(&contour, 6.0, 4.0), "j", Part::Pocket).unwrap();
+        assert!(built.notes.iter().any(|n| n.contains("finishes the walls 3.175 mm at a time")), "{:?}", built.notes);
+        assert_eq!(held(&deep(&pocket, 6.0, 4.0), Part::Pocket), 0);
+        // One pass either way: nothing said.
+        assert_eq!(held(&deep(&contour, 0.4, 0.62), Part::Pocket), 0);
+        assert_eq!(held(&deep(&pocket, 0.5, 0.62), Part::Pocket), 0);
+        // Tied to the model, three levels: said once.
+        let mut tied = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-endmill"])]);
+        tied.setup.finish_allowance = 0.4;
+        assert_eq!(held(&tied, Part::Pocket), 1);
+        tied.setup.finish_allowance = 0.1;
+        assert_eq!(held(&tied, Part::Pocket), 0);
     }
 }

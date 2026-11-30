@@ -52,6 +52,11 @@ pub enum ProfileError {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProfileReport {
+    /// Where the pass that takes what was left on the walls went down by the
+    /// row's stepdown, as what it takes off them is more than a light cut
+    /// ([`crate::ops::LIGHT_FINISH`]), in more than the one pass it took
+    /// before: the step it went down by.
+    pub held: Option<f64>,
     /// Tabs left on each part, in the order the parts were given.
     pub tabs: Vec<usize>,
     /// The wood of each tab: points along its track, from one end of what
@@ -124,19 +129,25 @@ pub fn follow(
         }
     };
 
-    // Round a ring from depth `from` to depth `to`, a stepdown at a time.
+    // The pass that takes what was left on the walls goes down their whole
+    // height at once while that is light; else by the row's stepdown, never
+    // deeper than the tool is wide.
+    let held = (p.finish > 0.0 && !crate::ops::light_finish(p.finish, p.tool_diameter))
+        .then(|| p.stepdown.min(p.tool_diameter));
+    // Round a ring from depth `from` to depth `to`, `step` at a time.
     let descend = |path: &mut PathBuilder,
                    ring: &Ring,
                    stations: &[(Point, f64)],
                    start: usize,
                    tabs: &[(f64, f64)],
                    from: f64,
-                   to: f64| {
+                   to: f64,
+                   step: f64| {
         if to - from < 1e-9 {
             return;
         }
         let length = stations.last().map_or(0.0, |s| s.1);
-        let passes = pass_count(to - from, p.stepdown);
+        let passes = pass_count(to - from, step);
         for pass in 1..=passes {
             let z = from + (to - from) * pass as f64 / passes as f64;
             let above = from + (to - from) * (pass - 1) as f64 / passes as f64;
@@ -176,6 +187,7 @@ pub fn follow(
                             &[],
                             p.start,
                             tab_top,
+                            p.stepdown,
                         );
                     }
                 }
@@ -187,10 +199,13 @@ pub fn follow(
             for (ring, outline) in rings_of(track) {
                 // The pass that takes the wall goes down its whole height
                 // at once: the longest way down of all.
-                let longest = if roughed > p.start + 1e-9 && p.ramp > 0.0 {
-                    ((roughed - p.start) / p.ramp).max(ramp_of(roughed, p.depth))
-                } else {
-                    ramp_of(roughed, p.depth)
+                let longest = match held {
+                    _ if roughed <= p.start + 1e-9 || p.ramp <= 0.0 => ramp_of(roughed, p.depth),
+                    None => ((roughed - p.start) / p.ramp).max(ramp_of(roughed, p.depth)),
+                    Some(step) => {
+                        let span = roughed - p.start;
+                        (span / pass_count(span, step) as f64 / p.ramp).max(ramp_of(roughed, p.depth))
+                    }
                 };
                 let start = ramp_start(ring, path.position().map(|q| [q[0], q[1]]), longest);
                 let stations = stations(ring, start);
@@ -209,7 +224,14 @@ pub fn follow(
                         .map(|k| point_at(&stations, a + (b - a) * k as f64 / n as f64))
                         .collect()
                 }));
-                if roughed > p.start + 1e-9 {
+                if let (true, Some(step)) = (roughed > p.start + 1e-9, held) {
+                    // What was left on the wall, too much for one pass down
+                    // its whole height: by the step.
+                    descend(path, ring, &stations, start, &[], p.start, roughed, step);
+                    if pass_count(roughed - p.start, step) > 1 {
+                        report.held = Some(step);
+                    }
+                } else if roughed > p.start + 1e-9 {
                     // What was left on the wall, in one pass down its whole height.
                     let needed = if p.ramp > 0.0 {
                         (roughed - p.start) / p.ramp
@@ -229,7 +251,7 @@ pub fn follow(
                     );
                     cut_round(path, &stations, roughed, tab_top, &[], p);
                 }
-                descend(path, ring, &stations, start, &tabs, roughed, p.depth);
+                descend(path, ring, &stations, start, &tabs, roughed, p.depth, p.stepdown);
             }
         }
         report.tabs.push(tabs_left);
@@ -727,5 +749,136 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// A contour's pass that takes what was left on the wall goes down the
+    /// wall's whole height at once while that is at most a tenth of the
+    /// tool, exactly a tenth within; above that, by the stepdown, and says
+    /// so in its report. If this fails, a contour asked to leave much on its
+    /// wall drives its tool the whole height of the wall into it at once.
+    #[test]
+    fn the_pass_along_the_wall_goes_down_at_once_only_while_it_is_light() {
+        let part = Region::new(rect(0.0, 0.0, 30.0, 20.0));
+        for (finish, expected, held) in [
+            (0.3, vec![4.0], None),
+            (0.4, (1..=8).map(|k| k as f64 * 0.5).collect::<Vec<f64>>(), Some(0.5)),
+        ] {
+            let p = ProfileParams {
+                depth: 4.0,
+                stepdown: 0.5,
+                finish,
+                ..params(false)
+            };
+            let (moves, report) = run(std::slice::from_ref(&part), &p);
+            // Of the moves along the outline itself, not those further out.
+            let mut depths: Vec<f64> = feeds(&moves)
+                .iter()
+                .filter(|q| (part.distance_to_boundary([q[0], q[1]]) - 1.5).abs() < 0.01)
+                .map(|q| -q[2])
+                .collect();
+            depths.sort_by(f64::total_cmp);
+            depths.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            assert_eq!(depths.len(), expected.len(), "{finish}: {depths:?}");
+            for (d, e) in depths.iter().zip(&expected) {
+                assert!((d - e).abs() < 1e-9, "{finish}: {depths:?}");
+            }
+            assert_eq!(report.held, held);
+        }
+    }
+
+    /// The depths of the moves along the outline itself of `part`, not those
+    /// further out, and how deep each goes below the deepest before it, the
+    /// wood above `start` being gone.
+    fn along_the_outline(moves: &[Move], part: &Region, radius: f64, start: f64) -> (Vec<f64>, f64) {
+        let on: Vec<f64> = feeds(moves)
+            .iter()
+            .filter(|q| (part.distance_to_boundary([q[0], q[1]]) - radius).abs() < 0.01)
+            .map(|q| -q[2])
+            .collect();
+        let (mut deepest, mut most) = (start, 0.0f64);
+        for d in &on {
+            most = most.max(d - deepest);
+            deepest = deepest.max(*d);
+        }
+        let mut levels = on;
+        levels.sort_by(f64::total_cmp);
+        levels.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        (levels, most)
+    }
+
+    /// The held pass with a ramp, with tabs, and from a start depth: it
+    /// keeps to its step going down and ends where the wall does, the tabs'
+    /// top with tabs, below which the rest goes as it did. If this fails,
+    /// the held pass goes down deeper than its step somewhere along the
+    /// wall, or stops short of it.
+    #[test]
+    fn the_held_pass_keeps_to_its_step_with_a_ramp_tabs_and_a_start() {
+        let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
+        let base = ProfileParams {
+            depth: 4.0,
+            stepdown: 0.5,
+            finish: 0.4,
+            ..params(false)
+        };
+        let tabs = Tabs {
+            height: 1.0,
+            width: 4.0,
+            spacing: 40.0,
+        };
+        for (p, levels) in [
+            (ProfileParams { ramp: 0.05, ..base }, None),
+            (ProfileParams { tabs: Some(tabs), ..base }, Some((1..=8).map(|k| k as f64 * 0.5).collect::<Vec<f64>>())),
+            (ProfileParams { start: 1.0, ..base }, Some((3..=8).map(|k| k as f64 * 0.5).collect())),
+        ] {
+            let (moves, report) = run(std::slice::from_ref(&part), &p);
+            let (got, most) = along_the_outline(&moves, &part, 1.5, p.start);
+            assert_eq!(report.held, Some(0.5), "{p:?}");
+            // No lap deeper than the step, and down to the depth.
+            assert!(most <= 0.5 + 1e-9, "{p:?}: {most}");
+            assert!((got.last().unwrap() - 4.0).abs() < 1e-9, "{p:?}: {got:?}");
+            if let Some(levels) = levels {
+                assert_eq!(got.len(), levels.len(), "{p:?}: {got:?}");
+                assert!(got.iter().zip(&levels).all(|(a, b)| (a - b).abs() < 1e-9), "{p:?}: {got:?}");
+            }
+        }
+        // With tabs and a light allowance: the wall in one pass down to the
+        // tabs' top, then the rest a stepdown at a time, as before.
+        let (moves, report) = run(std::slice::from_ref(&part), &ProfileParams { tabs: Some(tabs), finish: 0.3, ..base });
+        assert_eq!(report.held, None);
+        let (got, _) = along_the_outline(&moves, &part, 1.5, 0.0);
+        assert_eq!(got, [3.0, 3.5, 4.0]);
+    }
+
+    /// A stepdown wider than the tool with an allowance over a tenth: the
+    /// wall pass, which took the whole wall at once, goes down by the tool's
+    /// width, and says so; one that takes one pass either way says nothing.
+    /// If this fails, a contour is told it is held where nothing changed, or
+    /// not told where it was.
+    #[test]
+    fn the_wall_pass_is_said_to_be_held_only_where_it_takes_more_passes() {
+        let part = Region::new(rect(0.0, 0.0, 30.0, 20.0));
+        let (moves, report) = run(
+            std::slice::from_ref(&part),
+            &ProfileParams {
+                depth: 4.0,
+                stepdown: 4.0,
+                finish: 0.4,
+                ..params(false)
+            },
+        );
+        assert_eq!(report.held, Some(3.0));
+        assert_eq!(along_the_outline(&moves, &part, 1.5, 0.0).0, [2.0, 4.0]);
+        // A 0.8 mm tool at 0.1, 0.4 deep with a stepdown of 0.5: one pass.
+        let (_, report) = run(
+            std::slice::from_ref(&part),
+            &ProfileParams {
+                tool_diameter: 0.8,
+                depth: 0.4,
+                stepdown: 0.5,
+                finish: 0.1,
+                ..params(false)
+            },
+        );
+        assert_eq!(report.held, None);
     }
 }

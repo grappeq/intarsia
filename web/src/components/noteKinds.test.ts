@@ -53,6 +53,9 @@ const SAID_NOTES: [string, string][] = [
   ["All 3 mm are cut above the stock's surface, and the cut ends 1 mm above it. The tool travels 9 mm above the surface.", "Above the surface"],
   ['"Ø3×12 Drill S3.175" drills 1 mm at a time, its depth per pass, and lifts out of the hole between to clear the chips.', "Pecking"],
   ['"60°" bevels 1.2 mm from one track, so this 3 mm bevel is cut in 3 layers, 6 times round each outline.', "Layers"],
+  // The walls' finishing pass in steps (crates/inlay-core/src/build.rs): not taken for pecking by its "at a time".
+  ['"Ø3.175×22 1F Downcut" finishes the walls 0.62 mm at a time: the 0.4 mm it takes off them is more than a tenth of its 3.175 mm width.', "Walls finished in steps"],
+  ['"Ø1" finishes the walls 1 mm at a time: the 0.2 mm it takes off them is more than a tenth of its 1 mm width.', "Walls finished in steps"],
   // A step tied to the model generated again after its shapes changed (crates/inlay-core/src/heights.rs, slice 3.8).
   ["Since it was last generated: shape 13 is cut 6 mm deep, was 5; shape 9 starts 1 mm deeper.", "Changed since last generated"],
   ["Since it was last generated: shape 12 now goes right through, was 16 mm deep.", "Changed since last generated"],

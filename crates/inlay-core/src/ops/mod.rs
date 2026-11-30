@@ -5,6 +5,25 @@ pub mod clear;
 pub mod profile;
 pub mod vcarve;
 
+/// The most a pass that finishes walls may take off them sideways, as a share
+/// of its tool's diameter, and still go down deeper than its row's stepdown:
+/// by the tool's width, or for a contour the wall's whole height, as it was
+/// written to. Decided by the owner on 2026-11-30: a finishing pass is a
+/// light cut taken deep, and only while what it takes sideways is light. A
+/// tenth: the default allowance of 0.1 mm is within it for every end mill of
+/// 1 mm and wider, so that their files are as they were; a thinner tool, or
+/// a larger allowance, goes down by its row's stepdown. Exactly a tenth is
+/// within.
+pub const LIGHT_FINISH: f64 = 0.1;
+
+/// Whether a pass that takes `allowance` off the walls with a tool
+/// `diameter` wide is light enough to go down deeper than its row's
+/// stepdown: see [`LIGHT_FINISH`]. A hair over a tenth, the rounding of the
+/// numbers, is within.
+pub fn light_finish(allowance: f64, diameter: f64) -> bool {
+    allowance <= LIGHT_FINISH * diameter + 1e-9
+}
+
 /// How many passes of at most `step` it takes to cover `span`, at least one.
 /// A span that is a whole number of steps takes that many, though the
 /// subtraction that gave it was a hair off: 1.0 - 0.7 is 0.30000000000000004,

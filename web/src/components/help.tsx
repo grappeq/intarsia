@@ -217,7 +217,7 @@ export const HELP = {
     text: "An end mill goes down into wood along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected.",
     picture: RAMP,
   },
-  finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off in one light pass at the end. 0 for none.", picture: FINISH },
+  finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },
   cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut." },
   insertFitExtra: {
