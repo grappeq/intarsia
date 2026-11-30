@@ -2625,3 +2625,29 @@ the cutting ones on the stronger model, and the files of drawn shapes were held 
 throughout, on Windows and on Linux. What stage 3 leaves: the first part on the machine;
 the cutting to the model's surface, the ball end mill and the check against the model,
 which are stages 4 to 7; and what the roadmap names beside them.
+
+### A finishing pass is taken deep only while it is light (2026-11-30)
+
+Found while the 3D work was tried, and decided by the owner.
+
+- **What was found.** A tester saw a small end mill go down 1 mm at once where its row
+  says 0.5, and took it for a fault of the passes that clear what a larger tool left.
+  It was traced on 108 builds, each move replayed on a block of wood: those passes take
+  no more than the stepdown, and the deep moves in them go down through air. What goes
+  deeper is the pass that finishes a pocket's walls, which steps by its tool's width,
+  on purpose, and a contour's and an insert's, which take the wall's whole height.
+- **What was decided.** Such a pass is a light cut taken deep, and nothing held it to be
+  light. It may go down by its tool's width, a contour's the whole wall, only while what
+  it takes off the walls is at most a tenth of the tool's diameter. Above that it goes
+  down by the row's stepdown, never more than the tool is wide, and the build says so in
+  a note where that takes more passes. With the 0.1 mm that is left by default, every
+  tool of 1 mm and wider cuts as it did, and the 184 hashes hold.
+- Tried by a tester and read by a reviewer: 400 projects made at random and a grid of
+  some 3000 pockets, contours and flat inlays came out the same within a tenth, byte for
+  byte, and every held pass kept to its step and ended at its floor. What they found and
+  was mended: the note was said also where the held pass came to as many passes as
+  before.
+- Known and left: within a tenth a contour's finishing pass still takes the whole wall at
+  once, however thin its tool, which is the owner's to decide; and below the tabs' top a
+  contour's last lap goes down by the stepdown also where that is more than its tool is
+  wide, as roughing does.

@@ -143,16 +143,20 @@ Recorded as limits when version 1 was finished, and not looked at again since.
   chosen region, were planned and not built.
 - Tapered ball-nose bits for deep, steep-walled V inlays.
 
-Found while the 3D work was tried, older than it, and not mended:
+Found while the 3D work was tried, older than it:
 
 - The pass that finishes a pocket's walls goes down in steps as deep as its tool is wide,
-  not by the stepdown of the tool's row: a 1.5 mm end mill set to 0.5 mm takes up to
-  1.33 mm at once there. It takes only the allowance left on the walls, a tenth of a
-  millimetre, and it is written so on purpose. It was first taken for a fault of the
-  passes that clear what a larger tool left, which it is not: those take no more than
-  the stepdown, and the deep moves seen in them go down through air. Holding the
-  finishing pass to the stepdown would change the files of nearly every pocket, so it
-  is the owner's to decide.
+  and a contour's or a flat inlay's insert's down the wall's whole height at once, or to
+  the tabs' top where there are tabs, while what it takes off the walls, the finishing
+  allowance, is at most a tenth of the tool's diameter: a light cut taken deep. Above
+  that it goes down by the stepdown of the tool's row, never deeper than the tool is
+  wide, and the build says so in a note where that takes more passes. Decided by the
+  owner on 2026-11-30; with the default allowance of 0.1 mm every end mill of 1 mm and
+  wider is as before. Below the tabs' top a contour's last lap still goes down by the
+  stepdown, as roughing does, also where that is deeper than the tool is wide: the one
+  place a finishing lap can, older than this and left. It was first taken for a fault of the passes that clear
+  what a larger tool left, which it is not: those take no more than the stepdown, and the
+  deep moves seen in them go down through air.
 - A V-carve on an outline that is nearly degenerate can fail inside the library that
   finds the middle of a shape, and not fail on the next run of the same project. It was
   seen on shapes made at random, not on a drawing.

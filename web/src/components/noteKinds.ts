@@ -88,6 +88,8 @@ export const NOTES: NoteKind[] = [
   { title: "Past the area", says: /beyond it\.$/, glyph: G.outside },
   { title: "Hole depth", says: /The depth is that of|is drilled to (?:its point|[\d.]+ mm above its point)/, glyph: G.depth },
   { title: "Pecking", says: / at a time, its depth per pass/, glyph: G.peck },
+  // The walls' finishing pass, gone down by the tool's stepdown where what it takes off is more than a tenth of its width.
+  { title: "Walls finished in steps", says: /finishes the walls [\d.]+ mm at a time/, glyph: G.passes },
   { title: "Layers", says: /bevels .* from one track/, glyph: G.layers },
   // A step tied to the model whose shapes cut otherwise than when it was last generated: said once, by the Generate that records it.
   { title: "Changed since last generated", says: CHANGED_NOTE, glyph: G.depth },

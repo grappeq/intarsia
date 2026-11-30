@@ -655,10 +655,12 @@ defaults" returns to them. The app's own values are in brackets.
   to plunge straight down. V-bits, corner-rounding bits and drillings are not affected: they
   plunge, or start in the air.
 - **Left for a finishing pass** (0.1 mm): end mills clear a flat pocket, and cut an insert
-  or a contour out, this far short of the walls. The smallest end mill then goes once
-  along every wall at full depth and takes the rest off, so that the walls are cut in one
-  light pass by one tool and show no step where two tools met. Set 0 for none. A V-carve
-  inlay's walls are cut by the V-bit, so it has no such pass.
+  or a contour out, this far short of the walls. The smallest end mill then goes along
+  every wall and takes the rest off, so that the walls are cut by one tool and show no step
+  where two tools met. It goes down as deep as it is wide at a time, a contour's whole wall
+  at once, while what it takes off is at most a tenth of its width; more than that, and it
+  goes down by its stepdown, which the file says. Set 0 for none. A V-carve inlay's walls
+  are cut by the V-bit, so it has no such pass.
 
 ## 4. Other operations on the stock
 
