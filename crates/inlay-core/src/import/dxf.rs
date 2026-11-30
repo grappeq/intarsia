@@ -835,6 +835,7 @@ fn from_groups(groups: &Groups, source_name: &str, gap: f64) -> Result<SvgImport
                     layer,
                     outer,
                     holes: shape,
+                    feature: None,
                 });
             }
         }
@@ -847,6 +848,7 @@ fn from_groups(groups: &Groups, source_name: &str, gap: f64) -> Result<SvgImport
             layer,
             outer: line,
             holes: Vec::new(),
+            feature: None,
         }));
     }
     for (id, region) in regions.iter_mut().enumerate() {

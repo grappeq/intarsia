@@ -242,6 +242,48 @@ export interface DesignRegion {
   holes: Ring[];
   /** An open line and not a filled area: it has no inside, and only a contour runs along it. Missing for an area. */
   open?: boolean;
+  /** A shape of a model's part, written by the app from the model and never changed by hand: which feature it is, and its heights. Missing for a drawn shape. */
+  feature?: Feature;
+}
+
+/** What a shape of a model's part is. A surface is a face sloped or curved in height, which no operation cuts yet. */
+export type FeatureKind = "area" | "outline" | "hole" | "edge" | "surface";
+
+/** A shape of a model's part. Heights are mm above the stock's bottom; a step makes them into depths. */
+export interface Feature {
+  /** The id of the placed model it is a feature of. */
+  model: number;
+  /** Which feature of the part it is, in the axes of the model's file, so that it is known again after a move or a new export. */
+  key: string;
+  kind: FeatureKind;
+  /** Where its wood begins: the floor of the shape it lies in. Missing for the stock's surface. */
+  top?: number;
+  /** The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. */
+  floor: number;
+  /** For an area open to the side: how far it runs into the waste past the part, mm. */
+  open?: number;
+  /** Of an area or a hole: a round hole. */
+  hole?: HoleShape;
+  /** Of an edge: its bevel or rounding. */
+  edge?: EdgeShape;
+  /** Not in the model's present file: cut by nothing. Missing for false. */
+  lost?: boolean;
+}
+
+/** A round hole of a model's part: its diameter, how it ends, and of a point its angle (degrees) and the height of its tip above the stock's bottom. */
+export interface HoleShape {
+  diameter: number;
+  end: "through" | "flat" | "point";
+  angle?: number;
+  tip?: number;
+}
+
+/** A bevel or rounding along a level edge of a model's part: where the wood is cut away, its width seen from above, and a bevel's angle off upright (degrees) or a rounding's radius, one of the two. */
+export interface EdgeShape {
+  side: "outside" | "inside";
+  width: number;
+  angle?: number;
+  radius?: number;
 }
 
 /**
@@ -258,6 +300,8 @@ export interface Layer {
   locked?: boolean;
   /** The colour of its shapes' lines, as `#rrggbb`. Without one it is chosen by the layer's id. */
   color?: string;
+  /** The layer of a part's shapes: the id of the placed model whose shapes are on it, and nothing else is. One to a part. Missing for a layer of drawn shapes. */
+  model?: number;
 }
 
 export interface Design {
@@ -362,6 +406,33 @@ export interface FlatInlay {
 /** Which side of the shapes' outlines a tool runs on. */
 export type Side = "outside" | "inside" | "on";
 
+/**
+ * A pocket, contour, chamfer or drilling tied to the model: it cuts each of its shapes, a model's, from the top to the floor the
+ * model gives it. The depths typed into the task are kept, and not used while it is tied. Every field is left out at its usual value.
+ */
+export interface FromModel {
+  /** Wood left above each floor, mm, 0 to 10. A cut right through goes through all the same. Absent: 0. */
+  leave?: number;
+  /** Where the tool may go at the part's open edges: past them into the waste (absent), or within the part. */
+  openEdges?: "outside" | "inside";
+  /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through. */
+  built?: Record<string, [number, number]>;
+}
+
+/** Where a step cuts one of its shapes, mm below the stock's surface. */
+export interface ShapeCut {
+  shape: number;
+  start: number;
+  /** Null where it has no depth of its own: a cut right through the stock, and a chamfer on drawn shapes, which its bit gives. Null alone does not say that a cut goes through: `through` does. */
+  depth: number | null;
+  /** What says that the cut goes right through the stock, `throughCut` past its bottom; `depth` is then null. */
+  through: boolean;
+  /** Which side of the shape's outline the tool runs on, for a step to which it matters. */
+  side?: Side;
+  /** For a chamfer: how wide its bevel is seen from above. */
+  width?: number;
+}
+
 /** The shapes cleared to a flat floor. */
 /** The shape of the path a tool clears an area along: rings that follow its outline, or straight passes side to side. */
 export type Pattern = "offset" | "raster";
@@ -378,6 +449,8 @@ export interface PocketOp {
   direction?: PassDirection;
   /** End mills, in the order they are used. */
   clearingToolIds: string[];
+  /** Tied to the model: each shape cleared from its top to its floor. Absent for a pocket cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** An area milled flat: the whole stock when the step has no shapes, else the rectangle around the shapes grown by the margin. */
@@ -411,6 +484,8 @@ export interface ContourOp {
   startDepth?: number;
   tabs: boolean;
   toolId: string | null;
+  /** Tied to the model: each shape cut round from its top to its floor, on the side the shape gives. Absent for a contour cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** The top edge along the outlines of the shapes, bevelled with a V-bit or rounded over with a corner-rounding bit. */
@@ -426,6 +501,8 @@ export interface ChamferOp {
   tipClearance?: number;
   /** The V-bit or corner-rounding bit. */
   toolId: string | null;
+  /** Tied to the model: each edge shaped at its own height, width and side. Absent for a chamfer cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** A hole drilled at the centre of each shape, as wide as the drill. */
@@ -441,6 +518,8 @@ export interface DrillOp {
   pause?: number;
   /** The drill, or a flat end mill plunged straight down for a hole with a flat floor. */
   toolId: string | null;
+  /** Tied to the model: each hole from its top to its floor, or to its point. Absent for a drilling cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** A step done by hand, with no file: the plug or the inserts of an inlay glued into its pocket. */

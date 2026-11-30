@@ -777,6 +777,30 @@ pub fn chamfer_plan(project_json: &str, step_id: &str) -> Result<Option<String>,
     )
 }
 
+/// From where to where a step cuts each of its shapes, as JSON:
+/// `{"cuts": ShapeCut[]}`, or `{"refused": ["…"]}` with everything that keeps
+/// it from being cut as it is. `None` for a step not in the project.
+#[wasm_bindgen(js_name = stepCuts)]
+pub fn step_cuts(project_json: &str, step_id: &str) -> Result<Option<String>, JsError> {
+    step_cuts_of(project_json, step_id).map_err(|e| JsError::new(&e))
+}
+
+/// [`step_cuts`] with its failure as text, which is tested natively.
+fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, String> {
+    let project: Project = serde_json::from_str(project_json)
+        .map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    project.validate()?;
+    let Some(step) = project.steps.iter().find(|s| s.id == step_id) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        match inlay_core::heights::shape_cuts(&project, step) {
+            Ok(cuts) => to_json(&serde_json::json!({ "cuts": cuts })),
+            Err(refused) => to_json(&serde_json::json!({ "refused": refused })),
+        },
+    ))
+}
+
 /// Both parts of a V-carve inlay simulated and fitted together.
 #[wasm_bindgen]
 pub struct FitCheck {
@@ -1006,6 +1030,48 @@ mod tests {
         assert_eq!(ys.iter().copied().fold(f64::INFINITY, low), 30.0);
         assert_eq!(ys.iter().copied().fold(f64::NEG_INFINITY, high), 40.0);
         assert!(outlines[0]["holes"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_steps_cuts_reach_the_page_as_the_core_has_them() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v6-model-shapes.json");
+        let project = project::project_from_file_json(text).unwrap();
+        let json = serde_json::to_string(&project).unwrap();
+        let answer = |step: &str| -> serde_json::Value {
+            serde_json::from_str(&step_cuts(&json, step).ok().unwrap().unwrap()).unwrap()
+        };
+        // Tied to the model: each shape from its top to its floor, mm below
+        // the surface of a stock 18 thick, 0.5 left above each floor.
+        assert_eq!(
+            answer("m-pocket")["cuts"],
+            serde_json::json!([
+                { "shape": 10, "start": 0.0, "depth": 11.5, "through": false, "side": "inside" },
+                { "shape": 11, "start": 12.0, "depth": 14.5, "through": false, "side": "inside" },
+                { "shape": 12, "start": 15.0, "depth": null, "through": true, "side": "inside" },
+            ])
+        );
+        // What keeps a step from being cut, in words.
+        let lost = answer("m-lost");
+        assert!(lost.get("cuts").is_none());
+        assert!(lost["refused"][0]
+            .as_str()
+            .unwrap()
+            .contains("not in the model's new file (shape 16)"));
+        // A step that is not there.
+        assert!(step_cuts(&json, "none").ok().unwrap().is_none());
+        // A project that does not hold together, and text that is no project.
+        let mut bad = project.clone();
+        bad.steps[2].region_ids.push(99);
+        let said = step_cuts_of(&serde_json::to_string(&bad).unwrap(), "m-pocket").unwrap_err();
+        assert!(
+            said.contains("region 99, which is not in the design"),
+            "{said}"
+        );
+        let said = step_cuts_of("not json", "m-pocket").unwrap_err();
+        assert!(
+            said.starts_with("Internal error: bad project data"),
+            "{said}"
+        );
     }
 
     #[test]

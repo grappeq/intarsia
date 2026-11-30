@@ -2242,3 +2242,61 @@ models kept there too.
   could not be fetched because the server is out of reach says it could not be read; and
   the test of a sweep past a link is skipped where the process may not make one, as on
   Windows without the right.
+
+### 3D: the file for a model's shapes, and the files of drawn shapes held (2026-11-30)
+
+Slices 3.0 and 3.1 of stage 3 of [the 3D plan](3d-plan.md), built side by side by two
+agents, each in a checkout of its own, and brought together.
+
+- **The files of drawn shapes are held by hashes.** A test builds 184 steps and joined
+  files on drawn shapes, of every operation and every inlay, their refusals among them,
+  and holds what each gives by a SHA-256: the G-code, what is said before, the warnings,
+  the notes, the simulation's problems, and what the page is told of the stock and the
+  board. The slices that follow rewrite how a step is cleared, and this says when a file
+  of a drawn shape changes by it. It names which builds are meant to be refused, so that
+  a build refused by a slip in its own project does not pass for one that is held. The
+  hashes were taken from the code as it was before any of the 3D work, and held when
+  that work and this slice were laid over it.
+- **The project file is version 6.** A shape may be a model's (`feature`: which part, a
+  key, a kind, its top and its floor from the stock's bottom, and what a hole or an edge
+  is), a layer may be a part's (`model`), and a pocket, a contour, a chamfer and a
+  drilling may take their heights from the model (`fromModel`: what is left above the
+  floors, whether the tool passes a part's open edges, and what was cut when it was last
+  generated). An older app refuses the file. A project of version 5 written anew
+  differs in its version alone. The format is meant to be whole for stage 3.
+- **One function says from where to where each shape is cut**, `shape_cuts`: the step's
+  own numbers for drawn shapes, and for a step tied to the model each shape's heights,
+  turned into depths from the stock's top. It refuses in words what cannot be cut:
+  drawn shapes in a tied step, a shape lost from its model's file, a part higher than
+  the stock or no longer there, a kind of shape the operation does not cut, and a
+  model's shape in an inlay, which is for drawn shapes.
+- **Nothing is cut to the model yet.** The build refuses a step tied to the model, in
+  words, where it would have cut its typed numbers. Slice 3.2a puts the cutting in its
+  place.
+- **What is only untidy does not lock a project.** The core checks a project at every
+  call and a server at every save, so a rule that an edit on the page can break would
+  leave a project that can be neither opened nor kept. A layer whose part is gone, a
+  drawn shape on a part's layer, a shape whose part is gone and a scaled drawing with a
+  model's shapes are read as they are, and a step that would cut wrongly by it is
+  refused.
+- Tried by a tester and read by a reviewer. The tester made 37 small changes to the
+  building code, one at a time, of which the guard caught 31, and put some 400 broken
+  files through the reader. What they found and was mended: a step tied to the model
+  was built to its typed numbers without a word; rules of the file that edits the page
+  already has could break, as above; a cut right through that began at the stock's
+  bottom was taken, and would have been recorded as a pair the file refuses; a chamfer
+  was refused for what is left above floors, which it does not use; a tied drilling
+  took any area and now takes round holes; a shape named twice in a step was cut twice;
+  a branch of the clearing where the finishing tool only just fits, and six rarer ones,
+  were reached by no build of the guard, which has builds for them now; and nothing
+  said which builds are meant to be refused.
+- Known and left: the hashes were written on Windows, and the checks on a push run on
+  Linux, where a sine may differ in its last digit: what is hashed is rounded, and if a
+  hash differs there the texts of both are to be compared before anything is decided;
+  two branches no project reaches are not held, a finishing tool keeping an earlier
+  number and a margin of 0.02 mm that changes no path; thresholds shifted by a hair are
+  not noticed where no build sits on them; the time and the count of lines are not
+  hashed, since they follow from the G-code; a surface has only a top and a floor in
+  the file, and what stage 5 needs of it may raise the version once more; unknown keys
+  in the new parts of a file are dropped when it is read, as everywhere in it; and a
+  hand-made version 6 file was not opened in a browser.

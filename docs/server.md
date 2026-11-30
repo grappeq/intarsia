@@ -53,6 +53,10 @@ browser. It is one or the other, never some of each (`web/src/storage/home.ts`).
 | `settings.json` | The machine, the inlay defaults, the last open project, what the screens remember, and under `saved` when the first two last changed | IndexedDB and local storage |
 | `backups/` | The tool file before each change, deleted projects, and models a sweep took away | (none) |
 
+A project is checked on every `PUT` by the core the server was built with. A server older
+than the page refuses a project of a newer format with `422 invalid`, and the page shows
+that its save failed: run a server built from the same version as the page.
+
 ## What happens to a write to the tool list
 
 Every write to the tool list, the page's whole-file `PUT` and an agent's one-tool `PATCH`

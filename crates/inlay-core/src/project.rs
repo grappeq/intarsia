@@ -11,11 +11,27 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 5;
+pub const PROJECT_FORMAT_VERSION: u32 = 6;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material, open_lines, models];
+const MIGRATIONS: &[Migration] = &[
+    steps_from_jobs,
+    stock_material,
+    open_lines,
+    models,
+    model_shapes,
+];
+
+/// Version 5 to 6. A drawing may hold a model's shapes with their heights
+/// (`feature`), on a layer of the part's own (`model`), and a step may take
+/// its heights from the model (`fromModel`). Nothing in an older file
+/// changes: the version is raised so that an older app refuses a file with
+/// such a step instead of cutting the depth typed into it.
+fn model_shapes(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 6.into();
+    Ok(file)
+}
 
 /// Version 4 to 5. A drawing may hold 3D models placed in the stock
 /// (`models`). Nothing in an older file changes: the version is raised so
@@ -678,6 +694,11 @@ pub struct Layer {
     /// one the screens choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The layer of a part's shapes: the id of the [`PlacedModel`] whose
+    /// shapes are on it, and nothing else is. One to a part. Missing for a
+    /// layer of drawn shapes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<u32>,
 }
 
 fn one() -> f64 {
@@ -707,10 +728,223 @@ pub struct DesignRegion {
     /// An open line and not a filled area. Not written for an area.
     #[serde(default, skip_serializing_if = "is_false")]
     pub open: bool,
+    /// A shape of a model's part, written by the app from the model and
+    /// never changed by hand: which feature of the part it is, and the
+    /// heights it lies between. Missing for a drawn shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<Feature>,
 }
 
 fn is_layer_zero(v: &u32) -> bool {
     *v == 0
+}
+
+/// What a shape of a model's part is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeatureKind {
+    /// A flat floor seen from above, with whatever is deeper inside it.
+    Area,
+    /// The part's outline seen from above, with the ways right through it.
+    Outline,
+    /// A round hole ending in a point, which has no flat floor.
+    Hole,
+    /// A bevel or a rounding that goes all round a level edge.
+    Edge,
+    /// A face sloped or curved in height, seen from above. No operation
+    /// cuts one yet.
+    Surface,
+}
+
+/// A shape of a model's part: which feature of the part it is, and the
+/// heights it lies between. Heights are mm above the stock's bottom, so
+/// that a change of the stock's thickness changes none of them: a step
+/// turns them into depths.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feature {
+    /// The id of the [`PlacedModel`] it is a feature of.
+    pub model: u32,
+    /// Which feature of the part it is, in the axes of the model's file, so
+    /// that it is known again after the part is moved, turned or lifted, or
+    /// its file is exported again.
+    pub key: String,
+    pub kind: FeatureKind,
+    /// Where its wood begins: the floor of the shape it lies in. Missing
+    /// for the stock's surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<f64>,
+    /// The lowest a flat-floored cut may go without cutting into the part.
+    /// For a hole ending in a point, the bottom of its cylinder.
+    pub floor: f64,
+    /// For an area open to the side: how far it runs into the waste past
+    /// the part, mm. Missing for an area closed all round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<f64>,
+    /// For a round hole: its size and how it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole: Option<HoleShape>,
+    /// For an edge: which side the wood is cut away, and its bevel or
+    /// rounding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<EdgeShape>,
+    /// Not in the model's present file. Such a shape is cut by nothing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lost: bool,
+}
+
+/// A round hole of a model's part.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HoleShape {
+    pub diameter: f64,
+    pub end: HoleEnd,
+    /// Of a hole ending in a point: the angle of the point, degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle: Option<f64>,
+    /// Of a hole ending in a point: the height of the point, mm above the
+    /// stock's bottom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<f64>,
+}
+
+/// How a round hole ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoleEnd {
+    /// Right through the part.
+    Through,
+    /// On a flat floor.
+    Flat,
+    /// In a point, as a drill leaves it.
+    Point,
+}
+
+/// A bevel or a rounding along a level edge of a model's part.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeShape {
+    /// Where the wood is cut away: outside the shape or inside it.
+    pub side: Side,
+    /// How wide the bevel or rounding is seen from above, mm.
+    pub width: f64,
+    /// A bevel's slope, degrees off upright.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle: Option<f64>,
+    /// A rounding's radius, mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+}
+
+impl Feature {
+    /// The longest a feature's key may be, in characters.
+    pub const MOST_KEY: usize = 255;
+
+    /// Checks its numbers, and that what it says fits its kind.
+    fn validate(&self) -> Result<(), String> {
+        let most = PlacedModel::MOST_LENGTH;
+        let within = |v: f64, low: f64, high: f64| v.is_finite() && v >= low && v <= high;
+        let positive = |v: f64| v.is_finite() && v > 0.0 && v <= most;
+        if self.key.trim().is_empty() {
+            return Err("its key is missing".into());
+        }
+        if self.key.chars().count() > Self::MOST_KEY {
+            return Err(format!(
+                "its key is longer than {} characters",
+                Self::MOST_KEY
+            ));
+        }
+        if !within(self.floor, 0.0, most) {
+            return Err("its floor must be from 0 to 100000 mm above the stock's bottom".into());
+        }
+        if let Some(top) = self.top {
+            if !within(top, 0.0, most) {
+                return Err("its top must be from 0 to 100000 mm above the stock's bottom".into());
+            }
+            if top < self.floor {
+                return Err("its top is below its floor".into());
+            }
+        }
+        if let Some(open) = self.open {
+            if self.kind != FeatureKind::Area {
+                return Err("only an area is open to the side".into());
+            }
+            if !positive(open) {
+                return Err(
+                    "how far it runs into the waste must be more than 0 and at most 100000 mm"
+                        .into(),
+                );
+            }
+        }
+        match (self.kind, &self.hole) {
+            (FeatureKind::Hole, None) => return Err("a hole has no diameter".into()),
+            (FeatureKind::Hole, Some(hole)) if hole.end != HoleEnd::Point => {
+                return Err(
+                    "a shape of kind hole ends in a point: a hole right through or with a flat floor is an area"
+                        .into(),
+                )
+            }
+            (FeatureKind::Area | FeatureKind::Hole, _) | (_, None) => {}
+            (_, Some(_)) => return Err("only an area or a hole has a hole's numbers".into()),
+        }
+        if let Some(hole) = &self.hole {
+            if !positive(hole.diameter) {
+                return Err("a hole's diameter must be more than 0 and at most 100000 mm".into());
+            }
+            let pointed = hole.end == HoleEnd::Point;
+            if (hole.angle.is_some() || hole.tip.is_some()) && !pointed {
+                return Err("only a hole ending in a point has a point's angle and tip".into());
+            }
+            if hole
+                .angle
+                .is_some_and(|a| !(a.is_finite() && a > 0.0 && a < 180.0))
+            {
+                return Err("the angle of a hole's point must be between 0 and 180 degrees".into());
+            }
+            if let Some(tip) = hole.tip {
+                if !within(tip, 0.0, self.floor) {
+                    return Err(
+                        "the point of a hole must be from the stock's bottom up to the hole's floor"
+                            .into(),
+                    );
+                }
+            }
+        }
+        match (self.kind, &self.edge) {
+            (FeatureKind::Edge, None) => return Err("an edge has no width".into()),
+            (FeatureKind::Edge, Some(_)) | (_, None) => {}
+            (_, Some(_)) => return Err("only an edge has an edge's numbers".into()),
+        }
+        if let Some(edge) = &self.edge {
+            if edge.side == Side::On {
+                return Err("an edge is cut away outside the shape or inside it".into());
+            }
+            if !positive(edge.width) {
+                return Err("an edge's width must be more than 0 and at most 100000 mm".into());
+            }
+            match (edge.angle, edge.radius) {
+                (Some(angle), None) => {
+                    if !(angle.is_finite() && angle > 0.0 && angle < 90.0) {
+                        return Err(
+                            "a bevel's angle must be between 0 and 90 degrees off upright".into(),
+                        );
+                    }
+                }
+                (None, Some(radius)) => {
+                    if !positive(radius) {
+                        return Err(
+                            "a rounding's radius must be more than 0 and at most 100000 mm".into(),
+                        );
+                    }
+                }
+                _ => return Err(
+                    "an edge is a bevel with an angle or a rounding with a radius, one of the two"
+                        .into(),
+                ),
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Design {
@@ -766,45 +1000,183 @@ impl DesignRegion {
 
 /// One thing to cut: an inlay (a pocket in the stock and its matching plug or
 /// insert), or a plain operation on the stock.
+///
+/// In the file, `from_model` is written inside the `task`, as `fromModel`
+/// beside the task's own numbers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(from = "StepFile", into = "StepFile")]
 pub struct Step {
     pub id: String,
     pub name: String,
     /// The colour of the inlay's wood in the app's pictures, as `#rrggbb`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// For an inlay: the wood of its plug or insert, which chooses the
     /// cutting settings its board is cut with. Any other step cuts the
     /// stock, in the stock's material ([`Project::cut_material`]).
-    #[serde(default = "hardwood")]
     pub material: Material,
     /// The design regions this inlay covers.
     pub region_ids: Vec<u32>,
     /// Clearances and tabs for this inlay's files. Without them the
     /// project's are used.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<Setup>,
     /// The flat end mill that cuts a plug out of its board. Without one, the
     /// largest of the inlay's end mills that reaches through the board does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_out_tool_id: Option<String>,
     /// By tool id: the toolpath profile whose cutting row the tool runs in
     /// this step. A tool without an entry runs its plain row. Cutting a plug
     /// out of its board is a full-width slot and always runs the plain row.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub row_profiles: BTreeMap<String, String>,
     /// By tool id: the numbers of the tool's cutting row that this step
     /// changes. A number without an entry is the row's own. Cutting a plug
     /// out of its board runs the plain row as it is.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cut_overrides: BTreeMap<String, CutOverride>,
     /// Left out of the stock's files and of taking the stock through the
     /// list, while it keeps its place and its settings in it. An inlay's
     /// plug or inserts are not made either. See [`Project::is_suppressed`].
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suppressed: bool,
     pub task: Task,
+    /// A pocket, contour, chamfer or drilling tied to the model: it cuts
+    /// each of its shapes, a model's, from the top to the floor the model
+    /// gives it, and the depths typed into its task are kept and not used.
+    /// Missing for a step that cuts to its own numbers.
+    pub from_model: Option<FromModel>,
+}
+
+/// A step as it is written in the file.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StepFile {
+    id: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+    #[serde(default = "hardwood")]
+    material: Material,
+    region_ids: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    setup: Option<Setup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cut_out_tool_id: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    row_profiles: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cut_overrides: BTreeMap<String, CutOverride>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    suppressed: bool,
+    task: TaskFile,
+}
+
+/// A step's task as it is written in the file: its numbers, and beside
+/// them whether it takes its heights from the model.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskFile {
+    #[serde(flatten)]
+    task: Task,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from_model: Option<FromModel>,
+}
+
+impl From<StepFile> for Step {
+    fn from(file: StepFile) -> Self {
+        Step {
+            id: file.id,
+            name: file.name,
+            color: file.color,
+            material: file.material,
+            region_ids: file.region_ids,
+            setup: file.setup,
+            cut_out_tool_id: file.cut_out_tool_id,
+            row_profiles: file.row_profiles,
+            cut_overrides: file.cut_overrides,
+            suppressed: file.suppressed,
+            task: file.task.task,
+            from_model: file.task.from_model,
+        }
+    }
+}
+
+impl From<Step> for StepFile {
+    fn from(step: Step) -> Self {
+        StepFile {
+            id: step.id,
+            name: step.name,
+            color: step.color,
+            material: step.material,
+            region_ids: step.region_ids,
+            setup: step.setup,
+            cut_out_tool_id: step.cut_out_tool_id,
+            row_profiles: step.row_profiles,
+            cut_overrides: step.cut_overrides,
+            suppressed: step.suppressed,
+            task: TaskFile {
+                task: step.task,
+                from_model: step.from_model,
+            },
+        }
+    }
+}
+
+/// How a step takes its heights from the model: see [`Step::from_model`].
+/// Every field has a usual value, and is left out of the file while it has
+/// it, so that a step newly tied to the model is written `"fromModel": {}`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FromModel {
+    /// Wood left above each floor, mm. A cut right through the stock goes
+    /// through all the same.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub leave: f64,
+    /// Where the tool may go at the part's open edges.
+    #[serde(default, skip_serializing_if = "OpenEdges::is_outside")]
+    pub open_edges: OpenEdges,
+    /// What each shape was cut as when the step was last generated, by the
+    /// shape's id: where its cut started and where it ended, mm below the
+    /// surface, the stock's thickness for a cut right through. Entries for
+    /// shapes the step no longer has are kept, and mean nothing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub built: BTreeMap<u32, [f64; 2]>,
+}
+
+/// Where the tool of a step tied to the model may go at the part's open
+/// edges, where an area of the part runs out to its side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenEdges {
+    /// Past the edge, into the waste, by as far as the area's shape runs
+    /// into it: what a round bit leaves at the end of its run falls there.
+    #[default]
+    Outside,
+    /// Within the part, as where another part or a clamp lies beside it:
+    /// what the bit leaves stands at the open end.
+    Inside,
+}
+
+impl OpenEdges {
+    fn is_outside(&self) -> bool {
+        *self == OpenEdges::Outside
+    }
+}
+
+impl FromModel {
+    /// The most wood that may be left above the floors, mm.
+    pub const MOST_LEAVE: f64 = 10.0;
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if !(self.leave.is_finite() && (0.0..=Self::MOST_LEAVE).contains(&self.leave)) {
+            return Err("the wood left above the floors must be from 0 to 10 mm".into());
+        }
+        let most = PlacedModel::MOST_LENGTH;
+        for (shape, [start, end]) in &self.built {
+            let fine = start.is_finite() && end.is_finite() && 0.0 <= *start && start < end;
+            if !(fine && *end <= most) {
+                return Err(format!(
+                    "what shape {shape} was cut as when last generated must start at 0 mm or deeper and end deeper than it starts, at most 100000 mm"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The numbers of a cutting row that one step runs a tool with in place of
@@ -1445,6 +1817,15 @@ impl Task {
         matches!(self, Task::Vcarve { .. } | Task::Flat { .. })
     }
 
+    /// True for the operations that may take their heights from the model:
+    /// see [`Step::from_model`].
+    pub fn can_take_heights_from_the_model(&self) -> bool {
+        matches!(
+            self,
+            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. }
+        )
+    }
+
     fn validate(&self) -> Result<(), String> {
         fn check(ok: bool, message: &str) -> Result<(), String> {
             if ok {
@@ -1788,10 +2169,32 @@ impl Project {
                     ));
                 }
             }
+            // Only what a model's shape says of itself is checked here. How it
+            // stands to its part, its layer and the drawing's scale is not:
+            // the page's own edits can leave those untidy, and a rule they
+            // can break would make a project that can be neither opened nor
+            // saved. A step that would be cut wrongly by it is refused at
+            // build instead (`heights::refusals`).
+            for region in &design.regions {
+                if let Some(feature) = &region.feature {
+                    let fail = |e: &str| Err(format!("design region {}: {e}", region.id));
+                    if region.open {
+                        return fail("a model's shape is an area, not an open line");
+                    }
+                    feature.validate().or_else(|e| fail(&e))?;
+                }
+            }
         }
 
         for (i, step) in self.steps.iter().enumerate() {
-            let fail = |e: String| format!("inlay \"{}\": {e}", step.name);
+            let what = if step.task.is_inlay() {
+                "inlay"
+            } else if step.task.is_by_hand() {
+                "step"
+            } else {
+                "operation"
+            };
+            let fail = |e: String| format!("{what} \"{}\": {e}", step.name);
             if step.id.is_empty() || self.steps[..i].iter().any(|other| other.id == step.id) {
                 return Err(fail("its id is missing or used twice".into()));
             }
@@ -1804,6 +2207,14 @@ impl Project {
             }
             for change in step.cut_overrides.values() {
                 change.validate().map_err(fail)?;
+            }
+            if let Some(from_model) = &step.from_model {
+                if !step.task.can_take_heights_from_the_model() {
+                    return Err(fail(
+                        "only a pocket, a contour, a chamfer or a drilling takes its heights from the model".into(),
+                    ));
+                }
+                from_model.validate().map_err(fail)?;
             }
             if let Task::Glue { inlay_id } = &step.task {
                 let glued = self.steps.iter().find(|other| &other.id == inlay_id);
@@ -1936,7 +2347,7 @@ pub fn project_from_file_json(text: &str) -> Result<Project, FileError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tools::fixtures::{end_mill, v_bit};
 
@@ -1960,6 +2371,7 @@ mod tests {
                         layer: 0,
                         outer: vec![[10.0, 10.0], [40.0, 10.0], [40.0, 40.0], [10.0, 40.0]],
                         holes: vec![vec![[20.0, 20.0], [20.0, 30.0], [30.0, 30.0], [30.0, 20.0]]],
+                        feature: None,
                     },
                     DesignRegion {
                         open: false,
@@ -1968,6 +2380,7 @@ mod tests {
                         layer: 0,
                         outer: vec![[60.0, 60.0], [90.0, 60.0], [75.0, 90.0]],
                         holes: vec![],
+                        feature: None,
                     },
                 ],
             }),
@@ -1997,6 +2410,7 @@ mod tests {
                         relief: true,
                         tuning: VcarveTuning::default(),
                     },
+                    from_model: None,
                 },
                 Step {
                     id: "j2".into(),
@@ -2021,6 +2435,7 @@ mod tests {
                         saw_gap: 1.0,
                         cut_out: true,
                     },
+                    from_model: None,
                 },
             ],
             tools: vec![end_mill(), v_bit()],
@@ -2064,6 +2479,7 @@ mod tests {
             hidden: false,
             locked: false,
             color: None,
+            model: None,
         };
         let mut p = sample();
         let design = p.design.as_mut().unwrap();
@@ -2146,6 +2562,7 @@ mod tests {
                 cut_overrides: Default::default(),
                 suppressed: false,
                 task,
+                from_model: None,
             })
         };
         op(
@@ -2303,6 +2720,7 @@ mod tests {
             task: Task::Glue {
                 inlay_id: of.into(),
             },
+            from_model: None,
         };
         p.steps.insert(1, glue("j1"));
         let text = project_to_file_json(&p);
@@ -2425,7 +2843,7 @@ mod tests {
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
-        assert!(project_to_file_json(&old).contains("\"formatVersion\": 5"));
+        assert!(project_to_file_json(&old).contains("\"formatVersion\": 6"));
     }
 
     /// Version 3 says what the stock is made of, once.
@@ -2461,10 +2879,9 @@ mod tests {
         let text = include_str!("../tests/fixtures/project-v5.json");
         let project = project_from_file_json(text).unwrap();
         assert_eq!(project, sample());
-        assert_eq!(project_to_file_json(&project).trim(), text.trim());
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v4.json")).unwrap();
-        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
         // No older file has a model, and a drawing without one does not say so.
         assert!(old.design.as_ref().unwrap().models.is_empty());
         assert!(!text.contains("\"models\""));
@@ -2664,7 +3081,11 @@ mod tests {
         let text = include_str!("../tests/fixtures/project-v5-model.json");
         let project = project_from_file_json(text).unwrap();
         assert_eq!(project, sample_with_model());
-        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        // Written back as version 6, the same but for the version.
+        assert_eq!(
+            project_to_file_json(&project).trim(),
+            include_str!("../tests/fixtures/project-v6-model.json").trim()
+        );
         assert!(text.contains("\"models\"") && text.contains("\"up\": \"-y\""));
         // Neither part is refused; of the second it is said that it is lifted.
         let checks = project.model_checks();
@@ -2673,6 +3094,638 @@ mod tests {
             .iter()
             .any(|check| check.model == 2 && check.text.contains("lifted 1.5 mm")));
         assert!(checks.iter().all(|check| check.model != 1));
+    }
+
+    fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Ring {
+        vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    }
+
+    /// A shape of a model's part, as the app writes one.
+    fn model_shape(
+        id: u32,
+        layer: u32,
+        outer: Ring,
+        holes: Vec<Ring>,
+        feature: Feature,
+    ) -> DesignRegion {
+        DesignRegion {
+            open: false,
+            id,
+            color: None,
+            layer,
+            outer,
+            holes,
+            feature: Some(feature),
+        }
+    }
+
+    fn feature(model: u32, key: &str, kind: FeatureKind, top: Option<f64>, floor: f64) -> Feature {
+        Feature {
+            model,
+            key: key.into(),
+            kind,
+            top,
+            floor,
+            open: None,
+            hole: None,
+            edge: None,
+            lost: false,
+        }
+    }
+
+    fn layer(id: u32, name: &str, model: Option<u32>) -> Layer {
+        Layer {
+            id,
+            name: name.into(),
+            hidden: false,
+            locked: model.is_some(),
+            color: None,
+            model,
+        }
+    }
+
+    /// A step that takes its heights from the model.
+    fn tied(id: &str, region_ids: Vec<u32>, task: Task, from_model: FromModel) -> Step {
+        Step {
+            id: id.into(),
+            name: id.into(),
+            material: Material::HARDWOOD,
+            region_ids,
+            color: None,
+            setup: None,
+            cut_out_tool_id: None,
+            row_profiles: Default::default(),
+            cut_overrides: Default::default(),
+            suppressed: false,
+            task,
+            from_model: Some(from_model),
+        }
+    }
+
+    /// The sample with two models placed in it, the shapes of their parts
+    /// written, each part's on a layer of its own, and steps that take
+    /// their heights from the model: something of every kind of shape, and
+    /// every field a model's shape or such a step can have.
+    pub(crate) fn sample_with_model_shapes() -> Project {
+        use FeatureKind::{Area, Edge, Hole, Outline, Surface};
+        let mut project = sample_with_model();
+        let design = project.design.as_mut().unwrap();
+        design.layers = vec![
+            layer(0, "Drawing", None),
+            layer(1, "bracket.step", Some(1)),
+            layer(2, "bracket \"B\".step", Some(2)),
+        ];
+        let hole = |diameter: f64, end: HoleEnd| HoleShape {
+            diameter,
+            end,
+            angle: None,
+            tip: None,
+        };
+        let edge = |side: Side, width: f64| EdgeShape {
+            side,
+            width,
+            angle: None,
+            radius: None,
+        };
+        design.regions.extend([
+            // The first part stands on the stock's bottom, 6 high in a stock
+            // of 18. Its top, open all round; a pocket in it, with a hole
+            // right through the pocket's floor; its outline; a drilled hole;
+            // the bevel round its top; and a pocket its file no longer has.
+            model_shape(
+                10,
+                1,
+                square(-1.0, -2.0, 51.0, 30.0),
+                vec![],
+                Feature {
+                    open: Some(6.0),
+                    ..feature(1, "area@20.00,6.00,-10.00", Area, None, 6.0)
+                },
+            ),
+            model_shape(
+                11,
+                1,
+                square(10.0, 8.0, 20.0, 16.0),
+                vec![],
+                feature(1, "area@15.00,3.00,-12.00", Area, Some(6.0), 3.0),
+            ),
+            model_shape(
+                12,
+                1,
+                square(14.0, 11.0, 16.0, 13.0),
+                vec![],
+                Feature {
+                    hole: Some(hole(2.0, HoleEnd::Through)),
+                    ..feature(1, "area@15.00,0.00,-12.00", Area, Some(3.0), 0.0)
+                },
+            ),
+            model_shape(
+                13,
+                1,
+                square(5.0, 4.0, 45.0, 24.0),
+                vec![square(14.0, 11.0, 16.0, 13.0).into_iter().rev().collect()],
+                feature(1, "outline@20.00,0.00,-10.00", Outline, None, 0.0),
+            ),
+            model_shape(
+                14,
+                1,
+                square(34.0, 11.0, 36.0, 13.0),
+                vec![],
+                Feature {
+                    hole: Some(HoleShape {
+                        angle: Some(118.0),
+                        tip: Some(1.4),
+                        ..hole(2.0, HoleEnd::Point)
+                    }),
+                    ..feature(1, "hole@35.00,2.00,-12.00", Hole, Some(6.0), 2.0)
+                },
+            ),
+            model_shape(
+                15,
+                1,
+                square(5.0, 4.0, 45.0, 24.0),
+                vec![],
+                Feature {
+                    edge: Some(EdgeShape {
+                        angle: Some(45.0),
+                        ..edge(Side::Outside, 1.0)
+                    }),
+                    ..feature(1, "edge@20.00,5.00,-10.00", Edge, Some(6.0), 5.0)
+                },
+            ),
+            model_shape(
+                16,
+                1,
+                square(25.0, 8.0, 40.0, 10.0),
+                vec![],
+                Feature {
+                    lost: true,
+                    ..feature(1, "area@32.50,4.00,-9.00", Area, Some(6.0), 4.0)
+                },
+            ),
+            // The second is lifted 1.5 mm off the stock's bottom: its outline
+            // does not reach it. A sloped face, and a rounded edge.
+            model_shape(
+                20,
+                2,
+                square(50.0, 4.0, 70.0, 44.0),
+                vec![],
+                feature(2, "outline@20.00,0.00,-10.00", Outline, None, 1.5),
+            ),
+            model_shape(
+                21,
+                2,
+                square(55.0, 10.0, 65.0, 20.0),
+                vec![],
+                feature(2, "surface@10.00,3.00,-5.00", Surface, Some(7.5), 3.0),
+            ),
+            model_shape(
+                22,
+                2,
+                square(55.0, 25.0, 65.0, 40.0),
+                vec![],
+                Feature {
+                    edge: Some(EdgeShape {
+                        radius: Some(2.0),
+                        ..edge(Side::Inside, 2.0)
+                    }),
+                    ..feature(2, "edge@30.00,5.50,-5.00#2", Edge, Some(7.5), 5.5)
+                },
+            ),
+        ]);
+        let pocket = Task::Pocket {
+            depth: 2.0,
+            start_depth: 0.5,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            clearing_tool_ids: vec!["t-endmill".into()],
+        };
+        project.steps.extend([
+            // Generated once: what it cut then is what it cuts now.
+            tied(
+                "m-pocket",
+                vec![10, 11, 12],
+                pocket.clone(),
+                FromModel {
+                    leave: 0.5,
+                    open_edges: OpenEdges::Inside,
+                    built: [(10, [0.0, 11.5]), (11, [12.0, 14.5]), (12, [15.0, 18.0])].into(),
+                },
+            ),
+            tied(
+                "m-contour",
+                vec![13, 20],
+                Task::Contour {
+                    side: Side::Outside,
+                    depth: Some(3.0),
+                    start_depth: 0.0,
+                    tabs: true,
+                    tool_id: Some("t-endmill".into()),
+                },
+                FromModel::default(),
+            ),
+            tied(
+                "m-chamfer",
+                vec![15],
+                Task::Chamfer {
+                    side: Side::Outside,
+                    width: 1.0,
+                    start_depth: 0.0,
+                    tip_clearance: DEFAULT_TIP_CLEARANCE,
+                    tool_id: Some("t-vbit".into()),
+                },
+                FromModel::default(),
+            ),
+            tied(
+                "m-drill",
+                vec![14],
+                Task::Drill {
+                    depth: None,
+                    depth_of: DrillDepth::Point,
+                    start_depth: 0.0,
+                    pause: 0,
+                    tool_id: None,
+                },
+                FromModel::default(),
+            ),
+            tied("m-lost", vec![16], pocket, FromModel::default()),
+        ]);
+        project
+    }
+
+    /// Version 6 lets a drawing hold a model's shapes, and a step take its
+    /// heights from the model. A version 5 file means what it meant, and is
+    /// written back as version 6.
+    #[test]
+    fn version_6_fixture_loads_and_is_what_version_5_becomes() {
+        let text = include_str!("../tests/fixtures/project-v6.json");
+        let project = project_from_file_json(text).unwrap();
+        assert_eq!(project, sample());
+        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        let old =
+            project_from_file_json(include_str!("../tests/fixtures/project-v5.json")).unwrap();
+        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        // No older file has a model's shape or a step tied to the model.
+        for name in ["feature", "fromModel", "\"model\""] {
+            assert!(!text.contains(name), "{name}");
+        }
+    }
+
+    /// Every new field is left out at its usual value, so that a version 5
+    /// project written as version 6 differs only in the version it says.
+    #[test]
+    fn a_version_5_file_written_as_version_6_differs_only_in_its_version() {
+        for v5 in [
+            include_str!("../tests/fixtures/project-v5.json"),
+            include_str!("../tests/fixtures/project-v5-model.json"),
+        ] {
+            let project = project_from_file_json(v5).unwrap();
+            let written = project_to_file_json(&project);
+            assert_eq!(
+                written.trim(),
+                v5.replace("\"formatVersion\": 5", "\"formatVersion\": 6")
+                    .trim()
+            );
+        }
+        // The same holds for steps, layers and shapes that use none of them.
+        let mut plain = sample_with_model();
+        plain.design.as_mut().unwrap().layers = vec![layer(0, "Drawing", None)];
+        let text = project_to_file_json(&plain);
+        for name in ["feature", "fromModel", "\"model\"", "openEdges", "leave"] {
+            assert!(!text.contains(name), "{name}");
+        }
+    }
+
+    /// The second fixture of version 6: a model's shapes of every kind, and
+    /// steps tied to the model.
+    #[test]
+    fn version_6_fixture_with_model_shapes_loads_and_is_written_back_as_it_was() {
+        let text = include_str!("../tests/fixtures/project-v6-model-shapes.json");
+        let project = project_from_file_json(text).unwrap();
+        assert_eq!(project, sample_with_model_shapes());
+        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        // Each part's shapes on its own layer, and their heights as written.
+        let design = project.design.as_ref().unwrap();
+        assert_eq!(design.layers[1].model, Some(1));
+        let pocket = design.regions.iter().find(|r| r.id == 11).unwrap();
+        let feature = pocket.feature.as_ref().unwrap();
+        assert_eq!((feature.top, feature.floor), (Some(6.0), 3.0));
+        // A step tied to the model keeps the depths typed into it.
+        let step = &project.steps[2];
+        assert!(matches!(
+            step.task,
+            Task::Pocket {
+                depth: 2.0,
+                start_depth: 0.5,
+                ..
+            }
+        ));
+        assert_eq!(
+            step.from_model.as_ref().unwrap().open_edges,
+            OpenEdges::Inside
+        );
+    }
+
+    /// `fromModel` is written in the task, beside the task's own numbers,
+    /// and a step tied to the model with nothing else said is `{}`.
+    #[test]
+    fn a_step_tied_to_the_model_says_so_in_its_task() {
+        let project = sample_with_model_shapes();
+        let text = project_to_file_json(&project);
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let steps = value["project"]["steps"].as_array().unwrap();
+        assert!(steps.iter().all(|s| s.get("fromModel").is_none()));
+        let pocket = &steps[2]["task"];
+        assert_eq!(pocket["type"], "pocket");
+        assert_eq!(pocket["depth"], 2.0);
+        assert_eq!(
+            pocket["fromModel"],
+            serde_json::json!({
+                "leave": 0.5,
+                "openEdges": "inside",
+                "built": { "10": [0.0, 11.5], "11": [12.0, 14.5], "12": [15.0, 18.0] }
+            })
+        );
+        assert_eq!(steps[3]["task"]["fromModel"], serde_json::json!({}));
+        // A step that is not tied says nothing of it.
+        assert!(steps[0]["task"].get("fromModel").is_none());
+        // Of the shapes, what is usual is left out: no top for the
+        // stock's surface, and not lost.
+        let outline = &value["project"]["design"]["regions"][5]["feature"];
+        assert_eq!(
+            *outline,
+            serde_json::json!({
+                "model": 1, "key": "outline@20.00,0.00,-10.00", "kind": "outline", "floor": 0.0
+            })
+        );
+    }
+
+    /// What a project with a model's shapes may not hold, each refused with
+    /// a word on what is wrong.
+    #[test]
+    fn a_models_shapes_that_do_not_add_up_are_refused() {
+        let with = |change: &dyn Fn(&mut Design)| {
+            let mut project = sample_with_model_shapes();
+            change(project.design.as_mut().unwrap());
+            project.validate()
+        };
+        fn shape(design: &mut Design, id: u32) -> &mut DesignRegion {
+            design.regions.iter_mut().find(|r| r.id == id).unwrap()
+        }
+        fn of(region: &mut DesignRegion) -> &mut Feature {
+            region.feature.as_mut().unwrap()
+        }
+        let refused = |change: &dyn Fn(&mut Design), words: &str| {
+            let said = with(change).unwrap_err();
+            assert!(said.contains(words), "{said} / {words}");
+        };
+        with(&|_| {}).unwrap();
+        // Heights that are no heights.
+        refused(
+            &|d| of(shape(d, 11)).top = Some(2.0),
+            "design region 11: its top is below its floor",
+        );
+        // A top at its floor, and a point at the bottom of its hole, are taken.
+        with(&|d| of(shape(d, 11)).top = Some(3.0)).unwrap();
+        with(&|d| of(shape(d, 14)).hole.as_mut().unwrap().tip = Some(2.0)).unwrap();
+        for floor in [f64::NAN, f64::INFINITY, -0.5, 1e300] {
+            refused(&|d| of(shape(d, 11)).floor = floor, "its floor must be");
+        }
+        for top in [f64::NAN, -1.0, 100_001.0] {
+            refused(&|d| of(shape(d, 11)).top = Some(top), "its top must be");
+        }
+        // At the limits, it is taken.
+        with(&|d| {
+            of(shape(d, 11)).top = Some(100_000.0);
+            of(shape(d, 11)).floor = 0.0;
+        })
+        .unwrap();
+        // A key.
+        refused(&|d| of(shape(d, 11)).key = " ".into(), "its key is missing");
+        refused(
+            &|d| of(shape(d, 11)).key = "k".repeat(256),
+            "longer than 255",
+        );
+        with(&|d| of(shape(d, 11)).key = "k".repeat(255)).unwrap();
+        // How far an open area runs into the waste.
+        refused(
+            &|d| of(shape(d, 13)).open = Some(6.0),
+            "only an area is open",
+        );
+        for open in [0.0, -1.0, f64::NAN, 1e300] {
+            refused(
+                &|d| of(shape(d, 10)).open = Some(open),
+                "runs into the waste",
+            );
+        }
+        // A hole's numbers.
+        refused(
+            &|d| of(shape(d, 13)).hole = of(shape(d, 12)).hole,
+            "only an area or a hole has a hole's numbers",
+        );
+        refused(&|d| of(shape(d, 14)).hole = None, "a hole has no diameter");
+        refused(
+            &|d| of(shape(d, 14)).hole.as_mut().unwrap().end = HoleEnd::Flat,
+            "a shape of kind hole ends in a point",
+        );
+        for diameter in [0.0, f64::NAN, 1e300] {
+            refused(
+                &|d| of(shape(d, 12)).hole.as_mut().unwrap().diameter = diameter,
+                "a hole's diameter",
+            );
+        }
+        refused(
+            &|d| of(shape(d, 12)).hole.as_mut().unwrap().angle = Some(118.0),
+            "only a hole ending in a point has a point's angle and tip",
+        );
+        refused(
+            &|d| of(shape(d, 12)).hole.as_mut().unwrap().tip = Some(0.0),
+            "only a hole ending in a point has a point's angle and tip",
+        );
+        for angle in [0.0, 180.0, f64::NAN] {
+            refused(
+                &|d| of(shape(d, 14)).hole.as_mut().unwrap().angle = Some(angle),
+                "the angle of a hole's point",
+            );
+        }
+        for tip in [2.5, -0.1, f64::NAN] {
+            refused(
+                &|d| of(shape(d, 14)).hole.as_mut().unwrap().tip = Some(tip),
+                "the point of a hole",
+            );
+        }
+        // An edge's numbers.
+        refused(&|d| of(shape(d, 15)).edge = None, "an edge has no width");
+        refused(
+            &|d| of(shape(d, 11)).edge = of(shape(d, 15)).edge,
+            "only an edge has an edge's numbers",
+        );
+        refused(
+            &|d| of(shape(d, 15)).edge.as_mut().unwrap().side = Side::On,
+            "outside the shape or inside it",
+        );
+        for width in [0.0, f64::NAN, 1e300] {
+            refused(
+                &|d| of(shape(d, 15)).edge.as_mut().unwrap().width = width,
+                "an edge's width",
+            );
+        }
+        refused(
+            &|d| of(shape(d, 15)).edge.as_mut().unwrap().radius = Some(1.0),
+            "one of the two",
+        );
+        refused(
+            &|d| of(shape(d, 15)).edge.as_mut().unwrap().angle = None,
+            "one of the two",
+        );
+        for angle in [0.0, 90.0, f64::NAN] {
+            refused(
+                &|d| of(shape(d, 15)).edge.as_mut().unwrap().angle = Some(angle),
+                "a bevel's angle must be between 0 and 90 degrees",
+            );
+        }
+        for radius in [0.0, f64::INFINITY] {
+            refused(
+                &|d| of(shape(d, 22)).edge.as_mut().unwrap().radius = Some(radius),
+                "a rounding's radius",
+            );
+        }
+        // A model's shape is an area.
+        refused(
+            &|d| {
+                let line = shape(d, 11);
+                line.open = true;
+                line.outer.truncate(2);
+            },
+            "not an open line",
+        );
+    }
+
+    /// What is only untidy between a shape, its layer and its part, as the
+    /// page's own edits can leave it, is read and written back as it is: a
+    /// rule they could break would make a project that can be neither
+    /// opened nor saved. A step it would cut wrongly is refused at build.
+    #[test]
+    fn a_models_shapes_untidy_with_their_part_and_layer_are_read_as_they_are() {
+        fn shape(design: &mut Design, id: u32) -> &mut DesignRegion {
+            design.regions.iter_mut().find(|r| r.id == id).unwrap()
+        }
+        let untidy: [(&str, &dyn Fn(&mut Design)); 9] = [
+            // A part taken away, and its layer and shapes left behind.
+            ("a part gone", &|d| d.models.retain(|m| m.id != 1)),
+            ("a layer naming no part", &|d| d.layers[2].model = Some(9)),
+            ("two layers for one part", &|d| {
+                d.layers.push(layer(3, "again", Some(1)))
+            }),
+            ("a drawn shape on a part's layer", &|d| {
+                shape(d, 0).layer = 1
+            }),
+            ("a model's shape on the drawing's layer", &|d| {
+                shape(d, 11).layer = 0
+            }),
+            ("a model's shape on another part's layer", &|d| {
+                shape(d, 11).layer = 2
+            }),
+            ("a shape naming no part", &|d| {
+                shape(d, 11).feature.as_mut().unwrap().model = 9
+            }),
+            ("a scaled drawing", &|d| d.scale = 2.0),
+            ("a mirrored drawing", &|d| d.mirror = true),
+        ];
+        for (what, change) in untidy {
+            let mut project = sample_with_model_shapes();
+            change(project.design.as_mut().unwrap());
+            project.validate().unwrap_or_else(|e| panic!("{what}: {e}"));
+            let text = project_to_file_json(&project);
+            let read = project_from_file_json(&text).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(read, project, "{what}");
+            assert_eq!(project_to_file_json(&read), text, "{what}");
+        }
+    }
+
+    /// Only a pocket, a contour, a chamfer or a drilling takes its heights
+    /// from the model, with numbers that mean something.
+    #[test]
+    fn how_a_step_takes_its_heights_from_the_model_is_checked() {
+        let with = |at: usize, change: &dyn Fn(&mut Step)| {
+            let mut project = sample_with_model_shapes();
+            change(&mut project.steps[at]);
+            project.validate()
+        };
+        let refused = |at: usize, change: &dyn Fn(&mut Step), words: &str| {
+            let said = with(at, change).unwrap_err();
+            assert!(said.contains(words), "{said} / {words}");
+        };
+        // An inlay, a facing.
+        let not_these =
+            "only a pocket, a contour, a chamfer or a drilling takes its heights from the model";
+        refused(0, &|s| s.from_model = Some(FromModel::default()), not_these);
+        refused(
+            2,
+            &|s| {
+                s.task = Task::Facing {
+                    above: 0.0,
+                    above_auto: false,
+                    depth: 1.0,
+                    start_depth: 0.0,
+                    margin: 0.0,
+                    margin_auto: false,
+                    pattern: Pattern::Raster,
+                    direction: PassDirection::Longer,
+                    tool_id: None,
+                }
+            },
+            not_these,
+        );
+        // Read from a file as well.
+        let text = project_to_file_json(&sample_with_model_shapes()).replacen(
+            "\"type\": \"vcarve\"",
+            "\"type\": \"vcarve\", \"fromModel\": {}",
+            1,
+        );
+        assert!(matches!(
+            project_from_file_json(&text),
+            Err(FileError::Invalid(said)) if said.contains(not_these)
+        ));
+        // What is left above the floors.
+        let leave = |v: f64| move |s: &mut Step| s.from_model.as_mut().unwrap().leave = v;
+        for v in [-0.1, 10.5, f64::NAN] {
+            refused(
+                2,
+                &leave(v),
+                "operation \"m-pocket\": the wood left above the floors must be from 0 to 10 mm",
+            );
+        }
+        with(2, &leave(10.0)).unwrap();
+        // What was cut when the step was last generated.
+        let built = |v: [f64; 2]| {
+            move |s: &mut Step| {
+                s.from_model.as_mut().unwrap().built.insert(11, v);
+            }
+        };
+        for v in [
+            [5.0, 3.0],
+            [-1.0, 2.0],
+            [f64::NAN, 1.0],
+            [0.0, 1e300],
+            [2.0, 2.0],
+        ] {
+            refused(2, &built(v), "what shape 11 was cut as when last generated");
+        }
+        // A shape the step no longer has, or that is gone from the drawing,
+        // is kept in it, and means nothing.
+        let mut gone = sample_with_model_shapes();
+        gone.steps[2]
+            .from_model
+            .as_mut()
+            .unwrap()
+            .built
+            .insert(99, [1.0, 2.0]);
+        gone.steps[2].region_ids.retain(|id| *id != 11);
+        assert_eq!(
+            project_from_file_json(&project_to_file_json(&gone)).unwrap(),
+            gone
+        );
     }
 
     /// The box round placed triangles, to a millionth.
@@ -2849,6 +3902,7 @@ mod tests {
             layer: 0,
             outer: vec![[10.0, 5.0], [20.0, 5.0]],
             holes: vec![],
+            feature: None,
         });
         assert!(project.validate().is_ok());
         let text = project_to_file_json(&project);
@@ -2941,13 +3995,13 @@ mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v5.json")
-            .replace("\"formatVersion\": 5", "\"formatVersion\": 6");
+        let text = include_str!("../tests/fixtures/project-v6.json")
+            .replace("\"formatVersion\": 6", "\"formatVersion\": 7");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 6,
-                supported: 5
+                found: 7,
+                supported: 6
             })
         ));
     }
@@ -3041,6 +4095,11 @@ mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-model.json"),
             project_to_file_json(&sample_with_model()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-model-shapes.json"),
+            project_to_file_json(&sample_with_model_shapes()),
         )
         .unwrap();
         std::fs::write(

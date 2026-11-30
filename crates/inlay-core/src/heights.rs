@@ -1,0 +1,1051 @@
+//! From where to where a step cuts each of its shapes.
+//!
+//! A step on drawn shapes cuts every shape to the numbers typed into it. A
+//! step tied to the model ([`Step::from_model`]) cuts each of its shapes, a
+//! model's, from the top to the floor that the model gives that shape: the
+//! heights of its [`Feature`], measured from the stock's bottom, made into
+//! depths below the stock's surface.
+
+use serde::Serialize;
+
+use crate::project::{
+    DesignRegion, Feature, FeatureKind, HoleEnd, HoleShape, ModelCheckKind, PlacedModel, Project,
+    Side, Step, Task,
+};
+
+/// How far a floor may lie above the stock's bottom and still be on it, so
+/// that a cut to it goes right through the stock: what the rounding of a
+/// model's numbers leaves. mm.
+pub const ON_THE_BOTTOM: f64 = 1e-6;
+
+/// Where a step cuts one of its shapes. Depths are mm below the stock's
+/// surface.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShapeCut {
+    /// The shape's id.
+    pub shape: u32,
+    /// How deep the cut starts: the wood above it is gone already.
+    pub start: f64,
+    /// How deep it ends. None where it has no depth of its own: a cut right
+    /// through the stock, and a chamfer on drawn shapes, which goes as deep
+    /// as its width takes its bit. Which of the two is said by `through`:
+    /// None alone does not say that a cut goes through.
+    pub depth: Option<f64>,
+    /// What says that the cut goes right through the stock, the step's
+    /// `throughCut` past its bottom. Its `depth` is then None.
+    pub through: bool,
+    /// Which side of the shape's outline the tool runs on, for a step to
+    /// which it matters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
+    /// For a chamfer: how wide its bevel is seen from above, mm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+}
+
+impl ShapeCut {
+    /// What `fromModel.built` keeps of the cut: where it starts and where it
+    /// ends, the stock's thickness for a cut right through. None for a cut
+    /// that has no depth of its own.
+    pub fn recorded(&self, thickness: f64) -> Option<[f64; 2]> {
+        match (self.depth, self.through) {
+            (Some(depth), _) => Some([self.start, depth]),
+            (None, true) => Some([self.start, thickness]),
+            (None, false) => None,
+        }
+    }
+}
+
+/// True for a shape of a model's part, which the app writes from the model.
+pub fn is_model_shape(region: &DesignRegion) -> bool {
+    region.feature.is_some()
+}
+
+/// How the shapes of a step are cut: one [`ShapeCut`] for each, in the
+/// step's order. Fails with everything that keeps the step from being cut
+/// as it is, each said once: what [`refusals`] says, and of a step tied to
+/// the model, each shape the model gives no cut for.
+pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<String>> {
+    let mut problems = refusals(project, step);
+    if step.task.is_by_hand() {
+        return if problems.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Err(problems)
+        };
+    }
+    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    let tied = step
+        .from_model
+        .as_ref()
+        .filter(|_| step.task.can_take_heights_from_the_model());
+    if tied.is_some() && project.base.thickness > PlacedModel::MOST_LENGTH {
+        problems.push(
+            "The stock is more than 100000 mm thick: no step takes its heights from the model in it."
+                .into(),
+        );
+        return Err(problems);
+    }
+    let mut cuts = Vec::new();
+    let mut seen: Vec<u32> = Vec::new();
+    for &id in &step.region_ids {
+        // A shape named twice is cut once.
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let Some(region) = regions.iter().find(|r| r.id == id) else {
+            problems.push(format!("Shape {id} is not in the drawing."));
+            continue;
+        };
+        let cut = match (tied, &region.feature) {
+            (Some(tied), Some(feature)) => {
+                // Said once among the refusals, and not again shape by shape.
+                if refused_whole(project, feature) {
+                    continue;
+                }
+                to_the_model(project, step, id, feature, tied.leave)
+            }
+            // A drawn shape in a step tied to the model is among the refusals.
+            (Some(_), None) => continue,
+            (None, _) => Ok(typed(&step.task, id)),
+        };
+        match cut {
+            Ok(cut) => cuts.push(cut),
+            Err(problem) => problems.push(problem),
+        }
+    }
+    if problems.is_empty() {
+        Ok(cuts)
+    } else {
+        Err(problems)
+    }
+}
+
+/// True for a model's shape that [`refusals`] refuses whatever its
+/// numbers: lost, of a part that is gone or does not fit in the stock, or in
+/// a drawing that is scaled or mirrored.
+fn refused_whole(project: &Project, feature: &Feature) -> bool {
+    let Some(design) = &project.design else {
+        return true;
+    };
+    feature.lost
+        || !design.models.iter().any(|m| m.id == feature.model)
+        || design.scale != 1.0
+        || design.mirror
+        || project
+            .model_checks()
+            .iter()
+            .any(|c| c.model == feature.model && c.refused && c.kind == ModelCheckKind::TooHigh)
+}
+
+/// What keeps a step from being cut as it is, whatever its numbers, in
+/// words: a drawn shape in a step tied to the model; a model's shape that is
+/// not in the model's present file; a model's shape in an inlay, which is
+/// for drawn shapes; a shape of a part that is no longer in the drawing, or
+/// that does not fit in the stock; and a model's shape in a drawing that is
+/// scaled or mirrored, which would be scaled with it. Empty for a step that
+/// may be cut.
+///
+/// How a model's shape stands to its part, its layer and the drawing is not
+/// checked when a file is read, since the page's own edits can leave it
+/// untidy: what of it would cut wrongly is refused here.
+pub fn refusals(project: &Project, step: &Step) -> Vec<String> {
+    let regions: Vec<&DesignRegion> = project
+        .design
+        .iter()
+        .flat_map(|d| &d.regions)
+        .filter(|r| step.region_ids.contains(&r.id))
+        .collect();
+    let ids = |keep: &dyn Fn(&DesignRegion) -> bool| -> Vec<u32> {
+        regions.iter().filter(|r| keep(r)).map(|r| r.id).collect()
+    };
+    let model = ids(&|r| is_model_shape(r));
+    let mut out = Vec::new();
+
+    if step.from_model.is_some() {
+        let drawn = ids(&|r| !is_model_shape(r));
+        if !drawn.is_empty() && !model.is_empty() {
+            out.push(format!(
+                "Model shapes and drawn shapes: not in one operation. {} drawn: take out the one or the other.",
+                capital(&shapes_named(&drawn, "is", "are"))
+            ));
+        } else if !drawn.is_empty() {
+            out.push(format!(
+                "The step takes its heights from the model, and {} drawn, with no heights: choose the model's shapes.",
+                shapes_named(&drawn, "is", "are")
+            ));
+        }
+    }
+
+    let lost = ids(&|r| r.feature.as_ref().is_some_and(|f| f.lost));
+    if !lost.is_empty() {
+        let (count, them, others) = match lost.len() {
+            1 => ("1 of its shapes is".to_string(), "it", "another"),
+            n => (format!("{n} of its shapes are"), "them", "others"),
+        };
+        out.push(format!(
+            "{count} not in the model's new file ({}): take {them} out, or choose {others}.",
+            list_of_shapes(&lost)
+        ));
+    }
+
+    if step.task.is_inlay() && !model.is_empty() {
+        out.push(format!(
+            "{} the model's: an inlay is for drawn shapes. Draw it over the part, as on any stock.",
+            capital(&shapes_named(&model, "is", "are"))
+        ));
+    }
+
+    let parts = project.design.iter().flat_map(|d| &d.models);
+    let parts: Vec<u32> = parts.map(|m| m.id).collect();
+    let orphans = ids(&|r| {
+        r.feature
+            .as_ref()
+            .is_some_and(|f| !parts.contains(&f.model))
+    });
+    if !orphans.is_empty() {
+        let them = if orphans.len() == 1 { "it" } else { "them" };
+        out.push(format!(
+            "{} of a part that is no longer in the drawing: take {them} out of the step.",
+            capital(&shapes_named(&orphans, "is", "are"))
+        ));
+    }
+
+    let scaled = project
+        .design
+        .as_ref()
+        .is_some_and(|d| d.scale != 1.0 || d.mirror);
+    if scaled && !model.is_empty() {
+        out.push(format!(
+            "{} the model's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone.",
+            capital(&shapes_named(&model, "is", "are"))
+        ));
+    }
+
+    for check in project.model_checks() {
+        if !(check.refused && check.kind == ModelCheckKind::TooHigh) {
+            continue;
+        }
+        let its = ids(&|r| r.feature.as_ref().is_some_and(|f| f.model == check.model));
+        if !its.is_empty() {
+            out.push(format!(
+                "{} So {} not cut.",
+                check.text,
+                shapes_named(&its, "is", "are")
+            ));
+        }
+    }
+    out
+}
+
+/// A shape cut to the numbers typed into its step.
+fn typed(task: &Task, shape: u32) -> ShapeCut {
+    let cut = |start: f64, depth: Option<f64>| ShapeCut {
+        shape,
+        start,
+        through: depth.is_none(),
+        depth,
+        side: None,
+        width: None,
+    };
+    match *task {
+        Task::Pocket {
+            depth, start_depth, ..
+        }
+        | Task::Facing {
+            depth, start_depth, ..
+        } => cut(start_depth, Some(depth)),
+        Task::Contour {
+            side,
+            depth,
+            start_depth,
+            ..
+        } => ShapeCut {
+            side: Some(side),
+            ..cut(start_depth, depth)
+        },
+        Task::Drill {
+            depth, start_depth, ..
+        } => cut(start_depth, depth),
+        Task::Chamfer {
+            side,
+            width,
+            start_depth,
+            ..
+        } => ShapeCut {
+            through: false,
+            side: Some(side),
+            width: Some(width),
+            ..cut(start_depth, None)
+        },
+        // An inlay's pocket is as deep as its numbers below the surface it
+        // is cut into.
+        Task::Vcarve {
+            engagement_depth,
+            glue_gap,
+            start_depth,
+            ..
+        } => cut(start_depth, Some(start_depth + engagement_depth + glue_gap)),
+        Task::Flat {
+            pocket_depth,
+            start_depth,
+            ..
+        } => cut(start_depth, Some(start_depth + pocket_depth)),
+        Task::Glue { .. } | Task::Saw { .. } => cut(0.0, Some(0.0)),
+    }
+}
+
+/// A model's shape cut by a step tied to the model: from its top to its
+/// floor, less what is left above the floor.
+fn to_the_model(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    feature: &Feature,
+    leave: f64,
+) -> Result<ShapeCut, String> {
+    let thickness = project.base.thickness;
+    let round = feature.kind == FeatureKind::Hole || feature.hole.is_some();
+    let (what, side) = match feature.kind {
+        FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. }) => {
+            ("an area with no round hole", Some(Side::Inside))
+        }
+        FeatureKind::Area => ("an area", Some(Side::Inside)),
+        FeatureKind::Outline => ("the part's outline", Some(Side::Outside)),
+        FeatureKind::Hole => ("a hole ending in a point", Some(Side::Inside)),
+        FeatureKind::Edge => ("an edge", feature.edge.map(|edge| edge.side)),
+        FeatureKind::Surface => {
+            return Err(format!(
+                "Shape {shape} is a sloped or curved face, which nothing cuts to the model yet."
+            ))
+        }
+    };
+    // What each operation tied to the model cuts. A pocket clears what is
+    // inside a shape, which of the outline or an edge is the part itself; a
+    // drilling takes round holes, and would go down through the middle of
+    // anything else; a chamfer has nothing to shape but an edge.
+    let (operation, cuts) = match step.task {
+        Task::Pocket { .. } => (
+            "pocket",
+            matches!(feature.kind, FeatureKind::Area | FeatureKind::Hole),
+        ),
+        Task::Contour { .. } => ("contour", true),
+        Task::Chamfer { .. } => ("chamfer", feature.kind == FeatureKind::Edge),
+        Task::Drill { .. } => (
+            "drilling",
+            round && matches!(feature.kind, FeatureKind::Area | FeatureKind::Hole),
+        ),
+        _ => ("step", false),
+    };
+    // What is left above the floors is for a pocket, a contour and a
+    // drilling: a chamfer shapes its edge whole.
+    let leave = match step.task {
+        Task::Chamfer { .. } => 0.0,
+        _ => leave,
+    };
+    if !cuts {
+        return Err(format!(
+            "Shape {shape} is {what}, which a {operation} tied to the model does not cut."
+        ));
+    }
+
+    let top = feature.top.unwrap_or(thickness);
+    if top > thickness + ON_THE_BOTTOM {
+        return Err(format!(
+            "Shape {shape} begins {} mm up, above the surface of the stock, which is {} mm thick.",
+            millimetres(top),
+            millimetres(thickness)
+        ));
+    }
+    let start = (thickness - top).max(0.0);
+    let width = match step.task {
+        Task::Chamfer { .. } => feature.edge.map(|edge| edge.width),
+        _ => None,
+    };
+    if feature.floor <= ON_THE_BOTTOM {
+        // A cut right through has to begin above the stock's bottom.
+        if top <= ON_THE_BOTTOM {
+            return Err(format!(
+                "Shape {shape} has nothing to cut: it begins at the stock's bottom."
+            ));
+        }
+        return Ok(ShapeCut {
+            shape,
+            start,
+            depth: None,
+            through: true,
+            side,
+            width,
+        });
+    }
+    // A drill goes down to the point of a hole that ends in one.
+    let floor = match (&step.task, feature.hole) {
+        (
+            Task::Drill { .. },
+            Some(HoleShape {
+                end: HoleEnd::Point,
+                tip: Some(tip),
+                ..
+            }),
+        ) => tip,
+        _ => feature.floor,
+    };
+    let depth = thickness - floor - leave;
+    if depth <= start {
+        return Err(if leave > 0.0 && thickness - floor > start {
+            format!(
+                "Leaving {} mm above the floor leaves nothing of shape {shape} to cut: it is {} mm from its top to its floor.",
+                millimetres(leave),
+                millimetres(thickness - floor - start)
+            )
+        } else {
+            format!("Shape {shape} has nothing to cut: its floor is not below its top.")
+        });
+    }
+    Ok(ShapeCut {
+        shape,
+        start,
+        depth: Some(depth),
+        through: false,
+        side,
+        width,
+    })
+}
+
+/// "shape 3 is" or "shapes 3, 4 and 7 are", with the verb given for each.
+fn shapes_named(ids: &[u32], one: &str, many: &str) -> String {
+    if ids.len() == 1 {
+        format!("shape {} {one}", ids[0])
+    } else {
+        format!("{} {many}", list_of_shapes(ids))
+    }
+}
+
+/// "shape 3", or "shapes 3, 4 and 7".
+fn list_of_shapes(ids: &[u32]) -> String {
+    match ids {
+        [one] => format!("shape {one}"),
+        [rest @ .., last] => {
+            let rest: Vec<String> = rest.iter().map(u32::to_string).collect();
+            format!("shapes {} and {last}", rest.join(", "))
+        }
+        [] => String::new(),
+    }
+}
+
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// A length as it is said: to a thousandth, without zeros that say nothing.
+fn millimetres(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::tests::sample_with_model_shapes;
+    use crate::project::FromModel;
+
+    // The sample's stock is 18 mm thick. Its first part stands on the
+    // stock's bottom and is 6 high; its second is lifted 1.5 and is 6 high.
+
+    fn step_of<'a>(project: &'a Project, id: &str) -> &'a Step {
+        project.steps.iter().find(|s| s.id == id).unwrap()
+    }
+
+    fn step_mut<'a>(project: &'a mut Project, id: &str) -> &'a mut Step {
+        project.steps.iter_mut().find(|s| s.id == id).unwrap()
+    }
+
+    fn cuts(project: &Project, id: &str) -> Vec<ShapeCut> {
+        shape_cuts(project, step_of(project, id)).unwrap()
+    }
+
+    fn refused(project: &Project, id: &str) -> String {
+        shape_cuts(project, step_of(project, id))
+            .unwrap_err()
+            .join(" | ")
+    }
+
+    fn feature_mut(project: &mut Project, id: u32) -> &mut Feature {
+        let design = project.design.as_mut().unwrap();
+        let region = design.regions.iter_mut().find(|r| r.id == id).unwrap();
+        region.feature.as_mut().unwrap()
+    }
+
+    fn cut(shape: u32, start: f64, depth: f64) -> ShapeCut {
+        ShapeCut {
+            shape,
+            start,
+            depth: Some(depth),
+            through: false,
+            side: None,
+            width: None,
+        }
+    }
+
+    fn through(shape: u32, start: f64) -> ShapeCut {
+        ShapeCut {
+            depth: None,
+            through: true,
+            ..cut(shape, start, 0.0)
+        }
+    }
+
+    fn on(side: Side, cut: ShapeCut) -> ShapeCut {
+        ShapeCut {
+            side: Some(side),
+            ..cut
+        }
+    }
+
+    #[test]
+    fn a_step_on_drawn_shapes_cuts_each_to_its_own_numbers() {
+        let mut p = sample_with_model_shapes();
+        // An inlay's pocket, as deep as its numbers below where it starts.
+        assert_eq!(cuts(&p, "j1"), [cut(0, 0.0, 3.0 + 0.3)]);
+        assert_eq!(cuts(&p, "j2"), [cut(1, 0.0, 2.5)]);
+        if let Task::Flat { start_depth, .. } = &mut p.steps[1].task {
+            *start_depth = 1.5;
+        }
+        assert_eq!(cuts(&p, "j2"), [cut(1, 1.5, 1.5 + 2.5)]);
+
+        // A pocket, with the numbers typed into it, every shape alike.
+        let pocket = step_mut(&mut p, "m-pocket");
+        pocket.from_model = None;
+        pocket.region_ids = vec![0, 1];
+        assert_eq!(cuts(&p, "m-pocket"), [cut(0, 0.5, 2.0), cut(1, 0.5, 2.0)]);
+        // A contour on its side, to its depth or right through.
+        let contour = step_mut(&mut p, "m-contour");
+        contour.from_model = None;
+        contour.region_ids = vec![0];
+        assert_eq!(cuts(&p, "m-contour"), [on(Side::Outside, cut(0, 0.0, 3.0))]);
+        if let Task::Contour { depth, side, .. } = &mut step_mut(&mut p, "m-contour").task {
+            *depth = None;
+            *side = Side::Inside;
+        }
+        assert_eq!(cuts(&p, "m-contour"), [on(Side::Inside, through(0, 0.0))]);
+        // A chamfer, as wide as it says and as deep as that takes its bit.
+        let chamfer = step_mut(&mut p, "m-chamfer");
+        chamfer.from_model = None;
+        chamfer.region_ids = vec![0];
+        let chamfered = ShapeCut {
+            depth: None,
+            width: Some(1.0),
+            ..on(Side::Outside, cut(0, 0.0, 0.0))
+        };
+        assert_eq!(cuts(&p, "m-chamfer"), std::slice::from_ref(&chamfered));
+        assert_eq!(chamfered.recorded(18.0), None);
+        // A drilling right through.
+        let drilling = step_mut(&mut p, "m-drill");
+        drilling.from_model = None;
+        drilling.region_ids = vec![1];
+        assert_eq!(cuts(&p, "m-drill"), [through(1, 0.0)]);
+        // A model's shapes in a step that is not tied are cut as drawn ones.
+        step_mut(&mut p, "m-pocket").region_ids = vec![11, 13];
+        assert_eq!(cuts(&p, "m-pocket"), [cut(11, 0.5, 2.0), cut(13, 0.5, 2.0)]);
+        // A step done by hand cuts nothing.
+        p.steps.push(Step {
+            id: "glue".into(),
+            task: Task::Glue {
+                inlay_id: "j1".into(),
+            },
+            region_ids: vec![],
+            from_model: None,
+            ..p.steps[0].clone()
+        });
+        assert_eq!(cuts(&p, "glue"), []);
+    }
+
+    #[test]
+    fn a_step_tied_to_the_model_cuts_each_shape_from_its_top_to_its_floor() {
+        let p = sample_with_model_shapes();
+        // The part's top, open all round and with no top of its own, from
+        // the stock's surface; the pocket in it from the part's top; the
+        // hole in the pocket's floor right through. 0.5 mm is left above
+        // each floor, and nothing at the stock's bottom.
+        assert_eq!(
+            cuts(&p, "m-pocket"),
+            [
+                on(Side::Inside, cut(10, 0.0, 18.0 - 6.0 - 0.5)),
+                on(Side::Inside, cut(11, 18.0 - 6.0, 18.0 - 3.0 - 0.5)),
+                on(Side::Inside, through(12, 18.0 - 3.0)),
+            ]
+        );
+        // It was last generated as it is now.
+        let built = &step_of(&p, "m-pocket").from_model.as_ref().unwrap().built;
+        for cut in cuts(&p, "m-pocket") {
+            assert_eq!(cut.recorded(18.0), Some(built[&cut.shape]));
+        }
+        // An outline is cut round outside: right through for the part on
+        // the stock's bottom, and not for the lifted one.
+        assert_eq!(
+            cuts(&p, "m-contour"),
+            [
+                on(Side::Outside, through(13, 0.0)),
+                on(Side::Outside, cut(20, 0.0, 18.0 - 1.5)),
+            ]
+        );
+        // An edge on its side, as wide as the model has it.
+        assert_eq!(
+            cuts(&p, "m-chamfer"),
+            [ShapeCut {
+                width: Some(1.0),
+                ..on(Side::Outside, cut(15, 18.0 - 6.0, 18.0 - 5.0))
+            }]
+        );
+        // A drill to the point of a hole that ends in one.
+        assert_eq!(
+            cuts(&p, "m-drill"),
+            [on(Side::Inside, cut(14, 18.0 - 6.0, 18.0 - 1.4))]
+        );
+    }
+
+    #[test]
+    fn the_depths_follow_the_stock_and_what_is_left() {
+        let mut p = sample_with_model_shapes();
+        p.base.thickness = 20.0;
+        step_mut(&mut p, "m-pocket")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 0.0;
+        assert_eq!(
+            cuts(&p, "m-pocket"),
+            [
+                on(Side::Inside, cut(10, 0.0, 14.0)),
+                on(Side::Inside, cut(11, 14.0, 17.0)),
+                on(Side::Inside, through(12, 17.0)),
+            ]
+        );
+        // Recorded right through as the stock's thickness.
+        assert_eq!(through(12, 17.0).recorded(20.0), Some([17.0, 20.0]));
+        // A drilling leaves above the point what it leaves above a floor.
+        step_mut(&mut p, "m-drill")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 0.6;
+        assert_eq!(
+            cuts(&p, "m-drill"),
+            [on(Side::Inside, cut(14, 14.0, 20.0 - 1.4 - 0.6))]
+        );
+        // A floor a hair off the stock's bottom is on it.
+        feature_mut(&mut p, 12).floor = 1e-7;
+        assert!(cuts(&p, "m-pocket")[2].through);
+        feature_mut(&mut p, 12).floor = 1e-3;
+        assert_eq!(
+            cuts(&p, "m-pocket")[2],
+            on(Side::Inside, cut(12, 17.0, 20.0 - 1e-3))
+        );
+    }
+
+    #[test]
+    fn a_drawn_shape_in_a_step_tied_to_the_model_is_refused() {
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-pocket").region_ids.push(0);
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Model shapes and drawn shapes: not in one operation. Shape 0 is drawn: take out the one or the other."
+        );
+        step_mut(&mut p, "m-pocket").region_ids.push(1);
+        assert!(refused(&p, "m-pocket").contains("Shapes 0 and 1 are drawn"));
+        // Drawn shapes alone have no heights to take.
+        step_mut(&mut p, "m-pocket").region_ids = vec![0, 1];
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "The step takes its heights from the model, and shapes 0 and 1 are drawn, with no heights: choose the model's shapes."
+        );
+        // Untied, the same shapes are cut to its numbers.
+        step_mut(&mut p, "m-pocket").from_model = None;
+        assert_eq!(cuts(&p, "m-pocket").len(), 2);
+    }
+
+    #[test]
+    fn a_shape_that_is_not_in_the_models_new_file_is_refused() {
+        let mut p = sample_with_model_shapes();
+        assert_eq!(
+            refused(&p, "m-lost"),
+            "1 of its shapes is not in the model's new file (shape 16): take it out, or choose another."
+        );
+        feature_mut(&mut p, 11).lost = true;
+        step_mut(&mut p, "m-pocket").region_ids.push(16);
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "2 of its shapes are not in the model's new file (shapes 11 and 16): take them out, or choose others."
+        );
+        // In a step that is not tied as well: such a shape is cut by nothing.
+        step_mut(&mut p, "m-lost").from_model = None;
+        assert!(refused(&p, "m-lost").contains("(shape 16)"));
+    }
+
+    #[test]
+    fn an_inlay_refuses_a_models_shapes() {
+        let mut p = sample_with_model_shapes();
+        p.steps[0].region_ids.push(11);
+        assert_eq!(
+            refused(&p, "j1"),
+            "Shape 11 is the model's: an inlay is for drawn shapes. Draw it over the part, as on any stock."
+        );
+        p.steps[1].region_ids = vec![10, 11, 12];
+        assert!(refused(&p, "j2").starts_with("Shapes 10, 11 and 12 are the model's"));
+        assert_eq!(refusals(&p, &p.steps[1]).len(), 1);
+    }
+
+    #[test]
+    fn the_shapes_of_a_part_that_does_not_fit_in_the_stock_are_refused() {
+        let mut p = sample_with_model_shapes();
+        // The first part is 6 high.
+        p.base.thickness = 5.0;
+        let said = refused(&p, "m-pocket");
+        assert_eq!(
+            said,
+            "\"bracket.step\" is 6 mm high and the stock is 5 mm thick: the part does not fit in the stock. So shapes 10, 11 and 12 are not cut."
+        );
+        // Said once for the part, and not again shape by shape.
+        assert!(!said.contains("above the surface"));
+        // In a step that is not tied as well.
+        step_mut(&mut p, "m-pocket").from_model = None;
+        assert!(refused(&p, "m-pocket").contains("does not fit in the stock"));
+        // The second part, lifted 1.5 and 6 high, still fits in 7.5.
+        p.base.thickness = 7.5;
+        assert_eq!(cuts(&p, "m-contour").len(), 2);
+        p.base.thickness = 7.4;
+        assert!(refused(&p, "m-contour").ends_with("So shape 20 is not cut."));
+    }
+
+    #[test]
+    fn a_cut_that_what_is_left_leaves_nothing_of_is_refused() {
+        let mut p = sample_with_model_shapes();
+        // The pocket in the part is 3 deep from its top to its floor.
+        step_mut(&mut p, "m-pocket")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 3.0;
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Leaving 3 mm above the floor leaves nothing of shape 11 to cut: it is 3 mm from its top to its floor."
+        );
+        step_mut(&mut p, "m-pocket")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 2.9;
+        assert_eq!(
+            cuts(&p, "m-pocket")[1],
+            on(Side::Inside, cut(11, 12.0, 18.0 - 3.0 - 2.9))
+        );
+        // A shape whose top is its floor has nothing to cut, left or not.
+        step_mut(&mut p, "m-pocket")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 0.0;
+        feature_mut(&mut p, 11).top = Some(3.0);
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Shape 11 has nothing to cut: its floor is not below its top."
+        );
+    }
+
+    #[test]
+    fn a_shape_the_operation_does_not_cut_to_the_model_is_refused() {
+        let mut p = sample_with_model_shapes();
+        let mut with = |step: &str, shapes: Vec<u32>| {
+            step_mut(&mut p, step).region_ids = shapes;
+            refused(&p, step)
+        };
+        // A pocket would clear the part itself away.
+        assert_eq!(
+            with("m-pocket", vec![13]),
+            "Shape 13 is the part's outline, which a pocket tied to the model does not cut."
+        );
+        assert!(with("m-pocket", vec![15]).contains("Shape 15 is an edge, which a pocket"));
+        // A drilling would go down through the middle of the part.
+        assert!(with("m-drill", vec![13]).contains("which a drilling tied to the model"));
+        // A chamfer shapes edges.
+        assert!(with("m-chamfer", vec![11]).contains("Shape 11 is an area, which a chamfer"));
+        // Nothing cuts a sloped or curved face yet.
+        assert_eq!(
+            with("m-contour", vec![21]),
+            "Shape 21 is a sloped or curved face, which nothing cuts to the model yet."
+        );
+        // A contour goes round any of the others.
+        assert_eq!(cuts_of(&p, "m-contour", vec![11, 14, 15, 22]).len(), 4);
+    }
+
+    fn cuts_of(p: &Project, step: &str, shapes: Vec<u32>) -> Vec<ShapeCut> {
+        let mut p = p.clone();
+        step_mut(&mut p, step).region_ids = shapes;
+        cuts(&p, step)
+    }
+
+    #[test]
+    fn a_shape_above_the_stock_or_not_in_the_drawing_is_refused() {
+        let mut p = sample_with_model_shapes();
+        // Of a part that fits, a shape that says it begins above the stock.
+        feature_mut(&mut p, 11).top = Some(19.0);
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Shape 11 begins 19 mm up, above the surface of the stock, which is 18 mm thick."
+        );
+        // A hair above is on it.
+        feature_mut(&mut p, 11).top = Some(18.0 + 1e-9);
+        assert_eq!(cuts(&p, "m-pocket")[1].start, 0.0);
+        // A step naming a shape that is not there, as a project not yet
+        // checked may.
+        step_mut(&mut p, "m-pocket").region_ids.push(99);
+        assert_eq!(refused(&p, "m-pocket"), "Shape 99 is not in the drawing.");
+    }
+
+    #[test]
+    fn everything_that_keeps_a_step_from_being_cut_is_said_at_once() {
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-contour").region_ids = vec![0, 16, 20, 21];
+        let said = shape_cuts(&p, step_of(&p, "m-contour")).unwrap_err();
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(said[0].starts_with("Model shapes and drawn shapes"));
+        assert!(said[1].contains("(shape 16)"));
+        assert!(said[2].starts_with("Shape 21 is a sloped or curved face"));
+        // A part that does not fit is said of once, for all its shapes.
+        p.base.thickness = 7.4;
+        let said = shape_cuts(&p, step_of(&p, "m-contour")).unwrap_err();
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert!(said[2].ends_with("So shapes 20 and 21 are not cut."));
+    }
+
+    #[test]
+    fn a_shape_of_a_part_no_longer_in_the_drawing_is_refused() {
+        let mut p = sample_with_model_shapes();
+        // The part is taken away, and its shapes left behind.
+        p.design.as_mut().unwrap().models.retain(|m| m.id != 1);
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Shapes 10, 11 and 12 are of a part that is no longer in the drawing: take them out of the step."
+        );
+        // In a step that is not tied as well.
+        step_mut(&mut p, "m-pocket").from_model = None;
+        step_mut(&mut p, "m-pocket").region_ids = vec![11];
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Shape 11 is of a part that is no longer in the drawing: take it out of the step."
+        );
+        // A shape that names a part never there is the same.
+        let mut p = sample_with_model_shapes();
+        feature_mut(&mut p, 15).model = 9;
+        assert!(refused(&p, "m-chamfer").starts_with("Shape 15 is of a part"));
+        assert_eq!(cuts(&p, "m-pocket").len(), 3);
+    }
+
+    #[test]
+    fn a_models_shapes_in_a_scaled_or_mirrored_drawing_are_refused() {
+        for (scale, mirror) in [(2.0, false), (1.0, true)] {
+            let mut p = sample_with_model_shapes();
+            let design = p.design.as_mut().unwrap();
+            design.scale = scale;
+            design.mirror = mirror;
+            let said = refused(&p, "m-contour");
+            assert_eq!(
+                said,
+                "Shapes 13 and 20 are the model's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone."
+            );
+            // Drawn shapes are cut as ever.
+            assert_eq!(cuts(&p, "j1").len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_shape_named_twice_is_cut_once() {
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-pocket").region_ids = vec![10, 11, 10, 11];
+        let shapes: Vec<u32> = cuts(&p, "m-pocket").iter().map(|c| c.shape).collect();
+        assert_eq!(shapes, [10, 11]);
+        step_mut(&mut p, "m-pocket").from_model = None;
+        assert_eq!(cuts(&p, "m-pocket").len(), 2);
+    }
+
+    #[test]
+    fn a_cut_right_through_that_begins_at_the_bottom_is_refused() {
+        let mut p = sample_with_model_shapes();
+        feature_mut(&mut p, 12).top = Some(0.0);
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "Shape 12 has nothing to cut: it begins at the stock's bottom."
+        );
+    }
+
+    #[test]
+    fn a_chamfer_leaves_nothing_above_its_floor() {
+        let mut p = sample_with_model_shapes();
+        // As much as would leave nothing of the bevel, 1 mm high.
+        step_mut(&mut p, "m-chamfer")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 5.0;
+        assert_eq!(cuts(&p, "m-chamfer")[0].depth, Some(18.0 - 5.0));
+    }
+
+    #[test]
+    fn a_drilling_tied_to_the_model_takes_round_holes_only() {
+        let mut p = sample_with_model_shapes();
+        // A hole right through, an area with a hole's numbers.
+        step_mut(&mut p, "m-drill").region_ids = vec![14, 12];
+        assert_eq!(
+            cuts(&p, "m-drill"),
+            [
+                on(Side::Inside, cut(14, 12.0, 18.0 - 1.4)),
+                on(Side::Inside, through(12, 15.0)),
+            ]
+        );
+        // A pocket's floor is no hole.
+        step_mut(&mut p, "m-drill").region_ids = vec![11];
+        assert_eq!(
+            refused(&p, "m-drill"),
+            "Shape 11 is an area with no round hole, which a drilling tied to the model does not cut."
+        );
+        // A hole ending in a point whose tip is not known goes to its floor.
+        step_mut(&mut p, "m-drill").region_ids = vec![14];
+        feature_mut(&mut p, 14).hole.as_mut().unwrap().tip = None;
+        assert_eq!(cuts(&p, "m-drill"), [on(Side::Inside, cut(14, 12.0, 16.0))]);
+    }
+
+    #[test]
+    fn a_pocket_or_contour_takes_a_pointed_hole_to_its_floor_and_an_edge_on_its_side() {
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-pocket")
+            .from_model
+            .as_mut()
+            .unwrap()
+            .leave = 0.0;
+        step_mut(&mut p, "m-pocket").region_ids = vec![14];
+        assert_eq!(
+            cuts(&p, "m-pocket"),
+            [on(Side::Inside, cut(14, 12.0, 16.0))]
+        );
+        assert_eq!(
+            cuts_of(&p, "m-contour", vec![14, 15, 22]),
+            [
+                on(Side::Inside, cut(14, 12.0, 16.0)),
+                on(Side::Outside, cut(15, 12.0, 13.0)),
+                // The second part's rounding: its wood cut away inside.
+                on(Side::Inside, cut(22, 18.0 - 7.5, 18.0 - 5.5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_facing_and_an_inlay_from_a_start_take_their_typed_numbers() {
+        let mut p = sample_with_model_shapes();
+        if let Task::Vcarve { start_depth, .. } = &mut p.steps[0].task {
+            *start_depth = 2.0;
+        }
+        assert_eq!(cuts(&p, "j1"), [cut(0, 2.0, 2.0 + 3.0 + 0.3)]);
+        let facing = step_mut(&mut p, "m-pocket");
+        facing.from_model = None;
+        facing.region_ids = vec![0];
+        facing.task = Task::Facing {
+            above: 0.0,
+            above_auto: false,
+            depth: 1.5,
+            start_depth: 0.5,
+            margin: 0.0,
+            margin_auto: false,
+            pattern: crate::project::Pattern::Raster,
+            direction: crate::project::PassDirection::Longer,
+            tool_id: None,
+        };
+        assert_eq!(cuts(&p, "m-pocket"), [cut(0, 0.5, 1.5)]);
+    }
+
+    #[test]
+    fn a_project_without_a_drawing_has_shapes_that_are_not_in_it() {
+        let mut p = sample_with_model_shapes();
+        p.design = None;
+        assert_eq!(refused(&p, "j1"), "Shape 0 is not in the drawing.");
+        assert_eq!(refused(&p, "m-drill"), "Shape 14 is not in the drawing.");
+    }
+
+    /// Whatever a step tied to the model cuts is what its `built` may keep:
+    /// what is recorded at Generate never makes the file unreadable.
+    #[test]
+    fn every_cut_taken_is_one_built_may_keep() {
+        let mut made_up = Vec::new();
+        for thickness in [18.0, 6.0, 0.5, 100_000.0] {
+            for (top, floor) in [
+                (None, 0.0),
+                (Some(6.0), 0.0),
+                (Some(1e-6), 0.0),
+                (Some(2e-6), 0.0),
+                (Some(6.0), 5.999),
+                (Some(18.0), 2e-6),
+                (Some(0.3), 0.2),
+            ] {
+                for leave in [0.0, 0.1, 10.0] {
+                    let mut p = sample_with_model_shapes();
+                    p.base.thickness = thickness;
+                    let f = feature_mut(&mut p, 11);
+                    f.top = top;
+                    f.floor = floor;
+                    for step in ["m-pocket", "m-contour"] {
+                        let tied = step_mut(&mut p, step);
+                        tied.region_ids = vec![11];
+                        tied.from_model.as_mut().unwrap().leave = leave;
+                    }
+                    made_up.push(p);
+                }
+            }
+        }
+        let mut checked = 0;
+        for p in std::iter::once(sample_with_model_shapes()).chain(made_up) {
+            for step in p.steps.iter().filter(|s| s.from_model.is_some()) {
+                let Ok(cuts) = shape_cuts(&p, step) else {
+                    continue;
+                };
+                let built = cuts
+                    .iter()
+                    .filter_map(|c| c.recorded(p.base.thickness).map(|r| (c.shape, r)))
+                    .collect();
+                let from_model = FromModel {
+                    built,
+                    ..step.from_model.clone().unwrap()
+                };
+                from_model
+                    .validate()
+                    .unwrap_or_else(|e| panic!("{}: {e} {cuts:?}", step.id));
+                checked += cuts.len();
+            }
+        }
+        assert!(checked > 50, "{checked}");
+    }
+
+    #[test]
+    fn a_cut_reaches_the_page_in_the_files_words() {
+        let p = sample_with_model_shapes();
+        let json = serde_json::to_value(cuts(&p, "m-chamfer")).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!([{
+                "shape": 15, "start": 12.0, "depth": 13.0, "through": false,
+                "side": "outside", "width": 1.0
+            }])
+        );
+        let json = serde_json::to_value(&cuts(&p, "m-pocket")[2]).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "shape": 12, "start": 15.0, "depth": null, "through": true, "side": "inside" })
+        );
+        // FromModel's defaults are its usual values.
+        assert_eq!(FromModel::default().leave, 0.0);
+    }
+}

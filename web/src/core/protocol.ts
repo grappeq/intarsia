@@ -2,7 +2,7 @@
 // here once, so the worker and the client cannot drift apart.
 
 import type { Thumb } from "../storage/db";
-import type { Attention, Built, Design, EdgePlan, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { Attention, Built, Design, EdgePlan, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
 
 export interface CoreApi {
   coreVersion(): string;
@@ -73,6 +73,11 @@ export interface CoreApi {
   facingStart(project: Project, stepId: string): number | null;
   /** For a chamfer: how its edge would be cut, pass by pass, or why it cannot be. Null for any other step. */
   chamferPlan(project: Project, stepId: string): { plan: EdgePlan } | { problem: string } | null;
+  /**
+   * From where to where a step cuts each of its shapes: to the numbers typed into it, or, tied to the model, from each shape's top
+   * to its floor. Else everything that keeps it from being cut as it is, in words. Null for a step not in the project.
+   */
+  stepCuts(project: Project, stepId: string): { cuts: ShapeCut[] } | { refused: string[] } | null;
   /** Takes the stock through every inlay and operation of the project, in the order of the list, and makes the files for the stock. Fails only for a project without a drawing. */
   stockTimeline(project: Project): StockTimeline;
   /** One file for the picked entries of the list, which have to stand between the same two steps done by hand. Fails with every reason it cannot be made, one per line of the error message. */

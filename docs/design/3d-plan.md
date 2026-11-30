@@ -649,7 +649,9 @@ slivers. `features.rs` writes:
   with `top` missing.
 - Each hole right through, from the holes of `outline()`, as an `area` with `floor` at the
   part's bottom (`lift`), `top` from the area it lies in and `hole.end = through`, filled
-  in properly in 3.5b. A way through has no floor at any height, which is why it never
+  in properly in 3.5b. 3.3a writes that `hole`, with its diameter, on every hole right
+  through that is round: a tied drilling takes round holes only, a `hole` or an `area`
+  with a `hole`, and the first part on the machine drills these. A way through has no floor at any height, which is why it never
   shows among the flat heights. Decision 8 holds: the counterbore's disc includes the hole.
 - The outline: `outline()` with the ways through as holes, `floor` at the part's bottom.
   Its `top` is proposed as missing, the stock's surface: see (c) below.
@@ -728,12 +730,18 @@ BTreeMap<u32,[f64;2]> }`.
   smallest change, since Pocket's `depth` is required in Rust and TypeScript everywhere;
   decision 6 holds as the owner sees it, in that a tied step shows no depth to type.
 - The format is settled whole in 3.1, with `lost`, `built`, `hole` and `edge`, so that no
-  later slice changes it. Validation: `feature.model` names a part in `design.models`;
-  `top` is at least `floor`; numbers are finite and within 100000 mm; widths and
+  later slice changes it, and `fromModel.openEdges` for (a) below. Validation, when a file
+  is read: `top` is at least `floor`; numbers are finite and within 100000 mm; widths and
   diameters are above 0; an edge's angle is between 0 and 90 degrees and its side is not
-  `on`; `Layer.model` is unique and names an existing part; and a drawing with a model's
-  shapes is not scaled or mirrored, since `placed_regions` would scale feature shapes and
-  the app writes only 1 and false.
+  `on`; `hole`, `edge` and `open` only on the kinds they belong to; a model's shape is no
+  open line; `fromModel` only on the four tasks, with `leave` from 0 to 10 and `built`
+  from 0 down. How a shape stands to its part, its layer and the drawing is not checked
+  there (a `feature.model` or `Layer.model` naming no part, two layers for one part, a
+  shape on the wrong layer, a scaled or mirrored drawing), since validation runs on every
+  core call and every save, and a rule the page's own edits can break would lock the
+  project. `heights::refusals` refuses at build what of it would cut wrongly: a shape of a
+  part no longer in the drawing, and a model's shape in a drawing that is scaled or
+  mirrored, which `placed_regions` would scale.
 - An older app refuses the file ("format 6; this version reads up to 5"), and an older
   tab sees a v6 project in its list and cannot open it. The server validates a PUT with
   the core it was built with, so a server older than the page answers 400 and the page
@@ -899,7 +907,11 @@ beside 3.3a; after 3.0 and 3.1).
   outer and bands inner (`clear_in_order`, and the inlay callers pass one band built from
   `ctx.start` and `ctx.depth`); `plain_pocket` and `contour` per band with the side per
   band; `Gone` per band; messages gathered; the open waste cut off at the stock's edge;
-  the `before` line. `ops/profile.rs` is unchanged, `follow` being called per band.
+  the `before` line. `ops/profile.rs` is unchanged, `follow` being called per band. Until
+  this slice, `build_with` refuses every step tied to the model, so that none is cut to
+  its typed depths, and says what `heights::refusals` says of every step; this slice
+  takes `heights::shape_cuts` in its place for pocket and contour (chamfer and drilling
+  stay refused until 3.2b).
 - Tests, `cargo test`: 3.0's hashes unchanged; on hand-made model shapes, a counterbore
   disc and a hole right through in one pocket (the hole cut through from the
   counterbore's floor, no rapid move through the stock in the simulation); the
@@ -934,7 +946,8 @@ beside 3.2a; after 3.1).
 
 - After it: the core gives a placed part's shapes with heights and keys: the areas at each
   flat height with what is deeper inside them, islands, open areas carried into the
-  waste, holes right through, the outline.
+  waste, holes right through, the outline. A round hole right through carries `hole`
+  (`end: through`, its diameter), which a tied drilling needs to take it.
 - Changes: new `features.rs` with `pub struct Found { region: Region, feature: Feature }`
   and `pub fn features(triangles: &[Triangle], placed: &PlacedModel, margin: f64) ->
   Vec<Found>` (setting `feature.model = placed.id`); keys through a new
@@ -975,6 +988,14 @@ beside 3.2b and 3.4a).
   stale async result dropped or carried to the current placement; arrange operations skip
   a model's shapes and the commands refuse them; undo and redo of a move with shapes
   (the pattern of `undoDrawing.test.ts`).
+- The guards cover more than moving and deleting, as a reading of 3.1 found: `moveToLayer`
+  in `arrange.ts` (no drawn shape onto a part's layer, no part's shape off it); duplicating
+  (a copy is a drawn shape, without `feature`); replacing the drawing, which keeps the
+  parts and drops their shapes and layers (write them anew, or say so); `withoutModel`,
+  which takes the part's layer and shapes with it; and the nesting that `settle`,
+  `openHoles` and `closeHoles` in `arrange.ts` do on a layer, which a part's layer must be
+  left out of, since it holds areas inside areas by design. The file does not refuse any
+  of these (3.1): a step they would cut wrongly is refused at build.
 - Browser: bring `test-part.step` (made by `tools/step-trial/make-part.mjs`), drag, turn,
   lift, change the side up, undo and redo, reload; a real part, for the time to write its
   shapes; clicking the innermost shape; dragging the part by its outline over its shapes
@@ -1056,6 +1077,8 @@ beside 3.5 and 3.6).
   `replaceModel()` beside `bringModel` in `bring.ts`, lost shapes kept or swept in
   `withFeatures`, the lost rows and "Take out" in `ModelsPanel.tsx` and `DesignPanel.tsx`,
   and `model_replace` in `agent/commands.ts` and `mcp/src/commands.json`.
+- Two shapes of one part may carry one key in a file, since the file does not refuse it:
+  matching takes a key as a first guess and does not assume keys are unique.
 - Tests: `cargo test` (a pocket made deeper is matched and cut deeper; one made wider is
   matched; one removed is lost; a part grown on one side keeps its features in place);
   vitest for `replaceModel` with a fake reader and core; the relay's snapshot.
@@ -1070,6 +1093,8 @@ beside 3.5 and 3.6).
   `components/OutputPanel.tsx`, `components/Export.tsx`, `agent/commands.ts`); the
   core's note from `built` against `shape_cuts` (`build.rs`, `heights.rs`); the panel's
   "was" mark; `changedSinceBuilt`; a `noteKinds` pattern.
+- `recordBuilt` keeps only the step's present shapes in `built`: ids are given again after
+  a shape is deleted, and an entry left for a deleted shape would speak for a new one.
 - Tests: vitest (`recordBuilt` keeps the output and the timeline fresh); `cargo test` (the
   warning appears and lists the before and after).
 
@@ -1119,6 +1144,9 @@ and "changed since generated" come after.
   and the project sent with every core call. Thinning should keep it to hundreds of KB; it
   was not measured.
 - Two parts that overlap cut into each other with nothing said until stage 4.
+- What stage 5 needs of a `surface`. Version 6 gives it a `top` and a `floor` and nothing
+  more; if cutting to the model needs more of it in the file, the version is raised once
+  more.
 - The open areas' extra cost: the finishing pass and the smaller tools follow the edge of
   the waste, since the build does not know where the part's footprint is. It costs time,
   not wood.
@@ -1406,21 +1434,24 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.0 G-code held as it is**
 
-- [ ] The G-code, warnings and notes of about twenty builds of drawn shapes held by
-      hashes, so that a test says when a step on drawn shapes changes
+- [x] The G-code, warnings and notes of 184 builds of drawn shapes held by hashes, so
+      that a test says when a step on drawn shapes changes, with which of them are meant
+      to be refused
 
 **3.1 The model's shapes in the file, version 6, and a cut for each shape**
 
-- [ ] A shape can carry the height of its top and of its floor, and that it is the model's
-- [ ] The part's layer: `Layer.model`, one locked layer to a part
-- [ ] The file says that a step is tied to the model (`fromModel`), and its version is
+- [x] A shape can carry the height of its top and of its floor, and that it is the model's
+- [x] The part's layer in the file: `Layer.model`. That it is one locked layer to a part
+      is the page's to keep, from 3.3b
+- [x] The file says that a step is tied to the model (`fromModel`), and its version is
       raised to 6 so that an older app refuses it
-- [ ] The file says of a tied step whether its tool may pass a part's open edge or stays
-      inside the part
-- [ ] `shape_cuts`: a start and a depth for each shape, from the task for drawn shapes and
+- [x] The file says of a tied step whether its tool may pass a part's open edge or stays
+      inside the part (`openEdges`)
+- [x] `shape_cuts`: a start and a depth for each shape, from the task for drawn shapes and
       from the model's heights for a tied step, with its refusals (mixed, lost, too high,
-      nothing to cut)
-- [ ] A part that does not fit the stock is refused when a step is built from it
+      nothing to cut, a part that is gone, an inlay on a model's shape)
+- [x] A part that does not fit the stock is refused when a step is built from it
+- [x] Until 3.2a cuts to the model, a step tied to it is refused when it is built
 
 **3.2a Pocket and contour take a start and a depth for each shape**
 
