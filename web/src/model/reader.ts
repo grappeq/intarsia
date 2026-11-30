@@ -18,6 +18,48 @@ export interface ReadPart {
   starts?: number[];
   /** How many faces of each kind: plane, cylinder, cone and so on. */
   kinds: Record<string, number>;
+  /**
+   * The faces the triangles are of, in the order of the triangles: every triangle is of one face, and the faces' runs follow each
+   * other without a gap, body by body. Missing for a part read before the reader gave faces.
+   */
+  faces?: PartFace[];
+  /** The faces were made and set aside, as not what a part's faces are: the part is used without them, its holes told from its triangles. */
+  facesSetAside?: boolean;
+}
+
+/** What a face's surface is. "other" for any the core does not tell apart, such as a spline. */
+export type FaceKind = "plane" | "cylinder" | "cone" | "torus" | "sphere" | "other";
+
+/**
+ * A face of a part: its run of triangles and its surface, in the file's own axes and millimetres. Each number is there only for
+ * the kinds that have it (docs/formats.md, "A model's part").
+ */
+export interface PartFace {
+  kind: FaceKind;
+  /** The face's first triangle among the part's, counted from 0. */
+  first: number;
+  /** How many triangles it has, from `first` on. */
+  count: number;
+  /** The face's outward side is against its surface's own normal: a hole's wall is, round its axis. */
+  reversed: boolean;
+  /** A plane: its surface's own normal, whichever way the face looks. */
+  normal?: [number, number, number];
+  /** A cylinder, cone or torus: the direction of its axis. */
+  axis?: [number, number, number];
+  /** A cylinder, cone or torus: a point on its axis. A sphere: its centre. */
+  at?: [number, number, number];
+  /** A cylinder's or a sphere's radius; a cone's at `at`; a torus's large one. */
+  radius?: number;
+  /** A cone: the angle between its side and its axis, radians. */
+  semiAngle?: number;
+  /** A torus: its small radius. */
+  minor?: number;
+  /** A cylinder, cone or torus: how far round its axis the face goes, radians. */
+  sweep?: number;
+  /** mm². */
+  area: number;
+  /** The faces it shares an edge with, by their place in the list, smallest first. */
+  meets: number[];
 }
 
 export interface ReadRequest {

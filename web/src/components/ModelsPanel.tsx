@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { host } from "../agent/host";
 import type { Design, PlacedModel, Up } from "../core/types";
 import { bodyCount } from "../model/bodies";
 import { featureMargin, marginOf, partLayer, shapesLost, shapesOf } from "../model/features";
-import { rewriteFeatures } from "../model/live";
+import { featureNotes, rewriteFeatures } from "../model/live";
+import { holesBehind, noteMarks, type Noted } from "../model/notes";
 import { writtenNotice, type Asked } from "../model/rewrite";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
 import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, removeModel, SIDES, stoodOn, tidyTurn, turnedTo, withModel } from "../model/place";
@@ -22,6 +23,12 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
   const checks = useModelChecks(project);
   const outlines = useOutlines(design.models);
   const parts = useParts(design.models);
+  // What the core found of each part that is no shape: worked out with its shapes, or asked for here for a part whose shapes were
+  // written in an earlier visit, once its model is read.
+  const noted = useSyncExternalStore(featureNotes.hear, featureNotes.looks);
+  useEffect(() => {
+    for (const model of design.models ?? []) if (parts.has(model.fingerprint)) void featureNotes.ask(model);
+  }, [design.models, parts, noted]);
   // A turn typed as 270 is kept as -90: the field is made anew to show what is kept.
   const [typed, setTyped] = useState(0);
   // The parts whose shapes are being worked out.
@@ -131,7 +138,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
               Remove
             </button>
           </div>
-          <ShapesLine design={design} model={model} margin={margin} writing={writing.includes(model.id)} canWrite={parts.has(model.fingerprint)} write={() => rewrite(model, "shapes")} />
+          <ShapesLine design={design} model={model} margin={margin} noted={featureNotes.get(model)} writing={writing.includes(model.id)} canWrite={parts.has(model.fingerprint)} write={() => rewrite(model, "shapes")} />
           {(unreadMark(outlines.get(model.id)) || (checks.get(model.id) ?? []).length > 0) && (
             <p className="model-marks" role="status">
               {unreadMark(outlines.get(model.id)) && <span className="mark warn">{unreadMark(outlines.get(model.id))}</span>}
@@ -149,7 +156,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
 }
 
 /** A part's shapes in a line: how many, how many are lost, the margin they were written with when the tool list now asks another, and the button that writes them anew. */
-function ShapesLine({ design, model, margin, writing, canWrite, write }: { design: Design; model: PlacedModel; margin: number; writing: boolean; canWrite: boolean; write: () => void }) {
+function ShapesLine({ design, model, margin, noted, writing, canWrite, write }: { design: Design; model: PlacedModel; margin: number; noted?: Noted; writing: boolean; canWrite: boolean; write: () => void }) {
   const shapes = shapesOf(design, model.id);
   const lost = shapes.filter((region) => region.feature?.lost).length;
   const written = marginOf(design, model.id);
@@ -164,6 +171,16 @@ function ShapesLine({ design, model, margin, writing, canWrite, write }: { desig
           {lost} lost
         </span>
       )}
+      {!never && noted && holesBehind(noted, design, model.id) && (
+        <span className="mark warn" title="Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that.">
+          Holes not told apart
+        </span>
+      )}
+      {(noted ? noteMarks(noted.notes) : []).map((mark) => (
+        <span key={mark.text} className="mark warn" title={mark.title}>
+          {mark.text}
+        </span>
+      ))}
       {written !== null && written !== margin && (
         <span className="mark warn" title={`Open areas run ${fmt(written)} mm into the waste. Your widest end mill now asks for ${fmt(margin)} mm: write the shapes anew for that.`}>
           Margin {fmt(written)} mm, now {fmt(margin)} mm

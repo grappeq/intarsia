@@ -4,8 +4,10 @@
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createPace } from "./calls";
 import { rangeOf } from "../model/bodies";
+import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
 import { createGiven } from "../model/given";
-import type { CoreApi, CoreNote, CoreRequest, CoreResponse, ProgressStage } from "./protocol";
+import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
+import type { FoundShape } from "./types";
 
 /** The call that is going on, for its words of progress to be sent under. */
 let current: number | null = null;
@@ -29,13 +31,16 @@ const ready = init().then(() => {
   }
 });
 
-/** The parts of models the core was given: their triangles, kept for as long as this worker lives. */
-const given = createGiven<Float32Array>();
+/** The parts of models the core was given: their triangles and faces, kept for as long as this worker lives. */
+const given = createGiven<GivenPart>();
 
-/** The triangles a question is about: those of the part held or given, all of them or the ones `range` names. */
-function asked(fingerprint: string, range: [number, number] | null, triangles?: Float32Array): Float32Array {
-  return rangeOf(given.of(fingerprint, triangles), range);
+/** The part a question is about, held or given: all of it, or the triangles `range` names with their faces. */
+function asked(fingerprint: string, range: [number, number] | null, part?: GivenPart): Handed {
+  return partInRange(given.of(fingerprint, part), range);
 }
+
+/** The triangles a question that needs no faces is about: those of the part held or given, all of them or the ones `range` names. */
+const trianglesAsked = (fingerprint: string, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(fingerprint, part).triangles, range);
 
 const api: CoreApi = {
   coreVersion: () => wasm.coreVersion(),
@@ -47,9 +52,21 @@ const api: CoreApi = {
   designThumbnail: (design) => JSON.parse(wasm.designThumbnail(JSON.stringify(design))),
   modelFingerprint: (bytes) => wasm.modelFingerprint(bytes),
   modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
-  modelOutline: (fingerprint, placed, range, triangles) => JSON.parse(wasm.modelOutline(asked(fingerprint, range, triangles), JSON.stringify(placed))),
-  modelMesh: (fingerprint, placed, range, triangles) => wasm.modelMesh(asked(fingerprint, range, triangles), JSON.stringify(placed)),
-  modelFeatures: (fingerprint, placed, range, margin, triangles) => JSON.parse(wasm.modelFeatures(asked(fingerprint, range, triangles), JSON.stringify(placed), margin)),
+  // The outline and the triangles need no faces, and are had whatever the faces are.
+  modelOutline: (fingerprint, placed, range, part) => JSON.parse(wasm.modelOutline(trianglesAsked(fingerprint, range, part), JSON.stringify(placed))),
+  modelMesh: (fingerprint, placed, range, part) => wasm.modelMesh(trianglesAsked(fingerprint, range, part), JSON.stringify(placed)),
+  modelFeatures: (fingerprint, placed, range, margin, part) => {
+    const { triangles, faces } = asked(fingerprint, range, part).part;
+    // The faces tell the core's round holes apart by how they end. A part read before the reader gave faces has none.
+    return JSON.parse(wasm.modelFeatures(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+  },
+  modelFeaturesNoted: (fingerprint, placed, range, margin, part) => {
+    const handed = asked(fingerprint, range, part);
+    const { triangles, faces } = handed.part;
+    const found: { shapes: FoundShape[]; notes: string[] } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+    // Faces left out as not fitting the body's triangles: said, as the core says it of faces it sets aside.
+    return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
+  },
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),

@@ -373,6 +373,39 @@ anew whenever it is wanted and not at hand.
 | `bodies` | How many bodies the file holds that have a surface: those that can be placed. |
 | `starts` | For a file with more than one such body: at which triangle each body begins, the first at 0, each later than the one before. The triangles are then body by body, in the file's order, and what of the file is in no body is left out. Missing for a file with one body or none, which is read whole. |
 | `kinds` | How many faces of each kind the file has: `plane`, `cylinder` and so on, as the reader names them. |
+| `faces` | The faces the triangles are of, in the order of the triangles: see below. Missing for a part made before the reader gave faces, and for one whose faces were set aside. |
+| `facesSetAside` | True for a part whose faces were made and are not what is written below, as when the reader's face groups are not as it takes them: the part is used without them, its holes told from its triangles, and its card says so. Missing for false. |
+
+**The faces.** A list, in the order of the triangles, of one entry to each face the reader
+made triangles of. Every triangle is of exactly one face: the faces' runs follow each other
+without a gap, the first beginning at triangle 0 and the last ending at the last triangle,
+and a body of a file with several begins where a face does, so that no face is of two
+bodies. A face of the file that has no triangle is not in the list: every face has one
+triangle or more. The bodies' `starts` are each later than the one before, the first at 0.
+Faces that are not so are not a part's faces: a part whose faces are not so is used without
+them, and the core sets aside faces it is given that are not so. Numbers are in the
+file's own axes and in millimetres, as the triangles are, whatever unit the file is drawn
+in; angles are in radians.
+
+| Field | Of | Meaning |
+|---|---|---|
+| `kind` | every face | `plane`, `cylinder`, `cone`, `torus`, `sphere`, or `other` for any other surface (a spline, a surface of revolution, an offset surface) and for a face the reader gives triangles of and no surface. |
+| `first` | every face | The face's first triangle among the part's, counted from 0. |
+| `count` | every face | How many triangles it has, from `first` on. |
+| `reversed` | every face | True where the face's outward side, the side away from the part's material, is against its surface's own normal. A plane's surface normal is `normal`; a cylinder's and a cone's looks away from its axis, a torus's away from the middle of its tube (the circle of its large radius round its axis), a sphere's away from its centre. So the wall of a hole, which looks in towards its axis, is `true`, and the wall of a boss, a rounded outside edge or the outside of a part is `false`; a floor's fillet, which is hollow, is `true`. It means this whatever the surface's frame in the file, also for a part mirrored by its placing, where the face's own orientation alone would say the other way: the reader tells it from the way the mesh looks out of the part. |
+| `normal` | plane | `[x, y, z]`: the surface's own normal, of length 1, whichever way the face looks: the face looks the other way where it is `reversed`. |
+| `axis` | cylinder, cone, torus | `[x, y, z]`: the direction of its axis, of length 1. |
+| `at` | cylinder, cone, torus, sphere | `[x, y, z]`: a point on the axis, the surface's own origin; of a sphere, its centre. |
+| `radius` | cylinder, cone, torus, sphere | A cylinder's and a sphere's radius; a cone's radius in the plane through `at` across its axis, 0 where `at` is its apex; a torus's large radius, from its axis to the middle of its tube. |
+| `semiAngle` | cone | The angle between the cone's side and its axis: half its point's angle, so 59° for a drill's point of 118°. |
+| `minor` | torus | The radius of its tube. |
+| `sweep` | cylinder, cone, torus | How far round its axis the face goes: 2π for a wall all round, less for a part of one, such as a hole's wall that comes as two faces, or a rounded edge. |
+| `area` | every face | The face's area, mm², from its surface, not its triangles. 0 for a face of which no more is known. |
+| `meets` | every face | The places in this list of the faces it shares an edge with, smallest first. Never itself, though a cylinder's seam lies on it twice; of the same body only; and each face it names names it back. |
+
+The triangles of a face are as the reader makes them: which way one is wound says nothing,
+as for all the triangles. A part of one body of a file with several is given the faces of
+that body alone, `first` counted from its first triangle and `meets` among its faces.
 
 The file's unit is the reader's to know: whatever the file is drawn in, the part is in
 millimetres. Which side is up, how far the part is turned and where it lies are not of the
@@ -383,10 +416,12 @@ A browser keeps the part beside the model, so that the model need not be read ag
 the reader fetched, each time a project that uses it is opened. It is kept under the
 model's fingerprint with the reader's name and version, the 0.01 mm and the angle it was
 asked to keep to, and a number for how the app makes and holds a part, so that a part
-made otherwise is never taken for it. One part is kept to a model. It goes with its model, and may be thrown away
+made otherwise is never taken for it: 3 since the part has its faces, so that a part kept
+before is read once more. One part is kept to a model. It goes with its model, and may be thrown away
 at any time. A part whose triangles are more than 64 MB is not kept.
 
-The core holds the parts it was given by their models' fingerprints, six at most, and
+The core holds the parts it was given, their triangles and their faces, by their models'
+fingerprints, six at most, and
 lets go of the one it was asked about longest ago. It is asked about a part by that
 fingerprint, and says so when it does not hold it, as after its worker was started anew:
 it is then asked again with the part, which it keeps.

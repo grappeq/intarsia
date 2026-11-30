@@ -143,7 +143,7 @@ pub fn model_outline(triangles: &[f32], placed_json: &str) -> Result<String, JsE
 
 /// One shape of a part as the page is told of it: a `DesignRegion` but for
 /// its `id` and `layer`, which the page gives.
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct FoundShape {
     outer: Vec<[f64; 2]>,
     holes: Vec<Vec<[f64; 2]>>,
@@ -154,23 +154,60 @@ struct FoundShape {
 /// first, each with its heights above the stock's bottom and its key.
 /// `triangles` are those of the model's file, or of the body placed, nine
 /// numbers each; `placed_json` is its `PlacedModel`; `margin` is how far an
-/// area open to the side runs into the waste, mm. Returns `FoundShape[]` as
-/// JSON.
+/// area open to the side runs into the waste, mm; `faces_json`, where the
+/// reader gave them, the faces of the same triangles as `docs/formats.md`
+/// writes them, which tell its round holes apart by how they end. Missing,
+/// an empty text, `null` or `[]`: none, and the shapes are as without them.
+/// Returns `FoundShape[]` as JSON.
 #[wasm_bindgen(js_name = modelFeatures)]
 pub fn model_features(
     triangles: &[f32],
     placed_json: &str,
     margin: f64,
+    faces_json: Option<String>,
 ) -> Result<String, JsError> {
-    model_features_of(triangles, placed_json, margin).map_err(|e| JsError::new(&e))
+    model_features_of(triangles, placed_json, margin, faces_json.as_deref().unwrap_or(""))
+        .map(|(shapes, _)| to_json(&shapes))
+        .map_err(|e| JsError::new(&e))
 }
 
-/// [`model_features`] with its failure as text, which is tested natively.
-fn model_features_of(triangles: &[f32], placed_json: &str, margin: f64) -> Result<String, String> {
+/// As [`model_features`], with what was found of the part that is no shape,
+/// for its card: `{"shapes": FoundShape[], "notes": ["…"]}`.
+#[wasm_bindgen(js_name = modelFeaturesNoted)]
+pub fn model_features_noted(
+    triangles: &[f32],
+    placed_json: &str,
+    margin: f64,
+    faces_json: Option<String>,
+) -> Result<String, JsError> {
+    model_features_of(triangles, placed_json, margin, faces_json.as_deref().unwrap_or(""))
+        .map(|(shapes, notes)| to_json(&serde_json::json!({ "shapes": shapes, "notes": notes })))
+        .map_err(|e| JsError::new(&e))
+}
+
+/// [`model_features`] with its failure as text, which is tested natively:
+/// the shapes, and what was found that is none. Faces that cannot be read
+/// are left aside, and said to be.
+fn model_features_of(
+    triangles: &[f32],
+    placed_json: &str,
+    margin: f64,
+    faces_json: &str,
+) -> Result<(Vec<FoundShape>, Vec<String>), String> {
     let placed: inlay_core::project::PlacedModel = serde_json::from_str(placed_json)
         .map_err(|e| format!("Internal error: bad model data ({e})"))?;
-    let found = inlay_core::features::features(&triangles_of(triangles), &placed, margin)?;
+    let mut notes = Vec::new();
+    let faces = match inlay_core::holes::parse_faces(faces_json) {
+        Ok(faces) => faces,
+        Err(e) => {
+            notes.push(format!("The part's faces could not be read: {e}. Its holes are told from its triangles alone."));
+            None
+        }
+    };
+    let found = inlay_core::features::features_with(&triangles_of(triangles), faces.as_deref(), &placed, margin)?;
+    notes.extend(found.notes);
     let shapes: Vec<FoundShape> = found
+        .shapes
         .into_iter()
         .map(|found| FoundShape {
             outer: found.region.outer,
@@ -178,7 +215,7 @@ fn model_features_of(triangles: &[f32], placed_json: &str, margin: f64) -> Resul
             feature: found.feature,
         })
         .collect();
-    Ok(to_json(&shapes))
+    Ok((shapes, notes))
 }
 
 /// The triangles of a model as its part lies in the stock, for showing it:
@@ -1085,7 +1122,7 @@ mod tests {
         let placed = r#"{"id": 3, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             "name": "plate.step", "up": "+z", "at": [20, 30], "lift": 1, "size": [10, 10, 4]}"#;
         let shapes: serde_json::Value =
-            serde_json::from_str(&model_features_of(&part, placed, 6.0).unwrap()).unwrap();
+            serde_json::from_str(&model_features(&part, placed, 6.0, None).ok().unwrap()).unwrap();
         let shapes = shapes.as_array().unwrap();
         assert_eq!(shapes.len(), 3, "{shapes:#?}");
         // The top, the recess and the outline, largest first.
@@ -1111,11 +1148,76 @@ mod tests {
         assert_eq!(shapes[0]["feature"]["open"], 6.0);
         assert!(shapes[0]["feature"].get("top").is_none());
         // What the core refuses, in words, and what is no model.
-        let said = model_features_of(&part, placed, 0.0).unwrap_err();
+        let said = model_features_of(&part, placed, 0.0, "").unwrap_err();
         assert!(said.contains("into the waste"), "{said}");
-        let said = model_features_of(&part, "{}", 6.0).unwrap_err();
+        let said = model_features_of(&part, "{}", 6.0, "").unwrap_err();
         assert!(said.starts_with("Internal error: bad model data"), "{said}");
-        assert_eq!(model_features_of(&[], placed, 6.0).unwrap(), "[]");
+        assert!(model_features_of(&[], placed, 6.0, "").unwrap().0.is_empty());
+        // Faces of none, null or an empty list, as the page sends for a
+        // part read from a mesh, are none, and nothing is said; faces that
+        // cannot be read are left aside and said to be, with the same shapes.
+        for none in ["", "null", " null ", "[]"] {
+            let (with, notes) = model_features_of(&part, placed, 6.0, none).unwrap();
+            assert_eq!(to_json(&with), to_json(&model_features_of(&part, placed, 6.0, "").unwrap().0));
+            assert!(notes.is_empty());
+        }
+        let (with, notes) = model_features_of(&part, placed, 6.0, "[{\"kind\": 3}]").unwrap();
+        assert_eq!(with.len(), 3);
+        assert!(notes[0].starts_with("The part's faces could not be read"), "{notes:?}");
+        // Faces of other triangles are left aside, in words.
+        let faces = r#"[{"kind": "plane", "first": 0, "count": 99, "normal": [0, 0, 1]}]"#;
+        let (with, notes) = model_features_of(&part, placed, 6.0, faces).unwrap();
+        assert_eq!(with.len(), 3);
+        assert_eq!(notes, ["The part's faces do not fit its triangles, so its holes are told from its triangles alone."]);
+        // With notes, for the part's card.
+        let noted: serde_json::Value =
+            serde_json::from_str(&model_features_noted(&part, placed, 6.0, Some(faces.into())).ok().unwrap()).unwrap();
+        assert_eq!(noted["shapes"].as_array().unwrap().len(), 3);
+        assert_eq!(noted["notes"][0], notes[0]);
+    }
+
+    /// A real part with a drilled hole, its triangles and faces as the
+    /// reader hands them to the page and the page on to here: the pointed
+    /// hole reaches the page as a shape of kind `hole` with its angle and
+    /// its tip. If this fails, the page is told of a drilled hole other
+    /// than the core finds it, and drills it flat.
+    #[test]
+    fn a_parts_holes_reach_the_page_by_how_they_end() {
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../../inlay-core/tests/fixtures/faces/point-118.json")).unwrap();
+        let triangles: Vec<f32> = file["triangles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() as f32)
+            .collect();
+        let placed = r#"{"id": 2, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "point.step", "up": "+z", "at": [0, 0], "size": [60, 40, 10]}"#;
+        let faces = file["faces"].to_string();
+        let noted: serde_json::Value = serde_json::from_str(
+            &model_features_noted(&triangles, placed, 6.0, Some(faces.clone())).ok().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(noted["notes"], serde_json::json!([]));
+        let holes: Vec<&serde_json::Value> = noted["shapes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["feature"]["kind"] == "hole")
+            .collect();
+        assert_eq!(holes.len(), 1);
+        let hole = &holes[0]["feature"]["hole"];
+        assert_eq!(hole["end"], "point");
+        assert!((hole["diameter"].as_f64().unwrap() - 4.0).abs() < 1e-9);
+        assert!((hole["angle"].as_f64().unwrap() - 118.0).abs() < 0.01);
+        assert!((hole["tip"].as_f64().unwrap() - 3.798).abs() < 0.01);
+        // The array alone, as before, holds the same shapes.
+        let shapes: serde_json::Value =
+            serde_json::from_str(&model_features(&triangles, placed, 6.0, Some(faces)).ok().unwrap()).unwrap();
+        assert_eq!(shapes, noted["shapes"]);
+        // Without faces, no pointed hole: the triangles alone do not tell it.
+        let shapes: serde_json::Value =
+            serde_json::from_str(&model_features(&triangles, placed, 6.0, None).ok().unwrap()).unwrap();
+        assert!(shapes.as_array().unwrap().iter().all(|s| s["feature"]["kind"] != "hole"));
     }
 
     #[test]

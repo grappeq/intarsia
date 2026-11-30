@@ -2466,3 +2466,62 @@ taken from its STEP file to files for the machine.
   model's heights, and where a drill blunter than its hole stops is said in a note once
   the file is made; one end mill too wide for every shape is said of the step and names
   no shape; and the first part on the machine is the owner's to cut and measure.
+
+### 3D: a part's faces, and holes told apart by how they end (2026-11-30)
+
+Slices 3.5a and 3.5b of stage 3 of [the 3D plan](3d-plan.md), built side by side, the one
+on the page and the other in the core.
+
+- **The reader hands on each face of a part**: what it is, a plane, a cylinder, a cone, a
+  torus or a sphere, its run of triangles, which way it looks, the surface's numbers in
+  the file's axes and millimetres, how far round its axis it goes, and the faces it
+  meets. They are kept with the part and handed to the core, cut to one body of a file
+  with several. A part kept before is read once more. Reading them takes 7 ms of 60 and
+  adds a twenty-fifth to what is kept.
+- **Which way a face looks is told from the mesh.** The reader's own word for it is
+  right for a mirrored copy of a part, wrong for a mirrored solid, and right again once
+  either is written to a STEP file and read back; the mesh's own normals look out of
+  the part in every case that was measured, and the reader's word is used only where
+  they say nothing.
+- **A round hole says how it ends.** Right through, with the cylinder's own diameter
+  where the triangles' was a hair off; flat, on the area that is its circle; or in a
+  point, as a shape of its own with the point's angle and depth. A point is a cone that
+  begins at the hole's own width at the wall's bottom, narrows downward and comes to
+  the axis, each held against the cone's own triangles.
+- **A hole is told from a pin by the triangles**, by whether the part lies just inside
+  and just outside the wall, and never by the face's word alone: that is held against
+  the triangles, and where the two disagree the triangles are believed and the card
+  says so. Where it cannot be told, no hole is given.
+- **What is found and cannot be given is named**: a hole that opens downward, lies
+  closed inside, is covered above in part or stands at a slant, each once, on the
+  part's card as a mark of a few words with the sentence behind it. They are worked out
+  with the shapes, kept for the visit, carried with the part when it is moved, and are
+  not in the project's file.
+- **A part is used without its faces where they do not fit.** Faces that do not cover
+  the triangles, or say what their own triangles do not, are set aside, the holes come
+  from the triangles alone, and the card says so. No shape is given that the project's
+  file would refuse.
+- **Shapes written before this keep their numbers.** A key is the same with and without
+  faces, so that a step keeps its shapes when they are written anew, and the card of a
+  part whose shapes are from before says "Holes not told apart".
+- Tried by a tester and read by a reviewer on the stronger model. The tester made some
+  45 parts with OpenCASCADE itself, read them with the reader and put them through the
+  core on every side, turned and lifted, and through some 3000 drillings: no pin was
+  given as a hole, and no tool went below a hole's bottom or wider than it. What they
+  found and was mended: any cone under a hole was taken for its point, so that a hole
+  over a bell-shaped hollow was given with its top below its floor, which the project's
+  file refuses, and a wide hole over a shoulder was given a point and drilled short;
+  holes of one width on one axis with wood between were taken for one, and the upper
+  one lost; a hole through with a bevelled way out was given rightly and said on the
+  card to have no bottom; a pointed hole was given on the faces' word alone; a part of
+  400 holes took five seconds, where finding the holes now takes 66 ms; faces that did
+  not cover a body stopped the body from being shown at all; and the page let through
+  faces that the core refuses.
+- Tried in the running app: a plate with a hole ending in a point of 118 degrees and one
+  with a counterbore, each read as it is.
+- Known and left: the mends were checked by their own tests, not by a second pass; all
+  of a part's shapes for 400 holes still take two and a half seconds, nearly all of it
+  finding the areas; a hole tilted by less than half a degree counts as upright; a
+  grooved or threaded hole is given through at its smallest bore; a drill's point that
+  ends on a smaller bore or a flat is not a point; and the faces of a hole that are
+  splines throughout were not tried.

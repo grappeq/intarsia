@@ -3,6 +3,16 @@
 // a name that says what it is and which version, so that another build of it
 // can be put in its place by name. A build would otherwise name it after its
 // contents. Used by the build's configuration, and free of it to be tested.
+//
+// When the reader's version is raised in package.json, check what the app
+// takes of it that its typings do not say rightly, or say otherwise: in
+// readStep.ts, a mesh's face groups give their start and count in entries of
+// the indices, three to a triangle, where the typings say triangles
+// (`groupsOf`, which leaves the faces out when they are not so), and which
+// way a face looks is told from the mesh's normals. Read the test parts again
+// (docs/design/plan.md, slice 3.5a) and compare their faces with the
+// fixtures in model/fixtures/. readStep.test.ts fails on a raised version to
+// say so.
 
 /** The reader's module as its package names it. */
 const READER = "occt-wasm.wasm";

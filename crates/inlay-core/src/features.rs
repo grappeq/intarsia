@@ -32,6 +32,7 @@ use crate::geom::boolean::{difference, intersection};
 use crate::geom::offset::total_area;
 use crate::geom::simplify::simplify;
 use crate::geom::{distance, ring_area, Point, Region, Ring};
+use crate::holes::{End, PartFace, Placing};
 use crate::model::{self, Model, Triangle, FLOOR_AREA, LEVEL, MOST_MARGIN};
 use crate::project::{Feature, FeatureKind, HoleEnd, HoleShape, PlacedModel};
 use crate::toolpath::P3;
@@ -93,6 +94,36 @@ pub fn features(
     placed: &PlacedModel,
     margin: f64,
 ) -> Result<Vec<Found>, String> {
+    features_with(triangles, None, placed, margin).map(|found| found.shapes)
+}
+
+/// A part's shapes, and what was found of it that is no shape, in words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Features {
+    pub shapes: Vec<Found>,
+    /// Holes that open downward, lie closed inside the part, are at an
+    /// angle to upright or end where their bottom cannot be read; faces
+    /// that do not fit the triangles. Each a sentence.
+    pub notes: Vec<String>,
+}
+
+/// As [`features`], with the faces of the part's file where the reader gave
+/// them, as `docs/formats.md` writes them, of the same triangles: its round
+/// holes are then told apart by how they end (see [`crate::holes`]). A hole
+/// right through and one with a flat floor give `hole` to the area that is
+/// its circle, the diameter its cylinder's; one that ends in a point is a
+/// shape of its own, of kind `hole`. Faces that do not fit the triangles
+/// are left aside, and said to be. Without faces, what [`features`] gives.
+///
+/// The keys are as without faces: what faces add is written after them, so
+/// that a part's shapes keep their numbers when they are written anew.
+pub fn features_with(
+    triangles: &[Triangle],
+    faces: Option<&[PartFace]>,
+    placed: &PlacedModel,
+    margin: f64,
+) -> Result<Features, String> {
+    let given = triangles.len();
     if !(margin.is_finite() && margin > 0.0 && margin <= MOST_MARGIN) {
         return Err(format!(
             "How far an open area runs into the waste must be more than 0 and at most {MOST_MARGIN} mm."
@@ -104,12 +135,16 @@ pub fn features(
         .filter(|t| t.iter().flatten().all(|v| v.is_finite()))
         .copied()
         .collect();
+    let none = || Features {
+        shapes: Vec::new(),
+        notes: Vec::new(),
+    };
     let Some(extent) = model::extent(&triangles) else {
-        return Ok(Vec::new());
+        return Ok(none());
     };
     let part = placed.place(&triangles);
     let Some((low, high)) = model::extent(&part) else {
-        return Ok(Vec::new());
+        return Ok(none());
     };
     if high[2] > PlacedModel::MOST_LENGTH {
         return Err(format!(
@@ -178,6 +213,61 @@ pub fn features(
         .collect();
     shapes.extend(ways);
 
+    // The holes the faces tell apart. Faces that do not fit the triangles,
+    // as those of another reading of the file or damaged, are left aside.
+    // No faces at all, as of a part read from a mesh, are none.
+    let mut notes: Vec<String> = Vec::new();
+    let faces = faces.filter(|faces| !faces.is_empty()).filter(|faces| {
+        let fits = triangles.len() == given && crate::holes::fit(faces, given);
+        if !fits {
+            notes.push(
+                "The part's faces do not fit its triangles, so its holes are told from its triangles alone."
+                    .into(),
+            );
+        }
+        fits
+    });
+    let holes = match (faces, Placing::of(placed, &triangles)) {
+        (Some(faces), Some(placing)) => {
+            let (holes, said) = crate::holes::holes(&part, faces, &placing, bottom);
+            notes.extend(said);
+            holes
+        }
+        _ => Vec::new(),
+    };
+    // A hole ending in a point: a shape of its own, the circle measured on
+    // its wall's triangles, from the floor of the area it lies in.
+    for hole in &holes {
+        let End::Point { tip, angle } = &hole.end else {
+            continue;
+        };
+        let circle = Region::new(
+            (0..64)
+                .map(|k| {
+                    let a = k as f64 / 64.0 * std::f64::consts::TAU;
+                    [
+                        hole.centre[0] + hole.radius * a.cos(),
+                        hole.centre[1] + hole.radius * a.sin(),
+                    ]
+                })
+                .collect(),
+        );
+        shapes.push(Shape {
+            top: lying_in(&shapes, std::slice::from_ref(&circle)),
+            kind: FeatureKind::Hole,
+            floor: hole.floor,
+            open: false,
+            hole: Some(HoleShape {
+                diameter: hole.diameter,
+                end: HoleEnd::Point,
+                angle: Some(*angle),
+                tip: Some(*tip),
+            }),
+            on_the_part: vec![circle.clone()],
+            region: circle,
+        });
+    }
+
     // The outer edge alone: the ways through are shapes of their own.
     shapes.extend(model.outline().iter().map(|region| Shape {
         region: Region::new(region.outer.clone()),
@@ -218,8 +308,82 @@ pub fn features(
                 },
             }
         })
-        .collect();
-    Ok(found)
+        .collect::<Vec<Found>>();
+    // A hole right through, or with a flat floor, on the area that is its
+    // circle at its floor, with the diameter of its cylinder, which is exact
+    // where the triangles' is not. Not on another: a counterbore's disc
+    // takes its own hole, and the hole below it its own. One that opens at
+    // its bottom is through where the triangles' way through the part is
+    // its circle: a hole with a chamfered or rounded exit, into a recess
+    // open underneath, through a plate on feet; its bottom is not given
+    // where it is not.
+    let mut found = found;
+    let mut open: Vec<(crate::geom::Point, &str)> = Vec::new();
+    for hole in &holes {
+        let (end, floor) = match &hole.end {
+            End::Through | End::Open(_) => (HoleEnd::Through, bottom),
+            End::Flat => (HoleEnd::Flat, hole.floor),
+            End::Point { .. } => continue,
+        };
+        let circle = std::f64::consts::PI * hole.radius * hole.radius;
+        let matches = |f: &Found| {
+            f.feature.kind == FeatureKind::Area
+                && (f.feature.floor - floor).abs() <= 1e-3
+                && f.region.holes.is_empty()
+                && (f.region.area() - circle).abs() <= 0.02 * circle
+                && centre_of(&f.region.outer)
+                    .is_some_and(|(at, _)| distance(at, hole.centre) <= 0.05)
+        };
+        match found.iter_mut().find(|f| matches(f)) {
+            Some(area) => {
+                area.feature.hole = Some(HoleShape {
+                    diameter: hole.diameter,
+                    end,
+                    angle: None,
+                    tip: None,
+                })
+            }
+            None => {
+                if let End::Open(said) = &hole.end {
+                    if !open.iter().any(|(at, _)| distance(*at, hole.centre) <= 0.01) {
+                        open.push((hole.centre, said));
+                    }
+                }
+            }
+        }
+    }
+    notes.extend(open.into_iter().map(|(_, said)| said.to_string()));
+    let shapes = refused(found, &mut notes);
+    Ok(Features { shapes, notes })
+}
+
+/// The shapes the project's file takes, the others left out, each in words:
+/// a last guard, so that what is found never makes a project that can be
+/// neither kept nor opened.
+pub(crate) fn refused(found: Vec<Found>, notes: &mut Vec<String>) -> Vec<Found> {
+    found
+        .into_iter()
+        .filter(|f| match f.feature.validate() {
+            Ok(()) => true,
+            Err(e) => {
+                let at = centre_of(&f.region.outer).map_or([0.0, 0.0], |(at, _)| at);
+                notes.push(format!(
+                    "A shape of the part, {}, at ({}, {}), was left out, as the project's file would refuse it: {e}.",
+                    f.feature.key,
+                    hundredths_said(at[0]),
+                    hundredths_said(at[1])
+                ));
+                false
+            }
+        })
+        .collect()
+}
+
+/// A length as a sentence says it: to a hundredth, without zeros that say
+/// nothing.
+fn hundredths_said(value: f64) -> String {
+    let text = format!("{:.2}", (value * 100.0).round() / 100.0 + 0.0);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// Where the wood over `what` begins: the floor of the smallest of `shapes`
