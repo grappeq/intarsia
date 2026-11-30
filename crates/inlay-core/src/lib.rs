@@ -5,6 +5,7 @@
 pub mod analysis;
 pub mod build;
 pub mod export;
+pub mod features;
 pub mod feeds;
 pub mod file;
 pub mod gcode;

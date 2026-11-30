@@ -18,6 +18,10 @@ use crate::project::{
 /// model's numbers leaves. mm.
 pub const ON_THE_BOTTOM: f64 = 1e-6;
 
+/// A cut that starts less deep than this starts at the stock's surface: a
+/// hundredth of a millimetre, less than a machine can tell. mm.
+pub const AT_THE_SURFACE: f64 = 0.01;
+
 /// Where a step cuts one of its shapes. Depths are mm below the stock's
 /// surface.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -42,13 +46,21 @@ pub struct ShapeCut {
     /// For a chamfer: how wide its bevel is seen from above, mm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    /// Of a shape of a step tied to the model that has nothing to cut, why:
+    /// a step leaves it out, with a warning, and is refused only when it has
+    /// nothing else to cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nothing_to_cut: Option<String>,
 }
 
 impl ShapeCut {
     /// What `fromModel.built` keeps of the cut: where it starts and where it
     /// ends, the stock's thickness for a cut right through. None for a cut
-    /// that has no depth of its own.
+    /// that has no depth of its own, or nothing to cut.
     pub fn recorded(&self, thickness: f64) -> Option<[f64; 2]> {
+        if self.nothing_to_cut.is_some() {
+            return None;
+        }
         match (self.depth, self.through) {
             (Some(depth), _) => Some([self.start, depth]),
             (None, true) => Some([self.start, thickness]),
@@ -105,7 +117,7 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 if refused_whole(project, feature) {
                     continue;
                 }
-                to_the_model(project, step, id, feature, tied.leave)
+                to_the_model(project, step, id, feature, tied.leave, left_above(project, step, feature))
             }
             // A drawn shape in a step tied to the model is among the refusals.
             (Some(_), None) => continue,
@@ -249,6 +261,7 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
         depth,
         side: None,
         width: None,
+        nothing_to_cut: None,
     };
     match *task {
         Task::Pocket {
@@ -298,13 +311,15 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
 }
 
 /// A model's shape cut by a step tied to the model: from its top to its
-/// floor, less what is left above the floor.
+/// floor, less what is left above the floor. It starts `above` higher than
+/// its top, by the wood that may be left above the floor its top is on.
 fn to_the_model(
     project: &Project,
     step: &Step,
     shape: u32,
     feature: &Feature,
     leave: f64,
+    above: f64,
 ) -> Result<ShapeCut, String> {
     let thickness = project.base.thickness;
     let round = feature.kind == FeatureKind::Hole || feature.hole.is_some();
@@ -359,16 +374,34 @@ fn to_the_model(
             millimetres(thickness)
         ));
     }
-    let start = (thickness - top).max(0.0);
+    // Where the model has its wood begin, and where the cut begins: higher
+    // by what may be left above the floor round it, never above the surface.
+    let begins = (thickness - top).max(0.0);
+    // Less than a hundredth below the surface is at it: no machine tells
+    // the two apart, and wood to be gone above that is none to speak of.
+    let start = match (begins - above).max(0.0) {
+        start if start < AT_THE_SURFACE => 0.0,
+        start => start,
+    };
     let width = match step.task {
         Task::Chamfer { .. } => feature.edge.map(|edge| edge.width),
         _ => None,
     };
+    let nothing = |depth: Option<f64>, why: String| ShapeCut {
+        shape,
+        start,
+        through: false,
+        depth,
+        side,
+        width,
+        nothing_to_cut: Some(why),
+    };
     if feature.floor <= ON_THE_BOTTOM {
         // A cut right through has to begin above the stock's bottom.
         if top <= ON_THE_BOTTOM {
-            return Err(format!(
-                "Shape {shape} has nothing to cut: it begins at the stock's bottom."
+            return Ok(nothing(
+                Some(thickness),
+                format!("Shape {shape} has nothing to cut: it begins at the stock's bottom."),
             ));
         }
         return Ok(ShapeCut {
@@ -378,6 +411,7 @@ fn to_the_model(
             through: true,
             side,
             width,
+            nothing_to_cut: None,
         });
     }
     // A drill goes down to the point of a hole that ends in one.
@@ -393,16 +427,21 @@ fn to_the_model(
         _ => feature.floor,
     };
     let depth = thickness - floor - leave;
-    if depth <= start {
-        return Err(if leave > 0.0 && thickness - floor > start {
-            format!(
-                "Leaving {} mm above the floor leaves nothing of shape {shape} to cut: it is {} mm from its top to its floor.",
-                millimetres(leave),
-                millimetres(thickness - floor - start)
-            )
-        } else {
-            format!("Shape {shape} has nothing to cut: its floor is not below its top.")
-        });
+    // Judged from where the model has its wood begin: what lies above that
+    // is the wood left above the floor round it, not this shape's.
+    if depth <= begins {
+        return Ok(nothing(
+            Some(depth),
+            if leave > 0.0 && thickness - floor > begins {
+                format!(
+                    "Leaving {} mm above the floor leaves nothing of shape {shape} to cut: it is {} mm from its top to its floor.",
+                    millimetres(leave),
+                    millimetres(thickness - floor - begins)
+                )
+            } else {
+                format!("Shape {shape} has nothing to cut: its floor is not below its top.")
+            },
+        ));
     }
     Ok(ShapeCut {
         shape,
@@ -411,11 +450,50 @@ fn to_the_model(
         through: false,
         side,
         width,
+        nothing_to_cut: None,
     })
 }
 
+/// How much higher than its top a model's shape is to start: the most wood
+/// that may be left above the floor its top is on, by this step or by any
+/// other step tied to the model that holds a shape of the same part with
+/// that floor, whichever cuts it. A cut begun too high only cuts air; one
+/// begun below wood that is there by less than the plunge clearance would
+/// be fed straight down into it. None for a shape with no top of its own,
+/// which begins at the stock's surface. A chamfer leaves nothing above a
+/// floor, and is no such step.
+fn left_above(project: &Project, step: &Step, feature: &Feature) -> f64 {
+    let Some(top) = feature.top else {
+        return 0.0;
+    };
+    let leaves = |s: &Step| -> Option<f64> {
+        let tie = s.from_model.as_ref()?;
+        (s.task.can_take_heights_from_the_model() && !matches!(s.task, Task::Chamfer { .. }))
+            .then_some(tie.leave)
+    };
+    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    let holds_the_floor = |s: &Step| {
+        s.region_ids.iter().any(|id| {
+            regions
+                .iter()
+                .find(|r| r.id == *id)
+                .and_then(|r| r.feature.as_ref())
+                .is_some_and(|f| f.model == feature.model && (f.floor - top).abs() <= ON_THE_BOTTOM)
+        })
+    };
+    let others = project
+        .steps
+        .iter()
+        .filter(|s| s.id != step.id && holds_the_floor(s))
+        .filter_map(leaves);
+    leaves(step)
+        .into_iter()
+        .chain(others)
+        .fold(0.0, f64::max)
+}
+
 /// "shape 3 is" or "shapes 3, 4 and 7 are", with the verb given for each.
-fn shapes_named(ids: &[u32], one: &str, many: &str) -> String {
+pub(crate) fn shapes_named(ids: &[u32], one: &str, many: &str) -> String {
     if ids.len() == 1 {
         format!("shape {} {one}", ids[0])
     } else {
@@ -424,7 +502,7 @@ fn shapes_named(ids: &[u32], one: &str, many: &str) -> String {
 }
 
 /// "shape 3", or "shapes 3, 4 and 7".
-fn list_of_shapes(ids: &[u32]) -> String {
+pub(crate) fn list_of_shapes(ids: &[u32]) -> String {
     match ids {
         [one] => format!("shape {one}"),
         [rest @ .., last] => {
@@ -435,7 +513,7 @@ fn list_of_shapes(ids: &[u32]) -> String {
     }
 }
 
-fn capital(text: &str) -> String {
+pub(crate) fn capital(text: &str) -> String {
     let mut chars = text.chars();
     chars
         .next()
@@ -490,6 +568,7 @@ mod tests {
             through: false,
             side: None,
             width: None,
+            nothing_to_cut: None,
         }
     }
 
@@ -572,13 +651,15 @@ mod tests {
         // The part's top, open all round and with no top of its own, from
         // the stock's surface; the pocket in it from the part's top; the
         // hole in the pocket's floor right through. 0.5 mm is left above
-        // each floor, and nothing at the stock's bottom.
+        // each floor, and nothing at the stock's bottom; and each shape
+        // inside another starts that much higher, where the wood left on
+        // the floor round it begins.
         assert_eq!(
             cuts(&p, "m-pocket"),
             [
                 on(Side::Inside, cut(10, 0.0, 18.0 - 6.0 - 0.5)),
-                on(Side::Inside, cut(11, 18.0 - 6.0, 18.0 - 3.0 - 0.5)),
-                on(Side::Inside, through(12, 18.0 - 3.0)),
+                on(Side::Inside, cut(11, 18.0 - 6.0 - 0.5, 18.0 - 3.0 - 0.5)),
+                on(Side::Inside, through(12, 18.0 - 3.0 - 0.5)),
             ]
         );
         // It was last generated as it is now.
@@ -600,13 +681,14 @@ mod tests {
             cuts(&p, "m-chamfer"),
             [ShapeCut {
                 width: Some(1.0),
-                ..on(Side::Outside, cut(15, 18.0 - 6.0, 18.0 - 5.0))
+                ..on(Side::Outside, cut(15, 18.0 - 6.0 - 0.5, 18.0 - 5.0))
             }]
         );
-        // A drill to the point of a hole that ends in one.
+        // A drill to the point of a hole that ends in one. Both start 0.5
+        // mm above the part's top: the pocket leaves that on its top.
         assert_eq!(
             cuts(&p, "m-drill"),
-            [on(Side::Inside, cut(14, 18.0 - 6.0, 18.0 - 1.4))]
+            [on(Side::Inside, cut(14, 18.0 - 6.0 - 0.5, 18.0 - 1.4))]
         );
     }
 
@@ -637,7 +719,7 @@ mod tests {
             .leave = 0.6;
         assert_eq!(
             cuts(&p, "m-drill"),
-            [on(Side::Inside, cut(14, 14.0, 20.0 - 1.4 - 0.6))]
+            [on(Side::Inside, cut(14, 14.0 - 0.6, 20.0 - 1.4 - 0.6))]
         );
         // A floor a hair off the stock's bottom is on it.
         feature_mut(&mut p, 12).floor = 1e-7;
@@ -724,7 +806,10 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_that_what_is_left_leaves_nothing_of_is_refused() {
+    fn a_cut_that_what_is_left_leaves_nothing_of_is_marked_and_kept() {
+        // Were it refused, the whole step would be, for one shape; were it
+        // not marked, a cut of nothing, or of the wood left above the floor
+        // round it, would be made.
         let mut p = sample_with_model_shapes();
         // The pocket in the part is 3 deep from its top to its floor.
         step_mut(&mut p, "m-pocket")
@@ -733,9 +818,14 @@ mod tests {
             .unwrap()
             .leave = 3.0;
         assert_eq!(
-            refused(&p, "m-pocket"),
+            nothing(&p, "m-pocket", 11),
             "Leaving 3 mm above the floor leaves nothing of shape 11 to cut: it is 3 mm from its top to its floor."
         );
+        // Kept with the others, and recorded as nothing.
+        let all = cuts(&p, "m-pocket");
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[1].recorded(18.0), None);
+        assert!(all[0].nothing_to_cut.is_none() && all[2].nothing_to_cut.is_none());
         step_mut(&mut p, "m-pocket")
             .from_model
             .as_mut()
@@ -743,7 +833,7 @@ mod tests {
             .leave = 2.9;
         assert_eq!(
             cuts(&p, "m-pocket")[1],
-            on(Side::Inside, cut(11, 12.0, 18.0 - 3.0 - 2.9))
+            on(Side::Inside, cut(11, 12.0 - 2.9, 18.0 - 3.0 - 2.9))
         );
         // A shape whose top is its floor has nothing to cut, left or not.
         step_mut(&mut p, "m-pocket")
@@ -753,9 +843,67 @@ mod tests {
             .leave = 0.0;
         feature_mut(&mut p, 11).top = Some(3.0);
         assert_eq!(
-            refused(&p, "m-pocket"),
+            nothing(&p, "m-pocket", 11),
             "Shape 11 has nothing to cut: its floor is not below its top."
         );
+        // Nor has the part's top where the stock is as thick as the part.
+        let mut p = sample_with_model_shapes();
+        p.base.thickness = 6.0;
+        assert_eq!(
+            nothing(&p, "m-pocket", 10),
+            "Shape 10 has nothing to cut: its floor is not below its top."
+        );
+        assert!(cuts(&p, "m-pocket")[1].nothing_to_cut.is_none());
+    }
+
+    /// A shape starts higher than its top by the most wood that may be left
+    /// on the floor its top is on, by whichever step tied to the model cuts
+    /// that floor: a cut begun lower would be fed straight down into wood
+    /// that is there, unreported. If this fails, a drilling or a pocket
+    /// inside a shape cut by another step plunges into what that step left.
+    #[test]
+    fn a_shape_starts_above_the_most_that_any_step_leaves_on_the_floor_it_starts_on() {
+        let leave = |p: &mut Project, id: &str, mm: f64| {
+            step_mut(p, id).from_model.as_mut().unwrap().leave = mm;
+        };
+        let start_of_14 = |p: &Project| cuts(p, "m-drill")[0].start;
+        // The drilling's hole starts at the part's top, 12 deep; the pocket
+        // holds the part's top area, whose floor that is.
+        let mut p = sample_with_model_shapes();
+        // The other step leaves more than this one.
+        leave(&mut p, "m-pocket", 1.0);
+        leave(&mut p, "m-drill", 0.2);
+        assert_eq!(start_of_14(&p), 11.0);
+        // Less than this one, which leaves its own all the same.
+        leave(&mut p, "m-pocket", 0.2);
+        leave(&mut p, "m-drill", 0.6);
+        assert!((start_of_14(&p) - 11.4).abs() < 1e-9);
+        // None holds that floor: this step's own alone.
+        step_mut(&mut p, "m-pocket").region_ids = vec![11];
+        assert!((start_of_14(&p) - 11.4).abs() < 1e-9);
+        leave(&mut p, "m-drill", 0.0);
+        assert_eq!(start_of_14(&p), 12.0);
+        // A step not tied leaves nothing above a floor.
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-pocket").from_model = None;
+        assert_eq!(start_of_14(&p), 12.0);
+        // Nor does a chamfer, whose own leave means nothing.
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-pocket").region_ids = vec![11];
+        step_mut(&mut p, "m-chamfer").region_ids = vec![15, 10];
+        leave(&mut p, "m-chamfer", 2.0);
+        assert_eq!(start_of_14(&p), 12.0);
+        // Never above the surface.
+        let mut p = sample_with_model_shapes();
+        p.base.thickness = 6.2;
+        assert_eq!(cuts(&p, "m-pocket")[1].start, 0.0);
+    }
+
+    /// Why a shape of a step has nothing to cut.
+    fn nothing(p: &Project, step: &str, shape: u32) -> String {
+        let cut = cuts(p, step).into_iter().find(|c| c.shape == shape).unwrap();
+        let said = format!("{cut:?}");
+        cut.nothing_to_cut.unwrap_or_else(|| panic!("{said}"))
     }
 
     #[test]
@@ -875,13 +1023,15 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_right_through_that_begins_at_the_bottom_is_refused() {
+    fn a_cut_right_through_that_begins_at_the_bottom_has_nothing_to_cut() {
         let mut p = sample_with_model_shapes();
         feature_mut(&mut p, 12).top = Some(0.0);
         assert_eq!(
-            refused(&p, "m-pocket"),
+            nothing(&p, "m-pocket", 12),
             "Shape 12 has nothing to cut: it begins at the stock's bottom."
         );
+        // Recorded as nothing: a pair the file refuses is never kept.
+        assert_eq!(cuts(&p, "m-pocket")[2].recorded(18.0), None);
     }
 
     #[test]
@@ -904,8 +1054,8 @@ mod tests {
         assert_eq!(
             cuts(&p, "m-drill"),
             [
-                on(Side::Inside, cut(14, 12.0, 18.0 - 1.4)),
-                on(Side::Inside, through(12, 15.0)),
+                on(Side::Inside, cut(14, 11.5, 18.0 - 1.4)),
+                on(Side::Inside, through(12, 14.5)),
             ]
         );
         // A pocket's floor is no hole.
@@ -917,7 +1067,7 @@ mod tests {
         // A hole ending in a point whose tip is not known goes to its floor.
         step_mut(&mut p, "m-drill").region_ids = vec![14];
         feature_mut(&mut p, 14).hole.as_mut().unwrap().tip = None;
-        assert_eq!(cuts(&p, "m-drill"), [on(Side::Inside, cut(14, 12.0, 16.0))]);
+        assert_eq!(cuts(&p, "m-drill"), [on(Side::Inside, cut(14, 11.5, 16.0))]);
     }
 
     #[test]
@@ -1036,14 +1186,22 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!([{
-                "shape": 15, "start": 12.0, "depth": 13.0, "through": false,
+                "shape": 15, "start": 11.5, "depth": 13.0, "through": false,
                 "side": "outside", "width": 1.0
             }])
         );
         let json = serde_json::to_value(&cuts(&p, "m-pocket")[2]).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "shape": 12, "start": 15.0, "depth": null, "through": true, "side": "inside" })
+            serde_json::json!({ "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside" })
+        );
+        // Why a shape has nothing to cut, for the panel to say.
+        let mut thin = p.clone();
+        thin.base.thickness = 6.0;
+        let json = serde_json::to_value(&cuts(&thin, "m-pocket")[0]).unwrap();
+        assert_eq!(
+            json["nothingToCut"],
+            "Shape 10 has nothing to cut: its floor is not below its top."
         );
         // FromModel's defaults are its usual values.
         assert_eq!(FromModel::default().leave, 0.0);

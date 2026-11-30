@@ -2300,3 +2300,62 @@ agents, each in a checkout of its own, and brought together.
   the file, and what stage 5 needs of it may raise the version once more; unknown keys
   in the new parts of a file are dropped when it is read, as everywhere in it; and a
   hand-made version 6 file was not opened in a browser.
+
+### 3D: a pocket and a contour cut to the model, and a part's shapes found (2026-11-30)
+
+Slices 3.2a and 3.3a of stage 3 of [the 3D plan](3d-plan.md), built side by side and
+brought together.
+
+- **A pocket or a contour tied to the model is built.** Each shape is cut from its own
+  top to its own floor: a shape inside another after the one round it, cuts right
+  through last, and of those the ones that run inside before the ones that run outside,
+  so that a window is out before the part is cut free. A chamfer and a drilling tied to
+  the model stay refused until slice 3.2b.
+- **The clearing goes tool by tool and level by level.** What cleared a pocket for one
+  depth clears a list of levels, each with its start and its depth: for each tool where
+  it goes in every level is worked out first, then it is loaded once and clears level
+  by level, and the walls are finished last, level by level. A step on drawn shapes and
+  every inlay is one level, and comes out as it did: the 184 hashes hold, and 1300
+  projects made at random were built on the code before and after with no difference.
+- **Where a shape starts is one number**, said by `shape_cuts` for the build, the panel
+  and what is remembered alike. It is raised by what is left above floors, the most that
+  this step or any other tied step leaves on the shape round it, since a start that is
+  too high cuts air and one that is too low goes into wood.
+- **The core finds a part's shapes**, `features`: the area at each flat height with what
+  is deeper inside it, islands kept, open areas carried into the waste, each way through
+  as a shape of its own with its floor at the part's bottom and a round one marked with
+  its diameter, and the outline. Each has a key in the file's own axes that a move, a
+  turn and a lift leave as it is. A hundred pockets at ten depths with a hole in each
+  take two thirds of a second.
+- **The outline is the outer edge alone.** It was first written with its ways through
+  as holes, and a contour of it then cut every window too. What is selected is what is
+  cut, by the owner's rule of decision 8.
+- **An open area keeps off other parts and within the stock.** Every shape of a part
+  but its outline is cut within the stock, so that the bands of a step all end at its
+  edge alike.
+- **A contour could bite into its shape, and no longer does.** Older than this work,
+  and found by it: the path a tool's middle follows round a shape could keep a spike of
+  no width back to a point of the shape that lies on a straight side, and a ramp went
+  out along it, a tool's radius into the wall at every depth, unseen by the simulation.
+  Parts turned at an angle have such points as a matter of course. The spike is taken
+  out where the path is made, only where the path truly turns back on itself, and a
+  hole that growing closes leaves no ring behind. On 3000 shapes made at random the old
+  code bit in 675 builds, by up to 1.6 mm, and this bites in none. Of 1300 ordinary
+  projects 10 come out otherwise than before, each of them one that had such a spike.
+- Tried twice by a tester and read by a reviewer on the stronger model. What they found
+  and was mended, besides the above: a neighbouring part was cut into by an open area;
+  a hole no tool fitted was left uncut with only the word about corners; a core could
+  come loose with no word to hold it; every end mill was held to the deepest shape of
+  the step, also one it never cuts; a step was refused whole for one shape with nothing
+  to cut; an inner level's roughing could reach the allowance left on the outer level's
+  wall; a part hanging over the stock's edge got a rapid move into wood, which the first
+  round of mends had made worse; and the first mend of the spike moved files that had
+  none.
+- Known and left: the last round of mends was checked by its own tests and by the
+  implementer's count of which files differ and why, not by a third pass of the tester;
+  a level facet on a finely curved face can be taken for a floor, which is safe and is
+  no feature; a round hole of fewer than 23 sides is not taken for round; two older
+  faults are on the [roadmap](../roadmap.md) and not mended, a rest pass that goes down
+  further than its tool's stepdown and a V-carve that can fail on an outline that is
+  nearly degenerate; the hashes are still unproven on Linux; and nothing on the page
+  makes a model's shapes yet, which is slice 3.3b.

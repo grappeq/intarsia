@@ -441,6 +441,11 @@ The first eight are decided; the rest are not.
    also over the hole, down to the counterbore's floor; with the hole selected too, the
    hole is cut right through.
    - A hole right through is no case of its own: a pocket inside a pocket is the same.
+   - The same holds for the part's outline: it is the outer edge alone, and a window
+     through the part is a shape of its own. Written with its windows as holes, a contour
+     of the outline would cut each window that was not chosen, and cut it again, in air
+     and with tabs that hold nothing, when it was. In one contour a window is cut out
+     before the part round it is cut free.
    - A shape inside another starts from that one's floor. That holds when the one round
      it is cut first, in the same step or an earlier one; a step that would start in
      wood that is still there says so, by the simulation.
@@ -653,7 +658,8 @@ slivers. `features.rs` writes:
   through that is round: a tied drilling takes round holes only, a `hole` or an `area`
   with a `hole`, and the first part on the machine drills these. A way through has no floor at any height, which is why it never
   shows among the flat heights. Decision 8 holds: the counterbore's disc includes the hole.
-- The outline: `outline()` with the ways through as holes, `floor` at the part's bottom.
+- The outline: the outer edge of `outline()` alone, `floor` at the part's bottom. The ways
+  through are shapes of their own (decision 8): what is chosen is cut, and nothing else.
   Its `top` is proposed as missing, the stock's surface: see (c) below.
 - Rings thinned with `geom::simplify` to 0.002 mm, so that projects, sent whole with every
   core call and kept 50 times for undo, stay small. Largest area first in the drawing, so
@@ -670,14 +676,26 @@ slivers. `features.rs` writes:
 - `crates/inlay-core/src/heights.rs`: `shape_cuts(project, step) -> Result<Vec<ShapeCut>,
   Vec<String>>`, with `ShapeCut { shape, start, depth: Option<f64> /* None = through */,
   side: Option<Side>, width: Option<f64> }`. A step on drawn shapes gives every shape the
-  task's own numbers. A step tied to the model gives `start = thickness - top` (0 where
-  `top` is missing), `depth = thickness - floor - leave`, through where `floor` is within
-  1e-6 of the stock's bottom (and `throughCut` goes past it as today), and `side` from the
-  shape: `area` inside, `outline` outside, `edge.side` for an edge.
+  task's own numbers. A step tied to the model gives `start = thickness - top - L` (0 where
+  `top` is missing, and never above the surface), `depth = thickness - floor - leave`,
+  through where `floor` is within 1e-6 of the stock's bottom (and `throughCut` goes past
+  it as today), and `side` from the shape: `area` inside, `outline` outside, `edge.side`
+  for an edge.
+- `L` is the most wood that may be left on the floor the shape's top is on: the largest
+  `leave` of this step and of every other tied step that holds a shape of the same part
+  with that floor. The shape round it may be cut by another step with another `leave`,
+  and a cut begun below wood that is there by less than the plunge clearance is fed
+  straight down into it, unreported. Begun too high, it only cuts air. A chamfer leaves
+  nothing above a floor and counts for none. So the panel, agents, `built` and the file
+  have one number.
 - It refuses: a drawn shape in a tied step (mixed steps are refused at build and not at
-  reading, since a project being changed passes through them); a lost shape; a shape of a
-  part that does not fit the stock (`model_checks` `TooHigh`); and a cut that `leave`
-  leaves nothing of.
+  reading, since a project being changed passes through them); a lost shape; and a shape
+  of a part that does not fit the stock (`model_checks` `TooHigh`).
+- A shape with nothing to cut, one that `leave` leaves nothing of, the part's top in a
+  stock as thick as the part, or a cut right through that begins at the stock's bottom,
+  is not refused: it stays among the cuts with `nothingToCut`, why in words, for the
+  panel. The build leaves it out with a warning that names it, and refuses the step only
+  when nothing else is left to cut.
 - `build.rs` groups the cuts into `Band { shapes, regions /* union within the band only */,
   start, depth, through, side, open }`, sorted by start, then by depth, through bands
   last. wasm gets `stepCuts(project_json, step_id)`.
@@ -688,7 +706,7 @@ Each place that assumes one depth, and how it changes:
 |---|---|
 | `build_with`: depth, thickness and through checks | Per band. The error text keeps today's wording, naming the shape for a tied step. |
 | `union(placed_regions)` | Within each band. Drilling keeps its regions apart, as today. |
-| `Context.depth` and `start` | `depth` is the deepest band's (flute check, messages); `start` the shallowest's. |
+| `Context.depth` and `start` | `depth` is the deepest band's (messages); `start` the shallowest's. In a pocket each end mill is held to the deepest band it fits in, which is the deepest it cuts: a short tool that clears the shallow bands is not refused for a hole it does not fit in. One band is held as today. |
 | `clear_after` (pocket and every inlay) | Tools outer, bands inner: `where_to` is worked out for every band first, then each tool is loaded once and clears band by band. `cleared` and `already` are kept per band, which is the plan's "what earlier tools left, worked out level by level". The finisher runs per band after all tools. "Too wide" and "nothing left" fire only when a tool has nothing in any band. One band gives exactly today's calls. |
 | `plain_pocket` | `start >= depth` and `start >= thickness` per band. Through notes and the spoilboard line are said once, from the deepest band; `cuts_loose` uses the union of the through bands; the "mm² not cut" warning is summed; `Gone::over(offset(band, 0.2), band.start)` per band. |
 | `contour` | Tracks per region with the band's side; `follow(...)` per band with its own `ProfileParams`, which gives the moves of one call over the same parts, since `follow` keeps nothing between parts. V-bit radius, reach and `tab_thickness` per band. "Shapes too close" stays global. `freed()` uses the rings of through bands only. `Gone` per band. `Cut.through` is the largest. |
@@ -697,7 +715,7 @@ Each place that assumes one depth, and how it changes:
 | `chamfer_plan` (wasm `chamferPlan`, the panel's diagram) | For drawn chamfers only; a tied chamfer's panel shows each shape's facts. |
 | `Built.stock.through` | The largest over the bands. |
 | Simulation, time, timeline, `join`, G-code comments | Unchanged: they follow from the moves. |
-| The step's own simulation (`Gone`) | Per band, so an inner band's start is taken as gone. The list's simulation still reports wood that is really there. |
+| The step's own simulation (`Gone`) | Per band, so an inner band's start is taken as gone, but in a pocket only where no band before it in the step clears it, and with hairlines along a shared wall left out. The list's simulation still reports wood that is really there. |
 | Depth fields, `StartDepthNote`, the Groove, Drill and Chamfer diagrams, `ToolSelect` reach, `missingFor`, `missingSettings` and `stepSettingsProblem` in `state/model.ts`, `describeStep`, patterns in `noteKinds.ts` | Slice 3.4a: hidden or per shape for tied steps; reach uses the deepest. |
 
 - **The order within a step.** Each tool does all its bands from the top down; within a
@@ -1168,6 +1186,20 @@ and "changed since generated" come after.
     builds, and needs none: the part's outline is a shape of the same part in the
     drawing, and for inside an open area is cut off at it, in 3.2a. The panel offers it
     in 3.4a, and agents set it with `step_update`.
+  - Built in 3.2a: an open area is kept off every other part in the drawing, by their
+    outlines, and off the stock's edge, past which is air, whichever the choice. The
+    build says so when the run left past the part's open edge, as written or cut short by
+    the stock's edge or another part, is less than the radius of the tool that takes the
+    corners; written too short, the word is to write the part's shapes anew, cut short,
+    to move the part further away or choose a smaller tool. An open area of which nothing
+    is left is said to be left out.
+  - Every other shape of a part but its outline is cut within the stock too. A part that
+    hangs over the stock's edge has its shapes cut off there alike, so that the bands of
+    one step all end at the edge and none runs past it where one round it was kept from
+    cutting: a band round another that ended at the edge kept wood there for its
+    finishing pass, and the inner band's tool, going on past the edge, came down into it.
+    The build says which shapes reach past the edge and that what lies outside is not
+    cut. A cut that would start less than a hundredth below the surface starts at it.
 - **(b) When "built" is recorded.** Decided by the owner on 2026-11-30: at every Generate.
   The note that a shape cuts otherwise than before means that it has changed since the
   step was last generated, and generating clears it. It is kept in the project, in the
@@ -1455,12 +1487,16 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.2a Pocket and contour take a start and a depth for each shape**
 
-- [ ] Pocket and contour take a start and a depth for each shape, in the toolpaths, the
+- [x] Pocket and contour take a start and a depth for each shape, in the toolpaths, the
       simulation and the time
-- [ ] A step on a model's shapes is tied to the model: it takes each shape's start and
-      depth from it, with an offset in place of a number
-- [ ] Tool containment at a part's open edges: outside, the cut runs past the edge by
+- [x] A pocket or contour on a model's shapes is tied to the model: it takes each
+      shape's start and depth from it, with an offset in place of a number
+- [x] Tool containment at a part's open edges: outside, the cut runs past the edge by
       the shape's margin; inside, the area is cut off at the part's outline
+- [x] An open area is kept off the other parts and within the stock, and says when
+      what is left of its run is less than the tool's radius
+- [x] A shape no tool fits, one with nothing to cut and one of which nothing is left
+      are named and left out, and the rest of the step is cut
 
 **3.2b Drilling and chamfer take a start and a depth for each shape**
 
@@ -1469,12 +1505,14 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.3a The core finds areas, the outline and holes right through**
 
-- [ ] The area at each flat height: closed ones as they are, open ones carried into the
+- [x] The area at each flat height: closed ones as they are, open ones carried into the
       waste, islands kept
-- [ ] An area holds what is deeper inside it, a hole right through too, and a shape
+- [x] An area holds what is deeper inside it, a hole right through too, and a shape
       inside another starts from that one's floor
-- [ ] The part's outline from above
-- [ ] Each feature has a key that is the same after a move, a turn or a lift
+- [x] The part's outline from above, its outer edge alone: a way through is a shape of
+      its own, and a round one says so with its diameter
+- [x] Each feature has a key that is the same after a move, a turn or a lift
+- [ ] The page's side of it: the call through the core's worker (with 3.3b)
 
 **3.3b The page writes a part's shapes and carries them**
 

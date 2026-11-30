@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::file::{self, FileError, Migration};
 use crate::geom::{Point, Region, Ring};
+use crate::toolpath::P3;
 use std::collections::BTreeMap;
 
 use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverUnit, Tool};
@@ -490,6 +491,19 @@ impl Up {
             Up::MinusX => [z, y, -x],
         }
     }
+
+    /// A point as it lies with this side up, put back in the axes of the
+    /// model's file: [`Up::stand`] undone.
+    pub fn unstand(self, [x, y, z]: [f64; 3]) -> [f64; 3] {
+        match self {
+            Up::PlusZ => [x, y, z],
+            Up::MinusZ => [x, -y, -z],
+            Up::PlusY => [x, z, -y],
+            Up::MinusY => [x, -z, y],
+            Up::PlusX => [z, y, -x],
+            Up::MinusX => [-z, y, x],
+        }
+    }
 }
 
 /// A 3D model placed in the stock: a part to be cut from it.
@@ -601,21 +615,8 @@ impl PlacedModel {
         let Some((low, high)) = crate::model::extent(&stood) else {
             return Vec::new();
         };
-        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let (sin, cos, corner) = self.turning(low, high);
         let turned = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos];
-        // Where the corners of the part's own box go when it is turned about
-        // its lower left corner: the least of them is the corner of the box
-        // round it, which `at` names.
-        let (wide, deep) = (high[0] - low[0], high[1] - low[1]);
-        let corners = [
-            turned(0.0, 0.0),
-            turned(wide, 0.0),
-            turned(wide, deep),
-            turned(0.0, deep),
-        ];
-        let corner = corners.iter().fold([f64::INFINITY; 2], |least, c| {
-            [least[0].min(c[0]), least[1].min(c[1])]
-        });
         stood
             .iter()
             .map(|triangle| {
@@ -631,7 +632,55 @@ impl PlacedModel {
             .collect()
     }
 
-    fn validate(&self) -> Result<(), String> {
+    /// The sine and cosine of the turn, and where the lower left corner of
+    /// the box round the part lies from the corner of its own box turned:
+    /// what [`PlacedModel::place`] works with, for a part whose own box, as
+    /// it stands, runs from `low` to `high`.
+    fn turning(&self, low: P3, high: P3) -> (f64, f64, [f64; 2]) {
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let turned = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos];
+        // Where the corners of the part's own box go when it is turned about
+        // its lower left corner: the least of them is the corner of the box
+        // round it, which `at` names.
+        let (wide, deep) = (high[0] - low[0], high[1] - low[1]);
+        let corners = [
+            turned(0.0, 0.0),
+            turned(wide, 0.0),
+            turned(wide, deep),
+            turned(0.0, deep),
+        ];
+        let corner = corners.iter().fold([f64::INFINITY; 2], |least, c| {
+            [least[0].min(c[0]), least[1].min(c[1])]
+        });
+        (sin, cos, corner)
+    }
+
+    /// A point of the part as it lies in the stock, put back where it is in
+    /// the axes of the model's file: [`PlacedModel::place`] undone. `extent`
+    /// is the box round the triangles of the file that were placed, as
+    /// [`crate::model::extent`] gives it: the placing is measured from it.
+    ///
+    /// What is said of a part in the file's own axes is the same wherever
+    /// the part is moved, however it is turned and lifted.
+    pub fn unplace(&self, point: P3, (low, high): (P3, P3)) -> P3 {
+        // Standing turns the box into a box: its corners land on two
+        // opposite corners of it, each axis one of the file's either way.
+        let (a, b) = (self.up.stand(low), self.up.stand(high));
+        let low = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
+        let high = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
+        let (sin, cos, corner) = self.turning(low, high);
+        let (x, y) = (
+            point[0] - self.at[0] + corner[0],
+            point[1] - self.at[1] + corner[1],
+        );
+        self.up.unstand([
+            x * cos + y * sin + low[0],
+            y * cos - x * sin + low[1],
+            point[2] - self.lift + low[2],
+        ])
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let fail = |what: &str| Err(format!("model \"{}\": {what}", self.name));
         if !crate::model::is_fingerprint(&self.fingerprint) {
             return fail("its fingerprint must be 64 digits of 0 to 9 and a to f");
@@ -3309,7 +3358,7 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     open_edges: OpenEdges::Inside,
-                    built: [(10, [0.0, 11.5]), (11, [12.0, 14.5]), (12, [15.0, 18.0])].into(),
+                    built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
                 },
             ),
             tied(
@@ -3443,7 +3492,7 @@ pub(crate) mod tests {
             serde_json::json!({
                 "leave": 0.5,
                 "openEdges": "inside",
-                "built": { "10": [0.0, 11.5], "11": [12.0, 14.5], "12": [15.0, 18.0] }
+                "built": { "10": [0.0, 11.5], "11": [11.5, 14.5], "12": [14.5, 18.0] }
             })
         );
         assert_eq!(steps[3]["task"]["fromModel"], serde_json::json!({}));
@@ -3811,6 +3860,44 @@ pub(crate) mod tests {
             assert!(model.outline()[0].contains([6.0, 5.0]));
             assert!(model.outline()[0].contains([44.0, 33.0]));
             assert!(!model.outline()[0].contains([4.0, 5.0]));
+        }
+    }
+
+    #[test]
+    fn a_placed_point_is_put_back_where_it_is_in_the_file() {
+        // Were it not, a feature's key would change when the part is moved,
+        // turned, lifted or stood otherwise, and steps would lose its shape.
+        let part = crate::model::fixtures::moved(
+            &crate::model::fixtures::counterbore(true),
+            [3.0, -7.0, 11.0],
+        );
+        let extent = crate::model::extent(&part).unwrap();
+        for up in Up::ALL {
+            // Each side's turn is undone by its own.
+            let p = [1.5, -2.25, 7.0];
+            assert_eq!(up.unstand(up.stand(p)), p, "{up:?}");
+            for (turn, at, lift) in [
+                (0.0, [5.0, 4.0], 0.0),
+                (90.0, [0.0, 0.0], 2.5),
+                (37.0, [-12.0, 100.0], 0.0),
+                (-123.0, [7.5, 7.5], 99.0),
+            ] {
+                let placed = PlacedModel {
+                    up,
+                    turn,
+                    at,
+                    lift,
+                    ..placed_model()
+                };
+                let laid = placed.place(&part);
+                for (from, to) in part.iter().flatten().zip(laid.iter().flatten()) {
+                    let back = placed.unplace(*to, extent);
+                    let off = (0..3)
+                        .map(|i| (back[i] - from[i]).abs())
+                        .fold(0.0, f64::max);
+                    assert!(off < 1e-9, "{up:?} {turn}: {from:?} came back as {back:?}");
+                }
+            }
         }
     }
 
