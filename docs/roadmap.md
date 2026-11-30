@@ -169,6 +169,9 @@ stage leaves this list when its lines there are all ticked. In the order propose
   or a rounding that runs along some of a part's edges and not all the way round is cut.
   Stage 3 names such an edge on the part's card and does not cut it, since the chamfer
   goes round whole outlines only.
+- Beside these, if it is missed: "Copy as a drawn shape" on a model's shape, which gives
+  an ordinary shape of its outline to inlay into. An inlay is for drawn shapes and
+  refuses a model's.
 - Beside these, if a part asks for it: "Leave through holes out", a tick on a step that
   takes the holes right through out of its area and cuts the rim alone. Without it the
   step round a wide window is cleared across the whole window down to the step's depth,
