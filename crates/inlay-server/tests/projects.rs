@@ -18,7 +18,15 @@ impl Drop for Server {
     }
 }
 
+/// One server is started at a time. A port is found by binding to one that
+/// is free and letting it go for the server to take: started side by side,
+/// two tests could be handed the same port between the one's letting go and
+/// its server's taking it, and the second would then talk to the first's
+/// server until that test ended, and to nothing after.
+static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn start(tag: &str) -> Server {
+    let _one_at_a_time = STARTING.lock().unwrap_or_else(|held| held.into_inner());
     let port = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -29,17 +37,26 @@ fn start(tag: &str) -> Server {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    let child = Command::new(env!("CARGO_BIN_EXE_inlay-server"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_inlay-server"))
         .args(["--data", dir.to_str().unwrap(), "--port", &port.to_string()])
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    for _ in 0..100 {
+    let mut up = false;
+    for _ in 0..200 {
         if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            up = true;
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    // A server that is not there is said here, where it is known why, and
+    // not by whichever request is first refused.
+    let ended = child.try_wait().unwrap();
+    assert!(
+        up && ended.is_none(),
+        "the server for \"{tag}\" is not listening on port {port}: answered {up}, ended {ended:?}"
+    );
     Server { child, port, dir }
 }
 
