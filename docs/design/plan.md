@@ -2647,7 +2647,10 @@ Found while the 3D work was tried, and decided by the owner.
   byte, and every held pass kept to its step and ended at its floor. What they found and
   was mended: the note was said also where the held pass came to as many passes as
   before.
-- Known and left: within a tenth a contour's finishing pass still takes the whole wall at
-  once, however thin its tool, which is the owner's to decide; and below the tabs' top a
+- Decided by the owner on 2026-11-30: within a tenth a contour's and an insert's
+  finishing pass stays as it is, the whole wall at once, however thin its tool. Holding
+  it to the tool's width, as a pocket's is, would have changed the file of every contour
+  and insert there is.
+- Known and left: below the tabs' top a
   contour's last lap goes down by the stepdown also where that is more than its tool is
   wide, as roughing does.
