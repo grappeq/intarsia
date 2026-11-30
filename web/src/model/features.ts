@@ -154,6 +154,93 @@ export function withFeatures(design: Design, modelId: number, found: readonly Fo
   return { ...laid, regions: [...laid.regions.filter((region) => region.feature?.model !== modelId), ...written, ...lost] };
 }
 
+/** What writing a part's shapes for a new version of its file changed, by the old shapes and the new. */
+export interface Rematched {
+  /** Old shapes found again, whose outline or heights are not as they were, by more than a thousandth of a millimetre. */
+  changed: number[];
+  /** Of those changed, the ones a step holds whose cut is not as it was: their heights, through or not, a hole's or an edge's numbers. */
+  inSteps: number[];
+  /** Old shapes found again as they were. */
+  same: number[];
+  /** New shapes the old part had none of: their new ids. */
+  added: number[];
+  /** Old shapes not found again that a step uses: kept where they were, marked lost. */
+  lost: number[];
+  /** Old shapes not found again that no step uses: taken away. */
+  gone: number[];
+}
+
+/** How near two numbers of a shape are to be the same, mm: the last digits of a float after a move or a turn are not a change. */
+export const NEAR = 0.001;
+
+/** Whether two shapes, or any of their parts, are the same: numbers within `within`, everything else alike. A field missing is as one undefined. */
+export function near(a: unknown, b: unknown, within = NEAR): boolean {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= within;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((one, i) => near(one, b[i], within));
+  if (a !== null && b !== null && typeof a === "object" && typeof b === "object") {
+    const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((key) => near(x[key], y[key], within));
+  }
+  return a === b;
+}
+
+/** What of a shape tells what a step cuts of it, beside its outline: its kind, its heights, a hole's and an edge's numbers. */
+const cutOf = (feature: Feature) => ({ kind: feature.kind, top: feature.top, floor: feature.floor, hole: feature.hole, edge: feature.edge });
+
+/**
+ * Whether `matches` is an answer of the core's matching for so many old shapes and so many new: one entry to each old shape, null
+ * or the place of a new one. Two old shapes that name one new one are let through: the first keeps it (`withMatched`).
+ */
+export function isMatching(matches: unknown, old: number, found: number): matches is (number | null)[] {
+  return Array.isArray(matches) && matches.length === old && matches.every((m) => m === null || (Number.isInteger(m) && m >= 0 && m < found));
+}
+
+/**
+ * The drawing with a part's shapes written for a new version of its file, from what the core found of it, `found`, and which of
+ * them each of the part's present shapes is, `matches`, the old in the drawing's order. A shape found again keeps its id, and takes
+ * the new shape's outline and heights, so that a step keeps it, cut as the new file has it. An old shape not found again that a
+ * step uses stays where it was, marked lost, and is cut by nothing; one no step uses goes. A new shape that is none of the old gets
+ * an id above the largest. Two old shapes that name one new one: the first in the drawing's order is it, the other is not found
+ * again. For a drawing that is not scaled or mirrored, as `withFeatures`.
+ */
+export function withMatched(design: Design, modelId: number, matches: readonly (number | null)[], found: readonly FoundShape[], steps: readonly Pick<Step, "regionIds">[]): { design: Design; what: Rematched } {
+  const model = design.models?.find((one) => one.id === modelId);
+  const what: Rematched = { changed: [], inSteps: [], same: [], added: [], lost: [], gone: [] };
+  if (!model) return { design, what };
+  const { design: laid, layer } = withLayer(design, model);
+  const old = shapesOf(laid, modelId);
+  const used = new Set(steps.flatMap((step) => step.regionIds));
+  const idOf = new Map<number, number>();
+  old.forEach((region, i) => {
+    const j = matches[i];
+    if (j !== null && j !== undefined && !idOf.has(j)) idOf.set(j, region.id);
+  });
+  let next = laid.regions.reduce((most, region) => Math.max(most, region.id), -1) + 1;
+  const written: DesignRegion[] = found.map((shape, j) => {
+    const { lost: _lost, ...feature } = shape.feature;
+    const id = idOf.get(j) ?? next++;
+    const region: DesignRegion = { id, layer, outer: shape.outer, holes: shape.holes, feature: { ...feature, model: modelId } };
+    const was = old.find((one) => one.id === id);
+    if (!was) what.added.push(id);
+    else if (near([was.outer, was.holes, { ...was.feature, lost: undefined }], [region.outer, region.holes, region.feature])) what.same.push(id);
+    else {
+      what.changed.push(id);
+      if (used.has(id) && !near(cutOf(was.feature!), cutOf(region.feature!))) what.inSteps.push(id);
+    }
+    return region;
+  });
+  const kept = new Set(idOf.values());
+  const lost: DesignRegion[] = [];
+  for (const region of old) {
+    if (kept.has(region.id)) continue;
+    if (used.has(region.id)) {
+      lost.push({ ...region, layer, feature: { ...region.feature!, lost: true } });
+      what.lost.push(region.id);
+    } else what.gone.push(region.id);
+  }
+  return { design: { ...laid, regions: [...laid.regions.filter((region) => region.feature?.model !== modelId), ...written, ...lost] }, what };
+}
+
 /** One layer named as a drawing without layers has it: a drawing left with only that is written without layers again. */
 const ONLY = JSON.stringify({ id: 0, name: "Layer 1" });
 
@@ -189,6 +276,12 @@ export function shapesLost(project: Pick<Project, "design" | "steps">, modelId: 
 const mm = (value: number) => fmt(Math.round(value * 100) / 100);
 
 /**
+ * The included angle of the V-bit that cuts a bevel, degrees: twice its angle off upright, which the file keeps. Undefined for a
+ * rounding. What someone at the machine reads an angle as.
+ */
+export const bitAngle = (edge: { angle?: number }): number | undefined => (edge.angle !== undefined ? 2 * edge.angle : undefined);
+
+/**
  * What a shape of a part is, in a few words, for its label in the drawing: "on bracket.step, floor 4 mm deep". Depths are below the
  * surface of stock `thickness` mm thick.
  */
@@ -202,8 +295,16 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
     tip !== undefined
       ? `Ø ${mm(feature.hole!.diameter)}, point${feature.hole!.angle !== undefined ? ` ${mm(feature.hole!.angle)}°` : ""}, tip ${thickness - tip >= 0 ? `${mm(thickness - tip)} mm deep` : `${mm(tip - thickness)} mm above the stock`}`
       : undefined;
+  // An edge: a bevel's width and the V-bit that cuts it, or a rounding's radius, the side the wood is cut away on, and its foot.
+  const edge = feature.edge;
+  const bit = edge ? bitAngle(edge) : undefined;
+  const edged = edge
+    ? `${bit !== undefined ? `bevel ${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge.radius !== undefined ? `rounded r ${mm(edge.radius)}` : `edge ${mm(edge.width)} wide`}, ${edge.side}, foot ${through ? "at the bottom" : deep}`
+    : undefined;
   const what = pointed
     ? pointed
+    : edged
+      ? edged
     : feature.kind === "area"
       ? `${feature.hole ? `Ø ${mm(feature.hole.diameter)}, ` : ""}${through ? "through" : `floor ${deep}`}${feature.open !== undefined ? ", open" : ""}`
       : `${feature.kind}, ${through ? "through" : deep}`;

@@ -11,7 +11,7 @@ const kept = new Set<string>();
 vi.mock("../model/live", () => ({
   lookAgain: (fingerprint: string) => looked.push(fingerprint),
   // What the core found of a part that is no shape: one note, for the model whose fingerprint is all c.
-  featureNotes: { get: (model: PlacedModel) => (model.fingerprint === "c".repeat(64) ? { notes: ["A round hole 6 mm wide at (20, 20) lies closed inside the part: it is not reached."], holes: [] } : undefined) },
+  featureNotes: { get: (model: PlacedModel) => (model.fingerprint === "c".repeat(64) ? { notes: ["A round hole 6 mm wide at (20, 20) lies closed inside the part: it is not reached."], holes: [], unreached: 790.00004 } : undefined) },
   // The core's shapes of a part, for the test: its outline and a pocket at its corner, keyed by the side that is up.
   featuresOf: async (_part: unknown, model: PlacedModel) => shapesFor(model),
   // The model whose fingerprint is all c is a file of three bodies: a plate 80 by 60 by 12, a pin 10 by 10 by 30 and a strip 40 by
@@ -89,9 +89,9 @@ describe("an agent told of a project's models", () => {
     const host = app([part(), part({ id: 2, at: [100, 10], turn: 90, lift: 2, up: "-z" })]);
     const { models } = await run(host, "project_get", {});
     expect(models).toEqual([
-      { id: 1, name: "bracket.step", x: 20, y: 30, width: 80, height: 60, tall: 12, lift: 0, sideUp: "+z", turn: 0, shapes: 0, found: [CLOSED] },
+      { id: 1, name: "bracket.step", x: 20, y: 30, width: 80, height: 60, tall: 12, lift: 0, sideUp: "+z", turn: 0, shapes: 0, found: [CLOSED], unreached: 790 },
       // Turned a quarter, the box round an 80 by 60 part is 60 by 80.
-      { id: 2, name: "bracket.step", x: 100, y: 10, width: 60, height: 80, tall: 12, lift: 2, sideUp: "-z", turn: 90, shapes: 0, found: [CLOSED] },
+      { id: 2, name: "bracket.step", x: 100, y: 10, width: 60, height: 80, tall: 12, lift: 2, sideUp: "-z", turn: 90, shapes: 0, found: [CLOSED], unreached: 790 },
     ]);
     expect("models" in (await run(app(), "project_get", {}))).toBe(false);
   });
@@ -292,6 +292,8 @@ describe("an agent and a part's shapes", () => {
     const placed = await run(host, "model_place", { id: 1, x: 30, lift: 2 });
     expect(placed.shapes).toBe(2);
     expect(placed.found).toEqual([CLOSED]);
+    expect(placed.unreached).toBe(790);
+    expect((await run(host, "project_get", {})).models[0].unreached).toBe(790);
     const pocket = host.now().project.design!.regions.find((r) => r.id === 2)!;
     expect(pocket.outer[0]).toEqual([30, 30]);
     expect(pocket.feature?.floor).toBe(8);

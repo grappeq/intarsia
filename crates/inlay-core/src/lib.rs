@@ -4,6 +4,7 @@
 
 pub mod analysis;
 pub mod build;
+pub mod edges;
 pub mod export;
 pub mod features;
 pub mod feeds;
@@ -13,6 +14,7 @@ pub mod geom;
 pub mod heights;
 pub mod holes;
 pub mod import;
+pub mod matching;
 pub mod model;
 pub mod naming;
 pub mod ops;

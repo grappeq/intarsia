@@ -632,6 +632,39 @@ impl PlacedModel {
             .collect()
     }
 
+    /// The part placed so when its file has changed from `old` triangles
+    /// to `new` ones: the file's origin kept where it lay in the stock, so
+    /// that what the change left as it was lies where it lay, however the
+    /// part's own box grew or shrank; `size` that of the new box. Its side
+    /// up, turn, lift and body are kept: a part that grew at its bottom
+    /// still stands on what it stood on. None where either has no
+    /// triangles.
+    ///
+    /// A point `p` of the file lies at `R(stand(p) - low) - corner + at`;
+    /// kept there, `at' = at + R(low' - low) + corner' - corner`.
+    pub fn refitted(
+        &self,
+        old: &[crate::model::Triangle],
+        new: &[crate::model::Triangle],
+    ) -> Option<PlacedModel> {
+        let stood = |ts: &[crate::model::Triangle]| -> Option<(P3, P3)> {
+            let stood: Vec<crate::model::Triangle> = ts.iter().map(|t| t.map(|p| self.up.stand(p))).collect();
+            crate::model::extent(&stood)
+        };
+        let ((low, high), (low2, high2)) = (stood(old)?, stood(new)?);
+        let (sin, cos, corner) = self.turning(low, high);
+        let (_, _, corner2) = self.turning(low2, high2);
+        let (dx, dy) = (low2[0] - low[0], low2[1] - low[1]);
+        Some(PlacedModel {
+            at: [
+                self.at[0] + dx * cos - dy * sin + corner2[0] - corner[0],
+                self.at[1] + dx * sin + dy * cos + corner2[1] - corner[1],
+            ],
+            size: [high2[0] - low2[0], high2[1] - low2[1], high2[2] - low2[2]],
+            ..self.clone()
+        })
+    }
+
     /// The sine and cosine of the turn, and where the lower left corner of
     /// the box round the part lies from the corner of its own box turned:
     /// what [`PlacedModel::place`] works with, for a part whose own box, as

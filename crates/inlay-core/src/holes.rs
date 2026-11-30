@@ -41,7 +41,7 @@
 //! is cheap to look at, the faces' numbers and how far round they go, is
 //! looked at before the solid is asked.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 
 use serde::Deserialize;
 
@@ -234,7 +234,7 @@ pub struct Hole {
 
 /// A cylinder is upright, and a cone shares a hole's axis, within this
 /// angle, radians.
-const UPRIGHT: f64 = 0.5 * std::f64::consts::PI / 180.0;
+pub(crate) const UPRIGHT: f64 = 0.5 * std::f64::consts::PI / 180.0;
 
 /// Two pieces of one hole's wall have their axes within this, and their
 /// radii, mm.
@@ -259,16 +259,65 @@ pub const SET_ASIDE: &str =
 /// in the stock, its bottom at `bottom`, from its `faces`; and what is
 /// found that is no shape, in words.
 pub fn holes(part: &[Triangle], faces: &[PartFace], placing: &Placing, bottom: f64) -> (Vec<Hole>, Vec<String>) {
-    let solid = OnceCell::new();
-    let solid = || solid.get_or_init(|| Solid::new(part));
+    holes_in(&Reading::new(part, faces, placing, bottom))
+}
+
+/// A part's triangles as placed and its faces, with what is found of them
+/// that every reading of them shares: which faces agree with their
+/// triangles, the solid, asked for only when it is needed, and which faces
+/// a hole or an edge has told of.
+pub(crate) struct Reading<'a> {
+    pub part: &'a [Triangle],
+    pub faces: &'a [PartFace],
+    pub placing: &'a Placing,
+    pub bottom: f64,
+    /// Each face held against its own triangles: see [`agrees`].
+    pub kept: Vec<bool>,
+    solid: OnceCell<Solid<'a>>,
+    /// The faces a hole or an edge is made of, or that were named.
+    pub told: RefCell<Vec<bool>>,
+}
+
+impl<'a> Reading<'a> {
+    pub fn new(part: &'a [Triangle], faces: &'a [PartFace], placing: &'a Placing, bottom: f64) -> Reading<'a> {
+        let kept = faces
+            .iter()
+            .map(|f| agrees(f, &part[f.first..f.first + f.count], placing))
+            .collect();
+        Reading {
+            part,
+            faces,
+            placing,
+            bottom,
+            kept,
+            solid: OnceCell::new(),
+            told: RefCell::new(vec![false; faces.len()]),
+        }
+    }
+
+    pub fn solid(&self) -> &Solid<'a> {
+        self.solid.get_or_init(|| Solid::new(self.part))
+    }
+
+    /// A face's run of triangles, as placed.
+    pub fn of(&self, face: &PartFace) -> &'a [Triangle] {
+        &self.part[face.first..face.first + face.count]
+    }
+
+    fn tell(&self, face: usize) {
+        self.told.borrow_mut()[face] = true;
+    }
+}
+
+/// [`holes`] of a reading.
+pub(crate) fn holes_in(reading: &Reading) -> (Vec<Hole>, Vec<String>) {
+    let (part, faces, placing, bottom) = (reading.part, reading.faces, reading.placing, reading.bottom);
+    let solid = || reading.solid();
     let mut notes = Vec::new();
     let mm = millimetres;
     let tau = std::f64::consts::TAU;
-    // The faces' runs of triangles, as placed.
-    let of = |f: &PartFace| &part[f.first..f.first + f.count];
-
-    // Each face held against its own triangles first.
-    let kept: Vec<bool> = faces.iter().map(|f| agrees(f, of(f), placing)).collect();
+    let of = |f: &PartFace| reading.of(f);
+    let kept = &reading.kept;
     if kept.iter().any(|k| !k) {
         notes.push(SET_ASIDE.to_string());
     }
@@ -405,6 +454,9 @@ pub fn holes(part: &[Triangle], faces: &[PartFace], placing: &Placing, bottom: f
                 // The part inside it and air round it: a boss, a pin.
                 continue;
             }
+            for &i in &run {
+                reading.tell(i);
+            }
             let what = format!("A round hole {} mm wide at ({}, {})", mm(2.0 * r), mm(c[0]), mm(c[1]));
             let step = ((top - floor) / 4.0).min(0.05);
             let ring = |rho: f64, z: f64| -> Vec<P3> {
@@ -440,7 +492,8 @@ pub fn holes(part: &[Triangle], faces: &[PartFace], placing: &Placing, bottom: f
             let diameter = 2.0 * wall.radius;
             let end = if floor <= bottom + 1e-3 {
                 End::Through
-            } else if let Some((tip, angle)) = point_below(faces, &kept, placing, part, c, r, floor) {
+            } else if let Some((tip, angle, cone)) = point_below(faces, kept, placing, part, c, r, floor) {
+                reading.tell(cone);
                 if tip <= bottom + LEVEL {
                     End::Open(format!(
                         "{what} narrows to the part's bottom and opens there: its bottom is not given."
@@ -493,6 +546,9 @@ pub fn holes(part: &[Triangle], faces: &[PartFace], placing: &Placing, bottom: f
             }
             if hollow_across(solid(), d, line.at, radius, of(&faces[i])) {
                 narrowest = Some(radius);
+                for &j in &line.faces {
+                    reading.tell(j);
+                }
             }
         }
         if let Some(radius) = narrowest {
@@ -599,8 +655,8 @@ fn point_below(
     centre: Point,
     radius: f64,
     floor: f64,
-) -> Option<(f64, f64)> {
-    faces.iter().zip(kept).find_map(|(face, kept)| {
+) -> Option<(f64, f64, usize)> {
+    faces.iter().zip(kept).enumerate().find_map(|(i, (face, kept))| {
         let (FaceKind::Cone, true, Some(axis)) = (face.kind, *kept, face.axis) else {
             return None;
         };
@@ -627,12 +683,12 @@ fn point_below(
             Some(semi) if semi > 0.0 && semi < std::f64::consts::FRAC_PI_2 => 2.0 * semi.to_degrees(),
             _ => 2.0 * slope.atan().to_degrees(),
         };
-        Some((low, angle))
+        Some((low, angle, i))
     })
 }
 
 /// The lowest and the highest of triangles.
-fn z_range(ts: &[Triangle]) -> (f64, f64) {
+pub(crate) fn z_range(ts: &[Triangle]) -> (f64, f64) {
     ts.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
         (lo.min(p[2]), hi.max(p[2]))
     })
@@ -730,20 +786,20 @@ fn hollow_across(solid: &Solid, d: P3, at: P3, radius: f64, triangles: &[Triangl
 }
 
 /// A length as it is said: to a hundredth, without zeros that say nothing.
-fn millimetres(value: f64) -> String {
+pub(crate) fn millimetres(value: f64) -> String {
     let text = format!("{:.2}", (value * 100.0).round() / 100.0 + 0.0);
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn dot(a: P3, b: P3) -> f64 {
+pub(crate) fn dot(a: P3, b: P3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn norm(v: P3) -> f64 {
+pub(crate) fn norm(v: P3) -> f64 {
     dot(v, v).sqrt()
 }
 
-fn unit(v: P3) -> P3 {
+pub(crate) fn unit(v: P3) -> P3 {
     let n = norm(v);
     if n > 0.0 {
         [v[0] / n, v[1] / n, v[2] / n]
@@ -752,7 +808,7 @@ fn unit(v: P3) -> P3 {
     }
 }
 
-fn cross(a: P3, b: P3) -> P3 {
+pub(crate) fn cross(a: P3, b: P3) -> P3 {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -765,7 +821,7 @@ fn cross(a: P3, b: P3) -> P3 {
 /// however its triangles are wound. Its triangles are sorted once into the
 /// squares of a grid seen from above, so that a point is held against the
 /// triangles over its square alone; an upright triangle is over no point.
-struct Solid<'a> {
+pub(crate) struct Solid<'a> {
     triangles: &'a [Triangle],
     origin: [f64; 2],
     cell: f64,
@@ -777,7 +833,7 @@ struct Solid<'a> {
 }
 
 impl<'a> Solid<'a> {
-    fn new(triangles: &'a [Triangle]) -> Solid<'a> {
+    pub(crate) fn new(triangles: &'a [Triangle]) -> Solid<'a> {
         let flat = |t: &Triangle| {
             let (a, b, c) = (t[0], t[1], t[2]);
             ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() >= 1e-18
@@ -893,7 +949,7 @@ impl<'a> Solid<'a> {
     }
 
     /// Whether `p` lies inside the part.
-    fn holds(&self, p: P3) -> bool {
+    pub(crate) fn holds(&self, p: P3) -> bool {
         let mut above = 0;
         self.crossings(p, |z| {
             if z > p[2] {
@@ -904,8 +960,19 @@ impl<'a> Solid<'a> {
         above % 2 == 1
     }
 
+    /// The highest of the part over a point seen from above. None off it.
+    #[cfg(test)]
+    pub(crate) fn top_at(&self, x: f64, y: f64) -> Option<f64> {
+        let mut top: Option<f64> = None;
+        self.crossings([x, y, 0.0], |z| {
+            top = Some(top.map_or(z, |t: f64| t.max(z)));
+            true
+        });
+        top
+    }
+
     /// Whether nothing of the part lies over `p`.
-    fn clear_above(&self, p: P3) -> bool {
+    pub(crate) fn clear_above(&self, p: P3) -> bool {
         let mut clear = true;
         self.crossings(p, |z| {
             clear = z <= p[2];
@@ -1072,8 +1139,15 @@ mod tests {
         (part, faces)
     }
 
+    /// What is found with faces, and of its notes those of holes and faces:
+    /// what edges and what cannot be seen from above say is
+    /// [`crate::edges`]'s to test.
     fn with(part: &[Triangle], faces: &[PartFace], placed: &PlacedModel) -> crate::features::Features {
-        features_with(part, Some(faces), placed, MARGIN).unwrap()
+        let mut found = features_with(part, Some(faces), placed, MARGIN).unwrap();
+        found.notes.retain(|n| {
+            !(n.starts_with("Not reached from above:") || n.starts_with("Sloped or curved:") || n.starts_with("A bevel or rounding along part"))
+        });
+        found
     }
 
     fn of_kind(found: &[Found], kind: FeatureKind, floor: f64) -> Vec<&Found> {
@@ -2333,7 +2407,13 @@ mod tests {
     #[test]
     #[ignore]
     fn time_of_four_hundred_holes() {
-        let (part, faces) = many_holes(20, 84);
+        for countersunk in [false, true] {
+            time_holes(countersunk);
+        }
+    }
+
+    fn time_holes(countersunk: bool) {
+        let (part, faces) = many_holes(20, 84, countersunk);
         let placed = PlacedModel {
             size: [200.0, 200.0, 10.0],
             ..placing(0.0, [0.0, 0.0], 0.0)
@@ -2341,8 +2421,12 @@ mod tests {
         let placing = Placing::of(&placed, &part).unwrap();
         let laid = placed.place(&part);
         let started = std::time::Instant::now();
-        let (holes, notes) = holes(&laid, &faces, &placing, 0.0);
+        let reading = Reading::new(&laid, &faces, &placing, 0.0);
+        let (holes, notes) = holes_in(&reading);
         let alone = started.elapsed();
+        let started = std::time::Instant::now();
+        let seen = crate::edges::edges_in(&reading);
+        let edges = started.elapsed();
         let started = std::time::Instant::now();
         let found = with(&part, &faces, &placed);
         let all = started.elapsed();
@@ -2350,22 +2434,26 @@ mod tests {
         let bare = features(&part, &placed, MARGIN).unwrap();
         let triangles = started.elapsed();
         eprintln!(
-            "400 holes, {} triangles, {} faces: holes alone {alone:?} ({} holes, {} notes); all shapes with faces {all:?} ({} shapes), without {triangles:?} ({} shapes)",
+            "400 holes, countersunk {countersunk}, {} triangles, {} faces: holes alone {alone:?} ({} holes, {} notes); edges and what is not seen {edges:?} ({} edges, {} notes); all shapes with faces {all:?} ({} shapes), without {triangles:?} ({} shapes)",
             part.len(),
             faces.len(),
             holes.len(),
             notes.len(),
+            seen.edges.len(),
+            seen.notes.len(),
             found.shapes.len(),
             bare.len()
         );
         assert_eq!(holes.len(), 400);
+        assert_eq!(seen.edges.len(), if countersunk { 200 } else { 0 });
         assert_eq!(found.notes, Vec::<String>::new());
+        assert_eq!(seen.notes, Vec::<String>::new());
     }
 
     /// A square plate of `n` by `n` squares 10 wide, 10 thick, each with a
     /// round hole in its middle, right through or down to 4 by turns, each
     /// ring of `points` points: its triangles and faces.
-    fn many_holes(n: usize, points: usize) -> (Vec<Triangle>, Vec<PartFace>) {
+    fn many_holes(n: usize, points: usize, countersunk: bool) -> (Vec<Triangle>, Vec<PartFace>) {
         let mut part = Vec::new();
         let mut faces = Vec::new();
         let around = |k: usize| k as f64 / points as f64 * std::f64::consts::TAU;
@@ -2384,9 +2472,24 @@ mod tests {
                 let through = (i + j) % 2 == 1;
                 let floor = if through { 0.0 } else { 4.0 };
                 let start = part.len();
-                part.extend(band(&square, 10.0, &hole, 10.0));
-                part.extend(band(&hole, 10.0, &hole, floor));
-                let mut mine = vec![plane(2 * points, true), hole_wall(2 * points, [cx, cy, floor], r)];
+                // A countersink 1 wide at 45° round each hole right through.
+                let sunk = countersunk && through;
+                let (mouth, wall) = if sunk { (circle(cx, cy, r + 1.0, points), 9.0) } else { (hole.clone(), 10.0) };
+                part.extend(band(&square, 10.0, &mouth, 10.0));
+                let mut mine = vec![plane(2 * points, true)];
+                if sunk {
+                    part.extend(band(&mouth, 10.0, &hole, 9.0));
+                    mine.push(PartFace {
+                        axis: Some([0.0, 0.0, 1.0]),
+                        at: Some([cx, cy, 9.0]),
+                        radius: Some(r),
+                        semi_angle: Some(std::f64::consts::FRAC_PI_4),
+                        reversed: true,
+                        ..face(FaceKind::Cone, 2 * points)
+                    });
+                }
+                part.extend(band(&hole, wall, &hole, floor));
+                mine.push(hole_wall(2 * points, [cx, cy, floor], r));
                 if through {
                     part.extend(inside_out(&band(&square, 0.0, &hole, 0.0)));
                     mine.push(plane(2 * points, false));

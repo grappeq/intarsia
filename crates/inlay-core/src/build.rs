@@ -2125,6 +2125,171 @@ fn along(tracks: &[Region]) -> Vec<Point> {
     out
 }
 
+/// How far beside an edge the floor beside it is asked for, past where the
+/// bit's tip runs, mm.
+const BESIDE_THE_EDGE: f64 = 0.01;
+
+/// Of a bit run along `tracks`, each with the depths its tip goes to below
+/// the edge's top at `top` (mm above the stock's bottom), its surface `lift`
+/// above its tip at a distance from its axis, `body` wide each way: the
+/// nearest place to its axis where what `height` says stands there, mm
+/// above the stock's bottom, is higher than the bit's surface, with the
+/// shape that says so. None where nothing is.
+fn reaching(
+    tracks: &[(Vec<Region>, Vec<f64>)],
+    height: impl Fn(Point) -> Option<(u32, f64, bool)>,
+    lift: impl Fn(f64) -> Option<f64>,
+    body: f64,
+    top: f64,
+) -> Option<(u32, f64, bool)> {
+    let over = |q: Point, tip: f64, rho: f64, a: f64| -> Option<(u32, bool)> {
+        let p = [q[0] + rho * a.cos(), q[1] + rho * a.sin()];
+        let (id, h, known) = height(p)?;
+        let surface = tip + lift(rho)?;
+        (h > surface + 0.01).then_some((id, known))
+    };
+    let mut nearest: Option<(u32, f64, bool)> = None;
+    let step = 0.25;
+    for (track, depths) in tracks {
+        let tip = top - depths.iter().copied().fold(0.0, f64::max);
+        for q in along(track) {
+            for k in 0..16 {
+                let a = k as f64 / 16.0 * std::f64::consts::TAU;
+                let mut inner = 0.0;
+                let mut rho = step / 2.0;
+                while rho <= body + 1e-9 {
+                    if nearest.is_some_and(|(_, r, _)| rho >= r) {
+                        break;
+                    }
+                    if let Some(id) = over(q, tip, rho, a) {
+                        // Where it begins, between the last place clear and
+                        // this one.
+                        let (mut lo, mut hi, mut by) = (inner, rho, id);
+                        for _ in 0..20 {
+                            let mid = (lo + hi) / 2.0;
+                            match over(q, tip, mid, a) {
+                                Some(id) => {
+                                    hi = mid;
+                                    by = id;
+                                }
+                                None => lo = mid,
+                            }
+                        }
+                        if nearest.is_none_or(|(_, r, _)| hi < r) {
+                            nearest = Some((by.0, hi, by.1));
+                        }
+                        break;
+                    }
+                    inner = rho;
+                    rho += step;
+                }
+            }
+        }
+    }
+    nearest
+}
+
+/// How much of an edge a round bit leaves standing in the corners it cannot
+/// reach into, run along `tracks` (each with its depths below the edge's
+/// top), seen from above, mm², and the most wood left there, mm: at each
+/// corner of the edge's outline that turns into the wood by more than ten
+/// degrees, the edge as the model has it held against the surface the bit
+/// leaves.
+fn left_in_corners(
+    region: &Region,
+    side: Side,
+    edge: &crate::project::EdgeShape,
+    tracks: &[(Vec<Region>, Vec<f64>)],
+    lift: impl Fn(f64) -> Option<f64>,
+) -> (f64, f64) {
+    let w = edge.width;
+    if w.is_nan() || w <= 0.0 {
+        return (0.0, 0.0);
+    }
+    // How deep below the edge's top the model has it, `d` into the wood
+    // from where the corner was.
+    let needed = |d: f64| match (edge.angle, edge.radius) {
+        (Some(angle), _) => (w - d).max(0.0) / angle.to_radians().tan(),
+        (None, Some(r)) => r - (r * r - (r - d.min(r)) * (r - d.min(r))).max(0.0).sqrt(),
+        _ => 0.0,
+    };
+    let ring = &region.outer;
+    let n = ring.len();
+    if n < 3 {
+        return (0.0, 0.0);
+    }
+    let ccw = crate::geom::ring_area(ring) > 0.0;
+    let step = (w / 40.0).max(0.01);
+    let mut seen = std::collections::HashSet::new();
+    let (mut area, mut most) = (0.0, 0.0f64);
+    for i in 0..n {
+        let (a, v, b) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+        let (e1, e2) = ([v[0] - a[0], v[1] - a[1]], [b[0] - v[0], b[1] - v[1]]);
+        let cross = e1[0] * e2[1] - e1[1] * e2[0];
+        let turn = cross.abs().atan2(e1[0] * e2[0] + e1[1] * e2[1]);
+        let convex = (cross > 0.0) == ccw;
+        // The wood is outside an inside edge's outline, inside an outside
+        // one's: a corner the bit cannot follow turns into it.
+        let into_wood = if side == Side::Inside { convex } else { !convex };
+        if !into_wood || turn < 10f64.to_radians() {
+            continue;
+        }
+        let half = (w / (turn / 2.0).cos()).min(3.0 * w) + step;
+        let cells = (half / step).ceil() as i64;
+        let (cx, cy) = ((v[0] / step).round() as i64, (v[1] / step).round() as i64);
+        for gx in cx - cells..=cx + cells {
+            for gy in cy - cells..=cy + cells {
+                if !seen.insert((gx, gy)) {
+                    continue;
+                }
+                let p = [gx as f64 * step, gy as f64 * step];
+                let wood = (side == Side::Inside) != region.contains(p);
+                if !wood {
+                    continue;
+                }
+                // Into the wood from each of the corner's two sides, as their
+                // lines go on: the model's edge meets itself at the corner's
+                // mitre, each face on its side of it, where it is further
+                // from its side than from the other.
+                let into = |from: Point, to: Point| {
+                    let e = [to[0] - from[0], to[1] - from[1]];
+                    let l = e[0].hypot(e[1]).max(1e-12);
+                    let left = (e[0] * (p[1] - from[1]) - e[1] * (p[0] - from[0])) / l;
+                    // The wood is on the left of a ring that goes round
+                    // counter-clockwise for an outside edge, on its right
+                    // for an inside one.
+                    if ccw == (side == Side::Inside) {
+                        -left
+                    } else {
+                        left
+                    }
+                };
+                // Within the edge where it is within its width of both
+                // sides it is in the wood of, as a mitred band is.
+                let sides: Vec<f64> = [into(a, v), into(v, b)].into_iter().filter(|d| *d >= 0.0).collect();
+                if sides.is_empty() || sides.iter().any(|d| *d >= w) {
+                    continue;
+                }
+                let d = sides.iter().copied().fold(0.0, f64::max);
+                let cut = tracks
+                    .iter()
+                    .filter_map(|(track, depths)| {
+                        let deepest = depths.iter().copied().fold(0.0, f64::max);
+                        let rho = track.iter().map(|t| t.distance_to_boundary(p)).fold(f64::INFINITY, f64::min);
+                        lift(rho).map(|l| deepest - l)
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let left = needed(d) - cut.max(0.0);
+                if left > 0.05 {
+                    area += step * step;
+                    most = most.max(left);
+                }
+            }
+        }
+    }
+    (area, most)
+}
+
 /// How high above its tip an edge bit's surface is at `rho` from its axis:
 /// its cone or its rounding, then its body. None beyond the bit.
 fn bit_lift(bit: &EdgeBit, rho: f64) -> Option<f64> {
@@ -2269,8 +2434,10 @@ fn chamfer_tied(
         // of them run beside the edge, and not over the bevel.
         let mut tracks = Vec::new();
         let mut beside_the_edge = Vec::new();
+        let mut asides = Vec::new();
         for (aside, depths) in plan.tracks() {
             beside_the_edge.push(aside >= 0.0);
+            asides.push(aside);
             let track = offset(std::slice::from_ref(&s.region), toward * aside);
             if track.is_empty() {
                 ctx.errors.push(if aside < 0.0 {
@@ -2289,15 +2456,26 @@ fn chamfer_tied(
         let outline = outlines_of(design, s.feature.model, true);
         // The areas of the part, with the floor of each and how high the
         // part stands round it: up to the floor of the area round it, or
-        // the stock's surface for one that has none.
+        // the stock's surface for one that has none. A hole ending in a
+        // point is air down to the bottom of its cylinder, as an area is.
         let areas: Vec<(u32, Region, f64, Option<f64>)> = design
             .regions
             .iter()
             .filter_map(|r| {
                 let f = r.feature.as_ref()?;
-                (f.model == s.feature.model && f.kind == FeatureKind::Area && !f.lost)
+                (f.model == s.feature.model
+                    && matches!(f.kind, FeatureKind::Area | FeatureKind::Hole)
+                    && !f.lost)
                     .then(|| (r.id, r.to_region(), f.floor, f.top))
             })
+            .collect();
+        // The areas open to the side, whose outer rings run in the waste
+        // where they are open: no wall there.
+        let open: Vec<u32> = design
+            .regions
+            .iter()
+            .filter(|r| r.feature.as_ref().is_some_and(|f| f.open.is_some()))
+            .map(|r| r.id)
             .collect();
         let on_the_part = |q: Point| outline.iter().any(|r| r.contains(q));
         // The floor beside the edge, where the tip runs: of each place along
@@ -2308,9 +2486,14 @@ fn chamfer_tied(
         let mut beside: Option<(u32, f64)> = None;
         let mut firsts: Vec<String> = Vec::new();
         let mut off_the_part = false;
-        for ((track, depths), _) in tracks.iter().zip(&beside_the_edge).filter(|(_, b)| **b) {
+        for (((_, depths), _), aside) in tracks.iter().zip(&beside_the_edge).zip(&asides).filter(|((_, b), _)| **b) {
             let tip = start + depths.iter().copied().fold(0.0, f64::max);
-            for q in along(track) {
+            // Where the tip runs, a hair further beside the edge: a track on
+            // the edge itself, as a corner-rounding bit's without a tip
+            // runs, is beside the wall the edge's foot goes down, and not on
+            // the part's top.
+            let probe = offset(std::slice::from_ref(&s.region), toward * (aside + BESIDE_THE_EDGE));
+            for q in along(&probe) {
                 if !on_the_part(q) {
                     off_the_part = true;
                     continue;
@@ -2397,8 +2580,10 @@ fn chamfer_tied(
         for (track, depths) in &tracks {
             let tip = thickness - (start + depths.iter().copied().fold(0.0, f64::max));
             for q in along(track) {
-                for (id, region, _, top) in areas.iter().filter(|a| a.1.contains(q)) {
-                    let rings = std::iter::once((&region.outer, *top)).chain(region.holes.iter().map(|h| (h, None)));
+                for (id, region, _, top) in areas.iter().filter(|a| a.1.contains(q) && !open.contains(&a.0)) {
+                    // An island's height is for the check of all within reach
+                    // below, which finds it.
+                    let rings = std::iter::once((&region.outer, *top));
                     for (ring, stands) in rings {
                         if is_own(ring) {
                             continue;
@@ -2417,6 +2602,47 @@ fn chamfer_tied(
                     }
                 }
             }
+        }
+        // And against everything of the part within the bit's reach, round
+        // every place along every track, whatever area holds the track or
+        // none: what stands higher than the edge's top on its wood side, an
+        // island of the area its top is the floor of or what lies beyond
+        // it, as well as what is beside the edge. The edge's own band is
+        // what the bit shapes.
+        if hit.is_none() {
+            // The box round each area, quick to ask first.
+            let boxes: Vec<[f64; 4]> = areas
+                .iter()
+                .map(|(_, r, _, _)| {
+                    r.outer.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
+                        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+                    })
+                })
+                .collect();
+            hit = reaching(&tracks, |q: Point| {
+                let d = s.region.distance_to_boundary(q);
+                let wood = (side == Side::Inside) != s.region.contains(q);
+                if wood && d <= plan_width(s) + 0.05 {
+                    return None;
+                }
+                if !on_the_part(q) {
+                    return None;
+                }
+                // Where no area of the part holds it, nothing of the part's
+                // is known there: the part's shapes as written always have
+                // an area at its top, holding all of it.
+                areas
+                    .iter()
+                    .zip(&boxes)
+                    .filter(|(_, b)| q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])
+                    .map(|(a, _)| a)
+                    .filter(|(_, r, _, _)| r.contains(q))
+                    .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+                    .map(|(id, _, floor, _)| (*id, *floor, true))
+            }, |rho| bit_lift(&shape_of_bit, rho), body, thickness - start)
+            // A hundredth inside where it begins, so that a bit as wide as
+            // said passes.
+            .map(|(id, rho, known)| (id, (rho - 0.01).max(0.0), known));
         }
         if let Some((id, rho, known)) = hit {
             let narrower = if rho < 0.05 {
@@ -2458,6 +2684,19 @@ fn chamfer_tied(
                     mm(reach)
                 ));
                 return None;
+            }
+        }
+        // What a round bit leaves of the edge in the corners it cannot
+        // reach into.
+        if let Some(edge) = s.feature.edge {
+            let (area, most) = left_in_corners(&s.region, side, &edge, &tracks, |rho| bit_lift(&shape_of_bit, rho));
+            if area > SLIVER_AREA {
+                ctx.warnings.push(format!(
+                    "{} mm² of the {} of shape {n} is left in its corners, up to {} mm of wood: a round bit does not reach into a corner.",
+                    num((area * 10.0).round() / 10.0),
+                    if edge.radius.is_some() { "rounding" } else { "bevel" },
+                    mm(most)
+                ));
             }
         }
         // It comes down from as much higher as tied steps leave on the
@@ -14577,8 +14816,9 @@ pub(crate) mod tests {
     fn the_floor_beside_an_edge_is_read_all_along_it() {
         use crate::project::{EdgeShape, FeatureKind as Kind};
         let mut p = with_holes_and_edges(vec![]);
-        // Nothing else of the part where the lid is.
-        p.design.as_mut().unwrap().regions.retain(|r| ![11, 12, 30, 31].contains(&r.id));
+        // Nothing else of the part where the lid is: the hole ending in a
+        // point, 14, lies across its east side.
+        p.design.as_mut().unwrap().regions.retain(|r| ![11, 12, 14, 30, 31].contains(&r.id));
         let lid = square_ring(15.0, 8.0, 35.0, 20.0);
         let island: Vec<Point> = lid.iter().rev().copied().collect();
         // Round the lid, a floor at 3; on its east side, a rebate at 4.9,
@@ -14653,6 +14893,14 @@ pub(crate) mod tests {
                 f.floor = 2.0;
             });
             region_mut(&mut p, 40).holes = vec![boss.iter().rev().copied().collect()];
+            // The boss's top, as the part's shapes have it: the pocket at
+            // the height of its top, the boss in it; and the part's top at
+            // the pocket's rim.
+            another_shape(&mut p, 11, 42, square_ring(22.0, 6.0, 43.0, 22.0), |f| {
+                f.top = Some(rim);
+                f.floor = 4.0;
+            });
+            region_mut(&mut p, 10).feature.as_mut().unwrap().floor = rim;
             another_shape(&mut p, 11, 41, boss.clone(), |f| {
                 f.kind = Kind::Edge;
                 f.top = Some(4.0);

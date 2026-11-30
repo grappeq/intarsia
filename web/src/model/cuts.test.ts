@@ -41,9 +41,10 @@ describe("what a tied step cuts of a shape, in a row", () => {
     expect(cutRow(cut({ depth: 5 }), feature({ floor: 13, hole: { diameter: 6, end: "flat" } }), "drill", 18).text).toBe("Ø 6, 0 to 5 mm");
   });
 
-  it("is a bevel's width and angle, or a rounding's radius, for a chamfer", () => {
+  it("is a bevel's width and the V-bit that cuts it, or a rounding's radius, for a chamfer", () => {
     const bevel = feature({ kind: "edge", edge: { side: "outside", width: 1.5, angle: 45 } });
-    expect(cutRow(cut({ width: 1.5, depth: null, side: "outside" }), bevel, "chamfer", 18)).toEqual({ shape: 13, text: "1.5 × 45°", title: "The wood is cut away outside it." });
+    expect(cutRow(cut({ width: 1.5, depth: null, side: "outside" }), bevel, "chamfer", 18)).toEqual({ shape: 13, text: "1.5 mm, V-bit 90°", title: "The wood is cut away outside it. A bevel 45° off upright, as a V-bit of 90° cuts it." });
+    expect(cutRow(cut({ width: 2, depth: null }), feature({ kind: "edge", edge: { side: "outside", width: 2, angle: 30 } }), "chamfer", 18).text).toBe("2 mm, V-bit 60°");
     expect(cutRow(cut({ start: 2, width: 3, depth: null }), feature({ kind: "edge", top: 16, edge: { side: "inside", width: 3, radius: 3 } }), "chamfer", 18).text).toBe("r 3, 2 mm down");
   });
 });

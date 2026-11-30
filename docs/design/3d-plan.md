@@ -779,12 +779,31 @@ BTreeMap<u32,[f64;2]> }`.
 - A new version is brought by "New version of the file..." on the card and by the agent's
   `model_replace`. The new `at` keeps the file's origin where it was in the stock:
   `at' = at + R(turn)(low' - low) + corner' - corner`, so that unchanged features lie
-  where they lay. `lift` stays.
+  where they lay. `lift`, `up`, `turn` and `body` stay: a part that grew at its bottom
+  still stands on what it stood on, and its features rise by what it grew. Built as
+  `PlacedModel::refitted(&old_triangles, &new_triangles)`, wasm `modelRefitted(placed_json,
+  old_triangles, new_triangles)`, which answers the placed model with `at` and `size` put
+  right.
 - Features are worked out, then matched in `crates/inlay-core/src/matching.rs`, which has
-  the polygon booleans that the page lacks: by exact key first; then, of the same kind, by
-  overlap of outlines (intersection over union at least 0.8, one to one, greedy by best,
-  the nearest floor breaking ties); holes by centre within max(0.5 mm, r/2) and a radius
-  within 10%.
+  the polygon booleans that the page lacks: by exact key first, the key without the
+  `#2` that follows the shapes' order, where one old shape and one new have that bare key
+  and are of one sort (kind, and for an edge its side and bevel or rounding); then, of the same sort, by overlap of outlines (intersection over union
+  at least 0.8, one to one, greedy by best, the nearest floor breaking ties); holes (any
+  shape with a hole's numbers) by centre within max(0.5 mm, r/2) and a radius within 10%,
+  the nearest first; edges only to edges of their side and of bevel or rounding alike, by
+  overlap. Every limit is given a thousandth on the generous side (of a millimetre, of a
+  share), so that a shape at a limit is the same however the part is turned. wasm
+  `matchFeatures(old_json, new_json)` answers an array as long as the old, of an index or
+  null.
+- What "enough" lets through: a pocket `L` long moved along its length by up to `L / 9`
+  (10 mm for one 90 long), and as much across its width by its width; a square moved
+  corner-wise by about a seventeenth of its side; a pocket made a tenth wider, or deeper.
+  Two pockets of one outline that change places are matched by place, each to the depth
+  found there now. A pocket split in two is neither half. A hole 20 mm wide made 21 mm is
+  the same hole, and the drilling says at build that its drill no longer fits ("is a hole
+  wider than ... it comes out 20 mm wide", or that a wider drill would cut into the part);
+  one 6 mm made 7 mm is lost. A grid moved by one pitch is matched by place, its first
+  lost and its last new.
 - A matched feature keeps its region id, so a pocket deepened in CAD is still the step's
   shape, now cut deeper, and 3.8 says so. An unmatched old feature that a step uses is
   kept where it was with `lost: true`; one no step uses is dropped.
@@ -853,25 +872,54 @@ BTreeMap<u32,[f64;2]> }`.
   point in this flat-bottomed hole"). Words are per shape and short: "Ø 6.0: no drill of
   6.0 mm in your list", "point 118°, the drill's is 135°: full width ends 0.3 mm higher".
   A pocket or contour on the same shapes clears them as areas, as the table above says.
-- **Edges.** An edge is a sloped plane facing up, a cone with an upright axis, or a convex
-  cylinder with a level axis or torus with an upright axis (a rounding). They are grouped
-  by height and by angle or radius, and their union seen from above is a band. Only a band
-  that is a whole ring (one outer ring, one hole) is a chamfer shape: for an outside edge
-  the region is the band's outer ring filled, for an inside edge its hole filled; `width`
-  is the band's width, `top` the height of the top face where the sharp corner would be,
-  `floor` the foot.
+- **Edges** (`crates/inlay-core/src/edges.rs`). Which way a face looks is read from the
+  part's solid, once for a face, just off its largest triangles. An edge is a sloped plane
+  looking up, a cone with an upright axis looking up (a bevel, its angle off upright that
+  of its slope, the cone's semi-angle), or a convex cylinder with a level axis, torus with
+  an upright axis or sphere (a rounding, a quarter round, its height its radius). Its top
+  meets the part's top at a level line, the part just under it and nothing over it, and
+  its foot meets a wall that goes down: just below its foot, beside it, is air, which a
+  draft down to a pocket's floor does not have; a fillet at the foot of a wall is concave.
+  They are grouped by top, foot and angle or radius, and their union seen from above is a
+  band. Only a band that is a whole ring (one outer ring, one hole) and of the width its
+  top, foot and angle give is a chamfer shape: for an outside edge the region is the
+  band's outer ring filled, for an inside edge its hole filled, the side being where its
+  faces look; `width` is the band's width, `top` the height of the top face where the
+  sharp corner would be, `floor` the foot. The key adds `/w` and the width, or `/r` and
+  the radius. A bevel steeper than 10 degrees off upright is a wall with draft and no
+  edge: it would need a V-bit under 20 degrees. A band round no hole, or round one of next
+  to nothing, that covers its own face's axis is a dome or a cone to a point: a curved
+  face, not an edge in part. Which side a band's faces look is told by a distance from
+  its hole that is less than nothing inside it, so that faces beside the hole of a finely
+  meshed rounding do not vote against it.
 - A bevel along part of an outline cannot be cut by today's chamfer, which goes round
-  whole rings only. It is named on the part's card ("A bevel along part of an edge: not
-  cut by a chamfer"): see (e) below.
+  whole rings only. It is named on the part's card ("A bevel or rounding along part of an
+  edge only: 2, not cut by a chamfer."): see (e) below.
 - A tied chamfer refuses each shape whose angle is more than 0.5 degrees from its V-bit's
-  half-angle, or whose radius is more than 0.05 mm from its bit's corner radius. The panel
+  half-angle, or whose radius is more than 0.05 mm from its bit's corner radius. The
+  floor beside an edge is read a hundredth beside where the tip runs, so that a bit whose
+  axis runs on the edge itself, a corner-rounding bit without a tip, reads the wall going
+  down and not the part's top; a hole ending in a point is air down to its cylinder's
+  bottom there, as an area is. The bit's profile is held against everything of the part
+  within its reach round every place along every track, by the floor of the smallest area
+  of the part there, the edge's own band aside: what stands higher than the edge's top on
+  its wood side, an island of the area its top is the floor of or what lies beyond it, is
+  refused with a width of bit that passes. What a round bit leaves of the edge in the
+  corners it cannot reach into, held against the model's mitred edge, is said ("3.5 mm²
+  of the bevel of shape 103 is left in its corners, up to 0.36 mm of wood: a round bit
+  does not reach into a corner."), for a tied chamfer only. The panel
   words it per shape: "45° bevel, 1.5 wide: no V-bit of 90°", "rounded r 3: no
   corner-rounding bit of 3 mm".
-- **What cannot be seen from above:** faces looking down (their triangles, trusted by
-  their orientation) that lie above the part's bottom, and faces looking up whose triangle
-  centroids lie under the shadow of what is higher. The card says the total in a word or
-  two ("Not reached from above: 790 mm²"), with the core's sentence on hover; agents get
-  `unreached`.
+- **What cannot be seen from above:** faces looking down (which way read from the solid,
+  as for edges) that lie above the part's bottom, and faces looking up whose triangle
+  centroids lie under something of the part higher. The card says the total ("Not reached
+  from above: 790 mm² of faces that look down or lie under what is higher."), and
+  `modelFeaturesNoted` gives it as `unreached`, mm², for agents.
+- **Sloped or curved:** a face of none of these, of no hole, neither upright nor level,
+  counted ("Sloped or curved: 12 faces, cut to the model later.").
+- Each of these three kinds of note is said once for a part. On the 400-hole part of
+  200,000 triangles, with a countersink round 200 of them, edges and what is not seen take
+  some 110 ms in a release build.
 - Sloped and curved surfaces: see (d) below.
 
 **The panel.** For a tied pocket, contour, chamfer or drilling, "The cut" shows:
@@ -1111,8 +1159,9 @@ fixes; after 3.4).
 - After it: bevels and roundings that go all round are chamfer shapes; a bevel along part
   of an edge, faces not reached from above, and sloped or curved faces are named on the
   part's card.
-- Changes: `features.rs` for edge detection and the ring check, and `unreached`;
-  chamfer's per-shape words; card notes in `ModelsPanel.tsx` and `DesignPanel.tsx`;
+- Changes: a new `edges.rs` for edge detection, the ring check, `unreached` and what is
+  sloped or curved, sharing with `holes.rs` its reading of the faces and the solid;
+  `features.rs` writes the edges; chamfer's per-shape words; card notes in `ModelsPanel.tsx` and `DesignPanel.tsx`;
   `unreached` in `agent/commands.ts`.
 - Tests: `cargo test` (a 45 degree bevel all round outside and inside, a cone bevel round
   a hole, a rounding on a straight edge and on a curve, a partial bevel named, an
@@ -1125,12 +1174,14 @@ beside 3.5 and 3.6).
   the old, steps keep what was found, and say what they lost.
 - Changes: new `crates/inlay-core/src/matching.rs` with `match_features(old: &[(Region,
   Feature)], new: &[Found]) -> Vec<Option<usize>>`, wasm `matchFeatures`, and
-  `PlacedModel::refitted(old_low, new_low, new_size)` in `project.rs`; in the page
+  `PlacedModel::refitted(old_triangles, new_triangles)` in `project.rs`, wasm
+  `modelRefitted`; in the page
   `replaceModel()` beside `bringModel` in `bring.ts`, lost shapes kept or swept in
   `withFeatures`, the lost rows and "Take out" in `ModelsPanel.tsx` and `DesignPanel.tsx`,
   and `model_replace` in `agent/commands.ts` and `mcp/src/commands.json`.
 - Two shapes of one part may carry one key in a file, since the file does not refuse it:
-  matching takes a key as a first guess and does not assume keys are unique.
+  matching takes a key as a first guess, only where one old shape and one new have it, and
+  leaves the others to their outlines.
 - Tests: `cargo test` (a pocket made deeper is matched and cut deeper; one made wider is
   matched; one removed is lost; a part grown on one side keeps its features in place);
   vitest for `replaceModel` with a fake reader and core; the relay's snapshot.
@@ -1596,18 +1647,24 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 
 **3.6 Level edges, and what cannot be seen from above**
 
-- [ ] Level edges with a bevel or a rounding, with width and angle or radius
-- [ ] The panel says when no V-bit has a bevel's angle, or no bit a rounding's radius
-- [ ] What cannot be seen from above is named
-- [ ] A bevel along part of an edge, and sloped or curved faces, are named on the part's
+- [x] Level edges with a bevel or a rounding, with width and angle or radius
+- [x] A bevel or a rounding its bit does not fit is refused, with the bit that would
+- [x] What cannot be seen from above is named
+- [x] A bevel along part of an edge, and sloped or curved faces, are named on the part's
       card
+- [x] A chamfer's bit is held against everything of the part within its reach, and what
+      a round bit leaves in a corner is said
+- [ ] The panel says, before a file is made, when no V-bit of the tool list has a
+      bevel's angle, or no bit a rounding's radius
 
 **3.7 A changed file: matching, and shapes that are lost**
 
-- [ ] When the file changes, features are matched to the old, and a step that lost its
+- [x] When the file changes, features are matched to the old, and a step that lost its
       shapes says so
-- [ ] A new version of a model's file can be brought, by the user and by an agent
+- [x] A new version of a model's file can be brought, by the user and by an agent
       (`model_replace`)
+- [x] The part stays where its file's origin was in the stock, and the notice says what
+      of the part and of its shapes changed, and how many of them in steps
 
 **3.8 "Changed since it was last generated"**
 

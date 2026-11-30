@@ -101,8 +101,9 @@ import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
 import { bodyCount } from "../model/bodies";
-import { featureMargin, shapesLost, shapesOf as partShapes } from "../model/features";
-import { bringingTo, featureNotes, featuresOf, lookAgain, partOf } from "../model/live";
+import { bitAngle, featureMargin, shapesLost, shapesOf as partShapes } from "../model/features";
+import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
+import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
 import { rewriteShapes } from "../model/rewrite";
 import { canTie, isTied, shapeKinds, tieOf, vbitProblem, withShapesChosen } from "../model/tie";
@@ -265,7 +266,8 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: n
           ...(thickness !== undefined ? shapeDepths(r.feature, thickness) : {}),
           ...(r.feature.open !== undefined ? { openMargin: r.feature.open } : {}),
           ...(r.feature.hole ? { hole: r.feature.hole } : {}),
-          ...(r.feature.edge ? { edge: r.feature.edge } : {}),
+          // The file's numbers, a bevel's angle off upright among them, with the included angle of the V-bit that cuts it beside.
+          ...(r.feature.edge ? { edge: { ...r.feature.edge, ...(bitAngle(r.feature.edge) !== undefined ? { vBitAngle: r3(bitAngle(r.feature.edge)!) } : {}) } } : {}),
           ...(r.feature.lost ? { lost: true } : {}),
         }
       : {}),
@@ -895,7 +897,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends) and lost for one the part no longer has; the parts of 3D models with how many shapes each has and, where its shapes were worked out in this visit, found: what the core found of it that is no shape; and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -1431,7 +1433,7 @@ export const COMMANDS: Command[] = [
     name: "model_import",
     title: "Bring in a 3D model",
     description:
-      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, what the app says of it, and found: what the core found of the part that is no shape, such as a round hole that opens downward under the part, which nothing reaches from above.",
+      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, what the app says of it, and found: what the core found of the part that is no shape, such as a round hole that opens downward under the part, which nothing reaches from above, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
     inputSchema: object(
       {
         file: object(
@@ -1488,10 +1490,58 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "model_replace",
+    title: "Bring a new version of a model's file",
+    description:
+      "Reads a new version of the STEP file of a part already placed (id from project_get), keeps it with the projects, and makes the part of it as one undo step. The part keeps its side up, turn, lift and body (where the new file has that body; else it is all of the file, as said then says), and is placed so that the file's origin stays where it was in the stock. Its shapes are worked out for the new file and matched to the old: a shape found again keeps its id, so a step keeps it and cuts it as the new file has it; one not found again that a step uses stays, marked lost, cut by nothing, and the step is not ready until it is taken out (project_get: missing); one no step uses goes; a new one gets a new id. Only this part is replaced, also where another part is of the same file. The same file changes nothing. Answers how it went (replaced; same; dropped, when the part was changed meanwhile), the part as it lies, the ids of the shapes changed (inSteps: those of them a step holds whose cut is not as it was: heights, through or not, a hole's or an edge's numbers), the same, new, lost in steps and gone, what the app says of it (said: with the part's new size and how far its box moved, where the new file changed them), found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+    inputSchema: object(
+      {
+        id: { type: "integer", description: "The part's model id, from project_get." },
+        file: object(
+          {
+            name: { type: "string" },
+            text: { type: "string" },
+            base64: { type: "string", description: "The file's bytes." },
+          },
+          ["name"],
+        ),
+      },
+      ["id", "file"],
+    ),
+    takesFile: true,
+    run: async (input, host) => {
+      if (!host.state().project.design?.models?.some((model) => model.id === input.id))
+        throw new CommandError("not_found", `There is no model ${input.id}. project_get lists the models.`);
+      if (typeof input.file.text !== "string" && typeof input.file.base64 !== "string")
+        throw new CommandError("invalid_input", "file needs its bytes as base64, or its text.");
+      let bytes: Uint8Array;
+      try {
+        bytes = typeof input.file.base64 === "string" ? Uint8Array.from(atob(input.file.base64), (c) => c.charCodeAt(0)) : new TextEncoder().encode(input.file.text);
+      } catch {
+        throw new CommandError("invalid_input", `${input.file.name}: its bytes are not base64.`);
+      }
+      let replaced;
+      try {
+        replaced = await replaceModel({ name: input.file.name, bytes }, input.id, replacingTo(host));
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      if (replaced.how !== "replaced") return { how: replaced.how, said: replaced.text };
+      return {
+        how: replaced.how,
+        model: describeModel(replaced.placed),
+        shapes: replaced.what,
+        said: replaced.text,
+        ...(replaced.notes.length > 0 ? { found: replaced.notes } : {}),
+        ...(replaced.unreached !== undefined ? { unreached: r3(replaced.unreached) } : {}),
+      };
+    },
+  },
+  {
     name: "model_place",
     title: "Place a model's part",
     description:
-      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), what the app says of it, such as that it is higher than the stock is thick, and found, where its shapes were worked out in this visit: what the core found of it that is no shape.",
+      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), what the app says of it, such as that it is higher than the stock is thick, and found, where its shapes were worked out in this visit: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
     inputSchema: object(
       {
         id: { type: "integer", description: "The model's id, from project_get." },
@@ -2870,8 +2920,12 @@ async function withCuts<D extends { id: string }>(described: D, state: AppState)
   }
 }
 
-/** What the core found of a part that is no shape of it, as `found`, where it is at hand: a round hole it cannot reach, and the like. */
-function foundOf(model: PlacedModel): { found?: string[] } {
+/**
+ * What the core found of a part that is no shape of it, as `found`, where it is at hand: a round hole it cannot reach, and the like;
+ * and as `unreached` the area of its faces not reached from above, mm², where the core said it.
+ */
+function foundOf(model: PlacedModel): { found?: string[]; unreached?: number } {
   const noted = featureNotes.get(model);
-  return noted && noted.notes.length > 0 ? { found: noted.notes } : {};
+  if (!noted) return {};
+  return { ...(noted.notes.length > 0 ? { found: noted.notes } : {}), ...(noted.unreached !== undefined ? { unreached: r3(noted.unreached) } : {}) };
 }
