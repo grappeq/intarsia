@@ -10,6 +10,7 @@ import type { Built, Step } from "../core/types";
 import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isSuppressed, sawOf, sawRoom, sawStep, standingPart, trimFacing, trimOf, withSuppressed, withoutStep } from "../state/model";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
+import { fileChecks } from "./fileStatus";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 
 /**
@@ -142,7 +143,10 @@ export function useStepFiles() {
       if (second) {
         if (second.errors.length > 0) why.push(...second.errors);
         else if (second.problems.length > 0) why.push(found(second.problems.length, "the plug or inserts"));
-        else if (second.built) files.push(second.built);
+        else if (second.built) {
+          files.push(second.built);
+          notes.push(...fileChecks([], second.checks));
+        }
       }
       if (why.length > 0 || files.length === 0) {
         dispatch({ type: "notice", notice: { kind: "error", text: `The G-code of "${step.name}" was not saved. ${[...new Set(why)].join(" ")}`.trim() } });

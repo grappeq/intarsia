@@ -173,6 +173,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     return {
       built: file?.built ?? noFile(made, result.thickness),
       problems: shown?.problems ?? [],
+      checks: [],
       cell: result.cell,
       nx: result.nx,
       ny: result.ny,

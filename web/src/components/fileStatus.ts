@@ -13,6 +13,17 @@ export function cleanStatus(checks: number): { className: string; text: string }
   return { className: "status-line to-check", text: `▲ ${checks} thing${checks === 1 ? "" : "s"} to check. The simulation found no problems.` };
 }
 
+/**
+ * What a file's card lists to check: its own warnings, then what its
+ * simulation found, each once. `checks` may be missing, from a core older
+ * than the field.
+ */
+export function fileChecks(warnings: string[], checks?: string[]): string[] {
+  const out = [...warnings];
+  for (const check of checks ?? []) if (!out.includes(check)) out.push(check);
+  return out;
+}
+
 export function formatMinutes(minutes: number): string {
   if (minutes < 1) return "under a minute";
   const whole = Math.round(minutes);

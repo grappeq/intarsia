@@ -6934,6 +6934,10 @@ pub struct Preview {
     pub map: HeightMap,
     /// Problems found while cutting, each with its G-code line.
     pub problems: Vec<sim::SimProblem>,
+    /// What is worth checking that the simulation found: the pieces the
+    /// file cuts free. Not among the file's own warnings, which come from
+    /// its shapes.
+    pub checks: Vec<String>,
     pub built: Built,
 }
 
@@ -6983,11 +6987,21 @@ fn simulated(built: Built) -> Preview {
     if let Some(gone) = &built.gone {
         gone.clear(&mut map);
     }
+    // The wood before the file runs, where it goes down to the board's
+    // bottom: what it cuts free is looked for only then.
+    let segments = &built.interpreted.segments;
+    let before = sim::reaches_bottom(segments, thickness).then(|| map.wood(thickness));
     // Simulate what the file says, read back from its text.
     let problems = sim::simulate_onto(&mut map, &built.interpreted, &tools, thickness + through);
+    let checks = before
+        .map(|before| sim::cut_free(&before, &map.wood(thickness), map.nx, map.cell))
+        .and_then(|freed| sim::cut_free_check(&freed, built.part == Part::Plug))
+        .into_iter()
+        .collect();
     Preview {
         map,
         problems,
+        checks,
         built,
     }
 }
@@ -9081,6 +9095,31 @@ pub(crate) mod tests {
         assert!(build(&p, "j", Part::Plug).unwrap_err()[0].contains("needs an end mill"));
     }
 
+    #[test]
+    fn a_v_carve_plug_cut_out_without_tabs_is_cut_free_where_it_lies_on_its_board() {
+        let mut p = vcarve_project(true);
+        set_cut_out(&mut p, true, true);
+        assert_eq!(preview(&p, "j", Part::Plug).unwrap().checks, Vec::<String>::new());
+        set_cut_out(&mut p, true, false);
+        let plug = preview(&p, "j", Part::Plug).unwrap();
+        assert_eq!(plug.checks.len(), 1, "{:?}", plug.checks);
+        let said = &plug.checks[0];
+        assert!(
+            said.starts_with("One piece is cut free, about ") && said.contains(" mm on its board: "),
+            "{said}"
+        );
+        // The plug inside the cut, in its board's own millimetres.
+        let [x0, y0, x1, y1] = plug.built.piece.unwrap();
+        let found = sim::said_size_and_place(said);
+        let expected = [x1 - x0, y1 - y0, (x0 + x1) / 2.0, (y0 + y1) / 2.0];
+        for (f, e) in found.iter().zip(expected) {
+            assert!((f - e).abs() <= 0.2, "{said}: {found:?}, not {expected:?}");
+        }
+        // Not cut out, the plug is the blank itself: nothing comes loose.
+        let whole = vcarve_project(true);
+        assert_eq!(preview(&whole, "j", Part::Plug).unwrap().checks, Vec::<String>::new());
+    }
+
     pub(crate) fn backer_project() -> Project {
         let mut p = project();
         if let Task::Flat { insert_style, .. } = &mut p.steps[0].task {
@@ -10739,6 +10778,29 @@ pub(crate) mod tests {
             *depth = Some(3.0);
         }
         assert_eq!(tape(&p), None);
+    }
+
+    #[test]
+    fn a_contour_simulated_alone_says_what_it_cuts_free() {
+        let mut p = tabbed_through(Side::Outside);
+        assert_eq!(preview(&p, "j", Part::Pocket).unwrap().checks, Vec::<String>::new());
+        if let Task::Contour { tabs, .. } = &mut p.steps[0].task {
+            *tabs = false;
+        }
+        let alone = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(
+            alone.checks,
+            ["One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool."]
+        );
+        assert_eq!(alone.problems, []);
+        // Said by the simulation, not among what the file says of itself,
+        // which still says to hold it down.
+        let built = &alone.built;
+        assert!(!built.warnings.iter().chain(&built.notes).any(|w| w.contains("cut free, ")));
+        assert_eq!(
+            tape(&p).as_deref(),
+            Some("Hold what the cut frees down with tape: without tabs it comes loose on the last pass and can be thrown by the tool.")
+        );
     }
 
     #[test]
@@ -16124,6 +16186,19 @@ pub(crate) mod tests {
             build(&wide, "c", Part::Pocket).unwrap_err(),
             ["\"Ø6 end mill\" (6 mm) is too wide to run inside shape 12."]
         );
+    }
+
+    /// A tied contour's own simulation takes as gone the wood above its
+    /// shapes; cut through a way through of the part that the tool takes out
+    /// whole, it frees nothing. If this fails, what is taken as gone, or the
+    /// hole, is said to be a piece cut free.
+    #[test]
+    fn a_tied_contour_on_a_stock_taken_as_cleared_frees_nothing_of_its_hole() {
+        let p = on_a_part(vec![tied_contour("c", vec![12, 11], false)]);
+        let alone = preview(&p, "c", Part::Pocket).unwrap();
+        assert!(alone.built.gone.is_some());
+        assert!(sim::reaches_bottom(&alone.built.interpreted.segments, alone.built.stock.thickness));
+        assert_eq!(alone.checks, Vec::<String>::new());
     }
 
     /// An end mill of 12 mm.

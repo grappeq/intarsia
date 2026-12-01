@@ -1456,7 +1456,9 @@ ever made knowingly. It is found on the simulated stock and needs no model:
 
 - after an entry of the list, the wood that is not cut right through is taken as pieces
   that hang together. A tab, a skin left at the bottom and a glued plug each join. The
-  largest piece is the board; every other that this entry made is a piece cut free;
+  board is the piece with the most cells on the stock's edge, where a board is held;
+  where none reaches the edge, or two reach it as far, the largest. Every other piece
+  that this entry made of the board is a piece cut free;
 - each is said on the step that freed it, and so on its file, as a check: how many,
   and of the largest its size and where. What is narrower than two cells is dropped;
 - it is looked for only where an entry cut right through somewhere, so that most
@@ -1505,11 +1507,12 @@ model).
 - Tests, `cargo test`: a contour through without tabs frees its inside, and with tabs
   frees nothing; the waste in a hole of a tabbed contour is one piece; two cuts that
   close a loop between them free a piece at the second; a skin of a tenth at the bottom
-  joins; a glued plug is not a piece; a board sawn in two gives the smaller half; a
-  sliver a cell wide is dropped; an entry that cuts nothing through is not searched.
-  3.0's hashes change only by this check where a build's own simulation finds a piece,
-  and are written anew with each such case named.
-- Risk: the hashes of 3.0 hold warnings, so a new check moves them. Every loose insert
+  joins; a glued plug is not a piece; a board cut in two leaves loose the part with
+  less of the stock's edge, and a part larger than the wood round it is what is said;
+  a sliver a cell wide is dropped; an entry that cuts nothing through is not searched.
+  3.0's hashes are as they were: the check is what the simulation returns, beside a
+  build and not in it.
+- Risk: every loose insert
   and every plug without tabs gets the check, as the owner decided under (c) below, so
   the pages that say "Simulated without problems" of such a file no longer do.
 
@@ -2048,7 +2051,7 @@ machine from its STEP file and measured against the drawing.
 Cut into slices under [Stage 4 in slices](#stage-4-in-slices), with the owner's answers
 of 2026-12-01. These lines are grouped under the slices when the stage is asked for.
 
-- [ ] A piece cut free is a check on the step that frees it, with its size and place
+- [x] A piece cut free is a check on the step that frees it, with its size and place
 - [ ] The model's height map on the simulation's grid, made once for a part and a place
 - [ ] Simulated stock minus the model, over the part, at the end of the list; as a
       picture after any step

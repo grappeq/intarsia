@@ -2736,3 +2736,46 @@ Found while the 3D work was tried, older than it, and built at the owner's word.
   - A step whose areas all fold to nothing and which has open lines gets two errors.
   - Where a point that is not a number is placed is tested by itself, not where it is
     called from, since no outline is known that makes the library give one.
+
+### 3D: a piece cut free is a check (2026-12-01)
+
+Slice 4.0 of stage 4 of [the 3D plan](3d-plan.md), as the owner decided under (c).
+
+- **A loose piece is found on the simulated stock**, and needs no model. After a cut, the
+  wood not cut right through is taken as pieces that hang together, cell beside cell;
+  two that touch corner to corner only are two. A tab and a skin at the bottom join.
+- **The board is the piece with the most cells on the stock's edge**, where a board is
+  held; where none reaches the edge, or two reach it as far, the largest. The plan had
+  the largest, which named the frame round a part larger than it as what was cut free,
+  and plug and insert boards are cut close to their parts. Every other piece that was
+  part of the board before the cut is cut free by it, the board after the cut being
+  chosen by the same rule among those only: a piece that was loose already is neither
+  said again when it is cut into nor taken for the board, so that a cut into the board
+  beside a large loose half does not make what is left of the board loose.
+- **A hair-thin sliver is not said**: a piece nowhere two cells wide both ways, which is
+  0.1 to some 0.4 mm on a usual board, the cell being 0.05 to about 0.2 mm.
+- **It is a check, the app's ▲, and the file is still given**: how many pieces, and of
+  the largest about its width and height and the middle of its box, in the drawing's
+  millimetres, or a plug's or insert's board's own. "About", since the box is the cells',
+  a cell or so off on a large stock. Every piece is said, also where the
+  step is set to cut loose, as the owner decided. "Hold … down with tape" stays among
+  what to do before cutting, from the step's shapes, as it was.
+- **Where it is said.** In the stock step by step, among the warnings of the line that
+  cut it free, which the list's "!", the line's marks in Export and an agent's
+  `timeline_build` already show; so two lines that close a loop between them have it on
+  the second. Where a file is simulated alone, in a new list of the simulation's checks
+  beside its problems, which the file's card counts and shows after the file's own
+  warnings, and an agent's `step_build` gives among them. A plug's or the inserts' file
+  in the list carries the same, shown on its line in Export. A file an agent exports
+  carries what its steps cut free, each once, and nothing else of how they went. Where a
+  core older than the field gives none, the page shows none and does not fail.
+- **The file's own warnings do not have it**, so that what `build` gives of a file is as
+  it was and the 184 hashes of drawn shapes hold.
+- **Looked for only where a move goes down to the stock's bottom**, so that most lines
+  cost nothing, and the wood before the cut is searched only where the wood after it has
+  a piece besides the board. On a full board of 1.85 million cells cut into 484 pieces
+  one search takes some 13 ms and the whole, before and after, some 34 ms.
+- **A glued-in plug hangs on the board** where it touches the wood round it, as a plug
+  in its pocket does; one cut out round with the stock under it is a piece like any
+  other. Steps done by hand free nothing: a glue-up adds wood, and a sawing takes off
+  only what stands above the surface.

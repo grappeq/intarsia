@@ -614,8 +614,9 @@ fn reasons(reasons: Vec<String>) -> JsError {
 
 #[wasm_bindgen]
 impl PocketPreview {
-    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems and
-    /// the height map's dimensions.
+    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems,
+    /// what the simulation found worth checking, and the height map's
+    /// dimensions.
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let p = &self.preview;
@@ -623,6 +624,7 @@ impl PocketPreview {
         serde_json::json!({
             "built": p.built,
             "problems": problems,
+            "checks": p.checks,
             "cell": p.map.cell,
             "nx": p.map.nx,
             "ny": p.map.ny,
@@ -700,6 +702,7 @@ impl StockTimeline {
                     "built": part.built,
                     "errors": part.errors,
                     "problems": problems_json(&part.problems),
+                    "checks": part.checks,
                 })
             })
             .collect();
@@ -1152,6 +1155,39 @@ mod tests {
         let top: serde_json::Value = serde_json::from_str(&model.areas_at(4.0, 1.0)).unwrap();
         assert_eq!(top[0]["open"], true);
         assert!(top[0]["area"].as_f64().unwrap() > 100.0);
+    }
+
+    #[test]
+    fn what_the_simulation_finds_cut_free_reaches_the_page_beside_its_problems() {
+        use inlay_core::tools::{CuttingSettings, Material, Tool, ToolKind};
+        let tool = Tool {
+            id: "t".into(),
+            flute_length: Some(22.0),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 600.0, 90.0, 1.27, 0.62)],
+            ..Tool::new("Ø3.175", ToolKind::FlatEnd, 3.175)
+        };
+        // A flat inlay of one rectangle, its inserts cut loose of their board.
+        let project = serde_json::json!({
+            "id": "p", "name": "n",
+            "design": {"sourceName": "", "width": 60, "height": 40,
+                "regions": [{"id": 0, "outer": [[5, 5], [35, 5], [35, 25], [5, 25]], "holes": []}]},
+            "tools": [tool],
+            "steps": [{"id": "j", "name": "Inlay", "material": "hardwood", "regionIds": [0],
+                "task": {"type": "flat", "pocketDepth": 2, "allowance": 0.1, "clearingToolIds": ["t"]}}],
+        })
+        .to_string();
+        let info = |preview: PocketPreview| -> serde_json::Value {
+            serde_json::from_str(&preview.info()).unwrap()
+        };
+        let pocket = info(preview_part_now(&project, "j", "pocket").ok().unwrap());
+        assert_eq!(pocket["checks"], serde_json::json!([]));
+        let inserts = info(preview_part_now(&project, "j", "plug").ok().unwrap());
+        let said = inserts["checks"][0].as_str().unwrap();
+        assert!(said.starts_with("One piece is cut free, about "), "{said}");
+        let timeline: serde_json::Value =
+            serde_json::from_str(&stock_timeline_now(&project).ok().unwrap().info()).unwrap();
+        assert_eq!(timeline["parts"][0]["checks"][0].as_str(), Some(said));
+        assert_eq!(timeline["steps"][0]["warnings"], serde_json::json!([]));
     }
 
     #[test]

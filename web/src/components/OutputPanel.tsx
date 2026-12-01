@@ -7,7 +7,7 @@ import { tasks } from "../state/tasks";
 import { buildBegins, builtByOutput, generateKey, isCancelled, recordBuilt, remakeOutput } from "../state/work";
 import { downloadText } from "../util/files";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
-import { cleanStatus, fileFacts, formatMinutes } from "./fileStatus";
+import { cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 
@@ -203,7 +203,8 @@ function boardName(part: Part, step: Step): string {
 function PartCard(props: { name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
   const { built } = preview;
-  const clean = cleanStatus(checkCount(built.warnings));
+  // The file's own warnings, and what its simulation found.
+  const clean = cleanStatus(checkCount(fileChecks(built.warnings, preview.checks)));
   return (
     <section className="card">
       <header className="card-head">
@@ -231,7 +232,7 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
         <p className={clean.className}>{clean.text}</p>
       )}
 
-      <FileNotes built={built} />
+      <FileNotes built={built} checks={preview.checks} />
 
       <button className="download" disabled={props.stale} onClick={() => downloadText(built.fileName, built.gcode, "text/plain")}>
         Download {name} file
@@ -245,12 +246,13 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
 
 /**
  * What a file asks of whoever runs it, and what is worth knowing about it:
- * what to check, open, then what to do and the notes, as marks.
+ * what to check, open, then what to do and the notes, as marks. `checks`:
+ * what its simulation found worth checking, after its own warnings.
  */
-export function FileNotes({ built }: { built: Built }) {
+export function FileNotes({ built, checks }: { built: Built; checks?: string[] }) {
   return (
     <>
-      <CheckLines texts={built.warnings} />
+      <CheckLines texts={fileChecks(built.warnings, checks)} />
       {(built.before.length > 0 || built.notes.length > 0) && (
         <p className="file-marks">
           <BeforeCut texts={built.before} />
