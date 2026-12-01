@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use serde::Serialize;
 
-use crate::against::{self, Compared, Found, Grid, Maps, ModelMap, Unchecked, Window};
+use crate::against::{self, Compared, Found, Grid, Judged, Maps, ModelMap, Overlap, Places, Unchecked, Window};
 use crate::analysis::PlugFrame;
 use crate::build::{self, Built, Part, Preview};
 use crate::gcode::Segment;
@@ -318,6 +318,13 @@ pub struct ModelCheck {
     /// is in `end`.
     pub tied: Option<Worst>,
     pub drawn: Option<Worst>,
+    /// Where wood is left on its level faces at the end of the list.
+    pub places: Places,
+    /// How far each of its shapes in the drawing is cut at the end of the
+    /// list, in the order of the drawing's regions: those of this part that
+    /// are areas, not open lines, and not lost. A lost shape is cut by
+    /// nothing, and is left out.
+    pub shapes: Vec<Judged>,
 }
 
 /// The worst cut into a part, with the step that made it.
@@ -437,6 +444,9 @@ pub struct Timeline {
     pub smallest: f64,
     /// Each of the drawing's models, as the list leaves it.
     pub models: Vec<ModelCheck>,
+    /// Where two checked parts both hold cells, seen from above, whatever
+    /// their heights. It hangs on their maps alone.
+    pub overlaps: Vec<Overlap>,
     pub thickness: f64,
     /// The ids of the inlays that were glued in, in the order of their
     /// glue-ups.
@@ -487,6 +497,11 @@ pub struct Cache {
     /// The fresh stock's snapshot and what it holds over each part checked,
     /// by the key of what it was checked against.
     first: Option<(u64, Rc<Snapshot>, Vec<Compared>)>,
+    /// What is named of each part checked at the end of the list, by the key
+    /// of the list and of the check.
+    named: Option<(u64, Vec<(Places, Vec<Judged>)>)>,
+    /// Where the parts checked overlap, by the key of the check.
+    overlaps: Option<(u64, Vec<Overlap>)>,
     /// How many steps the last call did anew.
     pub redone: usize,
 }
@@ -747,6 +762,50 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
 
     progress::report(Stage::List, count, count);
 
+    // What is named of each part at the end of the list: from the stock at
+    // the end, made again only where the list or the check is another.
+    let named_key = hash_of(keys.last().copied().unwrap_or(base), &[&format!("{check_key:?}")]);
+    if !checked.is_empty() && pass.cache.named.as_ref().is_none_or(|(key, _)| *key != named_key) {
+        let named: Vec<(Places, Vec<Judged>)> = checked
+            .iter()
+            .map(|(id, _, map)| {
+                let regions: Vec<(u32, &crate::project::Feature, Region)> = design
+                    .regions
+                    .iter()
+                    .filter(|r| !r.open)
+                    .filter_map(|r| {
+                        let f = r.feature.as_ref().filter(|f| f.model == *id && !f.lost)?;
+                        Some((r.id, f, design.placed_regions(&[r.id]).into_iter().next()?))
+                    })
+                    .collect();
+                let shapes: Vec<against::Shape> = regions
+                    .iter()
+                    .map(|(id, feature, region)| against::Shape { id: *id, feature, region })
+                    .collect();
+                let mut places = against::places(&pass.stock.map, map, smallest);
+                against::place_shapes(&mut places, map, thickness, &shapes);
+                (places, against::judge(&pass.stock.map, map, smallest, thickness, &shapes))
+            })
+            .collect();
+        pass.cache.named = Some((named_key, named));
+    }
+    let named: Vec<(Places, Vec<Judged>)> = if checked.is_empty() {
+        Vec::new()
+    } else {
+        pass.cache.named.as_ref().map(|(_, named)| named.clone()).unwrap_or_default()
+    };
+    // Where parts overlap hangs on their maps alone.
+    if let Some(key) = check_key {
+        if pass.cache.overlaps.as_ref().is_none_or(|(k, _)| *k != key) {
+            let found = against::overlaps(&checked.iter().map(|(id, _, map)| (*id, *map)).collect::<Vec<_>>());
+            pass.cache.overlaps = Some((key, found));
+        }
+    }
+    let overlaps = match check_key {
+        Some(_) => pass.cache.overlaps.as_ref().map(|(_, found)| found.clone()).unwrap_or_default(),
+        None => Vec::new(),
+    };
+
     // What is not part of this list any more is let go.
     let Pass {
         cache, used_builds, ..
@@ -807,6 +866,8 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                         end: Compared::default(),
                         tied: None,
                         drawn: None,
+                        places: Places::default(),
+                        shapes: Vec::new(),
                     }
                 }
             };
@@ -831,6 +892,7 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                         _ => Some(w),
                     })
             };
+            let (places, shapes) = named.get(at).cloned().unwrap_or_default();
             ModelCheck {
                 model: placed.id,
                 name: placed.name.clone(),
@@ -840,6 +902,8 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                 end,
                 tied: worst(true),
                 drawn: worst(false),
+                places,
+                shapes,
             }
         })
         .collect();
@@ -852,6 +916,7 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         grid,
         smallest,
         models,
+        overlaps,
         thickness: project.base.thickness,
         glued,
         files,
@@ -3806,6 +3871,459 @@ mod tests {
         assert_eq!(t.snapshots[1].against_kinds, t.snapshots[0].against_kinds);
     }
 
+    // What is named of a part at the end of the list.
+
+    /// A part's shape of `kind` from (x0, y0) to (x1, y1), its floor at the
+    /// part's bottom.
+    fn wall_at(id: u32, kind: FeatureKind, rect: [f64; 4]) -> DesignRegion {
+        let mut region = shape_at(id, rect, 0.0);
+        region.feature.as_mut().unwrap().kind = kind;
+        region
+    }
+
+    fn shape_of(t: &Timeline, id: u32) -> &against::Judged {
+        t.models[0].shapes.iter().find(|s| s.shape == id).unwrap_or_else(|| panic!("shape {id}: {:?}", t.models[0].shapes))
+    }
+
+    /// A contour of the drawn shape `region`, right through or `depth` deep.
+    fn contour(id: &str, region: u32, side: Side, depth: Option<f64>, tabs: bool) -> Step {
+        Step {
+            region_ids: vec![region],
+            ..step(
+                id,
+                Task::Contour {
+                    side,
+                    depth,
+                    start_depth: 0.0,
+                    tabs,
+                    tool_id: Some("t-endmill".into()),
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn a_pocket_rightly_cut_reads_as_cut_with_its_corners_as_places() {
+        let t = checked(&on_block(vec![tied_pocket("tied", 20, 0.0)]));
+        let pocket = shape_of(&t, 20);
+        assert_eq!(pocket.verdict, against::Verdict::Cut, "{pocket:?}");
+        assert!(pocket.share > 0.0 && pocket.share_inside == Some(0.0), "{pocket:?}");
+        let places = &t.models[0].places;
+        assert_eq!(places.count, 4, "the four corners: {places:?}");
+        assert_eq!(places.largest.len(), 4);
+        assert_eq!(places.largest[0].most, 4.0);
+        // Never touched, it is not cut, and its floor is one place.
+        let t = checked(&on_block(vec![]));
+        assert_eq!(shape_of(&t, 20).verdict, against::Verdict::NotCut);
+        assert_eq!(t.models[0].places.count, 1);
+    }
+
+    #[test]
+    fn a_contour_through_with_tabs_holds_the_outline_in_as_many_places_as_it_has_tabs() {
+        let p = with_shapes(
+            vec![contour("round", 50, Side::Outside, None, true)],
+            vec![drawn_at(50, [5.0, 5.0, 45.0, 35.0]), wall_at(51, FeatureKind::Outline, [5.0, 5.0, 45.0, 35.0])],
+        );
+        let t = checked(&p);
+        let built = t.steps[0].part.as_deref().unwrap().as_ref().unwrap();
+        let tabs: usize = built
+            .notes
+            .iter()
+            .find_map(|n| n.split(" tabs ").next().and_then(|n| n.parse().ok()))
+            .expect("the file says its tabs");
+        let outline = shape_of(&t, 51);
+        assert_eq!(outline.verdict, against::Verdict::InPart, "{outline:?}");
+        let wall = outline.wall.clone().unwrap();
+        assert_eq!(wall.places, tabs, "{wall:?}");
+        assert!(wall.held > 0.0 && wall.held < wall.length && (wall.length - 140.0).abs() < 5.0, "{wall:?}");
+        // No wood is counted for the waste round the part: the one place is the pocket's floor.
+        assert_eq!(t.models[0].places.count, 1, "{:?}", t.models[0].places);
+        // Without tabs, free.
+        let p = with_shapes(
+            vec![contour("round", 50, Side::Outside, None, false)],
+            vec![drawn_at(50, [5.0, 5.0, 45.0, 35.0]), wall_at(51, FeatureKind::Outline, [5.0, 5.0, 45.0, 35.0])],
+        );
+        assert_eq!(shape_of(&checked(&p), 51).verdict, against::Verdict::Cut);
+    }
+
+    /// The block's top with a window 12 mm square from (14, 9) of the part,
+    /// right through, and no pocket.
+    fn plate_with_window() -> Vec<Triangle> {
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::cap_down;
+        let (x0, y0, x1, y1) = (14.0, 9.0, 26.0, 21.0);
+        let mut part = Vec::new();
+        for piece in [rect(0.0, 0.0, 40.0, y0), rect(0.0, y1, 40.0, 30.0), rect(0.0, y0, x0, y1), rect(x1, y0, 40.0, y1)] {
+            part.extend(cap(&piece, 10.0));
+            part.extend(cap_down(&piece, 0.0));
+        }
+        part
+    }
+
+    #[test]
+    fn a_window_cut_round_with_a_contour_is_free_though_its_slug_stands_and_one_not_cut_is_not_cut() {
+        let shapes = || vec![drawn_at(53, [19.0, 14.0, 31.0, 26.0]), wall_at(52, FeatureKind::Area, [19.0, 14.0, 31.0, 26.0])];
+        let window = |p: &Project| timeline_with(p, &mut Cache::default(), Some(&maps_of(p, &[(1, plate_with_window())]))).unwrap();
+        let t = window(&with_shapes(vec![contour("round", 53, Side::Inside, None, false)], shapes()));
+        let free = shape_of(&t, 52);
+        assert_eq!(free.verdict, against::Verdict::Cut, "{free:?}");
+        assert_eq!(free.wall.as_ref().unwrap().places, 0);
+        // The slug stands, cut free.
+        assert!(t.steps[0].warnings.iter().any(|w| w.starts_with("One piece is cut free")), "{:?}", t.steps[0].warnings);
+        let t = window(&with_shapes(vec![], shapes()));
+        assert_eq!(shape_of(&t, 52).verdict, against::Verdict::NotCut);
+    }
+
+    #[test]
+    fn a_pocket_cut_by_an_inside_contour_alone_is_cut_in_part() {
+        // A groove round inside the pocket's walls, down to its floor: the
+        // middle of the floor stands, over some 37% of it.
+        let p = with_shapes(vec![contour("groove", 54, Side::Inside, Some(4.0), false)], vec![drawn_at(54, [15.0, 13.0, 35.0, 27.0])]);
+        let pocket = shape_of(&checked(&p), 20).clone();
+        assert_eq!(pocket.verdict, against::Verdict::InPart, "{pocket:?}");
+        assert!(pocket.share > 0.25 && pocket.share < 0.5, "{pocket:?}");
+        assert_eq!(pocket.most, Some(4.0));
+    }
+
+    #[test]
+    fn a_counterbore_cut_without_its_hole_has_its_own_floor_cut_and_the_hole_not() {
+        use crate::geom::fixtures::circle;
+        use crate::model::fixtures::counterbore;
+        let mut p = with_shapes(
+            vec![tied_pocket("bore", 55, 0.0)],
+            vec![
+                DesignRegion {
+                    outer: circle(30.0, 20.0, 6.0, 64),
+                    ..shape_at(55, [0.0; 4], 7.0)
+                },
+                DesignRegion {
+                    outer: circle(30.0, 20.0, 3.0, 64),
+                    feature: Some(Feature {
+                        hole: Some(crate::project::HoleShape {
+                            diameter: 6.0,
+                            end: crate::project::HoleEnd::Flat,
+                            angle: None,
+                            tip: None,
+                        }),
+                        // Its wood begins at the counterbore's floor.
+                        top: Some(7.0),
+                        ..shape_at(56, [0.0; 4], 2.0).feature.unwrap()
+                    }),
+                    ..shape_at(56, [0.0; 4], 2.0)
+                },
+            ],
+        );
+        p.design.as_mut().unwrap().models[0] = PlacedModel {
+            size: [40.0, 40.0, 10.0],
+            ..part(1, "block.step", [10.0, 0.0])
+        };
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, counterbore(false))]))).unwrap();
+        assert!(t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+        let bore = shape_of(&t, 55);
+        assert_eq!(bore.verdict, against::Verdict::Cut, "{bore:?}");
+        let hole = shape_of(&t, 56);
+        assert_eq!((hole.verdict, hole.most), (against::Verdict::NotCut, Some(5.0)), "{hole:?}");
+    }
+
+    #[test]
+    fn a_floor_with_a_fillet_is_cut_with_the_fillets_wood_apart() {
+        use crate::model::fixtures::pocket_with_fillet;
+        let p = with_shapes(vec![tied_pocket("floor", 57, 0.0)], vec![shape_at(57, [17.0, 15.0, 33.0, 25.0], 6.0)]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, pocket_with_fillet())]))).unwrap();
+        let floor = shape_of(&t, 57);
+        assert_eq!(floor.verdict, against::Verdict::Cut, "{floor:?}");
+        let sloped = t.models[0].end.left_sloped.expect("the fillet's wood");
+        assert!(sloped.most > 1.0, "{sloped:?}");
+        // Its wood is not among the places.
+        assert!(t.models[0].places.largest.iter().all(|place| place.at[0] > 17.0 && place.at[0] < 33.0), "{:?}", t.models[0].places);
+    }
+
+    #[test]
+    fn two_parts_laid_over_one_another_overlap_on_the_timeline_and_two_side_by_side_do_not() {
+        let mut p = on_block(vec![]);
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [10.0, 10.0, 8.0],
+            ..part(2, "over.step", [20.0, 15.0])
+        });
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [10.0, 10.0, 8.0],
+            ..part(3, "beside.step", [48.0, 5.0])
+        });
+        p.validate().unwrap();
+        let small = plain_plate(10.0, 10.0, 8.0);
+        let maps = maps_of(&p, &[(1, plate_with_pocket()), (2, small.clone()), (3, small)]);
+        let mut cache = Cache::default();
+        let t = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(t.overlaps.len(), 1, "{:?}", t.overlaps);
+        // Kept with the maps, and the same from what is kept.
+        assert_eq!(timeline_with(&p, &mut cache, Some(&maps)).unwrap().overlaps, t.overlaps);
+        assert_eq!(t.overlaps[0].models, [1, 2]);
+        assert!((t.overlaps[0].area - 100.0).abs() < 2.0, "{:?}", t.overlaps[0]);
+        assert!((t.overlaps[0].at[0] - 25.0).abs() < 0.1 && (t.overlaps[0].at[1] - 20.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn the_ends_names_are_the_same_from_the_cache_as_from_a_fresh_run_and_made_again_when_a_step_changes() {
+        let mut p = on_block(vec![tied_pocket("tied", 20, 0.0), drawn_pocket("drawn", 1, 1.0)]);
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        let mut cache = Cache::default();
+        let first = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        let again = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, 0);
+        assert_eq!(again.models, first.models);
+        assert_eq!(first.models, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap().models);
+        assert_eq!(shape_of(&first, 20).verdict, against::Verdict::Cut);
+        // The tied pocket suppressed: the pocket is not cut.
+        p.steps[0].suppressed = true;
+        let changed = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(shape_of(&changed, 20).verdict, against::Verdict::NotCut);
+        assert_eq!(changed.models, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap().models);
+    }
+
+    /// A plate 40 by 30 and 10 high with a window right through it, from
+    /// (x0, y0) to (x1, y1) of the part, as the triangles of its top and its
+    /// bottom.
+    fn plate_with_hole(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Triangle> {
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::cap_down;
+        let mut part = Vec::new();
+        for piece in [rect(0.0, 0.0, 40.0, y0), rect(0.0, y1, 40.0, 30.0), rect(0.0, y0, x0, y1), rect(x1, y0, 40.0, y1)] {
+            part.extend(cap(&piece, 10.0));
+            part.extend(cap_down(&piece, 0.0));
+        }
+        part
+    }
+
+    /// The board with the block's place taken by `triangles`, the shapes and the steps.
+    fn on_part(triangles: Vec<Triangle>, steps: Vec<Step>, shapes: Vec<DesignRegion>) -> Timeline {
+        let p = with_shapes(steps, shapes);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, triangles)]))).unwrap();
+        for went in &t.steps {
+            assert!(went.errors.is_empty(), "{}: {:?}", went.step_id, went.errors);
+        }
+        t
+    }
+
+    /// How many tabs a contour's file says it leaves.
+    fn tabs_of(t: &Timeline, step: usize) -> usize {
+        let built = t.steps[step].part.as_deref().unwrap().as_ref().unwrap();
+        built
+            .notes
+            .iter()
+            .find_map(|n| n.split(" tabs ").next().and_then(|n| n.parse().ok()))
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn a_window_cut_round_inside_with_tabs_is_held_in_as_many_places_as_the_file_has_tabs() {
+        // The tester's case: a window 30 by 20 through a 40 by 30 plate at (5, 5).
+        let t = on_part(
+            plate_with_hole(5.0, 5.0, 35.0, 25.0),
+            vec![contour("round", 53, Side::Inside, None, true)],
+            vec![drawn_at(53, [10.0, 10.0, 40.0, 30.0]), wall_at(52, FeatureKind::Area, [10.0, 10.0, 40.0, 30.0])],
+        );
+        let tabs = tabs_of(&t, 0);
+        assert!(tabs >= 3, "{tabs}");
+        let window = shape_of(&t, 52);
+        assert_eq!(window.verdict, against::Verdict::InPart, "{window:?}");
+        let wall = window.wall.clone().unwrap();
+        assert_eq!(wall.places, tabs, "{wall:?}");
+        assert_eq!(wall.at.len(), tabs);
+        assert!((wall.length - 100.0).abs() < 1e-6, "{wall:?}");
+        assert!(wall.standing > 0.5 && wall.standing < 2.0, "the tabs' height: {wall:?}");
+    }
+
+    #[test]
+    fn a_window_with_rounded_corners_cut_round_with_a_round_bit_is_free() {
+        use crate::geom::fixtures::circle;
+        // A window 20 by 14 whose corners are rounded with a radius of 1.6,
+        // each in 8 straight pieces, cut round inside with a bit of 3.175.
+        let (x0, y0, x1, y1, r) = (15.0, 13.0, 35.0, 27.0, 1.6);
+        let mut ring: Vec<Point> = Vec::new();
+        for (cx, cy, from) in [(x1 - r, y0 + r, -90.0f64), (x1 - r, y1 - r, 0.0), (x0 + r, y1 - r, 90.0), (x0 + r, y0 + r, 180.0)] {
+            for k in 0..=8 {
+                let a = (from + 90.0 * k as f64 / 8.0).to_radians();
+                ring.push([cx + r * a.cos(), cy + r * a.sin()]);
+            }
+        }
+        let _ = circle;
+        let window = DesignRegion {
+            outer: ring.clone(),
+            ..wall_at(52, FeatureKind::Area, [0.0; 4])
+        };
+        let drawn = DesignRegion {
+            outer: ring,
+            ..drawn_at(53, [0.0; 4])
+        };
+        let t = on_part(plate_with_hole(10.0, 8.0, 30.0, 22.0), vec![contour("round", 53, Side::Inside, None, false)], vec![drawn, window]);
+        let free = shape_of(&t, 52);
+        assert_eq!((free.verdict, free.wall.as_ref().unwrap().places), (against::Verdict::Cut, 0), "{free:?}");
+    }
+
+    /// The test board, 100 by 80, with an end mill of `diameter` beside the others.
+    fn with_bit(mut p: Project, diameter: f64) -> Project {
+        p.design.as_mut().unwrap().width = 100.0;
+        p.design.as_mut().unwrap().height = 80.0;
+        let mut bit = Tool {
+            id: format!("t-{diameter}"),
+            flute_length: Some(22.0),
+            ..Tool::new(format!("Ø{diameter}"), crate::tools::ToolKind::FlatEnd, diameter)
+        };
+        bit.cutting = p.tools[0].cutting.clone();
+        p.tools.push(bit);
+        p
+    }
+
+    #[test]
+    fn an_l_shaped_part_cut_round_with_a_large_bit_is_free() {
+        // The tester's case: an L, its inner corner left as a 12 mm bit leaves it.
+        let l: Vec<Point> = [[0.0, 0.0], [40.0, 0.0], [40.0, 15.0], [20.0, 15.0], [20.0, 30.0], [0.0, 30.0]]
+            .iter()
+            .map(|q| [q[0] + 30.0, q[1] + 25.0])
+            .collect();
+        let part = {
+            use crate::geom::fixtures::rect;
+            use crate::model::fixtures::cap_down;
+            let mut part = Vec::new();
+            for piece in [rect(0.0, 0.0, 40.0, 15.0), rect(0.0, 15.0, 20.0, 30.0)] {
+                part.extend(cap(&piece, 10.0));
+                part.extend(cap_down(&piece, 0.0));
+            }
+            part
+        };
+        for diameter in [12.0, 12.7] {
+            let mut cut = contour("round", 53, Side::Outside, None, false);
+            if let Task::Contour { tool_id, .. } = &mut cut.task {
+                *tool_id = Some(format!("t-{diameter}"));
+            }
+            let mut p = with_bit(on_block(vec![]), diameter);
+            p.design.as_mut().unwrap().models[0] = PlacedModel {
+                size: [40.0, 30.0, 10.0],
+                ..part_at([30.0, 25.0])
+            };
+            p.design.as_mut().unwrap().regions.extend([
+                DesignRegion {
+                    outer: l.clone(),
+                    ..drawn_at(53, [0.0; 4])
+                },
+                DesignRegion {
+                    outer: l.clone(),
+                    ..wall_at(52, FeatureKind::Outline, [0.0; 4])
+                },
+            ]);
+            p.steps = vec![cut];
+            p.validate().unwrap();
+            let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, part.clone())]))).unwrap();
+            assert!(t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+            let outline = shape_of(&t, 52);
+            assert_eq!((outline.verdict, outline.wall.as_ref().unwrap().places), (against::Verdict::Cut, 0), "{diameter}: {outline:?}");
+            assert!((outline.wall.as_ref().unwrap().length - 140.0).abs() < 1e-6);
+        }
+    }
+
+    fn part_at(at: [f64; 2]) -> PlacedModel {
+        part(1, "block.step", at)
+    }
+
+    #[test]
+    fn a_round_part_cut_round_a_tenth_too_far_out_is_free_and_its_wall_is_as_long_as_its_outline() {
+        use crate::geom::fixtures::circle;
+        use crate::model::fixtures::{band, cap_down};
+        let rim = circle(14.0, 14.0, 14.0, 64);
+        let mut disc = band(&rim, 10.0, &rim, 0.0);
+        disc.extend(cap(&rim, 10.0));
+        disc.extend(cap_down(&rim, 0.0));
+        let mut p = with_bit(on_block(vec![]), 3.175);
+        p.design.as_mut().unwrap().models[0] = PlacedModel {
+            size: [28.0, 28.0, 10.0],
+            ..part_at([20.0, 20.0])
+        };
+        p.design.as_mut().unwrap().regions.extend([
+            DesignRegion {
+                outer: circle(34.0, 34.0, 14.1, 64),
+                ..drawn_at(53, [0.0; 4])
+            },
+            DesignRegion {
+                outer: circle(34.0, 34.0, 14.0, 64),
+                ..wall_at(52, FeatureKind::Outline, [0.0; 4])
+            },
+        ]);
+        p.steps = vec![contour("round", 53, Side::Outside, None, false)];
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, disc)]))).unwrap();
+        let outline = shape_of(&t, 52);
+        let wall = outline.wall.clone().unwrap();
+        assert_eq!((outline.verdict, wall.places), (against::Verdict::Cut, 0), "{outline:?}");
+        // Its outline of 64 straight pieces round a radius of 14.
+        let around = 2.0 * 64.0 * 14.0 * (std::f64::consts::PI / 64.0).sin();
+        assert!((wall.length - around).abs() < 0.01, "{wall:?} of {around}");
+    }
+
+    #[test]
+    fn an_outline_not_cut_cut_on_three_sides_or_with_a_skin_left_says_so() {
+        let outline = || wall_at(51, FeatureKind::Outline, [5.0, 5.0, 45.0, 35.0]);
+        // Not cut at all.
+        let t = checked(&with_shapes(vec![], vec![outline()]));
+        assert_eq!(shape_of(&t, 51).verdict, against::Verdict::NotCut);
+        // A line along three of its sides, right through, half the tool's width out.
+        let p = board(vec![], &[vec![[3.45, 38.0], [3.45, 3.45], [46.55, 3.45], [46.55, 38.0]]]);
+        let mut three = on_block(vec![]);
+        three.design.as_mut().unwrap().regions.push(p.design.as_ref().unwrap().regions.last().unwrap().clone());
+        three.design.as_mut().unwrap().regions.push(outline());
+        three.steps = vec![through("three", vec![5], Side::On, false)];
+        three.validate().unwrap();
+        let t = checked(&three);
+        let held = shape_of(&t, 51);
+        assert_eq!((held.verdict, held.wall.as_ref().unwrap().places), (against::Verdict::InPart, 1), "{held:?}");
+        assert!((held.wall.as_ref().unwrap().held - 40.0).abs() < 3.0, "the top side: {held:?}");
+        // Round it 8 deep in a block 10 high: a skin of 2 holds it all round.
+        let t = checked(&with_shapes(
+            vec![contour("skin", 50, Side::Outside, Some(8.0), false)],
+            vec![drawn_at(50, [5.0, 5.0, 45.0, 35.0]), outline()],
+        ));
+        let skin = shape_of(&t, 51);
+        assert_eq!(skin.verdict, against::Verdict::NotCut, "{skin:?}");
+        assert!((skin.wall.as_ref().unwrap().standing - 2.0).abs() < 1e-3, "{skin:?}");
+    }
+
+    #[test]
+    fn a_small_pocket_rightly_cut_reads_as_cut_and_untouched_as_not_cut() {
+        use crate::model::fixtures::plate_with;
+        for side in [4.0, 3.5] {
+            let pocket = shape_at(58, [23.0, 18.0, 23.0 + side, 18.0 + side], 6.0);
+            let part = plate_with([18.0, 13.0, 18.0 + side, 13.0 + side]);
+            let t = on_part(part.clone(), vec![tied_pocket("small", 58, 0.0)], vec![pocket.clone()]);
+            let cut = shape_of(&t, 58);
+            assert_eq!(cut.verdict, against::Verdict::Cut, "{side}: {cut:?}");
+            assert_eq!(cut.share_inside, None);
+            let t = on_part(part, vec![], vec![pocket]);
+            assert_eq!(shape_of(&t, 58).verdict, against::Verdict::NotCut, "{side}");
+        }
+    }
+
+    #[test]
+    fn a_pocket_cut_nearly_to_its_floor_is_cut_in_part_and_not_not_cut() {
+        let t = checked(&on_block(vec![tied_pocket("tied", 20, 0.5)]));
+        let pocket = shape_of(&t, 20);
+        assert_eq!(pocket.verdict, against::Verdict::InPart, "{pocket:?}");
+        assert!(pocket.share == 1.0 && pocket.share_whole.unwrap() < 0.01, "only the corners stand whole: {pocket:?}");
+        assert_eq!((pocket.most, pocket.most_inside), (Some(4.0), Some(0.5)), "the corners, and the floor: {pocket:?}");
+        // Untouched it is not cut, at the whole height.
+        let t = checked(&on_block(vec![]));
+        let untouched = shape_of(&t, 20);
+        assert_eq!((untouched.verdict, untouched.share_whole), (against::Verdict::NotCut, Some(1.0)), "{untouched:?}");
+    }
+
+    #[test]
+    fn a_place_says_the_shape_whose_floor_it_lies_on() {
+        let t = checked(&on_block(vec![]));
+        let place = &t.models[0].places.largest[0];
+        assert_eq!(place.shape, Some(20), "{place:?}");
+        // The ring along the floor's walls is in no place: 276.6 of the floor's 280 mm².
+        assert!((place.area - 276.61).abs() < 0.01, "{place:?}");
+    }
+
     /// How long a list of 30 steps with 4 parts on a full board takes, from
     /// a fresh start and resumed after its last step is edited, with and
     /// without the check, and what the stocks kept weigh: `cargo test
@@ -3830,6 +4348,30 @@ mod tests {
             })
             .collect();
         p.steps = (0..30).map(|k| drawn_pocket(&format!("s{k}"), 100 + k, 0.5 + 0.1 * (k % 5) as f64)).collect();
+        // Each part's outline and its top as shapes, on its own layer.
+        let design = p.design.as_mut().unwrap();
+        design.layers = (0..=4)
+            .map(|id| Layer {
+                id,
+                name: format!("layer {id}"),
+                hidden: false,
+                locked: id > 0,
+                color: None,
+                model: (id > 0).then_some(id),
+            })
+            .collect();
+        let models = design.models.clone();
+        for m in &models {
+            let rect = [m.at[0], m.at[1], m.at[0] + 145.0, m.at[1] + 95.0];
+            for (k, kind, floor) in [(0, FeatureKind::Outline, 0.0), (1, FeatureKind::Area, 8.0)] {
+                let mut shape = shape_at(200 + 2 * m.id + k, rect, floor);
+                shape.layer = m.id;
+                let feature = shape.feature.as_mut().unwrap();
+                feature.model = m.id;
+                feature.kind = kind;
+                design.regions.push(shape);
+            }
+        }
         p.validate().unwrap();
         let plate = plain_plate(145.0, 95.0, 8.0);
         let maps = maps_of(&p, &(1..=4).map(|id| (id, plate.clone())).collect::<Vec<_>>());
@@ -3845,8 +4387,28 @@ mod tests {
         if let Task::Pocket { depth, .. } = &mut p.steps[29].task {
             *depth = 1.2;
         }
-        let (resumed, _) = timed(&p, &mut cache, Some(&maps));
+        let (resumed, resumed_t) = timed(&p, &mut cache, Some(&maps));
         assert_eq!(cache.redone, 1);
+        assert!(resumed_t.models.iter().all(|m| m.shapes.len() == 2));
+        // What the end's names take by themselves, on the stock at the end.
+        let start = std::time::Instant::now();
+        let stock = &cache.outcomes.values().find(|o| o.after.is_some()).unwrap().after.as_ref().unwrap().map;
+        for model in &p.design.as_ref().unwrap().models {
+            let map = maps.find(model, t.grid, 10.0).unwrap();
+            let regions: Vec<(u32, Feature, Region)> = p
+                .design
+                .as_ref()
+                .unwrap()
+                .regions
+                .iter()
+                .filter(|r| r.feature.as_ref().is_some_and(|f| f.model == model.id))
+                .map(|r| (r.id, r.feature.clone().unwrap(), p.design.as_ref().unwrap().placed_regions(&[r.id]).remove(0)))
+                .collect();
+            let shapes: Vec<against::Shape> = regions.iter().map(|(id, feature, region)| against::Shape { id: *id, feature, region }).collect();
+            against::places(stock, map, 0.05);
+            against::judge(stock, map, 0.05, 10.0, &shapes);
+        }
+        println!("the end's names of the 4 parts: {:?}", start.elapsed());
         let mut bare_cache = Cache::default();
         timed(&p, &mut bare_cache, None);
         if let Task::Pocket { depth, .. } = &mut p.steps[29].task {
