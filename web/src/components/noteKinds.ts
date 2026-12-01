@@ -38,7 +38,16 @@ const G = {
   depth: "M3 2v12M1 14h4M7 3h6l-3 6z",
   layers: "M2 13l12-10M2 9l8-7M6 14l8-7",
   peck: "M8 2v12M5 5h6M5 9h6",
+  loose: "M2 9h6v5H2zM9 7l5-5M10 2h4v4",
 };
+
+/** What the core's simulation says of the pieces a step or a file cuts free. */
+const CUT_FREE = /^(?:One piece is cut free, about|\d+ pieces are cut free, the largest about) /;
+
+/** Whether a sentence is what the simulation says of pieces cut free, also after a step's name. */
+export function isCutFree(text: string): boolean {
+  return CUT_FREE.test(bare(text));
+}
 
 /** What may not come out as drawn or meant: shown openly. */
 export const CHECKS: NoteKind[] = [
@@ -69,6 +78,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Not drilled to full width", says: /drill's point is .* long, so a hole this shallow/, glyph: G.depth },
   // A tied chamfer's round bit, which does not reach into a corner of an edge.
   { title: "Left in the corners", says: /is left in its corners/, glyph: G.corner },
+  // Found by the simulation, where a step or a file cuts a piece of the stock or of a board loose.
+  { title: "Cut free", says: CUT_FREE, glyph: G.loose },
 ];
 /** A check the table does not know: its line is the core's sentence itself. */
 export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };

@@ -310,6 +310,9 @@ pub struct PartFile {
     pub errors: Vec<String>,
     /// Problems found while simulating it on its own board.
     pub problems: Vec<SimProblem>,
+    /// What is worth checking that the simulation on its own board found:
+    /// the pieces it cuts free.
+    pub checks: Vec<String>,
 }
 
 /// The stock at one point of the list, thinned for drawing.
@@ -601,12 +604,14 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
                     }),
                     errors: Vec::new(),
                     problems: preview.problems.clone(),
+                    checks: preview.checks.clone(),
                 },
                 Err(errors) => PartFile {
                     step_id: step.id.clone(),
                     built: None,
                     errors: errors.clone(),
                     problems: Vec::new(),
+                    checks: Vec::new(),
                 },
             })
         })
@@ -1058,9 +1063,19 @@ impl Pass<'_> {
                         went.warnings
                             .extend(facing_start_warning(project, &self.stock, step));
                     }
+                    // The wood before the step, where it goes down to the
+                    // stock's bottom: what it cuts free is looked for only then.
+                    let bottom = project.base.thickness;
+                    let before = sim::reaches_bottom(&segments, bottom)
+                        .then(|| self.stock.map.wood(bottom));
                     went.problems =
                         sim::simulate_segments(&mut self.stock.map, &segments, &tools, thickness);
                     self.stock.settle();
+                    if let Some(before) = before {
+                        let map = &self.stock.map;
+                        let freed = sim::cut_free(&before, &map.wood(bottom), map.nx, map.cell);
+                        went.warnings.extend(sim::cut_free_check(&freed, false));
+                    }
                     went.segments = segments;
                 }
                 self.keep(index, &went, start)
@@ -1336,7 +1351,7 @@ fn num(v: f64) -> String {
 mod tests {
     use super::*;
     use crate::build::tests::{backer_project, project, short_and_long, vcarve_project};
-    use crate::project::{PassDirection, Pattern};
+    use crate::project::{DesignRegion, PassDirection, Pattern, Side};
     use crate::tools::Material;
 
     fn step(id: &str, task: Task) -> Step {
@@ -2206,6 +2221,368 @@ mod tests {
         // Down past the bottom of the stock, which it is drawn open at.
         let (z, _) = at(&t, 1, 20.0, 15.0);
         assert!((z + 2.5).abs() < 0.02, "{z}");
+    }
+
+    /// A contour right through the stock round the shapes `regions`.
+    fn through(id: &str, regions: Vec<u32>, side: Side, tabs: bool) -> Step {
+        Step {
+            region_ids: regions,
+            ..step(
+                id,
+                Task::Contour {
+                    side,
+                    depth: None,
+                    start_depth: 0.0,
+                    tabs,
+                    tool_id: Some("t-endmill".into()),
+                },
+            )
+        }
+    }
+
+    /// The test board, 6 mm thick, with these steps and no other. Open
+    /// lines are added to its shapes from id 5 up.
+    fn board(steps: Vec<Step>, lines: &[Vec<Point>]) -> Project {
+        let mut p = project();
+        p.base.thickness = 6.0;
+        p.steps = steps;
+        for (k, line) in lines.iter().enumerate() {
+            p.design.as_mut().unwrap().regions.push(DesignRegion {
+                open: true,
+                id: 5 + k as u32,
+                color: None,
+                layer: 0,
+                outer: line.clone(),
+                holes: vec![],
+                feature: None,
+            });
+        }
+        p.validate().unwrap();
+        p
+    }
+
+    /// What each step of the list says it cuts free, if anything.
+    fn cut_free_of(t: &Timeline) -> Vec<Option<String>> {
+        t.steps
+            .iter()
+            .map(|s| {
+                let said: Vec<&String> =
+                    s.warnings.iter().filter(|w| w.contains(" cut free, ")).collect();
+                assert!(said.len() <= 1, "{said:?}");
+                said.first().map(|w| w.to_string())
+            })
+            .collect()
+    }
+
+    fn near(found: [f64; 4], expected: [f64; 4], said: &str) {
+        for (f, e) in found.iter().zip(expected) {
+            assert!((f - e).abs() <= 0.2, "{said}: {found:?}, not {expected:?}");
+        }
+    }
+
+    #[test]
+    fn a_contour_through_without_tabs_frees_its_inside_and_with_tabs_nothing() {
+        let p = board(vec![through("c", vec![0], Side::Outside, false)], &[]);
+        let mut cache = Cache::default();
+        let t = timeline_with(&p, &mut cache).unwrap();
+        let said = cut_free_of(&t)[0].clone().expect("the rectangle is cut free");
+        assert!(
+            said.starts_with("One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm:")
+                && said.ends_with("it is loose once cut and can be thrown by the tool."),
+            "{said}"
+        );
+        // A check on the step, and the file is still given.
+        assert!(t.steps[0].problems.is_empty(), "{:?}", t.steps[0].problems);
+        assert!(t.files[0].complete && t.files[0].built.is_some());
+        // Taken through again, it is said as it was, of what is kept.
+        let again = timeline_with(&p, &mut cache).unwrap();
+        assert_eq!(cache.redone, 0);
+        assert_eq!(cut_free_of(&again), cut_free_of(&t));
+        // What the step's own shapes say to do stays as it was.
+        let built = t.steps[0].part.as_deref().unwrap().as_ref().unwrap();
+        assert!(
+            built.before.iter().any(|b| b.starts_with("Hold what the cut frees down with tape")),
+            "{:?}",
+            built.before
+        );
+        assert!(!built.warnings.iter().any(|w| w.contains(" cut free, ")));
+
+        let tabbed = board(vec![through("c", vec![0], Side::Outside, true)], &[]);
+        assert_eq!(cut_free_of(&timeline(&tabbed).unwrap()), [None]);
+    }
+
+    /// The test board with its rectangle drawn from (5, 5) to (55, 35),
+    /// larger than the wood round it, and these steps.
+    fn large_part(steps: Vec<Step>) -> Project {
+        let mut p = board(steps, &[]);
+        p.design.as_mut().unwrap().regions[0].outer =
+            vec![[5.0, 5.0], [55.0, 5.0], [55.0, 35.0], [5.0, 35.0]];
+        p
+    }
+
+    #[test]
+    fn a_part_larger_than_the_wood_round_it_is_what_is_cut_free() {
+        let p = large_part(vec![through("c", vec![0], Side::Outside, false)]);
+        let said = cut_free_of(&timeline(&p).unwrap())[0].clone().expect("the part is cut free");
+        assert!(said.starts_with("One piece is cut free, "), "{said}");
+        near(sim::said_size_and_place(&said), [50.0, 30.0, 30.0, 20.0], &said);
+        // With a hole, the waste in it as well: the part is still the largest.
+        let mut ring = p.clone();
+        ring.design.as_mut().unwrap().regions[0].holes =
+            vec![vec![[20.0, 15.0], [20.0, 25.0], [40.0, 25.0], [40.0, 15.0]]];
+        let said = cut_free_of(&timeline(&ring).unwrap())[0].clone().expect("two pieces");
+        assert!(said.starts_with("2 pieces are cut free, the largest about "), "{said}");
+        near(sim::said_size_and_place(&said), [50.0, 30.0, 30.0, 20.0], &said);
+    }
+
+    #[test]
+    fn a_frame_cut_wholly_away_leaves_one_piece_and_nothing_is_said() {
+        let mut p = board(vec![through("c", vec![0], Side::Outside, false)], &[]);
+        p.design.as_mut().unwrap().regions[0].outer =
+            vec![[1.0, 1.0], [59.0, 1.0], [59.0, 39.0], [1.0, 39.0]];
+        let t = timeline(&p).unwrap();
+        assert!(t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+        assert_eq!(cut_free_of(&t), [None]);
+    }
+
+    #[test]
+    fn a_cut_into_the_board_beside_a_larger_loose_half_frees_only_what_it_parts() {
+        // The board cut in two: the narrower half has less of the edge.
+        // Then most of the other half is cut out round a rectangle, which
+        // leaves less of it than the loose half.
+        let mut p = board(
+            vec![through("saw", vec![5], Side::On, false)],
+            &[vec![[35.0, -2.0], [35.0, 42.0]]],
+        );
+        p.steps.push(through("out", vec![2], Side::Outside, false));
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
+            id: 2,
+            color: None,
+            layer: 0,
+            outer: vec![[5.0, 5.0], [30.0, 5.0], [30.0, 35.0], [5.0, 35.0]],
+            holes: vec![],
+            feature: None,
+        });
+        p.validate().unwrap();
+        let t = timeline(&p).unwrap();
+        let said = cut_free_of(&t);
+        let r = 3.175 / 2.0;
+        let half = said[0].clone().expect("the narrower half is cut free");
+        near(
+            sim::said_size_and_place(&half),
+            [25.0 - r, 40.0, 60.0 - (25.0 - r) / 2.0, 20.0],
+            &half,
+        );
+        let out = said[1].clone().expect("the rectangle is cut free");
+        assert!(out.starts_with("One piece is cut free, "), "{out}");
+        near(sim::said_size_and_place(&out), [25.0, 30.0, 17.5, 20.0], &out);
+    }
+
+    #[test]
+    fn a_board_cut_in_two_leaves_loose_the_part_with_less_of_the_stocks_edge() {
+        // Cut round a corner: the strip along the bottom and the right is the
+        // smaller part, but has more of the edge.
+        let p = board(
+            vec![through("saw", vec![5], Side::On, false)],
+            &[vec![[-2.0, 5.0], [55.0, 5.0], [55.0, 42.0]]],
+        );
+        let said = cut_free_of(&timeline(&p).unwrap())[0].clone().expect("a part is cut free");
+        let r = 3.175 / 2.0;
+        let (w, h) = (55.0 - r, 40.0 - 5.0 - r);
+        near(
+            sim::said_size_and_place(&said),
+            [w, h, w / 2.0, 40.0 - h / 2.0],
+            &said,
+        );
+    }
+
+    #[test]
+    fn a_check_kept_from_last_time_is_said_again_when_a_later_step_changed() {
+        let pocket = Step {
+            region_ids: vec![1],
+            ..step(
+                "p",
+                Task::Pocket {
+                    start_depth: 0.0,
+                    depth: 1.0,
+                    pattern: Pattern::Offset,
+                    direction: PassDirection::Longer,
+                    clearing_tool_ids: vec!["t-endmill".into()],
+                },
+            )
+        };
+        let mut p = board(vec![through("c", vec![0], Side::Outside, false), pocket], &[]);
+        let mut cache = Cache::default();
+        let first = timeline_with(&p, &mut cache).unwrap();
+        assert!(cut_free_of(&first)[0].is_some());
+        if let Task::Pocket { depth, .. } = &mut p.steps[1].task {
+            *depth = 2.0;
+        }
+        let again = timeline_with(&p, &mut cache).unwrap();
+        assert_eq!(cache.redone, 1);
+        assert_eq!(cut_free_of(&again), cut_free_of(&first));
+    }
+
+    #[test]
+    fn a_suppressed_step_between_two_cuts_leaves_the_piece_to_the_second() {
+        let mut left_out = through("left out", vec![1], Side::Outside, false);
+        left_out.suppressed = true;
+        let p = board(
+            vec![
+                through("open", vec![5], Side::On, false),
+                left_out,
+                through("closing", vec![6], Side::On, false),
+            ],
+            &[
+                vec![[8.0, 10.0], [30.0, 10.0], [30.0, 22.0], [8.0, 22.0]],
+                vec![[10.0, 6.0], [10.0, 26.0]],
+            ],
+        );
+        let t = timeline(&p).unwrap();
+        assert!(t.steps[1].suppressed);
+        let said = cut_free_of(&t);
+        assert_eq!(&said[..2], [None, None]);
+        assert!(said[2].is_some());
+    }
+
+    #[test]
+    fn the_waste_in_a_hole_of_a_tabbed_contour_is_one_piece() {
+        let mut p = board(vec![through("c", vec![0], Side::Outside, true)], &[]);
+        p.design.as_mut().unwrap().regions[0].holes =
+            vec![vec![[15.0, 10.0], [15.0, 20.0], [25.0, 20.0], [25.0, 10.0]]];
+        let t = timeline(&p).unwrap();
+        let said = cut_free_of(&t)[0].clone().expect("the waste is cut free");
+        assert!(said.starts_with("One piece is cut free, "), "{said}");
+        // The hole less the tool's width each side, in its middle.
+        let waste = 10.0 - 3.175 * 2.0;
+        near(sim::said_size_and_place(&said), [waste, waste, 20.0, 15.0], &said);
+    }
+
+    #[test]
+    fn two_cuts_that_close_a_loop_between_them_free_a_piece_at_the_second() {
+        let p = board(
+            vec![
+                through("open", vec![5], Side::On, false),
+                through("closing", vec![6], Side::On, false),
+            ],
+            &[
+                vec![[8.0, 10.0], [30.0, 10.0], [30.0, 22.0], [8.0, 22.0]],
+                vec![[10.0, 6.0], [10.0, 26.0]],
+            ],
+        );
+        let t = timeline(&p).unwrap();
+        let said = cut_free_of(&t);
+        assert_eq!(said[0], None);
+        let second = said[1].clone().expect("the loop is closed by the second");
+        let r = 3.175 / 2.0;
+        near(
+            sim::said_size_and_place(&second),
+            [20.0 - 2.0 * r, 12.0 - 2.0 * r, 20.0, 16.0],
+            &second,
+        );
+        // Each alone frees nothing.
+        for (k, id) in ["open", "closing"].iter().enumerate() {
+            let preview = crate::build::preview(&p, id, Part::Pocket).unwrap();
+            assert!(preview.checks.is_empty(), "{k}: {:?}", preview.checks);
+        }
+    }
+
+    #[test]
+    fn a_skin_of_a_tenth_at_the_bottom_joins() {
+        let mut skin = through("c", vec![0], Side::Outside, false);
+        if let Task::Contour { depth, .. } = &mut skin.task {
+            *depth = Some(5.9);
+        }
+        let t = timeline(&board(vec![skin], &[])).unwrap();
+        assert_eq!(cut_free_of(&t), [None]);
+    }
+
+    #[test]
+    fn a_board_cut_straight_in_two_leaves_loose_the_narrower_half() {
+        let p = board(
+            vec![through("saw", vec![5], Side::On, false)],
+            &[vec![[20.0, -2.0], [20.0, 42.0]]],
+        );
+        let t = timeline(&p).unwrap();
+        let said = cut_free_of(&t)[0].clone().expect("a half is cut free");
+        let r = 3.175 / 2.0;
+        near(
+            sim::said_size_and_place(&said),
+            [20.0 - r, 40.0, (20.0 - r) / 2.0, 20.0],
+            &said,
+        );
+    }
+
+    #[test]
+    fn a_glued_plug_is_not_a_piece() {
+        // A plug on a backer glued into both shapes' pockets and faced off;
+        // then the L shape is cut out right through, plug and all.
+        let mut p = backer_project();
+        p.base.thickness = 6.0;
+        p.steps.push(glue_up());
+        p.steps.push(trim(2.0, 8.0));
+        p.steps.push(through("out", vec![1], Side::Outside, false));
+        p.validate().unwrap();
+        let t = timeline(&p).unwrap();
+        for s in &t.steps {
+            assert!(s.errors.is_empty(), "{:?}", s.errors);
+        }
+        let said = cut_free_of(&t);
+        assert_eq!(&said[..3], [None, None, None]);
+        // One piece, the L: the plug in the rectangle hangs on the board.
+        let out = said[3].clone().expect("the L is cut free");
+        assert!(out.starts_with("One piece is cut free, "), "{out}");
+        near(sim::said_size_and_place(&out), [15.0, 30.0, 47.5, 20.0], &out);
+    }
+
+    #[test]
+    fn an_entry_that_cuts_nothing_through_is_not_searched() {
+        let pocket = |id: &str, region: u32| Step {
+            region_ids: vec![region],
+            ..step(
+                id,
+                Task::Pocket {
+                    start_depth: 0.0,
+                    depth: 2.0,
+                    pattern: Pattern::Offset,
+                    direction: PassDirection::Longer,
+                    clearing_tool_ids: vec!["t-endmill".into()],
+                },
+            )
+        };
+        let searches = || sim::SEARCHES.with(|s| s.get());
+        let p = board(vec![pocket("a", 0), pocket("b", 1)], &[]);
+        let before = searches();
+        let t = timeline(&p).unwrap();
+        assert_eq!(searches(), before);
+        assert_eq!(cut_free_of(&t), [None, None]);
+        // One that goes right through is.
+        let p = board(vec![pocket("a", 0), through("c", vec![1], Side::Outside, false)], &[]);
+        let before = searches();
+        timeline(&p).unwrap();
+        assert!(searches() > before);
+    }
+
+    #[test]
+    fn loose_inserts_are_cut_free_of_their_board_and_said_on_their_file() {
+        // The flat inlay's inserts, cut out without tabs: the rectangle and the L.
+        let t = timeline(&project()).unwrap();
+        let checks = &t.parts[0].checks;
+        assert_eq!(checks.len(), 1, "{checks:?}");
+        assert!(
+            checks[0].starts_with("2 pieces are cut free, the largest ")
+                && checks[0].contains(" mm on its board: they are loose"),
+            "{checks:?}"
+        );
+        // The pocket cuts nothing free.
+        assert_eq!(cut_free_of(&t), [None]);
+        // With tabs, they stay on their board.
+        let mut tabbed = project();
+        if let Task::Flat { tabs, .. } = &mut tabbed.steps[0].task {
+            *tabs = true;
+        }
+        assert_eq!(timeline(&tabbed).unwrap().parts[0].checks, Vec::<String>::new());
     }
 
     /// What the work of `work` reports, with what it gives.

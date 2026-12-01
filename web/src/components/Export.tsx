@@ -9,7 +9,7 @@ import { FILES, buildBegins, joinedFile, recordBuilt, stockCalledOff } from "../
 import { changedMark, changedNotes } from "../model/built";
 import { useChangedSteps } from "./ModelCuts";
 import { partName } from "./OutputPanel";
-import { aboutTime, formatMinutes } from "./fileStatus";
+import { aboutTime, fileChecks, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
 
@@ -55,7 +55,8 @@ function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       type: inlay.task.type,
       stats: found.built?.stats ?? null,
       errors: found.errors,
-      warnings: [],
+      // What the simulation on its board found: the pieces it cuts free.
+      warnings: fileChecks([], found.checks),
       problems: found.problems.length,
     });
   };

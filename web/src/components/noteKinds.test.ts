@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, kindOf } from "./noteKinds";
+import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, isCutFree, kindOf } from "./noteKinds";
+import { KINDS, OTHER } from "./BeforeCut";
+import { cleanStatus } from "./fileStatus";
 
 // Sentences as the core writes them (crates/inlay-core/src/build.rs and timeline.rs).
 const SAID_CHECKS: [string, string][] = [
@@ -32,6 +34,9 @@ const SAID_CHECKS: [string, string][] = [
   // A tied chamfer's round bit in the corners of an edge (slice 3.6's mends).
   ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of wood: a round bit does not reach into a corner.", "Left in the corners"],
   ["0.6 mm² of the rounding of shape 9 is left in its corners, up to 0.3 mm of wood: a round bit does not reach into a corner.", "Left in the corners"],
+  // What the simulation finds cut free, of the stock and of a board of its own (crates/inlay-core/src/sim/mod.rs, slice 4.0).
+  ["One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.", "Cut free"],
+  ["2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: they are loose once cut and can be thrown by the tool.", "Cut free"],
 ];
 
 const SAID_NOTES: [string, string][] = [
@@ -126,6 +131,29 @@ describe("messages by kind", () => {
     const texts = ["Something new.", "Something else."];
     expect(byKind(texts, CHECKS, OTHER_CHECK).map((g) => g.title)).toEqual(["Check"]);
     expect(byKind(texts, CHECKS, OTHER_CHECK, true).map((g) => g.title)).toEqual(texts);
+  });
+
+  it("counts a piece cut free as a check of its own, and leaves what to do before cutting as it was", () => {
+    const freed = "One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.";
+    const many = "12 pieces are cut free, the largest about 3 by 2 mm, with its middle at X 1 Y 1 mm: they are loose once cut and can be thrown by the tool.";
+    expect(checkCount([freed])).toBe(1);
+    expect(checkCount([freed, many])).toBe(1);
+    expect(checkCount(["The outlines are too short for tabs, so none are left.", freed])).toBe(2);
+    expect(cleanStatus(checkCount([freed])).text).toBe("▲ 1 thing to check. The simulation found no problems.");
+    // The line of what to do, from the step's own shapes, is no check.
+    const tape = "Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass.";
+    expect(kindOf(tape, CHECKS, OTHER_CHECK)).toBe(OTHER_CHECK);
+    expect(kindOf(freed, KINDS, OTHER).title).toBe("Before cutting");
+  });
+
+  it("tells what the simulation says of pieces cut free from every other sentence, also after a step's name", () => {
+    const freed = "One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.";
+    expect(isCutFree(freed)).toBe(true);
+    expect(isCutFree(`Outline: ${freed}`)).toBe(true);
+    expect(isCutFree("3 pieces are cut free, the largest about 3 by 2 mm, with its middle at X 1 Y 1 mm on its board: they are loose once cut and can be thrown by the tool.")).toBe(true);
+    expect(isCutFree("The wood stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the wood at once.")).toBe(false);
+    expect(isCutFree("Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass.")).toBe(false);
+    for (const [sentence, title] of SAID_CHECKS) expect(isCutFree(sentence)).toBe(title === "Cut free");
   });
 
   it("counts a file's checks as the lines its card shows", () => {

@@ -113,6 +113,7 @@ Thresholds and tolerances that a user has no reason to turn.
 | Floor and wall bands | `analysis.rs` | 0.01 to 0.02 mm | Sort cells into floor, wall and full height. |
 | Problems listed | `sim/mod.rs` | 50 | The list of simulation problems stops there. |
 | Corner-rounding bit | `sim/mod.rs` | 16 samples | How finely its profile is sampled on a sloped move. |
+| A piece cut free | `sim/mod.rs` `NARROWEST`, `THROUGH` | 2 cells; 0.0001 mm | A loose piece no wider than two cells anywhere is a sliver and is not said; wood no thicker than this over the stock's bottom is cut right through. |
 | Flat inlay checks | `build.rs` | 0.01 mm, 0.01 mm²; 0.2 %; 0.5 mm² | Overlap that is ignored, the "cannot follow the drawing" warning, and wood left between inserts on a backer, which is an error. |
 
 **Feeds model.** `feeds.rs` holds a table of nine material classes with about fourteen

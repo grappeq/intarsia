@@ -23,6 +23,7 @@ import type {
   Step,
   StepType,
   StockTimeline,
+  TimelineStep,
   Task,
   Tool,
   ToolKind,
@@ -98,6 +99,8 @@ import {
   type Timeline,
 } from "../state/store";
 import { hasUnsaved } from "../state/unsaved";
+import { fileChecks } from "../components/fileStatus";
+import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
 import { packed, unpacked } from "../storage/modelFile";
 import { bringModel } from "../model/bring";
@@ -785,15 +788,16 @@ const firstProblems = (problems: { line: number; message: string }[]) => ({
     : {}),
 });
 
-function describeBuilt(built: Built) {
+/** A made file, as an agent is told it. `checks`: what its simulation found worth checking, said after its own warnings. */
+function describeBuilt(built: Built, checks?: string[]) {
   return {
     fileName: built.fileName,
     board: built.stock,
     ...describeStats(built.stats),
     /** What to do before the file is run. */
     before: built.before,
-    /** What may not come out as drawn or meant. */
-    warnings: built.warnings,
+    /** What may not come out as drawn or meant, and the pieces the simulation finds it cuts free. */
+    warnings: fileChecks(built.warnings, checks),
     /** What the file does as asked: worth knowing, asking for nothing. */
     notes: built.notes,
     ...(built.flatFit ? { fit: built.flatFit } : {}),
@@ -881,7 +885,7 @@ function describeTimeline(result: StockTimeline, project: Project) {
       name: name(part.stepId),
       errors: part.errors,
       ...firstProblems(part.problems),
-      ...(part.built ? describeBuilt(part.built) : {}),
+      ...(part.built ? describeBuilt(part.built, part.checks) : {}),
     })),
   };
 }
@@ -2395,7 +2399,7 @@ export const COMMANDS: Command[] = [
     name: "step_build",
     title: "Make and simulate one step's files",
     description:
-      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
+      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
       const state = host.state();
@@ -2437,7 +2441,7 @@ export const COMMANDS: Command[] = [
       const part = (preview: PocketPreview | undefined) =>
         preview
           ? {
-              ...describeBuilt(preview.built),
+              ...describeBuilt(preview.built, preview.checks),
               ...firstProblems(preview.problems),
             }
           : undefined;
@@ -2466,7 +2470,7 @@ export const COMMANDS: Command[] = [
     name: "timeline_build",
     title: "Take the stock through the list",
     description:
-      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
+      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({}),
     run: async (_input, host) => {
       // Asked to build: its files are generated, and what each tied step cut is recorded.
@@ -2518,10 +2522,14 @@ export const COMMANDS: Command[] = [
       const made: unknown[] = [];
       const notMade: unknown[] = [];
       const withheld: unknown[] = [];
+      // `checks`: what the simulation found worth checking, as the steps of the file or its board say it.
+      // Of the steps' warnings only what they cut free belongs to the file: the rest is of how each step went on the stock.
+      const cutFreeOf = (steps: TimelineStep[]) => steps.flatMap((s) => s.warnings).filter(isCutFree);
       const put = (
         built: Built,
         steps: string[],
         problems: { line: number; message: string }[],
+        checks?: string[],
       ) => {
         if (problems.length > 0 && input.withProblems !== true) {
           withheld.push({
@@ -2534,7 +2542,7 @@ export const COMMANDS: Command[] = [
         files.push({ name: built.fileName, text: built.gcode });
         made.push({
           steps,
-          ...describeBuilt(built),
+          ...describeBuilt(built, checks),
           ...firstProblems(problems),
         });
         return true;
@@ -2562,7 +2570,7 @@ export const COMMANDS: Command[] = [
           file.complete &&
           file.built
         ) {
-          if (put(file.built, names, file.problems)) given.push(...picked.map((s) => s.stepId));
+          if (put(file.built, names, file.problems, cutFreeOf(picked))) given.push(...picked.map((s) => s.stepId));
           continue;
         }
         // Less than the whole stretch: its picked steps are joined into a file of their own.
@@ -2573,6 +2581,7 @@ export const COMMANDS: Command[] = [
               await core.call("exportSteps", project, ids),
               names,
               picked.flatMap((s) => s.problems),
+              cutFreeOf(picked),
             )
           )
             given.push(...ids);
@@ -2585,7 +2594,7 @@ export const COMMANDS: Command[] = [
           if (wanted && !wanted.has(part.stepId)) continue;
           const inlay = project.steps.find((j) => j.id === part.stepId);
           const what = `${name(part.stepId)}, ${inlay ? partName("plug", inlay) : "plug"}`;
-          if (part.built) put(part.built, [what], part.problems);
+          if (part.built) put(part.built, [what], part.problems, part.checks);
           else notMade.push({ step: what, errors: part.errors });
         }
       }

@@ -839,6 +839,8 @@ export interface PocketPreview {
   built: Built;
   /** Problems found while simulating, each with its G-code line. */
   problems: { line: number; message: string }[];
+  /** What is worth checking that the simulation found, apart from the file's own warnings: the pieces it cuts free. Missing from a core older than it. */
+  checks?: string[];
   /** Height-map cell size, mm. */
   cell: number;
   nx: number;
@@ -860,6 +862,7 @@ export interface TimelineStep {
   problems: { line: number; message: string }[];
   /** Why the step could not be done. The stock is then left as it was. */
   errors: string[];
+  /** Things worth checking about how the step went, among them the pieces it cuts free of the stock. */
   warnings: string[];
   /** A glue-up: where the part rests, how much higher that is than designed, and how far it stands above the surface, mm. */
   seat: { height: number; proud: number; above: number } | null;
@@ -901,7 +904,14 @@ export interface StockTimeline {
   /** The files for the stock, in the order they are run. */
   files: StockFile[];
   /** The plug or insert file of every inlay, in the order of the list: each is cut from a board of its own. */
-  parts: { stepId: string; built: Built | null; errors: string[]; problems: { line: number; message: string }[] }[];
+  parts: {
+    stepId: string;
+    built: Built | null;
+    errors: string[];
+    problems: { line: number; message: string }[];
+    /** What is worth checking that the simulation on its own board found: the pieces it cuts free. Missing from a core older than it. */
+    checks?: string[];
+  }[];
   steps: TimelineStep[];
   /** The fresh stock, then the stock after each step: height per cell, and whose wood it is in (0 the stock, else a number into `glued`, from 1). Where a cell is in glued-in wood, `unders` has the height of that wood's underside and `floors` the surface it was put on; NaN elsewhere. */
   snapshots: { heights: Float32Array; owners: Uint8Array; unders: Float32Array; floors: Float32Array }[];

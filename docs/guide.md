@@ -1067,6 +1067,20 @@ checks them. For each file the panel shows:
 - **Before cutting** (amber marks): what the file asks of you before it is run, such as
   a spoilboard to put under the board, a part to hold down with tape or clamps to keep
   clear;
+- **Cut free**, among what to check: a piece of the board that the simulated file cuts
+  loose, wood or waste, with how many there are and, of the largest, its size and the
+  middle of its box, in the drawing's millimetres (on a plug's or an insert's board, in
+  that board's). A loose piece can be thrown by the tool or break it, so such a cut is
+  one to make knowingly: it is said also where the step is set to cut loose, as a plug
+  without tabs, inserts cut loose or a contour with its tabs off, beside the line under
+  "Before cutting" that says to hold it down with tape. In the stock step by step the
+  same is said on the line that cuts the piece free, also where two lines free it between
+  them. The board, which is not said to be loose, is the piece that has the most of the
+  stock's edge, since that is where it is held, so a part cut out of a narrow frame is the
+  piece said, not the frame; where no piece reaches the edge it is the largest. The size
+  is about right, to the simulation's grid, a tenth or two of a millimetre on a usual
+  board. A hair-thin sliver, under about 0.1 to 0.4 mm wide, is not said, and a glued-in
+  plug hangs on the board;
 - **Notes** (grey marks): what the file does as it was asked to, such as how many tabs
   are left, how a drill pecks or which row a tool runs.
 
