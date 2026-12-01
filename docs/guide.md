@@ -965,6 +965,80 @@ backer is gone, with all of the blank around the shapes, and the plug stands tha
 A glue-up is also where the machine stops, so no file goes across one: what is cut before
 it and what is cut after it are always separate files.
 
+#### Checking the stock against the model
+
+Whenever the stock is worked out (the tab **Stock, step by step**, a click on a part's card,
+or an agent's `timeline_build`), it is held against each part in it, after every line of the
+list. Where the wood stands higher than the part, wood is **left**; where it lies lower, the
+part is **cut into**. Each cell is held against the highest and the lowest of itself and its
+eight neighbours, so that a cell at a wall or at the part's edge, where a neighbour is off the
+part or on the wall, is not called cut into. Nothing under the **smallest difference said** is told:
+0.05 mm unless you set another, from 0.01 to 1 mm, in the field "Smallest difference said"
+at the foot of **3D models**. It is part of the project, one step to undo, and left out of
+the file while it is 0.05. A part is checked on the grid the stock is simulated on, whose cells are from 0.05 to about
+0.2 mm: a rib or a way through narrower than some three cells has nothing left to compare.
+
+A part's card says what the list came to, and only what there is to say. A line that leads
+to the stock or the drawing is a link; a longer sentence is there when you point at it:
+
+- "The stock is not worked out yet", "Cancelled: the stock is not worked out", "The stock
+  could not be worked out" and "The project has changed since the stock was worked out",
+  each with the button that works it out. Numbers of an older stock are not given as
+  current.
+- "Not checked: file not here", "no map", "no room" or "higher than the stock": the part
+  has nothing to compare, and the reason is on hover.
+- "▲ Cut into by "Pocket 2": up to 0.2 mm": a step tied to the model took wood from the
+  part. That is a fault, and the file is still given.
+- "Cut into by "Engrave", a drawn step: up to 1.0 mm": an inlay or an engraving over the
+  part, as you drew it. It is no fault and no check.
+- "▲ Cut into, by no step known: up to 0.3 mm": the stock stands below the part where no
+  step named above accounts for it.
+- "Wood left: up to 5.0 mm in 3 places": what no step has cut yet. It is no error by
+  itself; the places are those that hang together.
+- "On sloped or curved faces: up to 2.0 mm": nothing cuts those yet, so they are left to
+  the cut to the model that is to come.
+- "Outline not cut" or "Outline still held in 4 places": the wood beside the outline is not
+  cut down to the part's bottom, nowhere or in those places, and the part is held to the
+  stock there. A free outline says nothing.
+- "3 shapes not cut, 1 partly cut": the part's other shapes, ways through among them. Not
+  cut is untouched or nearly; partly cut is some of it. The kinds are on hover.
+- "▲ Overlaps "Wedge": 30.5 mm²", on both parts: they hold the same wood seen from above.
+- "The stock is as the model has it", where there is nothing to say.
+
+A click on a line about a cut or wood left shows the stock in 3D at that step with the
+colours on. A click on a shapes line leaves the drawing's editing and lights the shapes up.
+
+**Against the model**, a tick above the stock's 3D view, colours the wood of each part by
+the difference at the line shown: blue where wood is left, violet where it is left on
+sloped or curved faces, red where a step tied to the model cut into the part, yellow where
+a drawn step did. The colour is weaker at the smallest difference said and full at 0.5 mm,
+or at twice the smallest where that is more. The glued-in wood of a plug or an insert is
+coloured on its top. A legend names them, and pointing at the board reads the number there,
+"left 0.30 mm" or "cut into 0.20 mm", also without the dimensions shown. The tick is in the
+address, as `…/stock/<n>/against`, and is offered only where the stock was held against a
+part.
+
+What it does not see: where a wall stands (a pocket cut a tenth too wide is not seen, as
+only its floor and what is beside its walls are compared); the part's undersides, which
+cannot be seen from above; a tab from wood that was forgotten; and which line of a file
+cut into the part, since only the step is named. Wood that a step cuts free is not counted
+as left. A piece of the stock cut right through all round is a check of its own, on the
+line that frees it.
+
+In the 3D view a cut into a part that goes right through the stock shows as the hole it
+is, with no colour: there is no wood there to colour. The part's card and the step's own
+check say such a cut, and an agent's picture from above draws it.
+
+An agent is told what the card says, in data and at more length, by `timeline_build` and by
+`stock_render` at the end of the list (`againstModels`): for each part what a step tied to
+the model took out of it (a fault, to be reported to you), what a drawn step took (what you
+drew), what stands below the part now and a cut no step accounts for (a fault too), the wood
+left and where, the places, and the worst shapes, in bounded lists with the counts of the
+rest. `stock_render` at an earlier point says what the stock holds over each part there, and
+with `against` draws the difference in the same colours. An agent sets the smallest
+difference with `check_set`. `project_get` says what the last stock found of each part,
+and whether that is out of date, failed or not worked out.
+
 ### The stock, step by step
 
 Every line of the list has a grip: drag it to put the list in the order to cut in, or
@@ -1028,15 +1102,8 @@ the buttons is what happened at the line that is shown. The view keeps its angle
 step. "Show tool path" draws the path of the line that is shown, with the line numbers of
 its file.
 
-Where a part of a 3D model is checked, **Against the model** colours the stock by how it
-differs from the part at the line shown: blue where wood is left, violet where it is left
-on a sloped or curved face (nothing cuts those yet), red where a step tied to the model
-cut into the part, yellow where a drawn step did, as an inlay or an engraving over it.
-The stronger the colour, the more: from the smallest difference said (0.05 mm unless the
-project sets another) up to 0.5 mm, or twice the smallest where that is more. The glued-in
-wood of a plug or an insert is coloured on its top too. The legend names the colours, and
-pointing at the board reads the number there, such as "left 0.30 mm". The tick is in the
-address, as `…/stock/<n>/against`.
+Where a part is checked, the tick **Against the model** colours the stock by how it differs
+from the part: see "Checking the stock against the model", above.
 
 - A plug is put where the fit check puts it: turned over and lowered until it touches.
   The line under the buttons says how far it stands above the surface, and how much

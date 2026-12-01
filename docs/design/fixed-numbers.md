@@ -24,7 +24,8 @@ has it.
 | Relief stays below the face | | "Finer points". `reliefKeep`, default 0.5 mm. |
 | Face judged below the surface | | "Finer points". `trimDepth`, default 0.1 mm. |
 | A chamfer's tip clearance | | The chamfer panel. `tipClearance`, default 0.2 mm. |
-| Smallest difference from a part said | Wood left on a 3D model's part, or cut into it, under this is not said. | The project's `check.smallest`, default 0.05 mm, from 0.01 to 1 mm. Its field in the panel comes with slice 4.4 of the 3D plan. |
+| Smallest difference from a part said | Wood left on a 3D model's part, or cut into it, under this is not said. | The project's `check.smallest`, default 0.05 mm, from 0.01 to 1 mm. Its field, "Smallest difference said", is at the foot of the panel's 3D models, and an agent sets it with `check_set`. |
+| What an agent is told of the check | The answers are bounded: the worst 20 shapes of a part not cut or not cut through, at most 3 places of a held wall, 5 of the largest places of wood left, and 10 overlaps, with the counts of what is left out. | Fixed in `web/src/agent/check.ts`: `SHAPES_MOST`, `WALL_PLACES_MOST`, `OVERLAPS_MOST`. |
 
 Spindle power stays fixed at 200 W: it is the same on the Carvera and the Carvera Air,
 the only machines the app writes for.

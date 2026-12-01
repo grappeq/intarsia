@@ -187,7 +187,18 @@ stage leaves this list when its lines there are all ticked. In the order propose
   with heights, and a pocket, a contour, a drilling and a chamfer on them take their
   heights from the model, each shape cut to its own. Built. What is left of it is the
   owner's: a first part cut on the machine and measured against the drawing.
-- Stage 4: the stock as cut is checked against the model.
+- Stage 4: the stock as cut is checked against the model. Built. Whenever the stock is
+  worked out, it is held against each placed part after every line of the list: wood left
+  and cuts into the part, level and sloped faces apart, the places, each shape of the part
+  cut, partly cut or not, the outline and the ways through by the wood beside them, parts
+  that overlap, and a piece cut free as a check of its own. A cut by a step tied to the
+  model is a check on the step, the card and the file's list, and a cut by a drawn step is
+  said plainly. The part's card says it in a few lines, the stock's 3D view colours it
+  ("Against the model", in the address), the smallest difference said is a setting of the
+  project, and an agent is told it and can draw it. Nothing of it has been tried on the
+  machine. What is left of it is the owner's: the first part cut from a STEP file, held
+  against the stock as it comes out. Cut to the model on sloped and curved faces waits for
+  stage 5.
 - Stages 5 to 7, which can wait or be dropped: what those operations cannot make is
   cleared "to the model" by levels and finished with a ball end mill.
 - Stage 8: holder and Z travel.

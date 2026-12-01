@@ -6,6 +6,7 @@
 import type { Project } from "../core/types";
 import { isHole } from "../components/holes";
 import { isInlay, regionOwners, stepColor, stockColor } from "../state/model";
+import { againstColour, blendHex, thinAgainst } from "../components/against";
 
 const round = (n: number) => n.toFixed(2);
 
@@ -109,6 +110,52 @@ export interface Relief {
   owners?: Uint8Array;
   colors: string[];
   thickness: number;
+  /** The difference from the parts, per cell as the heights are: laid over the wood in the page's own colours. */
+  against?: { diff: Float32Array; bits?: Uint8Array; smallest: number };
+}
+
+const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+
+/**
+ * Lays the difference over a picture already drawn, `data` being its RGBA pixels, `width` × `height`, the top row the far edge. The
+ * difference is thinned to the picture's size as the 3D view thins its own, the worst of a block (a cut into a part wins), so that
+ * a single cell is not washed into the wood by smoothing; a pixel it colours is opaque, also where the stock is cut right through
+ * there (then over `holeBase`), since a fault in a hole is the one to see.
+ */
+export function overlayAgainst(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  against: { diff: ArrayLike<number>; bits?: ArrayLike<number>; smallest: number },
+  nx: number,
+  ny: number,
+  holeBase: [number, number, number],
+): void {
+  const map = thinAgainst(against.diff, against.bits, nx, ny, width < nx || height < ny ? Math.ceil(Math.max(nx / width, ny / height)) : 1);
+  if (!map) return;
+  for (let Y = 0; Y < height; Y++) {
+    // The picture's top row is the far edge: the grid's highest row.
+    const row = Math.min(map.dy - 1, Math.floor(((height - 1 - Y) * map.dy) / height));
+    for (let X = 0; X < width; X++) {
+      const k = row * map.dx + Math.min(map.dx - 1, Math.floor((X * map.dx) / width));
+      const i = (Y * width + X) * 4;
+      const clear = data[i + 3] === 0;
+      if (!againstColour(map.diff[k], map.bits[k], against.smallest)) continue;
+      const [r, g, b] = againstPixel(clear ? holeBase : [data[i], data[i + 1], data[i + 2]], map.diff[k], map.bits[k], against.smallest);
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = 255;
+    }
+  }
+}
+
+/** A pixel with the colour of a difference laid over it, as the stock's 3D view lays it over the wood (components/against.ts); the pixel as it is where nothing is said. */
+export function againstPixel(base: [number, number, number], diff: number | undefined, bits: number | undefined, smallest: number): [number, number, number] {
+  const said = againstColour(diff, bits, smallest);
+  if (!said) return base;
+  const [r, g, b] = rgb(blendHex(`#${hex2(base[0])}${hex2(base[1])}${hex2(base[2])}`, said.colour, said.mix));
+  return [r, g, b];
 }
 
 /**
@@ -146,12 +193,14 @@ export function reliefPng(
       const lit = (gx * 0.41 - gy * 0.41 + 0.82) / length;
       const depth = Math.max(0, Math.min(1, -h / deepest));
       const shade = (1 - 0.4 * depth) * (0.45 + 0.67 * lit);
-      const [r, g, b] = colors[owners?.[y * nx + x] ?? 0] ?? colors[0];
+      const own = colors[owners?.[y * nx + x] ?? 0] ?? colors[0];
+      const [r, g, b] = own;
       // The top row of the picture is the far edge of the board.
       const i = ((ny - 1 - y) * nx + x) * 4;
-      pixels.data[i] = Math.max(0, Math.min(255, r * shade));
-      pixels.data[i + 1] = Math.max(0, Math.min(255, g * shade));
-      pixels.data[i + 2] = Math.max(0, Math.min(255, b * shade));
+      const lit0: [number, number, number] = [Math.max(0, Math.min(255, r * shade)), Math.max(0, Math.min(255, g * shade)), Math.max(0, Math.min(255, b * shade))];
+      pixels.data[i] = lit0[0];
+      pixels.data[i + 1] = lit0[1];
+      pixels.data[i + 2] = lit0[2];
       pixels.data[i + 3] = isHole(h, thickness) ? 0 : 255;
     }
   }
@@ -164,6 +213,11 @@ export function reliefPng(
   if (!out) throw new Error("This browser gave no canvas to draw on.");
   out.imageSmoothingEnabled = width < nx;
   out.drawImage(small, 0, 0, width, height);
+  if (relief.against) {
+    const picture = out.getImageData(0, 0, width, height);
+    overlayAgainst(picture.data, width, height, relief.against, nx, ny, colors[0]);
+    out.putImageData(picture, 0, 0);
+  }
   return { data: large.toDataURL("image/png").split(",")[1], width, height, lowest, highest, through };
 }
 
