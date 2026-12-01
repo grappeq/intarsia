@@ -1266,7 +1266,8 @@ and "changed since generated" come after.
 - How large projects become with a model's shapes on curved parts, given 50 kept for undo
   and the project sent with every core call. Thinning should keep it to hundreds of KB; it
   was not measured.
-- Two parts that overlap cut into each other with nothing said until stage 4.
+- Two parts that overlap cut into each other with nothing said until stage 4: see (g)
+  under [Stage 4, for the owner to decide](#stage-4-for-the-owner-to-decide).
 - What stage 5 needs of a `surface`. Version 6 gives it a `top` and a `floor` and nothing
   more; if cutting to the model needs more of it in the file, the version is raised once
   more.
@@ -1334,6 +1335,348 @@ and "changed since generated" come after.
 
 All of (a) to (f) are settled, and with them the slices are agreed by the owner on
 2026-11-30, who asked for them to be built.
+
+## Stage 4 in slices
+
+Proposed on 2026-12-01. The owner answered the same day what is gathered under
+[Stage 4, for the owner to decide](#stage-4-for-the-owner-to-decide), and asked for two
+things more: a warning when a piece is cut free, and the smallest difference as a
+setting of the project. Every question there is settled, and the owner has not yet asked
+for the stage to be built. It comes from a reading of the code as stage 3
+left it, against [The model as a height map](#the-model-as-a-height-map) and the
+checklist's lines for stage 4. Nothing of it is built. Sizes are estimates of changed
+lines, with their tests.
+
+### What the code says of the check
+
+- **The core has no model while the stock is taken through the list.** `timeline_with`
+  reads only the project. A part's triangles are held by the page's core worker
+  (`given`, by fingerprint) and handed to each call that needs them; they go with the
+  worker when work is called off, and are given again on `NOT_GIVEN`.
+- **One grid for the whole stock.** `cell_for(w, h, 2_000_000, 0.05)`: 0.13 to 0.18 mm on a
+  board of usual size. `HeightMap` holds a height at each cell's centre, 0 at the stock's
+  top and negative below it. It has no bottom: a cut past the bottom is only lower, down
+  to `thickness + through`. A model's heights are millimetres above the stock's bottom,
+  so the thickness is taken off them.
+- **The page gets the stock thinned.** A `Snapshot` has at most 600 cells a side, the
+  deepest cell of each block. The stock as simulated is kept in the private `Cache`, and
+  only after the last 24 steps. So the check is made in the core, on the full grid, as
+  the list is gone through, and what it found is handed on thinned.
+- **What a step came to is kept by a key** of the project without its steps, the models'
+  places among it, and of the steps up to it. A part that is moved does the whole list
+  anew. A check kept with a step's outcome is then never stale, if the key also says
+  which parts' maps were at hand.
+- **Nothing makes a height map of triangles.** `holes::Solid::top_at`, the highest of the
+  part over a point, is there for tests only: it is what the new map is held against.
+- **A drill is simulated with its point** (`ToolProfile`, a V of 118 degrees unless the
+  tool says otherwise), so a hole that ends in a point compares true.
+- **The simulation does not know what falls out.** The slug of a window cut round with a
+  contour, and the waste round a part cut free, stand in the map as before. The build
+  names what a contour cuts free, in its notes; the map does not drop it.
+- **Two maps are compared in one place only:** `analysis::fit`, for a V-carve inlay. Its
+  answer, grids of numbers for each cell and a report of a few numbers beside them, is
+  the form for the check's answer. `FitView.tsx` draws it from above.
+- **The 3D view colours by depth and by whose wood** (`Viewer3D.tsx` `buildStock`). It
+  takes no number for each cell, has no legend but the tools', and says the height under
+  the pointer only with "Show dimensions". A part is drawn over the wood, seen through.
+- **The part's card** (`ModelsPanel.tsx`) shows marks from `modelChecks`, which reads the
+  project alone, and from the notes that come with the shapes (`notes.ts`). What cannot
+  be seen from above is one area for the part; which faces they are is worked out in
+  `edges.rs` (`all_unreached`) and not handed on.
+- **The stock is worked out when it is asked for:** when "Stock, step by step" or Export
+  is first shown, by "Work it out again", and by an agent's `timeline_build` or
+  `stock_render`. It is out of date when the project is another than it was made from.
+- **Cautions are sentences.** A file's are `before`, `warnings` and `notes`; a step's in
+  the list are `problems`, `errors` and `warnings`. The page sorts them into marks by
+  their words (`noteKinds.ts`).
+- **An agent's pictures are drawn by the page**, from above (`render.ts` `reliefPng`).
+  They show neither parts nor a difference.
+- **A piece that comes loose is said from the step's own shapes, as something to do.**
+  A contour right through without tabs, the waste in a hole of a tabbed contour, a
+  pocket right through all round, a plug and the waste of a loose insert each put "Hold
+  … down with tape" among `before` (`freed` in `build.rs`). It is not a check, and it
+  does not see a piece that two steps free between them, nor say where the piece is or
+  how large.
+- **A project's own settings are fields of `Project`** (`base`, `machine`, `setup`), read
+  with a default where a file lacks them; a field an app does not know is passed over.
+  So a setting of the check needs no new version: an older app has no check to set.
+- **Nothing the check finds is kept in the project file.** Version 6 stays.
+
+### How the check is built
+
+**The model's map.** New `crates/inlay-core/src/against.rs`. A `ModelMap` is one placed
+part on the stock's grid, kept only over the part's box:
+
+- at each cell's centre the top of the part, the highest of its triangles over that
+  point, and nothing where the part is not;
+- whether the part's top there is level or sloped, by the triangle's own direction and
+  the limits `model.rs` has for upright and level;
+- from those, the highest and the lowest of the cell and its eight neighbours: the model
+  moved a cell to every side. The lowest is nothing where a neighbour is off the part;
+- the cells inside the part's outer edge that hold nothing of it: its ways through.
+
+It is made triangle by triangle, over the cells under each. A map hangs on the model's
+file, the body, the part's place and the grid, and is kept under a key of those.
+
+**The comparison.** At a cell over the part, wood is left by the stock's height less the
+highest of the nine, and the part is cut into by the lowest of the nine less the stock's
+height. So a wall that falls between two cells gives neither, and at the part's edge
+nothing counts as cut into.
+
+**From how small a difference.** A setting of the project, as the owner decided: 0.05 mm
+unless the project says otherwise, left out of the file while it is that, and no smaller
+than 0.01 mm, since a part's curved faces are themselves read to 0.01 mm (`DEFLECTION`
+in the page's reader). On a level floor the heights are exact whatever the grid, so a
+finer number holds there; on a slope the nine cells give a cell's rise of slack, which
+the number does not take away. It is set in the panel's section of 3D models, and by an
+agent.
+
+**While the list is gone through.** `timeline_with` is given the maps of the project's
+parts and compares after every entry of the list, on the full grid:
+
+- what the stock holds over the part then: the most left and where;
+- what this entry cut into the part: only cells it lowered itself, so that every cut
+  into a part has the step that made it, and whether that step is tied to the model.
+
+The end of the list is the last of these. A part whose map is not at hand, its file not
+read or not kept here, is said to be unchecked, and the rest is checked.
+
+**Wood that is cut free.** The map does not drop it, so the check does not count it:
+
+- wood is counted as left only over the part itself;
+- a wall that goes down to the part's bottom, the outline and each way through, is
+  judged by the wood beside it: the second and third cell out from the wall. Where the
+  stock there is down to the part's bottom the wall is free; a stretch where it is not
+  is a place where the part is held. Whether that is a tab is not judged;
+- what stands further out, in a window or round the part, is not looked at.
+
+**A piece cut free is a check.** Asked for by the owner on 2026-12-01: a loose piece of
+stock, wood or not, can be thrown by the tool or break it, so that such a cut is only
+ever made knowingly. It is found on the simulated stock and needs no model:
+
+- after an entry of the list, the wood that is not cut right through is taken as pieces
+  that hang together. A tab, a skin left at the bottom and a glued plug each join. The
+  largest piece is the board; every other that this entry made is a piece cut free;
+- each is said on the step that freed it, and so on its file, as a check: how many,
+  and of the largest its size and where. What is narrower than two cells is dropped;
+- it is looked for only where an entry cut right through somewhere, so that most
+  entries cost nothing;
+- the same is done where a step is simulated alone, so that its own card says it;
+- "Hold … down with tape" stays among what to do before cutting, from the step's
+  shapes as now. The check says that a piece comes loose; that line says what to do.
+
+In the check against the model, a part's outline or way through that is free all round
+is such a piece and has this check; the model's check does not say it a second time.
+
+**What is named.**
+
+- **Places.** Wood left that hangs together is one place, with its area, its most and
+  where. They are given largest first. A corner a round bit leaves is such a place.
+- **Shapes.** Each shape of the part in the drawing is cut, cut in part or not cut: an
+  area by the cells of its own floor, a blind hole by its bottom, a bevel or a rounding
+  by its own cells, the outline, a way through and a hole right through by the wood
+  beside the wall. This is "faces no step reaches", said of what the user can choose.
+- **Sloped and curved faces.** What stands on cells where the part's top is sloped is
+  counted apart: nothing cuts those before stage 5.
+- **Parts that overlap.** Cells that two parts both hold: the area and where.
+
+Stage 3 left to this stage the word that an area's walls are not upright: it is the wood
+on the sloped cells beside that area's floor, and is said with the part, not in a build.
+
+**Handed on.** A `Snapshot` gets the difference thinned as the heights are, the worst of
+each block, and nothing off the parts. Each step in the list gets what it cut into, and
+the list gets, for each part, the numbers, the places and the shapes at its end.
+
+**The page.** The worker gives the core the maps it lacks before it asks for the stock,
+as it gives a part today. The card shows what the list came to, the 3D view the colours,
+and both say when the project has changed since.
+
+### The slices of stage 4
+
+**4.0 A piece cut free is a check** (about 500 lines; beside 4.1, and of use without a
+model).
+
+- After it: a step that cuts a piece free says so as a check, with the piece's size and
+  place, in the list, on its file and on its own card.
+- Changes: `sim/mod.rs` (the pieces of a map that hang together, given a bottom);
+  `timeline.rs` (the pieces before and after an entry, and the check on the step that
+  freed one); `build.rs` (`preview` says it of a step alone); `noteKinds.ts` (a mark,
+  "Cut free"); the guide.
+- Tests, `cargo test`: a contour through without tabs frees its inside, and with tabs
+  frees nothing; the waste in a hole of a tabbed contour is one piece; two cuts that
+  close a loop between them free a piece at the second; a skin of a tenth at the bottom
+  joins; a glued plug is not a piece; a board sawn in two gives the smaller half; a
+  sliver a cell wide is dropped; an entry that cuts nothing through is not searched.
+  3.0's hashes change only by this check where a build's own simulation finds a piece,
+  and are written anew with each such case named.
+- Risk: the hashes of 3.0 hold warnings, so a new check moves them. Every loose insert
+  and every plug without tabs gets the check, as the owner decided under (c) below, so
+  the pages that say "Simulated without problems" of such a file no longer do.
+
+**4.1 The model's map** (about 500 lines; first).
+
+- After it: the core makes, for a placed part and a grid, the map the check needs.
+- Changes: new `against.rs` (`ModelMap`, its key, the nine-cell highest and lowest, level
+  or sloped, the ways through); `lib.rs`; wasm: maps kept beside the timeline's cache,
+  `modelMap` to make one and to ask whether one is kept.
+- Tests, `cargo test`: the map against `Solid::top_at` at every cell of a hand-made part
+  with a pocket, a counterbore, a window, a drafted wall and a bevel; a part turned,
+  another side up, lifted; a cell on a wall; a part past the stock's edge; the key
+  changes with each thing it hangs on. An ignored test times the hill of 500,000
+  triangles on a full board and notes the memory.
+- Risk: little. The time and memory of a map over a full board are not known.
+
+**4.2 The comparison, as the list is gone through** (about 700 lines; after 4.1).
+
+- After it: the core's timeline says, after every entry, what is left over each part and
+  what the entry cut into it, and at the end the same for the list.
+- Changes: `against.rs` (`compare`); `project.rs` (the smallest difference said, a
+  field of the project with its default and its limits) and [formats.md](../formats.md);
+  `timeline.rs` (`timeline_with` takes the maps;
+  `Outcome`, `StepRun`, `Snapshot` and `Timeline` carry the check; the keys say which
+  maps were at hand); wasm `stockTimeline` (the numbers in `info`, `against(at)` for the
+  thinned difference); `types.ts`, `protocol.ts`, `worker.ts` (the maps given first).
+- Tests, `cargo test`: a block with a pocket, uncut (left by the pocket's depth over its
+  floor), cut by a tied pocket (nothing but the corners), cut by a pocket a millimetre
+  off (cut into along one wall, left along the other, each with its place); a wall
+  between two cells gives nothing; a part lower than its stock is left on until faced; a
+  drawn step that cuts into the part is named as drawn; the list taken through again
+  gives the same without redoing a step; a part moved redoes it; a part without a map is
+  unchecked; 0.2 mm left above a floor is said at 0.05 and not at 0.3, and a number
+  under 0.01 is refused; a file without the setting reads as 0.05 and is written
+  without it. vitest: the worker gives maps before the stock.
+- Risk: the cache. A check that is kept must never outlive what it was made of.
+
+**4.3 What is named** (about 600 lines; after 4.2, beside 4.5).
+
+- After it: the core names the places, says of each shape of the part whether it is
+  cut, counts sloped faces apart, judges the outline and the ways through by the wood
+  beside them, and says where two parts overlap.
+- Changes: `against.rs` (places, shapes, the wood beside a wall, overlap);
+  `timeline.rs`; the types.
+- Tests, `cargo test`: a contour through with tabs gives an outline held in as many
+  places as it has tabs, and no wood left for the waste; a window cut round with a
+  contour is free though its slug stands; a window not cut is not cut; a pocket cut by
+  an inside contour alone is left on; a counterbore cut without its hole; a floor with a
+  fillet gives the fillet's wood apart; two parts laid over one another; a part of 400
+  holes within a time that is noted.
+- Risk: the wood beside a wall on a narrow way through, a few cells wide.
+
+**4.4 The card, and the marks in the list** (about 500 lines; after 4.3).
+
+- After it: a part's card says what the list came to, and the step that cut into a part
+  is marked in the list and on its file.
+- Changes: `ModelsPanel.tsx` (the lines of the check, "Work it out" where there is
+  none, that the project has changed since, and the field for the smallest difference
+  said); `noteKinds.ts`; `Timeline.tsx` (the
+  step's mark and its sentence); `Export.tsx` and `fileStatus.ts`; the drawing lights
+  up the shapes that are not cut; a click on a line shows the stock at that point with
+  the place marked.
+- Tests, vitest: what the card says for each state (not worked out, out of date,
+  unchecked, nothing found, left, cut into by a tied step, by a drawn one, overlap); the
+  marks by their words. Browser: a hand-made part with a pocket forgotten and one cut a
+  millimetre off.
+- Risk: the wording. A card with six lines of the check is a wall of text.
+
+**4.5 The difference in colours** (about 450 lines; after 4.2, beside 4.3).
+
+- After it: the stock's 3D view, at any point of the list, colours the part's wood by
+  what is left on it and what is cut into it.
+- Changes: `Viewer3D.tsx` (`buildStock` takes the difference; a tick box "Against the
+  model" where the project has parts; a legend; the number under the pointer);
+  `Timeline.tsx`; `route.ts` if the tick is part of the address; `help.tsx`.
+- Tests, vitest: the colour for a difference, the legend's steps, the number under the
+  pointer from a thinned map. Browser: the two parts of 4.4, turned and step by step.
+- Risk: little.
+
+**4.6 Agents, and the docs** (about 350 lines; last).
+
+- After it: an agent gets the check's numbers with the stock, and a picture of it.
+- Changes: `commands.ts` (`timeline_build` and `stock_render` say, for each part, the
+  most left, the most cut into, where, the places and the shapes not cut;
+  `stock_render` takes `against` and draws the difference from above; `project_get`
+  says what the last worked-out stock found, and whether it is out of date; the
+  smallest difference said is read and set);
+  `render.ts`; `mcp/src/commands.json`; [guide.md](../guide.md), [api.md](../api.md)
+  where it names the calls, [fixed-numbers.md](fixed-numbers.md), the roadmap, and
+  [plan.md](plan.md).
+- Tests, vitest and the root's `npm test`: the answers' form, the picture's colours at
+  known cells, the snapshot of the commands.
+
+In order: 4.0 and 4.1 side by side, 4.2, then 4.3 and 4.5 side by side, 4.4, 4.6. About
+3750 lines.
+
+### Not known yet of stage 4
+
+- What a map costs over a full board, in time and in memory, and what the thinned
+  difference adds to every snapshot.
+- How a glued plug's wood stands in the stock's map before it is sawn and faced. The
+  check takes the top of the wood, whoever's it is.
+- How fine the grid is against the owner's parts: a way through or a rib less than some
+  half a millimetre wide is three cells, and the nine-cell rule leaves nothing of it to
+  compare.
+- Whether single-precision triangles put a level floor a few microns off from the
+  heights the shapes carry. 0.05 mm is far above it.
+- What the difference looks like on a real part with roundings on its edges, cut by a
+  corner-rounding bit: the simulation's cove and the model's rounding should agree to a
+  cell's slope.
+
+### Left out of stage 4
+
+- Where a wall stands. A pocket a tenth too wide is not seen: walls are given by the
+  outlines, as [The model as a height map](#the-model-as-a-height-map) says.
+- A finer grid over the part. It is stage 7's.
+- Telling a tab from wood that was forgotten, and a corner from a place.
+- Which line of a file cut into the part: the step is named, not the line.
+- Steps offered for the shapes that are not cut: under "Later, in no order".
+- Undersides. What cannot be seen from above stays the one area stage 3 names.
+
+### Stage 4, for the owner to decide
+
+Put to the owner on 2026-12-01 with a page of pictures, and answered the same day. All
+of (a) to (g) are settled.
+
+- **(a) A cut into the part that is meant.** Agreed by the owner on 2026-12-01: only a
+  step tied to the model is held to the model, and what it cuts into the part is a
+  fault; what a drawn step cuts into it, an inlay, an engraving or a V-carve over the
+  part, is said plainly, with the step's name, and shown in the picture. Not chosen:
+  every cut into a part is a fault, whoever made it.
+- **(b) How loud a fault is.** Agreed by the owner on 2026-12-01: a check, the app's ▲,
+  on the step in the list, on its file and on the part's card, and the file is still
+  given: a drill's point below a flat-bottomed hole is such a cut, and is chosen. Wood
+  left is said on the part's card and in the picture only, never on a file. Not chosen:
+  a file that cuts into its part is held back.
+- **(c) Wood that is cut free.** Decided by the owner on 2026-12-01, with more than was
+  proposed: the slug of a window and the waste round the part are not counted as left,
+  and the outline and the ways through are judged by the wood beside the wall, "free",
+  "held in 4 places" or "not cut", as under
+  [How the check is built](#how-the-check-is-built); and whatever is cut free is a
+  warning, since a large loose piece of stock, wood or not, can mangle the tool, so
+  that such a cut is only made knowingly. That is slice 4.0, and it needs no model. Not
+  chosen: the outline and the ways through not judged at all.
+  - **Which pieces.** Decided by the owner on 2026-12-01: every piece. The step's own
+    shapes already put "Hold … down with tape" before cutting where a plug has no
+    tabs, an insert is set to be cut loose, or a contour's tabs are turned off; these
+    get the check too, by the one rule that every piece the simulation finds cut free
+    is a check. Such a file is then never without a check. Not chosen: no check where
+    the step itself is set to cut loose, and a check only for what nobody chose, the
+    waste in a hole, an island, a piece two steps free between them.
+- **(d) Sloped and curved faces before stage 5.** Agreed by the owner on 2026-12-01: a
+  colour and a line of their own, "on sloped or curved faces: up to 2.0 mm, cut to the
+  model later", and not counted in the most left. Not chosen: counted as any other
+  wood left.
+- **(e) The picture.** Agreed by the owner on 2026-12-01: a tick box "Against the model"
+  in the stock's 3D view, with a legend and the number under the pointer; agents get a
+  picture from above. Not chosen, some 400 lines more: a flat map from above in the
+  page too, with a section through a chosen point, as the fit check has.
+- **(f) From how small a difference.** Decided by the owner on 2026-12-01: a setting of
+  the project, since metal parts, cut some day, may want it finer. 0.05 mm unless the
+  project says otherwise. Recommended and not chosen: 0.05 mm, fixed. How it is built,
+  and why not under 0.01 mm, is under
+  [How the check is built](#how-the-check-is-built).
+- **(g) Parts that overlap.** Not answered, and so built as proposed: a check on both
+  cards with the area, and nothing is refused. Not proposed: the steps of parts that
+  overlap are refused.
 
 ## In every stage
 
@@ -1702,10 +2045,16 @@ machine from its STEP file and measured against the drawing.
 
 ### 4. The check against the model
 
+Cut into slices under [Stage 4 in slices](#stage-4-in-slices), with the owner's answers
+of 2026-12-01. These lines are grouped under the slices when the stage is asked for.
+
+- [ ] A piece cut free is a check on the step that frees it, with its size and place
 - [ ] The model's height map on the simulation's grid, made once for a part and a place
 - [ ] Simulated stock minus the model, over the part, at the end of the list; as a
       picture after any step
 - [ ] The model moved a cell to every side, so that walls are not reported
+- [ ] The smallest difference said is a setting of the project, 0.05 mm unless it says
+      otherwise
 - [ ] On the card: the most left, the most cut into, and where
 - [ ] The difference in colours in the 3D view
 - [ ] Faces no step reaches are named
