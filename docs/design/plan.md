@@ -2779,3 +2779,41 @@ Slice 4.0 of stage 4 of [the 3D plan](3d-plan.md), as the owner decided under (c
   in its pocket does; one cut out round with the stock under it is a piece like any
   other. Steps done by hand free nothing: a glue-up adds wood, and a sawing takes off
   only what stands above the surface.
+
+### 3D: the model's map (2026-12-01)
+
+Slice 4.1 of stage 4 of [the 3D plan](3d-plan.md).
+
+- **A placed part on the stock's own grid**, in the new `against.rs`: at each cell's
+  centre the top of the part, the highest of its triangles over that point, kept only
+  over the part's box. It is made triangle by triangle over the centres each covers:
+  500,000 triangles on a full board take some 0.12 s, and a map costs 13 bytes a cell,
+  24 MB over a full board.
+- **Heights are the simulation's**: 0 at the stock's top and negative below, the
+  thickness taken off once when the map is made, so that the comparison holds one
+  number against another of the same kind at every cell. A level floor is exact.
+- **With each cell**: the highest and the lowest of it and its eight neighbours, the
+  model moved a cell to every side; whether its top is level or sloped, by the
+  triangle's own height span, `model.rs`'s rule for a floor, so that a face tilted by
+  microns can go either way with how finely it is cut into triangles; and whether it is
+  a way through, an empty cell walled in by the part. Outside the part's box everything
+  is nothing, and the lowest of nine is nothing wherever a neighbour is off the part.
+- **Ways through are found by a flood from the box's edge**, side to side only. A
+  slanted slot about a cell wide, open to the side, is taken for one, and a hole whose
+  wall is thinner than a cell is not one: limits, held by a test.
+- **A span is widened by a hair**, a billionth of a millimetre, since where a
+  neighbour's corner splits an edge the two triangles can put that edge a rounding
+  apart, and a centre right on it fell in neither. A case found by search holds it.
+- **A part with a corner that is not a number has no map**, and is refused with a
+  sentence, as is a placed part the project would refuse. A part merely off the stock,
+  or with nothing to be seen from above, has a true map of no cells.
+- **The grid is worked out in one place**, `Grid::of`, for the timeline and the builds
+  to call in 4.2, so that the map's grid and the simulation's cannot differ.
+- **A map is kept by a key** that is the text of what it hangs on: the model's
+  fingerprint, the body, the part's whole place, the grid and the thickness. The wasm
+  keeps up to 8 maps and 128 MB beside the timeline's cache, the newest always, and the
+  page can ask by key before it sends triangles.
+- **A tester and a reviewer** found one fault: one bad triangle emptied the whole map,
+  which was kept as if it were good. Against a brute-force answer of the tester's own
+  the map was right on some 700 made-up parts. Mended with it: the gap at a split edge,
+  heights that overflow, an array of triangles cut short. Left: the limits above.

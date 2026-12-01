@@ -2052,7 +2052,7 @@ Cut into slices under [Stage 4 in slices](#stage-4-in-slices), with the owner's 
 of 2026-12-01. These lines are grouped under the slices when the stage is asked for.
 
 - [x] A piece cut free is a check on the step that frees it, with its size and place
-- [ ] The model's height map on the simulation's grid, made once for a part and a place
+- [x] The model's height map on the simulation's grid, made once for a part and a place
 - [ ] Simulated stock minus the model, over the part, at the end of the list; as a
       picture after any step
 - [ ] The model moved a cell to every side, so that walls are not reported

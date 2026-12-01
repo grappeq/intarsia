@@ -1473,3 +1473,176 @@ mod tests {
         assert!(ModelAreas::new(&[]).flat_heights().is_empty());
     }
 }
+
+thread_local! {
+    /// The maps of the parts the page has given, by their keys, beside what
+    /// [`TIMELINE`] keeps: at most `Maps::MOST` of them, 8, and no more than
+    /// `Maps::MOST_BYTES`, 128 MB, together, the oldest let go first. A map
+    /// of a part over a whole board of 2 million cells takes about 25 MB.
+    static MODEL_MAPS: RefCell<inlay_core::against::Maps> = RefCell::new(Default::default());
+}
+
+/// The grid and the thickness of a project's stock, as its list of steps is
+/// simulated: what a part's map is made on.
+fn stock_of(project_json: &str) -> Result<(inlay_core::against::Grid, f64), String> {
+    let project: Project =
+        serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    let grid = inlay_core::against::Grid::of(&project).ok_or_else(|| "The project has no design.".to_string())?;
+    Ok((grid, project.base.thickness))
+}
+
+fn placed_of(placed_json: &str) -> Result<inlay_core::project::PlacedModel, String> {
+    serde_json::from_str(placed_json).map_err(|e| format!("Internal error: bad model data ({e})"))
+}
+
+/// The key a part's map is kept by, for a part placed as `placed_json`, its
+/// `PlacedModel`, in the stock of `project_json`, its `Project`: so that the
+/// page can ask [`model_map_kept`] before it sends the part's triangles.
+/// Fails for a part that is not a valid one.
+#[wasm_bindgen(js_name = modelMapKey)]
+pub fn model_map_key(placed_json: &str, project_json: &str) -> Result<String, JsError> {
+    model_map_key_of(placed_json, project_json).map_err(|e| JsError::new(&e))
+}
+
+fn model_map_key_of(placed_json: &str, project_json: &str) -> Result<String, String> {
+    let placed = placed_of(placed_json)?;
+    let (grid, thickness) = stock_of(project_json)?;
+    inlay_core::against::valid_key(&placed, grid, thickness)
+}
+
+/// Whether a part's map is kept here for `key`, as [`model_map_key`] and
+/// [`model_map`] give it.
+#[wasm_bindgen(js_name = modelMapKept)]
+pub fn model_map_kept(key: &str) -> bool {
+    MODEL_MAPS.with(|maps| maps.borrow().get(key).is_some())
+}
+
+/// Makes and keeps the map of a part on the grid of its stock, for the check
+/// against the model: `triangles` are those of the model's file, or of the
+/// body placed, nine numbers each; `placed_json` is its `PlacedModel`;
+/// `project_json` is the `Project`, whose drawing and thickness give the
+/// stock. Returns the key it is kept by. Fails, and keeps nothing, for
+/// numbers that are not nine to a triangle, a part that is not a valid one,
+/// and a part with a corner that is not a number, which has no map.
+#[wasm_bindgen(js_name = modelMap)]
+pub fn model_map(triangles: &[f32], placed_json: &str, project_json: &str) -> Result<String, JsError> {
+    model_map_of(triangles, placed_json, project_json).map_err(|e| JsError::new(&e))
+}
+
+fn model_map_of(triangles: &[f32], placed_json: &str, project_json: &str) -> Result<String, String> {
+    if triangles.len() % 9 != 0 {
+        return Err(format!(
+            "Internal error: a part's triangles are nine numbers each, and {} numbers are not",
+            triangles.len()
+        ));
+    }
+    let placed = placed_of(placed_json)?;
+    let (grid, thickness) = stock_of(project_json)?;
+    let map = inlay_core::against::ModelMap::new(&triangles_of(triangles), &placed, grid, thickness)?;
+    let key = map.key().to_string();
+    MODEL_MAPS.with(|maps| maps.borrow_mut().keep(map));
+    Ok(key)
+}
+
+#[cfg(test)]
+mod model_map_tests {
+    use super::*;
+
+    /// A block 10 by 10 by 4 with a recess 4 by 4 and 2 deep in its top,
+    /// as nine numbers to a triangle: its top, the recess's floor, and its
+    /// underside.
+    fn block() -> Vec<f32> {
+        let quad = |a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]| [a, b, c, a, c, d];
+        let mut corners: Vec<[f32; 3]> = Vec::new();
+        for (x0, y0, x1, y1) in [(0.0, 0.0, 10.0, 3.0), (0.0, 7.0, 10.0, 10.0), (0.0, 3.0, 3.0, 7.0), (7.0, 3.0, 10.0, 7.0)] {
+            corners.extend(quad([x0, y0, 4.0], [x1, y0, 4.0], [x1, y1, 4.0], [x0, y1, 4.0]));
+        }
+        corners.extend(quad([3.0, 3.0, 2.0], [7.0, 3.0, 2.0], [7.0, 7.0, 2.0], [3.0, 7.0, 2.0]));
+        corners.extend(quad([0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [10.0, 10.0, 0.0], [10.0, 0.0, 0.0]));
+        corners.into_iter().flatten().collect()
+    }
+
+    const PLACED: &str = r#"{"id": 1, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "block.step", "up": "+z", "at": [20, 30], "size": [10, 10, 4]}"#;
+
+    fn project(thickness: f64) -> String {
+        format!(
+            r#"{{"id": "p", "name": "p", "base": {{"thickness": {thickness}}},
+                "design": {{"sourceName": "d.svg", "width": 100, "height": 80, "regions": []}}}}"#
+        )
+    }
+
+    /// A part's map as the page asks for it: made once, kept by its key,
+    /// and found again by the key the page can work out without the
+    /// triangles. If this fails, the check is made on another grid than the
+    /// stock's, or the page sends a part's triangles every time.
+    #[test]
+    fn a_parts_map_is_kept_by_the_key_the_page_can_ask_for() {
+        let project = project(12.0);
+        let key = model_map_key_of(PLACED, &project).unwrap();
+        assert!(!model_map_kept(&key));
+        assert_eq!(model_map_of(&block(), PLACED, &project).unwrap(), key);
+        assert!(model_map_kept(&key));
+        // Kept on the stock's own grid, with its heights in the stock's Z.
+        MODEL_MAPS.with(|maps| {
+            let maps = maps.borrow();
+            let map = maps.get(&key).unwrap();
+            let parsed: Project = serde_json::from_str(&project).unwrap();
+            let grid = inlay_core::against::Grid::of(&parsed).unwrap();
+            assert_eq!(map.grid(), grid);
+            let cell = |x: f64, y: f64| map.at((x / grid.cell) as usize, (y / grid.cell) as usize);
+            assert_eq!(cell(21.0, 31.0).top, Some(-8.0));
+            assert_eq!(cell(25.0, 35.0).top, Some(-10.0));
+            // The one map the timeline would be handed for the part.
+            let placed: inlay_core::project::PlacedModel = serde_json::from_str(PLACED).unwrap();
+            assert!(maps.find(&placed, grid, 12.0).is_some());
+        });
+        // Another thickness is another map.
+        let other = model_map_key_of(PLACED, &self::project(18.0)).unwrap();
+        assert_ne!(other, key);
+        assert!(!model_map_kept(&other));
+        // What is not a part, a project or a drawing, in words.
+        assert!(model_map_key_of("{}", &project).unwrap_err().starts_with("Internal error: bad model data"));
+        assert!(model_map_of(&block(), PLACED, "not json").unwrap_err().starts_with("Internal error: bad project data"));
+        assert_eq!(
+            model_map_of(&block(), PLACED, r#"{"id": "p", "name": "p"}"#).unwrap_err(),
+            "The project has no design."
+        );
+    }
+
+    /// What has no map is refused in words and nothing is kept for it. If
+    /// this fails, the page is told a part is kept that the check would
+    /// find empty, and the part goes unchecked without a word.
+    #[test]
+    fn a_part_that_has_no_map_is_refused_and_nothing_is_kept() {
+        let project = project(14.0);
+        let key = model_map_key_of(PLACED, &project).unwrap();
+        // Numbers that are not nine to a triangle.
+        let mut cut = block();
+        cut.pop();
+        assert_eq!(
+            model_map_of(&cut, PLACED, &project).unwrap_err(),
+            "Internal error: a part's triangles are nine numbers each, and 107 numbers are not"
+        );
+        // A corner that is not a number.
+        let mut bad = block();
+        bad[4] = f32::NAN;
+        assert_eq!(
+            model_map_of(&bad, PLACED, &project).unwrap_err(),
+            "model \"block.step\": a corner of its triangles is not a number, so it has no map"
+        );
+        assert!(!model_map_kept(&key));
+        // A part placed as the project would refuse: no key and no map.
+        for (field, value) in [("turn", "400"), ("lift", "-1"), ("at", "[1e9, 0]")] {
+            let mut placed: serde_json::Value = serde_json::from_str(PLACED).unwrap();
+            placed[field] = serde_json::from_str(value).unwrap();
+            let placed = placed.to_string();
+            let said = model_map_key_of(&placed, &project).unwrap_err();
+            assert!(said.starts_with("model \"block.step\": it"), "{field}: {said}");
+            assert_eq!(model_map_of(&block(), &placed, &project).unwrap_err(), said);
+        }
+        MODEL_MAPS.with(|maps| assert!(maps.borrow().is_empty()));
+        // The block itself has a map.
+        assert_eq!(model_map_of(&block(), PLACED, &project).unwrap(), key);
+    }
+}

@@ -105,7 +105,7 @@ fn crossing(a: P3, b: P3, height: f64) -> Point {
 }
 
 /// True for a triangle that stands upright, or has no size at all.
-fn upright(triangle: &Triangle) -> bool {
+pub(crate) fn upright(triangle: &Triangle) -> bool {
     let [a, b, c] = triangle;
     let (u, v) = (
         [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
