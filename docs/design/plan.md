@@ -2972,3 +2972,165 @@ owner's decisions (c), (d) and (g).
   are closed all round).
 - What it costs now, in a release build on a full board: a round part of 5,000 points
   and 50 shapes in 26 ms, its outline's mask 3 ms of it and the wood beside its wall 18 ms.
+
+### 3D: the difference in colours (2026-12-02)
+
+Slice 4.5 of stage 4 of [the 3D plan](3d-plan.md), with the owner's decisions (a), (d) and
+(e).
+
+- **A tick box "Against the model"** in the stock's 3D view, step by step, colours the
+  wood of each part by the difference at the line shown: wood left on level faces blue,
+  stronger with more; wood left on sloped or curved faces violet, since nothing cuts those
+  before stage 5; a cut into the part by a step tied to the model, or by no step known,
+  red, the colour of a fault; a cut by a drawn step yellow, what the user drew. Where
+  nothing is said, and off the parts, the wood is as it was drawn. The see-through parts
+  of "Show the model" work with it.
+- **The colours are held by measured distances**, not by eye. Each colour is blended into
+  the wood in linear light, as the scene does it, at a weakest strength of 0.7 and a full
+  one of 1, from the smallest difference said up to 0.5 mm (twice the smallest where that
+  is more). A test holds each of the four, at both strengths, 30 or more in Lab from the
+  wood and from the deepest of the wood the view draws, and 20 or more from each other
+  kind, with the yellow and the red apart in lightness as well as hue, and the violet and
+  the blue likewise, so that a colour-blind user tells them apart. The same function
+  draws the picture an agent gets, so that the two agree.
+- **The view thins the map as the heights are thinned**: the worst of a block, a cut into
+  a part winning over wood left, and among cuts one by a tied or unknown step winning over
+  one by a drawn step whatever their depths, then the deeper. The scene and the map share
+  one display step. A legend names the colours and the scale, and the number under the
+  pointer ("left 0.30 mm", "cut into 0.20 mm by a drawn step", "no difference") works
+  without the dimensions being shown.
+- **The tick is part of the page's address**, `…/stock/<n>/against`, so that a reload, Back
+  and a bookmark come to it. Ticking does not make a new entry of the history, and
+  stepping through the list with it on does not either. An address with the tick on a
+  project where no part is checked loads, shows no tick box and is written without it.
+  What the address needs of the difference lives in `model/againstSeen.ts`, so that the
+  state does not hang on components.
+- **Found by a tester and a reviewer, and mended**: the amber was nearly the tan of the
+  wood and blue and violet were told apart by hue alone; glued-in wood was not coloured,
+  though the core says a difference over it and the pointer read a number there, so its
+  top is coloured by the same function now; the box showed where a part was said to be
+  checked though no snapshot carried the numbers, so it shows only where one does, and the
+  legend only where the map for the point shown was made; the legend's ramp began at plain
+  wood, not at the weakest colour; a smallest difference that was missing, zero or
+  negative gave "NaN to NaN mm", so it is taken as 0.05 everywhere; a difference rounding
+  to 0.00 read "left 0.00 mm" and now reads "under 0.01 mm"; which snapshot's arrays reach
+  the view, the reducer's action and the shared display step have tests.
+- **Left as they are**, on purpose: colours fade between neighbouring cells; the number
+  under the pointer has no keyboard route; ticking makes the scene again, as stepping does;
+  the tick is remembered while a project is open and not after.
+- **Left: a cut into a part right through the stock has no colour in the 3D view.** The
+  view leaves out the cells that are cut right through, so there is no surface to
+  colour; the card, the step's check and an agent's picture from above say it. Found
+  with slice 4.6 and left, since a floor drawn at the stock's bottom for such cells was
+  not tried in a browser.
+
+### 3D: the part's card says what the list came to (2026-12-02)
+
+Slice 4.4 of stage 4, with the owner's decisions (a), (b), (d) and (g).
+
+- **A pure function made from the timeline, the project and the part** says what the card
+  shows, in `model/partCard.ts`: that the stock is not worked out yet, was called off, could
+  not be worked out (the first error on hover) or is of another project than the one now,
+  each with the button that works it out; why a part is not checked; and of a checked part
+  at most eight short lines, each only where there is something to say. Numbers of an older
+  stock are never given as current.
+- **The eight lines**: a cut by a step tied to the model, a ▲ check with the step's name; a
+  cut by a drawn step, plainly, as a drawn step's; a cut no step accounts for; wood left,
+  the most and in how many places; wood on sloped or curved faces; one line for the
+  outline ("Outline not cut", "Outline still held in 4 places"); one for all other shapes
+  together, ways through among them ("3 shapes not cut, 1 partly cut"), the kinds on hover;
+  one for the parts that overlap, a check on both cards. Where there is nothing to say, one
+  quiet line, "The stock is as the model has it". The words are in the voice of the card's
+  neighbours, millimetres to one decimal and two under a tenth, and a long name is cut with
+  an ellipsis and whole on hover. The longer sentences are on hover, in the past tense where
+  they tell what a step took, since the worst a step ever took may have been filled again.
+- **A click leads to the picture.** A line about a cut or wood left sets the stage to the
+  stock, the point to the step named (or the end) and turns "Against the model" on where
+  the list has colours. A click on a shapes line leaves the drawing's editing, closes a step
+  that is open and selects the shapes, which the drawing already shows as selected: a
+  part's shapes lie on a locked layer, which a selection drops while the drawing is edited,
+  so that the first form of the click could light nothing. Where the part's layer is
+  hidden the line is no button and its hover says so. No marker was built in the 3D view
+  for a place: opening it at the right point with the colours on is enough.
+- **The setting.** One field, "Smallest difference said", in mm, from 0.01 to 1 as the core
+  takes it, written to the project as `check.smallest` through the drawing's own change, so
+  that Undo and Redo take it back and the usual 0.05 is left out. A number stored outside
+  the range, or an empty `check`, is cleaned out when the field is next committed.
+- **The marks in the list** already worked through the channels there were: a tied step's
+  cut is a warning of the step, so it has its "!" and note in the list, a check on its line
+  in Export and a place in the file's count; a drawn step's cut has none. Tests hold it.
+- **Found by a tester and a reviewer, and mended**: the shapes click above; the card was
+  eleven lines and more for each overlapping part, now eight; "Left: up to 0.3 mm" did not
+  say it was wood; the tied and the drawn line read as different kinds of thing; "held"
+  alone read like good news; a cut standing at the end that no named step accounts for was
+  hidden behind them; a run that failed or was called off read "not worked out yet"; a step
+  gone from the list led nowhere sound; the field gave no range; Undo left a `check` key
+  holding nothing; every card was a live region.
+- **Left as they are**, on purpose: meaning carried in hover titles, as the app's other
+  marks have it; every write to the project makes the card out of date, as the stock's own
+  view has it; "Work it out" from a card moves the stock's point to the end.
+
+### 3D: agents get the check (2026-12-02)
+
+Slice 4.6 of stage 4, the last, with the owner's decisions (a) and (e).
+
+- **`timeline_build` and `stock_render` tell, for each placed part,** what the check found,
+  in `againstModels` (a name that cannot be taken for the plug and insert files, which
+  `parts` already is): whether it is checked and why not; the wood left on level and on
+  sloped faces, the most and where; the places, the largest five with where and on which
+  shape; the cut into it by a step tied to the model and by a drawn step, each with the step;
+  the shapes not cut or partly cut with their kind and what backs them (the share, the most,
+  where an outline or a way through is held, how high and where), the cut ones counted; and
+  the parts that overlap. `againstMeaning` says once how to read it: a cut by a tied step
+  is a FAULT to be reported, a cut by a drawn step is what the user drew, wood left is no
+  error by itself, sloped and curved faces cannot be cut yet. `stock_render` at a point also
+  says what the stock holds over each part there (`heldAtThisPoint`).
+- **`stock_render` takes `against`** and draws the difference over the relief from above
+  with the page's own colour function, and says what each colour means and the scale. Where
+  no part is checked at that point it says so and draws as before; for a step's own board it
+  is drawn without.
+- **`project_get`** says `stockCheck` (not worked out, up to date or out of date, and the
+  smallest difference said) and for each part `lastCheck`, a line, prefixed "out of date:"
+  where the project has changed since.
+- **`check_set`**, a new small command, sets the smallest difference said. The core is
+  asked first with the number as given, so that it refuses in its own words what it would
+  not write; the change goes through the page's own `withSmallestSaid`, so that Undo and
+  the default-left-out rule hold.
+- The commands' descriptions, the copy of them the relay is shipped with
+  (`mcp/src/commands.json`) and the relay's instructions say so: the stock's working-out
+  says how the stock differs from each 3D part, and a cut by a step tied to the model is to
+  be reported to the user. The guide, the roadmap and the checklist say stage 4 is built.
+  Where a core is older than the fields, the answers leave them out.
+- **Found by a tester and a reviewer, and mended.** What a step took was said in the
+  present though it is the most the step ever took and may have been filled again: it is
+  said in the past now ("a step tied to the model took up to 0.2 mm out of the part"), in
+  fields that say so (`tookOutByStepTiedToTheModel`, `tookOutByDrawnStep`), with
+  `cutIntoAtTheEnd` for what stands there now. A cut at the end that no step named
+  accounts for, which the card says and the legend paints red, was not said to an agent: it
+  is `cutIntoWithNoStepKnown`, a fault, by the card's own function (`unaccountedCut`).
+  A picture of a middle point came with the numbers of the end of the list: the full
+  block, said to be of the end, comes only with `timeline_build` and `stock_render` at
+  the end, and a picture of another point gets `heldAtThisPoint`, with a line for each
+  part, and a note where the rest is. "No part is checked" was said where parts were
+  checked and nothing differed: the picture now says one of four true sentences and draws
+  no legend where nothing is drawn. The answer had no bound (300 shapes made 28 KB, 300
+  walls held 86 KB): the worst 20 shapes are told, not cut first, with the counts by kind,
+  of those cut and of those with no cells; a wall's places to three, overlaps to ten; four
+  parts of 300 shapes come to under 30 KB. Names were made to read by themselves
+  (`heldInPlaces`, `heldLengthMm`, `wallLengthMm`, `woodStandsMmAboveBottom`,
+  `mostWoodLeftMm`), a wall's states are its own (`stillHeld`, `notCut` for held all
+  along), the core's kind is kept with what the shape is judged by, and `againstMeaning`
+  says what held means and that heights of wood are up from the part's bottom. `project_get`
+  says a run that failed, with its first error, and a core that gives no check;
+  `check_set` says when nothing changed, and answers the core's refusal of a project it
+  will not write. A cell cut right through was drawn clear whatever its colour, hiding a
+  fault there, and smoothing washed single cells into the wood in a picture smaller than
+  the grid: the difference is laid over the finished picture, thinned as the 3D view thins
+  its own (the worst of a block, a cut winning), and is opaque where it is said. The
+  descriptions were cut short, the answer's `againstMeaning` carrying the rest. The guide's
+  sentences about walls and narrow ribs now say what the core does.
+- **Known and left**: the 3D view has the same gap as the picture had: a cell cut right
+  through is left out of the surface (`openSurface`), so a difference there is not
+  coloured; `check_set` is a command of its own and does not ask the user, as `stock_set`
+  does not; an agent gets the largest five places, with the count of all.
+- `docs/api.md` names none of these calls and needed no change.

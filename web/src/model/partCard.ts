@@ -138,8 +138,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     });
   }
   // A cut standing at the end that no step named accounts for: where none is named, or where it is deeper than the worst of them.
-  const standing = usable(final.cutInto?.most) ? final.cutInto : null;
-  if (standing && (!tied && !drawn ? true : standing.most >= Math.max(tied?.most ?? 0, drawn?.most ?? 0) + smallest)) {
+  const standing = unaccountedCut(part, smallest);
+  if (standing) {
     lines.push({
       key: "cut",
       tone: "check",
@@ -187,6 +187,20 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   }
   if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the model has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
   return { state: "checked", lines };
+}
+
+/**
+ * The cut standing below a part at the end of the list that no step named accounts for: where neither a step tied to the model nor
+ * a drawn step is named for it, or where it is deeper than the worst of them by the smallest difference said or more. Null where
+ * there is none. The card and an agent's answers both say it by this.
+ */
+export function unaccountedCut(part: PartChecked, smallest: number): Found | null {
+  const standing = part.end?.cutInto;
+  if (!standing || !usable(standing.most)) return null;
+  const tied = part.tied && usable(part.tied.most) ? part.tied.most : null;
+  const drawn = part.drawn && usable(part.drawn.most) ? part.drawn.most : null;
+  if (tied === null && drawn === null) return standing;
+  return standing.most >= Math.max(tied ?? 0, drawn ?? 0) + smallest ? standing : null;
 }
 
 /** What kind a shape is, for a hover. A wall other than the outline that is judged by the wood beside it is a way through. */

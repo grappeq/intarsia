@@ -117,6 +117,8 @@ import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
+import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, whyNoColours } from "./check";
+import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { object, problemWith, type Schema } from "./schema";
 
 /**
@@ -507,15 +509,22 @@ function describeProject(state: AppState) {
       ? { shapesNote: `Only the first ${SHAPES_MOST} shapes are listed.` }
       : {}),
     ...(design?.models?.length
-      ? {
-          models: design.models.map((model) => ({
-            ...describeModel(model),
-            // Those it has: not the lost ones, which steps keep and nothing cuts.
-            shapes: partShapes(design, model.id).filter((r) => !r.feature?.lost).length,
-            // What the core found of it that is no shape, where it was worked out in this visit.
-            ...foundOf(model),
-          })),
-        }
+      ? (() => {
+          const last = describeLastCheck(state.timeline, project);
+          return {
+            // How the stock last worked out differed from the parts, and whether that is out of date.
+            stockCheck: last.stockCheck,
+            models: design.models.map((model) => ({
+              ...describeModel(model),
+              // Those it has: not the lost ones, which steps keep and nothing cuts.
+              shapes: partShapes(design, model.id).filter((r) => !r.feature?.lost).length,
+              // What the core found of it that is no shape, where it was worked out in this visit.
+              ...foundOf(model),
+              // What the last worked-out stock found of it, in short; null where the stock is not worked out.
+              lastCheck: last.lastCheck?.get(model.id) ?? null,
+            })),
+          };
+        })()
       : {}),
     steps: project.steps.map((step) => describeStep(step, state)),
     undo: { steps: state.undo.length, redoSteps: state.redo.length },
@@ -847,6 +856,7 @@ function describeTimeline(result: StockTimeline, project: Project) {
   const name = (id: string) =>
     project.steps.find((j) => j.id === id)?.name ?? id;
   return {
+    ...describeAgainst(result, project),
     steps: result.steps.map((step, index) => ({
       at: index + 1,
       stepId: step.stepId,
@@ -902,13 +912,36 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
       const state = host.state();
       const described = describeProject(state);
       return { ...described, steps: await Promise.all(described.steps.map((step) => withCuts(step, state))) };
+    },
+  },
+  {
+    name: "check_set",
+    title: "Set the smallest difference said",
+    description:
+      "Sets the smallest difference from a 3D part that the check says, mm: wood left on a part, or a cut into it, under it is not told. 0.05 unless the project says otherwise, from 0.01 to 1; the usual is left out of the project file. One undo step, as the page's field. Where the number changes, the stock worked out before is out of date: work it out again with timeline_build. Where it is the one in force, nothing changes. Answers the number now in force.",
+    inputSchema: object({ smallest: { type: "number", description: `mm, from ${SMALLEST_SAID_RANGE[0]} to ${SMALLEST_SAID_RANGE[1]}.` } }, ["smallest"]),
+    run: async (input, host) => {
+      // The core is asked first, with the number as given and whether or not the project was fine before, so that it refuses in its
+      // own words what it would not write, and success is never answered of a project it refuses.
+      const asked = host.preview(editDrawing((p) => ({ ...p, check: { ...p.check, smallest: input.smallest } }))).project;
+      try {
+        await core.call("projectToFile", asked);
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      const before = host.state();
+      if (smallestSaid(before.project) === input.smallest && withSmallestSaid(before.project, input.smallest) === before.project) {
+        return { smallest: input.smallest, changed: false, note: "That is the number in force already: nothing changed.", undo: { steps: before.undo.length, redoSteps: before.redo.length } };
+      }
+      const state = await host.apply(editDrawing((p) => withSmallestSaid(p, input.smallest)));
+      return { smallest: smallestSaid(state.project), changed: true, undo: { steps: state.undo.length, redoSteps: state.redo.length } };
     },
   },
   {
@@ -2470,7 +2503,7 @@ export const COMMANDS: Command[] = [
     name: "timeline_build",
     title: "Take the stock through the list",
     description:
-      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
+      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. With 3D parts in the project it also gives `againstModels`: how the stock differs from each part at the end of the list, with `againstMeaning` to read it by. A cut into a part by a step tied to the model is a fault: report it to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({}),
     run: async (_input, host) => {
       // Asked to build: its files are generated, and what each tied step cut is recorded.
@@ -2630,11 +2663,15 @@ export const COMMANDS: Command[] = [
     name: "stock_render",
     title: "Picture of the cut wood",
     description:
-      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert).",
+      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours (blue wood left, violet wood left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step) or says why none is drawn.",
     inputSchema: object({
       at: { type: "integer", minimum: 0 },
       stepId: { type: "string" },
       part: { type: "string", enum: ["pocket", "plug"] },
+      against: {
+        type: "boolean",
+        description: "Draw the difference from the 3D parts over the wood: wood left, wood left on sloped faces, cuts into a part by a step tied to the model and by a drawn step. Only for the stock, not a step's own board. Said so where no part is checked.",
+      },
       width: widthSchema,
     }),
     readOnly: true,
@@ -2669,6 +2706,7 @@ export const COMMANDS: Command[] = [
           width,
         );
         return {
+          ...(input.against === true ? { against: "Only the stock is held against the 3D parts, not a step's own board: this picture is drawn without." } : {}),
           what: `${partName(part, step)} of "${step.name}"`,
           upToDate: state.output?.project === state.project,
           board: preview.built.stock,
@@ -2696,6 +2734,10 @@ export const COMMANDS: Command[] = [
           return inlay ? stepColor(inlay, timeline.project.steps) : "#888888";
         }),
       ];
+      const smallest = typeof result.smallest === "number" && result.smallest > 0 ? result.smallest : smallestSaid(timeline.project);
+      const why = input.against === true ? whyNoColours(result, timeline.project, at, smallest) : null;
+      const drawn = input.against === true && why === null;
+      const end = at === result.steps.length;
       const picture = reliefPng(
         {
           nx: result.nx,
@@ -2705,6 +2747,7 @@ export const COMMANDS: Command[] = [
           owners: snapshot.owners,
           colors,
           thickness: result.thickness,
+          ...(drawn ? { against: { diff: snapshot.against!, bits: snapshot.againstKinds, smallest } } : {}),
         },
         width,
       );
@@ -2716,6 +2759,16 @@ export const COMMANDS: Command[] = [
         what: done,
         at,
         of: result.steps.length,
+        ...(input.against === true
+          ? { against: drawn ? againstLegend(smallest) : why }
+          : {}),
+        // The numbers of the end of the list go with a picture of the end only: a picture of another point has its own.
+        ...(end
+          ? describeAgainst(result, timeline.project)
+          : (result.models?.length ?? 0) > 0
+            ? { againstModelsNote: `The numbers for how the stock differs from each part at the end of the list come with timeline_build, or with stock_render at ${result.steps.length}.` }
+            : {}),
+        ...describeHeldAt(result, timeline.project, at),
         deepest: r3(-picture.lowest),
         ...(picture.through ? { cutThrough: true } : {}),
         standsAbove: r3(Math.max(0, picture.highest)),
@@ -2723,7 +2776,7 @@ export const COMMANDS: Command[] = [
           {
             mimeType: "image/png",
             data: picture.data,
-            label: `From above: ${done}, as simulated.`,
+            label: `From above: ${done}, as simulated${drawn ? ", with the difference from the 3D parts in colour" : ""}.`,
           },
         ],
       };

@@ -89,9 +89,9 @@ describe("an agent told of a project's models", () => {
     const host = app([part(), part({ id: 2, at: [100, 10], turn: 90, lift: 2, up: "-z" })]);
     const { models } = await run(host, "project_get", {});
     expect(models).toEqual([
-      { id: 1, name: "bracket.step", x: 20, y: 30, width: 80, height: 60, tall: 12, lift: 0, sideUp: "+z", turn: 0, shapes: 0, found: [CLOSED], unreached: 790 },
+      { id: 1, name: "bracket.step", x: 20, y: 30, width: 80, height: 60, tall: 12, lift: 0, sideUp: "+z", turn: 0, shapes: 0, found: [CLOSED], unreached: 790, lastCheck: null },
       // Turned a quarter, the box round an 80 by 60 part is 60 by 80.
-      { id: 2, name: "bracket.step", x: 100, y: 10, width: 60, height: 80, tall: 12, lift: 2, sideUp: "-z", turn: 90, shapes: 0, found: [CLOSED], unreached: 790 },
+      { id: 2, name: "bracket.step", x: 100, y: 10, width: 60, height: 80, tall: 12, lift: 2, sideUp: "-z", turn: 90, shapes: 0, found: [CLOSED], unreached: 790, lastCheck: null },
     ]);
     expect("models" in (await run(app(), "project_get", {}))).toBe(false);
   });

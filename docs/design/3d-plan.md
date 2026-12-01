@@ -1341,11 +1341,12 @@ All of (a) to (f) are settled, and with them the slices are agreed by the owner 
 Proposed on 2026-12-01. The owner answered the same day what is gathered under
 [Stage 4, for the owner to decide](#stage-4-for-the-owner-to-decide), and asked for two
 things more: a warning when a piece is cut free, and the smallest difference as a
-setting of the project. Every question there is settled, and the owner has not yet asked
-for the stage to be built. It comes from a reading of the code as stage 3
-left it, against [The model as a height map](#the-model-as-a-height-map) and the
-checklist's lines for stage 4. Nothing of it is built. Sizes are estimates of changed
-lines, with their tests.
+setting of the project. Every question there is settled, and the owner asked the same
+day for the stage to be built. It is built, slice by slice, from 4.0 to 4.6, and what a
+tester and a reviewer found in each is mended; what each slice did and chose is in
+[plan.md](plan.md). It came from a reading of the code as stage 3 left it, against
+[The model as a height map](#the-model-as-a-height-map) and the checklist's lines for
+stage 4. Sizes are estimates of changed lines, with their tests.
 
 ### What the code says of the check
 
@@ -2061,8 +2062,8 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 - [x] On the card: the most left, the most cut into, and where
 - [x] The difference in colours in the 3D view
 - [x] Faces no step reaches are named
-- [ ] An agent gets the numbers and the picture
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] An agent gets the numbers and the picture
+- [x] Tests, agents, undo and docs, as under "In every stage"
 
 ### 5. Pocket to the model
 
