@@ -2053,14 +2053,14 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 
 - [x] A piece cut free is a check on the step that frees it, with its size and place
 - [x] The model's height map on the simulation's grid, made once for a part and a place
-- [ ] Simulated stock minus the model, over the part, at the end of the list; as a
+- [x] Simulated stock minus the model, over the part, at the end of the list; as a
       picture after any step
 - [x] The model moved a cell to every side, so that walls are not reported
 - [x] The smallest difference said is a setting of the project, 0.05 mm unless it says
       otherwise
-- [ ] On the card: the most left, the most cut into, and where
-- [ ] The difference in colours in the 3D view
-- [ ] Faces no step reaches are named
+- [x] On the card: the most left, the most cut into, and where
+- [x] The difference in colours in the 3D view
+- [x] Faces no step reaches are named
 - [ ] An agent gets the numbers and the picture
 - [ ] Tests, agents, undo and docs, as under "In every stage"
 
