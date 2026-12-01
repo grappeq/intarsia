@@ -745,6 +745,7 @@ impl StockTimeline {
             "steps": steps,
             "smallest": t.smallest,
             "models": t.models,
+            "overlaps": t.overlaps,
         })
         .to_string()
     }
@@ -1780,6 +1781,28 @@ mod model_map_tests {
         assert_eq!(info["models"][10]["why"]["noMap"], "model \"bad.step\": a corner of its triangles is not a number, so it has no map");
     }
 
+    /// Two parts laid over one another reach the page with where they do.
+    #[test]
+    fn parts_that_overlap_reach_the_page() {
+        let model = |id: u32, at: [f64; 2]| {
+            serde_json::json!({"id": id, "fingerprint": format!("{:064x}", id), "name": format!("box{id}.step"),
+                "up": "+z", "at": at, "size": [10, 10, 10]})
+        };
+        let models = [model(1, [10.0, 10.0]), model(2, [15.0, 15.0]), model(3, [60.0, 10.0])];
+        let project = serde_json::json!({"id": "p", "name": "p", "base": {"thickness": 10},
+            "design": {"sourceName": "d.svg", "width": 100, "height": 50, "regions": [], "models": models}})
+        .to_string();
+        for placed in &models {
+            model_map_of(&a_box(10.0, 10.0), &placed.to_string(), &project).unwrap();
+        }
+        let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&project).ok().unwrap().info()).unwrap();
+        let overlaps = info["overlaps"].as_array().unwrap();
+        assert_eq!(overlaps.len(), 1, "{overlaps:?}");
+        assert_eq!(overlaps[0]["models"], serde_json::json!([1, 2]));
+        assert!((overlaps[0]["area"].as_f64().unwrap() - 25.0).abs() < 1.0, "{overlaps:?}");
+        assert!(overlaps[0]["at"].is_array() && overlaps[0]["cells"].is_number());
+    }
+
     /// The check of real steps, a tied one and a drawn one, as the page
     /// reads it. If this fails, the card and the picture lack what the steps
     /// cut into the part, or who cut it.
@@ -1827,6 +1850,16 @@ mod model_map_tests {
         // The picture after the tied step: a cut into the part by it, and by the drawn one.
         let kinds = timeline.against_kinds(2);
         assert!(kinds.contains(&(1 | 8)) && kinds.contains(&(1 | 4)));
+        // What is named at the end: the tied shape cut in part (its floor
+        // went 0.5 too deep, nothing is left on it), the places of wood
+        // left, and no parts that overlap.
+        let shape = &model["shapes"][0];
+        assert_eq!((&shape["shape"], &shape["kind"]), (&serde_json::json!(1), &serde_json::json!("area")));
+        assert!(shape["verdict"].is_string() && shape["share"].is_number(), "{shape}");
+        assert!(shape.get("shareWhole").is_some() && shape.get("mostInside").is_some(), "{shape}");
+        assert!(model["places"]["largest"].as_array().unwrap().iter().all(|p| p.get("shape").is_some()), "{model}");
+        assert!(model["places"]["count"].is_number() && model["places"]["largest"].is_array() && model["places"]["area"].is_number());
+        assert_eq!(info["overlaps"], serde_json::json!([]));
     }
 
     /// What has no map is refused in words and nothing is kept for it. If

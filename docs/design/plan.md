@@ -2902,3 +2902,73 @@ owner's decisions (a), (b) and (f).
   - The place of the most was the first of many equal cells, a corner of a flat cut; it
     is now the cell nearest their middle. Numbers handed on are rounded, and the
     sentence says areas as whole square millimetres from 10 up.
+
+### 3D: what is named of a part at the end of the list (2026-12-01)
+
+Slice 4.3 of stage 4 of [the 3D plan](3d-plan.md), after the comparison of 4.2, with the
+owner's decisions (c), (d) and (g).
+
+- **All of it is said of the end of the list**, part by part, from the stock as the last
+  entry leaves it, and is kept beside the check's key: a list taken through again
+  without change does not work it out again.
+- **Places.** Wood left on level cells that hangs together, side to side, is one place,
+  with its area, its most and the cell nearest its middle. The largest twelve are
+  handed on, the largest first, with how many there are and their area together. A
+  corner a round bit leaves is such a place, and corners are not told apart. Wood on
+  sloped faces is the one number 4.2 has.
+- **Shapes**, of each of the part's shapes in the drawing that is not lost: cut, cut in
+  part or not cut, with the share of the cells it is judged by that wood stands on, and
+  the most.
+  - An area by its own floor: the cells inside it where the part is level at its
+    height and nothing higher is among their nine, so neither the deeper shapes inside
+    it nor the ring along its walls, where the nine-cell rule says nothing.
+  - A blind hole by its bottom, a flat one as an area, one ending in a point by the
+    cells of its cone; a bevel, a rounding and a sloped face by their own cells.
+  - The outline, a way through and a hole right through by the wood beside the wall on
+    its open side, the second and third cell out: free where it is all down to the part's
+    bottom, the part's lift for a lifted part; held in so many places, with the length
+    held and the wall's; or not cut. What a round bit leaves in a corner of a way through
+    holds nothing where the rest of the wall is free. A way through too narrow for such
+    cells is judged by its own: down or not. A part past the stock's edge is judged where
+    the stock is.
+  - Cut is where wood is left on no more than 2 % of the cells farther than 2 mm from the
+    shape's outline, so that a pocket rightly cut, with nothing but its round corners
+    left, reads as cut; not cut is where it is left on three quarters of its cells or
+    more; between, in part. A shape with no cell of its own on the grid says so.
+- **Parts that overlap**: for each pair of checked parts that hold cells together, the
+  area and where, on the timeline. It hangs on their maps alone.
+- **The thinned picture**: among cuts in a block, one by a tied step or by no step known
+  now wins over one by a drawn step whatever their depths, as the page's own thinning
+  does.
+- **What it costs.** In a release build, on a full board: a part of 400 ways through and
+  its outline, 401 shapes, in 9 ms; the end of a list of 30 steps with 4 parts of 145 by
+  95 mm, an outline and a top each, in some 100 ms together, so that the list resumed
+  after its last step is edited takes 126 ms where it took 18.
+- Tried by a tester and read by a reviewer. What they found and was mended:
+  - The rule for corners was wrong both ways: it wiped every held stretch near a corner,
+    losing real tabs, and missed corners rounded in fine pieces and those of islands. It
+    is gone. Wood beside a wall now holds the part only where the standing wood it belongs
+    to reaches farther from the part than 2 mm, across the cut to the wood beyond: a
+    corner's wood, which reaches 0.29 of the bit's radius, under 2 mm for a bit up to some
+    13.8 mm, a sliver left by a cut a tenth too far out, and a speck hold nothing.
+  - A wall's length was counted along a ring of cells, a third too long round a circle. It
+    is now its shape's outline, the part of it on the stock, and the length held is the
+    held share of that. How high the wood stands where it holds, and the middle of each
+    place, are handed on, so that a skin of 2 mm is told from a wall never cut.
+  - A small or narrow shape rightly cut read as cut in part: with no cell farther than 2 mm
+    from its outline, it is now cut where wood is left on no more than a quarter of it, a
+    square pocket as wide as its bit keeping 21.5 % in its corners.
+  - A pocket cut to half a millimetre above its floor read as not cut. Not cut now needs
+    wood at 90 % of the height there was to cut, on three quarters of its cells; the most
+    away from its outline is handed on beside the most.
+  - A place now says the shape whose floor it lies on.
+  - Overlaps are kept with the maps' key.
+- Known and left, as limits: an overlap is of parts seen from above, whatever their
+  heights; a wall is judged only where the stock is, and another part's wood beside it
+  holds it like any other wood; the ring of cells along a floor's walls is in no place, so
+  that a place's area is short by it, 276.6 of a floor's 280 mm²; an area whose floor is
+  the part's bottom and that is open to the side would have no cells, and the app writes
+  none (`features.rs` leaves out every floor at the part's bottom, and its ways through
+  are closed all round).
+- What it costs now, in a release build on a full board: a round part of 5,000 points
+  and 50 shapes in 26 ms, its outline's mask 3 ms of it and the wood beside its wall 18 ms.

@@ -20,7 +20,8 @@
 //! that a map made for another thickness is never found for this one.
 
 use crate::model::{upright, Triangle, LEVEL};
-use crate::project::{PlacedModel, Project, Up};
+use crate::geom::Region;
+use crate::project::{Feature, FeatureKind, HoleEnd, PlacedModel, Project, Up};
 use serde::Serialize;
 
 use crate::sim::{cells_along, HeightMap};
@@ -1005,14 +1006,17 @@ pub const THIN_DRAWN: u8 = 4;
 pub const THIN_TIED: u8 = 8;
 
 /// Whether difference `a` is worse than `b`, NaN being none: a cut into a
-/// part is worse than any wood left, and of two of a kind the larger.
-fn worse(a: f32, b: f32) -> bool {
+/// part is worse than any wood left; of two cuts, one by a step tied to the
+/// model or by no step known (`a_drawn` and `b_drawn` false) is worse than
+/// one by a drawn step, whatever their depths, and then the deeper; of two
+/// woods left, the more.
+fn worse(a: f32, a_drawn: bool, b: f32, b_drawn: bool) -> bool {
     if b.is_nan() {
         return !a.is_nan();
     }
     match (a < 0.0, b < 0.0) {
         (true, false) => true,
-        (true, true) => a < b,
+        (true, true) => (b_drawn && !a_drawn) || (a_drawn == b_drawn && a < b),
         (false, false) => a > b,
         (false, true) => false,
     }
@@ -1042,15 +1046,16 @@ impl Thin<'_> {
         let Some(d) = d else {
             return;
         };
-        if !worse(d, self.worst[block]) {
-            return;
-        }
-        self.worst[block] = d;
         let by = match (d < 0.0, by) {
             (true, CUT_BY_TIED) => THIN_TIED,
             (true, CUT_BY_DRAWN) => THIN_DRAWN,
             _ => 0,
         };
+        let drawn = |bits: u8| bits & THIN_DRAWN != 0;
+        if !worse(d, drawn(by), self.worst[block], drawn(self.kinds[block])) {
+            return;
+        }
+        self.worst[block] = d;
         self.kinds[block] = (self.kinds[block] & THIN_ON_PART) | if cell.sloped { THIN_SLOPED } else { 0 } | by;
     }
 }
@@ -1109,7 +1114,8 @@ pub fn rethinned(
 
 /// The difference over the parts, thinned as a snapshot's heights are: for
 /// each block of `stride` by `stride` cells, of the cells of every part in
-/// it the worst [`difference`] (see [`worse`]), NaN off the parts and where
+/// it the worst [`difference`] (see [`worse`]: a cut by a tied step or by no
+/// step known before one by a drawn step, then the deeper), NaN off the parts and where
 /// nothing comes to `smallest`; and the block's byte, of the bits
 /// [`THIN_ON_PART`] and the rest. `cut_by` is the byte beside the stock, of
 /// [`CUT_BY_DRAWN`] and [`CUT_BY_TIED`], or empty for none known. Parts not
@@ -1130,6 +1136,764 @@ pub fn thinned(stock: &HeightMap, parts: &[&ModelMap], cut_by: &[u8], smallest: 
         check_part(stock, map, smallest, None, Some(thin), |_, _, _| {});
     }
     (worst, kinds)
+}
+
+// What is named of a part at the end of the list: the places where wood is
+// left on it, how far each of its shapes is cut, and where two parts overlap.
+
+/// Of the places wood is left on, at most this many are handed on, the
+/// largest first; how many there are in all, and their area, beside.
+pub const MOST_PLACES: usize = 12;
+
+/// Wood within this of a shape's outline, mm, is what a round bit leaves in
+/// a corner: a corner's wood reaches 0.29 of the bit's radius out from the
+/// walls, under 2 mm for a bit up to some 13.8 mm. It does not keep a shape
+/// from being cut; and beside a wall, standing wood that reaches no farther
+/// from the part than this, a corner's, a sliver along the wall or a speck,
+/// holds nothing.
+pub const RIM: f64 = 2.0;
+
+/// A shape is cut where wood is left on no more than this share of its own
+/// cells farther than [`RIM`] from its outline, or of all its own cells
+/// where none is that far: what a skim the setting's depth over a few cells
+/// leaves is not a shape not cut.
+pub const CUT_SHARE: f64 = 0.02;
+
+/// Of a shape with no cell farther than [`RIM`] from its outline, small or
+/// narrow, the share of its own cells that may hold wood for it to be cut:
+/// what a round or a turning bit leaves in its corners. A square pocket as
+/// wide as its bit keeps 21.5 % of its floor in its four corners, 1 - π/4,
+/// less the cells along its walls, which are not measured.
+pub const SMALL_CUT_SHARE: f64 = 0.25;
+
+/// A shape is not cut where wood stands, at about the whole height there was
+/// to cut there ([`WHOLE`]), on this share of its own cells or more: never
+/// touched, or nearly. Wood on most of it but lower than that is cut in part.
+/// Not more than this share: of a bevel or a cone never cut, the band along
+/// its top lies within the setting of an uncut stock, an eighth of it on a
+/// bevel 2 wide.
+pub const NOT_CUT_SHARE: f64 = 0.75;
+
+/// Wood stands at about the whole height there was to cut at a cell where it
+/// stands this share of the height from the shape's top, or the stock's
+/// surface where it has none, down to the part there, or more.
+pub const WHOLE: f64 = 0.9;
+
+/// Of the places along a wall where a part is held, at most this many are
+/// handed on.
+pub const MOST_HELD: usize = 12;
+
+/// A floor's own cells lie within this of its height, mm: a level face's
+/// heights are its corners' to the bit, and a part's heights are written to
+/// a thousandth.
+const FLOOR_HAIR: f32 = 1e-3;
+
+/// Wood left on a part's level faces that hangs together, side to side.
+/// Lengths mm to a ten-thousandth, places and areas to a hundredth.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// The most wood left in it.
+    pub most: f64,
+    /// The centre of its cell nearest its middle.
+    pub at: [f64; 2],
+    /// Its area: short of the ring of cells along a floor's walls, which the
+    /// nine-cell rule says nothing of, and so in no place.
+    pub area: f64,
+    pub cells: usize,
+    /// The shape whose own floor its middle lies on, by its id among the
+    /// drawing's regions; None where it lies on none.
+    pub shape: Option<u32>,
+}
+
+/// The places wood is left on a part's level faces: the largest, at most
+/// [`MOST_PLACES`], the largest first; how many there are in all and the
+/// area of all. Wood on sloped faces is not among them.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Places {
+    pub largest: Vec<Place>,
+    pub count: usize,
+    pub area: f64,
+}
+
+/// How far a shape of a part is cut, at the end of the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Verdict {
+    /// Its cells are cut, but for what a round bit leaves within [`RIM`] of
+    /// its outline; of a wall, the wood beside it is down to the part's
+    /// bottom all along: it is free.
+    Cut,
+    /// Some of it is: of a wall, it is held in places.
+    InPart,
+    /// Wood is left on [`NOT_CUT_SHARE`] of it or more; of a wall, nowhere
+    /// is the wood beside it down to the part's bottom.
+    NotCut,
+    /// It has no cell of its own on the stock's grid: too small, or off the
+    /// stock. It is none of the three.
+    NoCells,
+}
+
+/// A wall of a part judged by the wood beside it: the outline, a way through
+/// or a hole right through.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Wall {
+    /// In how many places the part is held: stretches where the wood beside
+    /// the wall is not down to the part's bottom and goes on, standing, to
+    /// farther from the part than [`RIM`], across the cut to the wood beyond
+    /// it. Whether one is a tab is not judged.
+    pub places: usize,
+    /// The length of the wall, mm: its shape's outline, the part of it on the
+    /// stock; and the length held, the share of it held. To a hundredth.
+    pub held: f64,
+    pub length: f64,
+    /// How high the wood beside it stands where it holds the part, mm above
+    /// the part's bottom: of each place it is held, the height half of its
+    /// cells reach, and the highest of those; 0 where it is free.
+    pub standing: f64,
+    /// The middle of each place it is held, at most [`MOST_HELD`], in the
+    /// drawing's millimetres.
+    pub at: Vec<[f64; 2]>,
+}
+
+/// One shape of a part in the drawing, as the stock at the end of the list
+/// leaves it: "faces no step reaches", said of what can be chosen.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Judged {
+    /// The id of the shape among the drawing's regions, and its kind.
+    pub shape: u32,
+    pub kind: FeatureKind,
+    pub verdict: Verdict,
+    /// The cells it is judged by: an area's own floor, a blind hole's
+    /// bottom or cone, an edge's or a surface's own cells, or the wood beside
+    /// a wall, the second and third cell out from it on its open side; a way
+    /// through too narrow for those, its own cells.
+    pub cells: usize,
+    /// The share of them wood stands on, from 0 to 1: wood left over the
+    /// part, or beside a wall wood not down to the part's bottom.
+    pub share: f64,
+    /// That share of the cells farther than [`RIM`] from the shape's
+    /// outline, where there are any. Not of a wall.
+    pub share_inside: Option<f64>,
+    /// The share of its cells where the wood stands at about the whole height
+    /// there was to cut ([`WHOLE`]). Not of a wall.
+    pub share_whole: Option<f64>,
+    /// The most wood left on its cells, mm, and on those farther than
+    /// [`RIM`] from its outline, where there are any. Not of a wall.
+    pub most: Option<f64>,
+    pub most_inside: Option<f64>,
+    /// Of a wall judged by the wood beside it: where the part is held.
+    pub wall: Option<Wall>,
+}
+
+/// Where two checked parts both hold cells: the parts, by their ids among
+/// the drawing's models, the area, and the cell nearest the middle of them.
+/// It is of the parts as seen from above, whatever their heights: one lying
+/// over the other at another height overlaps it all the same.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overlap {
+    pub models: [u32; 2],
+    pub area: f64,
+    pub at: [f64; 2],
+    pub cells: usize,
+}
+
+/// Of cells, the centre of the one nearest their middle, to a hundredth.
+fn middle_of(cells: &[(usize, usize)], grid: Grid) -> [f64; 2] {
+    let n = cells.len().max(1) as f64;
+    let (mx, my) = cells
+        .iter()
+        .fold((0.0, 0.0), |(x, y), &(ix, iy)| (x + ix as f64 / n, y + iy as f64 / n));
+    let d = |&(ix, iy): &(usize, usize)| (ix as f64 - mx).powi(2) + (iy as f64 - my).powi(2);
+    let &(ix, iy) = cells.iter().min_by(|a, b| d(a).total_cmp(&d(b))).unwrap_or(&(0, 0));
+    let [x, y] = grid.centre(ix, iy);
+    [rounded(x, 2), rounded(y, 2)]
+}
+
+/// The groups of `cells` of a window `w` cells wide that hang together: side
+/// to side, or also corner to corner where `corners`. Each group's cells by
+/// their places in the window.
+fn groups(on: &[bool], w: usize, corners: bool) -> Vec<Vec<usize>> {
+    let h = on.len() / w.max(1);
+    let mut seen = vec![false; on.len()];
+    let mut out = Vec::new();
+    let mut stack = Vec::new();
+    for first in 0..on.len() {
+        if !on[first] || seen[first] {
+            continue;
+        }
+        seen[first] = true;
+        stack.push(first);
+        let mut group = Vec::new();
+        while let Some(k) = stack.pop() {
+            group.push(k);
+            let (i, j) = ((k % w) as isize, (k / w) as isize);
+            for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
+                .into_iter()
+                .take(if corners { 8 } else { 4 })
+            {
+                let (ni, nj) = (i + di, j + dj);
+                if ni < 0 || nj < 0 || ni as usize >= w || nj as usize >= h {
+                    continue;
+                }
+                let n = nj as usize * w + ni as usize;
+                if on[n] && !seen[n] {
+                    seen[n] = true;
+                    stack.push(n);
+                }
+            }
+        }
+        out.push(group);
+    }
+    out
+}
+
+/// The places wood is left on a part's level faces: see [`Places`].
+pub fn places(stock: &HeightMap, map: &ModelMap, smallest: f64) -> Places {
+    let grid = map.grid();
+    if !grid.fits(stock) {
+        return Places::default();
+    }
+    let Window { x0, y0, w, .. } = map.window();
+    let bottom = map.bottom();
+    let mut left = Vec::with_capacity(map.top.len());
+    let mut depth = Vec::with_capacity(map.top.len());
+    for (ix, iy, cell) in map.cells() {
+        let d = difference(stock.at(ix, iy).max(bottom), &cell, smallest).filter(|d| *d > 0.0 && !cell.sloped);
+        left.push(d.is_some());
+        depth.push(d.unwrap_or(0.0));
+    }
+    let mut all: Vec<Place> = groups(&left, w, false)
+        .into_iter()
+        .map(|group| {
+            let cells: Vec<(usize, usize)> = group.iter().map(|&k| (x0 + k % w, y0 + k / w)).collect();
+            Place {
+                most: rounded(group.iter().map(|&k| depth[k]).fold(0.0, f32::max) as f64, 4),
+                at: middle_of(&cells, grid),
+                area: rounded(group.len() as f64 * grid.cell * grid.cell, 2),
+                cells: group.len(),
+                shape: None,
+            }
+        })
+        .collect();
+    all.sort_by(|a, b| b.cells.cmp(&a.cells).then(b.most.total_cmp(&a.most)));
+    let area = rounded(all.iter().map(|p| p.cells).sum::<usize>() as f64 * grid.cell * grid.cell, 2);
+    let count = all.len();
+    all.truncate(MOST_PLACES);
+    Places { largest: all, count, area }
+}
+
+/// The cells of the grid whose centres lie in a region, as a mask over the
+/// window round it: even and odd crossings of each row by its rings. None
+/// for a region that covers no cell.
+fn region_mask(region: &Region, grid: Grid) -> Option<(Window, Vec<bool>)> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in region.rings().flatten() {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    if !lo[0].is_finite() {
+        return None;
+    }
+    let (x0, x1) = (from(lo[0], grid.cell, grid.nx), past(hi[0], grid.cell, grid.nx));
+    let (y0, y1) = (from(lo[1], grid.cell, grid.ny), past(hi[1], grid.cell, grid.ny));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let window = Window { x0, y0, w: x1 - x0, h: y1 - y0 };
+    let mut mask = vec![false; window.w * window.h];
+    let mut xs: Vec<f64> = Vec::new();
+    for iy in y0..y1 {
+        let y = (iy as f64 + 0.5) * grid.cell;
+        xs.clear();
+        for ring in region.rings() {
+            for k in 0..ring.len() {
+                let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
+                if (p[1] <= y) != (q[1] <= y) {
+                    xs.push(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]));
+                }
+            }
+        }
+        xs.sort_by(f64::total_cmp);
+        for pair in xs.chunks(2) {
+            let [a, b] = [pair[0], *pair.get(1).unwrap_or(&pair[0])];
+            for ix in from(a, grid.cell, x1).max(x0)..past(b, grid.cell, x1) {
+                mask[(iy - y0) * window.w + ix - x0] = true;
+            }
+        }
+    }
+    mask.iter().any(|&m| m).then_some((window, mask))
+}
+
+/// For each cell of a mask `w` wide, how far it is from the nearest cell off
+/// the mask or past its edge, in cells, by steps of 3 side to side and 4
+/// corner to corner, divided by 3.
+fn inward(mask: &[bool], w: usize) -> Vec<f32> {
+    let h = mask.len() / w.max(1);
+    let big = u32::MAX / 4;
+    let mut d: Vec<u32> = mask.iter().map(|&m| if m { big } else { 0 }).collect();
+    let at = |d: &[u32], i: isize, j: isize| -> u32 {
+        if i < 0 || j < 0 || i as usize >= w || j as usize >= h {
+            0
+        } else {
+            d[j as usize * w + i as usize]
+        }
+    };
+    for j in 0..h as isize {
+        for i in 0..w as isize {
+            let k = j as usize * w + i as usize;
+            if d[k] == 0 {
+                continue;
+            }
+            let m = (at(&d, i - 1, j) + 3).min(at(&d, i, j - 1) + 3).min(at(&d, i - 1, j - 1) + 4).min(at(&d, i + 1, j - 1) + 4);
+            d[k] = d[k].min(m);
+        }
+    }
+    for j in (0..h as isize).rev() {
+        for i in (0..w as isize).rev() {
+            let k = j as usize * w + i as usize;
+            if d[k] == 0 {
+                continue;
+            }
+            let m = (at(&d, i + 1, j) + 3).min(at(&d, i, j + 1) + 3).min(at(&d, i + 1, j + 1) + 4).min(at(&d, i - 1, j + 1) + 4);
+            d[k] = d[k].min(m);
+        }
+    }
+    d.into_iter().map(|v| v as f32 / 3.0).collect()
+}
+
+/// A shape of a part to be judged: its id among the drawing's regions, what
+/// it is, and where it lies, in the drawing's millimetres.
+pub struct Shape<'a> {
+    pub id: u32,
+    pub feature: &'a Feature,
+    pub region: &'a Region,
+}
+
+/// What lies round a part on the grid, for its walls: over its window and
+/// `reach` cells more each way, how far each cell off the part is from it,
+/// side to side or corner to corner, up to `reach` + 1.
+struct Beside {
+    window: Window,
+    reach: u16,
+    near: Vec<u16>,
+    through: Vec<bool>,
+}
+
+impl Beside {
+    fn of(map: &ModelMap) -> Beside {
+        let grid = map.grid();
+        // Far enough to tell wood that reaches past the rim from wood that does not.
+        let reach = ((RIM / grid.cell).ceil() as u16).max(3) + 1;
+        let r = reach as usize;
+        let Window { x0, y0, w, h } = map.window();
+        let (ex0, ey0) = (x0.saturating_sub(r), y0.saturating_sub(r));
+        let (ex1, ey1) = ((x0 + w + r).min(grid.nx), (y0 + h + r).min(grid.ny));
+        let window = Window { x0: ex0, y0: ey0, w: ex1 - ex0, h: ey1 - ey0 };
+        let (ew, eh) = (window.w, window.h);
+        let far = reach + 1;
+        let mut near = vec![far; ew * eh];
+        let mut through = vec![false; ew * eh];
+        for (ix, iy, cell) in map.cells() {
+            let k = (iy - ey0) * ew + ix - ex0;
+            if cell.top.is_some() {
+                near[k] = 0;
+            }
+            through[k] = cell.through;
+        }
+        // How far from the part, side to side or corner to corner: a pass
+        // forward and one back.
+        let step = |near: &mut [u16], k: usize, from: usize| near[k] = near[k].min(near[from].saturating_add(1)).min(far);
+        for j in 0..eh {
+            for i in 0..ew {
+                let k = j * ew + i;
+                if i > 0 {
+                    step(&mut near, k, k - 1);
+                }
+                if j > 0 {
+                    step(&mut near, k, k - ew);
+                    if i > 0 {
+                        step(&mut near, k, k - ew - 1);
+                    }
+                    if i + 1 < ew {
+                        step(&mut near, k, k - ew + 1);
+                    }
+                }
+            }
+        }
+        for j in (0..eh).rev() {
+            for i in (0..ew).rev() {
+                let k = j * ew + i;
+                if i + 1 < ew {
+                    step(&mut near, k, k + 1);
+                }
+                if j + 1 < eh {
+                    step(&mut near, k, k + ew);
+                    if i + 1 < ew {
+                        step(&mut near, k, k + ew + 1);
+                    }
+                    if i > 0 {
+                        step(&mut near, k, k + ew - 1);
+                    }
+                }
+            }
+        }
+        Beside { window, reach, near, through }
+    }
+}
+
+/// How far each shape of a part is cut, from the stock at the end of the
+/// list: see [`Judged`]. `thickness` is the stock's, for the shapes'
+/// heights, which are mm above its bottom.
+///
+/// Walls are judged only where the stock is: past its edge there is no wood
+/// to hold a part, and none is counted. Another part's wood beside a wall
+/// holds it as any other wood does. An area whose floor is the part's bottom
+/// and that is open to the side has no cells: the app writes no such shape,
+/// a way through being closed all round.
+pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, shapes: &[Shape]) -> Vec<Judged> {
+    let grid = map.grid();
+    if !grid.fits(stock) {
+        return Vec::new();
+    }
+    let bottom = map.bottom();
+    let down = |z: f32| z <= bottom + smallest as f32;
+    let mut beside: Option<Beside> = None;
+    shapes
+        .iter()
+        .map(|shape| {
+            let f = shape.feature;
+            let floor = (f.floor - thickness) as f32;
+            let through = matches!(f.kind, FeatureKind::Area)
+                && (f.hole.is_some_and(|h| h.end == HoleEnd::Through) || (floor - bottom).abs() <= FLOOR_HAIR);
+            let mask = region_mask(shape.region, grid);
+            if f.kind == FeatureKind::Outline || through {
+                let beside = beside.get_or_insert_with(|| Beside::of(map));
+                judge_wall(shape, stock, beside, mask.as_ref(), f.kind == FeatureKind::Outline, &down, bottom, grid)
+            } else {
+                let top = f.top.map_or(0.0, |t| (t - thickness) as f32);
+                judge_cells(shape, stock, map, smallest, mask.as_ref(), floor, top, grid)
+            }
+        })
+        .collect()
+}
+
+/// A shape judged by its own cells: see [`judge`]. `top` is where its wood
+/// begins, in the stock's Z: its shape's top, or the stock's surface.
+#[allow(clippy::too_many_arguments)]
+fn judge_cells(
+    shape: &Shape,
+    stock: &HeightMap,
+    map: &ModelMap,
+    smallest: f64,
+    mask: Option<&(Window, Vec<bool>)>,
+    floor: f32,
+    top: f32,
+    grid: Grid,
+) -> Judged {
+    let bottom = map.bottom();
+    let is_floor = matches!(shape.feature.kind, FeatureKind::Area);
+    let (mut cells, mut left, mut inside, mut left_inside, mut whole) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let (mut most, mut most_inside) = (0f32, 0f32);
+    if let Some((window, mask)) = mask {
+        let far = inward(mask, window.w);
+        let rim = (RIM / grid.cell) as f32;
+        for j in 0..window.h {
+            for i in 0..window.w {
+                let k = j * window.w + i;
+                if !mask[k] {
+                    continue;
+                }
+                let (ix, iy) = (window.x0 + i, window.y0 + j);
+                let cell = map.at(ix, iy);
+                let (Some(part), Some(highest)) = (cell.top, cell.highest) else {
+                    continue;
+                };
+                // An area's own floor: level at its height, and nothing
+                // higher among its nine, so that its wood is measured to it.
+                if is_floor && (cell.sloped || (part - floor).abs() > FLOOR_HAIR || highest > part + FLOOR_HAIR) {
+                    continue;
+                }
+                cells += 1;
+                let deep = far[k] > rim;
+                inside += deep as usize;
+                if let Some(d) = difference(stock.at(ix, iy).max(bottom), &cell, smallest).filter(|d| *d > 0.0) {
+                    left += 1;
+                    most = most.max(d);
+                    if deep {
+                        left_inside += 1;
+                        most_inside = most_inside.max(d);
+                    }
+                    // At about the whole height there was to cut here, as
+                    // the wood left is measured: to the highest of nine.
+                    whole += (d as f64 >= WHOLE * (top - highest) as f64) as usize;
+                }
+            }
+        }
+    }
+    let share = if cells > 0 { left as f64 / cells as f64 } else { 0.0 };
+    let share_inside = (inside > 0).then(|| left_inside as f64 / inside as f64);
+    let share_whole = if cells > 0 { whole as f64 / cells as f64 } else { 0.0 };
+    let verdict = if cells == 0 {
+        Verdict::NoCells
+    } else if share_whole >= NOT_CUT_SHARE {
+        Verdict::NotCut
+    } else if match share_inside {
+        Some(s) => s <= CUT_SHARE,
+        None => share <= SMALL_CUT_SHARE,
+    } {
+        Verdict::Cut
+    } else {
+        Verdict::InPart
+    };
+    let some = cells > 0;
+    Judged {
+        shape: shape.id,
+        kind: shape.feature.kind,
+        verdict,
+        cells,
+        share: rounded(share, 4),
+        share_inside: share_inside.map(|s| rounded(s, 4)),
+        share_whole: some.then(|| rounded(share_whole, 4)),
+        most: some.then(|| rounded(most as f64, 4)),
+        most_inside: (some && inside > 0).then(|| rounded(most_inside as f64, 4)),
+        wall: None,
+    }
+}
+
+/// The length of a region's outer outline that lies on the stock, mm.
+fn length_on(region: &Region, grid: Grid) -> f64 {
+    let (w, h) = (grid.nx as f64 * grid.cell, grid.ny as f64 * grid.cell);
+    let ring = &region.outer;
+    (0..ring.len())
+        .map(|k| {
+            let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
+            // The piece of p to q within the stock's rectangle.
+            let (mut t0, mut t1) = (0.0f64, 1.0f64);
+            let d = [q[0] - p[0], q[1] - p[1]];
+            for (from, delta, lo, hi) in [(p[0], d[0], 0.0, w), (p[1], d[1], 0.0, h)] {
+                if delta == 0.0 {
+                    if from < lo || from > hi {
+                        return 0.0;
+                    }
+                    continue;
+                }
+                let (a, b) = ((lo - from) / delta, (hi - from) / delta);
+                t0 = t0.max(a.min(b));
+                t1 = t1.min(a.max(b));
+            }
+            (t1 - t0).max(0.0) * d[0].hypot(d[1])
+        })
+        .sum()
+}
+
+/// A wall judged by the wood beside it, or a way through too narrow for that
+/// by its own cells: see [`judge`].
+#[allow(clippy::too_many_arguments)]
+fn judge_wall(
+    shape: &Shape,
+    stock: &HeightMap,
+    beside: &Beside,
+    mask: Option<&(Window, Vec<bool>)>,
+    outline: bool,
+    down: &dyn Fn(f32) -> bool,
+    bottom: f32,
+    grid: Grid,
+) -> Judged {
+    let Window { x0, y0, w, h } = beside.window;
+    let in_shape = |ix: usize, iy: usize| {
+        mask.is_some_and(|(m, mask)| {
+            ix >= m.x0 && iy >= m.y0 && ix < m.x0 + m.w && iy < m.y0 + m.h && mask[(iy - m.y0) * m.w + ix - m.x0]
+        })
+    };
+    // A way through's cells lie in its shape: only those are gone over.
+    let (rows, columns) = match (outline, mask) {
+        (false, Some((m, _))) => (
+            m.y0.max(y0) - y0..(m.y0 + m.h).min(y0 + h).max(m.y0.max(y0)) - y0,
+            m.x0.max(x0) - x0..(m.x0 + m.w).min(x0 + w).max(m.x0.max(x0)) - x0,
+        ),
+        (false, None) => (0..0, 0..0),
+        (true, _) => (0..h, 0..w),
+    };
+    let (lw, lh) = (columns.len(), rows.len());
+    let (lx0, ly0) = (x0 + columns.start, y0 + rows.start);
+    // On its open side, off the part: outside it for the outline, in the
+    // way through for a way through; within the reach looked at.
+    let open_at = |i: usize, j: usize| {
+        let k = j * w + i;
+        let near = beside.near[k];
+        near >= 1 && near <= beside.reach && if outline { !beside.through[k] } else { beside.through[k] && in_shape(x0 + i, y0 + j) }
+    };
+    // The standing wood on the open side, and which of it goes on, side to
+    // side, to farther from the part than the rim: what can hold the part.
+    let rim = (RIM / grid.cell).ceil() as u16;
+    let mut standing = vec![false; lw * lh];
+    for j in rows.clone() {
+        for i in columns.clone() {
+            if open_at(i, j) && !down(stock.at(x0 + i, y0 + j)) {
+                standing[(j - rows.start) * lw + i - columns.start] = true;
+            }
+        }
+    }
+    let mut holds = vec![false; lw * lh];
+    for group in groups(&standing, lw, false) {
+        let far = group.iter().any(|&k| {
+            let (i, j) = (columns.start + k % lw, rows.start + k / lw);
+            beside.near[j * w + i] > rim
+        });
+        if far {
+            for k in group {
+                holds[k] = true;
+            }
+        }
+    }
+    // The wood beside the wall: the second and third cell out.
+    let (mut cells, mut held_cells, mut ring, mut ring_held, mut high) = (0usize, 0usize, 0usize, 0usize, 0f32);
+    let mut held = vec![false; lw * lh];
+    for j in rows.clone() {
+        for i in columns.clone() {
+            let near = beside.near[j * w + i];
+            if !(2..=3).contains(&near) || !open_at(i, j) {
+                continue;
+            }
+            let l = (j - rows.start) * lw + i - columns.start;
+            cells += 1;
+            ring += (near == 2) as usize;
+            if holds[l] {
+                held[l] = true;
+                held_cells += 1;
+                ring_held += (near == 2) as usize;
+            }
+        }
+    }
+    let verdict_of = |cells: usize, held: usize| {
+        if cells == 0 {
+            Verdict::NoCells
+        } else if held == 0 {
+            Verdict::Cut
+        } else if held == cells {
+            Verdict::NotCut
+        } else {
+            Verdict::InPart
+        }
+    };
+    if cells == 0 && !outline {
+        // Too narrow for wood beside its wall: its own cells, all down or not.
+        let (mut own, mut standing) = (0usize, 0usize);
+        if let Some((m, mask)) = mask {
+            for j in 0..m.h {
+                for i in 0..m.w {
+                    let (ix, iy) = (m.x0 + i, m.y0 + j);
+                    let inside = ix >= x0 && iy >= y0 && ix < x0 + w && iy < y0 + h;
+                    if mask[j * m.w + i] && inside && beside.through[(iy - y0) * w + ix - x0] {
+                        own += 1;
+                        standing += !down(stock.at(ix, iy)) as usize;
+                    }
+                }
+            }
+        }
+        return Judged {
+            shape: shape.id,
+            kind: shape.feature.kind,
+            verdict: verdict_of(own, standing),
+            cells: own,
+            share: if own > 0 { rounded(standing as f64 / own as f64, 4) } else { 0.0 },
+            share_inside: None,
+            share_whole: None,
+            most: None,
+            most_inside: None,
+            wall: None,
+        };
+    }
+    let places = groups(&held, lw, true);
+    // How high it stands where it holds: of each place, the height most of
+    // its cells reach, so that a corner's wood beside a tab is not taken for
+    // the tab; the highest of the places.
+    for group in &places {
+        let mut heights: Vec<f32> = group.iter().map(|&k| stock.at(lx0 + k % lw, ly0 + k / lw) - bottom).collect();
+        heights.sort_by(f32::total_cmp);
+        high = high.max(heights[heights.len() / 2]);
+    }
+    let length = length_on(shape.region, grid);
+    let at: Vec<[f64; 2]> = places
+        .iter()
+        .take(MOST_HELD)
+        .map(|group| {
+            let cells: Vec<(usize, usize)> = group.iter().map(|&k| (lx0 + k % lw, ly0 + k / lw)).collect();
+            middle_of(&cells, grid)
+        })
+        .collect();
+    Judged {
+        shape: shape.id,
+        kind: shape.feature.kind,
+        verdict: verdict_of(cells, held_cells),
+        cells,
+        share: if cells > 0 { rounded(held_cells as f64 / cells as f64, 4) } else { 0.0 },
+        share_inside: None,
+        share_whole: None,
+        most: None,
+        most_inside: None,
+        wall: (cells > 0).then(|| Wall {
+            places: places.len(),
+            held: rounded(if ring > 0 { length * ring_held as f64 / ring as f64 } else { 0.0 }, 2),
+            length: rounded(length, 2),
+            standing: rounded(high as f64, 4),
+            at,
+        }),
+    }
+}
+
+/// Gives each place the shape whose own floor its middle lies on: an area
+/// of the part, inside it, where the part is level at its floor's height.
+pub fn place_shapes(places: &mut Places, map: &ModelMap, thickness: f64, shapes: &[Shape]) {
+    let grid = map.grid();
+    for place in &mut places.largest {
+        let (ix, iy) = ((place.at[0] / grid.cell) as usize, (place.at[1] / grid.cell) as usize);
+        let cell = map.at(ix, iy);
+        let centre = grid.centre(ix, iy);
+        place.shape = shapes
+            .iter()
+            .filter(|s| s.feature.kind == FeatureKind::Area)
+            .find(|s| {
+                let floor = (s.feature.floor - thickness) as f32;
+                cell.top.is_some_and(|top| !cell.sloped && (top - floor).abs() <= FLOOR_HAIR) && s.region.contains(centre)
+            })
+            .map(|s| s.id);
+    }
+}
+
+/// Where checked parts overlap, pair by pair: see [`Overlap`].
+pub fn overlaps(parts: &[(u32, &ModelMap)]) -> Vec<Overlap> {
+    let mut out = Vec::new();
+    for (a, (ida, ma)) in parts.iter().enumerate() {
+        for (idb, mb) in &parts[a + 1..] {
+            let (wa, wb) = (ma.window(), mb.window());
+            let (x0, y0) = (wa.x0.max(wb.x0), wa.y0.max(wb.y0));
+            let (x1, y1) = ((wa.x0 + wa.w).min(wb.x0 + wb.w), (wa.y0 + wa.h).min(wb.y0 + wb.h));
+            if x1 <= x0 || y1 <= y0 || ma.grid() != mb.grid() {
+                continue;
+            }
+            let both: Vec<(usize, usize)> = (y0..y1)
+                .flat_map(|iy| (x0..x1).map(move |ix| (ix, iy)))
+                .filter(|&(ix, iy)| ma.at(ix, iy).top.is_some() && mb.at(ix, iy).top.is_some())
+                .collect();
+            if both.is_empty() {
+                continue;
+            }
+            let grid = ma.grid();
+            out.push(Overlap {
+                models: [*ida, *idb],
+                area: rounded(both.len() as f64 * grid.cell * grid.cell, 2),
+                at: middle_of(&both, grid),
+                cells: both.len(),
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1415,6 +2179,544 @@ mod tests {
             }
         }
         (map, stock)
+    }
+
+    /// A feature of the part, model 1, of `kind`, its floor `floor` above the
+    /// stock's bottom.
+    fn feature(kind: FeatureKind, floor: f64) -> Feature {
+        Feature {
+            model: 1,
+            key: "k".into(),
+            kind,
+            top: None,
+            floor,
+            open: None,
+            hole: None,
+            edge: None,
+            lost: false,
+        }
+    }
+
+    /// A stock on `map`'s grid that stands at the part's top over it, and at
+    /// `off` elsewhere.
+    fn cut_to_the_part(map: &ModelMap, off: f32) -> HeightMap {
+        let mut stock = map.grid().block();
+        stock.z.fill(off);
+        for (ix, iy, cell) in map.cells() {
+            if let Some(top) = cell.top {
+                stock.z[iy * stock.nx + ix] = top;
+            }
+        }
+        stock
+    }
+
+    fn judged(stock: &HeightMap, map: &ModelMap, feature: &Feature, region: &Region) -> Judged {
+        judge(stock, map, 0.05, THICK, &[Shape { id: 7, feature, region }]).remove(0)
+    }
+
+    #[test]
+    fn places_are_the_wood_that_hangs_together_the_largest_first_with_the_count_of_all() {
+        let (map, mut stock) = rebate_and_stock(31.0);
+        let nx = stock.nx;
+        // 15 squares of wood 1 mm high on the higher step, k cells a side.
+        for k in 1..=15usize {
+            let (x0, y0) = (4 + (k % 5) * 11, 4 + (k / 5) * 15);
+            for j in 0..k.min(9) {
+                for i in 0..(k + 1) / 2 {
+                    stock.z[(y0 + j) * nx + x0 + i] = -7.0;
+                }
+            }
+        }
+        let found = places(&stock, &map, 0.05);
+        assert_eq!(found.count, 15);
+        assert_eq!(found.largest.len(), MOST_PLACES);
+        let cells: Vec<usize> = found.largest.iter().map(|p| p.cells).collect();
+        assert!(cells.windows(2).all(|w| w[0] >= w[1]), "{cells:?}");
+        assert_eq!(found.largest[0].most, 1.0);
+        let all: usize = (1..=15usize).map(|k| k.min(9) * ((k + 1) / 2)).sum();
+        assert_eq!(found.area, all as f64 * 0.25);
+        // Nothing left, no place.
+        assert_eq!(places(&rebate_and_stock(31.0).1, &map, 0.05), Places::default());
+    }
+
+    #[test]
+    fn a_blind_hole_with_a_flat_bottom_and_one_with_a_point_are_judged_by_their_bottoms() {
+        // The counterbore, its plate's top 8 below the surface: its hole's
+        // floor at 2 above the bottom, round, 6 wide.
+        let grid = grid(0.25, 60.0, 50.0);
+        let map = ModelMap::new(&counterbore(false), &at([5.0, 5.0]), grid, THICK).unwrap();
+        let hole = Region::new(crate::geom::fixtures::circle(25.0, 25.0, 3.0, 64));
+        let flat = Feature {
+            hole: Some(crate::project::HoleShape {
+                diameter: 6.0,
+                end: HoleEnd::Flat,
+                angle: None,
+                tip: None,
+            }),
+            // Its wood begins at the counterbore's floor.
+            top: Some(7.0),
+            ..feature(FeatureKind::Area, 2.0)
+        };
+        let cut = cut_to_the_part(&map, -8.0);
+        assert_eq!(judged(&cut, &map, &flat, &hole).verdict, Verdict::Cut);
+        // The counterbore cut, its hole not: 5 mm of wood stands in the hole.
+        let mut stock = cut.clone();
+        for z in stock.z.iter_mut() {
+            *z = z.max(-11.0);
+        }
+        let h = judged(&stock, &map, &flat, &hole);
+        assert_eq!((h.verdict, h.most), (Verdict::NotCut, Some(5.0)));
+        // A hole ending in a point: its cone's cells.
+        let cone = {
+            let rim = crate::geom::fixtures::circle(0.0, 0.0, 3.0, 32);
+            let plate = rect(-10.0, -10.0, 10.0, 10.0);
+            let mut part = band(&plate, 10.0, &plate, 0.0);
+            part.extend(cap_down(&plate, 0.0));
+            // The top round the hole, and the cone down to a point at 7.
+            part.extend((0..rim.len()).flat_map(|k| {
+                let (p, q) = (rim[k], rim[(k + 1) % rim.len()]);
+                [[[p[0], p[1], 10.0], [q[0], q[1], 10.0], [0.0, 0.0, 7.0]]]
+            }));
+            for side in [rect(-10.0, -10.0, 10.0, -3.0), rect(-10.0, 3.0, 10.0, 10.0), rect(-10.0, -3.0, -3.0, 3.0), rect(3.0, -3.0, 10.0, 3.0)] {
+                part.extend(cap(&side, 10.0));
+            }
+            part
+        };
+        let map = ModelMap::new(&cone, &at([5.0, 5.0]), grid, THICK).unwrap();
+        let point = Region::new(crate::geom::fixtures::circle(15.0, 15.0, 3.0, 64));
+        let drilled = Feature {
+            top: Some(10.0),
+            ..feature(FeatureKind::Hole, 7.0)
+        };
+        let cut = judged(&cut_to_the_part(&map, -8.0), &map, &drilled, &point);
+        assert_eq!(cut.verdict, Verdict::Cut, "{cut:?}");
+        let mut flat_top = cut_to_the_part(&map, -8.0);
+        flat_top.z.iter_mut().for_each(|z| *z = z.max(-8.0));
+        let not = judged(&flat_top, &map, &drilled, &point);
+        assert_eq!(not.verdict, Verdict::NotCut, "{not:?}");
+        assert!(not.cells > 100);
+    }
+
+    #[test]
+    fn a_bevel_cut_and_one_not_cut() {
+        let grid = grid(0.25, 130.0, 80.0);
+        let map = ModelMap::new(&sampler(), &at([0.0, 0.0]), grid, THICK).unwrap();
+        // The bevel along y = 40, from 42 down to 40, from x = 80 to 120.
+        let bevel = Region::new(rect(80.5, 40.0, 119.5, 42.0));
+        let edge = Feature {
+            top: Some(10.0),
+            ..feature(FeatureKind::Edge, 8.0)
+        };
+        assert_eq!(judged(&cut_to_the_part(&map, 0.0), &map, &edge, &bevel).verdict, Verdict::Cut);
+        // The plate's top left as it was over the bevel: up to 2 mm of wood.
+        let mut stock = cut_to_the_part(&map, 0.0);
+        stock.z.iter_mut().for_each(|z| *z = z.max(-8.0));
+        let not = judged(&stock, &map, &edge, &bevel);
+        assert_eq!(not.verdict, Verdict::NotCut, "{not:?}");
+        assert!(not.most.unwrap() > 1.5);
+    }
+
+    /// A plate 40 by 30 and 10 high with a square way through it, `side` mm
+    /// a side, from (18, 13).
+    fn plate_with_way(side: f64) -> Vec<Triangle> {
+        let (x0, y0, x1, y1) = (18.0, 13.0, 18.0 + side, 13.0 + side);
+        let mut part = Vec::new();
+        for piece in [rect(0.0, 0.0, 40.0, y0), rect(0.0, y1, 40.0, 30.0), rect(0.0, y0, x0, y1), rect(x1, y0, 40.0, y1)] {
+            part.extend(cap(&piece, 10.0));
+            part.extend(cap_down(&piece, 0.0));
+        }
+        part
+    }
+
+    #[test]
+    fn a_way_through_is_judged_by_the_wood_beside_its_wall_and_a_narrow_one_by_its_own_cells() {
+        let grid = grid(0.25, 50.0, 40.0);
+        let map = ModelMap::new(&plate_with_way(6.0), &at([1.0, 1.0]), grid, THICK).unwrap();
+        let way = Region::new(rect(19.0, 14.0, 25.0, 20.0));
+        let through = feature(FeatureKind::Area, 0.0);
+        // A groove round inside its wall, down to the bottom: free, though its slug stands.
+        let mut stock = cut_to_the_part(&map, -8.0);
+        for (ix, iy, cell) in map.cells() {
+            let [x, y] = grid.centre(ix, iy);
+            if cell.through && (x < 20.5 || x > 23.5 || y < 15.5 || y > 18.5) {
+                stock.z[iy * stock.nx + ix] = -18.2;
+            }
+        }
+        let free = judged(&stock, &map, &through, &way);
+        assert_eq!(free.verdict, Verdict::Cut, "{free:?}");
+        assert_eq!(free.wall.as_ref().unwrap().places, 0);
+        // Not cut at all.
+        let not = judged(&cut_to_the_part(&map, -8.0), &map, &through, &way);
+        assert_eq!(not.verdict, Verdict::NotCut);
+        // A way through 0.5 mm wide, two cells: by its own cells.
+        let map = ModelMap::new(&plate_with_way(0.5), &at([1.0, 1.0]), grid, THICK).unwrap();
+        let narrow = Region::new(rect(19.0, 14.0, 19.5, 14.5));
+        let uncut = judged(&cut_to_the_part(&map, -8.0), &map, &through, &narrow);
+        assert_eq!((uncut.verdict, uncut.wall), (Verdict::NotCut, None));
+        assert_eq!(uncut.cells, 4);
+        let mut drilled = cut_to_the_part(&map, -8.0);
+        for (ix, iy, cell) in map.cells() {
+            if cell.through {
+                drilled.z[iy * drilled.nx + ix] = -18.0;
+            }
+        }
+        assert_eq!(judged(&drilled, &map, &through, &narrow).verdict, Verdict::Cut);
+    }
+
+    #[test]
+    fn a_small_window_held_by_a_tab_across_its_groove_to_its_slug_is_held() {
+        // A window 9 by 9: a groove 3 wide round inside its wall, down to the
+        // bottom, but for a tab 4 wide mid-side, 1 high; the slug stands.
+        let grid = grid(0.25, 50.0, 40.0);
+        let map = ModelMap::new(&plate_with_way(9.0), &at([1.0, 1.0]), grid, THICK).unwrap();
+        let way = Region::new(rect(19.0, 14.0, 28.0, 23.0));
+        let through = feature(FeatureKind::Area, 0.0);
+        let mut stock = cut_to_the_part(&map, -8.0);
+        let tab = |x: f64, y: f64| x < 22.0 && y > 16.5 && y < 20.5;
+        for (ix, iy, cell) in map.cells() {
+            let [x, y] = grid.centre(ix, iy);
+            let groove = x < 22.0 || x > 25.0 || y < 17.0 || y > 20.0;
+            if cell.through && groove {
+                stock.z[iy * stock.nx + ix] = if tab(x, y) { -17.0 } else { -18.2 };
+            }
+        }
+        let held = judged(&stock, &map, &through, &way);
+        assert_eq!(held.verdict, Verdict::InPart, "{held:?}");
+        let wall = held.wall.unwrap();
+        assert_eq!(wall.places, 1, "{wall:?}");
+        assert_eq!(wall.at.len(), 1);
+        assert!((wall.standing - 1.0).abs() < 1e-4, "{wall:?}");
+        assert_eq!(wall.length, 36.0);
+    }
+
+    #[test]
+    fn a_speck_or_a_sliver_beside_a_wall_holds_nothing() {
+        let grid = grid(0.25, 60.0, 50.0);
+        let map = ModelMap::new(&plain_plate(), &at([5.0, 5.0]), grid, THICK).unwrap();
+        let outline = feature(FeatureKind::Outline, 0.0);
+        let region = Region::new(rect(5.0, 5.0, 45.0, 35.0));
+        let mut stock = cut_to_the_part(&map, -18.0);
+        let nx = stock.nx;
+        // A speck of 2 by 2 cells beside the right wall, and a sliver a cell
+        // wide along the bottom wall, full height.
+        for (ix, iy) in [(181, 60), (182, 60), (181, 61), (182, 61)] {
+            stock.z[iy * nx + ix] = 0.0;
+        }
+        for ix in 20..180 {
+            stock.z[18 * nx + ix] = 0.0;
+        }
+        let free = judged(&stock, &map, &outline, &region);
+        assert_eq!((free.verdict, free.wall.as_ref().unwrap().places), (Verdict::Cut, 0), "{free:?}");
+        // A strip as wide as the rim and more, joined to the wood beyond: held.
+        for iy in 0..18 {
+            for ix in 60..80 {
+                stock.z[iy * nx + ix] = 0.0;
+            }
+        }
+        let held = judged(&stock, &map, &outline, &region);
+        assert_eq!((held.verdict, held.wall.as_ref().unwrap().places), (Verdict::InPart, 1), "{held:?}");
+    }
+
+    #[test]
+    fn a_small_pocket_or_a_bevel_cut_by_a_turning_bit_reads_as_cut_and_half_cut_as_in_part() {
+        // A plate with a pocket 4 by 4 from (18, 13), cut with a bit of 3.175:
+        // all but its four round corners. Its floor is 4 below the part's top.
+        let grid = grid(0.05, 50.0, 40.0);
+        let map = ModelMap::new(&plate_with([18.0, 13.0, 22.0, 17.0]), &at([1.0, 1.0]), grid, THICK).unwrap();
+        // Its wood begins at the part's top.
+        let floor = Feature {
+            top: Some(10.0),
+            ..feature(FeatureKind::Area, 6.0)
+        };
+        let pocket = Region::new(rect(19.0, 14.0, 23.0, 18.0));
+        let mut stock = cut_to_the_part(&map, -8.0);
+        let r = 3.175 / 2.0;
+        for (ix, iy, cell) in map.cells() {
+            let [x, y] = grid.centre(ix, iy);
+            // Where the bit's centre, kept r in from the walls, cannot reach: a corner.
+            let (cx, cy) = (x.clamp(19.0 + r, 23.0 - r), y.clamp(14.0 + r, 18.0 - r));
+            if cell.top == Some(-12.0) && (x - cx).hypot(y - cy) > r {
+                stock.z[iy * stock.nx + ix] = -8.0;
+            }
+        }
+        let cut = judged(&stock, &map, &floor, &pocket);
+        assert_eq!((cut.verdict, cut.share_inside), (Verdict::Cut, None), "{cut:?}");
+        assert!(cut.share > 0.02, "{cut:?}");
+        // Untouched, not cut; cut over half its floor, in part.
+        let mut untouched = cut_to_the_part(&map, -8.0);
+        untouched.z.iter_mut().for_each(|z| *z = z.max(-8.0));
+        assert_eq!(judged(&untouched, &map, &floor, &pocket).verdict, Verdict::NotCut);
+        let mut half = cut_to_the_part(&map, -8.0);
+        for (ix, iy, cell) in map.cells() {
+            if cell.top == Some(-12.0) && grid.centre(ix, iy)[0] > 21.0 {
+                half.z[iy * half.nx + ix] = -8.0;
+            }
+        }
+        assert_eq!(judged(&half, &map, &floor, &pocket).verdict, Verdict::InPart);
+        // A bevel 2 wide at 45 degrees round a pocket 16 by 14, its top at the
+        // part's top and its foot 2 below, cut by a V-bit of 90 degrees whose
+        // tip runs along the pocket's wall: the bit's turn leaves wood at the
+        // bevel's outer corners.
+        let (px0, py0, px1, py1) = (12.0, 8.0, 28.0, 22.0);
+        let mut part = plate_below(&rect(0.0, 0.0, 40.0, 30.0));
+        part.extend(band(&rect(0.0, 0.0, 40.0, 30.0), 10.0, &rect(px0 - 2.0, py0 - 2.0, px1 + 2.0, py1 + 2.0), 10.0));
+        part.extend(band(&rect(px0 - 2.0, py0 - 2.0, px1 + 2.0, py1 + 2.0), 10.0, &rect(px0, py0, px1, py1), 8.0));
+        part.extend(band(&rect(px0, py0, px1, py1), 8.0, &rect(px0, py0, px1, py1), 4.0));
+        part.extend(cap(&rect(px0, py0, px1, py1), 4.0));
+        let map = ModelMap::new(&part, &at([1.0, 1.0]), grid, THICK).unwrap();
+        let mut stock = cut_to_the_part(&map, -8.0);
+        for (ix, iy, cell) in map.cells() {
+            // The bevel's wood stands until the V-bit takes it.
+            if cell.sloped {
+                stock.z[iy * stock.nx + ix] = -8.0;
+            }
+        }
+        let bit = crate::sim::ToolProfile::v_bit(8.0, 0.0, 90.0);
+        let corners = [[px0 + 1.0, py0 + 1.0], [px1 + 1.0, py0 + 1.0], [px1 + 1.0, py1 + 1.0], [px0 + 1.0, py1 + 1.0], [px0 + 1.0, py0 + 1.0]];
+        for pair in corners.windows(2) {
+            stock.cut(&bit, [pair[0][0], pair[0][1], -10.0], [pair[1][0], pair[1][1], -10.0]);
+        }
+        let bevel = Region::with_holes(
+            rect(px0 - 1.0, py0 - 1.0, px1 + 3.0, py1 + 3.0),
+            vec![crate::geom::fixtures::rect_cw(px0 + 1.0, py0 + 1.0, px1 + 1.0, py1 + 1.0)],
+        );
+        let edge = Feature {
+            top: Some(10.0),
+            ..feature(FeatureKind::Edge, 8.0)
+        };
+        let chamfered = judged(&stock, &map, &edge, &bevel);
+        assert_eq!(chamfered.verdict, Verdict::Cut, "{chamfered:?}");
+        assert!(chamfered.share > 0.0, "the corners: {chamfered:?}");
+        // Not touched, not cut.
+        let mut flat = cut_to_the_part(&map, -8.0);
+        flat.z.iter_mut().for_each(|z| *z = z.max(-8.0));
+        assert_eq!(judged(&flat, &map, &edge, &bevel).verdict, Verdict::NotCut);
+        // A rounding of radius 3 round the same pocket, from the part's top
+        // down to 3 below it, cut by a corner-rounding bit run along the
+        // pocket's wall: its turn leaves wood at the outer corners too.
+        let grow = |d: f64| rect(px0 - d, py0 - d, px1 + d, py1 + d);
+        let mut part = plate_below(&rect(0.0, 0.0, 40.0, 30.0));
+        part.extend(band(&rect(0.0, 0.0, 40.0, 30.0), 10.0, &grow(3.0), 10.0));
+        let steps = 12;
+        for k in 0..steps {
+            let (a, b) = ((k as f64 / steps as f64) * 90f64.to_radians(), ((k + 1) as f64 / steps as f64) * 90f64.to_radians());
+            part.extend(band(&grow(3.0 - 3.0 * a.sin()), 7.0 + 3.0 * a.cos(), &grow(3.0 - 3.0 * b.sin()), 7.0 + 3.0 * b.cos()));
+        }
+        part.extend(band(&rect(px0, py0, px1, py1), 7.0, &rect(px0, py0, px1, py1), 4.0));
+        part.extend(cap(&rect(px0, py0, px1, py1), 4.0));
+        let map = ModelMap::new(&part, &at([1.0, 1.0]), grid, THICK).unwrap();
+        let mut stock = cut_to_the_part(&map, -8.0);
+        for (ix, iy, cell) in map.cells() {
+            if cell.sloped {
+                stock.z[iy * stock.nx + ix] = -8.0;
+            }
+        }
+        let bit = crate::sim::ToolProfile::corner_round(7.0, 1.0, 3.0);
+        let path = [[px0 + 1.5, py0 + 1.5], [px1 + 0.5, py0 + 1.5], [px1 + 0.5, py1 + 0.5], [px0 + 1.5, py1 + 0.5], [px0 + 1.5, py0 + 1.5]];
+        for pair in path.windows(2) {
+            stock.cut(&bit, [pair[0][0], pair[0][1], -11.0], [pair[1][0], pair[1][1], -11.0]);
+        }
+        let rounding = Region::with_holes(
+            rect(px0 - 2.0, py0 - 2.0, px1 + 4.0, py1 + 4.0),
+            vec![crate::geom::fixtures::rect_cw(px0 + 1.0, py0 + 1.0, px1 + 1.0, py1 + 1.0)],
+        );
+        let edge = Feature {
+            top: Some(10.0),
+            ..feature(FeatureKind::Edge, 7.0)
+        };
+        let rounded_off = judged(&stock, &map, &edge, &rounding);
+        assert_eq!(rounded_off.verdict, Verdict::Cut, "{rounded_off:?}");
+        assert!(rounded_off.share > 0.0, "the corners: {rounded_off:?}");
+        let mut flat = cut_to_the_part(&map, -8.0);
+        flat.z.iter_mut().for_each(|z| *z = z.max(-8.0));
+        assert_eq!(judged(&flat, &map, &edge, &rounding).verdict, Verdict::NotCut);
+    }
+
+    #[test]
+    fn an_outline_is_free_held_or_not_cut_by_the_wood_beside_it_and_a_lifted_parts_bottom_is_its_lift() {
+        let grid = grid(0.25, 60.0, 50.0);
+        let outline = feature(FeatureKind::Outline, 2.0);
+        let region = Region::new(rect(5.0, 5.0, 45.0, 35.0));
+        for lift in [0.0, 2.0] {
+            let map = ModelMap::new(&plain_plate(), &placed(Up::PlusZ, 0.0, [5.0, 5.0], lift), grid, THICK).unwrap();
+            let bottom = map.bottom();
+            // Round the part, down to its bottom, but for two strips across the groove.
+            let mut stock = cut_to_the_part(&map, bottom);
+            let nx = stock.nx;
+            for iy in 0..stock.ny {
+                let [_, y] = grid.centre(0, iy);
+                for ix in 0..nx {
+                    let [x, _] = grid.centre(ix, iy);
+                    let strip = (x > 45.0 && x < 50.0 && y > 15.0 && y < 19.0) || (x < 5.0 && x > 1.0 && y > 20.0 && y < 22.0);
+                    if strip {
+                        stock.z[iy * nx + ix] = bottom + 1.0;
+                    }
+                }
+            }
+            let held = judged(&stock, &map, &outline, &region);
+            assert_eq!(held.verdict, Verdict::InPart, "{lift}: {held:?}");
+            let wall = held.wall.clone().unwrap();
+            assert_eq!(wall.places, 2, "{lift}");
+            // Two strips 4 and 2 wide, of the wall's 140 mm.
+            assert!((wall.held - 6.0).abs() < 0.6, "{lift}: {wall:?}");
+            assert_eq!(wall.length, 140.0, "{lift}");
+            // All round, free; nowhere, not cut.
+            assert_eq!(judged(&cut_to_the_part(&map, bottom), &map, &outline, &region).verdict, Verdict::Cut);
+            assert_eq!(judged(&cut_to_the_part(&map, bottom + 1.0), &map, &outline, &region).verdict, Verdict::NotCut);
+            // Below the bottom of a lifted part is as down as at it.
+            assert_eq!(judged(&cut_to_the_part(&map, bottom - 1.0), &map, &outline, &region).verdict, Verdict::Cut);
+        }
+    }
+
+    /// A plain plate 40 by 30 and 10 high, from its corner.
+    fn plain_plate() -> Vec<Triangle> {
+        let plate = rect(0.0, 0.0, 40.0, 30.0);
+        let mut part = plate_below(&plate);
+        part.extend(cap(&plate, 10.0));
+        part
+    }
+
+    #[test]
+    fn a_parts_outline_past_the_stocks_edge_is_judged_where_the_stock_is() {
+        // The plate from x = 30 on a stock 50 wide: 20 mm of it past the edge.
+        let grid = grid(0.25, 50.0, 40.0);
+        let map = ModelMap::new(&plain_plate(), &at([30.0, 5.0]), grid, THICK).unwrap();
+        let outline = feature(FeatureKind::Outline, 0.0);
+        let region = Region::new(rect(30.0, 5.0, 70.0, 35.0));
+        let free = judged(&cut_to_the_part(&map, -18.0), &map, &outline, &region);
+        assert_eq!(free.verdict, Verdict::Cut);
+        let length = free.wall.as_ref().unwrap().length;
+        // Two sides of 20 and one of 30: what of its outline lies on the stock.
+        assert_eq!(length, 70.0);
+    }
+
+    #[test]
+    fn a_shape_with_no_cell_of_its_own_is_none_of_the_three() {
+        let (map, stock) = rebate_and_stock(31.0);
+        let speck = Region::new(rect(10.1, 10.1, 10.2, 10.2));
+        let none = judged(&stock, &map, &feature(FeatureKind::Area, 10.0), &speck);
+        assert_eq!((none.verdict, none.cells, none.most), (Verdict::NoCells, 0, None));
+        // Off the stock.
+        let off = Region::new(rect(60.0, 10.0, 70.0, 20.0));
+        assert_eq!(judged(&stock, &map, &feature(FeatureKind::Area, 10.0), &off).verdict, Verdict::NoCells);
+        // A floor at a height the part does not have there.
+        let wrong = Region::new(rect(10.0, 10.0, 20.0, 20.0));
+        assert_eq!(judged(&stock, &map, &feature(FeatureKind::Area, 3.0), &wrong).verdict, Verdict::NoCells);
+    }
+
+    #[test]
+    fn two_parts_laid_over_one_another_overlap_and_two_side_by_side_do_not() {
+        let grid = grid(0.5, 100.0, 60.0);
+        let a = ModelMap::new(&plain_plate(), &at([5.0, 5.0]), grid, THICK).unwrap();
+        let b = ModelMap::new(&plain_plate(), &at([25.0, 20.0]), grid, THICK).unwrap();
+        let c = ModelMap::new(&plain_plate(), &at([50.0, 5.0]), grid, THICK).unwrap();
+        let found = overlaps(&[(1, &a), (2, &b), (3, &c)]);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].models, [1, 2]);
+        // 20 by 15 where the first two lie over one another.
+        assert!((found[0].area - 300.0).abs() < 25.0, "{:?}", found[0]);
+        assert!((found[0].at[0] - 35.0).abs() < 0.6 && (found[0].at[1] - 27.5).abs() < 0.6, "{:?}", found[0]);
+        assert_eq!(found[1].models, [2, 3]);
+        assert!(overlaps(&[(1, &a), (3, &c)]).is_empty());
+    }
+
+    #[test]
+    fn of_cuts_in_a_block_one_by_a_tied_step_or_by_none_known_wins_over_a_deeper_drawn_one() {
+        let (map, mut stock) = rebate_and_stock(31.0);
+        let nx = stock.nx;
+        let mut cut_by = vec![0u8; stock.z.len()];
+        // In the block of cells 8 to 11: a drawn cut 3 deep beside a tied one 0.5 deep.
+        stock.z[10 * nx + 9] = -11.0;
+        cut_by[10 * nx + 9] = CUT_BY_DRAWN;
+        stock.z[10 * nx + 10] = -8.5;
+        cut_by[10 * nx + 10] = CUT_BY_TIED;
+        let dx = nx.div_ceil(4);
+        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        assert_eq!((worst[2 * dx + 2], kinds[2 * dx + 2]), (-0.5, THIN_ON_PART | THIN_TIED));
+        // And one by no step known, the same.
+        cut_by[10 * nx + 10] = 0;
+        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        assert_eq!((worst[2 * dx + 2], kinds[2 * dx + 2]), (-0.5, THIN_ON_PART));
+        // Made again over a region, the same.
+        let last = thinned(&rebate_and_stock(31.0).1, &[&map], &[], 0.05, 4);
+        let again = rethinned(&stock, &[&map], &cut_by, 0.05, 4, (&last.0, &last.1), Window { x0: 9, y0: 10, w: 2, h: 1 });
+        assert_eq!((again.0[2 * dx + 2], again.1[2 * dx + 2]), (-0.5, THIN_ON_PART));
+        // Two drawn cuts: the deeper.
+        cut_by[10 * nx + 10] = CUT_BY_DRAWN;
+        let (worst, _) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        assert_eq!(worst[2 * dx + 2], -3.0);
+    }
+
+    /// How long the shapes of a part of 400 ways through take to judge: `cargo
+    /// test --release -p inlay-core a_part_of_four_hundred_holes -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn a_part_of_four_hundred_holes_is_judged_in_a_time_that_is_printed() {
+        let grid = Grid::of_stock(300.0, 200.0);
+        let mut part = Vec::new();
+        let mut shapes: Vec<(Feature, Region)> = vec![(feature(FeatureKind::Outline, 0.0), Region::new(rect(10.0, 10.0, 210.0, 110.0)))];
+        for k in 0..400 {
+            let (x, y) = (10.0 + 10.0 * (k % 20) as f64, 10.0 + 5.0 * (k / 20) as f64);
+            let (hx, hy) = (x + 4.0, y + 1.5);
+            for piece in [rect(x, y, x + 10.0, hy), rect(x, hy + 2.0, x + 10.0, y + 5.0), rect(x, hy, hx, hy + 2.0), rect(hx + 2.0, hy, x + 10.0, hy + 2.0)] {
+                part.extend(cap(&piece, 10.0));
+            }
+            shapes.push((feature(FeatureKind::Area, 0.0), Region::new(rect(hx, hy, hx + 2.0, hy + 2.0))));
+        }
+        let map = ModelMap::new(&part, &at([10.0, 10.0]), grid, THICK).unwrap();
+        let stock = cut_to_the_part(&map, -18.0);
+        let shapes: Vec<Shape> = shapes.iter().enumerate().map(|(k, (feature, region))| Shape { id: k as u32, feature, region }).collect();
+        let start = std::time::Instant::now();
+        let judged = judge(&stock, &map, 0.05, THICK, &shapes);
+        println!("{} shapes judged on {} by {} cells: {:?}", judged.len(), grid.nx, grid.ny, start.elapsed());
+        let start = std::time::Instant::now();
+        let found = places(&stock, &map, 0.05);
+        println!("places: {:?}, {} of them", start.elapsed(), found.count);
+        assert!(judged[1..].iter().all(|j| j.verdict == Verdict::Cut), "{:?}", judged.iter().find(|j| j.verdict != Verdict::Cut));
+    }
+
+    /// How long the shapes of a round part of 5,000 points with 50 round
+    /// pockets take to judge on a full board, the mask of its outline alone,
+    /// and the search beside its wall: `cargo test --release -p inlay-core
+    /// a_part_of_five_thousand_points -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn a_part_of_five_thousand_points_and_fifty_shapes_is_judged_in_a_time_that_is_printed() {
+        use crate::geom::fixtures::circle;
+        let grid = Grid::of_stock(300.0, 200.0);
+        let rim = circle(95.0, 95.0, 90.0, 5000);
+        let mut part = band(&rim, 10.0, &rim, 0.0);
+        part.extend(cap(&rim, 10.0));
+        part.extend(cap_down(&rim, 0.0));
+        let map = ModelMap::new(&part, &at([5.0, 5.0]), grid, THICK).unwrap();
+        let mut stock = cut_to_the_part(&map, -18.0);
+        // Four tabs, where two strips across the board meet its wall.
+        for iy in 0..grid.ny {
+            for ix in 0..grid.nx {
+                let [x, y] = grid.centre(ix, iy);
+                if map.at(ix, iy).top.is_none() && ((y - 95.0).abs() < 2.0 || (x - 95.0).abs() < 2.0) {
+                    stock.z[iy * stock.nx + ix] = -17.0;
+                }
+            }
+        }
+        let outline = (feature(FeatureKind::Outline, 0.0), Region::new(circle(95.0, 95.0, 90.0, 5000)));
+        let mut shapes = vec![outline];
+        for k in 0..50 {
+            let (x, y) = (40.0 + 12.0 * (k % 10) as f64, 60.0 + 16.0 * (k / 10) as f64);
+            shapes.push((feature(FeatureKind::Area, 6.0), Region::new(circle(x, y, 4.0, 100))));
+        }
+        let shapes: Vec<Shape> = shapes.iter().enumerate().map(|(k, (feature, region))| Shape { id: k as u32, feature, region }).collect();
+        let start = std::time::Instant::now();
+        let mask = region_mask(shapes[0].region, grid);
+        println!("the outline's mask, {} cells: {:?}", mask.map_or(0, |m| m.1.len()), start.elapsed());
+        let start = std::time::Instant::now();
+        let beside = Beside::of(&map);
+        println!("what lies beside the part, {} cells: {:?}", beside.near.len(), start.elapsed());
+        let start = std::time::Instant::now();
+        let judged = judge(&stock, &map, 0.05, THICK, &shapes);
+        println!("{} shapes judged on {} by {} cells: {:?}", judged.len(), grid.nx, grid.ny, start.elapsed());
+        assert_eq!(judged[0].wall.as_ref().unwrap().places, 4, "{:?}", judged[0]);
     }
 
     #[test]

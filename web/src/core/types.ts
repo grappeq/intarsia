@@ -924,6 +924,83 @@ export interface PartChecked {
   /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
   tied: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;
+  /** Where wood is left on its level faces at the end of the list. Missing from an older core. */
+  places?: Places;
+  /** How far each of its shapes in the drawing is cut at the end of the list, in the order of the drawing's regions: its areas that are not lost; a lost shape is cut by nothing and left out. Missing from an older core. */
+  shapes?: ShapeJudged[];
+}
+
+/** Wood left on a part's level faces that hangs together, side to side. */
+export interface Place {
+  /** The most wood left in it, mm. */
+  most: number;
+  /** The centre of its cell nearest its middle, in the drawing's millimetres. */
+  at: [number, number];
+  /** mm²: short of the ring of cells along a floor's walls, which the nine-cell rule says nothing of. */
+  area: number;
+  cells: number;
+  /** The shape whose own floor its middle lies on, by its id among the drawing's regions; null where none. Missing from an older core. */
+  shape?: number | null;
+}
+
+/** The places wood is left on a part's level faces: the largest, at most 12, the largest first; how many there are in all and the area of all, mm². Wood on sloped faces is `end.leftSloped`, not among them. */
+export interface Places {
+  largest: Place[];
+  count: number;
+  area: number;
+}
+
+/**
+ * How far a shape of a part is cut at the end of the list. "cut": but for what a round bit leaves within 2 mm of its outline; of
+ * a wall, nothing that reaches across the cut holds it, it is free. "inPart": some of it, or wood left on most of it but lower than
+ * the whole height there was to cut; of a wall, held in places. "notCut": wood stands at 90% of the height there was to cut or
+ * more on 75% of it or more, untouched or nearly; of a wall, held all along. "noCells": it has no cell of its own on the stock's
+ * grid, and is none of the three.
+ */
+export type Verdict = "cut" | "inPart" | "notCut" | "noCells";
+
+/** One shape of a part in the drawing, as the stock at the end of the list leaves it. */
+export interface ShapeJudged {
+  /** The shape's id among the drawing's regions, and its kind. */
+  shape: number;
+  kind: FeatureKind;
+  verdict: Verdict;
+  /** The cells it is judged by: an area's own floor, a blind hole's bottom or cone, an edge's or a surface's own cells, or of a wall (the outline, a way through, a hole right through) the second and third cell out from it on its open side; a way through too narrow for those, its own cells. */
+  cells: number;
+  /** The share of those cells wood stands on, 0 to 1: wood left over the part, or beside a wall wood not down to the part's bottom. */
+  share: number;
+  /** That share of its cells farther than 2 mm from its outline, where it has any. Null of a wall. */
+  shareInside: number | null;
+  /** The share of its cells where the wood stands at about the whole height there was to cut, 90% of it or more. Null of a wall. Missing from an older core. */
+  shareWhole?: number | null;
+  /** The most wood left on its cells, mm. Null of a wall and of a shape without cells. */
+  most: number | null;
+  /** The most on those farther than 2 mm from its outline, where it has any: the corners a round bit leaves aside. Null otherwise. Missing from an older core. */
+  mostInside?: number | null;
+  /** Of a wall judged by the wood beside it: where the part is held. Null otherwise. */
+  wall: Wall | null;
+}
+
+/**
+ * A wall judged by the wood beside it: in how many places the part is held, by standing wood that goes across the cut to farther
+ * than 2 mm from the part; the length held and the wall's length, mm, the length being its outline's on the stock. `standing`: how
+ * high the wood stands where it holds, mm above the part's bottom, 0 where free. `at`: the middle of each place, at most 12. Those
+ * two are missing from an older core.
+ */
+export interface Wall {
+  places: number;
+  held: number;
+  length: number;
+  standing?: number;
+  at?: [number, number][];
+}
+
+/** Where two checked parts both hold cells: the parts by their ids, the area, mm², and the cell nearest the middle of them. */
+export interface Overlap {
+  models: [number, number];
+  area: number;
+  at: [number, number];
+  cells: number;
 }
 
 
@@ -956,6 +1033,8 @@ export interface StockTimeline {
   smallest?: number;
   /** Each of the drawing's models as the list leaves it. Missing from an older core. */
   models?: PartChecked[];
+  /** Where two checked parts both hold cells. Missing from an older core. */
+  overlaps?: Overlap[];
   /** The files for the stock, in the order they are run. */
   files: StockFile[];
   /** The plug or insert file of every inlay, in the order of the list: each is cut from a board of its own. */
