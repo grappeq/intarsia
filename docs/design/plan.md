@@ -2654,3 +2654,84 @@ Found while the 3D work was tried, and decided by the owner.
 - Known and left: below the tabs' top a
   contour's last lap goes down by the stepdown also where that is more than its tool is
   wide, as roughing does.
+
+### A V-carve is the same file every time, and keeps to its shape (2026-12-01)
+
+Found while the 3D work was tried, older than it, and built at the owner's word.
+
+- **What was found.** A tester's shapes made at random stopped a test build inside the
+  library that finds the middle line of a shape, on some runs and not on others. In the
+  app nothing stops, since the check that stopped it is in test builds only. The app
+  gave a different file from one run to the next instead: one pocket came out seven ways
+  in twelve tries, and of one shape nine runs in a hundred cut outside the outline, at
+  worst 1.76 mm too deep.
+- **The cause.** An outline is rounded to a thousandth of a millimetre before its middle
+  line is worked out. Rounding can lay two sides on each other, fold a spike flat, put a
+  corner inside a side, or make two sides cross, and the library allows none of these.
+  Given one, its answer went by the random levels of a skip list it keeps. Apart from
+  that, the library's own arithmetic fails on some sound clusters of very fine detail,
+  according to where on the grid they lie.
+- **The rounded outline is checked, and mended where rounding broke it.** Sides that lie
+  near each other are compared exactly. A sound outline goes on as it was, so that the
+  184 hashes hold. A broken one is mended: a wall or a gap under a thousandth becomes
+  none, a hair goes whole, and a piece that no disc wider than the grid fits in is left
+  out. An outline that crosses itself by more than rounding can account for is refused,
+  with the place. A step all of whose shapes are narrower than the grid says that there
+  is nothing to carve.
+- **Every answer is held against the outline.** Each point of the middle line that is
+  handed on, and the middle of each straight stretch, must have the room it claims,
+  measured to the mended outline. Where one has not, the middle line is asked for again
+  with the outline moved by whole steps of the grid, at up to four fixed places. If none
+  gives a sound answer the shape is refused with the place, and the message says to
+  simplify the outline there.
+- **The skip list's levels come from a fixed seed**, in a copy of `cpp_map` 0.2.0 kept
+  under `vendor/` and used in place of the published one. `vendor/README.md` says what
+  was changed. The settings for random numbers in the page's core went with their use.
+- **Decided on the way, and the owner's to overrule.** A mend says nothing to the user. A
+  piece narrower than about a thousandth of a millimetre is left out without a note. A
+  step whose plug cannot be carved gives its pocket's file, as before.
+- Tried by a tester in five passes and read by a reviewer in six. Some 2,800 awkward
+  projects gave the same file on every run, in the test build, the app's build and the
+  page's core. Of 2,342 parts held against their shapes, 25 still cut a hairline outside,
+  at most 0.031 mm², where the code before cut up to 28 mm² outside. Of 886 drawings made
+  to provoke a refusal none was refused at the third round; the last build was run over
+  the first 466 of their parts and gave the same.
+- What they found and was mended:
+  - The first mend moved points one at a time. It refused shapes that nearly touch, let a
+    pocket and its plug disagree, and took time that grew faster than the square of the
+    outline. One pass of the overlay library took its place.
+  - A plug's error was swallowed.
+  - The overlay kept a folded hair as a ring one step wide, and edges were kept by the
+    outline as drawn, so that a V-bit went down outside the shape, by up to 6 mm².
+  - An outline of 1,500 hairs showed the library's own fault on sound input. The check of
+    every answer is for that.
+  - The second try repeated the first for an outline that begins at the stock's corner.
+  - A refusal named the outline's first point.
+  - A straight stretch was held to its room at its ends only.
+  - The inside test took 1.6 GB for a comb of 20,000 tall teeth. Its first cure, with the
+    check of every point, made fine combs 20 to 40 times slower. Both the inside test and
+    the search for the nearest side are trees now, and such a comb is faster than before
+    the round: some 10 s against 26 to 36 s for 20,000 teeth.
+  - Moving an outline that lies at the end of the grid overflowed.
+- Known and left:
+  - A hairline cut across a slit or a spike about a thousandth wide: the 25 parts above,
+    and up to 0.059 mm² in one mixed set.
+  - An outline of thousands of long hairs takes one to two minutes a part to build or to
+    be refused.
+  - The check sees a middle line that claims too much room. It does not see one with
+    stretches missing, which would leave wood uncut.
+  - Whether a very fine cluster is refused can go by its place on the grid, its scale
+    and its mirroring. One such shape is known.
+  - The test build can name the middle of the outline where the app's build names the
+    place of the trouble, and it prints the library's caught failures.
+  - A circle of 50,000 points takes about 3 s where it took 1.6 s before every point was
+    checked. Before this work it took 5 to 7 s.
+  - A comb of 20,000 teeth takes about 6 GB while its paths are made, 7.6 GB before: the
+    middle line is worked out several times for a part and each is held.
+  - Strips 5 to 12 µm wide are not carved and are marked too narrow, as before.
+  - The kept copy's own tests are not run with the workspace.
+  - A failure inside the library other than a wrong answer is caught in the server and in
+    the tests, not in the page's core, which cannot catch one, as before.
+  - A step whose areas all fold to nothing and which has open lines gets two errors.
+  - Where a point that is not a number is placed is tested by itself, not where it is
+    called from, since no outline is known that makes the library give one.

@@ -81,39 +81,93 @@ pub fn medial_axis(region: &Region) -> Result<Vec<MedialEdge>, MedialError> {
 /// The medial axis of the rings these segments make. The library's sums
 /// round otherwise at other places on the grid: an answer that fails the
 /// check is asked for again with the whole outline moved, by whole units so
-/// that nothing of it changes, first to near the origin and then a little
-/// further, and the outline is refused when none passes.
+/// that nothing of it changes, first to near the origin and then to a few
+/// places off it, each tried once (see [`OFFSETS`]). The outline is refused
+/// when none passes, near the last place where an answer was found wrong.
 fn axis_of(segments: &[[i32; 4]]) -> Result<Vec<MedialEdge>, MedialError> {
+    if segments.is_empty() {
+        return Ok(Vec::new());
+    }
     let rings = Bands::new(segments);
     let near = Nearest::new(segments);
-    let (x0, y0) = segments.iter().fold((i32::MAX, i32::MAX), |(x, y), s| {
-        (x.min(s[0]).min(s[2]), y.min(s[1]).min(s[3]))
-    });
-    let mut failed = [0.0, 0.0];
-    for shift in [[0, 0], [-x0, -y0], [4099 - x0, 2053 - y0]] {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for s in segments {
+        x0 = x0.min(s[0]).min(s[2]);
+        y0 = y0.min(s[1]).min(s[3]);
+        x1 = x1.max(s[0]).max(s[2]);
+        y1 = y1.max(s[1]).max(s[3]);
+    }
+    // A place is tried only where every point of the outline stays a number
+    // the library takes; an outline that fits nowhere else has the answer
+    // from where it lies.
+    let fits = |o: &[i32; 2]| -> Option<[i32; 2]> {
+        let room = |v: i64| i32::try_from(v).is_ok();
+        let (dx, dy) = (o[0] as i64 - x0 as i64, o[1] as i64 - y0 as i64);
+        let inside = room(dx) && room(dy) && room(x1 as i64 + dx) && room(y1 as i64 + dy);
+        inside.then_some([dx as i32, dy as i32])
+    };
+    let mut tried: Vec<[i32; 2]> = Vec::new();
+    let mut located: Option<Point> = None;
+    let shifts = std::iter::once([0, 0]).chain(OFFSETS.iter().filter_map(fits));
+    for shift in shifts {
+        if tried.contains(&shift) {
+            continue;
+        }
+        tried.push(shift);
         match attempt(segments, shift, &rings, &near) {
             Ok(edges) => return Ok(edges),
-            Err(at) => failed = at,
+            Err(Some(at)) => located = Some(at),
+            Err(None) => {}
         }
     }
-    Err(MedialError::Unsure([failed[0] / UNITS_PER_MM, failed[1] / UNITS_PER_MM]))
+    // With nothing better, the middle of the outline's box: it names the shape.
+    // When every attempt panics or fails before a point is found wrong, as in
+    // a debug build where the library's own checks stop it first, this is
+    // the place named, so a debug and a release build can name different ones.
+    let at = located.unwrap_or([
+        (x0 as f64 + x1 as f64) / 2.0,
+        (y0 as f64 + y1 as f64) / 2.0,
+    ]);
+    Err(MedialError::Unsure([at[0] / UNITS_PER_MM, at[1] / UNITS_PER_MM]))
 }
+
+/// Where the outline's lowest corner is put for the attempts after the first,
+/// grid units: the origin, then places off it that are no round numbers.
+/// Each attempt is a whole run of the library, so an outline it fails on
+/// everywhere costs this many runs and one more before it is refused.
+const OFFSETS: [[i32; 2]; 4] = [[0, 0], [997, 991], [4099, 2053], [65_537, 32_771]];
 
 /// How far a point of the medial axis may claim to be from the outline
 /// beyond what it is, in grid units.
 const ROOM_TOLERANCE: f64 = 1.0;
 
+#[cfg(test)]
+thread_local! {
+    /// What the radii of an answer are multiplied by before they are
+    /// checked, for a test to make a wrong answer.
+    static INFLATE: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
+    /// The places the outline was put at for each attempt, and how many
+    /// points of the answers were handed on and checked, for the tests.
+    static TRIED: std::cell::RefCell<Vec<[i32; 2]>> = const { std::cell::RefCell::new(Vec::new()) };
+    static POINTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    /// How many segments the inside test has looked at, and how many nodes
+    /// and segments the room test.
+    static READ: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 /// The medial axis from one diagram of the segments, moved by `shift`, and
-/// checked: every point of it is a number, every edge's middle lies inside
-/// the rings, and no point claims more room than the nearest segment leaves
-/// it. Otherwise the place, in grid units, where the answer is wrong. A
-/// panic in the library is taken for a wrong answer.
+/// checked: every point of it is a number, and no point handed on claims
+/// more room than the nearest segment leaves it. Otherwise the place, in
+/// grid units, where the answer is wrong, when one is known. A panic in the
+/// library is taken for a wrong answer.
 fn attempt(
     segments: &[[i32; 4]],
     [dx, dy]: [i32; 2],
     rings: &Bands,
     near: &Nearest,
-) -> Result<Vec<MedialEdge>, Point> {
+) -> Result<Vec<MedialEdge>, Option<Point>> {
+    #[cfg(test)]
+    TRIED.with(|t| t.borrow_mut().push([dx, dy]));
     let moved = [dx, dy] != [0, 0];
     let segments: Vec<[i32; 4]> = if moved {
         segments
@@ -130,16 +184,19 @@ fn attempt(
             p
         }
     };
-    let somewhere = back(real([segments[0][0], segments[0][1]]));
     let built = std::panic::catch_unwind(|| {
         Builder::<i32>::default()
             .with_segments(segments.iter())
             .and_then(|b| b.build())
     });
     let Ok(Ok(diagram)) = built else {
-        return Err(somewhere);
+        return Err(None);
     };
-    let wrong = |_: BvError| somewhere;
+    let wrong = |_: BvError| None;
+    #[cfg(test)]
+    let inflate = INFLATE.with(|f| f.get());
+    #[cfg(not(test))]
+    let inflate = 1.0;
 
     let mut edges = Vec::new();
     for edge in diagram.edges() {
@@ -155,6 +212,16 @@ fn attempt(
         let (Some(v0), Some(v1)) = (edge.vertex0(), v1) else {
             continue; // infinite edge, outside the region
         };
+        let cell = diagram.cell(edge.cell().map_err(wrong)?).map_err(wrong)?;
+        let (source, category) = cell.source_index_2();
+        let s = segments[source.usize()];
+        let (s0, s1) = (back(real([s[0], s[1]])), back(real([s[2], s[3]])));
+        let other = diagram
+            .cell(diagram.edge_get_cell(twin).map_err(wrong)?)
+            .map_err(wrong)?;
+        let (other_source, other_category) = other.source_index_2();
+        let o = segments[other_source.usize()];
+        let (o0, o1) = (back(real([o[0], o[1]])), back(real([o[2], o[3]])));
         let (v0, v1) = (
             diagram.vertex(v0).map_err(wrong)?,
             diagram.vertex(v1).map_err(wrong)?,
@@ -162,20 +229,22 @@ fn attempt(
         let a_units = back([v0.x(), v0.y()]);
         let b_units = back([v1.x(), v1.y()]);
         if !(a_units.iter().chain(&b_units).all(|v| v.is_finite())) {
-            return Err(somewhere);
+            let site = |category, p0: Point, p1: Point| match category {
+                SourceCategory::Segment => (p0, p1),
+                SourceCategory::SegmentStart | SourceCategory::SinglePoint => (p0, p0),
+                SourceCategory::SegmentEnd => (p1, p1),
+            };
+            let sites = (site(category, s0, s1), site(other_category, o0, o1));
+            return Err(Some(unsure_place(a_units, b_units, sites)));
         }
         // Inside the outline the library was given: the region as drawn can
         // differ from it by a hair, which may put a whole edge on the wrong
-        // side.
+        // side. The edges kept are inside by this.
         let middle = [(a_units[0] + b_units[0]) / 2.0, (a_units[1] + b_units[1]) / 2.0];
         if !rings.contains(middle) {
             continue;
         }
 
-        let cell = diagram.cell(edge.cell().map_err(wrong)?).map_err(wrong)?;
-        let (source, category) = cell.source_index_2();
-        let s = segments[source.usize()];
-        let (s0, s1) = (back(real([s[0], s[1]])), back(real([s[2], s[3]])));
         let radius = |p: Point| match category {
             SourceCategory::Segment => point_segment_distance(p, s0, s1),
             SourceCategory::SegmentStart | SourceCategory::SinglePoint => distance(p, s0),
@@ -188,34 +257,22 @@ fn attempt(
         // into pieces short enough for it to be taken as even: a parabola
         // between a vertex and a segment, a straight line between two vertices.
         let mut points = vec![(a_units, ra), (b_units, rb)];
-        let other = diagram
-            .cell(diagram.edge_get_cell(twin).map_err(wrong)?)
-            .map_err(wrong)?;
-        let (other_source, other_category) = other.source_index_2();
-        let o = segments[other_source.usize()];
-        let (o0, o1) = (back(real([o[0], o[1]])), back(real([o[2], o[3]])));
         let end = |category, p0: Point, p1: Point| match category {
             SourceCategory::Segment => None,
             SourceCategory::SegmentStart | SourceCategory::SinglePoint => Some(p0),
             SourceCategory::SegmentEnd => Some(p1),
         };
-        let split = match (end(category, s0, s1), end(other_category, o0, o1)) {
+        let sites = (end(category, s0, s1), end(other_category, o0, o1));
+        let split = match sites {
             (Some(focus), None) => parabola(focus, o0, o1, a_units, b_units),
             (None, Some(focus)) => parabola(focus, s0, s1, a_units, b_units),
             (Some(f0), Some(f1)) => between_points(f0, f1, a_units, b_units),
             (None, None) => Vec::new(),
         };
         points.splice(1..1, split);
-        // The answer checked, whatever chose the edge above: it lies inside
-        // the rings given, and neither end nor its middle point is further
-        // from the outline than the nearest segment allows. The points
-        // between follow from the ends and the edge's two sites exactly.
-        if !rings.contains(middle) {
-            return Err(middle);
-        }
-        let checked = [points[0], points[points.len() / 2], points[points.len() - 1]];
-        if let Some(at) = claims_too_much(&checked, near) {
-            return Err(at);
+        let straight = (sites == (None, None)).then(|| (middle, radius(middle)));
+        if let Some(at) = wrong_point(&points, straight, near, inflate) {
+            return Err(Some(at));
         }
         for pair in points.windows(2) {
             let ((p, rp), (q, rq)) = (pair[0], pair[1]);
@@ -231,26 +288,93 @@ fn attempt(
     Ok(edges)
 }
 
+/// Where an edge lies whose vertex `a` or `b` is not a number: at its other
+/// vertex when that one is, else halfway between the nearest points of its
+/// two sites, each a segment or a point given by its two ends.
+fn unsure_place(a: Point, b: Point, sites: ((Point, Point), (Point, Point))) -> Point {
+    let finite = |p: Point| p[0].is_finite() && p[1].is_finite();
+    if finite(a) {
+        return a;
+    }
+    if finite(b) {
+        return b;
+    }
+    let ((s0, s1), (o0, o1)) = sites;
+    // Sites do not cross, so their nearest points include an end of one.
+    let on = |p: Point, l0: Point, l1: Point| {
+        let (dx, dy) = (l1[0] - l0[0], l1[1] - l0[1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 == 0.0 {
+            0.0
+        } else {
+            (((p[0] - l0[0]) * dx + (p[1] - l0[1]) * dy) / len2).clamp(0.0, 1.0)
+        };
+        [l0[0] + t * dx, l0[1] + t * dy]
+    };
+    let pairs = [
+        (s0, on(s0, o0, o1)),
+        (s1, on(s1, o0, o1)),
+        (on(o0, s0, s1), o0),
+        (on(o1, s0, s1), o1),
+    ];
+    let (p, q) = pairs
+        .into_iter()
+        .min_by(|x, y| distance(x.0, x.1).total_cmp(&distance(y.0, y.1)))
+        .unwrap_or((s0, o0));
+    [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0]
+}
+
+/// The answer for one edge checked: no point of it handed on is further from
+/// the outline than the nearest segment allows. An edge between two
+/// segments is straight and its room even, so its `middle` is looked at as
+/// well: a site that should have cut the edge short would come nearest there.
+/// The radii are multiplied by `inflate` first, which only a test sets.
+fn wrong_point(
+    points: &[(Point, f64)],
+    middle: Option<(Point, f64)>,
+    near: &Nearest,
+    inflate: f64,
+) -> Option<Point> {
+    let checked: Vec<(Point, f64)> = points
+        .iter()
+        .chain(middle.as_ref())
+        .map(|&(p, r)| (p, r * inflate))
+        .collect();
+    #[cfg(test)]
+    POINTS.with(|n| n.set((n.get().0 + points.len(), n.get().1)));
+    claims_too_much(&checked, near)
+}
+
 /// The first of these points of the medial axis, each with its radius, that
 /// is not a number or claims more room than the nearest segment leaves it.
 fn claims_too_much(points: &[(Point, f64)], near: &Nearest) -> Option<Point> {
     points
         .iter()
         .find(|&&(p, r)| {
+            #[cfg(test)]
+            POINTS.with(|n| n.set((n.get().0, n.get().1 + 1)));
             !(p[0].is_finite() && p[1].is_finite() && r.is_finite())
                 || near.closer_than(p, r - ROOM_TOLERANCE)
         })
         .map(|&(p, _)| p)
 }
 
-/// The segments sorted into bands across the y axis, for telling quickly
+/// The segments in a tree of bands across the y axis, for telling quickly
 /// whether a point is inside the rings they make, by the even-odd rule
-/// `Region::contains` reads a region by.
+/// `Region::contains` reads a region by. The bands lie between the heights
+/// of the segments' ends; each node of the tree is a run of them and holds
+/// the segments that cross the whole run but not the whole of its parent's,
+/// sorted by x. The segments do not cross, so across a run they all cross
+/// whole they keep that order, and the ones a ray to the right meets are
+/// found by halving. A segment is held by at most two nodes to a level.
 struct Bands {
     segments: Vec<[f64; 4]>,
-    y0: f64,
-    height: f64,
-    bands: Vec<Vec<u32>>,
+    /// The heights the bands lie between, rising.
+    heights: Vec<f64>,
+    /// For each node, numbered from 1 with the children of `k` at `2k` and
+    /// `2k + 1`, its run of `order`.
+    nodes: Vec<(u32, u32)>,
+    order: Vec<u32>,
 }
 
 impl Bands {
@@ -259,53 +383,119 @@ impl Bands {
             .iter()
             .map(|s| [s[0] as f64, s[1] as f64, s[2] as f64, s[3] as f64])
             .collect();
-        let (y0, y1) = segments.iter().fold((f64::MAX, f64::MIN), |(lo, hi), s| {
-            (lo.min(s[1]).min(s[3]), hi.max(s[1]).max(s[3]))
-        });
-        let count = segments.len().max(1);
-        let height = ((y1 - y0) / count as f64).max(1.0);
-        let mut bands = vec![Vec::new(); count];
-        let band = |y: f64| (((y - y0) / height).floor().max(0.0) as usize).min(count - 1);
+        let mut heights: Vec<f64> = segments.iter().flat_map(|s| [s[1], s[3]]).collect();
+        heights.sort_by(f64::total_cmp);
+        heights.dedup();
+        let count = heights.len().saturating_sub(1);
+        // Each entry with its node and its x halfway up the node's run.
+        let mut entries: Vec<(u32, f64, u32)> = Vec::new();
+        let mut stack = Vec::new();
         for (k, s) in segments.iter().enumerate() {
-            for b in band(s[1].min(s[3]))..=band(s[1].max(s[3])) {
-                bands[b].push(k as u32);
+            let (low, high) = (s[1].min(s[3]), s[1].max(s[3]));
+            if low == high {
+                continue; // a level segment is crossed by no ray
             }
-        }
-        Bands {
-            segments,
-            y0,
-            height,
-            bands,
-        }
-    }
-
-    fn contains(&self, p: Point) -> bool {
-        let b = (p[1] - self.y0) / self.height;
-        if !(b >= 0.0 && b < self.bands.len() as f64) {
-            return false;
-        }
-        let mut inside = false;
-        for &k in &self.bands[b as usize] {
-            let [ax, ay, bx, by] = self.segments[k as usize];
-            if (ay > p[1]) != (by > p[1]) {
-                let x = ax + (p[1] - ay) / (by - ay) * (bx - ax);
-                if p[0] < x {
-                    inside = !inside;
+            let band = |y: f64| heights.partition_point(|&h| h < y);
+            let (from, to) = (band(low), band(high));
+            stack.push((1usize, 0usize, count));
+            while let Some((node, l, r)) = stack.pop() {
+                if from <= l && r <= to {
+                    let y = (heights[l] + heights[r]) / 2.0;
+                    entries.push((node as u32, x_at(s, y), k as u32));
+                    continue;
+                }
+                let middle = (l + r) / 2;
+                if from < middle {
+                    stack.push((2 * node, l, middle));
+                }
+                if to > middle {
+                    stack.push((2 * node + 1, middle, r));
                 }
             }
         }
-        inside
+        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut nodes = vec![(0, 0); 4 * count.max(1)];
+        let mut order = Vec::with_capacity(entries.len());
+        for (i, &(node, _, k)) in entries.iter().enumerate() {
+            if i == 0 || entries[i - 1].0 != node {
+                nodes[node as usize].0 = i as u32;
+            }
+            nodes[node as usize].1 = i as u32 + 1;
+            order.push(k);
+        }
+        Bands {
+            segments,
+            heights,
+            nodes,
+            order,
+        }
+    }
+
+    /// How many entries the nodes hold in all.
+    #[cfg(test)]
+    fn entries(&self) -> usize {
+        self.order.len()
+    }
+
+    fn contains(&self, p: Point) -> bool {
+        let count = self.heights.len().saturating_sub(1);
+        if count == 0 || !(p[1] >= self.heights[0] && p[1] < self.heights[count]) {
+            return false;
+        }
+        let band = self.heights.partition_point(|&h| h <= p[1]) - 1;
+        let (mut node, mut l, mut r) = (1, 0, count);
+        let mut inside = false;
+        loop {
+            let (first, last) = self.nodes[node];
+            let run = &self.order[first as usize..last as usize];
+            // The segments of the run left of the point come first.
+            let left = run.partition_point(|&k| {
+                #[cfg(test)]
+                READ.with(|n| n.set((n.get().0 + 1, n.get().1)));
+                !(p[0] < x_at(&self.segments[k as usize], p[1]))
+            });
+            if (run.len() - left) % 2 == 1 {
+                inside = !inside;
+            }
+            if r - l == 1 {
+                return inside;
+            }
+            let middle = (l + r) / 2;
+            if band < middle {
+                (node, r) = (2 * node, middle);
+            } else {
+                (node, l) = (2 * node + 1, middle);
+            }
+        }
     }
 }
 
-/// The segments in a tree of boxes, for asking whether any of them comes
-/// nearer a point than some distance.
+/// Where segment `s` is at height `y`, which it crosses.
+fn x_at(s: &[f64; 4], y: f64) -> f64 {
+    let [ax, ay, bx, by] = *s;
+    ax + (y - ay) / (by - ay) * (bx - ax)
+}
+
+/// The segments in a tree, for asking whether any of them comes nearer a
+/// point than some distance.
 struct Nearest {
     segments: Vec<[f64; 4]>,
-    /// Each node: its box (x0, y0, x1, y1), and either two children or a
-    /// run of `order`.
-    nodes: Vec<([f64; 4], usize, usize, bool)>,
+    nodes: Vec<Node>,
     order: Vec<u32>,
+}
+
+/// A node of [`Nearest`]: the box its segments lie in, and a capsule they
+/// lie in, a straight piece and how far around it; and either two children
+/// or a run of `order`. The box is the closer fit round segments side by
+/// side, the capsule round a curve.
+#[derive(Clone, Copy)]
+struct Node {
+    bounds: [f64; 4],
+    axis: [f64; 4],
+    around: f64,
+    first: usize,
+    second: usize,
+    leaf: bool,
 }
 
 impl Nearest {
@@ -326,16 +516,33 @@ impl Nearest {
         }
     }
 
-    fn bounds(segments: &[[f64; 4]], ids: &[u32]) -> [f64; 4] {
-        ids.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, &k| {
-            let s = segments[k as usize];
-            [
-                b[0].min(s[0]).min(s[2]),
-                b[1].min(s[1]).min(s[3]),
-                b[2].max(s[0]).max(s[2]),
-                b[3].max(s[1]).max(s[3]),
-            ]
-        })
+    /// The box round these segments, and the capsule: its axis runs between
+    /// the two of their ends that lie furthest apart along the longer side of
+    /// the box, and it is wide enough for every end, so for every segment.
+    fn capsule(segments: &[[f64; 4]], ids: &[u32]) -> ([f64; 4], [f64; 4], f64) {
+        let ends = || {
+            ids.iter().flat_map(|&k| {
+                let s = segments[k as usize];
+                [[s[0], s[1]], [s[2], s[3]]]
+            })
+        };
+        let b = ends().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+            [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+        });
+        let i = usize::from(b[2] - b[0] < b[3] - b[1]);
+        let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in ends() {
+            if p[i] < low[i] {
+                low = p;
+            }
+            if p[i] > high[i] {
+                high = p;
+            }
+        }
+        let around = ends()
+            .map(|p| point_segment_distance(p, low, high))
+            .fold(0.0, f64::max);
+        (b, [low[0], low[1], high[0], high[1]], around)
     }
 
     /// Adds the node for `order[from..to]` and those under it; returns its index.
@@ -344,50 +551,89 @@ impl Nearest {
         order: &mut [u32],
         from: usize,
         to: usize,
-        nodes: &mut Vec<([f64; 4], usize, usize, bool)>,
+        nodes: &mut Vec<Node>,
     ) -> usize {
-        let bounds = Self::bounds(segments, &order[from..to]);
+        let (bounds, axis, around) = Self::capsule(segments, &order[from..to]);
         let at = nodes.len();
-        nodes.push((bounds, from, to, true));
+        nodes.push(Node {
+            bounds,
+            axis,
+            around,
+            first: from,
+            second: to,
+            leaf: true,
+        });
         if to - from > 8 {
-            let axis = if bounds[2] - bounds[0] >= bounds[3] - bounds[1] { 0 } else { 1 };
-            let middle = |k: &u32| {
+            // Halved across the way their middles spread most: long segments
+            // side by side, like the teeth of a comb, are parted side from
+            // side, where their capsules would not narrow if parted along.
+            let middle = |k: &u32, i: usize| {
                 let s = segments[*k as usize];
-                s[axis] + s[axis + 2]
+                s[i] + s[i + 2]
             };
+            let spread = |i: usize| {
+                let (low, high) = order[from..to]
+                    .iter()
+                    .fold((f64::MAX, f64::MIN), |(lo, hi), k| {
+                        (lo.min(middle(k, i)), hi.max(middle(k, i)))
+                    });
+                high - low
+            };
+            let i = usize::from(spread(0) < spread(1));
+            let middle = |k: &u32| middle(k, i);
             let half = (from + to) / 2;
             order[from..to]
                 .select_nth_unstable_by(half - from, |a, b| middle(a).total_cmp(&middle(b)));
-            let left = Self::split(segments, order, from, half, nodes);
-            let right = Self::split(segments, order, half, to, nodes);
-            nodes[at] = (bounds, left, right, false);
+            let first = Self::split(segments, order, from, half, nodes);
+            let second = Self::split(segments, order, half, to, nodes);
+            nodes[at] = Node {
+                bounds,
+                axis,
+                around,
+                first,
+                second,
+                leaf: false,
+            };
         }
         at
     }
 
-    /// True when a segment comes nearer `p` than `distance`.
+    /// True when a segment comes nearer `p` than `limit`.
     fn closer_than(&self, p: Point, limit: f64) -> bool {
         if self.nodes.is_empty() || limit <= 0.0 {
             return false;
         }
-        let mut stack = vec![0];
-        while let Some(n) = stack.pop() {
-            let (b, first, second, leaf) = self.nodes[n];
+        // The tree halves its segments at each level, so this is deep enough.
+        let mut stack = [0usize; 128];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            #[cfg(test)]
+            READ.with(|n| n.set((n.get().0, n.get().1 + 1)));
+            let node = self.nodes[stack[top]];
+            let b = node.bounds;
             let dx = (b[0] - p[0]).max(p[0] - b[2]).max(0.0);
             let dy = (b[1] - p[1]).max(p[1] - b[3]).max(0.0);
             if dx * dx + dy * dy >= limit * limit {
                 continue;
             }
-            if leaf {
-                for &k in &self.order[first..second] {
+            let a = node.axis;
+            if point_segment_distance(p, [a[0], a[1]], [a[2], a[3]]) - node.around >= limit {
+                continue;
+            }
+            if node.leaf {
+                for &k in &self.order[node.first..node.second] {
+                    #[cfg(test)]
+                    READ.with(|n| n.set((n.get().0, n.get().1 + 1)));
                     let s = self.segments[k as usize];
                     if point_segment_distance(p, [s[0], s[1]], [s[2], s[3]]) < limit {
                         return true;
                     }
                 }
             } else {
-                stack.push(first);
-                stack.push(second);
+                stack[top] = node.first;
+                stack[top + 1] = node.second;
+                top += 2;
             }
         }
         false
@@ -1849,6 +2095,326 @@ mod tests {
         ];
         let region = Region::new(outer);
         assert_room_as_drawn(&region, &medial_axis(&region).unwrap());
+    }
+
+    #[test]
+    fn a_cluster_in_a_frame_from_the_origin_is_carved() {
+        // The six rings inside a frame drawn from the stock's corner: moving
+        // the outline's corner to the origin moves nothing, and the places
+        // tried after it differ, so one of them gives a right answer.
+        let mut rings = vec![ring(&[[0, 0], [150_000, 0], [150_000, 80_000], [0, 80_000]])];
+        rings.extend(rounded_badly());
+        assert_eq!(defects(&rings), []);
+        let segments = segments_of(&rings);
+        let (bands, near) = (Bands::new(&segments), Nearest::new(&segments));
+        assert!(attempt(&segments, [0, 0], &bands, &near).is_err());
+        TRIED.with(|t| t.borrow_mut().clear());
+        assert!(axis_of(&segments).is_ok());
+        // No place was tried twice.
+        let tried = TRIED.with(|t| t.borrow().clone());
+        assert!(tried.len() >= 2, "{tried:?}");
+        for (i, shift) in tried.iter().enumerate() {
+            assert!(!tried[..i].contains(shift), "{tried:?}");
+        }
+    }
+
+    /// Runs `work` with every radius of an answer taken for this much more
+    /// than it is when it is checked.
+    fn inflated<T>(by: f64, work: impl FnOnce() -> T) -> T {
+        INFLATE.with(|f| f.set(by));
+        let out = work();
+        INFLATE.with(|f| f.set(1.0));
+        out
+    }
+
+    #[test]
+    fn the_room_of_every_answer_is_checked() {
+        // An L 20 mm across, its answer made a hundredth too wide: each
+        // attempt finds it wrong, at a point of its middle line, and the
+        // outline is refused there, not at its first corner nor at the middle
+        // of its box, which lies outside it.
+        let region = Region::new(l_shape());
+        let segments = segments(&region).unwrap();
+        let (bands, near) = (Bands::new(&segments), Nearest::new(&segments));
+        assert!(attempt(&segments, [0, 0], &bands, &near).is_ok());
+        assert!(inflated(1.01, || attempt(&segments, [0, 0], &bands, &near)).is_err());
+        match inflated(1.01, || axis_of(&segments)) {
+            Err(MedialError::Unsure(at)) => assert!(region.contains(at), "{at:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_middle_of_every_straight_edge_is_checked_too() {
+        // A rectangle's spine runs between its two long sides: a straight
+        // edge of two points, whose middle is checked besides its ends.
+        let region = Region::new(rect(0.0, 0.0, 30.0, 10.0));
+        POINTS.with(|n| n.set((0, 0)));
+        medial_axis(&region).unwrap();
+        let (handed, looked) = POINTS.with(|n| n.get());
+        assert!(looked > handed, "{looked} checked of {handed}");
+    }
+
+    #[test]
+    fn a_straight_edge_over_an_intruding_point_is_found() {
+        // Between the two long walls of a strip 2 mm wide runs a straight
+        // edge of 1 mm room. A tooth comes up from the bottom wall to 0.2 mm
+        // under the edge's middle: the ends have their room, the middle has
+        // not.
+        let segments = segments_of(&[ring(&[
+            [0, 0],
+            [4950, 0],
+            [5000, 1800],
+            [5050, 0],
+            [10_000, 0],
+            [10_000, 2000],
+            [0, 2000],
+        ])]);
+        let near = Nearest::new(&segments);
+        let ends = [([1000.0, 1000.0], 1000.0), ([9000.0, 1000.0], 1000.0)];
+        let middle = ([5000.0, 1000.0], 1000.0);
+        assert_eq!(wrong_point(&ends, None, &near, 1.0), None);
+        assert_eq!(wrong_point(&ends, Some(middle), &near, 1.0), Some(middle.0));
+    }
+
+    #[test]
+    fn a_curved_edge_over_an_intruding_point_is_found_between_its_ends() {
+        // A notch comes down from the top to a corner 4 mm over the floor,
+        // and the edge between that corner and the floor is a parabola. A
+        // thin tooth comes up from the floor to 0.3 mm, under the parabola's
+        // lowest point: the points over it claim too much room, its ends do
+        // not.
+        let segments = segments_of(&[ring(&[
+            [-10_000, 0],
+            [-50, 0],
+            [0, 300],
+            [50, 0],
+            [10_000, 0],
+            [10_000, 8000],
+            [1000, 8000],
+            [0, 4000],
+            [-1000, 8000],
+            [-10_000, 8000],
+        ])]);
+        let near = Nearest::new(&segments);
+        let (focus, a, b) = ([0.0, 4000.0], [-2000.0, 2500.0], [2000.0, 2500.0]);
+        let mut points = vec![(a, 2500.0), (b, 2500.0)];
+        points.splice(1..1, parabola(focus, [-10_000.0, 0.0], [10_000.0, 0.0], a, b));
+        assert!(points.len() > 3);
+        assert_eq!(wrong_point(&[points[0], points[points.len() - 1]], None, &near, 1.0), None);
+        POINTS.with(|n| n.set((0, 0)));
+        let at = wrong_point(&points, None, &near, 1.0).expect("found");
+        assert!(at != a && at != b && (at[0].abs() < 1500.0), "{at:?}");
+        // Every point up to the wrong one was looked at.
+        let (handed, looked) = POINTS.with(|n| n.get());
+        let index = points.iter().position(|&(p, _)| p == at).unwrap();
+        assert_eq!((handed, looked), (points.len(), index + 1));
+    }
+
+    #[test]
+    fn an_outline_at_the_end_of_the_grid_is_not_moved_past_it() {
+        // A square whose corner lies at the lowest number of the grid: every
+        // place it could be moved to would take it past the other end, so it
+        // is tried where it lies, once.
+        let low = i32::MIN;
+        let square = |x: i32, y: i32| {
+            let (u, v) = (x + 10_000, y + 10_000);
+            segments_of(&[ring(&[[x, y], [u, y], [u, v], [x, v]])])
+        };
+        let segments = square(low, 0);
+        TRIED.with(|t| t.borrow_mut().clear());
+        let refused = inflated(1.01, || axis_of(&segments));
+        assert!(matches!(refused, Err(MedialError::Unsure(_))), "{refused:?}");
+        assert_eq!(TRIED.with(|t| t.borrow().clone()), [[0, 0]]);
+        // A strip as long as the grid from just left of the origin: moved to
+        // the origin it fits, moved further right its far end would not.
+        let (x0, x1) = (-10, i32::MAX - 10);
+        let strip = segments_of(&[ring(&[[x0, 0], [x1, 0], [x1, 10_000], [x0, 10_000]])]);
+        TRIED.with(|t| t.borrow_mut().clear());
+        let refused = inflated(1.01, || axis_of(&strip));
+        assert!(matches!(refused, Err(MedialError::Unsure(_))), "{refused:?}");
+        assert_eq!(TRIED.with(|t| t.borrow().clone()), [[0, 0], [10, 0]]);
+        // At the top end the places fit, and the square has the middle line
+        // it has at the origin, moved.
+        let high = i32::MAX - 10_000;
+        let far = axis_of(&square(high, high)).unwrap();
+        let home = axis_of(&square(0, 0)).unwrap();
+        assert_eq!(far.len(), home.len());
+        let shift = high as f64 / UNITS_PER_MM;
+        let key = |e: &MedialEdge, by: f64| {
+            let mut ends = [
+                [e.a[0] - by, e.a[1] - by, e.ra],
+                [e.b[0] - by, e.b[1] - by, e.rb],
+            ];
+            ends.sort_by(|p, q| p.partial_cmp(q).unwrap());
+            ends
+        };
+        let mut far: Vec<_> = far.iter().map(|e| key(e, shift)).collect();
+        let mut home: Vec<_> = home.iter().map(|e| key(e, 0.0)).collect();
+        far.sort_by(|p, q| p.partial_cmp(q).unwrap());
+        home.sort_by(|p, q| p.partial_cmp(q).unwrap());
+        for (f, h) in far.iter().zip(&home) {
+            for (u, v) in f.iter().flatten().zip(h.iter().flatten()) {
+                assert!((u - v).abs() < 1e-6, "{f:?} {h:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_edge_that_is_not_a_number_is_placed_by_what_is() {
+        // The library's vertices cannot be made to be no number by a test,
+        // so the place is asked for directly.
+        let nan = [f64::NAN, f64::NAN];
+        let long = ([0.0, 0.0], [100_000.0, 0.0]);
+        let point = ([60_000.0, 40.0], [60_000.0, 40.0]);
+        assert_eq!(unsure_place(nan, [5.0, 6.0], (long, point)), [5.0, 6.0]);
+        assert_eq!(unsure_place([7.0, 8.0], nan, (long, point)), [7.0, 8.0]);
+        // Neither vertex: between the point and the foot of it on the long
+        // segment, not near the segment's start.
+        assert_eq!(unsure_place(nan, nan, (long, point)), [60_000.0, 20.0]);
+        let other = ([50_000.0, 10.0], [50_000.0, 90.0]);
+        assert_eq!(unsure_place(nan, nan, (other, long)), [50_000.0, 5.0]);
+    }
+
+    #[test]
+    fn the_inside_bands_hold_a_few_entries_to_a_segment_however_tall() {
+        // A zigzag of 2 000 teeth that each span the whole height.
+        let mut points: Vec<Unit> = vec![[0, 0]];
+        for i in 0..2000 {
+            points.push([20 * i + 10, 100_000]);
+            points.push([20 * i + 20, 0]);
+        }
+        points.push([40_010, -10]);
+        points.push([0, -10]);
+        let teeth = segments_of(&[points]);
+        let bands = Bands::new(&teeth);
+        assert!(bands.entries() <= 4 * teeth.len(), "{}", bands.entries());
+        // And it still reads the inside as every segment does.
+        for x in (5..40_000).step_by(997) {
+            for y in (-5..100_000).step_by(9973) {
+                let p = [x as f64 + 0.5, y as f64 + 0.5];
+                let mut inside = false;
+                for s in &teeth {
+                    let (a, b) = (real([s[0], s[1]]), real([s[2], s[3]]));
+                    let crosses = (a[1] > p[1]) != (b[1] > p[1]);
+                    if crosses && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                        inside = !inside;
+                    }
+                }
+                assert_eq!(bands.contains(p), inside, "{p:?}");
+            }
+        }
+        // So does an ordinary outline.
+        let round = segments(&Region::new(circle(0.0, 0.0, 50.0, 5000))).unwrap();
+        assert!(Bands::new(&round).entries() <= 4 * round.len());
+    }
+
+    /// A comb of `count` teeth 5 µm wide with gaps 5 µm wide, 30 mm tall.
+    fn comb(count: i32) -> Vec<[i32; 4]> {
+        let mut points: Vec<Unit> = vec![[0, -1000]];
+        for i in 0..count {
+            points.push([10 * i, 30_000]);
+            points.push([10 * i + 5, 30_000]);
+            points.push([10 * i + 5, 0]);
+            points.push([10 * i + 10, 0]);
+        }
+        points.push([10 * count, -1000]);
+        segments_of(&[points])
+    }
+
+    #[test]
+    fn the_inside_test_reads_a_few_segments_of_a_tall_comb() {
+        // Every tooth crosses every height of the comb, and a point among
+        // them is told inside or out by halving, not by every tooth.
+        let teeth = comb(5000);
+        let bands = Bands::new(&teeth);
+        let bound = |n: usize| {
+            let depth = (n as f64).log2().ceil() as usize + 1;
+            depth * depth
+        };
+        READ.with(|n| n.set((0, 0)));
+        let mut asked = 0;
+        for x in (1..50_000).step_by(97) {
+            for y in (-900..30_000).step_by(3001) {
+                let p = [x as f64 + 0.5, y as f64 + 0.5];
+                let inside = y < 0 || x % 10 < 5;
+                assert_eq!(bands.contains(p), inside, "{p:?}");
+                asked += 1;
+            }
+        }
+        let (read, _) = READ.with(|n| n.get());
+        assert!(read <= asked * bound(teeth.len()), "{read} for {asked}");
+        assert!(read <= asked * 40, "{read} for {asked}");
+    }
+
+    #[test]
+    fn the_room_test_reads_a_few_segments_of_a_tall_comb() {
+        // Points up the middle of each gap, with all the room the gap has:
+        // none claims too much, and each is answered from the teeth beside it.
+        let teeth = comb(5000);
+        let near = Nearest::new(&teeth);
+        READ.with(|n| n.set((0, 0)));
+        let mut asked = 0;
+        for i in (0..5000).step_by(7) {
+            for y in (1000..29_000).step_by(997) {
+                let p = [10.0 * i as f64 + 7.5, y as f64];
+                assert!(!near.closer_than(p, 2.5 - ROOM_TOLERANCE));
+                assert!(near.closer_than(p, 2.5 + ROOM_TOLERANCE));
+                asked += 2;
+            }
+        }
+        let (_, read) = READ.with(|n| n.get());
+        assert!(read <= asked * 150, "{read} for {asked}");
+        // And points in the comb's back under the middle of each tooth, as
+        // far from the two corners beside it as from nothing else: the floors
+        // of the gaps are about as far, and they are passed over by their
+        // boxes. The ends of the comb are further off than the deepest point.
+        READ.with(|n| n.set((0, 0)));
+        let mut asked = 0;
+        for i in (50..4950).step_by(7) {
+            for depth in [20.0, 150.0, 450.0] {
+                let p = [10.0 * i as f64 + 2.5, -depth];
+                let room = (2.5f64 * 2.5 + depth * depth).sqrt();
+                assert!(!near.closer_than(p, room - ROOM_TOLERANCE));
+                assert!(near.closer_than(p, room + ROOM_TOLERANCE));
+                asked += 2;
+            }
+        }
+        let (_, read) = READ.with(|n| n.get());
+        assert!(read <= asked * 75, "{read} for {asked} in the back");
+    }
+
+    #[test]
+    fn the_room_test_reads_a_few_segments_of_a_round_outline() {
+        // Points between the middle of a circle and its edge, with all the
+        // room they have: the boxes of the arcs reach in towards them, their
+        // capsules do not.
+        let round = segments(&Region::new(circle(0.0, 0.0, 50.0, 5000))).unwrap();
+        let near = Nearest::new(&round);
+        let inner = round
+            .iter()
+            .map(|s| point_segment_distance([0.0, 0.0], real([s[0], s[1]]), real([s[2], s[3]])))
+            .fold(f64::MAX, f64::min);
+        READ.with(|n| n.set((0, 0)));
+        let mut asked = 0;
+        for k in 0..100 {
+            let a = k as f64 * 0.0628;
+            for out in [0.0, 1000.0, 20_000.0, 45_000.0] {
+                let p = [out * a.cos(), out * a.sin()];
+                let room = inner - out - 2.0 * ROOM_TOLERANCE;
+                assert!(!near.closer_than(p, room));
+                asked += 1;
+            }
+        }
+        // Hundreds of segments are about as far from the middle as its room:
+        // each is passed over with a few of its neighbours, not one by one.
+        let (_, read) = READ.with(|n| n.get());
+        assert!(read <= asked * 1000, "{read} for {asked}");
+    }
+
+    #[test]
+    fn an_outline_of_no_segments_has_no_middle_line() {
+        assert_eq!(axis_of(&[]).unwrap(), []);
     }
 
     /// The skip list in the library takes its levels from a fixed seed. On
