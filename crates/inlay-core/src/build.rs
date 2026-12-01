@@ -17,7 +17,9 @@ use crate::ops::chamfer::{self, EdgeBit, EdgePlan, EdgeSpec};
 use crate::ops::pass_count;
 use crate::ops::clear::{centres, clear_centres, finish_walls, raster_centres, ClearParams};
 use crate::ops::profile::{follow, follow_depths, follow_line, profile, ProfileError, ProfileParams, Tabs};
-use crate::ops::vcarve::{narrow_parts, plug_relief, vcarve, vcarve_plug, VcarveParams};
+use crate::ops::vcarve::{
+    narrow_parts, plug_relief, vcarve, vcarve_plug, VcarveError, VcarveParams,
+};
 use crate::post::carvera;
 use crate::progress::{self, Stage};
 use crate::project::{
@@ -460,6 +462,27 @@ pub fn build_with(
     } else {
         union(&design.placed_regions(&step.region_ids))
     };
+    // A V-carve works from the middle line of each piece. A piece that the
+    // grid folds to nothing all over, such as the hair a union leaves where
+    // a hole runs out over its shape's edge, has none and nothing to carve:
+    // it is left out, of the plug's blank and the narrow marks as well.
+    let (regions, all_folded): (Vec<Region>, bool) = if matches!(&step.task, Task::Vcarve { .. }) {
+        let any = !regions.is_empty();
+        let kept: Vec<Region> = regions
+            .into_iter()
+            .filter(|r| !crate::geom::medial::folds_to_nothing(r))
+            .collect();
+        let none = any && kept.is_empty();
+        (kept, none)
+    } else {
+        (regions, false)
+    };
+    if all_folded {
+        errors.push(
+            "Every shape of the inlay is narrower than about a thousandth of a millimetre all over: there is nothing to carve."
+                .into(),
+        );
+    }
     // Open lines have no area: a contour runs along them, and nothing else
     // can be made of them.
     let mut lines = design.placed_lines(&step.region_ids);
@@ -492,7 +515,11 @@ pub fn build_with(
                 if count == 1 { "it" } else { "them" }
             ));
         }
-    } else if regions.is_empty() && lines.is_empty() && !matches!(&step.task, Task::Facing { .. }) {
+    } else if regions.is_empty()
+        && lines.is_empty()
+        && !all_folded
+        && !matches!(&step.task, Task::Facing { .. })
+    {
         errors.push(if plain {
             "The operation has no shapes. Click shapes in the drawing to add them.".into()
         } else {
@@ -865,7 +892,16 @@ pub fn build_with(
         {
             let (half_angle, tip_radius) = vbit_shape(vbit);
             let radius = tip_radius + engagement_depth * half_angle.tan();
-            narrow = narrow_parts(&regions, radius).unwrap_or_default();
+            // The drawn shapes lie on the grid otherwise than the plug's
+            // mirrored ones: if they cannot be carved, the plug is refused
+            // with the pocket's error, not made alone.
+            narrow = match narrow_parts(&regions, radius) {
+                Ok(found) => found,
+                Err(e) => {
+                    ctx.errors.push(carving_error(&e, |q| q));
+                    Vec::new()
+                }
+            };
             let length: f64 = narrow.iter().map(|s| distance(s[0], s[1])).sum();
             if length < 0.5 {
                 narrow.clear();
@@ -4539,10 +4575,37 @@ fn clear_floor_then_load_vbit(
     (cleared, tools)
 }
 
-fn carving_failed(ctx: &mut Context, e: impl std::fmt::Debug) {
-    ctx.errors.push(format!(
-        "A shape could not be carved: its outline may cross itself or be too small to work out ({e:?})."
-    ));
+/// Tells why a shape could not be carved. `to_drawing` takes a place in the
+/// part's own board to the drawing.
+fn carving_failed(ctx: &mut Context, e: VcarveError, to_drawing: impl Fn(Point) -> Point) {
+    ctx.errors.push(carving_error(&e, to_drawing));
+}
+
+fn carving_error(e: &VcarveError, to_drawing: impl Fn(Point) -> Point) -> String {
+    // To the hundredth, and never "-0".
+    let place = |v: f64| num((v * 100.0).round() / 100.0 + 0.0);
+    match e {
+        VcarveError::Crossing(at) => {
+            let [x, y] = to_drawing(*at);
+            format!(
+                "A shape's outlines cross near X {} Y {} mm, by more than rounding to a thousandth of a millimetre can account for, so that it cannot be carved. Redraw it there so that they do not.",
+                place(x),
+                place(y)
+            )
+        }
+        VcarveError::Unsure(at) => {
+            let [x, y] = to_drawing(*at);
+            format!(
+                "The middle line of a shape near X {} Y {} mm could not be worked out reliably, so it is not carved: its outline has very fine detail close together there. Simplify the outline there.",
+                place(x),
+                place(y)
+            )
+        }
+        VcarveError::Geometry(_) => {
+            "A shape could not be carved: its outline may cross itself or be too small to work out."
+                .to_string()
+        }
+    }
 }
 
 /// A V-carved pocket: an end mill (when one is chosen and fits) clears the
@@ -4560,7 +4623,7 @@ fn vcarve_pocket(
     let (cleared, tools) =
         clear_floor_then_load_vbit(ctx, &setup, &mut path, &floor, None, "pocket's");
     if let Err(e) = vcarve(&mut path, regions, &cleared, &setup.params) {
-        carving_failed(ctx, e);
+        carving_failed(ctx, e, |q| q);
         return None;
     }
     Some(Cut {
@@ -4647,6 +4710,12 @@ fn vcarve_plug_cut(
         [width, height],
         [0.0, height],
     ]);
+    let frame = PlugFrame {
+        mirror_x: x1 + plug.margin,
+        offset_y: y0 - plug.margin,
+    };
+    // A place in the blank, told on the drawing.
+    let to_drawing = |q: Point| frame.to_base(q);
 
     // On a plug cut out of a larger board, the end mills clear out over its
     // edge: see `edge_overrun`.
@@ -4680,7 +4749,7 @@ fn vcarve_plug_cut(
         "plug's",
     );
     if let Err(e) = vcarve_plug(&mut path, &shapes, &blank, &cleared, plug.engagement, p) {
-        carving_failed(ctx, e);
+        carving_failed(ctx, e, to_drawing);
         return None;
     }
     if plug.relief {
@@ -4699,7 +4768,7 @@ fn vcarve_plug_cut(
             )),
             Ok(_) => {}
             Err(e) => {
-                carving_failed(ctx, e);
+                carving_failed(ctx, e, to_drawing);
                 return None;
             }
         }
@@ -4717,10 +4786,7 @@ fn vcarve_plug_cut(
         moves: path.finish(),
         pocket: shapes,
         board: Some((width, height)),
-        frame: Some(PlugFrame {
-            mirror_x: x1 + plug.margin,
-            offset_y: y0 - plug.margin,
-        }),
+        frame: Some(frame),
         overrun,
         ..Cut::default()
     })
@@ -7674,6 +7740,228 @@ pub(crate) mod tests {
         let (too_deep, too_high) = deviation_from_ideal(&project, &preview);
         assert!(too_deep < 0.02, "cut {too_deep} mm too deep");
         assert!(too_high < 0.12, "left {too_high} mm too high");
+    }
+
+    #[test]
+    fn a_shape_that_cannot_be_carved_is_told_where_it_is_on_the_drawing() {
+        let crossing = VcarveError::Crossing([12.3456, -0.001]);
+        assert_eq!(
+            carving_error(&crossing, |q| q),
+            "A shape's outlines cross near X 12.35 Y 0 mm, by more than rounding to a thousandth of a millimetre can account for, so that it cannot be carved. Redraw it there so that they do not."
+        );
+        // Anything else is told without the program's own words for it.
+        assert_eq!(
+            carving_error(&VcarveError::Geometry("x".into()), |q| q),
+            "A shape could not be carved: its outline may cross itself or be too small to work out."
+        );
+
+        // A place in the plug's blank is told where it is on the drawing:
+        // the plug's shapes come back onto the pocket's.
+        let project = vcarve_project(false);
+        let pocket = build(&project, "j", Part::Pocket).unwrap();
+        let plug = build(&project, "j", Part::Plug).unwrap();
+        let frame = plug.frame.unwrap();
+        for q in plug.pocket.iter().flat_map(|r| r.rings().flatten()) {
+            let on = frame.to_base(*q);
+            let off = pocket
+                .pocket
+                .iter()
+                .map(|r| r.distance_to_boundary(on))
+                .fold(f64::INFINITY, f64::min);
+            assert!(off < 1e-9, "{q:?} comes to {on:?}, {off} mm off the pocket's outline");
+        }
+        let told = carving_error(&VcarveError::Crossing([12.3456, 7.0]), |q| frame.to_base(q));
+        let [x, y] = frame.to_base([12.3456, 7.0]);
+        let place = |v: f64| num((v * 100.0).round() / 100.0);
+        assert!(
+            told.contains(&format!("near X {} Y {} mm", place(x), place(y))),
+            "{told}"
+        );
+    }
+
+    /// A V-carve inlay of these shapes, as drawn.
+    fn vcarve_of(shapes: Vec<(Vec<Point>, Vec<Vec<Point>>)>) -> Project {
+        let mut p = vcarve_project(false);
+        p.design.as_mut().unwrap().regions = shapes
+            .into_iter()
+            .enumerate()
+            .map(|(i, (outer, holes))| DesignRegion {
+                open: false,
+                id: i as u32 + 1,
+                color: None,
+                layer: 0,
+                outer,
+                holes,
+                feature: None,
+            })
+            .collect();
+        p.steps[0].region_ids = (1..=p.design.as_ref().unwrap().regions.len() as u32).collect();
+        p
+    }
+
+    /// The rule a V-carve rests on, checked on what the file does: wherever
+    /// the V-bit cuts, sampled every 0.02 mm, the bit is no wider where it
+    /// crosses the level of the outline than the room the shapes as drawn
+    /// leave it, inside them for a pocket and outside for a plug. Where it is
+    /// wider, what of its disc lies on the wrong side of the outline must be
+    /// a hair's worth, under 0.003 mm²: a crack of the drawing that the grid
+    /// closes, which the bit may cut across.
+    fn assert_the_cone_keeps_to_the_shapes(built: &Built, start: f64) {
+        let (tan, tip) = (30f64.to_radians().tan(), 0.05);
+        let pocket = built.part == Part::Pocket;
+        let shapes = &built.pocket;
+        let inside = |q: Point| shapes.iter().any(|r| r.contains(q));
+        let mut cut = 0;
+        for s in built.interpreted.segments.iter().filter(|s| !s.rapid) {
+            let steps = (s.length() / 0.02).ceil().max(1.0) as usize;
+            for j in 0..=steps {
+                let t = j as f64 / steps as f64;
+                let q = [0, 1, 2].map(|c| s.from[c] + (s.to[c] - s.from[c]) * t);
+                let below = -q[2] - start;
+                if q[2] >= 0.0 || (pocket && below <= 0.0) {
+                    continue;
+                }
+                cut += 1;
+                let xy = [q[0], q[1]];
+                let near = shapes
+                    .iter()
+                    .map(|r| r.distance_to_boundary(xy))
+                    .fold(f64::INFINITY, f64::min);
+                let room = if inside(xy) == pocket { near } else { -near };
+                let width = tip + below * tan;
+                if width <= room + 0.01 {
+                    continue;
+                }
+                let n = (width / 0.02).ceil() as i64;
+                let mut off = 0.0;
+                for a in -n..=n {
+                    for b in -n..=n {
+                        let p = [xy[0] + a as f64 * 0.02, xy[1] + b as f64 * 0.02];
+                        if distance(p, xy) <= width && inside(p) != pocket {
+                            off += 0.02 * 0.02;
+                        }
+                    }
+                }
+                assert!(off < 0.003, "{off} mm² of the bit's disc off the shape at {q:?}");
+            }
+        }
+        assert!(cut > 0);
+    }
+
+    #[test]
+    fn a_hole_the_grid_lays_on_its_shapes_edge_is_carved_as_a_notch() {
+        // The hole's bottom runs 0.3 µm above the shape's: on the micrometre
+        // grid the two lie on each other for 6 mm, and the hole opens there.
+        let square = vec![[20.0, 20.0], [40.0, 20.0], [40.0, 40.0], [20.0, 40.0]];
+        let hole = vec![[22.0, 20.0003], [22.0, 30.0], [28.0, 30.0], [28.0, 20.0003]];
+        for relief in [false, true] {
+            let mut p = vcarve_of(vec![(square.clone(), vec![hole.clone()])]);
+            if let Task::Vcarve { relief: on, .. } = &mut p.steps[0].task {
+                *on = relief;
+            }
+            for part in [Part::Pocket, Part::Plug] {
+                let first = build(&p, "j", part).unwrap();
+                assert_eq!(build(&p, "j", part).unwrap().gcode, first.gcode);
+                let start = if part == Part::Plug { 2.0 } else { 0.0 };
+                assert_the_cone_keeps_to_the_shapes(&first, start);
+            }
+            // The plug carves the hole away, out through the notch: the bit
+            // goes down inside the hole, near where the notch opens.
+            let plug = build(&p, "j", Part::Plug).unwrap();
+            let frame = plug.frame.unwrap();
+            let in_the_notch = plug.interpreted.segments.iter().any(|s| {
+                let [x, y] = frame.to_base([s.to[0], s.to[1]]);
+                !s.rapid && s.to[2] < -2.0 && (22.5..27.5).contains(&x) && (20.0..21.0).contains(&y)
+            });
+            assert!(in_the_notch, "relief {relief}");
+        }
+    }
+
+    #[test]
+    fn a_pocket_and_a_plug_that_round_otherwise_are_both_made() {
+        // Two shapes 0.4 µm apart. On the micrometre grid the pocket's edges
+        // stay a unit apart and the plug's, mirrored about a place that is
+        // not a whole micrometre, come onto each other: the plug's carving
+        // has to mend what the pocket's does not.
+        let left = vec![[20.0, 20.0], [25.0002, 20.0], [25.0002, 30.0], [20.0, 30.0]];
+        let right = vec![[25.0006, 20.0], [40.0005, 20.0], [40.0005, 30.0], [25.0006, 30.0]];
+        let p = vcarve_of(vec![(left, vec![]), (right, vec![])]);
+        let pocket = build(&p, "j", Part::Pocket).unwrap();
+        let plug = build(&p, "j", Part::Plug).unwrap();
+        let mirror = plug.frame.unwrap().mirror_x;
+        let grid = |x: f64| (x * 1000.0).round();
+        assert_ne!(grid(25.0002), grid(25.0006));
+        assert_eq!(grid(mirror - 25.0002), grid(mirror - 25.0006));
+        assert_eq!(build(&p, "j", Part::Pocket).unwrap().gcode, pocket.gcode);
+        assert_eq!(build(&p, "j", Part::Plug).unwrap().gcode, plug.gcode);
+        assert_the_cone_keeps_to_the_shapes(&pocket, 0.0);
+        assert_the_cone_keeps_to_the_shapes(&plug, 2.0);
+    }
+
+    #[test]
+    fn hairs_the_grid_leaves_of_spikes_are_not_carved_round() {
+        use crate::geom::fixtures::{folded_spikes, spike_hair};
+        // Stars with spikes less than a micrometre wide that cross or fold
+        // over themselves: on the grid one leaves a ring of its own beside
+        // the outline, a unit wide, which the bit must not plunge beside.
+        for shape in [spike_hair(), folded_spikes()] {
+            let p = vcarve_of(vec![(shape.outer, vec![])]);
+            for part in [Part::Pocket, Part::Plug] {
+                let built = build(&p, "j", part).unwrap();
+                assert_eq!(build(&p, "j", part).unwrap().gcode, built.gcode);
+                let start = if part == Part::Plug { 2.0 } else { 0.0 };
+                assert_the_cone_keeps_to_the_shapes(&built, start);
+            }
+        }
+    }
+
+    #[test]
+    fn a_piece_the_grid_folds_to_nothing_is_left_out() {
+        // A sliver 2 mm long and 0.3 µm high beside a square: on the grid its
+        // three corners lie on one line, and there is nothing in it to carve.
+        let square = vec![[20.0, 20.0], [40.0, 20.0], [40.0, 40.0], [20.0, 40.0]];
+        let sliver = vec![[30.0, 45.0], [32.0, 45.0], [31.0, 45.0003]];
+        let with = vcarve_of(vec![(square.clone(), vec![]), (sliver, vec![])]);
+        let without = vcarve_of(vec![(square, vec![])]);
+        for part in [Part::Pocket, Part::Plug] {
+            let built = build(&with, "j", part).unwrap();
+            assert_eq!(built.gcode, build(&without, "j", part).unwrap().gcode, "{part:?}");
+            assert!(built.narrow.is_empty(), "{part:?}");
+        }
+    }
+
+    #[test]
+    fn a_hole_poking_out_of_its_shape_by_less_than_the_grid_is_a_notch() {
+        // The union leaves the 0.1 µm of hole outside the shape as a piece of
+        // its own, which the grid folds to nothing. The pocket is the one of
+        // the hole 0.1 µm inside the edge, whose wall the grid closes.
+        let square = vec![[20.0, 20.0], [40.0, 20.0], [40.0, 40.0], [20.0, 40.0]];
+        let hole = |x: f64| vec![[x, 35.0], [30.0, 35.0], [30.0, 25.0], [x, 25.0]];
+        let out = vcarve_of(vec![(square.clone(), vec![hole(19.9999)])]);
+        let inside = vcarve_of(vec![(square, vec![hole(20.0001)])]);
+        let pocket = build(&out, "j", Part::Pocket).unwrap();
+        assert_eq!(pocket.gcode, build(&inside, "j", Part::Pocket).unwrap().gcode);
+        // Not the plug: there the wall stands between two pieces of waste
+        // carved apart, and is cut to as a wall. The hole poking out is an
+        // open notch, carved the same every time, and the bit stays outside
+        // the shape as it stands at the engagement depth.
+        let plug = build(&out, "j", Part::Plug).unwrap();
+        assert_eq!(build(&out, "j", Part::Plug).unwrap().gcode, plug.gcode);
+        assert_the_cone_keeps_to_the_shapes(&pocket, 0.0);
+        assert_the_cone_keeps_to_the_shapes(&plug, 2.0);
+    }
+
+    #[test]
+    fn a_step_whose_every_piece_the_grid_folds_to_nothing_has_nothing_to_carve() {
+        let sliver = vec![[30.0, 45.0], [32.0, 45.0], [31.0, 45.0003]];
+        let p = vcarve_of(vec![(sliver, vec![])]);
+        for part in [Part::Pocket, Part::Plug] {
+            assert_eq!(
+                build(&p, "j", part).unwrap_err(),
+                ["Every shape of the inlay is narrower than about a thousandth of a millimetre all over: there is nothing to carve."],
+                "{part:?}"
+            );
+        }
     }
 
     #[test]

@@ -187,6 +187,13 @@ pub struct PlugFrame {
     pub offset_y: f64,
 }
 
+impl PlugFrame {
+    /// The base board's point under the plug blank's point `q`.
+    pub fn to_base(&self, q: [f64; 2]) -> [f64; 2] {
+        [self.mirror_x - q[0], q[1] + self.offset_y]
+    }
+}
+
 /// Lowers the plug onto the pocket and measures the fit. Returns `None` when
 /// the plug does not cover any of the base board.
 pub fn fit(
