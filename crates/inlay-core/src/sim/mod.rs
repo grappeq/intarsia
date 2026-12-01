@@ -12,6 +12,14 @@ use crate::progress::{self, Stage};
 use crate::toolpath::P3;
 use crate::tools::{Tool, ToolKind};
 
+/// How many cells of `cell` mm a block `size` mm long has: a cell belongs to
+/// the block when its centre does, and there is at least one. Rounding up
+/// instead would add a row of cells past the edge that no cut along the edge
+/// reaches, and it would show as a fin of uncut stock.
+pub fn cells_along(size: f64, cell: f64) -> usize {
+    (size / cell + 0.5).floor().max(1.0) as usize
+}
+
 /// The stock's top surface as a grid of heights. Z0 is the uncut top face.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeightMap {
@@ -27,11 +35,17 @@ pub struct HeightMap {
 impl HeightMap {
     /// A fresh block `width` by `height` mm, sampled every `cell` mm.
     pub fn new(width: f64, height: f64, cell: f64) -> Self {
-        // A cell belongs to the block when its centre does. Rounding up
-        // instead would add a row of cells past the edge that no cut along
-        // the edge reaches, and it would show as a fin of uncut stock.
-        let count = |size: f64| ((size / cell + 0.5).floor().max(1.0)) as usize;
-        let (nx, ny) = (count(width), count(height));
+        let (nx, ny) = (cells_along(width, cell), cells_along(height, cell));
+        Self {
+            cell,
+            nx,
+            ny,
+            z: vec![0.0; nx * ny],
+        }
+    }
+
+    /// A fresh block on cells of `cell` mm, `nx` along x and `ny` along y.
+    pub fn on(cell: f64, nx: usize, ny: usize) -> Self {
         Self {
             cell,
             nx,

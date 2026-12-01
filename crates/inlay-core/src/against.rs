@@ -21,10 +21,13 @@
 
 use crate::model::{upright, Triangle, LEVEL};
 use crate::project::{PlacedModel, Project, Up};
-use crate::sim::HeightMap;
+use serde::Serialize;
+
+use crate::sim::{cells_along, HeightMap};
 
 /// The most cells the stock is simulated on, about, and the finest cell, mm:
-/// what the list of steps is taken through on.
+/// what the list of steps is taken through on, and what a file is simulated
+/// on by itself. The one place they are used is [`Grid::of_stock`].
 pub const MOST_CELLS: f64 = 2_000_000.0;
 pub const FINEST_CELL: f64 = 0.05;
 
@@ -40,17 +43,22 @@ pub struct Grid {
 
 impl Grid {
     /// The grid of a stock `width` by `height` mm, as the list of steps is
-    /// simulated on it: the cell `HeightMap::cell_for` gives for about
-    /// [`MOST_CELLS`], and as many cells along each side as `HeightMap::new`
-    /// makes, a cell belonging to the stock when its centre does.
+    /// simulated on it, and a file by itself on its board: the cell
+    /// `HeightMap::cell_for` gives for about [`MOST_CELLS`], and as many cells
+    /// along each side as `HeightMap::new` makes, a cell belonging to the
+    /// stock when its centre does.
     pub fn of_stock(width: f64, height: f64) -> Grid {
         let cell = HeightMap::cell_for(width, height, MOST_CELLS, FINEST_CELL);
-        let count = |size: f64| (size / cell + 0.5).floor().max(1.0) as usize;
         Grid {
             cell,
-            nx: count(width),
-            ny: count(height),
+            nx: cells_along(width, cell),
+            ny: cells_along(height, cell),
         }
+    }
+
+    /// A fresh block on this grid, to be simulated on.
+    pub fn block(&self) -> HeightMap {
+        HeightMap::on(self.cell, self.nx, self.ny)
     }
 
     /// The grid of a project's stock: that of its drawing's page as placed.
@@ -183,6 +191,8 @@ pub struct ModelMap {
     highest: Vec<f32>,
     lowest: Vec<f32>,
     flags: Vec<u8>,
+    /// The part's bottom in the stock's Z: its lowest point.
+    bottom: f32,
 }
 
 impl ModelMap {
@@ -262,6 +272,12 @@ impl ModelMap {
         }
         let (highest, lowest) = nine(&top, w, h);
         through(&top, w, h, &mut flags);
+        let bottom = part
+            .iter()
+            .flatten()
+            .filter(|p| p.iter().all(|v| v.is_finite()))
+            .map(|p| p[2])
+            .fold(f64::INFINITY, f64::min);
         ModelMap {
             key,
             grid,
@@ -270,7 +286,15 @@ impl ModelMap {
             highest,
             lowest,
             flags,
+            bottom: if bottom.is_finite() { (bottom - thickness) as f32 } else { -thickness as f32 },
         }
+    }
+
+    /// The part's bottom in the stock's Z, its lowest point: the stock's
+    /// bottom for a part that stands on it, higher by its lift. Nothing is
+    /// cut into the part below it.
+    pub fn bottom(&self) -> f32 {
+        self.bottom
     }
 
     /// The key it is kept by: see [`map_key`].
@@ -305,6 +329,15 @@ impl ModelMap {
     pub fn cells(&self) -> impl Iterator<Item = (usize, usize, Cell)> + '_ {
         let Window { x0, y0, w, h } = self.window;
         (0..h).flat_map(move |j| (0..w).map(move |i| (x0 + i, y0 + j, self.cell_at(j * w + i))))
+    }
+
+    /// The cells of its window that lie in `region`, as [`ModelMap::cells`]
+    /// gives them.
+    pub fn cells_in(&self, region: Window) -> impl Iterator<Item = (usize, usize, Cell)> + '_ {
+        let Window { x0, y0, w, h } = self.window;
+        let (i0, i1) = (region.x0.max(x0), (region.x0 + region.w).min(x0 + w));
+        let (j0, j1) = (region.y0.max(y0), (region.y0 + region.h).min(y0 + h));
+        (j0..j1.max(j0)).flat_map(move |iy| (i0..i1.max(i0)).map(move |ix| (ix, iy, self.cell_at((iy - y0) * w + ix - x0))))
     }
 
     /// How many bytes its cells take.
@@ -544,57 +577,177 @@ fn through(top: &[f32], w: usize, h: usize, flags: &mut [u8]) {
     }
 }
 
-/// The maps kept for the parts of the projects worked on, by their keys: at
-/// most [`Maps::MOST`] of them, and no more than [`Maps::MOST_BYTES`]
-/// together unless the newest alone is more, which is then kept alone. The
-/// oldest kept goes first; a map kept again under its key is the newest.
+/// Why a part of the drawing's models is not checked against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Unchecked {
+    /// Its map was never made here: its model's file is not at hand.
+    NotHere,
+    /// Its map could not be made, for the reason given: a corner of its
+    /// triangles that is not a number, or a place the project refuses.
+    NoMap(String),
+    /// The maps of the project's parts would take more than [`Maps::MOST_BYTES`].
+    NoRoom,
+    /// It does not fit in the stock: higher than the stock is thick.
+    TooHigh,
+}
+
+/// A map kept, with when it was last made or looked up.
+#[derive(Debug, Clone)]
+struct Kept {
+    map: ModelMap,
+    used: std::cell::Cell<u64>,
+}
+
+/// The maps kept for the parts of the projects worked on, by their keys, and
+/// what is known of the parts that have none.
+///
+/// The maps the project in hand needs, those [`Maps::want`] names, are held:
+/// none of them is let go to make room for another. Other maps are let go,
+/// the one used longest ago first, while all of them together come to more
+/// than [`Maps::MOST_BYTES`]. A map that is wanted and does not fit beside the
+/// other wanted ones within that is not kept, and its part has no room.
+/// Making a map, and looking one up, count as use.
 #[derive(Debug, Clone)]
 pub struct Maps {
-    kept: Vec<ModelMap>,
-    most: usize,
+    kept: Vec<Kept>,
+    /// The keys of the maps the project in hand needs.
+    wanted: Vec<String>,
+    /// Maps that cannot be made, by their keys, and why: the same for as long
+    /// as the key is, since the key names the model's file and the place.
+    refused: Vec<(String, String)>,
+    /// Wanted maps that found no room, until other maps are wanted.
+    no_room: Vec<String>,
+    tick: std::cell::Cell<u64>,
     most_bytes: usize,
 }
 
 impl Default for Maps {
     fn default() -> Self {
-        Maps::bounded(Maps::MOST, Maps::MOST_BYTES)
+        Maps::bounded(Maps::MOST_BYTES)
     }
 }
 
 impl Maps {
-    pub const MOST: usize = 8;
-    pub const MOST_BYTES: usize = 128 * 1024 * 1024;
+    /// The most bytes the maps kept take together: 256 MB, ten maps of a
+    /// part over the whole of a board of 2 million cells, about 25 MB each.
+    pub const MOST_BYTES: usize = 256 * 1024 * 1024;
+    /// The most refusals remembered; the oldest goes first.
+    const MOST_REFUSED: usize = 256;
 
-    /// A store of at most `most` maps and `most_bytes` together.
-    fn bounded(most: usize, most_bytes: usize) -> Maps {
+    /// A store of no more than `most_bytes` together.
+    pub(crate) fn bounded(most_bytes: usize) -> Maps {
         Maps {
             kept: Vec::new(),
-            most,
+            wanted: Vec::new(),
+            refused: Vec::new(),
+            no_room: Vec::new(),
+            tick: std::cell::Cell::new(0),
             most_bytes,
         }
     }
 
-    /// The map kept by `key`.
+    fn touch(&self, kept: &Kept) {
+        self.tick.set(self.tick.get() + 1);
+        kept.used.set(self.tick.get());
+    }
+
+    /// The map kept by `key`. Looking it up counts as use.
     pub fn get(&self, key: &str) -> Option<&ModelMap> {
-        self.kept.iter().find(|map| map.key == key)
+        let kept = self.kept.iter().find(|kept| kept.map.key == key)?;
+        self.touch(kept);
+        Some(&kept.map)
     }
 
     /// The map kept for a part placed so, on `grid`, in a stock `thickness`
-    /// thick.
+    /// thick. Looking it up counts as use.
     pub fn find(&self, placed: &PlacedModel, grid: Grid, thickness: f64) -> Option<&ModelMap> {
         self.get(&map_key(placed, grid, thickness))
     }
 
-    /// Keeps a map, in place of one with its key, as the newest; and lets
-    /// the oldest go while there are more than the bounds allow.
-    pub fn keep(&mut self, map: ModelMap) {
-        self.kept.retain(|kept| kept.key != map.key);
-        self.kept.push(map);
-        while self.kept.len() > self.most
-            || (self.kept.len() > 1 && self.kept.iter().map(ModelMap::bytes).sum::<usize>() > self.most_bytes)
-        {
-            self.kept.remove(0);
+    /// Names the maps the project in hand needs, by their keys: they are
+    /// held from now on, and the rest may go. What found no room before is
+    /// tried again.
+    pub fn want(&mut self, keys: impl IntoIterator<Item = String>) {
+        self.wanted = keys.into_iter().collect();
+        self.no_room.clear();
+        self.trim();
+    }
+
+    fn is_wanted(&self, key: &str) -> bool {
+        self.wanted.iter().any(|wanted| wanted == key)
+    }
+
+    /// Keeps a map, in place of one with its key, as the one used last, and
+    /// lets go of maps not wanted while there are more bytes than the bound
+    /// allows. A wanted map that does not fit beside the other wanted ones
+    /// is not kept, and the sentence says so.
+    pub fn keep(&mut self, map: ModelMap) -> Result<(), String> {
+        self.kept.retain(|kept| kept.map.key != map.key);
+        let wanted = self.is_wanted(&map.key);
+        let held: usize = self
+            .kept
+            .iter()
+            .filter(|kept| self.is_wanted(&kept.map.key))
+            .map(|kept| kept.map.bytes())
+            .sum();
+        if held + map.bytes() > self.most_bytes {
+            let key = map.key.clone();
+            if wanted && !self.no_room.contains(&key) {
+                self.no_room.push(key);
+            }
+            self.trim();
+            return Err(no_room());
         }
+        let kept = Kept {
+            map,
+            used: std::cell::Cell::new(0),
+        };
+        self.touch(&kept);
+        self.kept.push(kept);
+        self.trim();
+        Ok(())
+    }
+
+    /// Lets go of the maps not wanted, the one used longest ago first, while
+    /// all together take more than the bound.
+    fn trim(&mut self) {
+        while self.kept.iter().map(|kept| kept.map.bytes()).sum::<usize>() > self.most_bytes {
+            let Some(oldest) = (0..self.kept.len())
+                .filter(|&k| !self.is_wanted(&self.kept[k].map.key))
+                .min_by_key(|&k| self.kept[k].used.get())
+            else {
+                break;
+            };
+            self.kept.remove(oldest);
+        }
+    }
+
+    /// Remembers that the map of `key` cannot be made, and why.
+    pub fn refuse(&mut self, key: String, why: String) {
+        self.refused.retain(|(k, _)| *k != key);
+        self.refused.push((key, why));
+        if self.refused.len() > Maps::MOST_REFUSED {
+            self.refused.remove(0);
+        }
+    }
+
+    /// Why the part of `key` has no map, as far as it is known here: it
+    /// cannot be made, or it found no room. None where nothing is known: its
+    /// map was never given.
+    pub fn why_none(&self, key: &str) -> Option<Unchecked> {
+        if let Some((_, why)) = self.refused.iter().find(|(k, _)| k == key) {
+            return Some(Unchecked::NoMap(why.clone()));
+        }
+        self.no_room.iter().any(|k| k == key).then_some(Unchecked::NoRoom)
+    }
+
+    /// The keys among `keys` whose maps are neither kept nor known to be
+    /// impossible to have: those the page has still to give.
+    pub fn lacking<'k>(&self, keys: &'k [String]) -> Vec<&'k String> {
+        keys.iter()
+            .filter(|key| self.get(key).is_none() && self.why_none(key).is_none())
+            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -604,6 +757,379 @@ impl Maps {
     pub fn is_empty(&self) -> bool {
         self.kept.is_empty()
     }
+}
+
+/// The sentence of a part whose map found no room.
+fn no_room() -> String {
+    format!(
+        "the maps of the project's parts would take more than {} MB together",
+        Maps::MOST_BYTES / (1024 * 1024)
+    )
+}
+
+/// What a part that is not checked says, by why.
+pub fn unchecked_sentence(name: &str, why: &Unchecked, too_high: Option<&str>) -> String {
+    match why {
+        Unchecked::NotHere => format!("\"{name}\" is not checked against: its model's file is not at hand."),
+        Unchecked::NoMap(reason) => format!("\"{name}\" is not checked against: its map could not be made ({reason})."),
+        Unchecked::NoRoom => format!("\"{name}\" is not checked against: {}.", no_room()),
+        Unchecked::TooHigh => match too_high {
+            Some(text) => format!("\"{name}\" is not checked against. {text}"),
+            None => format!("\"{name}\" is not checked against: it does not fit in the stock."),
+        },
+    }
+}
+
+/// A difference between the stock and a part, found over some of the part's
+/// cells: wood left on it, or a cut into it. Lengths in mm, rounded to a
+/// ten-thousandth; areas in mm² and places in the drawing's millimetres,
+/// origin at the stock's lower left, rounded to a hundredth.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// The most: how high wood stands over the part, or how deep a cut goes
+    /// into it.
+    pub most: f64,
+    /// The centre of a cell where it is most: of the cells where it is
+    /// within a hair of the most, the one nearest the middle of them.
+    pub at: [f64; 2],
+    /// The area of the cells where it is the smallest difference said or
+    /// more, from a hair under it (see [`difference`]).
+    pub area: f64,
+    /// How many cells that is.
+    pub cells: usize,
+}
+
+/// What the stock holds over a part at one point of the list: the most wood
+/// left over its level faces and over its sloped or curved ones, apart, and
+/// the most it is cut into. Each is None where nothing comes to the smallest
+/// difference said.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compared {
+    pub left: Option<Found>,
+    pub left_sloped: Option<Found>,
+    pub cut_into: Option<Found>,
+}
+
+/// A hair under the smallest difference said is still said: the heights are
+/// single precision, and a cut a setting's depth below a face is not to be
+/// lost to its last bit. "The setting or more" counts from this much under
+/// the setting, mm.
+pub const HAIR: f32 = 1e-5;
+
+/// Cells within this of the most, mm, are where it is most.
+const MOST_HAIR: f32 = 1e-4;
+
+/// The difference at one cell of the stock's grid where the stock stands at
+/// `z`: positive for wood left, the stock less the highest of the part's nine
+/// cells, where the cell holds the part; negative for a cut into the part, the
+/// lowest of the nine less the stock, where that is something. None where
+/// neither comes to `smallest`, counted from [`HAIR`] under it, and off the
+/// part. Ways through hold nothing of the part and are not compared here. So
+/// a wall that falls between two cells gives neither, and at the part's edge
+/// nothing counts as cut into. A stock below the part's bottom is to be
+/// given as the part's bottom (see [`ModelMap::bottom`]): nothing is cut into
+/// a part below it.
+pub fn difference(z: f32, cell: &Cell, smallest: f64) -> Option<f32> {
+    let least = smallest as f32 - HAIR;
+    if let Some(lowest) = cell.lowest {
+        if lowest - z >= least {
+            return Some(z - lowest);
+        }
+    }
+    let highest = cell.highest?;
+    (cell.top.is_some() && z - highest >= least).then_some(z - highest)
+}
+
+/// The most of a difference over cells, gathered cell by cell, with the
+/// cells where it is most.
+#[derive(Debug, Clone, Default)]
+struct Gather {
+    most: f32,
+    at: Vec<(u32, u32)>,
+    cells: usize,
+}
+
+/// Rounds to a number of decimals.
+fn rounded(v: f64, decimals: i32) -> f64 {
+    let scale = 10f64.powi(decimals);
+    (v * scale).round() / scale + 0.0
+}
+
+impl Gather {
+    fn add(&mut self, v: f32, ix: usize, iy: usize) {
+        if self.cells == 0 || v > self.most + MOST_HAIR {
+            self.most = v;
+            self.at.clear();
+            self.at.push((ix as u32, iy as u32));
+        } else if v >= self.most - MOST_HAIR {
+            self.most = self.most.max(v);
+            self.at.push((ix as u32, iy as u32));
+        }
+        self.cells += 1;
+    }
+
+    fn found(&self, grid: Grid) -> Option<Found> {
+        if self.cells == 0 {
+            return None;
+        }
+        // Of the cells where it is most, the one nearest their middle.
+        let n = self.at.len() as f64;
+        let (mx, my) = self
+            .at
+            .iter()
+            .fold((0.0, 0.0), |(x, y), &(ix, iy)| (x + ix as f64 / n, y + iy as f64 / n));
+        let &(ix, iy) = self
+            .at
+            .iter()
+            .min_by(|a, b| {
+                let d = |&(ix, iy): &(u32, u32)| (ix as f64 - mx).powi(2) + (iy as f64 - my).powi(2);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap();
+        let [x, y] = grid.centre(ix as usize, iy as usize);
+        Some(Found {
+            most: rounded(self.most as f64, 4),
+            at: [rounded(x, 2), rounded(y, 2)],
+            area: rounded(self.cells as f64 * grid.cell * grid.cell, 2),
+            cells: self.cells,
+        })
+    }
+}
+
+/// What the stock holds over a part: see [`Compared`]. None where the stock
+/// is not on the map's grid.
+pub fn compare(stock: &HeightMap, map: &ModelMap, smallest: f64) -> Option<Compared> {
+    map.grid().fits(stock).then(|| check_part(stock, map, smallest, None, None, |_, _, _| {}).0)
+}
+
+/// The stock's heights over a part's window, row by row from its lowest, to
+/// be given to [`cut_since`] after a step. Empty where the stock is not on
+/// the map's grid.
+pub fn heights_over(stock: &HeightMap, map: &ModelMap) -> Vec<f32> {
+    if !map.grid().fits(stock) {
+        return Vec::new();
+    }
+    let Window { x0, y0, w, h } = map.window();
+    (0..h)
+        .flat_map(|j| (0..w).map(move |i| (x0 + i, y0 + j)))
+        .map(|(ix, iy)| stock.at(ix, iy))
+        .collect()
+}
+
+/// What one step took of a part: at each cell, from where the stock stood
+/// before the step, as [`heights_over`] gave it, or the part's lowest where
+/// that is lower, down to where it stands now, held at the part's bottom;
+/// counted where that comes to `smallest`, from [`HAIR`] under it. `mark` is
+/// told each such cell, by its place in the stock's map, `iy * nx + ix`.
+pub fn cut_since(before: &[f32], stock: &HeightMap, map: &ModelMap, smallest: f64, mut mark: impl FnMut(usize)) -> Option<Found> {
+    if !map.grid().fits(stock) || before.len() != map.window().w * map.window().h {
+        return None;
+    }
+    check_part(stock, map, smallest, Some(before), None, |cell, _, taken| {
+        if taken {
+            mark(cell)
+        }
+    })
+    .1
+}
+
+/// One pass over a part's window: what the stock holds over it, and, given
+/// `before`, what the step since took of it (see [`cut_since`]). `thin`
+/// gathers the cells into a thinned picture as [`thinned`] makes it. `each`
+/// is told each cell, by its place in the stock's map, whether it is cut
+/// into the part now, and whether the step took of it.
+pub fn check_part(
+    stock: &HeightMap,
+    map: &ModelMap,
+    smallest: f64,
+    before: Option<&[f32]>,
+    mut thin: Option<Thin<'_>>,
+    mut each: impl FnMut(usize, bool, bool),
+) -> (Compared, Option<Found>) {
+    let (mut left, mut sloped, mut cut, mut took) = (Gather::default(), Gather::default(), Gather::default(), Gather::default());
+    let least = smallest as f32 - HAIR;
+    let bottom = map.bottom();
+    for (k, (ix, iy, cell)) in map.cells().enumerate() {
+        let at = iy * stock.nx + ix;
+        let z = stock.z[at].max(bottom);
+        let d = difference(z, &cell, smallest);
+        match d {
+            Some(d) if d < 0.0 => cut.add(-d, ix, iy),
+            Some(d) if cell.sloped => sloped.add(d, ix, iy),
+            Some(d) => left.add(d, ix, iy),
+            None => {}
+        }
+        let mut taken = false;
+        if let (Some(before), Some(lowest)) = (before, cell.lowest) {
+            let from = before[k].max(bottom).min(lowest);
+            if from - z >= least {
+                took.add(from - z, ix, iy);
+                taken = true;
+            }
+        }
+        if let Some(thin) = thin.as_mut() {
+            thin.add(ix, iy, &cell, d, thin.by(at));
+        }
+        each(at, d.is_some_and(|d| d < 0.0), taken);
+    }
+    let grid = map.grid();
+    (
+        Compared {
+            left: left.found(grid),
+            left_sloped: sloped.found(grid),
+            cut_into: cut.found(grid),
+        },
+        before.and_then(|_| took.found(grid)),
+    )
+}
+
+/// Beside the stock, a byte a cell says which kind of step cut into a part
+/// there: none, [`CUT_BY_DRAWN`] or [`CUT_BY_TIED`]. Once a step tied to the
+/// model has cut into a cell, it stays tied while the cell is cut into; where
+/// it is no longer, its byte is cleared. Entries done by hand set neither: a
+/// cut with neither is one no cutting step is known for.
+pub const CUT_BY_DRAWN: u8 = 1;
+pub const CUT_BY_TIED: u8 = 2;
+
+/// The byte of a thinned cell: the bits it may have. [`THIN_ON_PART`]: some
+/// cell of the block holds a part. [`THIN_SLOPED`]: the cell whose
+/// difference the block gives lies on a sloped or curved face of the part,
+/// else on a level one. [`THIN_DRAWN`] or [`THIN_TIED`]: that difference is a
+/// cut into the part, made by a drawn step or by one tied to the model; a cut
+/// with neither is one no cutting step is known for.
+pub const THIN_ON_PART: u8 = 1;
+pub const THIN_SLOPED: u8 = 2;
+pub const THIN_DRAWN: u8 = 4;
+pub const THIN_TIED: u8 = 8;
+
+/// Whether difference `a` is worse than `b`, NaN being none: a cut into a
+/// part is worse than any wood left, and of two of a kind the larger.
+fn worse(a: f32, b: f32) -> bool {
+    if b.is_nan() {
+        return !a.is_nan();
+    }
+    match (a < 0.0, b < 0.0) {
+        (true, false) => true,
+        (true, true) => a < b,
+        (false, false) => a > b,
+        (false, true) => false,
+    }
+}
+
+/// A thinned picture being made: see [`thinned`].
+pub struct Thin<'a> {
+    pub worst: &'a mut [f32],
+    pub kinds: &'a mut [u8],
+    /// The byte beside the stock, or empty for none known.
+    pub cut_by: &'a [u8],
+    pub stride: usize,
+    /// How many thinned cells a row has.
+    pub dx: usize,
+}
+
+impl Thin<'_> {
+    fn by(&self, at: usize) -> u8 {
+        self.cut_by.get(at).copied().unwrap_or(0)
+    }
+
+    fn add(&mut self, ix: usize, iy: usize, cell: &Cell, d: Option<f32>, by: u8) {
+        let block = (iy / self.stride) * self.dx + ix / self.stride;
+        if cell.top.is_some() {
+            self.kinds[block] |= THIN_ON_PART;
+        }
+        let Some(d) = d else {
+            return;
+        };
+        if !worse(d, self.worst[block]) {
+            return;
+        }
+        self.worst[block] = d;
+        let by = match (d < 0.0, by) {
+            (true, CUT_BY_TIED) => THIN_TIED,
+            (true, CUT_BY_DRAWN) => THIN_DRAWN,
+            _ => 0,
+        };
+        self.kinds[block] = (self.kinds[block] & THIN_ON_PART) | if cell.sloped { THIN_SLOPED } else { 0 } | by;
+    }
+}
+
+/// [`thinned`] made again over `region` only, from what it was before,
+/// `last`: the blocks `region` reaches are made anew from every part's cells
+/// in them, the rest are as they were.
+pub fn rethinned(
+    stock: &HeightMap,
+    parts: &[&ModelMap],
+    cut_by: &[u8],
+    smallest: f64,
+    stride: usize,
+    last: (&[f32], &[u8]),
+    region: Window,
+) -> (Vec<f32>, Vec<u8>) {
+    let stride = stride.max(1);
+    let (dx, dy) = (stock.nx.div_ceil(stride), stock.ny.div_ceil(stride));
+    if last.0.len() != dx * dy || last.1.len() != dx * dy {
+        return thinned(stock, parts, cut_by, smallest, stride);
+    }
+    let (mut worst, mut kinds) = (last.0.to_vec(), last.1.to_vec());
+    // The blocks the region reaches, and their cells.
+    let (bx0, by0) = (region.x0 / stride, region.y0 / stride);
+    let (bx1, by1) = (((region.x0 + region.w).div_ceil(stride)).min(dx), ((region.y0 + region.h).div_ceil(stride)).min(dy));
+    for by in by0..by1 {
+        for bx in bx0..bx1 {
+            worst[by * dx + bx] = f32::NAN;
+            kinds[by * dx + bx] = 0;
+        }
+    }
+    let blocks = Window {
+        x0: bx0 * stride,
+        y0: by0 * stride,
+        w: (bx1.saturating_sub(bx0)) * stride,
+        h: (by1.saturating_sub(by0)) * stride,
+    };
+    for map in parts.iter().filter(|map| map.grid().fits(stock)) {
+        let bottom = map.bottom();
+        let mut thin = Thin {
+            worst: &mut worst,
+            kinds: &mut kinds,
+            cut_by,
+            stride,
+            dx,
+        };
+        for (ix, iy, cell) in map.cells_in(blocks) {
+            let at = iy * stock.nx + ix;
+            let d = difference(stock.z[at].max(bottom), &cell, smallest);
+            let by = thin.by(at);
+            thin.add(ix, iy, &cell, d, by);
+        }
+    }
+    (worst, kinds)
+}
+
+/// The difference over the parts, thinned as a snapshot's heights are: for
+/// each block of `stride` by `stride` cells, of the cells of every part in
+/// it the worst [`difference`] (see [`worse`]), NaN off the parts and where
+/// nothing comes to `smallest`; and the block's byte, of the bits
+/// [`THIN_ON_PART`] and the rest. `cut_by` is the byte beside the stock, of
+/// [`CUT_BY_DRAWN`] and [`CUT_BY_TIED`], or empty for none known. Parts not
+/// on the stock's grid are passed over.
+pub fn thinned(stock: &HeightMap, parts: &[&ModelMap], cut_by: &[u8], smallest: f64, stride: usize) -> (Vec<f32>, Vec<u8>) {
+    let stride = stride.max(1);
+    let (dx, dy) = (stock.nx.div_ceil(stride), stock.ny.div_ceil(stride));
+    let mut worst = vec![f32::NAN; dx * dy];
+    let mut kinds = vec![0u8; dx * dy];
+    for map in parts.iter().filter(|map| map.grid().fits(stock)) {
+        let thin = Thin {
+            worst: &mut worst,
+            kinds: &mut kinds,
+            cut_by,
+            stride,
+            dx,
+        };
+        check_part(stock, map, smallest, None, Some(thin), |_, _, _| {});
+    }
+    (worst, kinds)
 }
 
 #[cfg(test)]
@@ -876,6 +1402,163 @@ mod tests {
         assert_eq!(map.at(1, 30), Cell::OFF);
     }
 
+    /// The rebate at (1, 1) on cells of 0.5, and a stock cut as a step would
+    /// cut it, with its riser at `wall`: 10 high to its left, 6 to its right.
+    fn rebate_and_stock(wall: f64) -> (ModelMap, HeightMap) {
+        let grid = grid(0.5, 50.0, 40.0);
+        let map = ModelMap::new(&rebate(), &at([1.0, 1.0]), grid, THICK).unwrap();
+        let mut stock = grid.block();
+        for iy in 0..grid.ny {
+            for ix in 0..grid.nx {
+                let [x, _] = grid.centre(ix, iy);
+                stock.z[iy * grid.nx + ix] = if x < wall { -8.0 } else { -12.0 };
+            }
+        }
+        (map, stock)
+    }
+
+    #[test]
+    fn a_wall_that_falls_between_two_cells_gives_nothing() {
+        // The part's riser at 31, between the centres at 30.75 and 31.25:
+        // the stock's anywhere between them, or a cell to either side.
+        for wall in [30.6, 30.8, 31.0, 31.2, 31.4] {
+            let (map, stock) = rebate_and_stock(wall);
+            assert_eq!(compare(&stock, &map, 0.05), Some(Compared::default()), "{wall}");
+        }
+        // Two cells off, wood is left on the lower step and cut into the higher.
+        let (map, stock) = rebate_and_stock(31.8);
+        let left = compare(&stock, &map, 0.05).unwrap().left.unwrap();
+        assert_eq!((left.most, left.at[0]), (4.0, 31.75));
+        let (map, stock) = rebate_and_stock(30.2);
+        let cut = compare(&stock, &map, 0.05).unwrap().cut_into.unwrap();
+        assert_eq!((cut.most, cut.at[0]), (4.0, 30.25));
+        // A stock on another grid is not compared.
+        assert_eq!(compare(&HeightMap::on(0.25, 200, 160), &map, 0.05), None);
+    }
+
+    #[test]
+    fn the_thinned_difference_takes_the_worst_of_a_block_and_a_cut_into_wins() {
+        let (map, mut stock) = rebate_and_stock(31.0);
+        let nx = stock.nx;
+        // In the block of cells 8 to 11 each way: wood left 1 and 0.5 high,
+        // and a cut 1 deep by a tied step; in the next, wood left alone.
+        stock.z[10 * nx + 10] = -7.0;
+        stock.z[10 * nx + 9] = -7.5;
+        stock.z[11 * nx + 11] = -9.0;
+        stock.z[10 * nx + 13] = -7.5;
+        stock.z[10 * nx + 14] = -6.0;
+        let mut cut_by = vec![0u8; stock.z.len()];
+        cut_by[11 * nx + 11] = CUT_BY_TIED;
+        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        let dx = nx.div_ceil(4);
+        assert_eq!(worst.len(), dx * stock.ny.div_ceil(4));
+        assert_eq!((worst[2 * dx + 2], kinds[2 * dx + 2]), (-1.0, THIN_ON_PART | THIN_TIED));
+        assert_eq!((worst[2 * dx + 3], kinds[2 * dx + 3]), (2.0, THIN_ON_PART));
+        // On the part with nothing said; and off it.
+        assert!(worst[4 * dx + 4].is_nan());
+        assert_eq!(kinds[4 * dx + 4], THIN_ON_PART);
+        assert!(worst[dx - 1].is_nan());
+        assert_eq!(kinds[dx - 1], 0);
+        // A cut whose step is not known; and a drawn step's.
+        let (_, kinds) = thinned(&stock, &[&map], &[], 0.05, 4);
+        assert_eq!(kinds[2 * dx + 2], THIN_ON_PART);
+        cut_by[11 * nx + 11] = CUT_BY_DRAWN;
+        let (_, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        assert_eq!(kinds[2 * dx + 2], THIN_ON_PART | THIN_DRAWN);
+        // Under the smallest difference said, nothing.
+        let (worst, _) = thinned(&stock, &[&map], &cut_by, 2.5, 4);
+        assert!(worst.iter().all(|d| d.is_nan()));
+    }
+
+    #[test]
+    fn a_difference_of_the_setting_is_said_and_one_just_under_it_is_not() {
+        let (map, mut stock) = rebate_and_stock(31.0);
+        let nx = stock.nx;
+        let before = heights_over(&stock, &map);
+        // A level cell of the higher step, its nine at -8.
+        stock.z[30 * nx + 40] = -8.05;
+        stock.z[30 * nx + 41] = -8.0499;
+        let cut = compare(&stock, &map, 0.05).unwrap().cut_into.unwrap();
+        assert_eq!((cut.cells, cut.most, cut.at), (1, 0.05, [20.25, 15.25]));
+        let took = cut_since(&before, &stock, &map, 0.05, |_| {}).unwrap();
+        assert_eq!((took.cells, took.most), (1, 0.05));
+        // And wood left the same.
+        let (map, mut stock) = rebate_and_stock(31.0);
+        stock.z[30 * nx + 40] = -7.95;
+        stock.z[30 * nx + 41] = -7.9501;
+        let left = compare(&stock, &map, 0.05).unwrap().left.unwrap();
+        assert_eq!((left.cells, left.most), (1, 0.05));
+    }
+
+    #[test]
+    fn nothing_is_cut_into_a_part_below_its_bottom() {
+        // The rebate stands on the stock's bottom, 18 below its top, and
+        // lifted 2 its bottom is 16 below.
+        let grid = grid(0.5, 50.0, 40.0);
+        for (lift, bottom) in [(0.0, -18.0), (2.0, -16.0)] {
+            let map = ModelMap::new(&rebate(), &placed(Up::PlusZ, 0.0, [1.0, 1.0], lift), grid, THICK).unwrap();
+            assert_eq!(map.bottom(), bottom);
+            let mut stock = grid.block();
+            let top = -8.0 + lift as f32;
+            stock.z.fill(top);
+            let before = heights_over(&stock, &map);
+            stock.z[30 * stock.nx + 40] = -18.2;
+            let cut = cut_since(&before, &stock, &map, 0.05, |_| {}).unwrap();
+            assert!((cut.most - (top - bottom) as f64).abs() < 1e-4, "{lift}: {cut:?}");
+        }
+    }
+
+    #[test]
+    fn the_thinned_difference_made_again_over_a_region_is_the_one_made_whole() {
+        let (map, mut stock) = rebate_and_stock(31.0);
+        let lifted = ModelMap::new(&rebate(), &placed(Up::PlusZ, 0.0, [5.0, 3.0], 1.0), map.grid(), THICK).unwrap();
+        let parts = [&map, &lifted];
+        let nx = stock.nx;
+        let mut cut_by = vec![0u8; stock.z.len()];
+        let last = thinned(&stock, &parts, &cut_by, 0.05, 3);
+        // Cuts and wood within a region that does not fall on whole blocks.
+        let region = Window { x0: 7, y0: 11, w: 23, h: 9 };
+        for iy in region.y0..region.y0 + region.h {
+            for ix in region.x0..region.x0 + region.w {
+                stock.z[iy * nx + ix] += if (ix + iy) % 3 == 0 { -1.5 } else { 0.7 };
+                cut_by[iy * nx + ix] = if ix % 2 == 0 { CUT_BY_TIED } else { CUT_BY_DRAWN };
+            }
+        }
+        let whole = thinned(&stock, &parts, &cut_by, 0.05, 3);
+        let again = rethinned(&stock, &parts, &cut_by, 0.05, 3, (&last.0, &last.1), region);
+        let same = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+        assert!(same(&again.0, &whole.0));
+        assert_eq!(again.1, whole.1);
+    }
+
+    #[test]
+    fn two_parts_over_one_cell_give_the_worse_of_the_two() {
+        // The rebate as cut, and the same lifted 2: the stock is 2 into the second.
+        let (map, stock) = rebate_and_stock(31.0);
+        let lifted = ModelMap::new(&rebate(), &placed(Up::PlusZ, 0.0, [1.0, 1.0], 2.0), map.grid(), THICK).unwrap();
+        let (alone, _) = thinned(&stock, &[&map], &[], 0.05, 4);
+        let (both, kinds) = thinned(&stock, &[&map, &lifted], &[], 0.05, 4);
+        let dx = stock.nx.div_ceil(4);
+        assert!(alone[5 * dx + 5].is_nan());
+        assert_eq!((both[5 * dx + 5], kinds[5 * dx + 5]), (-2.0, THIN_ON_PART));
+        let (other_way, _) = thinned(&stock, &[&lifted, &map], &[], 0.05, 4);
+        assert_eq!(other_way[5 * dx + 5], -2.0);
+    }
+
+    #[test]
+    fn what_a_step_cut_into_a_part_is_only_what_it_lowered_itself() {
+        let (map, mut stock) = rebate_and_stock(30.2);
+        let before = heights_over(&stock, &map);
+        // Cut into before the step: not this step's.
+        assert_eq!(cut_since(&before, &stock, &map, 0.05, |_| panic!("nothing is marked")), None);
+        let nx = stock.nx;
+        stock.z[20 * nx + 20] = -9.5;
+        let mut marked = Vec::new();
+        let cut = cut_since(&before, &stock, &map, 0.05, |cell| marked.push(cell)).unwrap();
+        assert_eq!((cut.most, cut.at, cut.cells), (1.5, [10.25, 10.25], 1));
+        assert_eq!(marked, [20 * nx + 20]);
+    }
+
     #[test]
     fn level_and_sloped_are_told_on_a_floor_a_drafted_wall_and_a_bevel() {
         let map = ModelMap::new(&sampler(), &at([0.0, 0.0]), grid(0.13, 130.0, 80.0), THICK).unwrap();
@@ -987,80 +1670,103 @@ mod tests {
     }
 
     #[test]
-    fn the_maps_kept_are_found_by_key_and_the_oldest_go_first() {
+    fn the_maps_kept_are_found_by_key_and_held_while_wanted() {
         let grid = grid(0.5, 100.0, 100.0);
         let map = |x: f64| ModelMap::new(&plate_with_pocket(), &at([x, 1.0]), grid, THICK).unwrap();
+        let key = |x: f64| map_key(&at([x, 1.0]), grid, THICK);
         let mut maps = Maps::default();
         assert!(maps.is_empty() && maps.get("anything").is_none());
-        maps.keep(map(1.0));
-        maps.keep(map(1.0));
+        maps.keep(map(1.0)).unwrap();
+        maps.keep(map(1.0)).unwrap();
         assert_eq!(maps.len(), 1, "kept once for its key");
         assert!(maps.find(&at([1.0, 1.0]), grid, THICK).is_some());
         assert!(maps.find(&at([2.0, 1.0]), grid, THICK).is_none());
         assert!(maps.find(&at([1.0, 1.0]), grid, THICK + 1.0).is_none());
-        for i in 0..Maps::MOST + 2 {
-            maps.keep(map(2.0 + i as f64));
+        // There is no bound on how many, only on the bytes.
+        for i in 0..20 {
+            maps.keep(map(2.0 + i as f64)).unwrap();
         }
-        assert_eq!(maps.len(), Maps::MOST);
-        assert!(maps.get(map_key(&at([1.0, 1.0]), grid, THICK).as_str()).is_none());
-        assert!(maps.get(map_key(&at([2.0, 1.0]), grid, THICK).as_str()).is_none());
-        assert!(maps.get(map_key(&at([4.0, 1.0]), grid, THICK).as_str()).is_some());
-        // Kept again, a map is the newest.
-        maps.keep(map(4.0));
-        maps.keep(map(100.0));
-        assert!(maps.find(&at([4.0, 1.0]), grid, THICK).is_some());
-        assert!(maps.find(&at([5.0, 1.0]), grid, THICK).is_none());
+        assert_eq!(maps.len(), 21);
+        assert_eq!(Maps::MOST_BYTES, 256 * 1024 * 1024);
+        // What is not kept: those of keys among them that have no map yet.
+        let keys = [key(1.0), key(50.0)];
+        assert_eq!(maps.lacking(&keys), [&key(50.0)]);
+    }
+
+    /// A square of `side` cells of 1 mm at (x, 0): 13 bytes to a cell.
+    fn square_map(x: f64, side: f64) -> ModelMap {
+        let grid = grid(1.0, 100.0, 100.0);
+        let plate = rect(0.0, 0.0, side - 0.5, side - 0.5);
+        let mut part = cap(&plate, 10.0);
+        part.extend(cap_down(&plate, 0.0));
+        ModelMap::new(&part, &at([x + 0.5, 0.5]), grid, THICK).unwrap()
+    }
+
+    fn square_key(x: f64) -> String {
+        map_key(&at([x + 0.5, 0.5]), grid(1.0, 100.0, 100.0), THICK)
     }
 
     #[test]
-    fn the_maps_kept_are_held_to_their_bounds_exactly() {
-        let grid = grid(1.0, 100.0, 100.0);
-        // A square of `side` cells: 13 bytes to a cell.
-        let square = |x: f64, side: f64| {
-            let plate = rect(0.0, 0.0, side - 0.5, side - 0.5);
-            let mut part = cap(&plate, 10.0);
-            part.extend(cap_down(&plate, 0.0));
-            ModelMap::new(&part, &at([x + 0.5, 0.5]), grid, THICK).unwrap()
-        };
-        let key = |x: f64| map_key(&at([x + 0.5, 0.5]), grid, THICK);
-        assert_eq!(square(0.0, 10.0).bytes(), 1300);
-        assert_eq!(square(0.0, 4.0).bytes(), 208);
-        // At most 3 maps and 1000 bytes: the newest is kept alone however
-        // large, and the oldest go first while the bounds are passed.
-        let mut maps = Maps::bounded(3, 1000);
-        maps.keep(square(0.0, 10.0));
-        assert_eq!(maps.len(), 1);
-        maps.keep(square(1.0, 4.0));
-        assert!(maps.get(&key(0.0)).is_none() && maps.get(&key(1.0)).is_some());
-        for x in [2.0, 3.0] {
-            maps.keep(square(x, 4.0));
-        }
-        assert_eq!(maps.len(), 3);
-        maps.keep(square(4.0, 4.0));
-        let kept = |maps: &Maps| -> Vec<bool> { (1..=6).map(|x| maps.get(&key(x as f64)).is_some()).collect() };
-        assert_eq!(kept(&maps), [false, true, true, true, false, false]);
-        // Kept again under its key, a map replaces itself as the newest.
-        maps.keep(square(2.0, 4.0));
-        assert_eq!(maps.len(), 3);
-        maps.keep(square(5.0, 4.0));
-        assert_eq!(kept(&maps), [false, true, false, true, true, false]);
-        // Up to 1000 bytes together is within the bound; past it is not.
-        let mut maps = Maps::bounded(8, 1000);
+    fn the_maps_not_wanted_go_the_one_used_longest_ago_first() {
+        assert_eq!(square_map(0.0, 4.0).bytes(), 208);
+        // Up to 1000 bytes: four squares of 208 fit, a fifth does not.
+        let mut maps = Maps::bounded(1000);
         for x in 0..4 {
-            maps.keep(square(x as f64, 4.0));
+            maps.keep(square_map(x as f64, 4.0)).unwrap();
         }
         assert_eq!(maps.len(), 4, "832 bytes");
-        maps.keep(square(4.0, 4.0));
-        assert_eq!(maps.len(), 4, "1040 bytes are past it");
-        assert!(maps.get(&key(0.0)).is_none());
-        // The store the app keeps is bounded by the constants.
-        let mut maps = Maps::default();
-        for x in 0..=Maps::MOST {
-            maps.keep(square(x as f64, 4.0));
+        // Looked up, the first is used last: the second goes.
+        assert!(maps.get(&square_key(0.0)).is_some());
+        maps.keep(square_map(4.0, 4.0)).unwrap();
+        let kept = |maps: &Maps| -> Vec<bool> { (0..=5).map(|x| maps.get(&square_key(x as f64)).is_some()).collect() };
+        assert_eq!(kept(&maps), [true, false, true, true, true, false]);
+        // A map larger than the bound alone is not kept.
+        assert!(maps.keep(square_map(10.0, 10.0)).is_err());
+    }
+
+    #[test]
+    fn the_maps_a_project_needs_are_never_let_go_for_one_another() {
+        // The reviewer's case: the store holds X, oldest, and others of
+        // another project; the project needs X and a new Y.
+        let mut maps = Maps::bounded(1000);
+        for x in 0..4 {
+            maps.keep(square_map(x as f64, 4.0)).unwrap();
         }
-        assert_eq!(maps.len(), Maps::MOST);
-        assert!(maps.get(&key(0.0)).is_none() && maps.get(&key(1.0)).is_some());
-        assert_eq!((maps.most, maps.most_bytes), (8, 128 * 1024 * 1024));
+        maps.want([square_key(0.0), square_key(9.0)]);
+        assert_eq!(maps.lacking(&[square_key(0.0), square_key(9.0)]), [&square_key(9.0)]);
+        maps.keep(square_map(9.0, 4.0)).unwrap();
+        assert!(maps.get(&square_key(0.0)).is_some(), "X is held");
+        assert!(maps.get(&square_key(9.0)).is_some());
+        assert_eq!(maps.len(), 4, "one of the others went");
+        // Wanted maps that come to more than the bound together: the one
+        // that does not fit has no room, and says so.
+        let wanted: Vec<String> = (10..15).map(|x| square_key(x as f64)).collect();
+        maps.want(wanted.clone());
+        for x in 10..14 {
+            maps.keep(square_map(x as f64, 4.0)).unwrap();
+        }
+        let refused = maps.keep(square_map(14.0, 4.0)).unwrap_err();
+        assert_eq!(refused, "the maps of the project's parts would take more than 256 MB together");
+        assert_eq!(maps.why_none(&square_key(14.0)), Some(Unchecked::NoRoom));
+        assert!(maps.lacking(&wanted).is_empty(), "it is not asked for again while it has no room");
+        assert!((10..14).all(|x| maps.get(&square_key(x as f64)).is_some()));
+        // Others wanted, it may be tried again.
+        maps.want([square_key(14.0)]);
+        assert_eq!(maps.why_none(&square_key(14.0)), None);
+        maps.keep(square_map(14.0, 4.0)).unwrap();
+    }
+
+    #[test]
+    fn a_map_that_cannot_be_made_is_remembered_with_why() {
+        let mut maps = Maps::default();
+        assert_eq!(maps.why_none("k"), None);
+        maps.refuse("k".into(), "model \"x.step\": a corner of its triangles is not a number, so it has no map".into());
+        assert_eq!(
+            maps.why_none("k"),
+            Some(Unchecked::NoMap("model \"x.step\": a corner of its triangles is not a number, so it has no map".into()))
+        );
+        maps.want(["k".to_string()]);
+        assert!(maps.lacking(&["k".to_string()]).is_empty());
     }
 
     #[test]

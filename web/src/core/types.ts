@@ -652,6 +652,8 @@ export interface Project {
   machine: Machine;
   /** For inlays without clearances and tabs of their own. */
   setup: Setup;
+  /** How the stock is checked against the parts of the 3D models: missing, or without `smallest`, for the usual (`smallestSaid`). */
+  check?: { smallest?: number };
 }
 
 export interface ImportReport {
@@ -874,7 +876,56 @@ export interface TimelineStep {
   stats: BuildStats | null;
   /** The step's stretch of its file as a tool path, as in a preview, with the file's lines and tool numbers. Empty without a file. */
   path: Float32Array;
+  /** The step is tied to the model: what it cuts into a part is a check among its warnings. Missing from an older core. */
+  tied?: boolean;
+  /** Each part checked, in the order of the drawing's models: what the stock holds over it after this step, and what this step cut into it. Missing from an older core. */
+  against?: StepAgainst[];
 }
+
+/** A difference between the stock and a part over some of its cells. Lengths mm, area mm², `at` in the drawing's millimetres, origin lower left. */
+export interface Found {
+  /** How high wood stands over the part at most, or how deep a cut goes into it. */
+  most: number;
+  /** The centre of a cell where it is most: of the cells within a hair of the most, the one nearest their middle. Rounded to a hundredth, `most` to a ten-thousandth. */
+  at: [number, number];
+  /** The area where it is the smallest difference said or more, counted from 0.00001 mm under it. */
+  area: number;
+  cells: number;
+}
+
+/** What the stock holds over a part: wood left over its level faces, over its sloped or curved ones, and the most it is cut into. Null where nothing comes to the smallest difference said. */
+export interface Compared {
+  left: Found | null;
+  leftSloped: Found | null;
+  cutInto: Found | null;
+}
+
+/** One part checked, after one step. */
+export interface StepAgainst {
+  /** The part's id among the drawing's models. */
+  model: number;
+  held: Compared;
+  /** What the step took of the part itself: from where the stock stood before it, or the part's lowest, down to where it stands, held at the part's bottom. Null for a step done by hand. */
+  cutInto: Found | null;
+}
+
+/** A part of the drawing's models as the whole list leaves it. */
+export interface PartChecked {
+  model: number;
+  name: string;
+  /** Why it is not checked, in words. Null for a part that is checked. */
+  unchecked: string | null;
+  /** And as a kind: its file is not here, its map could not be made (with the core's reason), there was no room, or it is higher than the stock. Missing from an older core. */
+  why?: "notHere" | { noMap: string } | "noRoom" | "tooHigh" | null;
+  /** How many cells of the stock's grid hold it: 0 for a part with nothing to compare. */
+  cells: number;
+  /** What the stock holds over it at the end of the list. */
+  end: Compared;
+  /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
+  tied: (Found & { stepId: string }) | null;
+  drawn: (Found & { stepId: string }) | null;
+}
+
 
 /** One file for the stock: the entries of the list from one step done by hand to the next. */
 export interface StockFile {
@@ -901,6 +952,10 @@ export interface StockTimeline {
   thickness: number;
   /** The ids of the inlays glued in, in the order of their glue-ups. */
   glued: string[];
+  /** The smallest difference from a part that is said, mm. Missing from an older core. */
+  smallest?: number;
+  /** Each of the drawing's models as the list leaves it. Missing from an older core. */
+  models?: PartChecked[];
   /** The files for the stock, in the order they are run. */
   files: StockFile[];
   /** The plug or insert file of every inlay, in the order of the list: each is cut from a board of its own. */
@@ -914,7 +969,19 @@ export interface StockTimeline {
   }[];
   steps: TimelineStep[];
   /** The fresh stock, then the stock after each step: height per cell, and whose wood it is in (0 the stock, else a number into `glued`, from 1). Where a cell is in glued-in wood, `unders` has the height of that wood's underside and `floors` the surface it was put on; NaN elsewhere. */
-  snapshots: { heights: Float32Array; owners: Uint8Array; unders: Float32Array; floors: Float32Array }[];
+  snapshots: {
+    heights: Float32Array;
+    owners: Uint8Array;
+    unders: Float32Array;
+    floors: Float32Array;
+    /**
+     * The difference from the parts checked, thinned as `heights`: per cell the worst of its block, positive for wood left and
+     * negative for a cut into a part, mm, NaN off the parts and where nothing is said; and per cell the bits of `AGAINST_BITS` (model/maps.ts).
+     * Empty where no part is checked; missing from an older core.
+     */
+    against?: Float32Array;
+    againstKinds?: Uint8Array;
+  }[];
 }
 
 /** A tool list written for Makera CAM or Makera Studio. */

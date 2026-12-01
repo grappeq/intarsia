@@ -257,6 +257,7 @@ from before a version refuses its files as written by a newer one.
 | `base` | The stock, the board the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Outside those two the build warns that the app's toolpaths have only been proven in wood. Its outline is the design's page after scaling; the work origin is the page's bottom-left corner and Z0 is its top face. Optional `color`: the colour of its wood in the app's pictures, as `#rrggbb`. |
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
+| `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
 
 ### Machine
 

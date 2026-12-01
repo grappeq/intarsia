@@ -1,0 +1,159 @@
+// The maps of the parts, which the core checks the stock against as it takes
+// it through the list. A map is made of a part's triangles on the stock's
+// grid, and the core keeps it by a key it can work out without them: before
+// the stock is asked for, the core is given the map of every part that it
+// lacks. The core's worker has the triangles of a part it was given; one it
+// was not given is asked of the page, the way every other question about a
+// part is (model/given.ts). A part whose file is not here at all has no map,
+// and the core says it is unchecked: the stock is worked out all the same.
+// Free of the window and the core, so that it can be tested.
+
+import type { GivenPart } from "../core/protocol";
+import type { PlacedModel, Project, StockTimeline } from "../core/types";
+import { bodyRange } from "./bodies";
+import { NOT_GIVEN } from "./given";
+import type { ReadPart } from "./reader";
+
+/** The bits of a snapshot's `againstKinds`, the byte of a thinned cell, as the core packs it. */
+export const AGAINST_BITS = {
+  /** Some cell of the block holds a part. */
+  onPart: 1,
+  /** The difference the block gives lies on a sloped or curved face of the part, else on a level one. */
+  sloped: 2,
+  /** That difference is a cut into the part by a drawn step. */
+  drawn: 4,
+  /** That difference is a cut into the part by a step tied to the model. */
+  tied: 8,
+} as const;
+
+/** A part handed to the core with the stock, for the map it lacks: which of the drawing's models, which of its triangles (`bodyRange`), and the part. */
+export interface PartForMap {
+  model: number;
+  range: [number, number] | null;
+  part: GivenPart;
+}
+
+/** What the page hands the core with the stock for the maps it lacks: the parts it has, and the models whose files are not here. */
+export interface GivenMaps {
+  parts: PartForMap[];
+  missing: number[];
+}
+
+/** What giving the maps needs of the core. */
+export interface MapCore {
+  /** The ids of the project's models whose maps the core lacks and can still be given. The project's maps are held from then on. */
+  lacking(project: Project): number[];
+  /** Makes and keeps the map of a part from its triangles. Fails for a part that has none, which the core then remembers. */
+  make(triangles: Float32Array, placed: PlacedModel): void;
+}
+
+/**
+ * The worker's side: gives the core the map of every part of the project that it lacks, and returns the ids of the models it
+ * gave. `given` is what the page handed with the question: a part it lacks that is neither among the parts nor among the
+ * models whose files are missing fails with `NOT_GIVEN`, and the page asks again; so does any lacking part without `given`.
+ * `triangles` gives the triangles of a part, those the worker holds or those handed. A part whose file is missing, and one that
+ * has no map, are left out: the core says why they are unchecked.
+ */
+export function giveMaps(
+  project: Project,
+  core: MapCore,
+  given: GivenMaps | undefined,
+  triangles: (fingerprint: string, range: [number, number] | null, part: GivenPart) => Float32Array,
+): number[] {
+  const made: number[] = [];
+  const models = project.design?.models ?? [];
+  for (const id of core.lacking(project)) {
+    const placed = models.find((m) => m.id === id);
+    if (!placed) continue;
+    const handed = given?.parts.find((p) => p.model === id);
+    if (handed) {
+      try {
+        core.make(triangles(placed.fingerprint, handed.range, handed.part), placed);
+        made.push(id);
+      } catch {
+        // A part with no map: the core keeps why, and says it.
+      }
+      continue;
+    }
+    if (given?.missing.includes(id)) continue;
+    throw new Error(NOT_GIVEN);
+  }
+  return made;
+}
+
+/** The fingerprints of the models whose files could not be read in this visit: not tried again until `forgetUnreadable`. */
+const unreadable = new Set<string>();
+
+/** A model's file has been brought: it is read again the next time its part's map is lacking. */
+export function forgetUnreadable(fingerprint: string): void {
+  unreadable.delete(fingerprint);
+}
+
+/**
+ * The parts of the models `ids` that can be had, to be handed to the core for their maps, and those whose files are not here:
+ * remembered for the visit, so that they are not read again.
+ */
+export async function partsForMaps(project: Project, ids: number[], read: (fingerprint: string) => Promise<ReadPart>): Promise<GivenMaps> {
+  const given: GivenMaps = { parts: [], missing: [] };
+  for (const placed of project.design?.models ?? []) {
+    if (!ids.includes(placed.id)) continue;
+    if (unreadable.has(placed.fingerprint)) {
+      given.missing.push(placed.id);
+      continue;
+    }
+    try {
+      const part = await read(placed.fingerprint);
+      given.parts.push({ model: placed.id, range: bodyRange(part, placed.body), part: { triangles: part.triangles, ...(part.faces ? { faces: part.faces } : {}) } });
+    } catch {
+      // Not here, or not to be read: unchecked, and not read again in this visit.
+      unreadable.add(placed.fingerprint);
+      given.missing.push(placed.id);
+    }
+  }
+  return given;
+}
+
+/**
+ * The page's side: asks the core which maps it lacks, reads only the parts of those, and asks for the stock with them. Where the
+ * core lacks a part all the same, its worker having been started anew in between, it is asked once more.
+ */
+export async function withMaps<T>(
+  project: Project,
+  lacking: () => Promise<number[]>,
+  ask: (given: GivenMaps) => Promise<T>,
+  read: () => Promise<(fingerprint: string) => Promise<ReadPart>>,
+): Promise<T> {
+  const once = async () => {
+    // Without parts there is nothing to ask the core.
+    const ids = (project.design?.models ?? []).length > 0 ? await lacking() : [];
+    return ask(ids.length > 0 ? await partsForMaps(project, ids, await read()) : { parts: [], missing: [] });
+  };
+  try {
+    return await once();
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes(NOT_GIVEN)) throw error;
+  }
+  return once();
+}
+
+/** What a core's timeline gives of a snapshot. `against` and `againstKinds` are missing from a core older than the check. */
+export interface TimelineSnapshots {
+  heights(at: number): Float32Array;
+  owners(at: number): Uint8Array;
+  unders(at: number): Float32Array;
+  floors(at: number): Float32Array;
+  against?: (at: number) => Float32Array;
+  againstKinds?: (at: number) => Uint8Array;
+}
+
+/** The snapshots of a core's timeline of `steps` steps: the fresh stock, then the stock after each. The difference from the parts where the core gives it. */
+export function snapshotsOf(timeline: TimelineSnapshots, steps: number): StockTimeline["snapshots"] {
+  const checked = typeof timeline.against === "function" && typeof timeline.againstKinds === "function";
+  return [...Array(steps + 1).keys()].map((i) => ({
+    heights: timeline.heights(i),
+    owners: timeline.owners(i),
+    unders: timeline.unders(i),
+    floors: timeline.floors(i),
+    ...(checked ? { against: timeline.against!(i), againstKinds: timeline.againstKinds!(i) } : {}),
+  }));
+}

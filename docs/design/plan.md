@@ -2817,3 +2817,88 @@ Slice 4.1 of stage 4 of [the 3D plan](3d-plan.md).
   which was kept as if it were good. Against a brute-force answer of the tester's own
   the map was right on some 700 made-up parts. Mended with it: the gap at a split edge,
   heights that overflow, an array of triangles cut short. Left: the limits above.
+
+### 3D: the stock compared with the parts as the list is gone through (2026-12-01)
+
+Slice 4.2 of stage 4 of [the 3D plan](3d-plan.md), after the model's map of 4.1, with the
+owner's decisions (a), (b) and (f).
+
+- **The grid is worked out in one place.** `against::Grid::of_stock` gives the cell and the
+  count of cells for a stock; the list of steps, a file simulated by itself and a part's
+  map are all on it, and the count of cells is `sim::cells_along`, which `HeightMap::new`
+  uses as well. A test holds the three to the same grid for stocks of several sizes, a
+  drawing scaled and one mirrored.
+- **The smallest difference said is a setting of the project**, `check.smallest`: 0.05 mm
+  unless the project says otherwise, left out of the file while it is that, and refused
+  under 0.01 mm, which is how finely a part's curved faces are read, and over 1 mm, where
+  a millimetre of wood left would go unsaid. No new file version: `Project` passes over
+  a field it does not know, so an older app reads such a file and drops the setting.
+- **The comparison.** At each cell that holds the part, wood is left by the stock's
+  height less the highest of the part's nine cells, and the part is cut into by the lowest
+  of the nine less the stock, where that is something. So a wall that falls between two
+  cells, or a cell off, gives nothing, and at the part's edge nothing counts as cut into.
+  Each is said from the setting up. For one part at one point of the list: the most left
+  over level faces, the most left over sloped or curved ones, and the most cut into, each
+  with the place of its first such cell, the area it is on and the count of cells. Ways
+  through are not compared: 4.3 judges them by the wood beside them.
+- **While the list is gone through**, each part whose map is at hand is compared after
+  every entry: what the stock holds over it, and what this entry cut into it, the cells
+  it lowered itself that now lie below the part by the setting or more. A byte a cell
+  beside the stock says whether a drawn step or a tied one cut into the part there, a
+  tied one for good once it has; it is kept and taken up again with the stock.
+- **Only a step tied to the model is held to it**, as the owner decided: one that cuts into
+  any part says so among its warnings, a check, with the part's name, how deep at most,
+  where and over how much; the file is still given. What a drawn step cuts into a part is
+  carried as data, for the card to say plainly. Wood left is never a warning.
+- **At the end of the list** each of the drawing's models has the numbers, the worst cut
+  into it by a tied step and by a drawn one with their steps, how many cells hold it, or
+  that it is unchecked, its map not being at hand.
+- **Each snapshot carries the difference thinned as the heights are**, the worst of each
+  block, a cut into a part before wood left and then the larger, NaN off the parts and
+  where nothing is said, and a byte that says whether the block is on a part, whether that
+  difference is on a sloped face, and which kind of step made a cut. Without a part
+  checked a snapshot carries neither.
+- **The cache.** The steps' outcomes hang on the keys of the maps at hand besides the
+  project, so that what was checked against a map is never kept past it; a part moved
+  does everything again, as its place is in the project.
+- **The page gives the maps first.** Before the stock is asked for, the core's worker gives
+  the core the map of every part it lacks. Where it does not hold a part's triangles the
+  page is asked for them, as for any other question about a part, and a part whose file is
+  not here is left unchecked while the stock is worked out.
+- **What it costs.** On a full board of 1.85 million cells and one part over all of it,
+  in a release build: the comparison 25 ms, what a step cut into it 27 ms, the thinned
+  difference 9 ms. An entry that changes nothing over a part takes over what it had,
+  and the thinned difference is made again only over what an entry can have touched. A
+  list of 30 pockets with 4 parts on such a board takes 0.52 s from a fresh start where
+  it takes 0.12 s unchecked, and 18 ms resumed after its last step is edited, 7 ms
+  unchecked. A snapshot of 600 by 400 cells weighs 3.7 MB with the difference, of which
+  it is 1.0 MB; the 24 stocks kept take 267 MB, a byte a cell of them for who cut.
+- Tried by a tester and read by a reviewer. What they found and was mended:
+  - The store of maps let go of maps in use, by the order they were made: of ten parts
+    the first two came out unchecked and every working out made all ten again. The maps
+    the project in hand needs are now held, looking one up counts as use, and the store
+    is bounded by bytes only, 256 MB, ten maps of a part over a whole board: a part
+    whose map does not fit beside the others is unchecked and says so.
+  - Every unchecked part said its file was not at hand. It now says the true reason:
+    the file is not here, the map could not be made, with the core's sentence, there
+    was no room, or the part is higher than the stock is thick, which was read as cut
+    into by the fresh stock.
+  - One missing file made the page read and send every part on every working out. The
+    core now says which maps it lacks; the page reads and sends those only, and what it
+    could not read is not read again in the visit until the file is brought.
+  - The stock and the files hung on the check: a change of the setting built every
+    file again, and a preview between two workings out took the list without the maps.
+    What the stock and the files are now hangs on nothing of the check; a step's check
+    is kept beside it with a key of its own, and only the stock's own working out wants
+    it, so that a file or a preview does nothing again for it.
+  - A step was said to cut the whole depth of a cut it only deepened, and a cut right
+    through was said deeper than the part is thick. A step's cut is what it took, from
+    where the stock stood before it or the part's lowest down to where it stands, held
+    at the part's bottom.
+  - The mark of who cut a cell outlived a glued insert that filled it, and a glue-up
+    marked what it settled as a drawn step's. A cell no longer cut into forgets its
+    mark, and entries done by hand mark nothing. The worst cut a step made stays named
+    though filled again, and says so.
+  - The place of the most was the first of many equal cells, a corner of a flat cut; it
+    is now the cell nearest their middle. Numbers handed on are rounded, and the
+    sentence says areas as whole square millimetres from 10 up.

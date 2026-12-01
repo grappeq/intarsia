@@ -6982,8 +6982,7 @@ fn simulated(built: Built) -> Preview {
         .iter()
         .map(|t| (t.number, t.tool.clone()))
         .collect();
-    let cell = HeightMap::cell_for(width, height, 2_000_000.0, 0.05);
-    let mut map = HeightMap::new(width, height, cell);
+    let mut map = crate::against::Grid::of_stock(width, height).block();
     if let Some(gone) = &built.gone {
         gone.clear(&mut map);
     }
@@ -7279,6 +7278,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            check: Default::default(),
         }
     }
 

@@ -14,13 +14,14 @@ use std::rc::Rc;
 
 use serde::Serialize;
 
+use crate::against::{self, Compared, Found, Grid, Maps, ModelMap, Unchecked, Window};
 use crate::analysis::PlugFrame;
 use crate::build::{self, Built, Part, Preview};
 use crate::gcode::Segment;
 use crate::geom::boolean::union;
 use crate::geom::{Point, Region};
 use crate::progress::{self, Stage};
-use crate::project::{InsertStyle, Project, Step, Task};
+use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
 use crate::tools::Tool;
 
@@ -60,16 +61,24 @@ pub struct Workpiece {
     /// Whose wood the surface is in at each cell: 0 for the stock's own, or
     /// the number of a glue-up, counted from 1 in the order they were done.
     pub owner: Vec<u8>,
+    /// Which kind of step has cut into a part at each cell:
+    /// `against::CUT_BY_DRAWN`, `CUT_BY_TIED`, or 0 for none. Empty while no
+    /// part is checked.
+    pub cut_by: Vec<u8>,
     bodies: Vec<Body>,
 }
 
 impl Workpiece {
-    fn new(width: f64, height: f64, cell: f64) -> Self {
-        let map = HeightMap::new(width, height, cell);
+    /// The fresh stock on its grid, with the byte of who cut into a part
+    /// where `parts` are checked.
+    fn on(grid: Grid, parts: bool) -> Self {
+        let map = grid.block();
         let owner = vec![0; map.z.len()];
+        let cut_by = if parts { vec![0; map.z.len()] } else { Vec::new() };
         Self {
             map,
             owner,
+            cut_by,
             bodies: Vec::new(),
         }
     }
@@ -215,6 +224,8 @@ impl Workpiece {
             owners,
             unders,
             floors,
+            against: Vec::new(),
+            against_kinds: Vec::new(),
         }
     }
 }
@@ -260,6 +271,62 @@ pub struct StepRun {
     pub starts_above: Option<f64>,
     /// Left out: it has no file and leaves the stock as it was.
     pub suppressed: bool,
+    /// The step is tied to the model: it is held to the model, and what it
+    /// cuts into a part is a check among its warnings.
+    pub tied: bool,
+    /// For each part checked, in the order of the drawing's models: what
+    /// the stock holds over it after this step, and what this step cut into
+    /// it.
+    pub against: Vec<Against>,
+}
+
+/// One part checked, after one entry of the list.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Against {
+    /// The part's id among the drawing's models.
+    pub model: u32,
+    /// What the stock holds over the part after the entry.
+    pub held: Compared,
+    /// What the entry took of the part itself: at each cell, from where the
+    /// stock stood before it, or the part's lowest where that is lower, down
+    /// to where it stands now, held at the part's bottom; where that comes to
+    /// the smallest difference said or more. None for an entry done by hand.
+    pub cut_into: Option<Found>,
+}
+
+/// A part of the drawing's models as the whole list leaves it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCheck {
+    /// The part's id among the drawing's models, and its name.
+    pub model: u32,
+    pub name: String,
+    /// Why it is not checked, in words, and as a kind. None for a part that
+    /// is checked.
+    pub unchecked: Option<String>,
+    pub why: Option<Unchecked>,
+    /// How many cells of the stock's grid hold the part: 0 for a part with
+    /// nothing to compare, off the stock or with nothing seen from above.
+    pub cells: usize,
+    /// What the stock holds over it at the end of the list.
+    pub end: Compared,
+    /// The worst any step tied to the model ever took of it, and the worst
+    /// any drawn step did, each with the step: what it took, as it took it,
+    /// though a later step may have filled it again since, as a glued-in
+    /// insert fills a pocket. What the stock holds over the part at the end
+    /// is in `end`.
+    pub tied: Option<Worst>,
+    pub drawn: Option<Worst>,
+}
+
+/// The worst cut into a part, with the step that made it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Worst {
+    #[serde(flatten)]
+    pub found: Found,
+    pub step_id: String,
 }
 
 impl StepRun {
@@ -276,6 +343,8 @@ impl StepRun {
             seat: None,
             starts_above: None,
             suppressed: false,
+            tied: step.from_model.is_some(),
+            against: Vec::new(),
         }
     }
 }
@@ -329,6 +398,14 @@ pub struct Snapshot {
     /// And the surface that wood was put on, which shows where it stands
     /// off it. NaN elsewhere.
     pub floors: Vec<f32>,
+    /// The difference from the parts checked, as `against::thinned` gives
+    /// it: per cell the worst of its block, positive for wood left and
+    /// negative for a cut into a part, NaN off the parts and where nothing
+    /// is said. Empty where no part is checked.
+    pub against: Vec<f32>,
+    /// Per cell, the bits `against::THIN_ON_PART`, `THIN_SLOPED`,
+    /// `THIN_DRAWN` and `THIN_TIED`. Empty where no part is checked.
+    pub against_kinds: Vec<u8>,
 }
 
 /// Two are the same when every cell is: "no wood here" is the same as itself.
@@ -341,6 +418,8 @@ impl PartialEq for Snapshot {
             && self.owners == other.owners
             && same(&self.unders, &other.unders)
             && same(&self.floors, &other.floors)
+            && same(&self.against, &other.against)
+            && self.against_kinds == other.against_kinds
     }
 }
 
@@ -352,6 +431,12 @@ pub struct Timeline {
     pub ny: usize,
     /// The cell size the steps were simulated at, mm.
     pub simulated_cell: f64,
+    /// The grid they were simulated on, which the parts' maps are on.
+    pub grid: Grid,
+    /// The smallest difference from a part that is said, mm.
+    pub smallest: f64,
+    /// Each of the drawing's models, as the list leaves it.
+    pub models: Vec<ModelCheck>,
     pub thickness: f64,
     /// The ids of the inlays that were glued in, in the order of their
     /// glue-ups.
@@ -382,6 +467,10 @@ struct Outcome {
     warnings: Vec<String>,
     seat: Option<Seat>,
     starts_above: Option<f64>,
+    against: Vec<Against>,
+    /// The key of what it was checked against: the maps at hand and the
+    /// smallest difference said. None where it was not checked.
+    check: Option<u64>,
     snapshot: Rc<Snapshot>,
     /// The stock after the step.
     after: Option<Rc<Workpiece>>,
@@ -395,6 +484,9 @@ pub struct Cache {
     plugs: HashMap<u64, Rc<Result<Preview, Vec<String>>>>,
     builds: HashMap<u64, Rc<Result<Built, Vec<String>>>>,
     outcomes: HashMap<u64, Outcome>,
+    /// The fresh stock's snapshot and what it holds over each part checked,
+    /// by the key of what it was checked against.
+    first: Option<(u64, Rc<Snapshot>, Vec<Compared>)>,
     /// How many steps the last call did anew.
     pub redone: usize,
 }
@@ -415,21 +507,69 @@ fn hash_of(seed: u64, parts: &[&str]) -> u64 {
 /// file, and it is that file that cuts the stock. A step that cannot be done
 /// says why and leaves the stock as it was; the steps after it go on from
 /// there.
+///
+/// Without the maps of its parts, every part of the drawing's models is
+/// unchecked: see [`timeline_with`].
 pub fn timeline(project: &Project) -> Result<Timeline, Vec<String>> {
-    timeline_with(project, &mut Cache::default())
+    timeline_with(project, &mut Cache::default(), Some(&Maps::default()))
 }
 
 /// As [`timeline`], going on from what `cache` holds of the last time: the
 /// steps up to the first that has changed are not done again.
-pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, Vec<String>> {
+///
+/// With `check`, the store of the parts' maps, each part of the drawing's
+/// models whose map it holds, for the stock's grid and thickness, is checked
+/// after every entry of the list: what the stock holds over it, and what the
+/// entry cut into it. A part without one is unchecked, and says why; the
+/// rest are checked. Without `check` nothing is checked and the parts are
+/// not said, and no step is done anew for the check: what the stock and the
+/// files are hangs on nothing of it.
+pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>) -> Result<Timeline, Vec<String>> {
     let design = project
         .design
         .as_ref()
         .ok_or_else(|| vec!["The project has no design.".to_string()])?;
     let (width, height) = design.placed_size();
-    let simulated_cell = HeightMap::cell_for(width, height, 2_000_000.0, 0.05);
-    let fresh = Workpiece::new(width, height, simulated_cell);
-    let (nx, ny) = (fresh.map.nx, fresh.map.ny);
+    let grid = Grid::of_stock(width, height);
+    let simulated_cell = grid.cell;
+    let thickness = project.base.thickness;
+    // The parts, each with its map, or why it has none. A part that does
+    // not fit in the stock is not checked, though its map be at hand.
+    let refused = project.model_checks();
+    let too_high = |id: u32| {
+        refused
+            .iter()
+            .find(|c| c.model == id && c.refused && c.kind == ModelCheckKind::TooHigh)
+            .map(|c| c.text.as_str())
+    };
+    let statuses: Vec<Result<&ModelMap, Unchecked>> = match check {
+        None => Vec::new(),
+        Some(maps) => design
+            .models
+            .iter()
+            .map(|placed| {
+                if too_high(placed.id).is_some() {
+                    return Err(Unchecked::TooHigh);
+                }
+                let key = against::map_key(placed, grid, thickness);
+                maps.get(&key).ok_or_else(|| maps.why_none(&key).unwrap_or(Unchecked::NotHere))
+            })
+            .collect(),
+    };
+    let checked: Vec<(u32, &str, &ModelMap)> = design
+        .models
+        .iter()
+        .zip(&statuses)
+        .filter_map(|(placed, status)| status.as_ref().ok().map(|map| (placed.id, placed.name.as_str(), *map)))
+        .collect();
+    let smallest = project.check.smallest;
+    // What the check hangs on: the parts checked, by their maps' keys, and
+    // the smallest difference said.
+    let check_key = check.map(|_| {
+        let at_hand: Vec<String> = checked.iter().map(|(id, _, map)| format!("{id}:{}", map.key())).collect();
+        hash_of(1, &[&format!("{smallest:?}"), &at_hand.join("\n")])
+    });
+    let (nx, ny) = (grid.nx, grid.ny);
     let stride = nx.max(ny).div_ceil(DISPLAY_CELLS).max(1);
     let count = project.steps.len();
 
@@ -445,9 +585,12 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
         };
         serde_json::to_string(&cut).unwrap_or_default()
     };
+    // Nothing of the check: what the stock and the files are hangs on
+    // nothing of it.
     let base = {
         let mut bare = project.clone();
         bare.steps.clear();
+        bare.check = Check::default();
         hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default()])
     };
     let texts: Vec<String> = project.steps.iter().map(text).collect();
@@ -502,11 +645,17 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
         plugs.insert(step.id.as_str(), plug);
     }
 
-    // Where to go on from: after the last step that is known and has its
-    // stock kept. Everything before it is taken as it came out last time.
+    // Where to go on from: after the last step that is known, checked as
+    // it is to be where the check is wanted, and has its stock kept.
+    // Everything before it is taken as it came out last time.
     let known = keys
         .iter()
-        .take_while(|key| cache.outcomes.contains_key(key))
+        .take_while(|key| {
+            cache
+                .outcomes
+                .get(key)
+                .is_some_and(|outcome| check_key.is_none() || outcome.check == check_key)
+        })
         .count();
     let resume = (0..=known)
         .rev()
@@ -516,10 +665,32 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
     if resume < count {
         progress::report(Stage::List, resume, count);
     }
+    let parts_checked: Vec<&ModelMap> = checked.iter().map(|(_, _, map)| *map).collect();
+    // The fresh stock's snapshot, and what it holds over each part: made
+    // again only for another stock or another check.
+    let first_key = hash_of(base, &[&format!("{check_key:?}")]);
+    if cache.first.as_ref().is_none_or(|(key, ..)| *key != first_key) {
+        let fresh = Workpiece::on(grid, false);
+        let mut first = fresh.snapshot(stride);
+        if !parts_checked.is_empty() {
+            (first.against, first.against_kinds) = against::thinned(&fresh.map, &parts_checked, &[], smallest, stride);
+        }
+        let held = parts_checked
+            .iter()
+            .map(|map| against::compare(&fresh.map, map, smallest).unwrap_or_default())
+            .collect();
+        cache.first = Some((first_key, Rc::new(first), held));
+    }
+    let (_, first, fresh_held) = cache.first.clone().unwrap();
     let stock = if resume == 0 {
-        fresh
+        Workpiece::on(grid, !checked.is_empty())
     } else {
-        (**cache.outcomes[&keys[resume - 1]].after.as_ref().unwrap()).clone()
+        let mut kept = (**cache.outcomes[&keys[resume - 1]].after.as_ref().unwrap()).clone();
+        // Taken through without the check, it has no byte of who cut.
+        if check_key.is_none() {
+            kept.cut_by.clear();
+        }
+        kept
     };
 
     let mut pass = Pass {
@@ -532,17 +703,18 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
         stock,
         cache,
         used_builds: HashSet::new(),
+        checked: &checked,
+        smallest,
+        check_key,
+        last_held: fresh_held.clone(),
+        last_snapshot: first.clone(),
+        changed: false,
+        touched: None,
     };
     let mut glued: Vec<String> = Vec::new();
     let mut files: Vec<StockFile> = Vec::new();
     let mut steps: Vec<StepRun> = Vec::new();
-    let flat = (nx.div_ceil(stride)) * (ny.div_ceil(stride));
-    let mut snapshots = vec![Rc::new(Snapshot {
-        heights: vec![0.0; flat],
-        owners: vec![0; flat],
-        unders: vec![f32::NAN; flat],
-        floors: vec![f32::NAN; flat],
-    })];
+    let mut snapshots = vec![first];
     // The entries since the last step done by hand. One that is suppressed
     // is among them wherever it stands, the machine does not stop for it.
     let mut run: Vec<usize> = Vec::new();
@@ -617,11 +789,69 @@ pub fn timeline_with(project: &Project, cache: &mut Cache) -> Result<Timeline, V
         })
         .collect();
 
+    // Each part as the list leaves it.
+    let models = design
+        .models
+        .iter()
+        .zip(&statuses)
+        .map(|(placed, status)| {
+            let map = match status {
+                Ok(map) => map,
+                Err(why) => {
+                    return ModelCheck {
+                        model: placed.id,
+                        name: placed.name.clone(),
+                        unchecked: Some(against::unchecked_sentence(&placed.name, why, too_high(placed.id))),
+                        why: Some(why.clone()),
+                        cells: 0,
+                        end: Compared::default(),
+                        tied: None,
+                        drawn: None,
+                    }
+                }
+            };
+            let at = checked.iter().position(|(id, ..)| *id == placed.id).unwrap_or(0);
+            let end = steps
+                .last()
+                .and_then(|went| went.against.iter().find(|a| a.model == placed.id))
+                .map_or(fresh_held[at], |a| a.held);
+            let worst = |tied: bool| {
+                steps
+                    .iter()
+                    .filter(|went| !went.by_hand && went.tied == tied)
+                    .filter_map(|went| {
+                        let cut = went.against.iter().find(|a| a.model == placed.id)?.cut_into?;
+                        Some(Worst {
+                            found: cut,
+                            step_id: went.step_id.clone(),
+                        })
+                    })
+                    .fold(None, |most: Option<Worst>, w| match most {
+                        Some(m) if m.found.most >= w.found.most => Some(m),
+                        _ => Some(w),
+                    })
+            };
+            ModelCheck {
+                model: placed.id,
+                name: placed.name.clone(),
+                unchecked: None,
+                why: None,
+                cells: map.cells().filter(|(_, _, cell)| cell.top.is_some()).count(),
+                end,
+                tied: worst(true),
+                drawn: worst(false),
+            }
+        })
+        .collect();
+
     Ok(Timeline {
         cell: simulated_cell * stride as f64,
         nx: nx.div_ceil(stride),
         ny: ny.div_ceil(stride),
         simulated_cell,
+        grid,
+        smallest,
+        models,
         thickness: project.base.thickness,
         glued,
         files,
@@ -642,7 +872,9 @@ pub fn export(
     step_ids: &[String],
     cache: &mut Cache,
 ) -> Result<Built, Vec<String>> {
-    let timeline = timeline_with(project, cache)?;
+    // The files hang on nothing of the check: the list is taken as it is
+    // kept, checked or not, and nothing is done anew for the check.
+    let timeline = timeline_with(project, cache, None)?;
     let (left_out, picked): (Vec<&StepRun>, Vec<&StepRun>) = timeline
         .steps
         .iter()
@@ -732,13 +964,74 @@ struct Pass<'a> {
     stock: Workpiece,
     cache: &'a mut Cache,
     used_builds: HashSet<u64>,
+    /// The parts checked: the id of each among the drawing's models, its
+    /// name and its map.
+    checked: &'a [(u32, &'a str, &'a ModelMap)],
+    /// The smallest difference from a part that is said, mm.
+    smallest: f64,
+    /// The key of what is checked against, or None where it is not wanted.
+    check_key: Option<u64>,
+    /// What the stock held over each part checked after the entry before,
+    /// and the snapshot of then: what an entry that changes nothing over the
+    /// parts takes over.
+    last_held: Vec<Compared>,
+    last_snapshot: Rc<Snapshot>,
+    /// The last entry changed the stock over a part, and where it could
+    /// have.
+    changed: bool,
+    touched: Option<Window>,
+}
+
+/// Whether two windows of the stock's grid share a cell.
+fn meet(a: Window, b: Window) -> bool {
+    a.w > 0 && b.w > 0 && a.h > 0 && b.h > 0 && a.x0 < b.x0 + b.w && b.x0 < a.x0 + a.w && a.y0 < b.y0 + b.h && b.y0 < a.y0 + a.h
+}
+
+/// The cells a stretch of moves can have cut: those within the widest of its
+/// tools of its moves, with a cell to spare. None for no move.
+fn swept(map: &HeightMap, segments: &[Segment], tools: &HashMap<u32, Tool>) -> Option<Window> {
+    let radius = tools
+        .values()
+        .map(|tool| sim::ToolProfile::of(tool).radius)
+        .fold(0.0, f64::max)
+        + map.cell;
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for s in segments {
+        for p in [s.from, s.to] {
+            lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+            hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+        }
+    }
+    if !lo[0].is_finite() {
+        return None;
+    }
+    let first = |v: f64, n: usize| ((v / map.cell).floor().max(0.0) as usize).min(n);
+    let (x0, y0) = (first(lo[0] - radius, map.nx), first(lo[1] - radius, map.ny));
+    let (x1, y1) = (first(hi[0] + radius, map.nx - 1) + 1, first(hi[1] + radius, map.ny - 1) + 1);
+    (x1 > x0 && y1 > y0).then_some(Window { x0, y0, w: x1 - x0, h: y1 - y0 })
 }
 
 impl Pass<'_> {
     /// Keeps what a step came to, with the stock after it if the step is
     /// near enough to the end of the list.
     fn keep(&mut self, index: usize, went: &StepRun, start: u32) -> Rc<Snapshot> {
-        let snapshot = Rc::new(self.stock.snapshot(self.stride));
+        let mut snapshot = self.stock.snapshot(self.stride);
+        if !self.checked.is_empty() {
+            // Made again only where the entry changed the stock over a part.
+            if self.changed {
+                let parts: Vec<&ModelMap> = self.checked.iter().map(|(_, _, map)| *map).collect();
+                let last = (&self.last_snapshot.against[..], &self.last_snapshot.against_kinds[..]);
+                (snapshot.against, snapshot.against_kinds) = match self.touched {
+                    Some(region) => against::rethinned(&self.stock.map, &parts, &self.stock.cut_by, self.smallest, self.stride, last, region),
+                    None => against::thinned(&self.stock.map, &parts, &self.stock.cut_by, self.smallest, self.stride),
+                };
+            } else {
+                snapshot.against = self.last_snapshot.against.clone();
+                snapshot.against_kinds = self.last_snapshot.against_kinds.clone();
+            }
+        }
+        let snapshot = Rc::new(snapshot);
+        self.last_snapshot = snapshot.clone();
         let after = (index + KEPT_STOCKS >= self.keys.len()).then(|| Rc::new(self.stock.clone()));
         self.cache.outcomes.insert(
             self.keys[index],
@@ -756,6 +1049,8 @@ impl Pass<'_> {
                 warnings: went.warnings.clone(),
                 seat: went.seat,
                 starts_above: went.starts_above,
+                against: went.against.clone(),
+                check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
             },
@@ -765,7 +1060,7 @@ impl Pass<'_> {
 
     /// A step as it came out last time. `start` is where it begins in its
     /// file now.
-    fn known(&self, index: usize, went: &mut StepRun, start: u32) -> Rc<Snapshot> {
+    fn known(&mut self, index: usize, went: &mut StepRun, start: u32) -> Rc<Snapshot> {
         let outcome = &self.cache.outcomes[&self.keys[index]];
         went.problems = outcome
             .problems
@@ -781,7 +1076,114 @@ impl Pass<'_> {
         went.warnings = outcome.warnings.clone();
         went.seat = outcome.seat;
         went.starts_above = outcome.starts_above;
-        outcome.snapshot.clone()
+        went.against = outcome.against.clone();
+        let snapshot = outcome.snapshot.clone();
+        if went.against.len() == self.last_held.len() {
+            self.last_held = went.against.iter().map(|a| a.held).collect();
+        }
+        self.last_snapshot = snapshot.clone();
+        snapshot
+    }
+
+    /// The stock over each part checked that `touched` reaches, before an
+    /// entry: for [`Pass::check`]. None for the parts it does not reach.
+    fn over_parts(&self, touched: Option<Window>) -> Vec<Option<Vec<f32>>> {
+        self.checked
+            .iter()
+            .map(|(_, _, map)| {
+                touched
+                    .filter(|t| meet(*t, map.window()))
+                    .map(|_| against::heights_over(&self.stock.map, map))
+            })
+            .collect()
+    }
+
+    /// The cells the glued-in bodies lie over: what a glue-up or a sawing,
+    /// and the settling after it, can change.
+    fn bodies_window(&self) -> Option<Window> {
+        self.stock.bodies.iter().fold(None, |all: Option<Window>, b| {
+            if b.w == 0 || b.h == 0 {
+                return all;
+            }
+            let this = Window { x0: b.x0, y0: b.y0, w: b.w, h: b.h };
+            Some(match all {
+                None => this,
+                Some(a) => {
+                    let (x0, y0) = (a.x0.min(this.x0), a.y0.min(this.y0));
+                    let (x1, y1) = ((a.x0 + a.w).max(this.x0 + this.w), (a.y0 + a.h).max(this.y0 + this.h));
+                    Window { x0, y0, w: x1 - x0, h: y1 - y0 }
+                }
+            })
+        })
+    }
+
+    /// After an entry that may have changed the cells `touched`: what the
+    /// stock holds over each part, and what a cutting entry took of it, from
+    /// the stock over each part as [`Pass::over_parts`] gave it before,
+    /// marked beside the stock as its kind of step's. Where a cell is no
+    /// longer cut into, its mark is cleared. A step tied to the model that
+    /// took of a part says so among its warnings. A part the entry did not
+    /// reach is as it was after the entry before. An entry done by hand,
+    /// `cutting` false, takes nothing of a part and marks nothing.
+    fn check(&mut self, went: &mut StepRun, before: &[Option<Vec<f32>>], cutting: bool, touched: Option<Window>) {
+        self.changed = false;
+        self.touched = touched;
+        if self.checked.is_empty() {
+            return;
+        }
+        let smallest = self.smallest;
+        let windows: Vec<Window> = self.checked.iter().map(|(_, _, map)| map.window()).collect();
+        let Workpiece { map: stock, cut_by, .. } = &mut self.stock;
+        let by = if went.tied { against::CUT_BY_TIED } else { against::CUT_BY_DRAWN };
+        let mut against = Vec::with_capacity(self.checked.len());
+        for (k, ((model, name, map), before)) in self.checked.iter().zip(before).enumerate() {
+            let Some(before) = before else {
+                against.push(Against {
+                    model: *model,
+                    held: self.last_held[k],
+                    cut_into: None,
+                });
+                continue;
+            };
+            self.changed = true;
+            // A cell under another part as well is left to be cleared by it.
+            let others: Vec<Window> = windows
+                .iter()
+                .enumerate()
+                .filter(|&(j, w)| j != k && meet(*w, map.window()))
+                .map(|(_, w)| *w)
+                .collect();
+            let nx = stock.nx;
+            let (held, took) = against::check_part(stock, map, smallest, cutting.then_some(before.as_slice()), None, |at, cut, taken| {
+                let Some(mark) = cut_by.get_mut(at) else {
+                    return;
+                };
+                if taken && cutting {
+                    if *mark != against::CUT_BY_TIED {
+                        *mark = by;
+                    }
+                } else if !cut {
+                    let (ix, iy) = (at % nx, at / nx);
+                    let shared = others
+                        .iter()
+                        .any(|w| ix >= w.x0 && ix < w.x0 + w.w && iy >= w.y0 && iy < w.y0 + w.h);
+                    if !shared {
+                        *mark = 0;
+                    }
+                }
+            });
+            let cut_into = if cutting { took } else { None };
+            if let (true, Some(cut)) = (went.tied, &cut_into) {
+                went.warnings.push(cut_into_check(name, cut));
+            }
+            self.last_held[k] = held;
+            against.push(Against {
+                model: *model,
+                held,
+                cut_into,
+            });
+        }
+        went.against = against;
     }
 
     /// A step done by hand: a glue-up, or the sawing off of a backer.
@@ -844,6 +1246,10 @@ impl Pass<'_> {
             }
             _ => {}
         }
+        // What a glue-up or a sawing changes lies under the bodies glued in.
+        let touched = self.bodies_window();
+        let before = self.over_parts(touched);
+        self.check(&mut went, &before, false, touched);
         let snapshot = self.keep(index, &went, 0);
         (went, snapshot)
     }
@@ -1034,6 +1440,8 @@ impl Pass<'_> {
                     self.known(index, &mut went, 0)
                 } else {
                     progress::report(Stage::Step, index, project.steps.len());
+                    let before = vec![None; self.checked.len()];
+                    self.check(&mut went, &before, false, None);
                     self.keep(index, &went, 0)
                 };
                 cut.push((went, snapshot));
@@ -1057,6 +1465,10 @@ impl Pass<'_> {
                 snapshot
             } else {
                 progress::report(Stage::Step, index, project.steps.len());
+                let touched = stretch
+                    .as_ref()
+                    .and_then(|(segments, tools, ..)| swept(&self.stock.map, segments, tools));
+                let before = self.over_parts(touched);
                 if let Some((segments, tools, thickness, _)) = stretch {
                     went.starts_above = starts_above[k];
                     if went.starts_above.is_none() {
@@ -1078,6 +1490,7 @@ impl Pass<'_> {
                     }
                     went.segments = segments;
                 }
+                self.check(&mut went, &before, true, touched);
                 self.keep(index, &went, start)
             };
             record.problems.extend(went.problems.iter().cloned());
@@ -1103,7 +1516,7 @@ pub fn starts_above(project: &Project, step_id: &str, cache: &mut Cache) -> Opti
     ) {
         return None;
     }
-    let timeline = timeline_with(project, cache).ok()?;
+    let timeline = timeline_with(project, cache, None).ok()?;
     timeline
         .steps
         .iter()
@@ -1340,6 +1753,37 @@ fn seat_inserts(
         proud: highest - intended,
         above: highest + thickness,
     })
+}
+
+/// What a step tied to the model says when it cuts into a part: the part,
+/// how deep at most, to a hundredth, where, to a tenth, and over how much:
+/// whole square millimetres from 10 up, a tenth below, and "less than 0.1"
+/// below that.
+fn cut_into_check(name: &str, cut: &Found) -> String {
+    let decimals = |v: f64, n: i32| {
+        // From the ten-thousandths the numbers are handed on in, so that 1.925 is 1.93.
+        let scale = 10f64.powi(n);
+        let v = ((v * 1e4).round() / 1e4 * scale).round() / scale + 0.0;
+        let s = format!("{v:.*}", n as usize);
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s
+        }
+    };
+    let area = if cut.area >= 10.0 {
+        format!("about {} mm²", decimals(cut.area, 0))
+    } else if cut.area >= 0.1 {
+        format!("about {} mm²", decimals(cut.area, 1))
+    } else {
+        "less than 0.1 mm²".to_string()
+    };
+    format!(
+        "Cuts into the part \"{name}\": up to {} mm deep, the deepest at X {} Y {} mm, over {area}.",
+        decimals(cut.most, 2),
+        decimals(cut.at[0], 1),
+        decimals(cut.at[1], 1),
+    )
 }
 
 fn num(v: f64) -> String {
@@ -1715,11 +2159,11 @@ mod tests {
         // Moved down the list, the inlay's plug kept from before takes its new number.
         {
             let mut cache = Cache::default();
-            timeline_with(&p, &mut cache).unwrap();
+            timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
             let mut moved = p.clone();
             let j = moved.steps.remove(0);
             moved.steps.insert(1, j);
-            let again = timeline_with(&moved, &mut cache).unwrap();
+            let again = timeline_with(&moved, &mut cache, Some(&Maps::default())).unwrap();
             let plug = again.parts[0].built.as_ref().unwrap();
             assert_eq!(plug.file_name, "Test-board-02-Flat-inlay-1-plug.cnc");
             assert_eq!(
@@ -1881,13 +2325,13 @@ mod tests {
         // Everything that was there comes back as it was.
         p.steps[0].suppressed = false;
         let mut cache = Cache::default();
-        let before = timeline_with(&p, &mut cache).unwrap();
+        let before = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         p.steps[3].suppressed = true;
-        let without = timeline_with(&p, &mut cache).unwrap();
+        let without = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 1);
         assert_eq!(without.files.len(), 1);
         p.steps[3].suppressed = false;
-        assert_eq!(timeline_with(&p, &mut cache).unwrap(), before);
+        assert_eq!(timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap(), before);
     }
 
     #[test]
@@ -2073,7 +2517,7 @@ mod tests {
             [-3.0, -3.0, 63.0, 43.0]
         );
         let mut cache = Cache::default();
-        let t = timeline_with(&p, &mut cache).unwrap();
+        let t = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         // The whole blank is faced off: nothing of the backer is left at its rim.
         assert_eq!(at(&t, 3, 0.5, 0.5).1, 0);
         assert!(at(&t, 3, 0.5, 0.5).0.abs() < 0.02);
@@ -2083,7 +2527,7 @@ mod tests {
             *insert_margin = 10.0;
         }
         assert_eq!(build::facing_margin(&p, &p.steps[2]), 10.0);
-        let t = timeline_with(&p, &mut cache).unwrap();
+        let t = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 3);
         assert_eq!(t, timeline(&p).unwrap());
 
@@ -2119,11 +2563,11 @@ mod tests {
         p.steps.push(glue_up());
         p.steps.push(listed_trim(8.0));
         let mut cache = Cache::default();
-        let first = timeline_with(&p, &mut cache).unwrap();
+        let first = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 3);
         assert_eq!(first, timeline(&p).unwrap());
         // Nothing changed: nothing is done, and nothing comes out different.
-        let again = timeline_with(&p, &mut cache).unwrap();
+        let again = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 0);
         assert_eq!(again, first);
 
@@ -2131,7 +2575,7 @@ mod tests {
         if let Task::Facing { depth, .. } = &mut p.steps[2].task {
             *depth = 0.5;
         }
-        let changed = timeline_with(&p, &mut cache).unwrap();
+        let changed = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 1);
         assert_eq!(changed, timeline(&p).unwrap());
         assert_ne!(changed.snapshots[3], first.snapshots[3]);
@@ -2150,19 +2594,19 @@ mod tests {
                 },
             )
         });
-        let longer = timeline_with(&p, &mut cache).unwrap();
+        let longer = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 1);
         assert_eq!(longer, timeline(&p).unwrap());
         if let Task::Flat { pocket_depth, .. } = &mut p.steps[0].task {
             *pocket_depth = 1.5;
         }
-        let deeper = timeline_with(&p, &mut cache).unwrap();
+        let deeper = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 4);
         assert_eq!(deeper, timeline(&p).unwrap());
 
         // Something that is not a step: everything again.
         p.base.thickness = 20.0;
-        timeline_with(&p, &mut cache).unwrap();
+        timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 4);
         // What is kept is for this list only.
         assert_eq!(cache.outcomes.len(), 4);
@@ -2284,7 +2728,7 @@ mod tests {
     fn a_contour_through_without_tabs_frees_its_inside_and_with_tabs_nothing() {
         let p = board(vec![through("c", vec![0], Side::Outside, false)], &[]);
         let mut cache = Cache::default();
-        let t = timeline_with(&p, &mut cache).unwrap();
+        let t = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         let said = cut_free_of(&t)[0].clone().expect("the rectangle is cut free");
         assert!(
             said.starts_with("One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm:")
@@ -2295,7 +2739,7 @@ mod tests {
         assert!(t.steps[0].problems.is_empty(), "{:?}", t.steps[0].problems);
         assert!(t.files[0].complete && t.files[0].built.is_some());
         // Taken through again, it is said as it was, of what is kept.
-        let again = timeline_with(&p, &mut cache).unwrap();
+        let again = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 0);
         assert_eq!(cut_free_of(&again), cut_free_of(&t));
         // What the step's own shapes say to do stays as it was.
@@ -2414,12 +2858,12 @@ mod tests {
         };
         let mut p = board(vec![through("c", vec![0], Side::Outside, false), pocket], &[]);
         let mut cache = Cache::default();
-        let first = timeline_with(&p, &mut cache).unwrap();
+        let first = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert!(cut_free_of(&first)[0].is_some());
         if let Task::Pocket { depth, .. } = &mut p.steps[1].task {
             *depth = 2.0;
         }
-        let again = timeline_with(&p, &mut cache).unwrap();
+        let again = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 1);
         assert_eq!(cut_free_of(&again), cut_free_of(&first));
     }
@@ -2585,6 +3029,883 @@ mod tests {
         assert_eq!(timeline(&tabbed).unwrap().parts[0].checks, Vec::<String>::new());
     }
 
+    // The check against the model. A block 40 by 30 by 10 with a pocket 20
+    // by 14 in its top down to 6, made by hand, placed with its corner at
+    // (5, 5) in the test board, 10 thick: its top is the stock's, and the
+    // pocket from (15, 13) to (35, 27) has its floor 4 below the surface.
+
+    use crate::model::fixtures::{cap, plate_below, plate_with_pocket};
+    use crate::model::Triangle;
+    use crate::project::{Feature, FeatureKind, FromModel, Layer, PlacedModel, Up};
+
+    /// A part placed with its corner at `at`, standing on the stock's bottom.
+    fn part(id: u32, name: &str, at: [f64; 2]) -> PlacedModel {
+        PlacedModel {
+            id,
+            fingerprint: format!("{id:064x}"),
+            name: name.into(),
+            body: None,
+            up: Up::PlusZ,
+            turn: 0.0,
+            at,
+            lift: 0.0,
+            size: [40.0, 30.0, 10.0],
+        }
+    }
+
+    /// The pocket's shape, `dx` mm to the right of where it is, as a part's
+    /// shape: its top the stock's surface, its floor 6 above the bottom.
+    fn pocket_shape(id: u32, dx: f64) -> DesignRegion {
+        let (x0, x1) = (15.0 + dx, 35.0 + dx);
+        DesignRegion {
+            open: false,
+            id,
+            color: None,
+            layer: 1,
+            outer: vec![[x0, 13.0], [x1, 13.0], [x1, 27.0], [x0, 27.0]],
+            holes: vec![],
+            feature: Some(Feature {
+                model: 1,
+                key: format!("area@{id}"),
+                kind: FeatureKind::Area,
+                top: None,
+                floor: 6.0,
+                open: None,
+                hole: None,
+                edge: None,
+                lost: false,
+            }),
+        }
+    }
+
+    /// The test board, 10 thick, with the block placed in it, its pocket's
+    /// shape (20) and the same 1 mm to the right (21), and these steps.
+    fn on_block(steps: Vec<Step>) -> Project {
+        let mut p = project();
+        p.base.thickness = 10.0;
+        p.steps = steps;
+        let design = p.design.as_mut().unwrap();
+        design.layers = vec![
+            Layer {
+                id: 0,
+                name: "Drawing".into(),
+                hidden: false,
+                locked: false,
+                color: None,
+                model: None,
+            },
+            Layer {
+                id: 1,
+                name: "block.step".into(),
+                hidden: false,
+                locked: true,
+                color: None,
+                model: Some(1),
+            },
+        ];
+        design.models = vec![part(1, "block.step", [5.0, 5.0])];
+        design.regions.extend([pocket_shape(20, 0.0), pocket_shape(21, 1.0)]);
+        p.validate().unwrap();
+        p
+    }
+
+    /// A pocket of shape `shape` tied to the model, leaving `leave` above
+    /// its floor.
+    fn tied_pocket(id: &str, shape: u32, leave: f64) -> Step {
+        Step {
+            region_ids: vec![shape],
+            from_model: Some(FromModel {
+                leave,
+                ..FromModel::default()
+            }),
+            ..step(
+                id,
+                Task::Pocket {
+                    start_depth: 0.0,
+                    depth: 1.0,
+                    pattern: Pattern::Offset,
+                    direction: PassDirection::Longer,
+                    clearing_tool_ids: vec!["t-endmill".into()],
+                },
+            )
+        }
+    }
+
+    /// A drawn pocket of shape `shape`, `depth` deep.
+    fn drawn_pocket(id: &str, shape: u32, depth: f64) -> Step {
+        Step {
+            region_ids: vec![shape],
+            ..step(
+                id,
+                Task::Pocket {
+                    start_depth: 0.0,
+                    depth,
+                    pattern: Pattern::Offset,
+                    direction: PassDirection::Longer,
+                    clearing_tool_ids: vec!["t-endmill".into()],
+                },
+            )
+        }
+    }
+
+    /// The maps of `parts` of the project, each from its triangles.
+    fn maps_of(p: &Project, parts: &[(u32, Vec<Triangle>)]) -> Maps {
+        let grid = Grid::of(p).unwrap();
+        let mut maps = Maps::default();
+        for (id, triangles) in parts {
+            let placed = p.design.as_ref().unwrap().models.iter().find(|m| m.id == *id).unwrap();
+            maps.keep(ModelMap::new(triangles, placed, grid, p.base.thickness).unwrap()).unwrap();
+        }
+        maps
+    }
+
+    /// The block's map, and the list taken through with it.
+    fn checked(p: &Project) -> Timeline {
+        let t = timeline_with(p, &mut Cache::default(), Some(&maps_of(p, &[(1, plate_with_pocket())]))).unwrap();
+        for went in &t.steps {
+            assert!(went.errors.is_empty(), "{}: {:?}", went.step_id, went.errors);
+            assert!(went.problems.is_empty(), "{}: {:?}", went.step_id, went.problems);
+        }
+        t
+    }
+
+    fn near_at(found: &Found, at: [f64; 2], within: f64) {
+        assert!(
+            (found.at[0] - at[0]).abs() <= within && (found.at[1] - at[1]).abs() <= within,
+            "{found:?} not near {at:?}"
+        );
+    }
+
+    /// The cut-into checks a step says.
+    fn cut_into_said(went: &StepRun) -> Vec<&String> {
+        went.warnings.iter().filter(|w| w.starts_with("Cuts into the part ")).collect()
+    }
+
+    #[test]
+    fn a_block_with_a_pocket_uncut_has_the_pockets_depth_left_over_its_floor() {
+        let t = checked(&on_block(vec![]));
+        assert_eq!(t.models.len(), 1);
+        let block = &t.models[0];
+        assert_eq!(block.unchecked, None);
+        assert!(block.cells > 0);
+        let left = block.end.left.expect("wood left over the floor");
+        assert!((left.most - 4.0).abs() < 1e-5, "{left:?}");
+        // The floor less a cell along each wall, where the walls are of the nine.
+        assert!((left.area - 19.9 * 13.9).abs() < 1.0, "{left:?}");
+        // Of the cells where it is most, the one nearest their middle.
+        near_at(&left, [25.0, 20.0], 0.051);
+        assert_eq!(block.end.left_sloped, None);
+        assert_eq!(block.end.cut_into, None);
+        // The fresh stock's snapshot: wood left over the pocket, on a level face.
+        let fresh = &t.snapshots[0];
+        let (ix, iy) = ((25.0 / t.cell) as usize, (20.0 / t.cell) as usize);
+        let k = iy * t.nx + ix;
+        assert!((fresh.against[k] - 4.0).abs() < 1e-5, "{}", fresh.against[k]);
+        assert_eq!(fresh.against_kinds[k], against::THIN_ON_PART);
+        // Off the part: nothing.
+        let off = ((55.0 / t.cell) as usize) + ((38.0 / t.cell) as usize) * t.nx;
+        assert!(fresh.against[off].is_nan());
+        assert_eq!(fresh.against_kinds[off], 0);
+    }
+
+    #[test]
+    fn a_tied_pocket_leaves_nothing_but_the_corners_a_round_bit_leaves() {
+        let t = checked(&on_block(vec![tied_pocket("tied", 20, 0.0)]));
+        assert!(t.steps[0].tied);
+        assert!(cut_into_said(&t.steps[0]).is_empty(), "{:?}", t.steps[0].warnings);
+        let end = t.models[0].end;
+        assert_eq!(end.cut_into, None);
+        let corners = end.left.expect("wood in the corners");
+        assert!((corners.most - 4.0).abs() < 1e-5, "{corners:?}");
+        // Four corners of a 3.175 mm bit: some 2.2 mm² at most.
+        assert!(corners.area > 0.1 && corners.area < 2.5, "{corners:?}");
+        let corner = [[15.0, 13.0], [35.0, 13.0], [15.0, 27.0], [35.0, 27.0]]
+            .into_iter()
+            .any(|c| (corners.at[0] - c[0]).abs() < 1.6 && (corners.at[1] - c[1]).abs() < 1.6);
+        assert!(corner, "{corners:?}");
+        assert_eq!(t.steps[0].against[0].held, end);
+        assert_eq!(t.steps[0].against[0].cut_into, None);
+    }
+
+    #[test]
+    fn a_pocket_a_millimetre_off_cuts_into_one_wall_and_leaves_wood_along_the_other() {
+        let t = checked(&on_block(vec![tied_pocket("off", 21, 0.0)]));
+        let went = &t.steps[0];
+        let cut = went.against[0].cut_into.expect("cut into the right wall");
+        assert!((cut.most - 4.0).abs() < 1e-4, "{cut:?}");
+        assert!(cut.at[0] > 35.0 && cut.at[0] < 36.0, "{cut:?}");
+        // The wall's metre less what a cell's slack and the corners take.
+        assert!(cut.area > 0.85 * 14.0 && cut.area < 14.5, "{cut:?}");
+        let end = t.models[0].end;
+        assert_eq!(end.cut_into, Some(cut));
+        let left = end.left.expect("wood left along the left wall");
+        assert!((left.most - 4.0).abs() < 1e-5);
+        assert!(left.at[0] > 15.0 && left.at[0] < 16.0, "{left:?}");
+        assert!(left.area > 0.85 * 14.0 && left.area < 14.5, "{left:?}");
+        // The tied step has the check, in words.
+        let said = cut_into_said(went);
+        assert_eq!(said.len(), 1, "{:?}", went.warnings);
+        assert!(
+            said[0].starts_with("Cuts into the part \"block.step\": up to 4 mm deep, the deepest at X 35.")
+                && said[0].contains(" mm², ") == false
+                && said[0].ends_with(" mm²."),
+            "{}",
+            said[0]
+        );
+        let worst = t.models[0].tied.as_ref().expect("the worst by a tied step");
+        assert_eq!((worst.found, worst.step_id.as_str()), (cut, "off"));
+        assert_eq!(t.models[0].drawn, None);
+        // In the snapshot, a cut into the part by a tied step.
+        let after = &t.snapshots[1];
+        let (ix, iy) = ((35.5 / t.cell) as usize, (20.0 / t.cell) as usize);
+        let k = iy * t.nx + ix;
+        assert!(after.against[k] < -3.9, "{}", after.against[k]);
+        assert_eq!(after.against_kinds[k], against::THIN_ON_PART | against::THIN_TIED);
+    }
+
+    #[test]
+    fn a_drawn_step_that_cuts_into_the_part_is_carried_as_drawn_and_is_no_warning() {
+        // The test board's rectangle, from (5, 5) to (35, 25), over the block's top.
+        let t = checked(&on_block(vec![drawn_pocket("drawn", 0, 1.0)]));
+        let went = &t.steps[0];
+        assert!(!went.tied);
+        assert!(cut_into_said(went).is_empty(), "{:?}", went.warnings);
+        let cut = went.against[0].cut_into.expect("cut into the block's top");
+        assert!((cut.most - 1.0).abs() < 1e-4, "{cut:?}");
+        let drawn = t.models[0].drawn.as_ref().expect("the worst by a drawn step");
+        assert_eq!(drawn.step_id, "drawn");
+        assert_eq!(t.models[0].tied, None);
+        let after = &t.snapshots[1];
+        let (ix, iy) = ((8.0 / t.cell) as usize, (20.0 / t.cell) as usize);
+        let k = iy * t.nx + ix;
+        assert!(after.against[k] < -0.9, "{}", after.against[k]);
+        assert_eq!(after.against_kinds[k], against::THIN_ON_PART | against::THIN_DRAWN);
+    }
+
+    /// A plate `w` by `h` by `high`, from its corner.
+    fn plain_plate(w: f64, h: f64, high: f64) -> Vec<Triangle> {
+        let ring = crate::geom::fixtures::rect(0.0, 0.0, w, h);
+        let mut part: Vec<Triangle> = plate_below(&ring)
+            .into_iter()
+            .map(|t| t.map(|q| [q[0], q[1], q[2] * high / 10.0]))
+            .collect();
+        part.extend(cap(&ring, high));
+        part
+    }
+
+    #[test]
+    fn a_tied_step_of_one_part_that_cuts_into_another_part_has_the_check() {
+        let mut p = on_block(vec![tied_pocket("tied", 20, 0.0)]);
+        // A small part 8 high in the block's pocket: its top 2 below the surface.
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [4.0, 4.0, 8.0],
+            ..part(2, "pin.step", [22.0, 18.0])
+        });
+        p.validate().unwrap();
+        let maps = maps_of(&p, &[(1, plate_with_pocket()), (2, plain_plate(4.0, 4.0, 8.0))]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        let said = cut_into_said(&t.steps[0]);
+        assert_eq!(said.len(), 1, "{:?}", t.steps[0].warnings);
+        assert!(said[0].starts_with("Cuts into the part \"pin.step\": up to 2 mm deep"), "{}", said[0]);
+        assert_eq!(t.models[1].tied.as_ref().unwrap().step_id, "tied");
+        assert_eq!(t.models[0].tied, None);
+    }
+
+    #[test]
+    fn the_list_taken_through_again_gives_the_same_and_keeps_what_earlier_steps_cut_into() {
+        let mut p = on_block(vec![tied_pocket("off", 21, 0.0), drawn_pocket("drawn", 0, 1.0)]);
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        let mut cache = Cache::default();
+        let first = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, 2);
+        let again = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, 0);
+        assert_eq!(again, first);
+        // The later step edited: the earlier is kept, and what it cut into
+        // the part is as it was, beside the stock as in the numbers.
+        if let Task::Pocket { depth, .. } = &mut p.steps[1].task {
+            *depth = 0.5;
+        }
+        let edited = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, 1);
+        assert_eq!(edited.steps[0].against, first.steps[0].against);
+        assert_eq!(edited.snapshots[1], first.snapshots[1]);
+        assert_eq!(edited, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap());
+        // Where the tied step cut into the part, the end's byte says tied still.
+        let (ix, iy) = ((35.5 / first.cell) as usize, (20.0 / first.cell) as usize);
+        let k = iy * first.nx + ix;
+        assert_eq!(edited.snapshots[2].against_kinds[k], against::THIN_ON_PART | against::THIN_TIED);
+    }
+
+    #[test]
+    fn a_part_moved_redoes_everything() {
+        let mut p = on_block(vec![tied_pocket("tied", 20, 0.0), drawn_pocket("drawn", 0, 1.0)]);
+        let mut cache = Cache::default();
+        timeline_with(&p, &mut cache, Some(&maps_of(&p, &[(1, plate_with_pocket())]))).unwrap();
+        p.design.as_mut().unwrap().models[0].at = [6.0, 5.0];
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        let moved = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, 2);
+        assert_eq!(moved, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap());
+        // The same part with its map gone: everything again, and unchecked.
+        let without = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
+        assert_eq!(cache.redone, 2);
+        assert!(without.models[0].unchecked.is_some());
+        assert!(without.steps.iter().all(|went| went.against.is_empty()));
+    }
+
+    #[test]
+    fn a_part_without_a_map_is_unchecked_and_the_others_are_checked() {
+        let mut p = on_block(vec![tied_pocket("tied", 20, 0.0)]);
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [4.0, 4.0, 8.0],
+            ..part(2, "pin.step", [22.0, 18.0])
+        });
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plate_with_pocket())]))).unwrap();
+        assert_eq!(t.models[0].unchecked, None);
+        assert_eq!(
+            t.models[1].unchecked.as_deref(),
+            Some("\"pin.step\" is not checked against: its model's file is not at hand.")
+        );
+        assert_eq!(t.models[1].cells, 0);
+        assert!(t.steps[0].against.iter().all(|a| a.model == 1));
+        // What it would have cut into the unchecked part is not said.
+        assert!(cut_into_said(&t.steps[0]).is_empty());
+        // Without any map, no part is checked, and the snapshots carry nothing of them.
+        let none = timeline(&p).unwrap();
+        assert!(none.models.iter().all(|m| m.unchecked.is_some()));
+        assert!(none.snapshots.iter().all(|s| s.against.is_empty() && s.against_kinds.is_empty()));
+    }
+
+    #[test]
+    fn a_map_of_no_cells_is_a_part_with_nothing_to_compare() {
+        let p = on_block(vec![tied_pocket("tied", 20, 0.0)]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, Vec::new())]))).unwrap();
+        let block = &t.models[0];
+        assert_eq!((block.unchecked.as_deref(), block.cells), (None, 0));
+        assert_eq!(block.end, Compared::default());
+        assert_eq!(t.steps[0].against[0].cut_into, None);
+    }
+
+    #[test]
+    fn wood_left_above_a_floor_is_said_from_the_smallest_difference_set() {
+        let mut p = on_block(vec![tied_pocket("tied", 20, 0.2)]);
+        let left = checked(&p).models[0].end.left.expect("left on the floor");
+        assert!((left.most - 4.0).abs() < 1e-5, "the corners: {left:?}");
+        assert!(left.area > 250.0, "the floor: {left:?}");
+        p.check.smallest = 0.3;
+        p.validate().unwrap();
+        let t = checked(&p);
+        assert_eq!(t.smallest, 0.3);
+        let corners = t.models[0].end.left.expect("the corners still");
+        assert!(corners.area < 2.5, "only the corners: {corners:?}");
+    }
+
+    #[test]
+    fn a_part_lower_than_its_stock_is_left_on_until_it_is_faced() {
+        let mut p = on_block(vec![]);
+        p.base.thickness = 12.0;
+        p.design.as_mut().unwrap().regions.retain(|r| r.feature.is_none());
+        p.validate().unwrap();
+        let maps = maps_of(&p, &[(1, plain_plate(40.0, 30.0, 10.0))]);
+        let before = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        let left = before.models[0].end.left.expect("2 mm over the part's top");
+        assert!((left.most - 2.0).abs() < 1e-5 && left.area > 1150.0, "{left:?}");
+        p.steps = vec![lowered(2.0)];
+        let faced = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        assert_eq!(faced.models[0].end, Compared::default());
+        assert_eq!(faced.models[0].drawn, None);
+        assert_eq!(faced.steps[0].against[0].held, Compared::default());
+    }
+
+    #[test]
+    fn the_grid_of_a_file_alone_of_the_list_and_of_a_parts_map_are_the_same() {
+        let shapes = |p: &mut Project, scale: f64, mirror: bool, size: [f64; 2]| {
+            let design = p.design.as_mut().unwrap();
+            design.scale = scale;
+            design.mirror = mirror;
+            design.width = size[0];
+            design.height = size[1];
+        };
+        for (scale, mirror, size) in [
+            (1.0, false, [60.0, 40.0]),
+            (1.0, false, [300.0, 200.0]),
+            (1.0, false, [123.4, 56.7]),
+            (1.5, false, [61.3, 40.0]),
+            (1.0, true, [77.7, 41.1]),
+        ] {
+            let mut p = project();
+            shapes(&mut p, scale, mirror, size);
+            p.validate().unwrap();
+            let grid = Grid::of(&p).unwrap();
+            let alone = build::preview(&p, "j", Part::Pocket).unwrap();
+            let of_file = Grid {
+                cell: alone.map.cell,
+                nx: alone.map.nx,
+                ny: alone.map.ny,
+            };
+            assert_eq!(of_file, grid, "{scale} {mirror} {size:?}");
+            assert_eq!(timeline(&p).unwrap().grid, grid, "{scale} {mirror} {size:?}");
+        }
+    }
+
+    /// A part's shape on the block, from (x0, y0) to (x1, y1), its floor at
+    /// `floor` above the stock's bottom.
+    fn shape_at(id: u32, [x0, y0, x1, y1]: [f64; 4], floor: f64) -> DesignRegion {
+        DesignRegion {
+            outer: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+            feature: Some(Feature {
+                floor,
+                key: format!("area@{id}"),
+                ..pocket_shape(id, 0.0).feature.unwrap()
+            }),
+            ..pocket_shape(id, 0.0)
+        }
+    }
+
+    /// A drawn shape from (x0, y0) to (x1, y1).
+    fn drawn_at(id: u32, [x0, y0, x1, y1]: [f64; 4]) -> DesignRegion {
+        DesignRegion {
+            layer: 0,
+            feature: None,
+            ..shape_at(id, [x0, y0, x1, y1], 0.0)
+        }
+    }
+
+    /// The block's board with these shapes besides, and these steps.
+    fn with_shapes(steps: Vec<Step>, shapes: Vec<DesignRegion>) -> Project {
+        let mut p = on_block(vec![]);
+        p.design.as_mut().unwrap().regions.extend(shapes);
+        p.steps = steps;
+        p.validate().unwrap();
+        p
+    }
+
+    /// The cell at (x, y) of a snapshot: the difference and its bits.
+    fn thin_at(t: &Timeline, at: usize, x: f64, y: f64) -> (f32, u8) {
+        let k = (y / t.cell) as usize * t.nx + (x / t.cell) as usize;
+        (t.snapshots[at].against[k], t.snapshots[at].against_kinds[k])
+    }
+
+    #[test]
+    fn a_part_without_a_map_says_truly_why() {
+        let p = on_block(vec![tied_pocket("tied", 20, 0.0)]);
+        let grid = Grid::of(&p).unwrap();
+        let key = against::map_key(&p.design.as_ref().unwrap().models[0], grid, 10.0);
+        let unchecked = |maps: &Maps| {
+            let t = timeline_with(&p, &mut Cache::default(), Some(maps)).unwrap();
+            assert!(t.steps[0].against.is_empty());
+            (t.models[0].unchecked.clone().unwrap(), t.models[0].why.clone().unwrap())
+        };
+        assert_eq!(
+            unchecked(&Maps::default()),
+            ("\"block.step\" is not checked against: its model's file is not at hand.".to_string(), Unchecked::NotHere)
+        );
+        let mut maps = Maps::default();
+        maps.refuse(key.clone(), "model \"block.step\": a corner of its triangles is not a number, so it has no map".into());
+        assert_eq!(
+            unchecked(&maps).0,
+            "\"block.step\" is not checked against: its map could not be made (model \"block.step\": a corner of its triangles is not a number, so it has no map)."
+        );
+        // A map larger than the bytes allowed for the project's maps.
+        let mut maps = Maps::bounded(1000);
+        maps.want([key.clone()]);
+        assert!(maps.keep(ModelMap::new(&plate_with_pocket(), &p.design.as_ref().unwrap().models[0], grid, 10.0).unwrap()).is_err());
+        assert_eq!(
+            unchecked(&maps),
+            (
+                "\"block.step\" is not checked against: the maps of the project's parts would take more than 256 MB together.".to_string(),
+                Unchecked::NoRoom
+            )
+        );
+        // A part higher than the stock is thick is not checked, its map at hand or not.
+        let mut high = p.clone();
+        high.design.as_mut().unwrap().models[0].size[2] = 12.0;
+        let t = timeline_with(&high, &mut Cache::default(), Some(&maps_of(&high, &[(1, plate_with_pocket())]))).unwrap();
+        assert_eq!(t.models[0].why, Some(Unchecked::TooHigh));
+        assert_eq!(
+            t.models[0].unchecked.as_deref(),
+            Some("\"block.step\" is not checked against. \"block.step\" is 12 mm high and the stock is 10 mm thick: the part does not fit in the stock.")
+        );
+        assert!(t.steps[0].against.is_empty() && t.steps[0].warnings.is_empty());
+    }
+
+    #[test]
+    fn a_step_is_said_to_take_only_what_it_took_of_a_part() {
+        // A drawn pocket 3.9 into the block's top, then a tied one down to its
+        // top's floor... of a shape over the same cells, 4 below the surface.
+        let p = |drawn: f64| {
+            with_shapes(vec![drawn_pocket("drawn", 30, drawn), tied_pocket("tied", 31, 0.0)],
+                vec![drawn_at(30, [8.0, 6.0, 14.0, 12.0]), shape_at(31, [9.0, 7.0, 13.0, 11.0], 6.0)],
+            )
+        };
+        let t = checked(&p(3.9));
+        let drawn = t.steps[0].against[0].cut_into.unwrap();
+        assert_eq!(drawn.most, 3.9);
+        let tied = t.steps[1].against[0].cut_into.expect("the tied step took 0.1");
+        assert!((tied.most - 0.1).abs() < 1e-4, "{tied:?}");
+        assert_eq!(t.steps[1].against[0].held.cut_into.unwrap().most, 4.0);
+        let said = cut_into_said(&t.steps[1]);
+        assert!(said[0].starts_with("Cuts into the part \"block.step\": up to 0.1 mm deep"), "{}", said[0]);
+        assert_eq!(t.models[0].tied.as_ref().unwrap().found.most, tied.most);
+        assert_eq!(t.models[0].drawn.as_ref().unwrap().found.most, 3.9);
+        // A skim under the setting is not said of the step; the end has the whole.
+        let t = checked(&p(3.97));
+        assert_eq!(t.steps[1].against[0].cut_into, None);
+        assert!(cut_into_said(&t.steps[1]).is_empty());
+        assert_eq!(t.models[0].tied, None);
+        assert_eq!(t.models[0].end.cut_into.unwrap().most, 4.0);
+    }
+
+    #[test]
+    fn a_cut_right_through_is_not_said_deeper_than_the_part_goes() {
+        // A contour inside the drawn rectangle, right through the block and 0.2 into the spoilboard.
+        let contour = Step {
+            region_ids: vec![0],
+            ..step(
+                "through",
+                Task::Contour {
+                    side: Side::Inside,
+                    depth: None,
+                    start_depth: 0.0,
+                    tabs: false,
+                    tool_id: Some("t-endmill".into()),
+                },
+            )
+        };
+        let t = checked(&on_block(vec![contour.clone()]));
+        assert_eq!(t.steps[0].against[0].cut_into.unwrap().most, 10.0);
+        // The block lifted 2 in a stock 12 thick: its bottom 10 below the surface.
+        let mut lifted = on_block(vec![contour]);
+        lifted.base.thickness = 12.0;
+        lifted.design.as_mut().unwrap().models[0].lift = 2.0;
+        lifted.validate().unwrap();
+        let t = checked(&lifted);
+        assert_eq!(t.steps[0].against[0].cut_into.unwrap().most, 10.0);
+    }
+
+    /// A flat inlay of the drawn shape `region`, 2 deep, with no allowance
+    /// and inserts 2 thick, so that they fill its pocket flush.
+    fn flat_inlay(region: u32) -> Step {
+        let mut j = project().steps.remove(0);
+        j.region_ids = vec![region];
+        if let Task::Flat {
+            allowance,
+            insert_thickness,
+            ..
+        } = &mut j.task
+        {
+            *allowance = 0.0;
+            // Flush with the surface once glued in.
+            *insert_thickness = 2.0;
+        }
+        j
+    }
+
+    #[test]
+    fn what_is_cut_into_a_part_and_filled_again_is_carried_as_it_was_and_is_no_cut_now() {
+        // The tester's case: a flat inlay cut 2 into the part, then glued.
+        let p = with_shapes(vec![flat_inlay(30), glue_up()], vec![drawn_at(30, [36.0, 15.0, 42.0, 25.0])]);
+        let t = checked(&p);
+        let j = &t.models[0];
+        let drawn = j.drawn.as_ref().expect("the worst any drawn step took");
+        assert_eq!((drawn.found.most, drawn.step_id.as_str()), (2.0, "j"));
+        assert_eq!(j.end.cut_into, None, "filled again");
+        assert_eq!(t.steps[1].against[0].cut_into, None, "a glue-up takes nothing");
+        assert_eq!(thin_at(&t, 1, 39.0, 20.0).1, against::THIN_ON_PART | against::THIN_DRAWN);
+        assert_eq!(thin_at(&t, 2, 39.0, 20.0).1, against::THIN_ON_PART);
+    }
+
+    #[test]
+    fn a_cell_filled_again_forgets_the_step_that_cut_it() {
+        // A tied pocket a millimetre off cuts into the block's right wall;
+        // an inlay over it is glued in; a drawn pocket then cuts it again.
+        let p = with_shapes(vec![tied_pocket("off", 21, 0.0), flat_inlay(30), glue_up(), drawn_pocket("late", 30, 3.0) ],
+            vec![drawn_at(30, [33.0, 15.0, 38.0, 25.0])],
+        );
+        // The inserts stand proud, so the last pocket's rapids run into them:
+        // not what is looked at here.
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plate_with_pocket())]))).unwrap();
+        assert_eq!(thin_at(&t, 1, 35.5, 20.0).1, against::THIN_ON_PART | against::THIN_TIED);
+        assert!(thin_at(&t, 3, 35.5, 20.0).0.is_nan() || thin_at(&t, 3, 35.5, 20.0).0 > 0.0);
+        assert_eq!(thin_at(&t, 4, 35.5, 20.0).1, against::THIN_ON_PART | against::THIN_DRAWN);
+    }
+
+    #[test]
+    fn a_cell_cut_by_a_drawn_step_and_a_tied_one_stays_the_tied_ones_either_way() {
+        let drawn = drawn_at(22, [34.0, 15.0, 38.0, 25.0]);
+        for (first, second) in [
+            (drawn_pocket("drawn", 22, 1.0), tied_pocket("off", 21, 0.0)),
+            (tied_pocket("off", 21, 0.0), drawn_pocket("drawn", 22, 5.0)),
+        ] {
+            let order = (first.id.clone(), second.id.clone());
+            let t = checked(&with_shapes(vec![first, second], vec![drawn.clone()]));
+            assert_eq!(thin_at(&t, 2, 35.5, 20.0).1, against::THIN_ON_PART | against::THIN_TIED, "{order:?}");
+        }
+    }
+
+    #[test]
+    fn a_sloped_face_has_its_wood_left_apart_and_its_bit() {
+        use crate::model::fixtures::pocket_with_fillet;
+        let p = on_block(vec![]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, pocket_with_fillet())]))).unwrap();
+        let sloped = t.models[0].end.left_sloped.expect("wood over the slope");
+        assert!(sloped.most > 1.9 && sloped.most <= 4.0, "{sloped:?}");
+        assert!(sloped.at[0] > 15.0 && sloped.at[0] < 35.0, "{sloped:?}");
+        let (d, bits) = thin_at(&t, 0, 16.0, 20.0);
+        assert!(d > 0.0, "{d}");
+        assert_eq!(bits, against::THIN_ON_PART | against::THIN_SLOPED);
+        assert_eq!(thin_at(&t, 0, 25.0, 20.0).1, against::THIN_ON_PART);
+    }
+
+    #[test]
+    fn at_the_parts_edge_nothing_counts_as_cut_into() {
+        // The tester's case: a plate 6 high faced 4.06 down, 0.06 into its top.
+        let mut p = on_block(vec![lowered(4.06)]);
+        p.design.as_mut().unwrap().models[0].size[2] = 6.0;
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plain_plate(40.0, 30.0, 6.0))]))).unwrap();
+        let cut = t.models[0].end.cut_into.expect("0.06 into its top");
+        assert!((cut.most - 0.06).abs() < 1e-4, "{cut:?}");
+        // The plate covers 800 by 600 cells: all but the ring along its edge.
+        assert_eq!(t.models[0].cells, 800 * 600);
+        assert_eq!(cut.cells, 798 * 598);
+    }
+
+    #[test]
+    fn the_setting_counts_from_itself_and_not_from_a_hair_less() {
+        // A tied pocket whose shape's floor lies 0.05 below the part's, and 0.049.
+        for (floor, said) in [(5.95, true), (5.951, false)] {
+            let p = with_shapes(vec![tied_pocket("deep", 32, 0.0)], vec![shape_at(32, [16.0, 14.0, 34.0, 26.0], floor)]);
+            let t = checked(&p);
+            let cut = t.steps[0].against[0].cut_into;
+            assert_eq!(cut.is_some(), said, "{floor}: {cut:?}");
+            assert_eq!(t.steps[0].against[0].held.cut_into.is_some(), said, "{floor}");
+            let words = cut_into_said(&t.steps[0]);
+            assert_eq!(words.len(), said as usize, "{floor}");
+            if said {
+                assert_eq!(cut.unwrap().most, 0.05);
+                assert!(words[0].starts_with("Cuts into the part \"block.step\": up to 0.05 mm deep"), "{}", words[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_numbers_handed_on_are_rounded_and_the_sentence_says_them_as_a_woodworker_reads_them() {
+        let t = checked(&on_block(vec![tied_pocket("tied", 20, 0.05)]));
+        let left = t.models[0].end.left.unwrap();
+        let tenths = |v: f64, n: f64| ((v * n).round() / n - v).abs() < 1e-12;
+        assert!(tenths(left.area, 100.0) && tenths(left.at[0], 100.0) && tenths(left.most, 1e4), "{left:?}");
+        let cut = |most: f64, area: f64| Found {
+            most,
+            at: [35.075, 13.175],
+            area,
+            cells: 1,
+        };
+        assert_eq!(
+            cut_into_check("p", &cut(1.925, 112.63)),
+            "Cuts into the part \"p\": up to 1.93 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 113 mm²."
+        );
+        assert!(cut_into_check("p", &cut(4.0, 3.24)).ends_with("up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 3.2 mm²."));
+        assert!(cut_into_check("p", &cut(0.05, 0.05)).ends_with("over less than 0.1 mm²."));
+    }
+
+    #[test]
+    fn the_numbers_of_the_check_hang_on_nothing_of_the_stock_and_the_files_on_nothing_of_the_check() {
+        let mut p = on_block(vec![tied_pocket("tied", 20, 0.0), drawn_pocket("drawn", 0, 1.0), listed_trim(8.0)]);
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        let mut cache = Cache::default();
+        let first = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        // A file and a facing's height between two workings out of the stock: nothing is done again.
+        export(&p, &["drawn".to_string()], &mut cache).unwrap();
+        assert_eq!(cache.redone, 0);
+        starts_above(&p, "trim", &mut cache);
+        assert_eq!(cache.redone, 0);
+        assert_eq!(timeline_with(&p, &mut cache, Some(&maps)).unwrap(), first);
+        assert_eq!(cache.redone, 0);
+        // The same file and height as from a fresh start.
+        assert_eq!(
+            export(&p, &["drawn".to_string()], &mut cache).unwrap(),
+            export(&p, &["drawn".to_string()], &mut Cache::default()).unwrap()
+        );
+        assert_eq!(starts_above(&p, "trim", &mut cache), starts_above(&p, "trim", &mut Cache::default()));
+        // The setting changed: the check of the list is done again, and no
+        // file is made again. (A facing that takes its height from the list
+        // is made again whenever it is done again, as it always was.)
+        p.steps.pop();
+        timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        p.check.smallest = 0.3;
+        let (again, reports) = watched(|| timeline_with(&p, &mut cache, Some(&maps)).unwrap());
+        assert_eq!(cache.redone, 2);
+        assert!(of(&reports, Stage::Build).is_empty() && of(&reports, Stage::Plug).is_empty(), "{reports:?}");
+        assert_eq!(again, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap());
+    }
+
+    #[test]
+    fn the_list_taken_through_again_from_what_is_kept_is_as_from_a_fresh_start() {
+        let base = on_block(vec![tied_pocket("tied", 20, 0.0), drawn_pocket("drawn", 0, 1.0), drawn_pocket("more", 1, 0.5)]);
+        let maps = maps_of(&base, &[(1, plate_with_pocket())]);
+        let mut cache = Cache::default();
+        let mut p = base.clone();
+        let same = |p: &Project, cache: &mut Cache, maps: &Maps, what: &str| {
+            let kept = timeline_with(p, cache, Some(maps)).unwrap();
+            assert_eq!(kept, timeline_with(p, &mut Cache::default(), Some(maps)).unwrap(), "{what}");
+        };
+        same(&p, &mut cache, &maps, "first");
+        same(&p, &mut cache, &maps, "the same list twice");
+        if let Task::Pocket { depth, .. } = &mut p.steps[1].task {
+            *depth = 1.5;
+        }
+        same(&p, &mut cache, &maps, "a middle step edited");
+        p.steps[1].suppressed = true;
+        same(&p, &mut cache, &maps, "a step suppressed");
+        p.steps[1].suppressed = false;
+        same(&p, &mut cache, &maps, "and unsuppressed");
+        p.steps.push(drawn_pocket("appended", 1, 1.0));
+        same(&p, &mut cache, &maps, "a step appended");
+        same(&p, &mut cache, &Maps::default(), "the maps dropped");
+        same(&p, &mut cache, &maps, "and given again");
+        p.design.as_mut().unwrap().models[0].at = [6.0, 5.0];
+        let moved = maps_of(&p, &[(1, plate_with_pocket())]);
+        same(&p, &mut cache, &moved, "a part moved");
+    }
+
+    #[test]
+    fn a_list_longer_than_the_stocks_kept_resumed_where_none_is_kept_is_as_from_a_fresh_start() {
+        let mut steps = vec![tied_pocket("tied", 20, 0.0)];
+        for k in 0..KEPT_STOCKS + 2 {
+            let mut pocket = drawn_pocket(&format!("p{k}"), 1, 0.1 * (k + 1) as f64);
+            pocket.name = pocket.id.clone();
+            steps.push(pocket);
+        }
+        let mut p = on_block(steps);
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        let mut cache = Cache::default();
+        timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        if let Task::Pocket { depth, .. } = &mut p.steps[1].task {
+            *depth = 0.15;
+        }
+        let resumed = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, p.steps.len());
+        assert_eq!(resumed, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap());
+    }
+
+    #[test]
+    fn an_entry_that_changes_nothing_over_a_part_takes_what_it_had() {
+        // A small plate at the corner, and a pocket of the L, far from it.
+        let mut p = on_block(vec![drawn_pocket("far", 1, 1.0)]);
+        p.design.as_mut().unwrap().models[0].size = [10.0, 10.0, 10.0];
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plain_plate(10.0, 10.0, 8.0))]))).unwrap();
+        let fresh = against::compare(&Grid::of(&p).unwrap().block(), &maps_of(&p, &[(1, plain_plate(10.0, 10.0, 8.0))]).find(&p.design.as_ref().unwrap().models[0], Grid::of(&p).unwrap(), 10.0).unwrap(), 0.05).unwrap();
+        assert_eq!(t.steps[0].against[0].held, fresh);
+        assert_eq!(t.models[0].end, fresh);
+        let same = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+        assert!(same(&t.snapshots[1].against, &t.snapshots[0].against));
+        assert_eq!(t.snapshots[1].against_kinds, t.snapshots[0].against_kinds);
+    }
+
+    /// How long a list of 30 steps with 4 parts on a full board takes, from
+    /// a fresh start and resumed after its last step is edited, with and
+    /// without the check, and what the stocks kept weigh: `cargo test
+    /// --release -p inlay-core a_list_of_thirty_steps -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn a_list_of_thirty_steps_with_four_parts_takes_a_time_that_is_printed() {
+        let mut p = project();
+        p.base.thickness = 10.0;
+        let design = p.design.as_mut().unwrap();
+        design.width = 300.0;
+        design.height = 200.0;
+        design.regions = (0..30)
+            .map(|k| drawn_at(100 + k, [10.0 + 9.5 * k as f64, 10.0 + 6.0 * (k % 25) as f64, 18.0 + 9.5 * k as f64, 18.0 + 6.0 * (k % 25) as f64]))
+            .collect();
+        design.models = [[2.0, 2.0], [152.0, 2.0], [2.0, 102.0], [152.0, 102.0]]
+            .iter()
+            .enumerate()
+            .map(|(k, at)| PlacedModel {
+                size: [145.0, 95.0, 8.0],
+                ..part(k as u32 + 1, &format!("p{k}.step"), *at)
+            })
+            .collect();
+        p.steps = (0..30).map(|k| drawn_pocket(&format!("s{k}"), 100 + k, 0.5 + 0.1 * (k % 5) as f64)).collect();
+        p.validate().unwrap();
+        let plate = plain_plate(145.0, 95.0, 8.0);
+        let maps = maps_of(&p, &(1..=4).map(|id| (id, plate.clone())).collect::<Vec<_>>());
+        let timed = |p: &Project, cache: &mut Cache, check: Option<&Maps>| {
+            let start = std::time::Instant::now();
+            let t = timeline_with(p, cache, check).unwrap();
+            (start.elapsed(), t)
+        };
+        let (bare, _) = timed(&p, &mut Cache::default(), None);
+        let mut cache = Cache::default();
+        let (fresh, t) = timed(&p, &mut cache, Some(&maps));
+        assert!(t.models.iter().all(|m| m.unchecked.is_none()));
+        if let Task::Pocket { depth, .. } = &mut p.steps[29].task {
+            *depth = 1.2;
+        }
+        let (resumed, _) = timed(&p, &mut cache, Some(&maps));
+        assert_eq!(cache.redone, 1);
+        let mut bare_cache = Cache::default();
+        timed(&p, &mut bare_cache, None);
+        if let Task::Pocket { depth, .. } = &mut p.steps[29].task {
+            *depth = 1.3;
+        }
+        let (bare_resumed, _) = timed(&p, &mut bare_cache, None);
+        let kept: usize = cache
+            .outcomes
+            .values()
+            .filter_map(|o| o.after.as_ref())
+            .map(|w| w.map.z.len() * 4 + w.owner.len() + w.cut_by.len())
+            .sum();
+        let stocks = cache.outcomes.values().filter(|o| o.after.is_some()).count();
+        println!("{} by {} cells, 30 steps, 4 parts", t.grid.nx, t.grid.ny);
+        println!("without the check: {bare:?} from a fresh start, {bare_resumed:?} resumed");
+        println!("with the check: {fresh:?} from a fresh start, {resumed:?} resumed");
+        println!("{stocks} stocks kept: {:.1} MB", kept as f64 / 1e6);
+    }
+
+    /// How long one part is compared over a full board, and what a snapshot
+    /// weighs with the difference: `cargo test --release -p inlay-core
+    /// the_comparison_over_a_full_board -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn the_comparison_over_a_full_board_takes_a_time_that_is_printed() {
+        let grid = Grid::of_stock(300.0, 200.0);
+        let placed = PlacedModel {
+            size: [300.0, 200.0, 10.0],
+            ..part(1, "board.step", [0.0, 0.0])
+        };
+        let mut triangles = plain_plate(300.0, 200.0, 10.0);
+        triangles.extend(crate::model::fixtures::hill(100.0, 200).into_iter().map(|t| t.map(|q| [q[0] + 100.0, q[1] + 50.0, q[2]])));
+        let map = ModelMap::new(&triangles, &placed, grid, 18.0).unwrap();
+        let mut stock = grid.block();
+        for (k, z) in stock.z.iter_mut().enumerate() {
+            *z = -8.0 + 0.001 * (k % 7) as f32;
+        }
+        println!("{} by {} cells", grid.nx, grid.ny);
+        let start = std::time::Instant::now();
+        let compared = against::compare(&stock, &map, 0.05).unwrap();
+        println!("compared: {:?}, {:?}", start.elapsed(), compared.left.map(|f| f.cells));
+        let start = std::time::Instant::now();
+        let before = against::heights_over(&stock, &map);
+        let cut = against::cut_since(&before, &stock, &map, 0.05, |_| {});
+        println!("what a step cut into it: {:?}, {cut:?}", start.elapsed());
+        let stride = grid.nx.max(grid.ny).div_ceil(DISPLAY_CELLS);
+        let start = std::time::Instant::now();
+        let (worst, kinds) = against::thinned(&stock, &[&map], &[], 0.05, stride);
+        println!("thinned: {:?}, {} cells", start.elapsed(), worst.len());
+        let heights = worst.len() * (4 + 1 + 4 + 4);
+        let difference = worst.len() * 4 + kinds.len();
+        println!(
+            "a snapshot weighs {} bytes, {} of them the difference ({:.0} %)",
+            heights + difference,
+            difference,
+            100.0 * difference as f64 / (heights + difference) as f64
+        );
+    }
+
     /// What the work of `work` reports, with what it gives.
     fn watched<T>(work: impl FnOnce() -> T) -> (T, Vec<progress::Report>) {
         let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -2633,7 +3954,7 @@ mod tests {
         });
         p.validate().unwrap();
         let mut cache = Cache::default();
-        let (_, first) = watched(|| timeline_with(&p, &mut cache).unwrap());
+        let (_, first) = watched(|| timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap());
         every_cut_is_named(&first);
         assert_eq!(of(&first, Stage::Ahead), vec![2]);
         assert_eq!(of(&first, Stage::Build), vec![0, 2, 3]);
@@ -2642,7 +3963,7 @@ mod tests {
         // The inlay changed: the list is gone through again from the start.
         // The first facing's file is kept, and is still cut ahead.
         p.steps[0].name = "renamed".into();
-        let (_, again) = watched(|| timeline_with(&p, &mut cache).unwrap());
+        let (_, again) = watched(|| timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap());
         every_cut_is_named(&again);
         assert_eq!(of(&again, Stage::List), vec![0, 4]);
         assert_eq!(of(&again, Stage::Ahead), vec![2]);
@@ -2753,12 +4074,12 @@ mod tests {
         p.steps.push(glue_up());
         p.steps.push(listed_trim(8.0));
         let mut cache = Cache::default();
-        let (_, first) = watched(|| timeline_with(&p, &mut cache).unwrap());
+        let (_, first) = watched(|| timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap());
         assert_eq!(of(&first, Stage::Step), vec![0, 1, 2]);
 
         // Nothing changed: no step is done again. The files of the list are
         // still joined and written anew, and that is all that is said.
-        let (_, again) = watched(|| timeline_with(&p, &mut cache).unwrap());
+        let (_, again) = watched(|| timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap());
         assert!(
             again
                 .iter()
@@ -2772,7 +4093,7 @@ mod tests {
         if let Task::Facing { depth, .. } = &mut p.steps[2].task {
             *depth = 0.5;
         }
-        let (_, changed) = watched(|| timeline_with(&p, &mut cache).unwrap());
+        let (_, changed) = watched(|| timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap());
         assert_eq!(of(&changed, Stage::Step), vec![2]);
         assert_eq!(of(&changed, Stage::List), vec![2, 3]);
         assert_eq!(of(&changed, Stage::Build), vec![2]);
@@ -2788,19 +4109,19 @@ mod tests {
     fn what_a_step_was_last_generated_as_is_not_worked_out_again() {
         let mut p = crate::project::tests::sample_with_model_shapes();
         let mut cache = Cache::default();
-        let first = timeline_with(&p, &mut cache).unwrap();
+        let first = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert!(cache.redone > 0);
         let builds = cache.builds.len();
         let tie = p.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap();
         tie.built = [(10, [0.0, 9.0])].into();
         tie.built_stock = Some(12.0);
-        let again = timeline_with(&p, &mut cache).unwrap();
+        let again = timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert_eq!(cache.redone, 0);
         assert_eq!(cache.builds.len(), builds);
         assert_eq!(again, first);
         // What it cuts, changed: worked out again from it on.
         p.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().leave = 1.0;
-        timeline_with(&p, &mut cache).unwrap();
+        timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert!(cache.redone > 0);
     }
 }

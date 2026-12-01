@@ -6,6 +6,7 @@ import { createPace } from "./calls";
 import { rangeOf } from "../model/bodies";
 import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
 import { createGiven } from "../model/given";
+import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
 import type { FoundShape } from "./types";
 
@@ -112,18 +113,34 @@ const api: CoreApi = {
     const cuts = wasm.stepCuts(JSON.stringify(project), stepId);
     return cuts ? JSON.parse(cuts) : null;
   },
-  stockTimeline: (project) => {
-    const timeline = wasm.stockTimeline(JSON.stringify(project));
+  stockTimeline: (project, given) => {
+    const text = JSON.stringify(project);
+    // The maps of the parts the core lacks, first. A core older than the check has none to keep, and checks nothing.
+    const core = wasm as unknown as Record<string, unknown>;
+    const [lacking, make] = [core.modelMapsLacking, core.modelMap] as ((...args: unknown[]) => unknown)[];
+    if (typeof lacking === "function" && typeof make === "function") {
+      giveMaps(
+        project,
+        { lacking: () => JSON.parse(lacking(text) as string), make: (triangles, placed) => void make(triangles, JSON.stringify(placed), text) },
+        given,
+        (fingerprint, range, part) => trianglesAsked(fingerprint, range, part),
+      );
+    }
+    const timeline = wasm.stockTimeline(text);
     try {
       const info = JSON.parse(timeline.info);
       return {
         ...info,
         steps: info.steps.map((step: object, i: number) => ({ ...step, path: timeline.path(i) })),
-        snapshots: [...Array(info.steps.length + 1).keys()].map((i) => ({ heights: timeline.heights(i), owners: timeline.owners(i), unders: timeline.unders(i), floors: timeline.floors(i) })),
+        snapshots: snapshotsOf(timeline as unknown as TimelineSnapshots, info.steps.length),
       };
     } finally {
       timeline.free();
     }
+  },
+  modelMapsLacking: (project) => {
+    const lacking = (wasm as unknown as Record<string, unknown>).modelMapsLacking;
+    return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project)) as string) : [];
   },
   exportSteps: (project, stepIds) => JSON.parse(wasm.exportSteps(JSON.stringify(project), JSON.stringify(stepIds))),
   checkFit: (project, stepId) => {
