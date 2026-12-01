@@ -147,6 +147,8 @@ export interface AppState {
   timeline: Timeline | null;
   /** The point of the list the stock is shown at: 0 for the fresh stock, n for the stock after the nth entry. */
   timelineAt: number;
+  /** The stock's 3D view is coloured by its difference from the 3D models. Kept in the address. */
+  stockAgainst: boolean;
   stage: Stage;
   panelPage: PanelPage;
   /** The drawing is being edited (the screens' "Edit"): shapes are drawn, and clicks select shapes to move, resize or delete. */
@@ -244,6 +246,8 @@ export type Action =
   | { type: "setTimeline"; timeline: Timeline | null }
   /** Shows the stock at a point of the list. With `open`, the panel turns to the entry it is shown after, or to the list for the fresh stock. */
   | { type: "setTimelineAt"; at: number; open?: boolean }
+  /** Ticks the stock's 3D view to be coloured by its difference from the 3D models, or not. */
+  | { type: "setStockAgainst"; on: boolean }
   | { type: "setPanelPage"; page: PanelPage }
   /** Brings in a drawing: onto the stock beside what is there, or in place of it. */
   | { type: "addDrawing"; design: Design; replace: boolean }
@@ -298,6 +302,7 @@ export const initial: AppState = {
   output: null,
   timeline: null,
   timelineAt: 0,
+  stockAgainst: false,
   stage: "drawing",
   panelPage: "list",
   arranging: false,
@@ -400,6 +405,7 @@ function step(state: AppState, action: Action): AppState {
         output: null,
         timeline: null,
         timelineAt: 0,
+        stockAgainst: false,
         stage: "drawing",
         restore: null,
         stockAt: null,
@@ -545,6 +551,8 @@ function step(state: AppState, action: Action): AppState {
           action.timeline?.result?.steps.length ?? 0,
         ),
       };
+    case "setStockAgainst":
+      return state.stockAgainst === action.on ? state : { ...state, stockAgainst: action.on };
     case "setPanelPage":
       return { ...state, panelPage: action.page };
     case "setTimelineAt": {

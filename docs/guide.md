@@ -60,7 +60,7 @@ open, what the large area shows, the folder or tool shown, the settings page.
 | `#/p/<project>/tools`, `/export` | The panel's Tools or Export page |
 | `#/p/<project>/step/<step>` | An inlay or operation |
 | `…/pocket`, `/plug`, `/fit` | That step's part in 3D, or its fit |
-| `…/stock/<n>` | The stock after the nth entry of the list |
+| `…/stock/<n>`, `/against` | The stock after the nth entry of the list, and with it coloured by its difference from the 3D models |
 | `#/new` | A new project, until it has a drawing |
 | `#/projects`, `/unfiled`, `/in/<folder>/<folder>` | The Projects tab and the folder shown |
 | `#/tools`, `#/tools/<tool>` | The tool list, or a tool's sheet |
@@ -1027,6 +1027,16 @@ a slider: pick a line to see the stock after it, or step through with the arrows
 the buttons is what happened at the line that is shown. The view keeps its angle while you
 step. "Show tool path" draws the path of the line that is shown, with the line numbers of
 its file.
+
+Where a part of a 3D model is checked, **Against the model** colours the stock by how it
+differs from the part at the line shown: blue where wood is left, violet where it is left
+on a sloped or curved face (nothing cuts those yet), red where a step tied to the model
+cut into the part, yellow where a drawn step did, as an inlay or an engraving over it.
+The stronger the colour, the more: from the smallest difference said (0.05 mm unless the
+project sets another) up to 0.5 mm, or twice the smallest where that is more. The glued-in
+wood of a plug or an insert is coloured on its top too. The legend names the colours, and
+pointing at the board reads the number there, such as "left 0.30 mm". The tick is in the
+address, as `…/stock/<n>/against`.
 
 - A plug is put where the fit check puts it: turned over and lowered until it touches.
   The line under the buttons says how far it stands above the surface, and how much
