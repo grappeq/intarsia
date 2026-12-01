@@ -157,9 +157,18 @@ Found while the 3D work was tried, older than it:
   place a finishing lap can, older than this and left. It was first taken for a fault of the passes that clear
   what a larger tool left, which it is not: those take no more than the stepdown, and the
   deep moves seen in them go down through air.
-- A V-carve on an outline that is nearly degenerate can fail inside the library that
-  finds the middle of a shape, and not fail on the next run of the same project. It was
-  seen on shapes made at random, not on a drawing.
+- A V-carve on an outline that rounding to a thousandth of a millimetre breaks gave a
+  different file from run to run and could cut outside the shape. Since 2026-12-01 such
+  an outline is mended or refused with its place, and a build is the same every time.
+  It was seen on shapes made at random, not on a drawing. Left: a hairline cut, at most
+  some 0.06 mm², across a slit or a spike about a thousandth wide; minutes of work on an
+  outline of thousands of long hairs; a middle line with stretches missing, which would
+  leave wood uncut, is not seen by the check; and whether a very fine cluster is refused
+  can go by its place on the grid.
+- Not decided: whether a step whose plug cannot be carved should say so on its row and
+  hold back its pocket's file, where today it gives the pocket's file; and whether a
+  mended outline or a piece left out for being narrower than a thousandth should be said
+  in a note, where today nothing is said.
 
 ## 3D machining from a model
 
