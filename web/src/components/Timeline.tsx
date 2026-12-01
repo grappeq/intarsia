@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Built, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
 import { aboveOrBelow, fmt, isByHand, stepColor, stockColor } from "../state/model";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
@@ -7,6 +7,7 @@ import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
+import { againstAt, hasAgainst } from "../model/againstSeen";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
 function troubled(step: TimelineStep): boolean {
@@ -140,7 +141,7 @@ function noFile(project: Project, thickness: number): Built {
 
 /** The stock in 3D at one point of the list, with the list to step through above it. */
 export function TimelineView({ timeline, result }: { timeline: Timeline; result: StockTimeline }) {
-  const { project, timelineAt, panelPage, activeStepId } = useApp();
+  const { project, timelineAt, panelPage, activeStepId, stockAgainst } = useApp();
   const dispatch = useDispatch();
   const { busy, task, workOut } = useWorkOut();
   // While the panel is on what to export, it stays there to be looked through.
@@ -181,6 +182,11 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       path: shown?.path ?? NO_PATH,
     };
   }, [result, at, made]);
+
+  // The tick box is where the stock was held against a part; what it colours is the difference at the point shown.
+  const checked = useMemo(() => hasAgainst(result), [result]);
+  const onAgainst = useCallback((on: boolean) => dispatch({ type: "setStockAgainst", on }), [dispatch]);
+  const seen = againstAt(result, at);
 
   // The panel follows to the entry shown, unless it stays.
   const go = (to: number) => dispatch({ type: "setTimelineAt", at: to, open: !stay });
@@ -264,6 +270,11 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         keepCamera={camera.current}
         simulatedCell={result.simulatedCell}
         parts={parts}
+        againstOn={stockAgainst}
+        onAgainst={checked ? onAgainst : undefined}
+        difference={seen?.difference}
+        differenceKinds={seen?.kinds}
+        smallest={result.smallest}
       />
     </div>
   );

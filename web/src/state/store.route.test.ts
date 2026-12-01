@@ -78,6 +78,29 @@ describe("the page loaded at an address", () => {
     expect(formatRoute(routeOf(worked))).toBe(`#/p/${open.id}/stock/0`);
   });
 
+  it("comes back to the colours of the stock the address names, and writes them while there is a part to colour", () => {
+    const open = project();
+    const state = loaded(open, at(open, { stage: "timeline", at: 1, against: true }));
+    expect(state).toMatchObject({ stage: "timeline", timelineAt: 1, stockAgainst: true });
+    expect(formatRoute(routeOf(state))).toBe(`#/p/${open.id}/stock/1/against`);
+    // Worked out for a project with no part checked: the tick is not shown, and the address says nothing of it.
+    const none = { steps: [{}, {}], models: [], snapshots: [{}, {}, {}] } as unknown as NonNullable<AppState["timeline"]>["result"];
+    const plain = run(state, { type: "setTimeline", timeline: { project: state.project, result: none, errors: [] } });
+    expect(formatRoute(routeOf(plain))).toBe(`#/p/${open.id}/stock/1`);
+    const parts = { steps: [{}, {}], models: [{ unchecked: null }], snapshots: [{}, { against: new Float32Array(4) }, {}] } as unknown as NonNullable<AppState["timeline"]>["result"];
+    const checked = run(state, { type: "setTimeline", timeline: { project: state.project, result: parts, errors: [] } });
+    expect(formatRoute(routeOf(checked))).toBe(`#/p/${open.id}/stock/1/against`);
+    // The tick box, and a project opened afterwards.
+    const off = run(checked, { type: "setStockAgainst", on: false });
+    expect(off).toMatchObject({ stockAgainst: false });
+    // Where it changes nothing the state is the same one.
+    expect(run(off, { type: "setStockAgainst", on: false })).toBe(off);
+    const on = run(off, { type: "setStockAgainst", on: true });
+    expect(on.stockAgainst).toBe(true);
+    expect(run(on, { type: "setStockAgainst", on: true })).toBe(on);
+    expect(run(checked, { type: "openProject", project: project() }).stockAgainst).toBe(false);
+  });
+
   it("starts at the open project's list without one", () => {
     const open = project();
     expect(formatRoute(routeOf(loaded(open, null)))).toBe(`#/p/${open.id}`);

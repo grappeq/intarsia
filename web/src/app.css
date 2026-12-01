@@ -6262,3 +6262,9 @@ button.check-line[aria-expanded="true"] {
 .file-facts {
   margin: 2px 0 6px;
 }
+.against-legend .swatch {
+  height: 10px;
+}
+.against-legend .swatch.ramp {
+  width: 36px;
+}

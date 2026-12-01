@@ -5,12 +5,10 @@ import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { isHole, openSurface } from "./holes";
 import type { Shown } from "../model/shown";
+import { againstColour, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
 /** The colour of a 3D model's part in the stock: apart from every wood. */
 const PART = "#5b7ea3";
-
-/** Most vertices per side of the displayed surface; finer height maps are thinned for display only. */
-const MAX_DISPLAY = 600;
 
 /** The wood's colour when none is given. */
 const WOOD = "#dcbd8e";
@@ -71,10 +69,20 @@ interface Props {
    * as long as nothing of it changes (`useShownParts`), since the view is made anew when it does.
    */
   parts?: Shown[];
+  /**
+   * The tick box "Against the model", shown where the stock was held against parts: whether it is ticked, and what it is set to.
+   * Without `onAgainst` there is no tick box and the wood is drawn as it is.
+   */
+  againstOn?: boolean;
+  onAgainst?: (on: boolean) => void;
+  /** The difference from the parts at this point of the list, per cell of `preview`'s grid (see `StockTimeline.snapshots`), and the smallest said, mm. */
+  difference?: Float32Array;
+  differenceKinds?: Uint8Array;
+  smallest?: number;
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell, parts }: Props) {
+export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -97,6 +105,13 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
 
   // Another file's path starts whole.
   useEffect(() => setUpTo(null), [preview.path]);
+
+  // The difference as it is drawn, and found again under the pointer; none where this point of the list has none.
+  const least = saidSmallest(smallest);
+  const against = useMemo(
+    () => (againstOn && onAgainst ? thinAgainst(difference, differenceKinds, preview.nx, preview.ny, displayStep(preview.nx, preview.ny)) : null),
+    [againstOn, onAgainst, difference, differenceKinds, preview.nx, preview.ny],
+  );
 
   const count = preview.path.length / PIECE;
   const shownMoves = upTo === null ? count : Math.min(upTo, count);
@@ -161,7 +176,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       controls.update();
     };
 
-    const stock = buildStock(preview, thickness, color, owners, colors, below);
+    const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least);
     scene.add(stock);
     stockGroup.current = stock;
     // The parts of the 3D models, where they lie in the stock: drawn over the wood whatever is in front of them, as something
@@ -257,14 +272,19 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     const pointer = new THREE.Vector2();
     const onMove = (e: PointerEvent) => {
       readout.style.display = "none";
-      if (!dimensionsOn.current || e.buttons !== 0) return;
+      if ((!dimensionsOn.current && !against) || e.buttons !== 0) return;
       const box = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
       raycaster.setFromCamera(pointer, camera);
       const { origin, direction } = raycaster.ray;
       const hit = surfaceHit(preview, origin.toArray() as Vec3, direction.toArray() as Vec3);
       if (!hit) return;
-      readout.textContent = `X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`;
+      const said: string[] = [];
+      if (dimensionsOn.current) said.push(`X ${hit.x.toFixed(1)}   Y ${hit.y.toFixed(1)}   Z ${hit.z === 0 ? "0, surface" : hit.z.toFixed(2)}`);
+      const off = against ? againstText(cellAt(against, preview.cell, hit.x, hit.y)) : null;
+      if (off) said.push(off);
+      if (said.length === 0) return;
+      readout.textContent = said.join("   ");
       // Beside the cursor, flipped to its other side near the right and bottom edges.
       const [x, y] = [e.clientX - box.left, e.clientY - box.top];
       const flipX = x > box.width - 190 ? "translate(-100%, 0) translate(-14px, 0)" : "translate(14px, 0)";
@@ -312,7 +332,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       stockGroup.current = null;
       modelGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, colors, keepCamera, parts]);
+  }, [preview, thickness, color, owners, below, colors, keepCamera, parts, against, least]);
 
   useEffect(() => {
     modelOn.current = showModel;
@@ -373,6 +393,26 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
             <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} />
             Show the model
           </label>
+        )}
+        {onAgainst && (
+          <label className="check">
+            <input type="checkbox" checked={againstOn} onChange={(e) => onAgainst(e.target.checked)} />
+            Against the model
+          </label>
+        )}
+        {onAgainst && againstOn && against && (
+          <ul className="path-legend against-legend" aria-label="Colours of the difference from the model">
+            {legendEntries().map((entry) => (
+              <li key={entry.kind}>
+                <span className="swatch" style={{ background: entry.colour }} />
+                {entry.label}
+              </li>
+            ))}
+            <li>
+              <span className="swatch ramp" style={{ background: `linear-gradient(90deg, ${legendRamp(color).from}, ${legendRamp(color).to})` }} />
+              {legendScale(least)}
+            </li>
+          </ul>
         )}
         {showPath && (
           <>
@@ -516,7 +556,7 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string): Di
   return { group, labels };
 }
 
-/** The cut surface plus the four sides of the board. */
+/** The cut surface plus the four sides of the board. With `against`, the wood is coloured by the difference from the parts (`againstColour`). */
 function buildStock(
   preview: PocketPreview,
   thickness: number,
@@ -524,6 +564,8 @@ function buildStock(
   owners?: Uint8Array,
   palette?: string[],
   below?: { unders: Float32Array; floors: Float32Array },
+  against?: AgainstMap,
+  smallest?: number,
 ): THREE.Group {
   // Cut surfaces are drawn darker the deeper they lie; the sides a shade darker than the top.
   const top = new THREE.Color(color);
@@ -532,7 +574,7 @@ function buildStock(
   const woods = (palette && palette.length > 0 ? palette : [color]).map((c, i) => (i === 0 ? top : new THREE.Color(c)));
   const deeps = woods.map((w) => w.clone().multiplyScalar(0.45));
   const { nx, ny, cell, heights } = preview;
-  const step = Math.max(1, Math.ceil(Math.max(nx, ny) / MAX_DISPLAY));
+  const step = displayStep(nx, ny);
   const dx = Math.ceil(nx / step);
   const dy = Math.ceil(ny / step);
 
@@ -579,6 +621,7 @@ function buildStock(
   const positions = new Float32Array(dx * dy * 3);
   const colors = new Float32Array(dx * dy * 3);
   const colour = new THREE.Color();
+  const blend = new THREE.Color();
   for (let j = 0; j < dy; j++) {
     for (let i = 0; i < dx; i++) {
       const k = j * dx + i;
@@ -586,6 +629,10 @@ function buildStock(
       const of = lifted(k) ? 0 : wood[k];
       positions.set([xAt(i), yAt(j), height], k * 3);
       colour.copy(woods[of]).lerp(deeps[of], lowest < 0 && height < 0 ? Math.min(1, height / lowest) * 0.85 : 0);
+      // Where the wood differs from a part, the colour of the difference is laid over it; elsewhere it is as it was.
+      // Not under glued-in wood drawn as a body: the difference is of its top, which is coloured there.
+      const said = against && against.dx === dx && against.dy === dy && !lifted(k) ? againstColour(against.diff[k], against.bits[k], smallest) : null;
+      if (said) colour.lerp(blend.set(said.colour), said.mix);
       colors.set([colour.r, colour.g, colour.b], k * 3);
     }
   }
@@ -634,7 +681,7 @@ function buildStock(
   const sideMaterial = new THREE.MeshStandardMaterial({ color: side, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, ...behind });
   group.add(new THREE.Mesh(sides, sideMaterial));
   if (rims.length > 0) group.add(new THREE.Mesh(walls, sideMaterial));
-  if (bodies) group.add(buildBodies({ dx, dy, z, wood, under, lowest, xAt, yAt, woods, deeps, behind }));
+  if (bodies) group.add(buildBodies({ dx, dy, z, wood, under, lowest, xAt, yAt, woods, deeps, behind, against: against && against.dx === dx && against.dy === dy ? against : undefined, smallest }));
   return group;
 }
 
@@ -657,8 +704,12 @@ function buildBodies(grid: {
   woods: THREE.Color[];
   deeps: THREE.Color[];
   behind: object;
+  /** The difference from the parts, where it is drawn: the tops of the bodies are coloured by it as the board is. */
+  against?: AgainstMap;
+  smallest?: number;
 }): THREE.Mesh {
-  const { dx, dy, z, wood, under, lowest, xAt, yAt, woods, deeps } = grid;
+  const { dx, dy, z, wood, under, lowest, xAt, yAt, woods, deeps, against, smallest } = grid;
+  const blend = new THREE.Color();
   // A gap under this is none: the wood sits on what is beside it.
   const GAP = 0.05;
   const positions: number[] = [];
@@ -672,7 +723,7 @@ function buildBodies(grid: {
   };
 
   // What each square of the grid is drawn as: the wood it is in, how high its top is at each corner, and how low its edge goes.
-  type Square = { of: number; tops: number[]; feet: number[]; hovers: boolean };
+  type Square = { of: number; tops: number[]; feet: number[]; hovers: boolean; ks: number[] };
   const squares: (Square | null)[] = new Array((dx - 1) * (dy - 1)).fill(null);
   const at = (i: number, j: number) => (i < 0 || j < 0 || i >= dx - 1 || j >= dy - 1 ? null : squares[j * (dx - 1) + i]);
   for (let j = 0; j < dy - 1; j++) {
@@ -696,6 +747,7 @@ function buildBodies(grid: {
       squares[j * (dx - 1) + i] = {
         of,
         hovers,
+        ks,
         tops: ks.map((k) => (wood[k] > 0 ? z[k] : hovers ? top : z[k])),
         // The underside at each corner: the wood's own there, else the lowest of the square.
         feet: ks.map((k) => (wood[k] > 0 && !Number.isNaN(under[k]) ? under[k] : lowest)),
@@ -710,7 +762,12 @@ function buildBodies(grid: {
       const xs = [xAt(i), xAt(i + 1), xAt(i + 1), xAt(i)];
       const ys = [yAt(j), yAt(j), yAt(j + 1), yAt(j + 1)];
       const shade = (height: number) => colour.copy(woods[square.of]).lerp(deeps[square.of], lowest < 0 && height < 0 ? (height / lowest) * 0.85 : 0);
-      for (const c of [0, 1, 3, 1, 2, 3]) push(xs[c], ys[c], square.tops[c], shade(square.tops[c]));
+      for (const c of [0, 1, 3, 1, 2, 3]) {
+        const top = shade(square.tops[c]);
+        const said = against ? againstColour(against.diff[square.ks[c]], against.bits[square.ks[c]], smallest) : null;
+        if (said) top.lerp(blend.set(said.colour), said.mix);
+        push(xs[c], ys[c], square.tops[c], top);
+      }
       // The underside, seen from below and through a gap: a shade darker, as it lies in shadow.
       const belly = corner.copy(woods[square.of]).multiplyScalar(0.6);
       for (const c of [0, 3, 1, 1, 3, 2]) push(xs[c], ys[c], Math.min(square.feet[c], square.tops[c]), belly);

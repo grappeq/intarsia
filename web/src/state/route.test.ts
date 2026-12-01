@@ -10,6 +10,7 @@ const place = (change: Partial<Place> = {}): Place => ({
   stage: "drawing",
   panelPage: "list",
   timelineAt: 0,
+  stockAgainst: false,
   stockAt: null,
   restore: null,
   project: { id: "p1", design: {}, steps: [{ id: "s1" }, { id: "s2" }] },
@@ -36,6 +37,8 @@ const ADDRESSES: [string, Route][] = [
   ["#/p/p1/stock/0", design({ stage: "timeline", at: 0 })],
   ["#/p/p1/export/stock/2", design({ panel: "export", stage: "timeline", at: 2 })],
   ["#/p/p1/step/s2/stock/2", design({ step: "s2", stage: "timeline", at: 2 })],
+  ["#/p/p1/stock/0/against", design({ stage: "timeline", at: 0, against: true })],
+  ["#/p/p1/export/stock/2/against", design({ panel: "export", stage: "timeline", at: 2, against: true })],
   ["#/projects", { view: "projects", scope: { kind: "all" } }],
   ["#/projects/unfiled", { view: "projects", scope: { kind: "unfiled" } }],
   ["#/projects/in/Gifts/Christmas", { view: "projects", scope: { kind: "folder", path: "Gifts/Christmas" } }],
@@ -84,6 +87,13 @@ describe("an address", () => {
     expect(parseRoute("#/p/p1/stock")).toEqual(design({ stage: "timeline", at: 0 }));
     expect(parseRoute("#/p/p1/stock/-1")).toEqual(design({ stage: "timeline", at: 0 }));
     expect(parseRoute("#/p/p1/stock/1e3")).toEqual(design({ stage: "timeline", at: 0 }));
+    // The tick is the third part of the stock's address, and only that word; the stock's own is read whatever follows.
+    expect(parseRoute("#/p/p1/stock/2/against/")).toEqual(design({ stage: "timeline", at: 2, against: true }));
+    expect(parseRoute("#/p/p1/stock/2/against/more")).toEqual(design({ stage: "timeline", at: 2, against: true }));
+    expect(parseRoute("#/p/p1/stock/2/nonsense")).toEqual(design({ stage: "timeline", at: 2 }));
+    expect(parseRoute("#/p/p1/stock/-1/against")).toEqual(design({ stage: "timeline", at: 0, against: true }));
+    expect(parseRoute("#/p/p1/against")).toEqual(design());
+    expect(parseRoute("#/p/p1/step/s1/against")).toEqual(design({ step: "s1" }));
     expect(parseRoute("#/projects/in")).toEqual({ view: "projects", scope: { kind: "all" } });
     expect(parseRoute("#/projects/in/a//b")).toEqual({ view: "projects", scope: { kind: "all" } });
     expect(parseRoute("#/projects/elsewhere")).toEqual({ view: "projects", scope: { kind: "all" } });
@@ -140,6 +150,21 @@ describe("where the page is", () => {
     expect(routeOf(place({ stage: "timeline", timelineAt: 2 }))).toEqual(design({ stage: "timeline", at: 2 }));
     expect(routeOf(place({ stage: "timeline", timelineAt: 1, activeStepId: "s1" }))).toEqual(design({ step: "s1", stage: "timeline", at: 1 }));
     expect(routeOf(place({ stage: "timeline", timelineAt: 2, project: { id: "p1", design: {}, steps: [] } }))).toEqual(design());
+  });
+
+  it("says the stock is coloured by its difference from the models, while the list is worked out for parts or not worked out yet", () => {
+    const ticked = place({ stage: "timeline", timelineAt: 2, stockAgainst: true });
+    // Not worked out yet: a reload comes back to the tick.
+    expect(routeOf(ticked)).toEqual(design({ stage: "timeline", at: 2, against: true }));
+    const snapshot = { steps: [{}, {}], snapshots: [{ against: new Float32Array(4) }] };
+    expect(routeOf({ ...ticked, timeline: { result: snapshot } })).toEqual(design({ stage: "timeline", at: 2, against: true }));
+    // Worked out with no difference at any point, a part said to be checked or not: nothing to colour, so the tick is not in the address.
+    for (const result of [{ steps: [{}, {}] }, { steps: [{}, {}], models: [] }, { steps: [{}, {}], models: [{ unchecked: null }], snapshots: [{}, { against: new Float32Array(0) }] }]) {
+      expect(routeOf({ ...ticked, timeline: { result } }), JSON.stringify(result)).toEqual(design({ stage: "timeline", at: 2 }));
+    }
+    // Not on the stock, not in the address.
+    expect(routeOf(place({ stockAgainst: true }))).toEqual(design());
+    expect(routeOf(place({ stage: "timeline", timelineAt: 2, project: { id: "p1", design: {}, steps: [] }, stockAgainst: true }))).toEqual(design());
   });
 
   it("is the folder shown, the tool shown, or a settings page", () => {
@@ -206,6 +231,17 @@ describe("going to a route", () => {
     expect(applyRoute(empty, design({ stage: "timeline", at: 1 }))).toMatchObject({ stage: "drawing", timelineAt: 0 });
   });
 
+  it("ticks the stock's colours as the address says, and unticks them with an address that does not", () => {
+    expect(applyRoute(place(), design({ stage: "timeline", at: 1, against: true }))).toMatchObject({ stage: "timeline", timelineAt: 1, stockAgainst: true });
+    const ticked = place({ stockAgainst: true });
+    expect(applyRoute(ticked, design({ stage: "timeline", at: 1 }))).toMatchObject({ stage: "timeline", stockAgainst: false });
+    // Another place leaves the tick as it was: the stock is come back to as it was left.
+    expect(applyRoute(ticked, design({ step: "s1" }))).toMatchObject({ stage: "drawing", stockAgainst: true });
+    // A project with no list shows the drawing, and the tick is not taken.
+    const empty = place({ project: { id: "p1", design: {}, steps: [] } });
+    expect(applyRoute(empty, design({ stage: "timeline", at: 1, against: true }))).toMatchObject({ stage: "drawing", stockAgainst: false });
+  });
+
   it("keeps the point named in mind until the stock is worked out, the fresh stock too", () => {
     // Not worked out yet: working it out would otherwise show the end of the list.
     expect(applyRoute(place(), design({ stage: "timeline", at: 0 }))).toMatchObject({ stage: "timeline", timelineAt: 0, stockAt: 0 });
@@ -268,6 +304,9 @@ describe("the browser's history", () => {
       [design({ step: "s1", stage: "pocket" }), design({ step: "s1", stage: "fit" })],
       [design({ stage: "timeline", at: 1 }), design({ stage: "timeline", at: 2 })],
       [design({ step: "s1", stage: "timeline", at: 1 }), design({ step: "s1" })],
+      // Ticking the colours of the stock, and going on through the list with them.
+      [design({ stage: "timeline", at: 1 }), design({ stage: "timeline", at: 1, against: true })],
+      [design({ stage: "timeline", at: 1, against: true }), design({ stage: "timeline", at: 2, against: true })],
       [design({ project: null }), design({ project: "p1" })],
     ];
     for (const [a, b] of pairs) expect(sameEntry(a, b), `${formatRoute(a)} → ${formatRoute(b)}`).toBe(true);
