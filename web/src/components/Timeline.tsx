@@ -10,7 +10,7 @@ import { useShownParts } from "../model/useOutlines";
 import { againstAt, hasAgainst } from "../model/againstSeen";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
-function troubled(step: TimelineStep): boolean {
+export function troubled(step: TimelineStep): boolean {
   return step.errors.length > 0 || step.problems.length > 0 || step.warnings.length > 0;
 }
 
@@ -44,7 +44,7 @@ const inHand = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: "near
 const ROW_TEXT = { kept: "Kept", done: "Done", now: "In hand", wait: "Waiting" } as const;
 
 /** What is wrong with a step, in a few words. */
-function summary(step: TimelineStep): string {
+export function summary(step: TimelineStep): string {
   if (step.errors.length > 0) return "could not be done";
   const parts: string[] = [];
   if (step.problems.length > 0) parts.push(`${step.problems.length} problem${step.problems.length === 1 ? "" : "s"} while cutting`);

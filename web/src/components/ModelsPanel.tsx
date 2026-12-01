@@ -12,16 +12,20 @@ import { CHECK_MARKS, unreadMark } from "../model/marks";
 import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, removeModel, SIDES, stoodOn, tidyTurn, turnedTo, withModel } from "../model/place";
 import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines, useParts } from "../model/useOutlines";
+import { cardOf, goActions, type Card, type Go } from "../model/partCard";
+import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { fmt } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { NumberField } from "./NumberField";
+import { useWorkOut } from "./Timeline";
 
 const mm = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The parts of the 3D models placed in the stock: where each lies, which side is up, and what the core says of how it sits. */
 export function ModelsSection({ design, heading: Heading = "h2" }: { design: Design; heading?: "h2" | "h3" }) {
-  const { project, tools } = useApp();
+  const { project, tools, timeline, arranging, activeStepId } = useApp();
   const dispatch = useDispatch();
+  const { busy, calledOff, workOut } = useWorkOut();
   const checks = useModelChecks(project);
   const outlines = useOutlines(design.models);
   const parts = useParts(design.models);
@@ -159,6 +163,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
             </button>
           </div>
           <ShapesLine design={design} model={model} margin={margin} noted={featureNotes.get(model)} writing={writing.includes(model.id)} canWrite={parts.has(model.fingerprint)} write={() => rewrite(model, "shapes")} />
+          <CardLines card={cardOf(timeline, project, model, calledOff)} busy={busy} workOut={() => workOut()} go={(go) => goActions(go, { arranging, activeStepId }).forEach(dispatch)} />
           {(unreadMark(outlines.get(model.id)) || (checks.get(model.id) ?? []).length > 0) && (
             <p className="model-marks" role="status">
               {unreadMark(outlines.get(model.id)) && <span className="mark warn">{unreadMark(outlines.get(model.id))}</span>}
@@ -171,7 +176,61 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
           )}
         </div>
       ))}
+      <NumberField
+        deferred
+        label="Smallest difference said"
+        unit="mm"
+        min={SMALLEST_SAID_RANGE[0]}
+        max={SMALLEST_SAID_RANGE[1]}
+        hint={`From ${fmt(SMALLEST_SAID_RANGE[0])} to ${fmt(SMALLEST_SAID_RANGE[1])} mm. Wood left or a cut into a part under this is not said`}
+        value={smallestSaid(project)}
+        onChange={(v) => v !== undefined && dispatch({ type: "editDrawing", update: (p) => withSmallestSaid(p, v) })}
+      />
     </section>
+  );
+}
+
+/** What the list came to for a part: a few short facts. A line that leads somewhere is a button, to the stock with the colours on or to the shapes lit in the drawing. */
+function CardLines({ card, busy, workOut, go }: { card: Card; busy: boolean; workOut: () => void; go: (to: Go) => void }) {
+  if (card.state === "nothing") return null;
+  if (card.state === "notWorked" || card.state === "calledOff" || card.state === "failed" || card.state === "stale") {
+    return (
+      <p className="model-marks model-said">
+        <span className={card.state === "failed" ? "mark warn" : "muted"} title={card.state === "failed" ? card.title : undefined}>
+          {card.text}
+        </span>
+        <button type="button" className="link" disabled={busy} onClick={workOut}>
+          {busy ? "Working…" : card.action}
+        </button>
+      </p>
+    );
+  }
+  if (card.state === "unchecked") {
+    return (
+      <p className="model-marks model-said">
+        <span className="mark warn" title={card.title}>
+          {card.text}
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p className="model-marks model-said">
+      {card.lines.map((line) => {
+        const text = line.tone === "check" ? `▲ ${line.text}` : line.text;
+        const className = line.tone === "check" ? "mark warn" : line.tone === "quiet" ? "muted" : "";
+        const to = line.go;
+        return to ? (
+          <button key={line.key} type="button" className={`link ${className}`.trim()} title={line.title} onClick={() => go(to)}>
+            {text}
+          </button>
+        ) : (
+          <span key={line.key} className={className} title={line.title}>
+            {text}
+          </span>
+        );
+      })}
+    </p>
   );
 }
 

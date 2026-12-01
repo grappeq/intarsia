@@ -37,7 +37,7 @@ interface Cut {
 type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; seat: string; notes: string[]; warnings: string[]; at: number };
 
 /** Everything there is to cut and to do, in the order to do it: a part is cut before the glue-up that needs it. */
-function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
+export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
   const out: Row[] = [];
   const shown = new Set<string>();
   const part = (inlayId: string) => {

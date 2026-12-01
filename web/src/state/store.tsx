@@ -675,11 +675,15 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         // The drawing goes back, and with it the inlays a deleted shape took along. What was done to inlays since stays:
         // an inlay keeps its present settings, and one made since is kept where its shapes are still in the drawing.
-        project: {
-          ...state.project,
-          design: other.design,
-          steps: stepsAfterUndo(state.project.steps, other),
-        },
+        // The smallest difference said is changed as the drawing is, and goes back with it.
+        project: withCheckOf(
+          {
+            ...state.project,
+            design: other.design,
+            steps: stepsAfterUndo(state.project.steps, other),
+          },
+          other,
+        ),
         undo: action.type === "undoDrawing" ? rest : kept,
         redo: action.type === "undoDrawing" ? kept : rest,
         lastEdit: null,
@@ -692,6 +696,13 @@ function step(state: AppState, action: Action): AppState {
       });
     }
   }
+}
+
+/** The project with the check settings `other` has; where it has none, the project has no `check` key at all. */
+function withCheckOf(project: Project, other: Project): Project {
+  if (project.check === other.check) return project;
+  const { check: _gone, ...rest } = project;
+  return other.check === undefined ? rest : { ...rest, check: other.check };
 }
 
 /**

@@ -165,3 +165,22 @@ describe("going to an address while the page is open", () => {
     expect(other).toMatchObject({ restore: null, activeStepId: null, stage: "drawing" });
   });
 });
+
+describe("the smallest difference said, undone with the drawing", () => {
+  it("goes back with Undo and comes again with Redo, as one step of the drawing", async () => {
+    const { withSmallestSaid } = await import("../model/smallest");
+    const open = project();
+    const state = loaded(open, null);
+    const changed = run(state, { type: "editDrawing", update: (p) => withSmallestSaid(p, 0.2) });
+    expect(changed.project.check).toEqual({ smallest: 0.2 });
+    expect(changed.undo).toHaveLength(1);
+    const undone = run(changed, { type: "undoDrawing" });
+    expect(undone.project.check).toBeUndefined();
+    // The key is left out, not kept holding nothing.
+    expect(Object.keys(undone.project)).not.toContain("check");
+    expect(JSON.stringify(undone.project)).not.toContain("check");
+    expect(run(undone, { type: "redoDrawing" }).project.check).toEqual({ smallest: 0.2 });
+    // A change that is none is no step.
+    expect(run(state, { type: "editDrawing", update: (p) => withSmallestSaid(p, 0.05) })).toBe(state);
+  });
+});
