@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use crate::geom::boolean::difference;
-use crate::geom::medial::medial_axis;
+use crate::geom::medial::{medial_axis, MedialEdge, MedialError};
 use crate::geom::offset::offset;
 use crate::geom::simplify::simplify;
 use crate::geom::{distance, Point, Region};
@@ -66,6 +66,25 @@ impl VcarveParams {
 pub enum VcarveError {
     /// The medial axis of a shape could not be computed.
     Geometry(String),
+    /// A shape's outlines cross near this place, mm, in the coordinates of
+    /// the shapes given.
+    Crossing(Point),
+    /// The middle line of a shape could not be worked out reliably near
+    /// this place, mm, in the coordinates of the shapes given.
+    Unsure(Point),
+}
+
+/// The medial axis of `region`, its failure told as a carving error. A
+/// region that the grid folds to nothing all over has none: there is nothing
+/// in it to carve.
+fn axis(region: &Region) -> Result<Vec<MedialEdge>, VcarveError> {
+    match medial_axis(region) {
+        Ok(edges) => Ok(edges),
+        Err(MedialError::TooSmall(_)) => Ok(Vec::new()),
+        Err(MedialError::Crossing(at)) => Err(VcarveError::Crossing(at)),
+        Err(MedialError::Unsure(at)) => Err(VcarveError::Unsure(at)),
+        Err(e) => Err(VcarveError::Geometry(e.to_string())),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -250,7 +269,7 @@ pub fn vcarve_plug(
 pub fn narrow_parts(regions: &[Region], radius: f64) -> Result<Vec<[Point; 2]>, VcarveError> {
     let mut out = Vec::new();
     for region in regions {
-        for e in medial_axis(region).map_err(|e| VcarveError::Geometry(e.to_string()))? {
+        for e in axis(region)? {
             let length = distance(e.a, e.b);
             if length > 1e-9
                 && e.ra.max(e.rb) < radius
@@ -310,7 +329,7 @@ pub fn plug_relief(
 
     let mut cuts: Vec<Ramp> = Vec::new();
     for shape in shapes {
-        for e in medial_axis(shape).map_err(|e| VcarveError::Geometry(e.to_string()))? {
+        for e in axis(shape)? {
             let length = distance(e.a, e.b);
             if length < 1e-9 || (e.rb - e.ra).abs() / length > steepest {
                 continue;
@@ -489,7 +508,7 @@ fn plunge_to(path: &mut PathBuilder, xy: Point, depth: f64, p: &VcarveParams) {
 /// The parts of a region's medial axis the bit follows, with the final depth
 /// at each end: everywhere the shape is narrower than the bit at full depth.
 fn ramps(region: &Region, p: &VcarveParams) -> Result<Vec<Ramp>, VcarveError> {
-    let edges = medial_axis(region).map_err(|e| VcarveError::Geometry(e.to_string()))?;
+    let edges = axis(region)?;
     let (low, high) = (p.tip_radius, p.radius_at(p.depth));
     // Along the bisector of two walls meeting at a joint that turns by d, the
     // radius grows by cos(d / 2) per mm, and leaving the bisector out leaves
@@ -873,24 +892,111 @@ mod tests {
             ],
         ] {
             let moves = run_plug(&shapes, &blank, start, &p);
-            let cuts = feeds(&moves);
-            assert!(!cuts.is_empty());
-            let mut deepest: f64 = 0.0;
-            for q in cuts {
-                // With its tip `z` deep the bit is this wide where it crosses
-                // the level of the outline, `start` below the surface.
-                let z = -q[2];
-                let width = p.radius_at(z - start);
-                let room = outside_by(&shapes, [q[0], q[1]]);
-                assert!(
-                    width <= room + 0.01,
-                    "bit cuts {width} from its centre at {q:?} but the shape is {room} away"
-                );
-                assert!(z <= 3.5 + 1e-9, "cut below the floor at {q:?}");
-                deepest = deepest.max(z);
-            }
-            assert!((deepest - 3.5).abs() < 1e-9);
+            assert_plug_never_narrower(&shapes, &moves, start, &p);
         }
+    }
+
+    /// The rule a plug rests on: at every cut point the bit, where it
+    /// crosses the level of the outline, stays outside the shapes. Its floor
+    /// is `p.depth` below that level.
+    fn assert_plug_never_narrower(shapes: &[Region], moves: &[Move], start: f64, p: &VcarveParams) {
+        let cuts = feeds(moves);
+        assert!(!cuts.is_empty());
+        let floor = start + p.depth;
+        let mut deepest: f64 = 0.0;
+        for q in cuts {
+            // With its tip `z` deep the bit is this wide where it crosses
+            // the level of the outline, `start` below the surface.
+            let z = -q[2];
+            let width = p.radius_at(z - start);
+            let room = outside_by(shapes, [q[0], q[1]]);
+            assert!(
+                width <= room + 0.01,
+                "bit cuts {width} from its centre at {q:?} but the shape is {room} away"
+            );
+            assert!(z <= floor + 1e-9, "cut below the floor at {q:?}");
+            deepest = deepest.max(z);
+        }
+        assert!((deepest - floor).abs() < 1e-9);
+    }
+
+    /// Outlines that snapping to the micrometre grid makes touch or cross
+    /// themselves: mended, they are carved the same every time, and the bit
+    /// stays inside them.
+    #[test]
+    fn outlines_the_grid_breaks_are_carved_the_same_every_time() {
+        let p = params();
+        for region in [rounded_spike(), rounded_crossing()] {
+            let one = std::slice::from_ref(&region);
+            let (first, _) = run(one, &[], &p);
+            assert_never_wider_than_the_shape(&region, &first, &p);
+            for _ in 0..5 {
+                assert_eq!(run(one, &[], &p).0, first);
+            }
+        }
+    }
+
+    #[test]
+    fn plugs_of_outlines_the_grid_breaks_are_carved_the_same_every_time() {
+        let p = VcarveParams {
+            depth: 1.5,
+            ..params()
+        };
+        let start = 2.0;
+        for region in [rounded_spike(), rounded_crossing()] {
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for q in &region.outer {
+                x0 = x0.min(q[0]);
+                y0 = y0.min(q[1]);
+                x1 = x1.max(q[0]);
+                y1 = y1.max(q[1]);
+            }
+            let blank = Region::new(rect(x0 - 4.0, y0 - 4.0, x1 + 4.0, y1 + 4.0));
+            let shapes = vec![region];
+            let first = run_plug(&shapes, &blank, start, &p);
+            assert_plug_never_narrower(&shapes, &first, start, &p);
+            assert_eq!(run_plug(&shapes, &blank, start, &p), first);
+        }
+    }
+
+    #[test]
+    fn a_plug_of_shapes_the_grid_lays_against_each_other_is_carved() {
+        // Two shapes 0.1 µm apart, holes in the one waste around them: on the
+        // grid their facing edges lie on each other, and they are taken as
+        // one.
+        let p = VcarveParams {
+            depth: 1.5,
+            ..params()
+        };
+        let shapes = vec![
+            Region::new(rect(0.0, 0.0, 10.0, 10.0)),
+            Region::new(rect(10.0001, 0.0, 20.0, 10.0)),
+        ];
+        let blank = Region::new(rect(-6.0, -6.0, 26.0, 16.0));
+        let first = run_plug(&shapes, &blank, 2.0, &p);
+        assert_plug_never_narrower(&shapes, &first, 2.0, &p);
+        assert_eq!(run_plug(&shapes, &blank, 2.0, &p), first);
+    }
+
+    #[test]
+    fn a_piece_the_grid_folds_to_nothing_is_carved_as_nothing() {
+        // 2 mm long and 0.3 µm high: on the grid its corners lie on a line.
+        let sliver = Region::new(vec![[30.0, 45.0], [32.0, 45.0], [31.0, 45.0003]]);
+        let one = std::slice::from_ref(&sliver);
+        let (moves, _) = run(one, &[], &params());
+        assert!(feeds(&moves).is_empty());
+        assert_eq!(narrow_parts(one, 1.5), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_outline_that_crosses_itself_is_refused_with_the_place() {
+        let bow_tie = Region::new(vec![[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]]);
+        let mut path = PathBuilder::new(5.0);
+        path.start_tool(1, 12000);
+        let refused = vcarve(&mut path, std::slice::from_ref(&bow_tie), &[], &params());
+        assert_eq!(refused, Err(VcarveError::Crossing([5.0, 5.0])));
+        let narrow = narrow_parts(std::slice::from_ref(&bow_tie), 1.5);
+        assert_eq!(narrow, Err(VcarveError::Crossing([5.0, 5.0])));
     }
 
     #[test]

@@ -1,12 +1,19 @@
 [workspace]
 resolver = "2"
 members = ["crates/inlay-core", "crates/inlay-wasm", "crates/inlay-server"]
+# Copies of other crates, changed and used in their place: see vendor/README.md.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/grappeq/inlay-cam"
+
+# The Voronoi library's skip list, with levels from a fixed seed in place of
+# the thread's random generator, so that a build is the same every time.
+[patch.crates-io]
+cpp_map = { path = "vendor/cpp_map" }
 
 [profile.release]
 opt-level = 3
