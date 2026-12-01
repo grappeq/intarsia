@@ -2688,8 +2688,9 @@ Found while the 3D work was tried, older than it, and built at the owner's word.
   under `vendor/` and used in place of the published one. `vendor/README.md` says what
   was changed. The settings for random numbers in the page's core went with their use.
 - **Decided on the way, and the owner's to overrule.** A mend says nothing to the user. A
-  piece narrower than about a thousandth of a millimetre is left out without a note. A
-  step whose plug cannot be carved gives its pocket's file, as before.
+  piece narrower than about a thousandth of a millimetre is left out without a note.
+- Decided by the owner on 2026-12-01: a step whose plug cannot be carved gives its
+  pocket's file, as before, and shows the plug's error.
 - Tried by a tester in five passes and read by a reviewer in six. Some 2,800 awkward
   projects gave the same file on every run, in the test build, the app's build and the
   page's core. Of 2,342 parts held against their shapes, 25 still cut a hairline outside,
