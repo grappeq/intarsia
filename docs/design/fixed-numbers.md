@@ -24,6 +24,7 @@ has it.
 | Relief stays below the face | | "Finer points". `reliefKeep`, default 0.5 mm. |
 | Face judged below the surface | | "Finer points". `trimDepth`, default 0.1 mm. |
 | A chamfer's tip clearance | | The chamfer panel. `tipClearance`, default 0.2 mm. |
+| Smallest difference from a part said | Wood left on a 3D model's part, or cut into it, under this is not said. | The project's `check.smallest`, default 0.05 mm, from 0.01 to 1 mm. Its field in the panel comes with slice 4.4 of the 3D plan. |
 
 Spindle power stays fixed at 200 W: it is the same on the Carvera and the Carvera Air,
 the only machines the app writes for.
@@ -113,6 +114,8 @@ Thresholds and tolerances that a user has no reason to turn.
 | Floor and wall bands | `analysis.rs` | 0.01 to 0.02 mm | Sort cells into floor, wall and full height. |
 | Problems listed | `sim/mod.rs` | 50 | The list of simulation problems stops there. |
 | Corner-rounding bit | `sim/mod.rs` | 16 samples | How finely its profile is sampled on a sloped move. |
+| Maps of parts kept | `against.rs` `Maps::MOST_BYTES` | 256 MB | The maps of 3D models' parts kept together; a project's own are held within it, and a part whose map does not fit is unchecked. Ten maps of a part over a whole board. |
+| The setting's edge, and where it is most | `against.rs` `HAIR`, `MOST_HAIR` | 0.00001 mm; 0.0001 mm | A difference that far under the smallest said is still said; cells that close to the most are where it is most. |
 | A piece cut free | `sim/mod.rs` `NARROWEST`, `THROUGH` | 2 cells; 0.0001 mm | A loose piece no wider than two cells anywhere is a sliver and is not said; wood no thicker than this over the stock's bottom is cut right through. |
 | Flat inlay checks | `build.rs` | 0.01 mm, 0.01 mm²; 0.2 %; 0.5 mm² | Overlap that is ignored, the "cannot follow the drawing" warning, and wood left between inserts on a backer, which is an error. |
 

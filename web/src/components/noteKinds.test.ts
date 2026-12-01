@@ -37,6 +37,9 @@ const SAID_CHECKS: [string, string][] = [
   // What the simulation finds cut free, of the stock and of a board of its own (crates/inlay-core/src/sim/mod.rs, slice 4.0).
   ["One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.", "Cut free"],
   ["2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: they are loose once cut and can be thrown by the tool.", "Cut free"],
+  // A step tied to the model that cuts into a part, found as the stock is taken through the list (crates/inlay-core/src/timeline.rs, slice 4.2).
+  ['Cuts into the part "block.step": up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².', "Cut into the part"],
+  ['Cuts into the part "bracket "B".step": up to 0.07 mm deep, the deepest at X 2 Y 0.1 mm, over about 0.01 mm².', "Cut into the part"],
 ];
 
 const SAID_NOTES: [string, string][] = [

@@ -85,6 +85,17 @@ export function readMachine(text: string | undefined): Machine {
   };
 }
 
+/** The smallest difference from a part the check says unless a project says otherwise, mm, and what it may be set to: the core's. */
+export const SMALLEST_SAID = coreValues.check.smallest.default;
+export const SMALLEST_SAID_RANGE = coreValues.check.smallest.range as [number, number];
+
+/** The smallest difference from a part the check says, mm: the project's own where it is one the core takes, else the usual. */
+export function smallestSaid(project: Pick<Project, "check">): number {
+  const smallest = project.check?.smallest;
+  const [lo, hi] = SMALLEST_SAID_RANGE;
+  return typeof smallest === "number" && smallest >= lo && smallest <= hi ? smallest : SMALLEST_SAID;
+}
+
 export function newProject(name = "Untitled inlay"): Project {
   return { id: newId(), name, design: null, steps: [], tools: [], base: { thickness: 18, material: "hardwood" }, machine: DEFAULT_MACHINE, setup: DEFAULT_SETUP };
 }

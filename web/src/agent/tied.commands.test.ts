@@ -24,6 +24,8 @@ vi.mock("../core/client", () => ({
           : Promise.reject(new Error("no core in a test")),
     cancel: () => undefined,
     call: (method: string, _project: unknown, stepId: string) => {
+      // The maps of the parts: the core lacks none, so that the stock is asked for at once.
+      if (method === "modelMapsLacking") return Promise.resolve([]);
       if (method !== "stepCuts") return Promise.reject(new Error("no core in a test"));
       // A step generated before: the pocket is cut deeper now than then, the way through as it was.
       if (stepId === "changed")

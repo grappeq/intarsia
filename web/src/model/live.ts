@@ -12,6 +12,7 @@ import { bodyRange, rangeOf } from "./bodies";
 import type { Replacing } from "./replace";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
+import { forgetUnreadable } from "./maps";
 import { featureMargin } from "./features";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
@@ -103,6 +104,7 @@ export const rewriteFeatures = (app: Host, modelId: number, change?: (model: Pla
 
 /** Looks for a model again whose file has been brought: what could not be had of it is forgotten. */
 export function lookAgain(fingerprint: string): void {
+  forgetUnreadable(fingerprint);
   outlines.lookAgain(fingerprint);
   meshes.lookAgain(fingerprint);
   featureNotes.lookAgain(fingerprint);

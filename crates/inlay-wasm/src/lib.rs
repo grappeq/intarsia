@@ -676,7 +676,10 @@ pub struct StockTimeline {
 #[wasm_bindgen]
 impl StockTimeline {
     /// `TimelineInfo` as JSON: the grid, the inlays glued in, the files
-    /// for the stock, and each step with its problems, errors and seat.
+    /// for the stock, and each step with its problems, errors and seat, and
+    /// what the stock holds over each part checked after it and what it cut
+    /// into it (`against`); the smallest difference said; and each of the
+    /// drawing's models as the list leaves it (`models`).
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let t = &self.timeline;
@@ -720,6 +723,8 @@ impl StockTimeline {
                     "seat": step.seat,
                     "startsAbove": step.starts_above,
                     "suppressed": step.suppressed,
+                    "tied": step.tied,
+                    "against": step.against,
                     "stats": step
                         .part
                         .as_deref()
@@ -738,6 +743,8 @@ impl StockTimeline {
             "files": files,
             "parts": parts,
             "steps": steps,
+            "smallest": t.smallest,
+            "models": t.models,
         })
         .to_string()
     }
@@ -778,6 +785,30 @@ impl StockTimeline {
             .snapshots
             .get(at)
             .map(|s| s.floors.clone())
+            .unwrap_or_default()
+    }
+
+    /// The difference from the parts checked at that point, thinned as the
+    /// heights are: per cell the worst of its block, positive for wood left
+    /// and negative for a cut into a part, mm; NaN off the parts and where
+    /// nothing is said. Empty where no part is checked.
+    pub fn against(&self, at: usize) -> Vec<f32> {
+        self.timeline
+            .snapshots
+            .get(at)
+            .map(|s| s.against.clone())
+            .unwrap_or_default()
+    }
+
+    /// Per cell of [`StockTimeline::against`], its bits: 1 on a part, 2 the
+    /// difference on a sloped face, 4 a cut by a drawn step, 8 a cut by a
+    /// step tied to the model. Empty where no part is checked.
+    #[wasm_bindgen(js_name = againstKinds)]
+    pub fn against_kinds(&self, at: usize) -> Vec<u8> {
+        self.timeline
+            .snapshots
+            .get(at)
+            .map(|s| s.against_kinds.clone())
             .unwrap_or_default()
     }
 
@@ -839,7 +870,7 @@ fn stock_timeline_now(project_json: &str) -> Result<StockTimeline, JsError> {
     // What the last call came to is kept, so that only the steps from the
     // first that changed are done again.
     TIMELINE.with(|kept| {
-        inlay_core::timeline::timeline_with(&project, &mut kept.borrow_mut())
+        MODEL_MAPS.with(|maps| inlay_core::timeline::timeline_with(&project, &mut kept.borrow_mut(), Some(&maps.borrow())))
             .map(|timeline| StockTimeline { timeline })
             .map_err(reasons)
     })
@@ -1538,10 +1569,54 @@ fn model_map_of(triangles: &[f32], placed_json: &str, project_json: &str) -> Res
     }
     let placed = placed_of(placed_json)?;
     let (grid, thickness) = stock_of(project_json)?;
-    let map = inlay_core::against::ModelMap::new(&triangles_of(triangles), &placed, grid, thickness)?;
+    let map = match inlay_core::against::ModelMap::new(&triangles_of(triangles), &placed, grid, thickness) {
+        Ok(map) => map,
+        Err(why) => {
+            // Remembered by its key, so that the timeline says why and the
+            // page does not give it again.
+            if let Ok(key) = inlay_core::against::valid_key(&placed, grid, thickness) {
+                MODEL_MAPS.with(|maps| maps.borrow_mut().refuse(key, why.clone()));
+            }
+            return Err(why);
+        }
+    };
     let key = map.key().to_string();
-    MODEL_MAPS.with(|maps| maps.borrow_mut().keep(map));
+    MODEL_MAPS.with(|maps| maps.borrow_mut().keep(map))?;
     Ok(key)
+}
+
+/// The ids of a project's models whose maps the core lacks and can still be
+/// given, as a JSON list: neither kept nor known to be impossible to have.
+/// The maps of all the project's parts are held from now on, as the ones in
+/// hand: see `Maps::want`. `project_json` is the `Project`.
+#[wasm_bindgen(js_name = modelMapsLacking)]
+pub fn model_maps_lacking(project_json: &str) -> Result<String, JsError> {
+    model_maps_lacking_of(project_json).map_err(|e| JsError::new(&e))
+}
+
+fn model_maps_lacking_of(project_json: &str) -> Result<String, String> {
+    let project: Project =
+        serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
+    let Some(grid) = inlay_core::against::Grid::of(&project) else {
+        return Ok("[]".into());
+    };
+    let thickness = project.base.thickness;
+    let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
+    let keys: Vec<(u32, String)> = models
+        .iter()
+        .filter_map(|placed| Some((placed.id, inlay_core::against::valid_key(placed, grid, thickness).ok()?)))
+        .collect();
+    let lacking: Vec<u32> = MODEL_MAPS.with(|maps| {
+        let mut maps = maps.borrow_mut();
+        maps.want(keys.iter().map(|(_, key)| key.clone()));
+        let all: Vec<String> = keys.iter().map(|(_, key)| key.clone()).collect();
+        let lacking = maps.lacking(&all);
+        keys.iter()
+            .filter(|(_, key)| lacking.contains(&key))
+            .map(|(id, _)| *id)
+            .collect()
+    });
+    Ok(to_json(&lacking))
 }
 
 #[cfg(test)]
@@ -1608,6 +1683,150 @@ mod model_map_tests {
             model_map_of(&block(), PLACED, r#"{"id": "p", "name": "p"}"#).unwrap_err(),
             "The project has no design."
         );
+    }
+
+    /// The stock checked against a part whose map the page gave, and one
+    /// without: the numbers reach the page in the timeline's JSON and its
+    /// snapshots. If this fails, the card and the picture have nothing to
+    /// show, or a part without a map is taken for one with nothing wrong.
+    #[test]
+    fn the_stock_checked_against_a_part_reaches_the_page_and_a_part_without_a_map_is_unchecked() {
+        let with_part = |thickness: f64| -> String {
+            let mut project: serde_json::Value = serde_json::from_str(&project(thickness)).unwrap();
+            project["design"]["models"] = serde_json::json!([serde_json::from_str::<serde_json::Value>(PLACED).unwrap()]);
+            project.to_string()
+        };
+        let project = with_part(12.0);
+        let info = |project: &str| -> (serde_json::Value, StockTimeline) {
+            let timeline = stock_timeline_now(project).ok().unwrap();
+            (serde_json::from_str(&timeline.info()).unwrap(), timeline)
+        };
+        let (unchecked, timeline) = info(&project);
+        assert_eq!(
+            unchecked["models"][0]["unchecked"],
+            "\"block.step\" is not checked against: its model's file is not at hand."
+        );
+        assert_eq!(unchecked["smallest"], 0.05);
+        assert!(timeline.against(0).is_empty() && timeline.against_kinds(0).is_empty());
+
+        model_map_of(&block(), PLACED, &project).unwrap();
+        let (checked, timeline) = info(&project);
+        let block = &checked["models"][0];
+        assert_eq!(block["unchecked"], serde_json::Value::Null);
+        assert_eq!(block["model"], 1);
+        assert!(block["cells"].as_u64().unwrap() > 0);
+        // The block's top 8 below the surface, its recess 10: the stock stands over both.
+        assert_eq!(block["end"]["left"]["most"], 10.0);
+        assert_eq!(block["end"]["leftSloped"], serde_json::Value::Null);
+        assert_eq!(block["end"]["cutInto"], serde_json::Value::Null);
+        assert_eq!(block["tied"], serde_json::Value::Null);
+        assert_eq!(block["drawn"], serde_json::Value::Null);
+        let against = timeline.against(0);
+        assert_eq!(against.len(), timeline.heights(0).len());
+        assert!(against.iter().any(|d| *d == 10.0));
+        assert!(timeline.against_kinds(0).contains(&1));
+        assert!(checked["steps"].as_array().unwrap().is_empty());
+    }
+
+    /// A box `w` by `h` and 10 high, from its corner, nine numbers a triangle.
+    fn a_box(w: f32, h: f32) -> Vec<f32> {
+        let quad = |a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]| [a, b, c, a, c, d];
+        let mut corners: Vec<[f32; 3]> = Vec::new();
+        corners.extend(quad([0.0, 0.0, 10.0], [w, 0.0, 10.0], [w, h, 10.0], [0.0, h, 10.0]));
+        corners.extend(quad([0.0, 0.0, 0.0], [0.0, h, 0.0], [w, h, 0.0], [w, 0.0, 0.0]));
+        corners.into_iter().flatten().collect()
+    }
+
+    /// The tester's case: ten parts in one stock, each map given once. If
+    /// this fails, the store lets go of maps the project needs, and parts
+    /// are unchecked or their maps are made again on every working out.
+    #[test]
+    fn ten_parts_are_all_checked_and_none_of_their_maps_is_made_again() {
+        let models: Vec<serde_json::Value> = (0..10)
+            .map(|k| {
+                serde_json::json!({"id": k + 1, "fingerprint": format!("{:064x}", k + 1), "name": format!("box{k}.step"),
+                    "up": "+z", "at": [5.0 + 9.0 * k as f64, 5.0], "size": [5, 5, 10]})
+            })
+            .collect();
+        let project = serde_json::json!({"id": "p", "name": "p", "base": {"thickness": 10},
+            "design": {"sourceName": "d.svg", "width": 100, "height": 100, "regions": [], "models": models}})
+        .to_string();
+        let lacking: Vec<u32> = serde_json::from_str(&model_maps_lacking_of(&project).unwrap()).unwrap();
+        assert_eq!(lacking, (1..=10).collect::<Vec<u32>>());
+        for placed in &models {
+            model_map_of(&a_box(5.0, 5.0), &placed.to_string(), &project).unwrap();
+        }
+        assert_eq!(model_maps_lacking_of(&project).unwrap(), "[]");
+        let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&project).ok().unwrap().info()).unwrap();
+        let unchecked: Vec<&serde_json::Value> = info["models"].as_array().unwrap().iter().map(|m| &m["unchecked"]).collect();
+        assert!(unchecked.iter().all(|u| u.is_null()), "{unchecked:?}");
+        assert_eq!(model_maps_lacking_of(&project).unwrap(), "[]", "none is made again");
+        // A part whose map cannot be made is not asked for again, and says why.
+        let mut bad = a_box(5.0, 5.0);
+        bad[0] = f32::NAN;
+        let mut more: serde_json::Value = serde_json::from_str(&project).unwrap();
+        let extra = serde_json::json!({"id": 11, "fingerprint": format!("{:064x}", 11), "name": "bad.step",
+            "up": "+z", "at": [5.0, 50.0], "size": [5, 5, 10]});
+        more["design"]["models"].as_array_mut().unwrap().push(extra.clone());
+        let more = more.to_string();
+        assert_eq!(model_maps_lacking_of(&more).unwrap(), "[11]");
+        assert!(model_map_of(&bad, &extra.to_string(), &more).is_err());
+        assert_eq!(model_maps_lacking_of(&more).unwrap(), "[]");
+        let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&more).ok().unwrap().info()).unwrap();
+        assert_eq!(
+            info["models"][10]["unchecked"],
+            "\"bad.step\" is not checked against: its map could not be made (model \"bad.step\": a corner of its triangles is not a number, so it has no map)."
+        );
+        assert_eq!(info["models"][10]["why"]["noMap"], "model \"bad.step\": a corner of its triangles is not a number, so it has no map");
+    }
+
+    /// The check of real steps, a tied one and a drawn one, as the page
+    /// reads it. If this fails, the card and the picture lack what the steps
+    /// cut into the part, or who cut it.
+    #[test]
+    fn what_tied_and_drawn_steps_cut_into_a_part_reaches_the_page() {
+        // A box 40 by 30 and 10 high in a stock 10 thick, its top the stock's:
+        // a drawn pocket 1 deep over its top, and a pocket tied to it whose
+        // shape's floor is 0.5 below the box's top.
+        let project = serde_json::json!({
+            "id": "p", "name": "p", "base": {"thickness": 10},
+            "design": {"sourceName": "d.svg", "width": 60, "height": 40,
+                "layers": [{"id": 0, "name": "Drawing"}, {"id": 1, "name": "box.step", "locked": true, "model": 1}],
+                "models": [{"id": 1, "fingerprint": format!("{:064x}", 1), "name": "box.step", "up": "+z", "at": [5, 5], "size": [40, 30, 10]}],
+                "regions": [
+                    {"id": 0, "outer": [[8, 8], [16, 8], [16, 16], [8, 16]], "holes": []},
+                    {"id": 1, "layer": 1, "outer": [[25, 10], [35, 10], [35, 20], [25, 20]], "holes": [],
+                        "feature": {"model": 1, "key": "area@a", "kind": "area", "floor": 9.5}}
+                ]},
+            "tools": [{"id": "t", "name": "E", "kind": "flat_end", "diameter": 3.175, "fluteLength": 22, "shankDiameter": 3.175,
+                "cutting": [{"material": "hardwood", "rpm": 12000, "feed": 600, "plunge": 90, "stepover": 0.62, "stepdown": 1.27}]}],
+            "steps": [
+                {"id": "drawn", "name": "drawn", "material": "hardwood", "regionIds": [0],
+                    "task": {"type": "pocket", "depth": 1, "clearingToolIds": ["t"]}},
+                {"id": "tied", "name": "tied", "material": "hardwood", "regionIds": [1],
+                    "task": {"type": "pocket", "depth": 1, "clearingToolIds": ["t"], "fromModel": {}}}
+            ]
+        })
+        .to_string();
+        let placed = serde_json::json!({"id": 1, "fingerprint": format!("{:064x}", 1), "name": "box.step", "up": "+z", "at": [5, 5], "size": [40, 30, 10]});
+        model_map_of(&a_box(40.0, 30.0), &placed.to_string(), &project).unwrap();
+        let timeline = stock_timeline_now(&project).ok().unwrap();
+        let info: serde_json::Value = serde_json::from_str(&timeline.info()).unwrap();
+        let steps = &info["steps"];
+        assert_eq!(steps[0]["errors"], serde_json::json!([]), "{info}");
+        assert_eq!(steps[1]["errors"], serde_json::json!([]), "{info}");
+        assert_eq!((&steps[0]["tied"], &steps[1]["tied"]), (&serde_json::json!(false), &serde_json::json!(true)));
+        assert_eq!(steps[0]["against"][0]["model"], 1);
+        assert_eq!(steps[0]["against"][0]["cutInto"]["most"], 1.0);
+        assert_eq!(steps[1]["against"][0]["cutInto"]["most"], 0.5);
+        assert_eq!(steps[1]["against"][0]["held"]["cutInto"]["most"], 1.0);
+        assert!(steps[1]["warnings"][0].as_str().unwrap().starts_with("Cuts into the part \"box.step\": up to 0.5 mm deep"));
+        let model = &info["models"][0];
+        assert_eq!((&model["drawn"]["most"], &model["drawn"]["stepId"]), (&serde_json::json!(1.0), &serde_json::json!("drawn")));
+        assert_eq!((&model["tied"]["most"], &model["tied"]["stepId"]), (&serde_json::json!(0.5), &serde_json::json!("tied")));
+        // The picture after the tied step: a cut into the part by it, and by the drawn one.
+        let kinds = timeline.against_kinds(2);
+        assert!(kinds.contains(&(1 | 8)) && kinds.contains(&(1 | 4)));
     }
 
     /// What has no map is refused in words and nothing is kept for it. If

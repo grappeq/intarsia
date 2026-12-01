@@ -154,6 +154,50 @@ pub struct Project {
     /// file written before each inlay had them.
     #[serde(default)]
     pub setup: Setup,
+    /// How the stock is checked against the project's 3D models. Left out
+    /// of the file while it is as usual.
+    #[serde(default, skip_serializing_if = "Check::is_usual")]
+    pub check: Check,
+}
+
+/// How the stock is checked against the parts of the 3D models placed in it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Check {
+    /// The smallest difference between the stock and a part that is said,
+    /// mm: wood left on the part, or cut into it, less than this is not.
+    pub smallest: f64,
+}
+
+impl Check {
+    /// The smallest difference said unless the project says otherwise, mm.
+    pub const SMALLEST: f64 = 0.05;
+    /// What it may be set to, mm. Not finer than a part's curved faces are
+    /// read, 0.01 mm (`DEFLECTION` in the page's reader); and not so coarse
+    /// that a millimetre of wood left on a part goes unsaid.
+    pub const SMALLEST_RANGE: [f64; 2] = [0.01, 1.0];
+
+    fn is_usual(&self) -> bool {
+        *self == Check::default()
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let [lo, hi] = Check::SMALLEST_RANGE;
+        if !(self.smallest.is_finite() && self.smallest >= lo && self.smallest <= hi) {
+            return Err(format!(
+                "the smallest difference the check against the model says must be from {lo} to {hi} mm"
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Default for Check {
+    fn default() -> Self {
+        Check {
+            smallest: Check::SMALLEST,
+        }
+    }
 }
 
 /// The machine the output is for. The G-code is always written for the
@@ -1701,6 +1745,9 @@ pub fn values_for_screens() -> serde_json::Value {
         "chamfer": {
             "tipClearance": { "default": DEFAULT_TIP_CLEARANCE, "max": MAX_TIP_CLEARANCE },
         },
+        "check": {
+            "smallest": { "default": Check::SMALLEST, "range": Check::SMALLEST_RANGE },
+        },
         "vcarve": {
             "floorRidge": { "default": tuning.floor_ridge, "range": VcarveTuning::FLOOR_RIDGE },
             "reliefKeep": { "default": tuning.relief_keep, "range": VcarveTuning::RELIEF_KEEP },
@@ -2203,6 +2250,7 @@ impl Project {
         }
         self.machine.validate()?;
         self.setup.validate()?;
+        self.check.validate()?;
         if !(self.base.thickness.is_finite() && self.base.thickness > 0.0) {
             return Err("base board thickness must be greater than 0".into());
         }
@@ -2550,6 +2598,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            check: Default::default(),
         }
     }
 
@@ -2882,6 +2931,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            check: Default::default(),
         };
         assert_eq!(
             project_from_file_json(&project_to_file_json(&project)).unwrap(),
@@ -4273,6 +4323,41 @@ pub(crate) mod tests {
         assert_eq!(
             theirs, ours,
             "web/src/core/core-values.json is out of date: run this test with UPDATE_CORE_VALUES=1"
+        );
+    }
+
+    #[test]
+    fn a_file_without_the_smallest_difference_said_reads_as_005_and_is_written_without_it() {
+        let p = sample();
+        let text = project_to_file_json(&p);
+        assert!(!text.contains("\"check\""), "{text}");
+        let read = project_from_file_json(&text).unwrap();
+        assert_eq!(read.check.smallest, 0.05);
+        assert_eq!(read, p);
+        // Set otherwise, it is written and read back.
+        let mut finer = p.clone();
+        finer.check.smallest = 0.02;
+        finer.validate().unwrap();
+        let text = project_to_file_json(&finer);
+        let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(written["project"]["check"], serde_json::json!({ "smallest": 0.02 }), "{text}");
+        assert_eq!(project_from_file_json(&text).unwrap(), finer);
+        // A file that names the check without the number has the usual one.
+        let bare = text.replace("\"smallest\": 0.02", "");
+        assert_eq!(project_from_file_json(&bare).unwrap().check.smallest, 0.05);
+    }
+
+    #[test]
+    fn a_smallest_difference_said_under_001_or_over_1_mm_is_refused() {
+        let mut p = sample();
+        for (smallest, ok) in [(0.009, false), (0.01, true), (1.0, true), (1.01, false), (f64::NAN, false), (-0.05, false)] {
+            p.check.smallest = smallest;
+            assert_eq!(p.validate().is_ok(), ok, "{smallest}");
+        }
+        p.check.smallest = 0.005;
+        assert_eq!(
+            p.validate().unwrap_err(),
+            "the smallest difference the check against the model says must be from 0.01 to 1 mm"
         );
     }
 

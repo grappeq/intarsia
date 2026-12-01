@@ -39,6 +39,7 @@ const G = {
   layers: "M2 13l12-10M2 9l8-7M6 14l8-7",
   peck: "M8 2v12M5 5h6M5 9h6",
   loose: "M2 9h6v5H2zM9 7l5-5M10 2h4v4",
+  into: "M2 6h12v8H2zM8 1v8M5 6l3 3 3-3",
 };
 
 /** What the core's simulation says of the pieces a step or a file cuts free. */
@@ -80,6 +81,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Left in the corners", says: /is left in its corners/, glyph: G.corner },
   // Found by the simulation, where a step or a file cuts a piece of the stock or of a board loose.
   { title: "Cut free", says: CUT_FREE, glyph: G.loose },
+  // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.
+  { title: "Cut into the part", says: /^Cuts into the part ".*": up to [\d.]+ mm deep/, glyph: G.into },
 ];
 /** A check the table does not know: its line is the core's sentence itself. */
 export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };

@@ -5,6 +5,15 @@
       "max": 5.0
     }
   },
+  "check": {
+    "smallest": {
+      "default": 0.05,
+      "range": [
+        0.01,
+        1.0
+      ]
+    }
+  },
   "machine": {
     "defaults": {
       "firstTool": 1,

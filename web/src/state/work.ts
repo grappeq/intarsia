@@ -8,6 +8,7 @@ import type { CoreProgress } from "../core/protocol";
 import type { Built, Project, Step, StockTimeline } from "../core/types";
 import { builtFrom, stepsBuiltIn, type BuiltPairs } from "../model/built";
 import { isTied } from "../model/tie";
+import { withMaps } from "../model/maps";
 import { partName, partsOf } from "./model";
 import type { Output } from "./store";
 import { tasks, type Actor, type Task, type TaskHandle } from "./tasks";
@@ -151,14 +152,16 @@ export function stockOf(project: Project, by: Actor = "user"): Promise<StockTime
     };
     return tasks.run({ key: STOCK, label: "Cutting the stock", stage: "One step after the other", unit: "step", heavy: true, view: "design", by, onCancel: cancel }, (task) => {
       const said = stockProgress(project.steps.map((s) => s.name));
-      return core.work(
-        tag,
-        (p) => {
-          const change = said(p);
-          if (change) task.update(change);
-        },
-        "stockTimeline",
+      const progress = (p: CoreProgress) => {
+        const change = said(p);
+        if (change) task.update(change);
+      };
+      // The maps of the parts are given first: only the parts whose maps the core lacks are read and sent.
+      return withMaps(
         project,
+        () => core.call("modelMapsLacking", project),
+        (given) => core.work(tag, progress, "stockTimeline", project, given),
+        async () => (await import("../model/live")).partOf,
       );
     });
   });

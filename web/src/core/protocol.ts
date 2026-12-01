@@ -3,6 +3,7 @@
 
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
+import type { GivenMaps } from "../model/maps";
 import type { Attention, Built, Design, EdgePlan, Feature, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
@@ -110,8 +111,16 @@ export interface CoreApi {
    * to its floor. Else everything that keeps it from being cut as it is, in words. Null for a step not in the project.
    */
   stepCuts(project: Project, stepId: string): { cuts: ShapeCut[] } | { refused: string[] } | null;
-  /** Takes the stock through every inlay and operation of the project, in the order of the list, and makes the files for the stock. Fails only for a project without a drawing. */
-  stockTimeline(project: Project): StockTimeline;
+  /**
+   * Takes the stock through every inlay and operation of the project, in the order of the list, and makes the files for the
+   * stock. Fails only for a project without a drawing. Each part of the drawing's models is checked against on the way, by its
+   * map: the core is given first the map of each part that it lacks (model/maps.ts). `given` are the parts the page has of
+   * those, and the models whose files it has not; a lacking part that is in neither fails with `NOT_GIVEN`, and it is asked again.
+   * A part with no map is unchecked, and the core says why.
+   */
+  stockTimeline(project: Project, given?: GivenMaps): StockTimeline;
+  /** The ids of the project's models whose maps the core lacks and can still be given (model/maps.ts). The project's maps are held from then on. */
+  modelMapsLacking(project: Project): number[];
   /** One file for the picked entries of the list, which have to stand between the same two steps done by hand. Fails with every reason it cannot be made, one per line of the error message. */
   exportSteps(project: Project, stepIds: string[]): Built;
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
