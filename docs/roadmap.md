@@ -165,10 +165,11 @@ Found while the 3D work was tried, older than it:
   outline of thousands of long hairs; a middle line with stretches missing, which would
   leave wood uncut, is not seen by the check; and whether a very fine cluster is refused
   can go by its place on the grid.
-- Not decided: whether a step whose plug cannot be carved should say so on its row and
-  hold back its pocket's file, where today it gives the pocket's file; and whether a
-  mended outline or a piece left out for being narrower than a thousandth should be said
-  in a note, where today nothing is said.
+- A step whose plug cannot be carved gives its pocket's file and shows the plug's error,
+  as before: decided by the owner on 2026-12-01. Holding the pocket back would have
+  stopped exports that work today.
+- Not decided: whether a mended outline or a piece left out for being narrower than a
+  thousandth should be said in a note, where today nothing is said.
 
 ## 3D machining from a model
 
