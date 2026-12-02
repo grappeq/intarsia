@@ -130,7 +130,7 @@ const area = (sentences: readonly string[]) => {
  * The kinds of note, each with what its sentences say and the few words of its mark for them. Sorted by the first that a sentence
  * is of, in this order; one of none of them is "N notes". To be added to as the core says more: a sentence is of a kind by its words.
  */
-export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentences: readonly string[]) => string }[] = [
+export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentences: readonly string[]) => string; title?: string }[] = [
   // What faces of the part look down, or lie under what is higher, and are not reached from above: said with their area (3.6).
   { kind: "unreached", says: /mm².*not reached|not reached.*mm²/i, mark: (_n, sentences) => `${area(sentences)} mm² not reached` },
   // A hole the tool cannot come to from above: it opens downward, lies closed inside, or is at a slant.
@@ -141,13 +141,13 @@ export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentenc
   // The core's sentence counts them ("…part of an edge only: 3, not cut…"); one without a count is one.
   { kind: "edge in part", says: /part of an edge|not cut by a chamfer/, mark: (_n, sentences) => {
     const edges = sentences.reduce((sum, sentence) => sum + Number(/:\s*(\d+)\s*,/.exec(sentence)?.[1] ?? 1), 0);
-    return edges === 1 ? "Edge in part" : `${edges} edges in part`;
-  } },
-  // Faces sloped or curved in height, which nothing cuts yet: cut to the model later (3.6). Said with how many.
-  { kind: "sloped", says: /sloped or curved/i, mark: (n, sentences) => {
+    return `${edges} bevel${edges === 1 ? "" : "s"} along part of an edge: not cut`;
+  }, title: "A bevel or a rounding along part of an edge is not cut: a chamfer goes round whole outlines only." },
+  // Faces sloped or curved in height, which this version of the app does not cut (3.6). Said with how many.
+  { kind: "sloped", says: /sloped or curved/i, mark: (_n, sentences) => {
     const faces = total(sentences, /(\d+) faces?/g);
-    return faces > 0 ? `${faces} face${faces === 1 ? "" : "s"} sloped or curved` : n === 1 ? "Sloped or curved" : `${n} sloped or curved`;
-  } },
+    return faces > 0 ? `${faces} sloped face${faces === 1 ? "" : "s"}: not cut by this app yet` : "Sloped faces: not cut by this app yet";
+  }, title: "This version of the app does not cut sloped or curved faces." },
   // The part's faces not used: they could not be read, or do not fit its triangles. Its holes are told from its triangles alone.
   { kind: "faces set aside", says: /faces do not fit|faces could not be read/, mark: () => "Faces set aside" },
   // The faces used, but doubted about a wall: the faces say a hole and the triangles a pin, or the other way, and the triangles win.
@@ -165,7 +165,7 @@ export function noteMarks(notes: readonly string[]): NoteMark[] {
     const mine = left.filter((note) => kind.says.test(note));
     if (mine.length === 0) continue;
     for (const note of mine) left.splice(left.indexOf(note), 1);
-    out.push({ text: kind.mark(mine.length, mine), title: mine.join(NEWLINE) });
+    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE) });
   }
   if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE) });
   return out;

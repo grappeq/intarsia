@@ -924,6 +924,8 @@ export interface PartChecked {
   /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
   tied: (Found & { stepId: string }) | null;
   drawn: (Found & { stepId: string }) | null;
+  /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
+  cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
   /** Where wood is left on its level faces at the end of the list. Missing from an older core. */
   places?: Places;
   /** How far each of its shapes in the drawing is cut at the end of the list, in the order of the drawing's regions: its areas that are not lost; a lost shape is cut by nothing and left out. Missing from an older core. */

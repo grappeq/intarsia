@@ -36,7 +36,7 @@ vi.mock("../core/client", () => ({
           ],
         });
       if (stepId === "broken") return Promise.reject(new Error('operation "Pocket 1": depth must be greater than 0'));
-      if (stepId === "refused") return Promise.resolve({ refused: ["1 of its shapes is not in the model's new file (shape 14): take it out, or choose another."] });
+      if (stepId === "refused") return Promise.resolve({ refused: ["1 of its shapes is not in the part's new STEP file (shape 14): take it out, or choose another."] });
       return Promise.resolve({
         cuts: [
           { shape: 11, start: 6, depth: 11, through: false, side: "inside" },
@@ -136,8 +136,8 @@ describe("an agent adding a step on a part's shapes", () => {
 
   it("is refused a part's shapes with drawn ones, and in an inlay, with nothing added", async () => {
     const host = app();
-    expect((await run(host, "step_add", { type: "contour", shapeIds: [0, 13] })).refused).toBe("Model shapes and drawn shapes: not in one operation.");
-    expect((await run(host, "step_add", { type: "flat", shapeIds: [11] })).refused).toBe("Shape 11 is the model's: an inlay is for drawn shapes.");
+    expect((await run(host, "step_add", { type: "contour", shapeIds: [0, 13] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
+    expect((await run(host, "step_add", { type: "flat", shapeIds: [11] })).refused).toBe("Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock.");
     expect((await run(host, "step_add", { type: "pocket", shapeIds: [14] })).refused).toBe("Shape 14 is lost: the part as it stands has no such shape.");
     expect(host.now().project.steps).toEqual([]);
   });
@@ -183,7 +183,7 @@ describe("an agent changing a tied step", () => {
     expect((await run(host, "step_update", { id: "p", task: { fromModel: { leave: 11 } } })).refused).toBe("task.fromModel.leave must be a number from 0 to 10.");
     expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "past" } } })).refused).toBe('task.fromModel.openEdges must be "outside" or "inside".');
     expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave and openEdges.");
-    expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("Model shapes and drawn shapes: not in one operation.");
+    expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
     expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, openEdges }, or null.");
   });
 
@@ -271,7 +271,7 @@ describe("an agent changing a tied step", () => {
   it("is told why a step cannot be cut as it is", async () => {
     const host = app([{ ...tied(), id: "refused", regionIds: [11, 14] }]);
     const steps = (await run(host, "project_get", {})).steps;
-    expect(steps[0].refused).toEqual(["1 of its shapes is not in the model's new file (shape 14): take it out, or choose another."]);
+    expect(steps[0].refused).toEqual(["1 of its shapes is not in the part's new STEP file (shape 14): take it out, or choose another."]);
   });
 });
 

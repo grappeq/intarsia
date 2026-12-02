@@ -8,7 +8,7 @@ it.
 
 **Check every file before you run it.** The app is experimental: a few jobs have been
 machined with it on a Carvera Air, with success, and that is all. Look at the simulation,
-read the file, and run it above the board first. You use the app and its files at your own
+read the file, and run it above the stock first. You use the app and its files at your own
 risk; see [Before you cut](#6-cut).
 
 Everything runs in the browser. Projects and tools are stored in that browser only; use
@@ -60,7 +60,7 @@ open, what the large area shows, the folder or tool shown, the settings page.
 | `#/p/<project>/tools`, `/export` | The panel's Tools or Export page |
 | `#/p/<project>/step/<step>` | An inlay or operation |
 | `…/pocket`, `/plug`, `/fit` | That step's part in 3D, or its fit |
-| `…/stock/<n>`, `/against` | The stock after the nth entry of the list, and with it coloured by its difference from the 3D models |
+| `…/stock/<n>`, `/plain` | The stock after the nth entry of the list; `/plain` when it is not compared with the parts (it is, by itself) |
 | `#/new` | A new project, until it has a drawing |
 | `#/projects`, `/unfiled`, `/in/<folder>/<folder>` | The Projects tab and the folder shown |
 | `#/tools`, `#/tools/<tool>` | The tool list, or a tool's sheet |
@@ -300,10 +300,10 @@ described under "Clearances and tabs" below. Each inlay keeps its own copy, so c
 value here does not alter inlays you have already made. A value of your own has "Put back
 the app's" beside it, and "Back to the app's values" puts them all back.
 
-## 2. Bring in a drawing
+## 2. Bring in a drawing or a part
 
-Use **Import drawing** or drop the files on the window. The app reads SVG and DXF, and
-takes several files at once.
+Use **Import drawing or part** or drop the files on the window. The app reads SVG and DXF
+drawings and STEP parts (.step, .stp), and takes several files at once.
 
 - Shapes are filled, or drawn as lines that join into closed outlines. Lines are
   joined where their ends meet within 0.01 mm. An outline that still does not close comes
@@ -336,7 +336,7 @@ under "More", makes it the shapes' extent plus 5 mm.
 The stock applies to this board only. A plug or an insert is cut from a board of its own,
 whose size follows from the shapes and the inlay's settings.
 
-**Add drawing**, in the bar above the drawing, puts the shapes of further files on the
+**Add drawing or part**, in the bar above the drawing, puts the shapes of further files on the
 same stock; so does dropping files on the window. The shapes come in at their own size, in
 the middle of the stock, selected and with "Edit" switched on: drag them to their
 place. The stock keeps its size: shapes too large for it reach over its edges. "Replace the drawing",
@@ -404,7 +404,7 @@ The board and the view:
   and drawn past any of its edges, and the board keeps its size; the view shows them. "Fit
   board to shapes" makes it the shapes' extent plus a margin.
 - The mouse wheel zooms, also outside editing. Drag with the middle button to move the
-  view; double-click empty board, or press "Whole board", to see all of it.
+  view; double-click empty stock, or press "Whole stock", to see all of it.
 
 Shapes keep their inlays when they are moved, resized or turned. A shape dropped wholly
 inside another on its layer becomes a hole in it, as if it had been drawn there. Shapes may lie
@@ -497,7 +497,7 @@ a shape. One case is left as it is, here as when a shape is drawn or dragged: a 
 that comes between another and what is already a hole in that one lies on top, and cuts
 no holes.
 
-A drawing brought in with **Add drawing…** comes onto a layer of its own, named after
+A drawing brought in with **Add drawing or part…** comes onto a layer of its own, named after
 its file, or onto the layers it has. The layers of a DXF file and of an Inkscape SVG are
 kept; a layer hidden in Inkscape is left out, and the import says so.
 
@@ -801,11 +801,12 @@ the model, on a locked layer named after it: the area at each flat height with w
 deeper inside it, each way right through as a shape of its own, and the outline. An area
 that runs out to the side of the part runs on past it into the waste, by the widest end
 mill of your tool list and 1 mm, at least 6 mm. The shapes move with the part and cannot
-be changed by hand. A part's card says how many it has, with **Write the shapes anew**
-for when the tool list has changed or a project from before had none.
+be changed by hand. A part's card says how many it has; **Write the shapes anew**, among its buttons,
+is for when the tool list has changed or a project from before had none. **Add a part…**,
+at the head of **3D models**, brings another STEP file.
 
 Click a part's shapes into a pocket, a contour, a chamfer or a drilling, or select them
-and choose the operation: the step then **takes its heights from the model**. Each shape
+and choose the operation: the step then takes its **depths from the part**. Each shape
 is cut from its own top to its own floor, and there is no depth or start to type. The
 panel shows a row to a shape, from where to where it is cut, in mm below the surface:
 
@@ -859,10 +860,10 @@ What is refused, with a line at the top:
   its row says "lost", and **Take lost shapes out** takes them out of the step; until
   then, and while a shape of a part that is gone is in it, the step cannot be generated.
 
-A step with no shapes left stays tied to the model, until a shape is chosen into it again:
-a drawn one makes it a step on drawn shapes. A step made before steps took their heights
-from the model, on a part's shapes, is cut to the numbers typed into it, and offers **Take
-the heights from the model**. The list says "heights from the model" of each tied step.
+A step with no shapes left keeps its depths from the part, until a shape is chosen into it again:
+a drawn one makes it a step on drawn shapes. A step made before steps took their depths
+from the part, on a part's shapes, is cut to the numbers typed into it, and offers **Take
+the depths from the part**. The list says "depths from the part" of each such step.
 Round holes are told apart by how they end: right through, to a flat floor, or to a
 point, which is a shape of its own, the hole down to where its full width ends, with its
 point below. A drilling takes all three: its row says the hole's width and, for a point,
@@ -881,9 +882,8 @@ it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is m
 says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
 edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
 card names what it cannot give: an
-edge bevelled along part of its length ("Edge in part"), which no chamfer cuts; the area of
-faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 faces
-sloped or curved"), which are to be cut to the model later.
+edge bevelled along part of its length ("2 bevels along part of an edge: not cut"), which no chamfer cuts; the area of
+faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 sloped faces: not cut by this app yet"), which this version of the app does not cut.
 
 **New version of the file…** on a part's card brings a changed STEP file of it. The part
 keeps its side up, turn, lift and body, and is placed so that the file's origin stays where
@@ -968,56 +968,82 @@ it and what is cut after it are always separate files.
 #### Checking the stock against the model
 
 Whenever the stock is worked out (the tab **Stock, step by step**, a click on a part's card,
-or an agent's `timeline_build`), it is held against each part in it, after every line of the
+or an agent's `timeline_build`), it is compared with each part in it, after every line of the
 list. Where the wood stands higher than the part, wood is **left**; where it lies lower, the
 part is **cut into**. Each cell is held against the highest and the lowest of itself and its
 eight neighbours, so that a cell at a wall or at the part's edge, where a neighbour is off the
-part or on the wall, is not called cut into. Nothing under the **smallest difference said** is told:
-0.05 mm unless you set another, from 0.01 to 1 mm, in the field "Smallest difference said"
-at the foot of **3D models**. It is part of the project, one step to undo, and left out of
-the file while it is 0.05. A part is checked on the grid the stock is simulated on, whose cells are from 0.05 to about
-0.2 mm: a rib or a way through narrower than some three cells has nothing left to compare.
+part or on the wall, is not called cut into. Differences under the number in **More**, **Ignore
+differences under** (0.01 to 1 mm, at the foot of **3D models**), are not told: 0.05 mm unless
+you set another. It is part of the project, one step to undo, and left out of the file while
+it is 0.05. A part is checked on the grid the stock is simulated on, whose cells are from 0.05
+to about 0.2 mm: a rib or a way through narrower than some three cells has nothing left to
+compare.
 
-A part's card says what the list came to, and only what there is to say. A line that leads
-to the stock or the drawing is a link; a longer sentence is there when you point at it:
+The stock's 3D view has one line for each part above it, and so has **Export**, under "The
+stock": a fault where there is one (▲), otherwise what is still to cut, otherwise that
+nothing differs, with **Details**, which shows the part's card. Where there is a part, **3D
+models** stands above **Stock and drawings** in the panel. The line is of the end of the list
+and says so ("At the end of the list: …") under any other point; where the stock is not
+worked out, was called off, failed or is out of date, it says that, with the button that works
+it out. More than four parts: the faults first, four lines, then "N more parts: see 3D models". In **Export**, a cut into a part and
+a piece cut free are written out as lines, not only as marks. A step's own card, made on its
+own, says once "Not checked against the part here: see Stock, step by step", where the step
+has depths from a part or its shapes lie over a part: only the stock worked through the list
+is compared.
+
+A part's card says what the list came to, and only what there is to say, one line to a row,
+faults first, then what is still to cut, then the plain facts. A row that leads to the stock
+or the drawing is a link; the longer sentence is behind its "?", which can be tapped:
 
 - "The stock is not worked out yet", "Cancelled: the stock is not worked out", "The stock
   could not be worked out" and "The project has changed since the stock was worked out",
   each with the button that works it out. Numbers of an older stock are not given as
   current.
-- "Not checked: file not here", "no map", "no room" or "higher than the stock": the part
-  has nothing to compare, and the reason is on hover.
-- "▲ Cut into by "Pocket 2": up to 0.2 mm": a step tied to the model took wood from the
-  part. That is a fault, and the file is still given.
-- "Cut into by "Engrave", a drawn step: up to 1.0 mm": an inlay or an engraving over the
-  part, as you drew it. It is no fault and no check.
+- "Not checked: STEP file missing" (with **Bring the file…**), "Not checked: the STEP file could
+  not be read", "Not checked: too much to compare" or "Not checked: higher than the stock":
+  the part has nothing to compare, and the reason is on hover.
+- "▲ Cut loose by "Outline": nothing holds it": a step cut the part free of the stock and
+  nothing holds it at the end of the list.
+- "▲ Cut into by "Pocket 2": up to 0.2 mm": an operation with depths from the part took wood
+  from the part. That is a fault, and the file is still given.
 - "▲ Cut into, by no step known: up to 0.3 mm": the stock stands below the part where no
-  step named above accounts for it.
+  step named accounts for it.
+- "▲ Overlaps "Wedge": 30.5 mm²", on both parts: they hold the same wood seen from above.
+- "To cut: the outline and 8 shapes" or "To cut: 3 shapes, 1 partly cut": what is not cut,
+  or cut in part; the kinds are on hover. The outline is in it only where it is not cut: where
+  it is all there is, "Outline not cut yet". A free outline says nothing.
+- "Outline held in 4 places": a fact of its own, which is as meant if those are your tabs.
+- "Cut as drawn by "Engrave": up to 1.0 mm": an inlay or an engraving over the part, as you
+  drew it. It is no fault and no check.
 - "Wood left: up to 5.0 mm in 3 places, 8.1 mm² in all": what no step has cut yet, with the
   area of all the places, which says how little it may be: the corners a round bit leaves
   are many and small. It is no error by itself; the places are those that hang together.
-- "On sloped or curved faces: up to 2.0 mm": nothing cuts those yet, so they are left to
-  the cut to the model that is to come.
-- "Outline not cut" or "Outline still held in 4 places": the wood beside the outline is not
-  cut down to the part's bottom, nowhere or in those places, and the part is held to the
-  stock there. A free outline says nothing.
-- "3 shapes not cut, 1 partly cut": the part's other shapes, ways through among them. Not
-  cut is untouched or nearly; partly cut is some of it. The kinds are on hover.
-- "▲ Overlaps "Wedge": 30.5 mm²", on both parts: they hold the same wood seen from above.
-- "The stock is as the model has it", where there is nothing to say.
+- "Wood left on slopes: up to 2.0 mm": this version of the app does not cut sloped or curved
+  faces.
+- "The stock is as the part has it", where there is nothing to say.
 
 A click on a line about a cut or wood left shows the stock in 3D at that step with the
 colours on. A click on a shapes line leaves the drawing's editing and lights the shapes up.
 
-**Against the model**, a tick above the stock's 3D view, colours the wood of each part by
-the difference at the line shown: blue where wood is left, violet where it is left on
-sloped or curved faces, red where a step tied to the model cut into the part, yellow where
-a drawn step did. The colour is weaker at the smallest difference said and full at 0.5 mm,
-or at twice the smallest where that is more. The glued-in wood of a plug or an insert is
-coloured on its top. A legend names them, and pointing at the board reads the number there,
-"left 0.30 mm" or "cut into 0.20 mm", also without the dimensions shown. The tick is in the
-address, as `…/stock/<n>/against`, and is offered only where the stock was held against a
-part.
+**Compare with the part**, a tick above the stock's 3D view, is on by itself where a part
+is checked. It colours the wood of each part by the difference at the line shown: blue where
+wood is left, violet where it is left on slopes, red where the part is cut into (by an
+operation with depths from the part, or by none known), yellow where an operation on drawn
+shapes cut it, as drawn. The colour is weaker at the smallest difference and full at 0.5 mm,
+or at twice the smallest where that is more; the legend's scale is a grey ramp. The part
+seen through the wood, **Show the part**, starts unticked while the comparison is on, and is grey when ticked. The glued-in
+wood of a plug or an insert is coloured on its top. A legend names the colours ("Wood left",
+"Wood left on slopes", "Cut into the part", "Cut as drawn"), and pointing at the stock, or
+tapping it, reads the number there, "wood left 0.30 mm" or "cut into the part 0.20 mm", also
+without the dimensions shown. Unticked, the address says so, as `…/stock/<n>/plain`, and the
+tick is offered only where the stock was compared with a part.
+
+A file whose simulation finds "a rapid move goes through the stock" begins its box with "Do not
+run this file: the tool moves fast through wood." Where the step has depths from a part whose
+top lies below the stock's top, and no Facing comes before it, the box says how far, and to
+add a Facing before the operation (one that goes down as far as the part's top) or, where no
+part is taller, to make the stock as thick as the part; it says "if nothing cuts that wood
+first", since it does not know.
 
 What it does not see: where a wall stands (a pocket cut a tenth too wide is not seen, as
 only its floor and what is beside its walls are compared); the part's undersides, which
@@ -1103,7 +1129,7 @@ the buttons is what happened at the line that is shown. The view keeps its angle
 step. "Show tool path" draws the path of the line that is shown, with the line numbers of
 its file.
 
-Where a part is checked, the tick **Against the model** colours the stock by how it differs
+Where a part is checked, the tick **Compare with the part** colours the stock by how it differs
 from the part: see "Checking the stock against the model", above.
 
 - A plug is put where the fit check puts it: turned over and lowered until it touches.
@@ -1185,7 +1211,7 @@ Tick **Show tool path**, above the 3D view, to see where the tool goes:
 
 - Each tool's cutting moves have their own colour; moves in the air are red and can be
   switched off.
-- "Hide the board" leaves only the path, so that the passes inside the wood can be seen.
+- "Hide the stock" leaves only the path, so that the passes inside the wood can be seen.
 - The "Path shown" slider draws the path up to any point of the file. A cone marks where
   the tool is, and the line of the file and the tool are named beside the slider. With
   the slider selected, the arrow keys step one move at a time.

@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
-import { cutTable, sayingsByShape, type CutsAnswer } from "../model/cuts";
+import { cutTable, cutsHeading, sayingsByShape, type CutsAnswer } from "../model/cuts";
 import { lostShapes, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
@@ -119,7 +119,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   return (
     <>
       <p className="derived">
-        Heights from {parts.length > 0 ? parts.map((name) => `"${name}"`).join(" and ") : "the model"}.
+        {cutsHeading(step.task.type, parts)}
         <HelpTip topic="fromModel" />
       </p>
       {table.rows.length > 0 && (

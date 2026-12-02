@@ -43,7 +43,11 @@ const G = {
 };
 
 /** What the core's simulation says of the pieces a step or a file cuts free. */
-const CUT_FREE = /^(?:One piece is cut free, about|\d+ pieces are cut free, the largest about) /;
+// The openings the core writes (crates/inlay-core/src/sim/mod.rs, `cut_free_check_naming`), and no other sentence that has "is cut free, "
+// somewhere in it. Of the stock: "One piece is cut free, about …", "3 pieces are cut free, the largest about …". Of parts: 'The part "a" is cut
+// free, …', 'The parts "a" and "b" are cut free together, …', 'A piece of the part "a" is cut free, …', '3 pieces of the parts "a" and "b" are
+// cut free, the largest …'; and, after them in the one string, "One more piece is cut free, …", "3 more pieces are cut free, the largest …".
+const CUT_FREE = /^(?:One piece is cut free, |\d+ pieces are cut free, the largest |The parts? ".+?" (?:is|are) cut free(?: together)?, |A piece of the parts? ".+?" is cut free, |\d+ pieces of the parts? ".+?" are cut free, the largest |One more piece is cut free, |\d+ more pieces are cut free, the largest )/;
 
 /** Whether a sentence is what the simulation says of pieces cut free, also after a step's name. */
 export function isCutFree(text: string): boolean {
@@ -150,6 +154,17 @@ export function byKind<K extends { title: string; says?: RegExp; begins?: RegExp
     else if (!found.sentences.includes(sentence)) found.sentences.push(sentence);
   }
   return out;
+}
+
+/** The checks that are written out as lines where there is room: what the stock's list says of the parts, which is what to mend. */
+export const LINE_CHECKS = ["Cut into the part", "Cut free"];
+
+/** The sentences to write out as lines, and those to leave as marks. */
+export function splitChecks(texts: string[], names: string[] = []): { lines: string[]; marks: string[] } {
+  const lines: string[] = [];
+  const marks: string[] = [];
+  for (const text of texts) (LINE_CHECKS.includes(kindOf(bare(text, names), CHECKS, OTHER_CHECK).title) ? lines : marks).push(text);
+  return { lines, marks };
 }
 
 /** How many lines of checks a file's card shows for these sentences. */

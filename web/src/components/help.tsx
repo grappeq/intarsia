@@ -282,12 +282,12 @@ export const HELP = {
     picture: START,
   },
   fromModel: {
-    title: "Heights from the model",
-    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the heights go with it.",
+    title: "Depths from the part",
+    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
   },
   leaveAbove: {
     title: "Leave above the floors",
-    text: "Wood left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through. 0 cuts each floor as the model has it.",
+    text: "Wood left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through. 0 cuts each floor as the part has it.",
   },
   openEdges: {
     title: "At the part's open edges",

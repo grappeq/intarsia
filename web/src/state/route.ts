@@ -7,7 +7,7 @@
 //   #/p/<project>/step/<step>               an inlay or operation
 //   ...then /pocket | /plug | /fit          what the large area shows of it
 //   ...or   /stock/<n>                      the stock after the nth entry
-//   ...then /against                        with the stock coloured by its difference from the models
+//   ...then /plain                         with the stock not compared with the parts (the comparison is on by itself)
 //   #/projects | /unfiled | /in/<folder>/<folder>
 //   #/tools | #/tools/<tool>
 //   #/settings/<page>
@@ -33,8 +33,8 @@ export type Route =
       stage: Stage;
       /** The point of the list the stock is shown at, when the stage is the stock. */
       at: number;
-      /** The stock is coloured by its difference from the 3D models, when the stage is the stock. Only there when it is. */
-      against?: true;
+      /** The stock is not compared with the parts (the comparison is on by itself), when the stage is the stock. Only there when it is so. */
+      plain?: true;
     }
   | { view: "projects"; scope: Scope }
   | { view: "settings"; page: SettingsPage; tool: string | null };
@@ -55,7 +55,7 @@ export interface Place {
   stage: Stage;
   panelPage: PanelPage;
   timelineAt: number;
-  /** The stock's 3D view is ticked to be coloured by its difference from the models. */
+  /** The stock's 3D view compares the stock with the parts, in colours: on unless it was unticked. */
   stockAgainst: boolean;
   /** The point of the list an address named before the stock was worked out: shown once it is. */
   stockAt: number | null;
@@ -107,7 +107,7 @@ export function routeOf(place: Place): Route {
     route.at = place.timelineAt;
     // Not once the list is worked out and no point of it has a difference: there is nothing to colour, and the tick box is not shown.
     const worked = place.timeline?.result ?? null;
-    if (place.stockAgainst && (worked === null || hasAgainst(worked))) route.against = true;
+    if (!place.stockAgainst && (worked === null || hasAgainst(worked))) route.plain = true;
   } else if (step && PARTS.includes(place.stage)) {
     const coming = place.restore?.stepId === step.id && place.restore.stage === place.stage;
     if (coming || made(place.output, step.id, place.stage)) route.stage = place.stage;
@@ -139,7 +139,7 @@ export function formatRoute(route: Route): string {
   let text = route.project === null ? "#/new" : `#/p/${enc(route.project)}`;
   if (route.step !== null) text += `/step/${enc(route.step)}`;
   else if (route.panel !== "list") text += `/${route.panel}`;
-  if (route.stage === "timeline") text += `/stock/${route.at}${route.against ? "/against" : ""}`;
+  if (route.stage === "timeline") text += `/stock/${route.at}${route.plain ? "/plain" : ""}`;
   else if (route.stage !== "drawing") text += `/${route.stage}`;
   return text;
 }
@@ -187,7 +187,8 @@ export function parseRoute(hash: string): Route | null {
   if (next[0] === "stock") {
     route.stage = "timeline";
     route.at = /^\d{1,6}$/.test(next[1] ?? "") ? Number(next[1]) : 0;
-    if (next[2] === "against") route.against = true;
+    // An address from before the comparison was on by itself said "/against": it is on, as it is without.
+    if (next[2] === "plain") route.plain = true;
   } else if (route.step !== null && PARTS.includes(next[0] as Stage)) {
     route.stage = next[0] as Stage;
   }
@@ -240,7 +241,7 @@ export function applyRoute<S extends Place>(state: S, route: Route, rebuild = fa
   if (route.stage === "timeline" && state.project.steps.length > 0) {
     next.stage = "timeline";
     next.timelineAt = Math.min(route.at, count);
-    next.stockAgainst = route.against === true;
+    next.stockAgainst = route.plain !== true;
     if (!worked) next.stockAt = next.timelineAt;
   } else if (step && PARTS.includes(route.stage)) {
     if (made(state.output, step.id, route.stage)) next.stage = route.stage;

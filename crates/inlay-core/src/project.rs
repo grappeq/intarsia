@@ -185,7 +185,7 @@ impl Check {
         let [lo, hi] = Check::SMALLEST_RANGE;
         if !(self.smallest.is_finite() && self.smallest >= lo && self.smallest <= hi) {
             return Err(format!(
-                "the smallest difference the check against the model says must be from {lo} to {hi} mm"
+                "the smallest difference the comparison with the part says must be from {lo} to {hi} mm"
             ));
         }
         Ok(())
@@ -758,16 +758,16 @@ impl PlacedModel {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
-        let fail = |what: &str| Err(format!("model \"{}\": {what}", self.name));
+        let fail = |what: &str| Err(format!("part \"{}\": {what}", self.name));
         if !crate::model::is_fingerprint(&self.fingerprint) {
             return fail("its fingerprint must be 64 digits of 0 to 9 and a to f");
         }
         if self.name.trim().is_empty() {
-            return Err(format!("model {} has no name", self.id));
+            return Err(format!("part {} has no name", self.id));
         }
         if self.name.chars().count() > Self::MOST_NAME {
             return Err(format!(
-                "model {} has a name of more than {} characters",
+                "part {} has a name of more than {} characters",
                 self.id,
                 Self::MOST_NAME
             ));
@@ -2278,7 +2278,7 @@ impl Project {
             }
             for (i, model) in design.models.iter().enumerate() {
                 if design.models[..i].iter().any(|other| other.id == model.id) {
-                    return Err(format!("two models share the id {}", model.id));
+                    return Err(format!("two parts share the id {}", model.id));
                 }
                 model.validate()?;
             }
@@ -2333,7 +2333,7 @@ impl Project {
                 if let Some(feature) = &region.feature {
                     let fail = |e: &str| Err(format!("design region {}: {e}", region.id));
                     if region.open {
-                        return fail("a model's shape is an area, not an open line");
+                        return fail("a part's shape is an area, not an open line");
                     }
                     feature.validate().or_else(|e| fail(&e))?;
                 }
@@ -2365,7 +2365,7 @@ impl Project {
             if let Some(from_model) = &step.from_model {
                 if !step.task.can_take_heights_from_the_model() {
                     return Err(fail(
-                        "only a pocket, a contour, a chamfer or a drilling takes its heights from the model".into(),
+                        "only a pocket, a contour, a chamfer or a drilling takes its depths from the part".into(),
                     ));
                 }
                 from_model.validate().map_err(fail)?;
@@ -3815,7 +3815,7 @@ pub(crate) mod tests {
         };
         // An inlay, a facing.
         let not_these =
-            "only a pocket, a contour, a chamfer or a drilling takes its heights from the model";
+            "only a pocket, a contour, a chamfer or a drilling takes its depths from the part";
         refused(0, &|s| s.from_model = Some(FromModel::default()), not_these);
         refused(
             2,
@@ -4357,7 +4357,7 @@ pub(crate) mod tests {
         p.check.smallest = 0.005;
         assert_eq!(
             p.validate().unwrap_err(),
-            "the smallest difference the check against the model says must be from 0.01 to 1 mm"
+            "the smallest difference the comparison with the part says must be from 0.01 to 1 mm"
         );
     }
 

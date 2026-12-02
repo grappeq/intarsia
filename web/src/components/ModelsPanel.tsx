@@ -5,19 +5,21 @@ import { bodyCount } from "../model/bodies";
 import { featureMargin, marginOf, partLayer, shapesLost, shapesOf } from "../model/features";
 import { featureNotes, replacingTo, rewriteFeatures } from "../model/live";
 import { replaceModel } from "../model/replace";
-import { pickBinaryFile } from "../util/files";
+import { pickBinaryFile, pickTextFiles } from "../util/files";
 import { holesBehind, noteMarks, type Noted } from "../model/notes";
 import { writtenNotice, type Asked } from "../model/rewrite";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
 import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, removeModel, SIDES, stoodOn, tidyTurn, turnedTo, withModel } from "../model/place";
 import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines, useParts } from "../model/useOutlines";
-import { cardOf, goActions, type Card, type Go } from "../model/partCard";
+import { cardOf, goActions, type Card, type CardLine, type Go } from "../model/partCard";
 import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { fmt } from "../state/model";
+import { useFileActions } from "../state/files";
 import { useApp, useDispatch } from "../state/store";
 import { NumberField } from "./NumberField";
 import { useWorkOut } from "./Timeline";
+import { Tip } from "./HelpTip";
 
 const mm = (value: number) => Math.round(value * 1000) / 1000;
 
@@ -26,6 +28,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
   const { project, tools, timeline, arranging, activeStepId } = useApp();
   const dispatch = useDispatch();
   const { busy, calledOff, workOut } = useWorkOut();
+  const { addDrawings } = useFileActions();
   const checks = useModelChecks(project);
   const outlines = useOutlines(design.models);
   const parts = useParts(design.models);
@@ -81,7 +84,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
       const emptied = losing.filter((step) => step.emptied).map((step) => `"${step.name}"`);
       const used = losing.reduce((sum, step) => sum + step.shapes.length, 0);
       const consequence = emptied.length > 0 ? `${emptied.join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${losing.length === 1 ? "it" : "them"}.`;
-      if (!confirm(`${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Remove ${model.name}?`)) return;
+      if (!confirm(`${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Remove "${model.name}"?`)) return;
     }
     dispatch({ type: "editDrawing", update: (p) => removeModel(p, model.id) });
   };
@@ -91,8 +94,13 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
   return (
     <section className="models-section">
       <Heading>3D models</Heading>
+      <p className="model-add">
+        <button type="button" className="link" title="STEP files (.step, .stp). They can also be dropped on the window." onClick={async () => addDrawings(await pickTextFiles(".step,.stp"))}>
+          Add a part…
+        </button>
+      </p>
       {models.map((model) => (
-        <div key={model.id} className="model-card" role="group" aria-label={model.name}>
+        <div key={model.id} id={`part-${model.id}`} className="model-card" role="group" aria-label={model.name}>
           <p className="model-name">
             <strong>{model.name}</strong>
             <span className="muted">
@@ -158,47 +166,82 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
             <button disabled={writing.includes(model.id)} title="Bring a new version of this part's STEP file: its shapes are matched to the old, and steps keep those found again" onClick={() => replace(model)}>
               New version of the file…
             </button>
+            <button
+              disabled={writing.includes(model.id) || !parts.has(model.fingerprint)}
+              title={parts.has(model.fingerprint) ? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste` : "Not while its STEP file is not read"}
+              onClick={() => rewrite(model, "shapes")}
+            >
+              {partLayer(design, model.id) ? "Write the shapes anew" : "Write the shapes"}
+            </button>
             <button className="danger" onClick={() => remove(model)}>
               Remove
             </button>
           </div>
-          <ShapesLine design={design} model={model} margin={margin} noted={featureNotes.get(model)} writing={writing.includes(model.id)} canWrite={parts.has(model.fingerprint)} write={() => rewrite(model, "shapes")} />
-          <CardLines card={cardOf(timeline, project, model, calledOff)} busy={busy} workOut={() => workOut()} go={(go) => goActions(go, { arranging, activeStepId }).forEach(dispatch)} />
-          {(unreadMark(outlines.get(model.id)) || (checks.get(model.id) ?? []).length > 0) && (
-            <p className="model-marks" role="status">
-              {unreadMark(outlines.get(model.id)) && <span className="mark warn">{unreadMark(outlines.get(model.id))}</span>}
-              {(checks.get(model.id) ?? []).map((check) => (
-                <span key={check.kind} className={`mark ${check.refused ? "danger" : "warn"}`} title={check.text}>
-                  {CHECK_MARKS[check.kind]}
-                </span>
-              ))}
-            </p>
-          )}
+          <ShapesLine design={design} model={model} margin={margin} noted={featureNotes.get(model)} writing={writing.includes(model.id)} />
+          {(() => {
+            const card = cardOf(timeline, project, model, calledOff);
+            const unread = card.state === "unchecked" ? "" : unreadMark(outlines.get(model.id));
+            const marks = checks.get(model.id) ?? [];
+            return (
+              <>
+                <CardLines card={card} busy={busy} workOut={() => workOut()} bring={async () => addDrawings(await pickTextFiles(".step,.stp"))} go={(go) => goActions(go, { arranging, activeStepId }).forEach(dispatch)} />
+                {(unread || marks.length > 0) && (
+                  <p className="model-marks" role="status">
+                    {unread && <span className="mark warn">{unread}</span>}
+                    {marks.map((check) => (
+                      <Tip key={check.kind} className={`mark ${check.refused ? "danger" : "warn"}`} mark={CHECK_MARKS[check.kind]} entry={{ title: CHECK_MARKS[check.kind], text: check.text }} />
+                    ))}
+                  </p>
+                )}
+              </>
+            );
+          })()}
         </div>
       ))}
-      <NumberField
-        deferred
-        label="Smallest difference said"
-        unit="mm"
-        min={SMALLEST_SAID_RANGE[0]}
-        max={SMALLEST_SAID_RANGE[1]}
-        hint={`From ${fmt(SMALLEST_SAID_RANGE[0])} to ${fmt(SMALLEST_SAID_RANGE[1])} mm. Wood left or a cut into a part under this is not said`}
-        value={smallestSaid(project)}
-        onChange={(v) => v !== undefined && dispatch({ type: "editDrawing", update: (p) => withSmallestSaid(p, v) })}
-      />
+      <details className="more">
+        <summary>More</summary>
+        <NumberField
+          deferred
+          label="Ignore differences under"
+          unit="mm"
+          min={SMALLEST_SAID_RANGE[0]}
+          max={SMALLEST_SAID_RANGE[1]}
+          hint={`${fmt(SMALLEST_SAID_RANGE[0])} to ${fmt(SMALLEST_SAID_RANGE[1])} mm`}
+          value={smallestSaid(project)}
+          onChange={(v) => v !== undefined && dispatch({ type: "editDrawing", update: (p) => withSmallestSaid(p, v) })}
+        />
+      </details>
     </section>
   );
 }
 
-/** What the list came to for a part: a few short facts. A line that leads somewhere is a button, to the stock with the colours on or to the shapes lit in the drawing. */
-function CardLines({ card, busy, workOut, go }: { card: Card; busy: boolean; workOut: () => void; go: (to: Go) => void }) {
+/** One row of a card: a link where it leads somewhere, with the sentence behind it in a tip that can be tapped. */
+export function CardRow({ line, go }: { line: CardLine; go: (to: Go) => void }) {
+  const text = line.tone === "check" ? `▲ ${line.text}` : line.text;
+  const className = line.tone === "check" ? "mark warn" : line.tone === "quiet" ? "muted" : "";
+  const to = line.go;
+  return (
+    <li>
+      {to ? (
+        <button type="button" className={`link ${className}`.trim()} onClick={() => go(to)}>
+          {text}
+        </button>
+      ) : (
+        <span className={className}>{text}</span>
+      )}
+      {line.title && <Tip entry={{ title: line.text, text: line.title }} label={`About: ${line.text}`} />}
+    </li>
+  );
+}
+
+/** What the list came to for a part: a few short facts, one to a row. A row that leads somewhere is a button, to the stock with the colours on or to the shapes lit in the drawing. */
+function CardLines({ card, busy, workOut, bring, go }: { card: Card; busy: boolean; workOut: () => void; bring: () => void; go: (to: Go) => void }) {
   if (card.state === "nothing") return null;
   if (card.state === "notWorked" || card.state === "calledOff" || card.state === "failed" || card.state === "stale") {
     return (
       <p className="model-marks model-said">
-        <span className={card.state === "failed" ? "mark warn" : "muted"} title={card.state === "failed" ? card.title : undefined}>
-          {card.text}
-        </span>
+        <span className={card.state === "failed" ? "mark warn" : "muted"}>{card.text}</span>
+        {card.state === "failed" && <Tip entry={{ title: card.text, text: card.title }} label={`About: ${card.text}`} />}
         <button type="button" className="link" disabled={busy} onClick={workOut}>
           {busy ? "Working…" : card.action}
         </button>
@@ -208,66 +251,40 @@ function CardLines({ card, busy, workOut, go }: { card: Card; busy: boolean; wor
   if (card.state === "unchecked") {
     return (
       <p className="model-marks model-said">
-        <span className="mark warn" title={card.title}>
-          {card.text}
-        </span>
+        <Tip className="mark warn" mark={card.text} entry={{ title: card.text, text: card.title }} />
+        {card.bring && (
+          <button type="button" className="link" onClick={bring}>
+            Bring the file…
+          </button>
+        )}
       </p>
     );
   }
   return (
-    <p className="model-marks model-said">
-      {card.lines.map((line) => {
-        const text = line.tone === "check" ? `▲ ${line.text}` : line.text;
-        const className = line.tone === "check" ? "mark warn" : line.tone === "quiet" ? "muted" : "";
-        const to = line.go;
-        return to ? (
-          <button key={line.key} type="button" className={`link ${className}`.trim()} title={line.title} onClick={() => go(to)}>
-            {text}
-          </button>
-        ) : (
-          <span key={line.key} className={className} title={line.title}>
-            {text}
-          </span>
-        );
-      })}
-    </p>
+    <ul className="model-rows">
+      {card.lines.map((line) => (
+        <CardRow key={line.key} line={line} go={go} />
+      ))}
+    </ul>
   );
 }
 
-/** A part's shapes in a line: how many, how many are lost, the margin they were written with when the tool list now asks another, and the button that writes them anew. */
-function ShapesLine({ design, model, margin, noted, writing, canWrite, write }: { design: Design; model: PlacedModel; margin: number; noted?: Noted; writing: boolean; canWrite: boolean; write: () => void }) {
+/** A part's shapes in a line: how many, how many are lost, and the margin they were written with when the tool list now asks another. */
+function ShapesLine({ design, model, margin, noted, writing }: { design: Design; model: PlacedModel; margin: number; noted?: Noted; writing: boolean }) {
   const shapes = shapesOf(design, model.id);
   const lost = shapes.filter((region) => region.feature?.lost).length;
   const written = marginOf(design, model.id);
   const count = shapes.length - lost;
   // A part of a project kept before parts had shapes has none until they are asked for: nothing is written by itself.
   const never = !partLayer(design, model.id);
+  const mark = (text: string, title: string) => <Tip key={text} className="mark warn" mark={text} entry={{ title: text, text: title }} />;
   return (
     <p className="model-marks model-shapes">
       <span className="muted">{writing ? "Writing shapes…" : count === 0 ? "No shapes" : `${count} shape${count === 1 ? "" : "s"}`}</span>
-      {lost > 0 && (
-        <span className="mark warn" title="Not in the part as it stands now, and used by a step: cut by nothing">
-          {lost} lost
-        </span>
-      )}
-      {!never && noted && holesBehind(noted, design, model.id) && (
-        <span className="mark warn" title="Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that.">
-          Holes not told apart
-        </span>
-      )}
-      {(noted ? noteMarks(noted.notes) : []).map((mark) => (
-        <span key={mark.text} className="mark warn" title={mark.title}>
-          {mark.text}
-        </span>
-      ))}
-      {written !== null && written !== margin && (
-        <span className="mark warn" title={`Open areas run ${fmt(written)} mm into the waste. Your widest end mill now asks for ${fmt(margin)} mm: write the shapes anew for that.`}>
-          Margin {fmt(written)} mm, now {fmt(margin)} mm
-        </span>
-      )}
-      <button type="button" className="link" disabled={writing || !canWrite} title={canWrite ? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste` : "Not while its STEP file is not read"} onClick={write}>
-        {never ? "Write the shapes" : "Write the shapes anew"}
-      </button>
+      {lost > 0 && mark(`${lost} lost`, "Not in the part as it stands now, and used by a step: cut by nothing")}
+      {!never && noted && holesBehind(noted, design, model.id) && mark("Holes not told apart", "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that.")}
+      {(noted ? noteMarks(noted.notes) : []).map((m) => mark(m.text, m.title))}
+      {written !== null && written !== margin && mark(`Margin ${fmt(written)} mm, now ${fmt(margin)} mm`, `Open areas run ${fmt(written)} mm into the waste. Your widest end mill now asks for ${fmt(margin)} mm: write the shapes anew for that.`)}
     </p>
   );
 }

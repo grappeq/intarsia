@@ -13,6 +13,7 @@ import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
+import { partShapeClick } from "../model/choices";
 import { LayersPanel, ShapeMenu } from "./Layers";
 
 /** An ink that shows on a wood of this colour: dark on light woods, light on dark ones. */
@@ -355,6 +356,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [drawing]);
 
+  // Whether the click on a part's shape was said to be no use to move it by hand: once.
+  const toldPart = useRef(false);
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
     const id = hit ? Number(hit.dataset.region) : null;
@@ -394,6 +397,12 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       if (closing && e.timeStamp - closing.at < 400 && Math.hypot(e.clientX - closing.x, e.clientY - closing.y) < 6) return;
       const add = e.shiftKey || e.ctrlKey || e.metaKey;
       if (id !== null) {
+        // A part's shape is not to be moved by hand: said once, not at every click.
+        const said = partShapeClick(design, id);
+        if (said && !toldPart.current) {
+          toldPart.current = true;
+          dispatch({ type: "notice", notice: { kind: "info", text: said } });
+        }
         const was = selection.includes(id);
         // Pressing on a shape that is not selected picks it, so that it can be dragged at once.
         if (!was && !add) dispatch({ type: "clickRegion", id });
@@ -834,7 +843,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}
       <div className="canvas-zoom" role="group" aria-label="Zoom">
         {hasModels && (
-          <button aria-pressed={solid} onClick={() => setSolid(!solid)} title="The stock in 3D, with the parts of the models in it">
+          <button aria-pressed={solid} onClick={() => setSolid(!solid)} title="The stock in 3D, with the parts in it">
             3D
           </button>
         )}
@@ -845,7 +854,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
           −
         </button>
         <button onClick={() => setZoomed(null)} disabled={!zoomed || (solid && hasModels)}>
-          Whole board
+          Whole stock
         </button>
       </div>
       {readout && (

@@ -78,27 +78,33 @@ describe("the page loaded at an address", () => {
     expect(formatRoute(routeOf(worked))).toBe(`#/p/${open.id}/stock/0`);
   });
 
-  it("comes back to the colours of the stock the address names, and writes them while there is a part to colour", () => {
+  it("compares the stock with the parts by itself, and comes back to an untick the address names while there is a part to compare", () => {
     const open = project();
-    const state = loaded(open, at(open, { stage: "timeline", at: 1, against: true }));
-    expect(state).toMatchObject({ stage: "timeline", timelineAt: 1, stockAgainst: true });
-    expect(formatRoute(routeOf(state))).toBe(`#/p/${open.id}/stock/1/against`);
-    // Worked out for a project with no part checked: the tick is not shown, and the address says nothing of it.
+    // A new project's stock, a reload: on, and the address says nothing of it.
+    const fresh = loaded(open, at(open, { stage: "timeline", at: 1 }));
+    expect(fresh).toMatchObject({ stage: "timeline", timelineAt: 1, stockAgainst: true });
+    expect(formatRoute(routeOf(fresh))).toBe(`#/p/${open.id}/stock/1`);
+    const state = loaded(open, at(open, { stage: "timeline", at: 1, plain: true }));
+    expect(state).toMatchObject({ stage: "timeline", timelineAt: 1, stockAgainst: false });
+    expect(formatRoute(routeOf(state))).toBe(`#/p/${open.id}/stock/1/plain`);
+    // Worked out for a project with no part checked: the tick is not shown, and the address says nothing of it, unticked or not.
     const none = { steps: [{}, {}], models: [], snapshots: [{}, {}, {}] } as unknown as NonNullable<AppState["timeline"]>["result"];
     const plain = run(state, { type: "setTimeline", timeline: { project: state.project, result: none, errors: [] } });
     expect(formatRoute(routeOf(plain))).toBe(`#/p/${open.id}/stock/1`);
     const parts = { steps: [{}, {}], models: [{ unchecked: null }], snapshots: [{}, { against: new Float32Array(4) }, {}] } as unknown as NonNullable<AppState["timeline"]>["result"];
     const checked = run(state, { type: "setTimeline", timeline: { project: state.project, result: parts, errors: [] } });
-    expect(formatRoute(routeOf(checked))).toBe(`#/p/${open.id}/stock/1/against`);
-    // The tick box, and a project opened afterwards.
+    expect(formatRoute(routeOf(checked))).toBe(`#/p/${open.id}/stock/1/plain`);
+    // The tick box: ticked it is the address without the word, and a project opened afterwards starts ticked.
     const off = run(checked, { type: "setStockAgainst", on: false });
     expect(off).toMatchObject({ stockAgainst: false });
+    expect(formatRoute(routeOf(run(off, { type: "setStockAgainst", on: true })))).toBe(`#/p/${open.id}/stock/1`);
+    // Back and forward between the two is one entry of the history.
     // Where it changes nothing the state is the same one.
     expect(run(off, { type: "setStockAgainst", on: false })).toBe(off);
     const on = run(off, { type: "setStockAgainst", on: true });
     expect(on.stockAgainst).toBe(true);
     expect(run(on, { type: "setStockAgainst", on: true })).toBe(on);
-    expect(run(checked, { type: "openProject", project: project() }).stockAgainst).toBe(false);
+    expect(run(off, { type: "openProject", project: project() }).stockAgainst).toBe(true);
   });
 
   it("starts at the open project's list without one", () => {

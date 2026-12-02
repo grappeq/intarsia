@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AGAINST_BITS } from "../model/maps";
-import { AGAINST_COLOURS, FULL_AT, MAX_DISPLAY, WEAKEST, againstColour, againstText, blendHex, cellAt, displayStep, fullAt, kindOfDifference, legendEntries, legendRamp, legendScale, legendSteps, saidSmallest, strength, thinAgainst, type AgainstKind } from "./against";
+import { AGAINST_COLOURS, FULL_AT, MAX_DISPLAY, WEAKEST, againstColour, againstText, blendHex, cellAt, displayStep, fullAt, kindOfDifference, legendEntries, legendRamp, PART_COLOUR, PART_COLOUR_COMPARING, legendScale, legendSteps, saidSmallest, strength, thinAgainst, type AgainstKind } from "./against";
 
 const { onPart, sloped, drawn, tied } = AGAINST_BITS;
 const SMALLEST = 0.05;
@@ -75,7 +75,7 @@ describe("the legend", () => {
   });
 
   it("has a word or two for each colour", () => {
-    expect(legendEntries().map((e) => e.label)).toEqual(["Left", "Left, sloped or curved", "Cut into", "Cut by a drawn step"]);
+    expect(legendEntries().map((e) => e.label)).toEqual(["Wood left", "Wood left on slopes", "Cut into the part", "Cut as drawn"]);
   });
 });
 
@@ -179,23 +179,23 @@ describe("the number under the pointer", () => {
   });
 
   it("says what is left and what is cut into, with two decimals", () => {
-    expect(againstText({ diff: 0.3, bits: onPart })).toBe("left 0.30 mm");
-    expect(againstText({ diff: -0.2, bits: onPart | tied })).toBe("cut into 0.20 mm");
-    expect(againstText({ diff: -0.2, bits: onPart })).toBe("cut into 0.20 mm");
-    expect(againstText({ diff: 0.05, bits: onPart })).toBe("left 0.05 mm");
+    expect(againstText({ diff: 0.3, bits: onPart })).toBe("wood left 0.30 mm");
+    expect(againstText({ diff: -0.2, bits: onPart | tied })).toBe("cut into the part 0.20 mm");
+    expect(againstText({ diff: -0.2, bits: onPart })).toBe("cut into the part 0.20 mm");
+    expect(againstText({ diff: 0.05, bits: onPart })).toBe("wood left 0.05 mm");
   });
 
   it("says where it is on a slope, and what step a cut is by when it is a drawn one", () => {
-    expect(againstText({ diff: 1.234, bits: onPart | sloped })).toBe("left 1.23 mm on a slope");
-    expect(againstText({ diff: -0.2, bits: onPart | drawn })).toBe("cut into 0.20 mm by a drawn step");
+    expect(againstText({ diff: 1.234, bits: onPart | sloped })).toBe("wood left on slopes 1.23 mm");
+    expect(againstText({ diff: -0.2, bits: onPart | drawn })).toBe("cut as drawn 0.20 mm");
   });
 
   it("says nothing off the parts, and that there is no difference on a part where none is said", () => {
     expect(againstText(null)).toBeNull();
     expect(againstText({ diff: NaN, bits: 0 })).toBeNull();
     expect(againstText({ diff: NaN, bits: onPart })).toBe("no difference");
-    expect(againstText(cellAt(map, 1, 1.5, 0.5))).toBe("left 0.30 mm");
-    expect(againstText(cellAt(map, 1, 3, 1))).toBe("cut into 0.20 mm by a drawn step");
+    expect(againstText(cellAt(map, 1, 1.5, 0.5))).toBe("wood left 0.30 mm");
+    expect(againstText(cellAt(map, 1, 3, 1))).toBe("cut as drawn 0.20 mm");
   });
 });
 
@@ -272,21 +272,31 @@ describe("a smallest that is not a number to go by", () => {
 });
 
 describe("the legend's ramp", () => {
-  it("starts at the weakest colour drawn, not at the plain wood, and ends at the full one", () => {
-    const ramp = legendRamp("#dcbd8e");
-    expect(ramp.from).toBe(blendHex("#dcbd8e", AGAINST_COLOURS.left, WEAKEST));
-    expect(ramp.from).not.toBe("#dcbd8e");
-    expect(ramp.to).toBe(AGAINST_COLOURS.left);
+  it("is a neutral grey, light at the smallest difference and dark at the full strength: a scale and no colour of a kind", () => {
+    const ramp = legendRamp();
+    const grey = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (const end of [ramp.from, ramp.to]) {
+      const [r, g, b] = grey(end);
+      expect(r === g && g === b, end).toBe(true);
+    }
+    expect(grey(ramp.from)[0]).toBeGreaterThan(grey(ramp.to)[0]);
+    expect(Object.values(AGAINST_COLOURS)).not.toContain(ramp.to);
+  });
+
+  it("has the part seen through the wood in a neutral grey while the difference is in colour, so as not to be taken for the blue of wood left", () => {
+    expect(PART_COLOUR_COMPARING).toBe("#8c8c8c");
+    expect(PART_COLOUR).not.toBe(PART_COLOUR_COMPARING);
+    expect(PART_COLOUR_COMPARING).not.toBe(AGAINST_COLOURS.left);
   });
 });
 
 describe("a difference too small to show in two decimals", () => {
   it("is said as under 0.01 mm, and not as 0.00", () => {
-    expect(againstText({ diff: 0.004, bits: onPart })).toBe("left under 0.01 mm");
-    expect(againstText({ diff: -0.003, bits: onPart | drawn })).toBe("cut into under 0.01 mm by a drawn step");
-    expect(againstText({ diff: -0.004, bits: onPart })).toBe("cut into under 0.01 mm");
-    expect(againstText({ diff: 0.004, bits: onPart | sloped })).toBe("left under 0.01 mm on a slope");
-    expect(againstText({ diff: 0.006, bits: onPart })).toBe("left 0.01 mm");
+    expect(againstText({ diff: 0.004, bits: onPart })).toBe("wood left under 0.01 mm");
+    expect(againstText({ diff: -0.003, bits: onPart | drawn })).toBe("cut as drawn under 0.01 mm");
+    expect(againstText({ diff: -0.004, bits: onPart })).toBe("cut into the part under 0.01 mm");
+    expect(againstText({ diff: 0.004, bits: onPart | sloped })).toBe("wood left on slopes under 0.01 mm");
+    expect(againstText({ diff: 0.006, bits: onPart })).toBe("wood left 0.01 mm");
   });
 });
 

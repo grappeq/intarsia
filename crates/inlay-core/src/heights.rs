@@ -202,7 +202,7 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
         .filter(|_| step.task.can_take_heights_from_the_model());
     if tied.is_some() && project.base.thickness > PlacedModel::MOST_LENGTH {
         problems.push(
-            "The stock is more than 100000 mm thick: no step takes its heights from the model in it."
+            "The stock is more than 100000 mm thick: no step takes its depths from the part in it."
                 .into(),
         );
         return Err(problems);
@@ -288,12 +288,12 @@ pub fn refusals(project: &Project, step: &Step) -> Vec<String> {
         let drawn = ids(&|r| !is_model_shape(r));
         if !drawn.is_empty() && !model.is_empty() {
             out.push(format!(
-                "Model shapes and drawn shapes: not in one operation. {} drawn: take out the one or the other.",
+                "The part's shapes and drawn shapes: not in one operation. {} drawn: take out the one or the other.",
                 capital(&shapes_named(&drawn, "is", "are"))
             ));
         } else if !drawn.is_empty() {
             out.push(format!(
-                "The step takes its heights from the model, and {} drawn, with no heights: choose the model's shapes.",
+                "The step takes its depths from the part, and {} drawn, with no depths: choose the part's shapes.",
                 shapes_named(&drawn, "is", "are")
             ));
         }
@@ -306,14 +306,14 @@ pub fn refusals(project: &Project, step: &Step) -> Vec<String> {
             n => (format!("{n} of its shapes are"), "them", "others"),
         };
         out.push(format!(
-            "{count} not in the model's new file ({}): take {them} out, or choose {others}.",
+            "{count} not in the part's new STEP file ({}): take {them} out, or choose {others}.",
             list_of_shapes(&lost)
         ));
     }
 
     if step.task.is_inlay() && !model.is_empty() {
         out.push(format!(
-            "{} the model's: an inlay is for drawn shapes. Draw it over the part, as on any stock.",
+            "{} the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock.",
             capital(&shapes_named(&model, "is", "are"))
         ));
     }
@@ -339,7 +339,7 @@ pub fn refusals(project: &Project, step: &Step) -> Vec<String> {
         .is_some_and(|d| d.scale != 1.0 || d.mirror);
     if scaled && !model.is_empty() {
         out.push(format!(
-            "{} the model's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone.",
+            "{} the part's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone.",
             capital(&shapes_named(&model, "is", "are"))
         ));
     }
@@ -441,7 +441,7 @@ fn to_the_model(
         FeatureKind::Edge => ("an edge", feature.edge.map(|edge| edge.side)),
         FeatureKind::Surface => {
             return Err(format!(
-                "Shape {shape} is a sloped or curved face, which nothing cuts to the model yet."
+                "Shape {shape} is a sloped or curved face, which nothing cuts to the part yet."
             ))
         }
     };
@@ -481,7 +481,7 @@ fn to_the_model(
     };
     if !cuts {
         return Err(format!(
-            "Shape {shape} is {what}, which a {operation} tied to the model does not cut."
+            "Shape {shape} is {what}, which a {operation} with depths from the part does not cut."
         ));
     }
 
@@ -874,7 +874,7 @@ mod tests {
         step_mut(&mut p, "m-pocket").region_ids.push(0);
         assert_eq!(
             refused(&p, "m-pocket"),
-            "Model shapes and drawn shapes: not in one operation. Shape 0 is drawn: take out the one or the other."
+            "The part's shapes and drawn shapes: not in one operation. Shape 0 is drawn: take out the one or the other."
         );
         step_mut(&mut p, "m-pocket").region_ids.push(1);
         assert!(refused(&p, "m-pocket").contains("Shapes 0 and 1 are drawn"));
@@ -882,7 +882,7 @@ mod tests {
         step_mut(&mut p, "m-pocket").region_ids = vec![0, 1];
         assert_eq!(
             refused(&p, "m-pocket"),
-            "The step takes its heights from the model, and shapes 0 and 1 are drawn, with no heights: choose the model's shapes."
+            "The step takes its depths from the part, and shapes 0 and 1 are drawn, with no depths: choose the part's shapes."
         );
         // Untied, the same shapes are cut to its numbers.
         step_mut(&mut p, "m-pocket").from_model = None;
@@ -894,13 +894,13 @@ mod tests {
         let mut p = sample_with_model_shapes();
         assert_eq!(
             refused(&p, "m-lost"),
-            "1 of its shapes is not in the model's new file (shape 16): take it out, or choose another."
+            "1 of its shapes is not in the part's new STEP file (shape 16): take it out, or choose another."
         );
         feature_mut(&mut p, 11).lost = true;
         step_mut(&mut p, "m-pocket").region_ids.push(16);
         assert_eq!(
             refused(&p, "m-pocket"),
-            "2 of its shapes are not in the model's new file (shapes 11 and 16): take them out, or choose others."
+            "2 of its shapes are not in the part's new STEP file (shapes 11 and 16): take them out, or choose others."
         );
         // In a step that is not tied as well: such a shape is cut by nothing.
         step_mut(&mut p, "m-lost").from_model = None;
@@ -913,10 +913,10 @@ mod tests {
         p.steps[0].region_ids.push(11);
         assert_eq!(
             refused(&p, "j1"),
-            "Shape 11 is the model's: an inlay is for drawn shapes. Draw it over the part, as on any stock."
+            "Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock."
         );
         p.steps[1].region_ids = vec![10, 11, 12];
-        assert!(refused(&p, "j2").starts_with("Shapes 10, 11 and 12 are the model's"));
+        assert!(refused(&p, "j2").starts_with("Shapes 10, 11 and 12 are the part's"));
         assert_eq!(refusals(&p, &p.steps[1]).len(), 1);
     }
 
@@ -1053,17 +1053,17 @@ mod tests {
         // A pocket would clear the part itself away.
         assert_eq!(
             with("m-pocket", vec![13]),
-            "Shape 13 is the part's outline, which a pocket tied to the model does not cut."
+            "Shape 13 is the part's outline, which a pocket with depths from the part does not cut."
         );
         assert!(with("m-pocket", vec![15]).contains("Shape 15 is an edge, which a pocket"));
         // A drilling would go down through the middle of the part.
-        assert!(with("m-drill", vec![13]).contains("which a drilling tied to the model"));
+        assert!(with("m-drill", vec![13]).contains("which a drilling with depths from the part"));
         // A chamfer shapes edges.
         assert!(with("m-chamfer", vec![11]).contains("Shape 11 is an area, which a chamfer"));
         // Nothing cuts a sloped or curved face yet.
         assert_eq!(
             with("m-contour", vec![21]),
-            "Shape 21 is a sloped or curved face, which nothing cuts to the model yet."
+            "Shape 21 is a sloped or curved face, which nothing cuts to the part yet."
         );
         // A contour goes round any of the others.
         assert_eq!(cuts_of(&p, "m-contour", vec![11, 14, 15, 22]).len(), 4);
@@ -1099,7 +1099,7 @@ mod tests {
         step_mut(&mut p, "m-contour").region_ids = vec![0, 16, 20, 21];
         let said = shape_cuts(&p, step_of(&p, "m-contour")).unwrap_err();
         assert_eq!(said.len(), 3, "{said:?}");
-        assert!(said[0].starts_with("Model shapes and drawn shapes"));
+        assert!(said[0].starts_with("The part's shapes and drawn shapes"));
         assert!(said[1].contains("(shape 16)"));
         assert!(said[2].starts_with("Shape 21 is a sloped or curved face"));
         // A part that does not fit is said of once, for all its shapes.
@@ -1142,7 +1142,7 @@ mod tests {
             let said = refused(&p, "m-contour");
             assert_eq!(
                 said,
-                "Shapes 13 and 20 are the model's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone."
+                "Shapes 13 and 20 are the part's, in a drawing that is scaled or mirrored, and would be scaled with it: open the project in the app, which works the scale into the drawn shapes alone."
             );
             // Drawn shapes are cut as ever.
             assert_eq!(cuts(&p, "j1").len(), 1);
@@ -1199,7 +1199,7 @@ mod tests {
         step_mut(&mut p, "m-drill").region_ids = vec![11];
         assert_eq!(
             refused(&p, "m-drill"),
-            "Shape 11 is an area with no round hole, which a drilling tied to the model does not cut."
+            "Shape 11 is an area with no round hole, which a drilling with depths from the part does not cut."
         );
         // A hole ending in a point whose tip is not known goes to its floor.
         step_mut(&mut p, "m-drill").region_ids = vec![14];
@@ -1462,7 +1462,7 @@ mod tests {
         // A shape lost keeps the step from being cut at all, so there are
         // no cuts to tell of.
         let p = sample_with_model_shapes();
-        assert!(refused(&p, "m-lost").contains("not in the model's new file"));
+        assert!(refused(&p, "m-lost").contains("not in the part's new STEP file"));
     }
 
     /// The build of a tied step says what changed once, among its notes and

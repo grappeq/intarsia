@@ -278,6 +278,29 @@ pub struct StepRun {
     /// the stock holds over it after this step, and what this step cut into
     /// it.
     pub against: Vec<Against>,
+    /// The parts checked that this step cut loose: pieces it cut free that
+    /// are those parts whole (see [`PART_WHOLE`]).
+    pub cut_loose: Vec<Loose>,
+}
+
+/// A part cut loose by a step: which, and the piece, the middle of its box
+/// and its area, in the drawing's millimetres, to a hundredth.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loose {
+    pub model: u32,
+    pub at: [f64; 2],
+    pub area: f64,
+}
+
+/// A part cut loose, at the end of the list: by which step, the middle of
+/// the piece's box and its area, mm.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutLoose {
+    pub step_id: String,
+    pub at: [f64; 2],
+    pub area: f64,
 }
 
 /// One part checked, after one entry of the list.
@@ -318,6 +341,11 @@ pub struct ModelCheck {
     /// is in `end`.
     pub tied: Option<Worst>,
     pub drawn: Option<Worst>,
+    /// The step that cut it loose, right through all round, and where the
+    /// piece lies and its area: the last of the list to do so. Nothing in the
+    /// list joins wood to a piece again, but for a glue-up into a pocket, so
+    /// it is loose at the end. None where no step cut it loose.
+    pub cut_loose: Option<CutLoose>,
     /// Where wood is left on its level faces at the end of the list.
     pub places: Places,
     /// How far each of its shapes in the drawing is cut at the end of the
@@ -352,6 +380,7 @@ impl StepRun {
             suppressed: false,
             tied: step.from_model.is_some(),
             against: Vec::new(),
+            cut_loose: Vec::new(),
         }
     }
 }
@@ -478,6 +507,7 @@ struct Outcome {
     seat: Option<Seat>,
     starts_above: Option<f64>,
     against: Vec<Against>,
+    cut_loose: Vec<Loose>,
     /// The key of what it was checked against: the maps at hand and the
     /// smallest difference said. None where it was not checked.
     check: Option<u64>,
@@ -866,6 +896,7 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                         end: Compared::default(),
                         tied: None,
                         drawn: None,
+                        cut_loose: None,
                         places: Places::default(),
                         shapes: Vec::new(),
                     }
@@ -902,6 +933,14 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                 end,
                 tied: worst(true),
                 drawn: worst(false),
+                cut_loose: steps.iter().rev().find_map(|went| {
+                    let loose = went.cut_loose.iter().find(|l| l.model == placed.id)?;
+                    Some(CutLoose {
+                        step_id: went.step_id.clone(),
+                        at: loose.at,
+                        area: loose.area,
+                    })
+                }),
                 places,
                 shapes,
             }
@@ -1115,6 +1154,7 @@ impl Pass<'_> {
                 seat: went.seat,
                 starts_above: went.starts_above,
                 against: went.against.clone(),
+                cut_loose: went.cut_loose.clone(),
                 check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
@@ -1142,6 +1182,7 @@ impl Pass<'_> {
         went.seat = outcome.seat;
         went.starts_above = outcome.starts_above;
         went.against = outcome.against.clone();
+        went.cut_loose = outcome.cut_loose.clone();
         let snapshot = outcome.snapshot.clone();
         if went.against.len() == self.last_held.len() {
             self.last_held = went.against.iter().map(|a| a.held).collect();
@@ -1550,8 +1591,35 @@ impl Pass<'_> {
                     self.stock.settle();
                     if let Some(before) = before {
                         let map = &self.stock.map;
-                        let freed = sim::cut_free(&before, &map.wood(bottom), map.nx, map.cell);
-                        went.warnings.extend(sim::cut_free_check(&freed, false));
+                        let (freed, found) = sim::cut_free_found(&before, &map.wood(bottom), map.nx, map.cell);
+                        // Which of the pieces are parts checked: those that
+                        // hold most of a part's cells.
+                        let parts: Vec<sim::OfParts> = freed
+                            .iter()
+                            .map(|piece| {
+                                let mut of = sim::OfParts::default();
+                                let Some(found) = &found else {
+                                    return of;
+                                };
+                                for (id, name, part) in self.checked {
+                                    match piece_of_part(&found.of, found.of[piece.first], map.nx, map.cell, part) {
+                                        Some(true) => {
+                                            let [x, y] = piece.middle();
+                                            went.cut_loose.push(Loose {
+                                                model: *id,
+                                                at: [rounded2(x), rounded2(y)],
+                                                area: rounded2(piece.area),
+                                            });
+                                            of.whole.push(*name);
+                                        }
+                                        Some(false) => of.pieces_of.push(*name),
+                                        None => {}
+                                    }
+                                }
+                                of
+                            })
+                            .collect();
+                        went.warnings.extend(sim::cut_free_check_naming(&freed, &parts));
                     }
                     went.segments = segments;
                 }
@@ -1818,6 +1886,84 @@ fn seat_inserts(
         proud: highest - intended,
         above: highest + thickness,
     })
+}
+
+/// A piece cut free is a whole part where it holds this share or more of
+/// the part's cells farther than [`PART_EDGE`] from its edge: a cut beside
+/// the part, a kerf that grazes its side, takes cells along that edge,
+/// which are not counted, and a speck the share leaves room for. A strip of
+/// waste still joined to the part is the piece's all the same. Then the
+/// part is cut loose.
+pub const PART_WHOLE: f64 = 0.99;
+
+/// The band along a part's edge, mm, that a piece cut free may lack and still
+/// be the whole part: what a kerf a little off the outline takes.
+pub const PART_EDGE: f64 = 0.5;
+
+/// A piece cut free that is no whole part is a piece of the part where it
+/// holds this share or more of the cells that hold the part: less is a
+/// sliver taken off its edge. The slug of a window holds none of them.
+pub const PART_PIECE: f64 = 0.05;
+
+/// Of the piece `label` of the pieces `of`, over a grid `nx` cells wide of
+/// cells `cell` mm, and the part of `map`: Some(true) where it is the whole
+/// part (see [`PART_WHOLE`]), Some(false) where it is a piece of it
+/// ([`PART_PIECE`]), None where it is neither.
+fn piece_of_part(of: &[u32], label: u32, nx: usize, cell: f64, map: &ModelMap) -> Option<bool> {
+    let against::Window { w, h, .. } = map.window();
+    let on: Vec<bool> = map.cells().map(|(_, _, c)| c.top.is_some()).collect();
+    // How far along its row and its column, in cells, each cell of the part
+    // is from the part's edge, the nearer of both ways.
+    let mut far = vec![u32::MAX; w * h];
+    let mut runs = |count: usize, len: usize, at: &dyn Fn(usize, usize) -> usize| {
+        for line in 0..count {
+            let mut run = 0u32;
+            for k in 0..len {
+                let i = at(line, k);
+                run = if on[i] { run + 1 } else { 0 };
+                far[i] = far[i].min(run);
+            }
+            run = 0;
+            for k in (0..len).rev() {
+                let i = at(line, k);
+                run = if on[i] { run + 1 } else { 0 };
+                far[i] = far[i].min(run);
+            }
+        }
+    };
+    runs(h, w, &|j, i| j * w + i);
+    runs(w, h, &|i, j| j * w + i);
+    let edge = (PART_EDGE / cell).ceil() as u32;
+    let (mut cells, mut inside, mut inner, mut inner_inside) = (0usize, 0usize, 0usize, 0usize);
+    for (k, (ix, iy, _)) in map.cells().enumerate() {
+        if !on[k] {
+            continue;
+        }
+        let here = of.get(iy * nx + ix) == Some(&label);
+        cells += 1;
+        inside += here as usize;
+        if far[k] > edge {
+            inner += 1;
+            inner_inside += here as usize;
+        }
+    }
+    if cells == 0 {
+        return None;
+    }
+    let whole = if inner > 0 {
+        inner_inside as f64 >= PART_WHOLE * inner as f64
+    } else {
+        inside as f64 >= PART_WHOLE * cells as f64
+    };
+    if whole {
+        Some(true)
+    } else {
+        (inside as f64 >= PART_PIECE * cells as f64).then_some(false)
+    }
+}
+
+fn rounded2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0 + 0.0
 }
 
 /// What a step tied to the model says when it cuts into a part: the part,
@@ -3431,7 +3577,7 @@ mod tests {
         assert_eq!(t.models[0].unchecked, None);
         assert_eq!(
             t.models[1].unchecked.as_deref(),
-            Some("\"pin.step\" is not checked against: its model's file is not at hand.")
+            Some("\"pin.step\" is not checked against: its STEP file is not here.")
         );
         assert_eq!(t.models[1].cells, 0);
         assert!(t.steps[0].against.iter().all(|a| a.model == 1));
@@ -3565,13 +3711,13 @@ mod tests {
         };
         assert_eq!(
             unchecked(&Maps::default()),
-            ("\"block.step\" is not checked against: its model's file is not at hand.".to_string(), Unchecked::NotHere)
+            ("\"block.step\" is not checked against: its STEP file is not here.".to_string(), Unchecked::NotHere)
         );
         let mut maps = Maps::default();
-        maps.refuse(key.clone(), "model \"block.step\": a corner of its triangles is not a number, so it has no map".into());
+        maps.refuse(key.clone(), "part \"block.step\": a corner of its triangles is not a number, so it has no map".into());
         assert_eq!(
             unchecked(&maps).0,
-            "\"block.step\" is not checked against: its map could not be made (model \"block.step\": a corner of its triangles is not a number, so it has no map)."
+            "\"block.step\" is not checked against: its map could not be made (part \"block.step\": a corner of its triangles is not a number, so it has no map)."
         );
         // A map larger than the bytes allowed for the project's maps.
         let mut maps = Maps::bounded(1000);
@@ -4322,6 +4468,176 @@ mod tests {
         assert_eq!(place.shape, Some(20), "{place:?}");
         // The ring along the floor's walls is in no place: 276.6 of the floor's 280 mm².
         assert!((place.area - 276.61).abs() < 0.01, "{place:?}");
+    }
+
+    /// What a step says it cuts free, if anything.
+    fn freed_said(went: &StepRun) -> Option<&String> {
+        went.warnings.iter().find(|w| w.contains(" cut free, "))
+    }
+
+    #[test]
+    fn a_part_cut_round_without_tabs_is_cut_loose_by_that_step_and_its_sentence_names_it() {
+        let round = |tabs: bool| {
+            with_shapes(vec![contour("round", 50, Side::Outside, None, tabs)], vec![drawn_at(50, [5.0, 5.0, 45.0, 35.0])])
+        };
+        let p = round(false);
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        let mut cache = Cache::default();
+        let t = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        let loose = t.models[0].cut_loose.clone().expect("cut loose");
+        assert_eq!(loose.step_id, "round");
+        assert!((loose.at[0] - 25.0).abs() < 0.1 && (loose.at[1] - 20.0).abs() < 0.1, "{loose:?}");
+        assert!((loose.area - 1200.0).abs() < 5.0, "{loose:?}");
+        assert_eq!(
+            freed_said(&t.steps[0]).map(String::as_str),
+            Some("The part \"block.step\" is cut free, about 40 by 30 mm, with its middle at X 25 Y 20 mm: it is loose once cut and can be thrown by the tool.")
+        );
+        // From what is kept, the same.
+        let again = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert_eq!(cache.redone, 0);
+        assert_eq!(again.models, t.models);
+        assert_eq!(again.models, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap().models);
+        // Without the parts' maps, the sentence as it was.
+        assert_eq!(
+            freed_said(&timeline(&p).unwrap().steps[0]).map(String::as_str),
+            Some("One piece is cut free, about 40 by 30 mm, with its middle at X 25 Y 20 mm: it is loose once cut and can be thrown by the tool.")
+        );
+        // With tabs, held: nothing is cut loose, and nothing said.
+        let p = round(true);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plate_with_pocket())]))).unwrap();
+        assert_eq!(t.models[0].cut_loose, None);
+        assert_eq!(freed_said(&t.steps[0]), None);
+    }
+
+    #[test]
+    fn the_slug_of_a_window_cut_round_is_a_piece_cut_free_and_not_the_part() {
+        let t = on_part(
+            plate_with_window(),
+            vec![contour("round", 53, Side::Inside, None, false)],
+            vec![drawn_at(53, [19.0, 14.0, 31.0, 26.0]), wall_at(52, FeatureKind::Area, [19.0, 14.0, 31.0, 26.0])],
+        );
+        assert_eq!(t.models[0].cut_loose, None);
+        assert!(freed_said(&t.steps[0]).unwrap().starts_with("One piece is cut free, "), "{:?}", t.steps[0].warnings);
+    }
+
+    #[test]
+    fn of_two_parts_on_one_board_only_the_one_cut_round_is_cut_loose() {
+        let mut p = with_shapes(vec![contour("round", 60, Side::Outside, None, false)], vec![drawn_at(60, [48.0, 5.0, 58.0, 15.0])]);
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [10.0, 10.0, 8.0],
+            ..part(2, "small.step", [48.0, 5.0])
+        });
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plate_with_pocket()), (2, plain_plate(10.0, 10.0, 8.0))]))).unwrap();
+        assert_eq!(t.models[0].cut_loose, None);
+        assert_eq!(t.models[1].cut_loose.as_ref().map(|l| l.step_id.as_str()), Some("round"));
+        assert!(freed_said(&t.steps[0]).unwrap().starts_with("The part \"small.step\" is cut free, about 10 by 10 mm"), "{:?}", t.steps[0].warnings);
+    }
+
+    #[test]
+    fn a_part_cut_loose_with_a_strip_of_waste_still_joined_to_it_is_cut_loose() {
+        // Cut round 5 mm wide of the block on its right.
+        let p = with_shapes(vec![contour("round", 50, Side::Outside, None, false)], vec![drawn_at(50, [5.0, 5.0, 50.0, 35.0])]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plate_with_pocket())]))).unwrap();
+        let loose = t.models[0].cut_loose.clone().expect("cut loose with its strip");
+        assert!((loose.area - 1350.0).abs() < 5.0, "{loose:?}");
+        assert!((loose.at[0] - 27.5).abs() < 0.1, "{loose:?}");
+    }
+
+    #[test]
+    fn pieces_cut_free_beside_a_part_are_said_after_it() {
+        let piece = |x0: f64, w: f64| sim::Piece {
+            cells: (w * 100.0) as usize,
+            area: w * 10.0,
+            bounds: [x0, 0.0, x0 + w, 10.0],
+            first: 0,
+            wide: true,
+            edge: 0,
+        };
+        let freed = [piece(0.0, 40.0), piece(50.0, 5.0), piece(60.0, 3.0)];
+        let whole = |names: &[&'static str]| sim::OfParts {
+            whole: names.to_vec(),
+            pieces_of: vec![],
+        };
+        let piece_of = |names: &[&'static str]| sim::OfParts {
+            whole: vec![],
+            pieces_of: names.to_vec(),
+        };
+        let none = sim::OfParts::default;
+        assert_eq!(
+            sim::cut_free_check_naming(&freed, &[whole(&["a.step"]), none(), none()]).unwrap(),
+            "The part \"a.step\" is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: it is loose once cut and can be thrown by the tool. \
+             2 more pieces are cut free, the largest about 5 by 10 mm, with its middle at X 52.5 Y 5 mm: they are loose once cut and can be thrown by the tool."
+        );
+        assert_eq!(
+            sim::cut_free_check_naming(&freed[..2], &[none(), whole(&["b.step"])]).unwrap(),
+            "The part \"b.step\" is cut free, about 5 by 10 mm, with its middle at X 52.5 Y 5 mm: it is loose once cut and can be thrown by the tool. \
+             One more piece is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: it is loose once cut and can be thrown by the tool."
+        );
+        assert_eq!(
+            sim::cut_free_check_naming(&freed[..1], &[whole(&["a.step", "b.step"])]).unwrap(),
+            "The parts \"a.step\" and \"b.step\" are cut free together, about 40 by 10 mm, with its middle at X 20 Y 5 mm: they are loose once cut and can be thrown by the tool."
+        );
+        assert_eq!(
+            sim::cut_free_check_naming(&freed, &[piece_of(&["a.step"]), piece_of(&["a.step"]), none()]).unwrap(),
+            "2 pieces of the part \"a.step\" are cut free, the largest about 40 by 10 mm, with its middle at X 20 Y 5 mm: they are loose once cut and can be thrown by the tool. \
+             One more piece is cut free, about 3 by 10 mm, with its middle at X 61.5 Y 5 mm: it is loose once cut and can be thrown by the tool."
+        );
+        assert_eq!(
+            sim::cut_free_check_naming(&freed[..1], &[piece_of(&["a.step"])]).unwrap(),
+            "A piece of the part \"a.step\" is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: it is loose once cut and can be thrown by the tool."
+        );
+        assert_eq!(sim::cut_free_check_naming(&freed[..1], &[none()]), sim::cut_free_check(&freed[..1], false));
+    }
+
+    /// A contour round the drawn shape 50 from (x0, y0) to (x1, y1), right
+    /// through and without tabs, on the block with its map.
+    fn round_shape(rects: &[[f64; 4]]) -> Timeline {
+        let shapes: Vec<DesignRegion> = rects.iter().enumerate().map(|(k, r)| drawn_at(50 + k as u32, *r)).collect();
+        let mut cut = contour("round", 50, Side::Outside, None, false);
+        cut.region_ids = (0..rects.len() as u32).map(|k| 50 + k).collect();
+        let p = with_shapes(vec![cut], shapes);
+        timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, plate_with_pocket())]))).unwrap()
+    }
+
+    #[test]
+    fn a_part_partly_freed_is_said_to_be_a_piece_of_the_part_and_is_not_cut_loose() {
+        // The tester's case: 60 % of the block cut round; and 52.5 %.
+        for (x1, w) in [(29.0, "24"), (26.0, "21")] {
+            let t = round_shape(&[[5.0, 5.0, x1, 35.0]]);
+            assert_eq!(t.models[0].cut_loose, None, "{x1}");
+            let said = freed_said(&t.steps[0]).unwrap();
+            assert!(
+                said.starts_with(&format!("A piece of the part \"block.step\" is cut free, about {w} by 30 mm")),
+                "{x1}: {said}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_part_cut_in_two_by_one_step_is_two_pieces_of_the_part() {
+        // Two halves with a strip between them wider than the bit.
+        let t = round_shape(&[[5.0, 5.0, 23.0, 35.0], [28.0, 5.0, 45.0, 35.0]]);
+        assert_eq!(t.models[0].cut_loose, None);
+        let said = freed_said(&t.steps[0]).unwrap();
+        assert!(said.starts_with("2 pieces of the part \"block.step\" are cut free, the largest about 18 by 30 mm"), "{said}");
+        assert!(!said.contains("more piece"), "{said}");
+    }
+
+    #[test]
+    fn a_whole_part_with_a_kerfs_worth_of_its_edge_cut_off_is_still_cut_loose() {
+        // Cut round a tenth inside the block's left side; and 0.3 mm inside
+        // all four.
+        for rect in [[5.1, 5.0, 45.0, 35.0], [5.3, 5.3, 44.7, 34.7]] {
+            let t = round_shape(&[rect]);
+            let loose = t.models[0].cut_loose.clone().expect("cut loose");
+            assert_eq!(loose.step_id, "round");
+            assert!(freed_said(&t.steps[0]).unwrap().starts_with("The part \"block.step\" is cut free, "));
+        }
+        // A millimetre inside the left side is no longer the whole part.
+        let t = round_shape(&[[6.0, 5.0, 45.0, 35.0]]);
+        assert_eq!(t.models[0].cut_loose, None);
+        assert!(freed_said(&t.steps[0]).unwrap().starts_with("A piece of the part \"block.step\" is cut free, "));
     }
 
     /// How long a list of 30 steps with 4 parts on a full board takes, from

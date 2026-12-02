@@ -147,7 +147,7 @@ export interface AppState {
   timeline: Timeline | null;
   /** The point of the list the stock is shown at: 0 for the fresh stock, n for the stock after the nth entry. */
   timelineAt: number;
-  /** The stock's 3D view is coloured by its difference from the 3D models. Kept in the address. */
+  /** The stock's 3D view compares the stock with the parts, in colours: on unless unticked, and it starts on. Unticked, the address says so. */
   stockAgainst: boolean;
   stage: Stage;
   panelPage: PanelPage;
@@ -302,7 +302,7 @@ export const initial: AppState = {
   output: null,
   timeline: null,
   timelineAt: 0,
-  stockAgainst: false,
+  stockAgainst: true,
   stage: "drawing",
   panelPage: "list",
   arranging: false,
@@ -405,7 +405,7 @@ function step(state: AppState, action: Action): AppState {
         output: null,
         timeline: null,
         timelineAt: 0,
-        stockAgainst: false,
+        stockAgainst: true,
         stage: "drawing",
         restore: null,
         stockAt: null,

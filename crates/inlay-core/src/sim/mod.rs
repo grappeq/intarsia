@@ -725,15 +725,22 @@ pub fn reaches_bottom(segments: &[Segment], bottom: f64) -> bool {
 /// piece that was loose before is not cut free again, nor can it be the
 /// board now.
 pub fn cut_free(before: &[bool], after: &[bool], nx: usize, cell: f64) -> Vec<Piece> {
+    cut_free_found(before, after, nx, cell).0
+}
+
+/// As [`cut_free`], with the pieces of the wood after the cut, by which a
+/// piece cut free is known by its cells: `of[cell] == of[piece.first]`. None
+/// where nothing was looked for.
+pub fn cut_free_found(before: &[bool], after: &[bool], nx: usize, cell: f64) -> (Vec<Piece>, Option<Pieces>) {
     let now = Pieces::find(after, nx, cell);
     // Only where there is more than one piece, and one of them is no
     // sliver, is the wood before looked at.
     if now.pieces.len() < 2 || !now.pieces.iter().any(|p| p.wide) {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     let was = Pieces::find(before, nx, cell);
     let Some(was_board) = was.board() else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     // Cutting takes wood away: all of a piece was in one piece before.
     let of_board: Vec<usize> = (0..now.pieces.len())
@@ -746,7 +753,7 @@ pub fn cut_free(before: &[bool], after: &[bool], nx: usize, cell: f64) -> Vec<Pi
         .map(|k| now.pieces[k].clone())
         .collect();
     freed.sort_by(|a, b| b.cells.cmp(&a.cells).then(a.first.cmp(&b.first)));
-    freed
+    (freed, Some(now))
 }
 
 /// What is said of the pieces a file or a step cuts free, largest first:
@@ -778,6 +785,84 @@ pub fn cut_free_check(freed: &[Piece], own_board: bool) -> Option<String> {
             freed.len()
         )
     })
+}
+
+/// Of a piece cut free: the parts it is whole, and those it is a piece of,
+/// by their names.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OfParts<'a> {
+    pub whole: Vec<&'a str>,
+    pub pieces_of: Vec<&'a str>,
+}
+
+/// What is said of the pieces a step cuts free where some of them are parts
+/// of the drawing's models, or pieces of them: `parts` gives, for each piece
+/// of `freed`, what it is of them. A piece that is a whole part is said
+/// first, by its part; then the pieces of parts, part by part; then the rest
+/// as more, as [`cut_free_check`] says them. Every sentence keeps "is cut
+/// free, " or "are cut free, ". Where no piece is of a part, what
+/// [`cut_free_check`] says.
+pub fn cut_free_check_naming(freed: &[Piece], parts: &[OfParts]) -> Option<String> {
+    if parts.iter().all(|p| p.whole.is_empty() && p.pieces_of.is_empty()) {
+        return cut_free_check(freed, false);
+    }
+    let what = |piece: &Piece| {
+        let tenth = |v: f64| {
+            let s = format!("{:.1}", (v * 10.0).round() / 10.0 + 0.0);
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        let ([w, h], [x, y]) = (piece.size(), piece.middle());
+        format!("about {} by {} mm, with its middle at X {} Y {} mm", tenth(w), tenth(h), tenth(x), tenth(y))
+    };
+    let named = |names: &[&str]| {
+        let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+        match quoted.len() {
+            1 => format!("the part {}", quoted[0]),
+            n => format!("the parts {} and {}", quoted[..n - 1].join(", "), quoted[n - 1]),
+        }
+    };
+    let loose = "loose once cut and can be thrown by the tool.";
+    let mut said = Vec::new();
+    for (piece, of) in freed.iter().zip(parts) {
+        match of.whole.len() {
+            0 => {}
+            1 => said.push(format!("The part \"{}\" is cut free, {}: it is {loose}", of.whole[0], what(piece))),
+            _ => {
+                let names = named(&of.whole);
+                said.push(format!("The{} are cut free together, {}: they are {loose}", &names[3..], what(piece)))
+            }
+        }
+    }
+    // The pieces of parts, part by part, largest first.
+    let mut groups: Vec<(&Vec<&str>, Vec<&Piece>)> = Vec::new();
+    for (piece, of) in freed.iter().zip(parts) {
+        if !of.whole.is_empty() || of.pieces_of.is_empty() {
+            continue;
+        }
+        match groups.iter_mut().find(|(names, _)| **names == of.pieces_of) {
+            Some((_, pieces)) => pieces.push(piece),
+            None => groups.push((&of.pieces_of, vec![piece])),
+        }
+    }
+    for (names, pieces) in &groups {
+        let of = named(names);
+        said.push(match pieces.len() {
+            1 => format!("A piece of {of} is cut free, {}: it is {loose}", what(pieces[0])),
+            n => format!("{n} pieces of {of} are cut free, the largest {}: they are {loose}", what(pieces[0])),
+        });
+    }
+    let rest: Vec<&Piece> = freed
+        .iter()
+        .zip(parts)
+        .filter(|(_, of)| of.whole.is_empty() && of.pieces_of.is_empty())
+        .map(|(p, _)| p)
+        .collect();
+    match rest.len() {
+        0 => {}
+        1 => said.push(format!("One more piece is cut free, {}: it is {loose}", what(rest[0]))),
+        n => said.push(format!("{n} more pieces are cut free, the largest {}: they are {loose}", what(rest[0]))),
+    }
+    Some(said.join(" "))
 }
 
 /// Of a sentence that pieces are cut free: the largest's width, height and

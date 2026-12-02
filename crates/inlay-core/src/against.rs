@@ -229,7 +229,7 @@ impl ModelMap {
         let part = placed.place(triangles);
         if part.is_empty() && !triangles.is_empty() {
             return Err(format!(
-                "model \"{}\": a corner of its triangles is not a number, so it has no map",
+                "part \"{}\": a corner of its triangles is not a number, so it has no map",
                 placed.name
             ));
         }
@@ -771,7 +771,7 @@ fn no_room() -> String {
 /// What a part that is not checked says, by why.
 pub fn unchecked_sentence(name: &str, why: &Unchecked, too_high: Option<&str>) -> String {
     match why {
-        Unchecked::NotHere => format!("\"{name}\" is not checked against: its model's file is not at hand."),
+        Unchecked::NotHere => format!("\"{name}\" is not checked against: its STEP file is not here."),
         Unchecked::NoMap(reason) => format!("\"{name}\" is not checked against: its map could not be made ({reason})."),
         Unchecked::NoRoom => format!("\"{name}\" is not checked against: {}.", no_room()),
         Unchecked::TooHigh => match too_high {
@@ -3327,10 +3327,10 @@ mod tests {
     fn a_map_that_cannot_be_made_is_remembered_with_why() {
         let mut maps = Maps::default();
         assert_eq!(maps.why_none("k"), None);
-        maps.refuse("k".into(), "model \"x.step\": a corner of its triangles is not a number, so it has no map".into());
+        maps.refuse("k".into(), "part \"x.step\": a corner of its triangles is not a number, so it has no map".into());
         assert_eq!(
             maps.why_none("k"),
-            Some(Unchecked::NoMap("model \"x.step\": a corner of its triangles is not a number, so it has no map".into()))
+            Some(Unchecked::NoMap("part \"x.step\": a corner of its triangles is not a number, so it has no map".into()))
         );
         maps.want(["k".to_string()]);
         assert!(maps.lacking(&["k".to_string()]).is_empty());
@@ -3369,7 +3369,7 @@ mod tests {
             let mut part = square(0.3, 0.3, 6.3, 6.3, 2.0);
             part.push([[bad, 1.0, 5.0], [2.0, 2.0, 5.0], [3.0, 1.0, 5.0]]);
             let said = ModelMap::new(&part, &at([0.0, 0.0]), grid, 10.0).unwrap_err();
-            assert_eq!(said, "model \"part.step\": a corner of its triangles is not a number, so it has no map");
+            assert_eq!(said, "part \"part.step\": a corner of its triangles is not a number, so it has no map");
         }
         // Without it, the square is there.
         let map = ModelMap::new(&square(0.3, 0.3, 6.3, 6.3, 2.0), &at([0.0, 0.0]), grid, 10.0).unwrap();
@@ -3390,7 +3390,7 @@ mod tests {
             PlacedModel { fingerprint: "no".into(), ..good.clone() },
         ] {
             let said = ModelMap::new(&part, &bad, grid, THICK).unwrap_err();
-            assert!(said.starts_with("model \"part.step\": it"), "{said}");
+            assert!(said.starts_with("part \"part.step\": it"), "{said}");
             assert_eq!(valid_key(&bad, grid, THICK).unwrap_err(), said);
         }
         assert_eq!(valid_key(&good, grid, THICK).unwrap(), map_key(&good, grid, THICK));

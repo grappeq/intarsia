@@ -4,7 +4,9 @@ import { aboveOrBelow, isByHand, isInlay, stepColor } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { downloadText } from "../util/files";
 import { StepIcon } from "./icons";
-import { BeforeCut, CheckMarks } from "./BeforeCut";
+import { BeforeCut, CheckMarks, ChecksHere } from "./BeforeCut";
+import { PartLines } from "./PartLines";
+import { partLinesFor } from "../model/partCard";
 import { FILES, buildBegins, joinedFile, recordBuilt, stockCalledOff } from "../state/work";
 import { changedMark, changedNotes } from "../model/built";
 import { useChangedSteps } from "./ModelCuts";
@@ -276,7 +278,7 @@ export function ExportList() {
             )}
           </span>
         )}
-        <CheckMarks texts={row.warnings} />
+        <ChecksHere texts={row.warnings} />
       </li>
     );
   };
@@ -360,6 +362,7 @@ export function ExportList() {
             </button>
           </div>
           <h3 className="export-board">The stock</h3>
+          <PartLines lines={partLinesFor({ timeline, project }, calledOff)} workOut={() => workOut()} busy={busy} />
           <ul className="export-rows">
             {stock.map((group) =>
               "cuts" in group ? (
@@ -374,7 +377,7 @@ export function ExportList() {
                   </button>
                   <span className="muted">by hand</span>
                   {group.notes.length > 0 && <span className="export-notes">{group.notes.join(" ")}</span>}
-                  <CheckMarks texts={group.warnings} />
+                  <ChecksHere texts={group.warnings} />
                 </li>
               ),
             )}

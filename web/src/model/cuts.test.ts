@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Feature, ShapeCut, Step } from "../core/types";
-import { cutRow, cutTable, deepestCut, heightsWords, sayingsByShape, shapeRow, shapesNamed } from "./cuts";
+import { cutRow, cutsHeading, cutTable, deepestCut, heightsWords, sayingsByShape, shapeRow, shapesNamed } from "./cuts";
 
 const cut = (extra: Partial<ShapeCut>): ShapeCut => ({ shape: 13, start: 0, depth: 5, through: false, ...extra });
 const feature = (extra: Partial<Feature> = {}): Feature => ({ model: 1, key: "k", kind: "area", floor: 7, ...extra });
@@ -83,7 +83,7 @@ describe("the table of a tied step", () => {
 
   it("is the core's cuts for the project as it is, under the heading of what they are", () => {
     expect(cutTable(step, design, cuts, true, 18)).toEqual({
-      heading: "From · to, mm deep",
+      heading: "mm below the top",
       rows: [
         { shape: 11, text: "6 to 11 mm" },
         { shape: 12, text: "11 mm to through" },
@@ -102,10 +102,10 @@ describe("the table of a tied step", () => {
   });
 
   it("when the core refuses or fails, says what the shapes are, with what the core said", () => {
-    const refused = cutTable(step, design, { refused: ["1 of its shapes is not in the model's new file (shape 14): take it out, or choose another."] }, true, 18);
+    const refused = cutTable(step, design, { refused: ["1 of its shapes is not in the part's new STEP file (shape 14): take it out, or choose another."] }, true, 18);
     expect(refused.heading).toBeNull();
     expect(refused.rows.map((r) => r.text)).toEqual(["—", "—"]);
-    expect(refused.said).toEqual(["1 of its shapes is not in the model's new file (shape 14): take it out, or choose another."]);
+    expect(refused.said).toEqual(["1 of its shapes is not in the part's new STEP file (shape 14): take it out, or choose another."]);
     expect(cutTable(step, design, { failed: 'operation "Pocket 1": depth must be greater than 0' }, true, 18).said).toEqual(['operation "Pocket 1": depth must be greater than 0']);
   });
 
@@ -143,11 +143,11 @@ const NAMING: [string, number[]][] = [
   ["Run this after the wood above 5 mm is gone over shape 12, where it starts.", [12]],
   ["Shape 11 begins 19 mm up, above the surface of the stock, which is 18 mm thick.", [11]],
   ["Leaving 3 mm above the floor leaves nothing of shape 11 to cut: it is 3 mm from its top to its floor.", [11]],
-  ["Shapes 13 and 20 are the model's, in a drawing that is scaled or mirrored, and would be scaled with it.", [13, 20]],
+  ["Shapes 13 and 20 are the part's, in a drawing that is scaled or mirrored, and would be scaled with it.", [13, 20]],
   ["Shape 16 is drilled to 1 mm above its point, 5.2 mm deep.", [16]],
   ["Shape 12 starts 2 mm deep, and the drill would go only 1.5 mm deep in it.", [12]],
   ['Shapes 10, 11 and 12 are drilled 6.2 mm deep, but the cutting edges of "Ø3" are only 12 mm long.', [10, 11, 12]],
-  ["1 of its shapes is not in the model's new file (shape 16): take it out, or choose another.", [16]],
+  ["1 of its shapes is not in the part's new STEP file (shape 16): take it out, or choose another.", [16]],
   ['Shape 13 is a bevel of 45° off upright, 1.5 mm wide, and "V" cuts one of 30°: choose a V-bit of 90°.', [13]],
   ['No end mill of the step fits in shape 13, so it is not cut: the smallest, "Ø8", is 8 mm wide.', [13]],
   ["Nothing is left of shape 10 once it is kept within the stock and the part's outline and off the other parts, so it is not cut.", [10]],
@@ -179,5 +179,14 @@ describe("the shapes the core's sentences name", () => {
     expect(said.get(12)?.length).toBe(2);
     expect(said.get(13)?.length).toBe(1);
     expect(said.has(14)).toBe(false);
+  });
+});
+
+describe("the heading over a step's rows", () => {
+  it("is depths from the part, and edges from it for a chamfer", () => {
+    expect(cutsHeading("pocket", ["part.step"])).toBe('Depths from "part.step".');
+    expect(cutsHeading("contour", ["a", "b"])).toBe('Depths from "a" and "b".');
+    expect(cutsHeading("drill", [])).toBe("Depths from the part.");
+    expect(cutsHeading("chamfer", ["part.step"])).toBe('Edges from "part.step".');
   });
 });

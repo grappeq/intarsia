@@ -46,14 +46,14 @@ export function StartGuide() {
 
   return (
     <main className="start">
-      <h1>From a drawing to two files that fit</h1>
-      {startFolder && <p className="start-folder">Kept in {startFolder.split("/").join(" / ")} as soon as it has a drawing.</p>}
+      <h1>From a drawing or a 3D part to G-code</h1>
+      {startFolder && <p className="start-folder">Kept in {startFolder.split("/").join(" / ")} as soon as it has a drawing or a part.</p>}
       <p className="start-lead">
-        This app turns the shapes of SVG or DXF drawings into G-code for a Carvera Air. For an inlay it writes one file for the pocket and one for the
-        piece that fills it; it also cuts plain pockets, contours and chamfers, drills holes, and faces the stock. It simulates every file before you cut.
+        This app turns SVG or DXF drawings, and STEP parts from a CAD program, into G-code for a Carvera Air. For an inlay it writes one file for the pocket and
+        one for the piece that fills it; it also cuts plain pockets, contours and chamfers, drills holes, and faces the stock. It simulates every file before you cut.
       </p>
       <p className="hint start-caution">
-        The app is new and comes with no warranty. Check every file in the simulation and run it above the board before you cut wood with it.
+        The app is new and comes with no warranty. Check every file in the simulation and run it above the stock before you cut wood with it.
       </p>
       <ol className="steps">
         <li className={tools.length > 0 ? "done" : ""}>
@@ -79,15 +79,15 @@ export function StartGuide() {
           )}
         </li>
         <li>
-          <h2>Bring in a drawing</h2>
+          <h2>Bring in a drawing or a part</h2>
           <p>
-            One or more SVG or DXF files with filled shapes, lines that join into closed outlines, or open lines to engrave. Convert text to outlines first. You can also
-            drop the files anywhere on this window. The first drawing sets the size of the stock, which you can change afterwards.
+            SVG or DXF drawings (convert text to outlines first), or STEP parts (.step, .stp). You can also drop the files anywhere on this window. The first file
+            sets the size of the stock, which you can change afterwards.
           </p>
           {importReport && <ReportNotes report={importReport} />}
           <div className="row start-actions">
             <button className={tools.length > 0 ? "primary" : ""} onClick={importSvg}>
-              Import drawing…
+              Import drawing or part…
             </button>
             <BusyButton busy={busy === "sample"} onClick={trySample}>
               Try the sample drawing
@@ -106,7 +106,7 @@ export function StartGuide() {
         </li>
         <li>
           <h2>Generate, check, download</h2>
-          <p>See each part in 3D, read how an inlay's two parts will fit, then download the files for the machine.</p>
+          <p>See each file in 3D, read how an inlay's pocket and plug fit, then download the files for the machine.</p>
         </li>
       </ol>
     </main>

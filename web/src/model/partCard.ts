@@ -22,6 +22,8 @@ export interface CardLine {
   /** The longer sentence, for whoever points at it. */
   title?: string;
   go?: Go;
+  /** The words of the button that works the stock out, where the line says there is nothing to go by yet. */
+  action?: string;
 }
 
 /** What the card says of a part. */
@@ -36,8 +38,8 @@ export type Card =
   | { state: "failed"; text: string; title: string; action: string }
   /** The stock was worked out for the project as it was: the numbers are not given as if they were now. */
   | { state: "stale"; text: string; action: string }
-  /** The part could not be held against the stock. */
-  | { state: "unchecked"; text: string; title: string }
+  /** The part could not be held against the stock; `bring`: its STEP file is missing, and the user can bring it. */
+  | { state: "unchecked"; text: string; title: string; bring: boolean }
   | { state: "checked"; lines: CardLine[] };
 
 /** The longest a name is in a line, letters; more is cut with an ellipsis, and is whole on hover. */
@@ -66,10 +68,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** Why a part is not checked, in a few words; the core's sentence is the title. */
 function whyShort(part: PartChecked): string {
   const why = part.why;
-  if (why === "notHere") return "Not checked: file not here";
-  if (why === "noRoom") return "Not checked: no room";
+  if (why === "notHere") return "Not checked: STEP file missing";
+  if (why === "noRoom") return "Not checked: too much to compare";
   if (why === "tooHigh") return "Not checked: higher than the stock";
-  if (why && typeof why === "object") return "Not checked: no map";
+  if (why && typeof why === "object") return "Not checked: the STEP file could not be read";
   return "Not checked";
 }
 
@@ -98,7 +100,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const result = timeline.result;
   const part = result.models?.find((m) => m.model === model.id);
   if (!part) return { state: "nothing" };
-  if (typeof part.unchecked === "string") return { state: "unchecked", text: whyShort(part), title: part.unchecked };
+  if (typeof part.unchecked === "string") return { state: "unchecked", text: whyShort(part), title: part.unchecked, bring: part.why === "notHere" };
 
   const end = result.steps.length;
   const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
@@ -112,7 +114,24 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     return usable(final.cutInto?.most) ? { to: "stock", at: end, colours } : undefined;
   };
   const toEnd: Go = { to: "stock", at: end, colours };
-  const lines: CardLine[] = [];
+  // The rows: faults first, then what is still to cut as one line, then the plain facts. One line to a row, eight at most.
+  const faults: CardLine[] = [];
+  const facts: CardLine[] = [];
+
+  // A step cut the part free of the stock and nothing holds it at the end: the worst there is.
+  const loose = (part as PartChecked & { cutLoose?: CutLoose | null }).cutLoose;
+  if (loose && typeof loose.stepId === "string") {
+    const name = names.get(loose.stepId);
+    const index = result.steps.findIndex((s) => s.stepId === loose.stepId);
+    const near = Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? ` near X ${loose.at[0].toFixed(1)} Y ${loose.at[1].toFixed(1)} mm` : "";
+    faults.push({
+      key: "loose",
+      tone: "check",
+      text: `Cut loose by ${name !== undefined ? quoted(name) : "a step"}: nothing holds it`,
+      title: `${name !== undefined ? quoted(name, false) : "A step"} cuts the part free of the stock, about ${area(loose.area)}${near}, and nothing holds it at the end of the list: it is loose once cut and can be thrown by the tool.`,
+      go: { to: "stock", at: index >= 0 ? index + 1 : end, colours },
+    });
+  }
 
   // What was cut into the part, and by whom. Of a step the worst it ever took: the part may have been filled again since.
   const worst = (found: (Found & { stepId: string }) | null | undefined) => (found && usable(found.most) ? found : null);
@@ -120,28 +139,18 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const drawn = worst(part.drawn);
   if (tied) {
     const name = names.get(tied.stepId);
-    lines.push({
+    faults.push({
       key: "tied",
       tone: "check",
-      text: `Cut into by ${name !== undefined ? quoted(name) : "a step tied to the model"}: up to ${depth(tied.most)} mm`,
-      title: `${name !== undefined ? `${quoted(name, false)}, a step tied to the model, ` : "A step tied to the model "}took ${depth(tied.most)} mm out of the part${where(tied)}. The picture after that step shows it. The file is still given.`,
+      text: `Cut into by ${name !== undefined ? quoted(name) : "an operation with depths from the part"}: up to ${depth(tied.most)} mm`,
+      title: `${name !== undefined ? `${quoted(name, false)}, an operation with depths from the part, ` : "An operation with depths from the part "}took ${depth(tied.most)} mm out of the part${where(tied)}. The picture after that step shows it. The file is still given.`,
       go: toStep(tied.stepId),
-    });
-  }
-  if (drawn) {
-    const name = names.get(drawn.stepId);
-    lines.push({
-      key: "drawn",
-      tone: "plain",
-      text: `Cut into by ${name !== undefined ? `${quoted(name)}, a drawn step` : "a drawn step"}: up to ${depth(drawn.most)} mm`,
-      title: `${name !== undefined ? `${quoted(name, false)}, a step on drawn shapes, ` : "A step on drawn shapes "}took ${depth(drawn.most)} mm out of the part${where(drawn)}: an inlay or an engraving over it, as meant. The picture after that step shows it.`,
-      go: toStep(drawn.stepId),
     });
   }
   // A cut standing at the end that no step named accounts for: where none is named, or where it is deeper than the worst of them.
   const standing = unaccountedCut(part, smallest);
   if (standing) {
-    lines.push({
+    faults.push({
       key: "cut",
       tone: "check",
       text: `Cut into, by no step known: up to ${depth(standing.most)} mm`,
@@ -149,29 +158,6 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  // Wood left on the level faces.
-  if (usable(final.left?.most)) {
-    const places = part.places?.count;
-    lines.push({
-      key: "left",
-      tone: "plain",
-      // The area of all the places says how little it may be: the corners a round bit leaves are many and small.
-      text: `Wood left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
-      title: `Wood stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
-      go: toEnd,
-    });
-  }
-  // Wood left on sloped or curved faces, which nothing cuts yet.
-  if (usable(final.leftSloped?.most)) {
-    lines.push({
-      key: "sloped",
-      tone: "plain",
-      text: `On sloped or curved faces: up to ${depth(final.leftSloped.most)} mm`,
-      title: `Wood stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. Nothing cuts those yet: they are cut to the model later.`,
-      go: toEnd,
-    });
-  }
-  lines.push(...shapeLines(part.shapes, project));
   // The parts that hold the same wood, in one line.
   const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(model.id));
   if (overlaps.length > 0) {
@@ -186,14 +172,51 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
         at: o.at,
       };
     });
-    lines.push({
+    faults.push({
       key: "overlap",
       tone: "check",
       text: overlaps.length === 1 ? `Overlaps ${named[0].short}: ${area(named[0].area)}` : `Overlaps ${overlaps.length} parts`,
       title: `Holds the same wood as ${named.map((n) => `${n.whole}, about ${area(n.area)}${usable(n.at?.[0]) && usable(n.at?.[1]) ? ` near X ${n.at[0].toFixed(1)} Y ${n.at[1].toFixed(1)} mm` : ""}`).join("; ")}. Each is held to the stock on its own.`,
     });
   }
-  if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the model has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
+
+  // What is still to cut, as one line.
+  const todo = toCutLine(part.shapes, project);
+  const held = heldOutlineRow(part.shapes, project);
+
+  // What a drawn step did, plainly; wood left; wood on slopes.
+  if (drawn) {
+    const name = names.get(drawn.stepId);
+    facts.push({
+      key: "drawn",
+      tone: "plain",
+      text: `Cut as drawn${name !== undefined ? ` by ${quoted(name)}` : ""}: up to ${depth(drawn.most)} mm`,
+      title: `${name !== undefined ? `${quoted(name, false)}, an operation on drawn shapes, ` : "An operation on drawn shapes "}took ${depth(drawn.most)} mm out of the part${where(drawn)}: an inlay or an engraving over it, as meant. The picture after that step shows it.`,
+      go: toStep(drawn.stepId),
+    });
+  }
+  if (usable(final.left?.most)) {
+    const places = part.places?.count;
+    facts.push({
+      key: "left",
+      tone: "plain",
+      // The area of all the places says how little it may be: the corners a round bit leaves are many and small.
+      text: `Wood left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
+      title: `Wood stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
+      go: toEnd,
+    });
+  }
+  if (usable(final.leftSloped?.most)) {
+    facts.push({
+      key: "sloped",
+      tone: "plain",
+      text: `Wood left on slopes: up to ${depth(final.leftSloped.most)} mm`,
+      title: `Wood stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. This version of the app does not cut sloped or curved faces.`,
+      go: toEnd,
+    });
+  }
+  const lines = [...faults, ...(todo ? [todo] : []), ...(held ? [held] : []), ...facts];
+  if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the part has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
   return { state: "checked", lines };
 }
 
@@ -217,53 +240,80 @@ function kindName(shape: ShapeJudged, count: number): string {
   return one === "way through" ? (count === 1 ? one : "ways through") : count === 1 ? one : `${one}s`;
 }
 
-/** What the shapes of a part come to: one line for the outline and one for all the others together, each only where something is to say. */
-function shapeLines(shapes: ShapeJudged[] | undefined, project: Project): CardLine[] {
-  if (!shapes) return [];
-  const lines: CardLine[] = [];
+/** What a step that cuts a part free of the stock says, as the core gives it: the step, where, and how much. */
+export interface CutLoose {
+  stepId: string;
+  at: [number, number];
+  area: number;
+}
+
+/**
+ * An outline that is held, by tabs or by wood left: as meant where it is tabs, so a fact and no part of what is to cut. Not said where
+ * another outline is not cut at all, which is the worse of the two and is said.
+ */
+export function heldOutlineRow(shapes: ShapeJudged[] | undefined, project: Project): CardLine | null {
+  if (!shapes) return null;
+  const outline = shapes.filter((s) => s.kind === "outline");
+  const held = outline.filter((s) => s.verdict === "inPart");
+  if (held.length === 0 || outline.some((s) => s.verdict === "notCut")) return null;
+  const pick = project.design ? pickable(project.design, false) : () => true;
+  const ids = held.map((s) => s.shape).filter(pick);
+  const places = held.reduce((sum, s) => sum + (usable(s.wall?.places) ? s.wall.places : 0), 0);
+  return {
+    key: "held",
+    tone: "plain",
+    text: places > 0 ? `Outline held in ${plural(places, "place", "places")}` : "Outline held",
+    title: `The wood beside the outline is not cut down to the part's bottom all round: the part is still held to the stock there. If these are your tabs, this is as meant.${ids.length > 0 ? "" : " The part's layer is hidden, so they cannot be lit."}`,
+    go: ids.length > 0 ? { to: "shapes", ids } : undefined,
+  };
+}
+
+/**
+ * What is still to cut of a part's shapes, as one line: "To cut: the outline and 8 shapes", "To cut: 3 shapes, 1 partly cut"; where
+ * the outline is the only thing, in its own words ("Outline not cut yet"). An outline held is no part of it: see `heldOutlineRow`. Null where nothing is. The
+ * kinds are on hover.
+ */
+export function toCutLine(shapes: ShapeJudged[] | undefined, project: Project): CardLine | null {
+  if (!shapes) return null;
   // Shapes on a hidden layer cannot be lit, and a click on them leads nowhere.
   const pick = project.design ? pickable(project.design, false) : () => true;
   const goTo = (list: ShapeJudged[]): { go?: Go; hidden: string } => {
     const ids = list.map((s) => s.shape).filter(pick);
     return ids.length > 0 ? { go: { to: "shapes", ids }, hidden: "" } : { hidden: " The part's layer is hidden, so they cannot be lit." };
   };
-
   const outline = shapes.filter((s) => s.kind === "outline");
-  const loose = outline.filter((s) => s.verdict === "notCut");
-  const held = outline.filter((s) => s.verdict === "inPart");
-  // Not cut at all is the worse of the two.
-  if (loose.length > 0) {
-    const { go, hidden } = goTo(loose);
-    lines.push({ key: "outline", tone: "plain", text: "Outline not cut", title: `The wood beside the outline is not cut down anywhere.${hidden}`, go });
-  } else if (held.length > 0) {
-    const places = held.reduce((sum, s) => sum + (usable(s.wall?.places) ? s.wall.places : 0), 0);
-    const { go, hidden } = goTo(held);
-    lines.push({ key: "outline", tone: "plain", text: places > 0 ? `Outline still held in ${plural(places, "place", "places")}` : "Outline still held", title: `The wood beside the outline is not cut down to the part's bottom all round: the part is still held to the stock there.${hidden}`, go });
-  }
-
+  const outlineNot = outline.filter((s) => s.verdict === "notCut");
   const rest = shapes.filter((s) => s.kind !== "outline");
   const notCut = rest.filter((s) => s.verdict === "notCut");
   const partly = rest.filter((s) => s.verdict === "inPart");
-  if (notCut.length + partly.length > 0) {
-    const said = [notCut.length > 0 ? `${plural(notCut.length, "shape", "shapes")} not cut` : "", partly.length > 0 ? (notCut.length > 0 ? `${partly.length} partly cut` : `${plural(partly.length, "shape", "shapes")} partly cut`) : ""].filter(Boolean);
-    const kinds = (list: ShapeJudged[]) => {
-      const counts = new Map<string, { n: number; shape: ShapeJudged }>();
-      for (const s of list) {
-        const key = kindName(s, 1);
-        counts.set(key, { n: (counts.get(key)?.n ?? 0) + 1, shape: s });
-      }
-      return [...counts.values()].map(({ n, shape }) => plural(n, kindName(shape, 1), kindName(shape, 2))).join(", ");
-    };
-    const { go, hidden } = goTo([...notCut, ...partly]);
-    lines.push({
-      key: "shapes",
-      tone: "plain",
-      text: said.join(", "),
-      title: `${notCut.length > 0 ? `Not cut: ${kinds(notCut)}. Wood is left on three quarters of a shape or more, or beside a way through nowhere is it cut down.` : ""}${notCut.length > 0 && partly.length > 0 ? " " : ""}${partly.length > 0 ? `Partly cut: ${kinds(partly)}.` : ""}${hidden}`,
-      go,
-    });
+
+  // The outline alone, in its own words: not cut is the worse of the two.
+  if (notCut.length + partly.length === 0) {
+    if (outlineNot.length > 0) {
+      const { go, hidden } = goTo(outlineNot);
+      return { key: "tocut", tone: "plain", text: "Outline not cut yet", title: `The wood beside the outline is not cut down anywhere.${hidden}`, go };
+    }
+    return null;
   }
-  return lines;
+  const kinds = (list: ShapeJudged[]) => {
+    const counts = new Map<string, { n: number; shape: ShapeJudged }>();
+    for (const s of list) {
+      const key = kindName(s, 1);
+      counts.set(key, { n: (counts.get(key)?.n ?? 0) + 1, shape: s });
+    }
+    return [...counts.values()].map(({ n, shape }) => plural(n, kindName(shape, 1), kindName(shape, 2))).join(", ");
+  };
+  const head = [outlineNot.length > 0 ? "the outline" : "", notCut.length > 0 ? plural(notCut.length, "shape", "shapes") : ""].filter(Boolean).join(" and ");
+  const partlyWords = partly.length > 0 ? (notCut.length > 0 ? `${partly.length} partly cut` : `${plural(partly.length, "shape", "shapes")} partly cut`) : "";
+  const { go, hidden } = goTo([...outlineNot, ...notCut, ...partly]);
+  const title = [
+    outlineNot.length > 0 ? "The wood beside the outline is not cut down anywhere." : "",
+    notCut.length > 0 ? `Not cut: ${kinds(notCut)}. Wood is left on three quarters of a shape or more, or beside a way through nowhere is it cut down.` : "",
+    partly.length > 0 ? `Partly cut: ${kinds(partly)}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { key: "tocut", tone: "plain", text: `To cut: ${[head, partlyWords].filter(Boolean).join(", ")}`, title: title + hidden, go };
 }
 
 /**
@@ -282,4 +332,70 @@ export function goActions(go: Go, now: { arranging: boolean; activeStepId: strin
     { type: "setStage", stage: "drawing" },
     { type: "setSelection", ids: go.ids },
   ];
+}
+
+/** One line of the stock view, and of Export, for a part: its name, and the one thing most worth saying of it. */
+export interface PartLine {
+  /** The part's id; -1 for the line that says how many more parts there are. */
+  model: number;
+  /** The part as it is named in a line: in quotes, and told from another of the same name by where it lies. */
+  name: string;
+  tone: CardLine["tone"];
+  text: string;
+  title?: string;
+  go?: Go;
+  /** The words of the button that works the stock out, where there is no verdict to give yet. */
+  action?: string;
+}
+
+/**
+ * The one line of a card that is worth saying where there is room for one: a fault where there is one (the first), otherwise what is
+ * still to cut, otherwise the first plain fact, otherwise that nothing differs. Where the card has no verdict because the stock is not
+ * worked out, was called off, failed or is out of date, that, with the button that works it out. Null where the card says nothing.
+ */
+export function lineOf(card: Card): CardLine | null {
+  if (card.state === "unchecked") return { key: "unchecked", tone: "check", text: card.text, title: card.title };
+  if (card.state === "notWorked" || card.state === "calledOff" || card.state === "stale") return { key: "state", tone: "quiet", text: card.text, action: card.action };
+  if (card.state === "failed") return { key: "state", tone: "check", text: card.text, title: card.title, action: card.action };
+  if (card.state !== "checked") return null;
+  return card.lines.find((l) => l.tone === "check") ?? card.lines.find((l) => l.key === "tocut") ?? card.lines[0] ?? null;
+}
+
+/** The most lines of parts there are room for: the faults first, and a word for the rest. */
+export const PART_LINES_MOST = 4;
+
+/**
+ * A line for each placed part of the project, from the card's own function, in the order of the drawing's parts: `project` is the project
+ * as it is now, so that a stock worked out for another says so and is not given as current. Never none for a part where there is a
+ * list to work out: a reader sees a verdict, or that there is none. More than four: the faults first, four lines, then how many more.
+ */
+export function partLines(timeline: { project: Project; result: StockTimeline | null; errors?: string[] } | null, project: Project, calledOff = false): PartLine[] {
+  const models = (project.design?.models ?? []) as PlacedModel[];
+  const placed = models as unknown as Named[];
+  const out: PartLine[] = [];
+  for (const model of models) {
+    const card = cardOf(timeline, project, model, calledOff);
+    const line = lineOf(card) ?? (card.state === "nothing" && project.steps.length > 0 ? { key: "none", tone: "quiet" as const, text: "Not checked: the stock's list says nothing of it" } : null);
+    if (!line) continue;
+    out.push({ model: model.id, name: partWords(placed, model.id, model.name, quoted), tone: line.tone, text: line.text, title: line.title, go: line.go, action: line.action });
+  }
+  if (out.length <= PART_LINES_MOST) return out;
+  const ordered = [...out.filter((l) => l.tone === "check"), ...out.filter((l) => l.tone !== "check")];
+  const more = out.length - PART_LINES_MOST;
+  return [...ordered.slice(0, PART_LINES_MOST), { model: -1, name: "", tone: "quiet", text: `${more} more parts: see 3D models` }];
+}
+
+/** The lines of parts for what the store holds: its timeline, and the project as it is now. */
+export function partLinesFor(state: { timeline: { project: Project; result: StockTimeline | null; errors: string[] } | null; project: Project }, calledOff = false): PartLine[] {
+  return partLines(state.timeline, state.project, calledOff);
+}
+
+/** What the line of a part says first where the point shown is not the end of the list: the numbers are the end's. */
+export function endNote(at: number, count: number): string {
+  return at < count ? "At the end of the list: " : "";
+}
+
+/** What a "Details" link does: the panel to its list page and no step open, where the part's card is. */
+export function detailsActions(): Action[] {
+  return [{ type: "setPanelPage", page: "list" }, { type: "setActiveStep", id: null }];
 }

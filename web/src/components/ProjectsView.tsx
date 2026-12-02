@@ -628,12 +628,12 @@ export function ProjectsView() {
               {searching
                 ? `Nothing ${scope.kind === "all" ? "" : `in ${where} `}has that in its name.`
                 : projects.length === 0 && folders.length === 0
-                  ? "Nothing kept yet. A project is kept as soon as it has a drawing."
+                  ? "Nothing kept yet. A project is kept as soon as it has a drawing or a part."
                   : scope.kind === "folder"
                     ? "Nothing in this folder. Drag projects onto it, or start a new one here."
                     : scope.kind === "unfiled"
                       ? "Every project is in a folder."
-                      : "Nothing kept yet. A project is kept as soon as it has a drawing."}
+                      : "Nothing kept yet. A project is kept as soon as it has a drawing or a part."}
             </p>
             {searching && scope.kind !== "all" && (
               <button

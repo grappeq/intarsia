@@ -183,10 +183,10 @@ export function againstText(cell: { diff: number; bits: number } | null): string
   if (kind === null) return cell.bits & AGAINST_BITS.onPart ? "no difference" : null;
   // What rounds to nothing is said as smaller than the two decimals tell.
   const size = mm(Math.abs(cell.diff)) === "0.00" ? "under 0.01" : mm(Math.abs(cell.diff));
-  if (kind === "left") return `left ${size} mm`;
-  if (kind === "sloped") return `left ${size} mm on a slope`;
-  if (kind === "drawn") return `cut into ${size} mm by a drawn step`;
-  return `cut into ${size} mm`;
+  if (kind === "left") return `wood left ${size} mm`;
+  if (kind === "sloped") return `wood left on slopes ${size} mm`;
+  if (kind === "drawn") return `cut as drawn ${size} mm`;
+  return `cut into the part ${size} mm`;
 }
 
 /** The numbers at the ends of the scale in the legend, mm: the smallest said, and where the colour is at its full strength. */
@@ -198,10 +198,10 @@ export function legendSteps(smallest?: number | null): [number, number] {
 /** The legend's entries: the colour of each, and the words. The scale's numbers are `legendSteps`. */
 export function legendEntries(): { kind: AgainstKind; colour: string; label: string }[] {
   return [
-    { kind: "left", colour: AGAINST_COLOURS.left, label: "Left" },
-    { kind: "sloped", colour: AGAINST_COLOURS.sloped, label: "Left, sloped or curved" },
-    { kind: "fault", colour: AGAINST_COLOURS.fault, label: "Cut into" },
-    { kind: "drawn", colour: AGAINST_COLOURS.drawn, label: "Cut by a drawn step" },
+    { kind: "left", colour: AGAINST_COLOURS.left, label: "Wood left" },
+    { kind: "sloped", colour: AGAINST_COLOURS.sloped, label: "Wood left on slopes" },
+    { kind: "fault", colour: AGAINST_COLOURS.fault, label: "Cut into the part" },
+    { kind: "drawn", colour: AGAINST_COLOURS.drawn, label: "Cut as drawn" },
   ];
 }
 
@@ -211,7 +211,17 @@ export function legendScale(smallest?: number | null): string {
   return `${mm(from, true)} to ${mm(to, true)} mm`;
 }
 
-/** The ramp of the legend: from the weakest the colour is drawn to its full strength, over the wood. */
-export function legendRamp(wood: string): { from: string; to: string } {
-  return { from: blendHex(wood, AGAINST_COLOURS.left, WEAKEST), to: AGAINST_COLOURS.left };
+/** The ramp of the legend, a scale of strength and no colour of a kind: a neutral grey, light at the smallest difference said and dark at the full strength. */
+export const LEGEND_RAMP = { from: "#d4d4d4", to: "#4a4a4a" } as const;
+export function legendRamp(): { from: string; to: string } {
+  return { ...LEGEND_RAMP };
 }
+
+/** Whether the part is seen through the wood: as the user chose, and where they have not, not while the difference is in colour (the part dulls it), else yes. */
+export function partVisible(chosen: boolean | null, comparing: boolean): boolean {
+  return chosen ?? !comparing;
+}
+
+/** The colour of the part seen through the wood: the blue it has apart from every wood, or a neutral grey while the difference is in colour, so that it is not taken for the blue of wood left. */
+export const PART_COLOUR = "#5b7ea3";
+export const PART_COLOUR_COMPARING = "#8c8c8c";

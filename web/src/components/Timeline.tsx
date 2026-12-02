@@ -8,6 +8,10 @@ import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
 import { useShownParts } from "../model/useOutlines";
 import { againstAt, hasAgainst } from "../model/againstSeen";
+import { endNote, partLinesFor } from "../model/partCard";
+import { stepNoteHead } from "../model/choices";
+import { rapidLines } from "../model/rapid";
+import { PartLines } from "./PartLines";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
 export function troubled(step: TimelineStep): boolean {
@@ -143,7 +147,7 @@ function noFile(project: Project, thickness: number): Built {
 export function TimelineView({ timeline, result }: { timeline: Timeline; result: StockTimeline }) {
   const { project, timelineAt, panelPage, activeStepId, stockAgainst } = useApp();
   const dispatch = useDispatch();
-  const { busy, task, workOut } = useWorkOut();
+  const { busy, task, calledOff, workOut } = useWorkOut();
   // While the panel is on what to export, it stays there to be looked through.
   const stay = panelPage === "export" && activeStepId === null;
   // Names and colours are those of the project as it was when this was worked out.
@@ -259,6 +263,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
           )
         )}
         <StepNote step={step} at={at} result={result} made={made} />
+        <PartLines lines={partLinesFor({ timeline, project }, calledOff)} workOut={() => workOut(at)} busy={busy} prefix={endNote(at, count)} />
       </div>
       <Viewer3D
         preview={preview}
@@ -315,7 +320,7 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
   return (
     <>
       <p className="status-line" role="status">
-        Step {at} of {result.steps.length}: the stock after "{name}".{" "}
+        {stepNoteHead(at, result.steps.length, name, (made.design?.models?.length ?? 0) > 0)}{" "}
         {seat
           ? `Glued in by hand, its top is ${aboveOrBelow(seat.above)} the surface${
               Math.abs(seat.proud) >= 0.02 ? `, ${fmt(Math.round(Math.abs(seat.proud) * 100) / 100)} mm ${seat.proud > 0 ? "higher" : "lower"} than designed` : ""
@@ -323,11 +328,14 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
           : step.byHand
             ? "Done by hand."
             : step.stats
-            ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the wood stands on the stock. ` : ""}Cut into the stock as the step before left it.`
+            ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the wood stands on the stock.` : ""}${(made.design?.models?.length ?? 0) > 0 ? "" : `${step.startsAbove !== null ? " " : ""}Cut into the stock as the step before left it.`}`
             : ""}
       </p>
       {(step.problems.length > 0 || step.warnings.length > 0) && (
         <div className="callout warn">
+          {rapidLines(step.problems, made, step.stepId).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
           <ul>
             {step.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
