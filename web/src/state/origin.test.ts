@@ -57,3 +57,50 @@ describe("the origin's marker in the drawing", () => {
     }
   });
 });
+
+describe("the origin's labels in light and dark", () => {
+  /** WCAG contrast of two #rrggbb colours. */
+  const contrast = (a: string, b: string) => {
+    const lum = (hex: string) => {
+      const [r, g, bl] = [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    };
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it("stand out from the edge round them, whatever the wood under them", async () => {
+    // Each label is drawn in its axis's colour inside an edge of the panel's colour,
+    // so it reads on light and dark wood alike when those two differ enough.
+    const fs: { readFileSync(path: URL, encoding: "utf8"): string } = await import("node:" + "fs");
+    const css = fs.readFileSync(new URL("../app.css", import.meta.url), "utf8");
+    const light = css.slice(css.indexOf(":root {"), css.indexOf("@media (prefers-color-scheme: dark)"));
+    const darkStart = css.indexOf("@media (prefers-color-scheme: dark)");
+    const dark = css.slice(darkStart, css.indexOf("}", css.indexOf(":root {", darkStart)));
+    const token = (block: string, name: string) => {
+      const found = block.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));
+      if (!found) throw new Error(`--${name} is not set`);
+      return found[1];
+    };
+    for (const block of [light, dark]) {
+      for (const axis of ["axis-x", "axis-y"]) {
+        expect(contrast(token(block, axis), token(block, "surface"))).toBeGreaterThanOrEqual(4.5);
+      }
+      // The ring of the dot, round a dot of the panel's colour: a mark, not a word.
+      expect(contrast(token(block, "axis-z"), token(block, "surface"))).toBeGreaterThanOrEqual(3);
+    }
+    // And the labels are drawn in those colours, with that edge.
+    const rule = (selector: string) => {
+      const at = css.indexOf(`${selector} {`);
+      if (at < 0) throw new Error(`${selector} is not styled`);
+      return css.slice(at, css.indexOf("}", at));
+    };
+    expect(rule(".origin-marker text")).toMatch(/stroke:\s*var\(--surface\)/);
+    expect(rule(".origin-marker .label-x")).toMatch(/fill:\s*var\(--axis-x\)/);
+    expect(rule(".origin-marker .label-y")).toMatch(/fill:\s*var\(--axis-y\)/);
+    expect(rule(".origin-marker .origin-dot")).toMatch(/fill:\s*var\(--surface\)[\s\S]*stroke:\s*var\(--axis-z\)/);
+  });
+});
