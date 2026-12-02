@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Design, DesignRegion, Ring } from "../core/types";
-import { addLine, addShape, boxOf, heldByPart, modelBox, partsLayer, shapesInBox, stretchOnBoard, type Placed } from "../state/arrange";
-import { moveSelection, partCaption, partOfShape, partsIn, partsInBox, selectionBox, selectionWords } from "../state/arrangeParts";
+import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
+import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
+import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
 import { boxPath, outlinePath } from "../model/outline";
 import { shapeLabel } from "../model/features";
 import { unreadNote } from "../model/outlines";
@@ -70,8 +71,8 @@ interface View {
 /** What the pointer is doing between press and release. */
 type Press =
   | { kind: "pan"; x: number; y: number; view: View }
-  /** A shape pressed, or while the drawing is edited a part: `part` says that `id` is a part's model. */
-  | { kind: "shape"; x: number; y: number; id: number; part: boolean; add: boolean; was: boolean; moved: boolean }
+  /** A shape pressed, or while the drawing is edited a part: what it holds is in `hold`. */
+  | { kind: "shape"; x: number; y: number; hold: Hold; moved: boolean }
   /** A handle of the selection's box: `hx`, `hy` say which, as fractions of the box from its left and bottom. */
   | { kind: "handle"; x: number; y: number; hx: number; hy: number; box: Placed; moved: boolean }
   | { kind: "empty"; x: number; y: number; add: boolean; moved: boolean; from: [number, number] }
@@ -197,7 +198,6 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   const gripping = arranging && !drawTool;
   // The parts selected that are in the drawing: only while it is edited.
   const chosenParts = useMemo(() => new Set(arranging ? partsIn(design, selectedParts).map((model) => model.id) : []), [arranging, design, selectedParts]);
-  const held = useMemo(() => heldByPart(design), [design]);
   // Without parts there is nothing to look at in 3D, and it is not come back to unasked when one is brought again.
   useEffect(() => {
     if (!hasModels) setSolid(false);
@@ -356,16 +356,11 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [drawing]);
 
-  /** A click on what a press was on: a shape, or a part as a whole. */
-  const clickOn = (pressed: { id: number; part: boolean }, add?: boolean) =>
-    dispatch(pressed.part ? { type: "clickPart", id: pressed.id, add } : { type: "clickRegion", id: pressed.id, add });
-
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
     const id = hit ? Number(hit.dataset.region) : null;
     // While the drawing is edited a part is taken by its outline, its name or any of its shapes.
     const partHit = (e.target as Element).closest<SVGElement>("[data-part]");
-    const part = !arranging ? null : partHit ? Number(partHit.dataset.part) : id !== null ? partOfShape(design, id) : null;
     const handle = (e.target as Element).closest<SVGElement>("[data-handle]");
     if (e.button === 1 || (e.button === 0 && !arranging && id === null)) {
       press.current = { kind: "pan", x: e.clientX, y: e.clientY, view: viewNow.current };
@@ -401,12 +396,12 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       const closing = lastPoint.current;
       if (closing && e.timeStamp - closing.at < 400 && Math.hypot(e.clientX - closing.x, e.clientY - closing.y) < 6) return;
       const add = e.shiftKey || e.ctrlKey || e.metaKey;
-      if (part !== null || id !== null) {
-        const pressed = part !== null ? { id: part, part: true } : { id: id!, part: false };
-        const was = pressed.part ? chosenParts.has(pressed.id) : selection.includes(pressed.id);
+      const pressed = pressedOn(design, id, partHit ? Number(partHit.dataset.part) : null);
+      if (pressed) {
         // Pressing on a shape or a part that is not selected picks it, so that it can be dragged at once.
-        if (!was && !add) clickOn(pressed);
-        press.current = { kind: "shape", x: e.clientX, y: e.clientY, ...pressed, add, was, moved: false };
+        const down = pressDown(pressed, add, selection, [...chosenParts]);
+        down.now.forEach(dispatch);
+        press.current = { kind: "shape", x: e.clientX, y: e.clientY, hold: down.hold, moved: false };
       } else {
         const from = toPicture(e.clientX, e.clientY);
         if (!from) return;
@@ -440,9 +435,10 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     if (!from.moved) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return;
       from.moved = true;
-      if (from.kind === "shape" && from.add && !from.was) {
-        clickOn(from, true);
-        from.was = true;
+      if (from.kind === "shape") {
+        const begun = dragBegins(from.hold);
+        from.hold = begun.hold;
+        begun.now.forEach(dispatch);
       }
     }
     if (from.kind === "draw") {
@@ -514,32 +510,13 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       return;
     }
     if (from.kind === "shape") {
-      if (from.moved && done?.kind === "move") {
-        // The drawn shapes and the parts together, as one step.
-        const parts = [...chosenParts];
-        dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: moveSelection(p.design, selection, parts, done.dx, done.dy) } : p) });
-      } else if (from.add) {
-        clickOn(from, true);
-      } else if (from.was) {
-        clickOn(from);
-      }
+      // Dragged, the drawn shapes and the parts move together, as one step.
+      pressUp(from.hold, from.moved && done?.kind === "move" ? done : null, selection, [...chosenParts]).forEach(dispatch);
       return;
     }
     if (from.moved && done?.kind === "band") {
-      // From the picture back to the design's own millimetres.
-      const s = design.scale;
-      const xs = [done.x0, done.x1].map((x) => (design.mirror ? design.width - x / s : x / s));
-      const ys = [done.y0, done.y1].map((y) => (height - y) / s);
-      // A part's shapes are not taken by themselves: a part is taken when its whole box lies inside, in the stock's millimetres.
-      const inside = shapesInBox(design, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]).filter((id) => !held(design.regions.find((r) => r.id === id)!));
-      const sx = [done.x0, done.x1];
-      const sy = [done.y0, done.y1].map((y) => height - y);
-      const parts = partsInBox(design, [Math.min(...sx), Math.min(...sy), Math.max(...sx), Math.max(...sy)]);
-      dispatch({
-        type: "setSelection",
-        ids: from.add ? [...new Set([...selection, ...inside])] : inside,
-        parts: from.add ? [...new Set([...chosenParts, ...parts])] : parts,
-      });
+      const picks = bandPicks(design, [done.x0, done.y0, done.x1, done.y1], from.add, selection, [...chosenParts]);
+      dispatch({ type: "setSelection", ...picks });
     } else if (!from.add) {
       dispatch({ type: "setSelection", ids: [] });
     }
@@ -552,13 +529,11 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
     if (!hit || drawTool || gesture) return setMenu(null);
     const id = Number(hit.dataset.region);
-    // A part's shape selects its part, which has no menu of shapes.
+    // A part's shape stands for its part: the menu is then for the selection that holds the part.
     const part = arranging ? partOfShape(design, id) : null;
     if (part !== null) {
       if (!chosenParts.has(part)) dispatch({ type: "clickPart", id: part });
-      return setMenu(null);
-    }
-    if (arranging && !selection.includes(id)) dispatch({ type: "clickRegion", id });
+    } else if (arranging && !selection.includes(id)) dispatch({ type: "clickRegion", id });
     // Outside editing it only selects a layer's shapes, which is not done while an inlay or operation is open.
     if (!arranging && activeStepId !== null) return;
     setMenu({ x: e.clientX, y: e.clientY, region: id });
@@ -724,7 +699,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
               transform={along(id, part)}
-              tabIndex={fixed ? -1 : 0}
+              // While the drawing is edited a part is one stop of the keyboard, by its name, and not one for each of its shapes.
+              tabIndex={fixed || (arranging && partsLayer(design, layer.id)) ? -1 : 0}
               role="button"
               aria-label={label}
               aria-pressed={selected || inActive}
@@ -768,7 +744,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               const drawn = known && "outlines" in known;
               const note = unreadNote(known, modelsWhere());
               const outline = drawn ? outlinePath(known.outlines, model.at, height) : boxPath(box, height);
-              const grip = gripping && pixel > 0;
+              // A part whose layer is hidden is not taken hold of: a press there is on what lies under it.
+              const grip = gripping && pixel > 0 && partPickable(design, model.id);
               const picked = chosenParts.has(model.id);
               return (
                 <g key={model.id} className={`${drawn ? "model" : "model unread"}${grip ? " grip" : ""}${picked ? " picked" : ""}${picked && moving ? " held" : ""}`} transform={picked && moving ? shift : undefined}>
@@ -776,7 +753,26 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
                   {/* What is taken hold of: a wider stroke along the outline that is not seen. */}
                   {grip && <path className="model-grip" data-part={model.id} d={outline} pointerEvents="stroke" />}
                   {pixel > 0 && (
-                    <text x={box[0]} y={height - box[1] + 15 * pixel} fontSize={12 * pixel} pointerEvents={grip ? "auto" : undefined} data-part={grip ? model.id : undefined}>
+                    <text
+                      x={box[0]}
+                      y={height - box[1] + 15 * pixel}
+                      fontSize={12 * pixel}
+                      pointerEvents={grip ? "auto" : undefined}
+                      data-part={grip ? model.id : undefined}
+                      tabIndex={grip ? 0 : undefined}
+                      role={grip ? "button" : undefined}
+                      aria-label={grip ? `Part ${model.name}${picked ? ", selected" : ""}` : undefined}
+                      aria-pressed={grip ? picked : undefined}
+                      onKeyDown={
+                        grip
+                          ? (e) => {
+                              if (e.key !== "Enter" && e.key !== " ") return;
+                              e.preventDefault();
+                              dispatch({ type: "clickPart", id: model.id, add: e.shiftKey });
+                            }
+                          : undefined
+                      }
+                    >
                       {picked ? partCaption(model) : model.name}
                       {note}
                       {grip && <title>Click to select the part, drag to move it</title>}

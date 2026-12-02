@@ -2,14 +2,28 @@
 // and what of the bar a part greys.
 
 import { describe, expect, it } from "vitest";
-import type { Design, DesignRegion, PlacedModel, Ring } from "../core/types";
-import { moveOnBoard, placedBox, centreOnBoard } from "./arrange";
+import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
+import { moveOnBoard, placedBox, centreOnBoard, duplicateShapes, rotateOnBoard, removeShapes } from "./arrange";
+import { MOST_AWAY, removeModel } from "../model/place";
+import { orientation } from "../model/turnAbout";
 import {
+  ALREADY,
+  alignHolds,
+  copySelection,
+  deleteQuestion,
+  deleteSelection,
+  partBox,
+  partTurnedInPlace,
+  turnSelection,
   KEEP_ONLY_DRAWN,
   KEEPS_SIZE,
   KEEPS_SIZE_AND_HAND,
   LAYER_DRAWN,
   NO_PART,
+  NOT_READ,
+  NOT_WITH_DRAWN,
+  ONE_PART,
+  WRITING,
   centreSelection,
   flushWithTop,
   moveSelection,
@@ -261,7 +275,7 @@ describe("what is said of a selection", () => {
 
 describe("what a part in the selection greys", () => {
   it("greys nothing without a part, but the buttons that are for parts", () => {
-    expect(partGreyed(2, 0)).toEqual({ size: null, mirror: null, keep: null, toLayer: null, copy: null, remove: null, turn: null, align: NO_PART });
+    expect(partGreyed(2, 0)).toEqual({ size: null, mirror: null, keep: null, toLayer: null, turnXY: NO_PART, align: NO_PART });
   });
 
   it("greys size, mirror and Keep only with a part, and says why", () => {
@@ -279,8 +293,256 @@ describe("what a part in the selection greys", () => {
     expect(partGreyed(1, 1).toLayer).toBeNull();
   });
 
-  it("greys copying, deleting and turning with a part, for now", () => {
-    const greyed = partGreyed(1, 2);
-    expect([greyed.copy, greyed.remove, greyed.turn].every((why) => typeof why === "string" && why.length > 0)).toBe(true);
+  it("greys turning about X and Y but for one part alone, read and not being written", () => {
+    expect(partGreyed(1, 0).turnXY).toBe(NO_PART);
+    expect(partGreyed(0, 2).turnXY).toBe(ONE_PART);
+    expect(ONE_PART).toBe("One part at a time");
+    expect(partGreyed(1, 1).turnXY).toBe(NOT_WITH_DRAWN);
+    expect(NOT_WITH_DRAWN).toBe("Not with drawn shapes in the selection");
+    expect(partGreyed(0, 1, { read: false, writing: false }).turnXY).toBe(NOT_READ);
+    expect(NOT_READ).toBe("Not while its STEP file is not read");
+    expect(partGreyed(0, 1, { read: true, writing: true }).turnXY).toBe(WRITING);
+    expect(partGreyed(0, 1, { read: true, writing: false }).turnXY).toBeNull();
+  });
+
+  it("no longer has a word that a part is not for copying, deleting or turning about Z", () => {
+    expect(Object.keys(partGreyed(1, 1)).sort()).toEqual(["align", "keep", "mirror", "size", "toLayer", "turnXY"]);
+  });
+});
+
+describe("a part's box", () => {
+  it("is had without the last digits that a quarter turn's cosine leaves", () => {
+    const turned = { ...bracket, turn: 90 };
+    expect(partBox(turned)).toEqual([20, 30, 40, 70]);
+    expect(selectionBox(design({ models: [turned] }), [], [1])).toEqual({ x: 20, y: 30, width: 20, height: 40 });
+    // A box that reaches exactly to the band's edge is inside it.
+    expect(partsInBox(design({ models: [turned] }), [20, 30, 40, 70])).toEqual([1]);
+  });
+});
+
+describe("a selection at the furthest a part may lie", () => {
+  it("stops whole, the drawn shapes with the part, so that what is drawn over it stays on it", () => {
+    const far = design({ models: [{ ...bracket, at: [MOST_AWAY - 10, 30] }] });
+    const moved = moveSelection(far, [1], [1], 25, 0);
+    expect(model(moved, 1).at).toEqual([MOST_AWAY, 30]);
+    // The square went the 10 the part could, not the 25 asked.
+    expect(region(moved, 1).outer[0]).toEqual([10, 0]);
+    expect(region(moved, 2).outer[0]).toEqual([30, 30]);
+  });
+
+  it("stops several parts together, each by the same", () => {
+    const far = design({ models: [{ ...bracket, at: [MOST_AWAY - 10, 30] }, { ...plate, at: [0, -MOST_AWAY + 3] }] });
+    const moved = moveSelection(far, [], [1, 2], 25, -5);
+    expect(model(moved, 1).at).toEqual([MOST_AWAY, 27]);
+    expect(model(moved, 2).at).toEqual([10, -MOST_AWAY]);
+  });
+});
+
+describe("Z at the limits", () => {
+  const T = 12;
+  it("may put a part above the stock's top", () => {
+    const up = withSelectionZ(design(), [1], T, "bottom", 5);
+    expect(model(up, 1).lift).toBe(17);
+    expect(selectionZ(up, [1], T, "top")).toBe(11);
+  });
+
+  it("raises several parts by one amount, the highest going no higher than the core takes", () => {
+    const near = design({ models: [{ ...bracket, lift: MOST_AWAY - 5 }, plate] });
+    const up = withSelectionZ(near, [1, 2], T, "top", MOST_AWAY * 2);
+    expect(model(up, 1).lift).toBe(MOST_AWAY);
+    expect(model(up, 2).lift).toBe(7);
+  });
+
+  it("raises and flushes a part turned by an angle as one turned a quarter: its turn and place stay", () => {
+    const turned = design({ models: [{ ...bracket, turn: 30 }] });
+    const up = withSelectionZ(turned, [1], T, "top", -2);
+    expect(model(up, 1)).toEqual({ ...bracket, turn: 30, lift: 4 });
+    expect(region(up, 2).outer).toEqual(region(turned, 2).outer);
+    expect(region(up, 2).feature!.floor).toBe(6);
+    expect(model(flushWithTop(turned, [1], T), 1)).toEqual({ ...bracket, turn: 30, lift: 6 });
+  });
+
+  it("holds the flush lift no higher than the core takes", () => {
+    expect(model(flushWithTop(design(), [1], MOST_AWAY * 2), 1).lift).toBe(MOST_AWAY);
+  });
+});
+
+describe("whether flush and sit hold already", () => {
+  it("both hold for a part as tall as the stock, standing on its bottom", () => {
+    expect(alignHolds(design(), [1], 6)).toEqual({ flush: true, sit: true });
+    expect(alignHolds(design(), [1], 12)).toEqual({ flush: false, sit: true });
+    expect(alignHolds(flushWithTop(design(), [1], 12), [1], 12)).toEqual({ flush: true, sit: false });
+    expect(alignHolds(design(), [1, 2], 12)).toEqual({ flush: false, sit: false });
+    expect(alignHolds(design(), [], 12)).toEqual({ flush: false, sit: false });
+    expect(ALREADY).toBe("Already so");
+  });
+});
+
+describe("centring a mixed selection on a scaled drawing", () => {
+  it("puts the middle of the box round both on the middle of the stock as it is", () => {
+    // A page 100 by 50 doubled: the stock is 200 by 100, the square lies from 0 to 20.
+    const d = design({ width: 100, height: 50, scale: 2 });
+    const centred = centreSelection(d, [1], [1], "x");
+    // The box runs from 0 to 60: its middle, 30, goes to 100.
+    expect(selectionBox(centred, [1], [1])).toEqual({ x: 70, y: 0, width: 60, height: 50 });
+    expect(model(centred, 1).at).toEqual([90, 30]);
+  });
+});
+
+describe("turning a selection about Z", () => {
+  it("turns drawn shapes alone as ever", () => {
+    const d = design();
+    expect(turnSelection(d, [1], [], 90, [0, 0])).toEqual(rotateOnBoard(d, [1], 90));
+  });
+
+  it("turns a part as one with the shapes drawn over it, the reference point of the box staying put", () => {
+    // A square drawn on the bracket, near its left end.
+    const over = design({ regions: [...design().regions, { id: 4, outer: square(22, 32, 26, 36), holes: [] }] });
+    const turned = turnSelection(over, [4], [1], 90, [0, 0]);
+    expect(model(turned, 1).turn).toBe(90);
+    // The box was 40 by 20 from (20, 30); it is 20 by 40 with its lower left corner where it was.
+    expect(selectionBox(turned, [4], [1])).toEqual({ x: 20, y: 30, width: 20, height: 40 });
+    // The square is where the turn takes that end of the bracket: still on it, and on its shape there.
+    const square4 = placedBox(turned, [4])!;
+    const shape2 = region(turned, 2).outer;
+    const xs = shape2.map(([x]) => x);
+    const ys = shape2.map(([, y]) => y);
+    expect(square4.x >= Math.min(...xs) && square4.x + square4.width <= Math.max(...xs)).toBe(true);
+    expect(square4.y >= Math.min(...ys) && square4.y + square4.height <= Math.max(...ys)).toBe(true);
+    // At the bottom of the turned bracket: its left end went down.
+    expect([square4.x, square4.y, square4.width, square4.height]).toEqual([34, 32, 4, 4]);
+  });
+
+  it("keeps the middle where it was with the middle as the reference point, and comes back after four quarters", () => {
+    const d = design();
+    const once = turnSelection(d, [1], [1], 90, [0.5, 0.5]);
+    const box = selectionBox(d, [1], [1])!;
+    const after = selectionBox(once, [1], [1])!;
+    expect(after.x + after.width / 2).toBeCloseTo(box.x + box.width / 2, 9);
+    expect(after.y + after.height / 2).toBeCloseTo(box.y + box.height / 2, 9);
+    let back = d;
+    for (let i = 0; i < 4; i++) back = turnSelection(back, [1], [1], 90, [0, 0]);
+    expect(model(back, 1).at.map((v) => Math.round(v * 1e6) / 1e6)).toEqual(bracket.at);
+    expect("turn" in model(back, 1)).toBe(false);
+    expect(region(back, 1).outer.map(([x, y]) => [Math.round(x * 1e6) / 1e6 + 0, Math.round(y * 1e6) / 1e6 + 0])).toEqual(square(0, 0, 10, 10));
+  });
+
+  it("turns by any angle", () => {
+    const turned = turnSelection(design(), [], [1], 30, [0, 0]);
+    expect(model(turned, 1).turn).toBe(30);
+    expect(selectionBox(turned, [], [1])!.x).toBeCloseTo(20, 6);
+    expect(selectionBox(turned, [], [1])!.y).toBeCloseTo(30, 6);
+  });
+});
+
+describe("a part turned a quarter about X or Y, in its place", () => {
+  it("has the turn's orientation, keeps the reference point of its box, and its top where the top was", () => {
+    // The bracket 40 by 20 by 6, lifted 2: turned about X, it stands 40 by 6 and 20 tall.
+    const lifted = { ...bracket, lift: 2 };
+    const turned = partTurnedInPlace(lifted, "x", 1, [0, 0], "top");
+    expect(turned.up).toBe("+y");
+    expect(turned.size).toEqual([40, 6, 20]);
+    expect(turned.at).toEqual([20, 30]);
+    // Its top was at 8 above the bottom: it stays there, held no lower than the bottom.
+    expect(turned.lift).toBeUndefined();
+    expect(partTurnedInPlace({ ...bracket, lift: 20 }, "x", 1, [0, 0], "top").lift).toBe(6);
+    expect(partTurnedInPlace(lifted, "x", 1, [0, 0], "bottom").lift).toBe(2);
+    expect(partTurnedInPlace({ ...bracket, lift: 10 }, "x", 1, [0, 0], "middle").lift).toBe(3);
+    // The middle of the box kept: the box 40 by 6 about the old middle (40, 40).
+    expect(partTurnedInPlace(lifted, "x", 1, [0.5, 0.5], "bottom").at).toEqual([20, 37]);
+    // The top-right corner kept.
+    expect(partTurnedInPlace(lifted, "y", 1, [1, 1], "bottom").at).toEqual([54, 30]);
+    expect(orientation(turned.up, turned.turn ?? 0)[2]).toEqual([0, -1, 0]);
+  });
+});
+
+/** A project of the drawing, a step on the square and the bracket's shape 2, and one on the bracket's shape 3 alone. */
+function project(d = design()): Project {
+  return {
+    id: "p",
+    name: "Test",
+    design: d,
+    tools: [],
+    base: { thickness: 12, material: "hardwood" },
+    machine: { name: "Carvera Air", minRpm: 5000, maxRpm: 13000, rapidRate: 2000, travel: [300, 200], firstTool: 1 },
+    setup: { safeHeight: 5, plungeClearance: 1, throughCut: 0.2, tabWidth: 4, tabSpacing: 40, tabThickness: 1, cutOutBorder: 5, rampAngle: 5, finishAllowance: 0.1, insertFitExtra: 0.5 },
+    steps: [
+      { id: "a", name: "Both", material: "hardwood", regionIds: [1, 2], task: { type: "pocket" } as never },
+      { id: "b", name: "Hole", material: "hardwood", regionIds: [3], task: { type: "pocket" } as never },
+    ],
+  } as Project;
+}
+
+describe("copying a selection", () => {
+  it("copies drawn shapes alone as ever", () => {
+    const d = design();
+    const copy = copySelection(d, [1], []);
+    const was = duplicateShapes(d, [1], 5);
+    expect(copy).toEqual({ design: was.design, shapes: was.ids, parts: [] });
+  });
+
+  it("makes a part's copy a second placing of its file, beside it, with its own shapes on its own locked layer", () => {
+    const copy = copySelection(design(), [], [1]);
+    expect(copy.parts).toEqual([3]);
+    expect(copy.shapes).toEqual([]);
+    const made = model(copy.design, 3);
+    expect(made).toEqual({ ...bracket, id: 3, at: [65, 30] });
+    const layer = copy.design.layers!.find((l) => l.model === 3)!;
+    expect(layer).toEqual({ id: 2, name: "bracket.step 2", locked: true, model: 3 });
+    const theirs = copy.design.regions.filter((r) => r.feature?.model === 3);
+    expect(theirs.map((r) => [r.id, r.layer, r.outer[0], r.feature!.key])).toEqual([
+      [4, 2, [65, 30], "k2"],
+      [5, 2, [70, 35], "k3"],
+    ]);
+    // The original is as it was.
+    expect(model(copy.design, 1)).toBe(bracket);
+    expect(copy.design.regions.filter((r) => r.feature?.model === 1)).toEqual(design().regions.slice(1));
+  });
+
+  it("copies the drawn shapes with the part, the whole selection's width and the gap to the right", () => {
+    const copy = copySelection(design(), [1], [1]);
+    // The box runs from 0 to 60: the copies go 65 to the right.
+    expect(model(copy.design, 3).at).toEqual([85, 30]);
+    expect(placedBox(copy.design, copy.shapes)).toEqual({ x: 65, y: 0, width: 10, height: 10 });
+  });
+
+  it("copies in a scaled, mirrored drawing to the right as the stock shows it", () => {
+    const d = design({ width: 100, height: 50, scale: 2, mirror: true });
+    const copy = copySelection(d, [1], [1]);
+    // The box runs from 20 to 200: 185 to the right.
+    expect(model(copy.design, 3).at).toEqual([205, 30]);
+    expect(placedBox(copy.design, copy.shapes)).toEqual({ x: 365, y: 0, width: 20, height: 20 });
+  });
+
+  it("does not copy a lost shape, and gives a part without shapes a copy without any", () => {
+    const lost = design({ regions: [...design().regions.slice(0, 2), { ...partShape(3, 1, square(25, 35, 30, 40), 1), feature: { model: 1, key: "k3", kind: "area", floor: 2, lost: true } }] });
+    expect(copySelection(lost, [], [1]).design.regions.filter((r) => r.feature?.model === 3).length).toBe(1);
+    const bare = copySelection(design(), [], [2]);
+    expect(model(bare.design, 3)).toEqual({ ...plate, id: 3, at: [135, 10] });
+    expect(bare.design.layers!.some((l) => l.model === 3)).toBe(false);
+  });
+});
+
+describe("deleting a selection", () => {
+  it("takes drawn shapes away as ever, and a part with its shapes and its layer", () => {
+    const p = project();
+    expect(deleteSelection(p, [1], [])).toEqual(removeShapes(p, [1]));
+    expect(deleteSelection(p, [], [1])).toEqual(removeModel(p, 1));
+    const both = deleteSelection(p, [1], [1, 2]);
+    expect(both.design!.models).toBeUndefined();
+    expect(both.design!.regions).toEqual([]);
+    expect(both.steps).toEqual([]);
+  });
+
+  it("asks of drawn shapes alone and of one part alone as before", () => {
+    const p = project();
+    expect(deleteQuestion(p, [1], [])).toBe('1 of these shapes is used by an inlay or operation. It will be taken out of it. Delete?');
+    expect(deleteQuestion(p, [], [1])).toBe('2 of its shapes are used by an inlay or operation. "Hole" will have no shapes left and will be removed too. Remove "bracket.step"?');
+    expect(deleteQuestion(p, [], [2])).toBeNull();
+  });
+
+  it("asks once of drawn shapes and parts together", () => {
+    expect(deleteQuestion(project(), [1], [1])).toBe('3 of the shapes are used by an inlay or operation. "Both" and "Hole" will have no shapes left and will be removed too. Delete bracket.step and 1 shape?');
+    expect(deleteQuestion(project({ ...design(), regions: [...design().regions, { id: 4, outer: square(150, 50, 160, 60), holes: [] }] }), [4], [2])).toBeNull();
   });
 });

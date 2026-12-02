@@ -14,10 +14,11 @@
 // scaled or mirrored, and it is moved through `moveOnBoard`, which minds the
 // same.
 
-import type { Design, PlacedModel } from "../core/types";
-import { partLayer } from "../model/features";
-import { liftedTo, movedBy, withModel } from "../model/place";
-import { centreOnBoard, heldByPart, modelBox, moveOnBoard, placedBox, type Box, type Placed } from "./arrange";
+import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
+import { carrying, partLayer, shapesLost, shapesOf, withFeatures } from "../model/features";
+import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, turnedTo, withModel } from "../model/place";
+import { partTurnedAbout } from "../model/turnAbout";
+import { centreOnBoard, duplicateShapes, emptiedSteps, heldByPart, modelBox, moveOnBoard, placedBox, removeShapes, rotateOnBoard, type Box, type Placed } from "./arrange";
 
 /** Which point of the parts' height Z is of: their top, their middle or their bottom. */
 export type ZRef = "top" | "middle" | "bottom";
@@ -64,22 +65,44 @@ export function partOfShape(design: Design, id: number): number | null {
   return region && heldByPart(design)(region) ? region.feature!.model : null;
 }
 
+const tidy = (mm: number) => Math.round(mm * 1e6) / 1e6 + 0;
+
+/** The box round a part as it lies, as the core has it, with the last digits of a quarter turn's sine and cosine left off. */
+export function partBox(model: PlacedModel): Box {
+  return modelBox(model).map(tidy) as Box;
+}
+
 /** The box round a selection of drawn shapes and parts: left, bottom, width and height in the stock's millimetres. */
 export function selectionBox(design: Design, shapes: readonly number[], parts: readonly number[]): Placed | null {
   const drawn = placedBox(design, [...shapes]);
   let box: Box | null = drawn ? [drawn.x, drawn.y, drawn.x + drawn.width, drawn.y + drawn.height] : null;
   for (const model of partsIn(design, parts)) {
-    const b = modelBox(model);
+    const b = partBox(model);
     box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
   }
   return box && { x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1] };
 }
 
-/** Moves the drawn shapes and the parts of a selection by so much, in the stock's millimetres, together: one change. A part carries its shapes. */
+/** A move of the parts held so that none goes further from the stock's corner than the core takes: one move that all of them make. */
+function heldMove(models: readonly PlacedModel[], dx: number, dy: number): [number, number] {
+  for (const model of models) {
+    dx = Math.min(MOST_AWAY - model.at[0], Math.max(-MOST_AWAY - model.at[0], dx));
+    dy = Math.min(MOST_AWAY - model.at[1], Math.max(-MOST_AWAY - model.at[1], dy));
+  }
+  return [dx + 0, dy + 0];
+}
+
+/**
+ * Moves the drawn shapes and the parts of a selection by so much, in the stock's millimetres, together: one change. A part carries
+ * its shapes. At the furthest a part may lie, the whole selection stops with it, so that what is drawn over a part stays on it.
+ */
 export function moveSelection(design: Design, shapes: readonly number[], parts: readonly number[], dx: number, dy: number): Design {
+  const models = partsIn(design, parts);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return design;
+  [dx, dy] = heldMove(models, dx, dy);
   let out = shapes.length > 0 ? moveOnBoard(design, [...shapes], dx, dy) : design;
   if (dx === 0 && dy === 0) return out;
-  for (const model of partsIn(design, parts)) out = withModel(out, model.id, (m) => movedBy(m, dx, dy));
+  for (const model of models) out = withModel(out, model.id, (m) => movedBy(m, dx, dy));
   return out;
 }
 
@@ -93,6 +116,45 @@ export function centreSelection(design: Design, shapes: readonly number[], parts
   return moveSelection(design, shapes, parts, dx, dy);
 }
 
+/** A point of a box, `at` counted from its left and bottom as fractions of it. */
+const pointOf = (box: Placed, at: readonly [number, number]): [number, number] => [box.x + at[0] * box.width, box.y + at[1] * box.height];
+
+/**
+ * Turns a selection counter-clockwise by `degrees` about Z, as the stock shows it. Drawn shapes alone turn about the middle of their
+ * box, as ever. A selection that holds a part turns as one about the middle of its box, the parts with their shapes and the drawn
+ * shapes with them, so that what is drawn over a part stays on it; and is then moved so that the point `anchor` of its box, counted
+ * from the box's left and bottom, is where it was.
+ */
+export function turnSelection(design: Design, shapes: readonly number[], parts: readonly number[], degrees: number, anchor: readonly [number, number]): Design {
+  const models = partsIn(design, parts);
+  if (models.length === 0) return rotateOnBoard(design, [...shapes], degrees);
+  const before = selectionBox(design, shapes, parts);
+  if (!before || !Number.isFinite(degrees) || degrees % 360 === 0) return design;
+  const [cx, cy] = pointOf(before, [0.5, 0.5]);
+  const quarter = ((Math.round(degrees / 90) % 4) + 4) % 4;
+  const exact = degrees % 90 === 0;
+  const cos = exact ? [1, 0, -1, 0][quarter] : Math.cos((degrees * Math.PI) / 180);
+  const sin = exact ? [0, 1, 0, -1][quarter] : Math.sin((degrees * Math.PI) / 180);
+  // Where a middle goes when it is turned about the selection's middle: each piece turns about its own middle, and then goes there.
+  const carried = ([x, y]: [number, number]): [number, number] => [cx + (x - cx) * cos - (y - cy) * sin - x, cy + (x - cx) * sin + (y - cy) * cos - y];
+  let out = design;
+  const drawn = placedBox(design, [...shapes]);
+  if (drawn) {
+    const [dx, dy] = carried(pointOf(drawn, [0.5, 0.5]));
+    out = moveOnBoard(rotateOnBoard(out, [...shapes], degrees), [...shapes], dx, dy);
+  }
+  for (const model of models) {
+    const b = partBox(model);
+    const [dx, dy] = carried([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
+    out = withModel(out, model.id, (m) => movedBy(turnedTo(m, (m.turn ?? 0) + degrees), dx, dy));
+  }
+  const after = selectionBox(out, shapes, parts);
+  if (!after) return out;
+  const [x0, y0] = pointOf(before, anchor);
+  const [x1, y1] = pointOf(after, anchor);
+  return moveSelection(out, shapes, parts, x0 - x1, y0 - y1);
+}
+
 /** How far the bottom and the top of the selected parts are above the stock's bottom, all of them together, mm; null without a part. */
 function heights(design: Design, parts: readonly number[]): [number, number] | null {
   const models = partsIn(design, parts);
@@ -102,7 +164,8 @@ function heights(design: Design, parts: readonly number[]): [number, number] | n
   return [bottom, top];
 }
 
-const tidy = (mm: number) => Math.round(mm * 1e6) / 1e6 + 0;
+/** Which way up of the parts' height a Z reference point is, as a fraction of it from the bottom. */
+const zFraction = (ref: ZRef): number => (ref === "bottom" ? 0 : ref === "top" ? 1 : 0.5);
 
 /**
  * Z of the selected parts: 0 at the stock's top and less below it, of their top, middle or bottom, all of them together. With the
@@ -111,8 +174,7 @@ const tidy = (mm: number) => Math.round(mm * 1e6) / 1e6 + 0;
 export function selectionZ(design: Design, parts: readonly number[], thickness: number, ref: ZRef): number | null {
   const span = heights(design, parts);
   if (!span) return null;
-  const at = ref === "bottom" ? span[0] : ref === "top" ? span[1] : (span[0] + span[1]) / 2;
-  return tidy(at - thickness);
+  return tidy(span[0] + zFraction(ref) * (span[1] - span[0]) - thickness);
 }
 
 /** How tall the selected parts are together, from the lowest bottom to the highest top, mm; null without a part. */
@@ -123,41 +185,165 @@ export function selectionTall(design: Design, parts: readonly number[]): number 
 
 /**
  * The selected parts raised or lowered so that their Z, of the point `ref`, is `z`: all by the same amount. They go no lower than
- * the stock's bottom: the lowest of them then sits on it, and the others keep their heights above it.
+ * the stock's bottom, and no higher than the core takes: the lowest of them then sits on the bottom, or the highest at that height,
+ * and the others keep their heights from it.
  */
 export function withSelectionZ(design: Design, parts: readonly number[], thickness: number, ref: ZRef, z: number): Design {
   const now = selectionZ(design, parts, thickness, ref);
-  const span = heights(design, parts);
-  if (now === null || !span || !Number.isFinite(z)) return design;
-  const by = Math.max(z - now, -span[0]);
+  const models = partsIn(design, parts);
+  if (now === null || !Number.isFinite(z)) return design;
+  const lifts = models.map((model) => model.lift ?? 0);
+  const by = Math.min(MOST_AWAY - Math.max(...lifts), Math.max(z - now, -Math.min(...lifts)));
   if (by === 0) return design;
   let out = design;
-  for (const model of partsIn(design, parts)) out = withModel(out, model.id, (m) => liftedTo(m, (m.lift ?? 0) + by));
+  for (const model of models) out = withModel(out, model.id, (m) => liftedTo(m, (m.lift ?? 0) + by));
   return out;
 }
 
-/** Each selected part with its top at the stock's top, Z 0: one taller than the stock sits on its bottom. */
+/** The lift that puts a part's top at the stock's top, Z 0: none for one as tall as the stock or taller, which sits on its bottom. */
+const flushLift = (model: PlacedModel, thickness: number) => tidy(Math.min(MOST_AWAY, Math.max(0, thickness - model.size[2])));
+
+/**
+ * Each selected part with its top at the stock's top, Z 0: one taller than the stock sits on its bottom. Each part by itself, not
+ * all by one amount: each is to be flush, whatever height it had.
+ */
 export function flushWithTop(design: Design, parts: readonly number[], thickness: number): Design {
   let out = design;
-  for (const model of partsIn(design, parts)) out = withModel(out, model.id, (m) => liftedTo(m, thickness - m.size[2]));
+  for (const model of partsIn(design, parts)) out = withModel(out, model.id, (m) => liftedTo(m, flushLift(m, thickness)));
   return out;
 }
 
-/** Each selected part sitting on the stock's bottom. */
+/** Each selected part sitting on the stock's bottom, each by itself. */
 export function sitOnBottom(design: Design, parts: readonly number[]): Design {
   let out = design;
   for (const model of partsIn(design, parts)) out = withModel(out, model.id, (m) => liftedTo(m, 0));
   return out;
 }
 
+/** Whether every selected part is flush with the stock's top already, and whether every one sits on its bottom: both, for a part as tall as the stock. */
+export function alignHolds(design: Design, parts: readonly number[], thickness: number): { flush: boolean; sit: boolean } {
+  const models = partsIn(design, parts);
+  if (models.length === 0) return { flush: false, sit: false };
+  return {
+    flush: models.every((model) => (model.lift ?? 0) === flushLift(model, thickness)),
+    sit: models.every((model) => (model.lift ?? 0) === 0),
+  };
+}
+
+/**
+ * A part turned a quarter about the stock's X or Y, ↺ for `sign` 1: another side up and its size anew (`partTurnedAbout`). What
+ * stays put is the point `anchor` of its box, counted from the box's left and bottom, and the point `ref` of its height, held no
+ * lower than the stock's bottom.
+ */
+export function partTurnedInPlace(model: PlacedModel, axis: "x" | "y", sign: 1 | -1, anchor: readonly [number, number], ref: ZRef): PlacedModel {
+  const turned = partTurnedAbout(model, axis, sign);
+  const box = (m: PlacedModel): Placed => {
+    const b = partBox(m);
+    return { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1] };
+  };
+  const [x0, y0] = pointOf(box(model), anchor);
+  const [x1, y1] = pointOf(box(turned), anchor);
+  const placed = movedTo(turned, [turned.at[0] + x0 - x1, turned.at[1] + y0 - y1]);
+  return liftedTo(placed, (model.lift ?? 0) + zFraction(ref) * (model.size[2] - turned.size[2]));
+}
+
 /** The parts that can be selected whose boxes lie wholly inside a box in the stock's millimetres: left, bottom, right, top. */
 export function partsInBox(design: Design, box: Box): number[] {
   return (design.models ?? [])
     .filter((model) => {
-      const b = modelBox(model);
+      const b = partBox(model);
       return b[0] >= box[0] && b[1] >= box[1] && b[2] <= box[2] && b[3] <= box[3] && partPickable(design, model.id);
     })
     .map((model) => model.id);
+}
+
+/** How far a copy lies beside what it is copied from, past its box, in the stock's millimetres. */
+export const COPY_GAP = 5;
+
+/**
+ * Copies a selection and puts the copy beside it, to the right by the width of the selection's box and `gap`. Drawn shapes alone are
+ * copied as ever. A part's copy is a second placing of the same STEP file, with its own shapes on a layer of its own, copied from
+ * those of the part, carried with it: no shape is worked out anew. A shape of the part that is lost is not copied. Gives the drawing
+ * with the copies, and the ids of the copied shapes and parts, to be selected.
+ */
+export function copySelection(design: Design, shapes: readonly number[], parts: readonly number[], gap = COPY_GAP): { design: Design; shapes: number[]; parts: number[] } {
+  const models = partsIn(design, parts);
+  if (models.length === 0) {
+    const copy = duplicateShapes(design, [...shapes], gap / design.scale);
+    return { design: copy.design, shapes: copy.ids, parts: [] };
+  }
+  const box = selectionBox(design, shapes, parts)!;
+  const [by] = heldMove(models, box.width + gap, 0);
+  let out = design;
+  let copied: number[] = [];
+  const drawn = placedBox(design, [...shapes]);
+  if (drawn) {
+    const copy = duplicateShapes(design, [...shapes], gap / design.scale);
+    // A copy of drawn shapes lies past their own box; it is put past that of the whole selection.
+    const went = placedBox(copy.design, copy.ids)!;
+    out = moveOnBoard(copy.design, copy.ids, drawn.x + by - went.x, 0);
+    copied = copy.ids;
+  }
+  const made: number[] = [];
+  for (const model of models) {
+    const id = (out.models ?? []).reduce((most, other) => Math.max(most, other.id), 0) + 1;
+    const copy = movedTo({ ...model, id }, [model.at[0] + by, model.at[1]]);
+    out = { ...out, models: [...(out.models ?? []), copy] };
+    // A part whose shapes were never written has none to copy, and no layer: its copy is the same.
+    if (partLayer(design, model.id)) {
+      const carry = carrying(model, copy);
+      const found: FoundShape[] = shapesOf(design, model.id)
+        .filter((region) => !region.feature!.lost)
+        .map((region) => {
+          const shape = { outer: region.outer, holes: region.holes, feature: region.feature! };
+          return carry ? carry(shape) : shape;
+        });
+      out = withFeatures(out, id, found, []);
+    }
+    made.push(id);
+  }
+  return { design: out, shapes: copied, parts: made };
+}
+
+/** The drawn shapes and the parts of a selection taken away, with their shapes, out of the steps too: one change. */
+export function deleteSelection(project: Project, shapes: readonly number[], parts: readonly number[]): Project {
+  let out = shapes.length > 0 ? removeShapes(project, [...shapes]) : project;
+  for (const id of parts) out = removeModel(out, id);
+  return out;
+}
+
+/**
+ * What is asked before a selection is deleted, or null when nothing it holds is used by a step. Drawn shapes alone and one part alone
+ * are asked of as ever; drawn shapes and parts together in one question.
+ */
+export function deleteQuestion(project: Project, shapes: readonly number[], parts: readonly number[]): string | null {
+  const design = project.design;
+  if (!design) return null;
+  const models = partsIn(design, parts);
+  const inUse = new Set(project.steps.flatMap((step) => step.regionIds));
+  if (models.length === 0) {
+    const used = shapes.filter((id) => inUse.has(id)).length;
+    if (used === 0) return null;
+    const emptied = emptiedSteps(project, [...shapes]);
+    const consequence = emptied.length > 0 ? `${emptied.map((n) => `"${n}"`).join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${used === 1 ? "it" : "them"}.`;
+    return `${used} of these shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Delete?`;
+  }
+  if (models.length === 1 && shapes.length === 0) {
+    const losing = shapesLost(project, models[0].id);
+    if (losing.length === 0) return null;
+    const emptied = losing.filter((step) => step.emptied).map((step) => `"${step.name}"`);
+    const used = losing.reduce((sum, step) => sum + step.shapes.length, 0);
+    const consequence = emptied.length > 0 ? `${emptied.join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${losing.length === 1 ? "it" : "them"}.`;
+    return `${used} of its shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Remove "${models[0].name}"?`;
+  }
+  const drawn = new Set(shapes.filter((id) => design.regions.some((region) => region.id === id && !heldByPart(design)(region))));
+  const gone = new Set([...drawn, ...models.flatMap((model) => shapesOf(design, model.id).map((region) => region.id))]);
+  const used = [...gone].filter((id) => inUse.has(id)).length;
+  if (used === 0) return null;
+  const emptied = project.steps.filter((step) => step.regionIds.length > 0 && step.regionIds.every((id) => gone.has(id))).map((step) => `"${step.name}"`);
+  const touched = project.steps.filter((step) => step.regionIds.some((id) => gone.has(id))).length;
+  const consequence = emptied.length > 0 ? `${emptied.join(" and ")} will have no shapes left and will be removed too.` : `${used === 1 ? "It" : "They"} will be taken out of ${touched === 1 ? "it" : "them"}.`;
+  return `${used} of the shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Delete ${selectionWords(design, [...drawn], parts)}?`;
 }
 
 /**
@@ -167,7 +353,7 @@ export function partsInBox(design: Design, box: Box): number[] {
 export function partSize(model: PlacedModel): [number, number, number] {
   const turn = model.turn ?? 0;
   if (turn % 90 !== 0) return [...model.size];
-  const b = modelBox(model);
+  const b = partBox(model);
   return [tidy(b[2] - b[0]), tidy(b[3] - b[1]), model.size[2]];
 }
 
@@ -192,8 +378,12 @@ export const KEEPS_SIZE = "A part keeps its size";
 export const KEEPS_SIZE_AND_HAND = "A part keeps its size and its hand";
 export const KEEP_ONLY_DRAWN = "Keep only is for drawn shapes";
 export const LAYER_DRAWN = "A part stays on its own layer: Move to layer is for drawn shapes";
-export const NOT_YET = "Not for a part yet: see 3D models";
 export const NO_PART = "For a part: select one";
+export const ONE_PART = "One part at a time";
+export const NOT_WITH_DRAWN = "Not with drawn shapes in the selection";
+export const NOT_READ = "Not while its STEP file is not read";
+export const WRITING = "Not while its shapes are being written";
+export const ALREADY = "Already so";
 
 /** The tools of the bar that a part in the selection greys, each with why; null where it does not. */
 export interface PartGreyed {
@@ -202,24 +392,21 @@ export interface PartGreyed {
   mirror: string | null;
   keep: string | null;
   toLayer: string | null;
-  copy: string | null;
-  remove: string | null;
-  turn: string | null;
+  /** Turning a quarter about the stock's X or Y: for one part alone, whose STEP file is read and whose shapes are not being written. */
+  turnXY: string | null;
   /** Flush with the stock's top, Sit on the stock's bottom, Z and Tall: for parts, greyed without one. */
   align: string | null;
 }
 
-/** What a selection of `shapes` drawn shapes and `parts` parts greys of the bar, for the part in it, or for want of one. */
-export function partGreyed(shapes: number, parts: number): PartGreyed {
+/** What a selection greys of the bar: `shapes` drawn shapes and `parts` parts; for one part alone, whether its file is read and its shapes are being written. */
+export function partGreyed(shapes: number, parts: number, one: { read: boolean; writing: boolean } = { read: true, writing: false }): PartGreyed {
   const part = parts > 0;
   return {
     size: part ? KEEPS_SIZE : null,
     mirror: part ? KEEPS_SIZE_AND_HAND : null,
     keep: part ? KEEP_ONLY_DRAWN : null,
     toLayer: part && shapes === 0 ? LAYER_DRAWN : null,
-    copy: part ? NOT_YET : null,
-    remove: part ? NOT_YET : null,
-    turn: part ? NOT_YET : null,
+    turnXY: !part ? NO_PART : parts > 1 ? ONE_PART : shapes > 0 ? NOT_WITH_DRAWN : one.writing ? WRITING : !one.read ? NOT_READ : null,
     align: part ? null : NO_PART,
   };
 }

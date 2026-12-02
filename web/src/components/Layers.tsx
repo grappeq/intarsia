@@ -152,7 +152,7 @@ export function MoveToLayerButton({ design }: { design: Design }) {
  */
 export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: number; y: number; region: number; close: () => void }) {
   const { arranging } = useApp();
-  const { count, everything, parts, remove, duplicate, selectLayer } = useShapeActions(design);
+  const { none, count, everything, remove, duplicate, selectLayer } = useShapeActions(design);
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ x, y });
   // Closed by a key or by choosing, the focus goes to the shape the menu was opened on.
@@ -178,8 +178,9 @@ export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: 
   };
   return (
     <div ref={menu} className="menu-items context-menu layer-menu" role="menu" aria-label={arranging ? `What to do with ${count}` : "Layer"} style={{ left: at.x, top: at.y }} onKeyDown={walkMenu} onContextMenu={(e) => e.preventDefault()}>
-      {arranging && <MoveToLayerItems design={design} done={done} />}
-      {arranging && <hr />}
+      {/* A part stays on its own layer: drawn shapes alone are put on another. */}
+      {arranging && !none && <MoveToLayerItems design={design} done={done} />}
+      {arranging && !none && <hr />}
       {layer && (
         <button type="button" role="menuitem" onClick={then(() => selectLayer(layer.id))}>
           Select all on “{layer.name}”
@@ -187,10 +188,10 @@ export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: 
       )}
       {arranging && (
         <>
-          <button type="button" role="menuitem" disabled={parts > 0} title={partGreyed(1, parts).copy ?? undefined} onClick={then(duplicate)}>
+          <button type="button" role="menuitem" onClick={then(duplicate)}>
             Copy beside
           </button>
-          <button type="button" role="menuitem" className="danger" disabled={everything || parts > 0} title={partGreyed(1, parts).remove ?? undefined} onClick={then(remove)}>
+          <button type="button" role="menuitem" className="danger" disabled={everything} onClick={then(remove)}>
             Delete
           </button>
         </>

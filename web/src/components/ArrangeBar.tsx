@@ -1,7 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import type { Design } from "../core/types";
-import { mirrorOnBoard, rotateOnBoard, stretchOnBoard } from "../state/arrange";
-import { centreSelection, flushWithTop, moveSelection, partGreyed, partsIn, selectionBox, selectionTall, selectionZ, sitOnBottom, withSelectionZ, type ZRef } from "../state/arrangeParts";
+import { mirrorOnBoard, stretchOnBoard } from "../state/arrange";
+import {
+  ALREADY,
+  alignHolds,
+  centreSelection,
+  flushWithTop,
+  moveSelection,
+  partGreyed,
+  partTurnedInPlace,
+  partsIn,
+  selectionBox,
+  selectionTall,
+  selectionZ,
+  sitOnBottom,
+  turnSelection,
+  withSelectionZ,
+  type ZRef,
+} from "../state/arrangeParts";
+import { usePartFile } from "./partFile";
+import { PartFileMenu } from "./PartFileMenu";
 import { hasPart } from "../model/choices";
 import { DRAW_LIMITS, type DrawTool } from "../state/shapes";
 import { useApp, useDispatch } from "../state/store";
@@ -94,6 +112,8 @@ export function ArrangeBar({ design }: { design: Design }) {
   const [percent, setPercent] = useState(50);
   const [anchor, setAnchor] = useState(6);
   const [zRef, setZRef] = useState<ZRef>("top");
+  // A Z typed that the part cannot take is put back to what holds: the field is made anew.
+  const [zTyped, setZTyped] = useState(0);
   const [proportional, setProportional] = useState(true);
   // Where the bar is narrow, turning by an angle and scaling by a percentage wait behind a button.
   const [more, setMore] = useState(false);
@@ -104,9 +124,21 @@ export function ArrangeBar({ design }: { design: Design }) {
   // The parts selected that are in the drawing, and what they grey of the bar.
   const parts = partsIn(design, selectedParts).map((model) => model.id);
   const withParts = hasPart(design);
-  const grey = partGreyed(selection.length, parts.length);
+  const file = usePartFile(design);
+  // One part alone selected: what only a part has, its file, and turning it about X or Y.
+  const alone = parts.length === 1 && selection.length === 0 ? partsIn(design, parts)[0] : undefined;
+  const grey = partGreyed(selection.length, parts.length, { read: alone ? file.parts.has(alone.fingerprint) : false, writing: alone ? file.isWriting(alone) : false });
   const thickness = project.base.thickness;
   const nothing = selection.length === 0 && parts.length === 0;
+  const holds = alignHolds(design, parts, thickness);
+  /** Turns the one part selected a quarter about X or Y, through the core: its shapes are written anew for the side then up. */
+  const turnAbout = (axis: "x" | "y", sign: 1 | -1) => {
+    if (!alone || grey.turnXY) return;
+    const [point, ref] = [ANCHORS[anchor].at, zRef];
+    file.rewrite(alone, "side", (m) => partTurnedInPlace(m, axis, sign, point, ref));
+  };
+  /** Turns the selection about Z, a part with what is drawn over it as one, the reference point of its box staying put. */
+  const turnZ = (degrees: number) => edit((d) => turnSelection(d, selection, parts, degrees, ANCHORS[anchor].at));
 
   const box = selectionBox(design, selection, parts);
   const at = ANCHORS[anchor].at;
@@ -114,7 +146,8 @@ export function ArrangeBar({ design }: { design: Design }) {
   const resize = (fx: number, fy: number) => {
     if (box && parts.length === 0) edit((d) => stretchOnBoard(d, selection, fx, fy, at));
   };
-  const { none, count, everything, remove, duplicate, keep } = useShapeActions(design);
+  const { count, everything, remove, duplicate, keep } = useShapeActions(design);
+  const none = selection.length === 0;
   const z = selectionZ(design, parts, thickness, zRef);
   const tall = selectionTall(design, parts);
 
@@ -217,11 +250,22 @@ export function ArrangeBar({ design }: { design: Design }) {
           ))}
         </span>
         <span className="tool-group" aria-label="Turn">
-          {tool("turnLeft", "Turn left by 90°", () => edit((d) => rotateOnBoard(d, selection, 90)), none, "", grey.turn)}
-          {tool("turnRight", "Turn right by 90°", () => edit((d) => rotateOnBoard(d, selection, -90)), none, "", grey.turn)}
+          {withParts && (
+            <>
+              <span className="axis-name" aria-hidden="true">X</span>
+              {tool("turnLeft", "Turn a quarter about X: the top goes to the front", () => turnAbout("x", 1), nothing, "", grey.turnXY)}
+              {tool("turnRight", "Turn a quarter about X: the top goes to the back", () => turnAbout("x", -1), nothing, "", grey.turnXY)}
+              <span className="axis-name" aria-hidden="true">Y</span>
+              {tool("turnLeft", "Turn a quarter about Y: the top goes to the right", () => turnAbout("y", 1), nothing, "", grey.turnXY)}
+              {tool("turnRight", "Turn a quarter about Y: the top goes to the left", () => turnAbout("y", -1), nothing, "", grey.turnXY)}
+              <span className="axis-name" aria-hidden="true">Z</span>
+            </>
+          )}
+          {tool("turnLeft", withParts ? "Turn a quarter about Z: anticlockwise seen from above" : "Turn left by 90°", () => turnZ(90), nothing)}
+          {tool("turnRight", withParts ? "Turn a quarter about Z: clockwise seen from above" : "Turn right by 90°", () => turnZ(-90), nothing)}
           <span className="tool-number">
             <NumberField label="Turn left by" unit="°" min={-360} max={360} value={angle} onChange={(v) => v !== undefined && setAngle(v)} />
-            <button type="button" disabled={none || angle % 360 === 0 || !!grey.turn} title={grey.turn ?? undefined} onClick={() => edit((d) => rotateOnBoard(d, selection, angle))}>
+            <button type="button" disabled={nothing || angle % 360 === 0} onClick={() => turnZ(angle)}>
               Turn
             </button>
           </span>
@@ -233,14 +277,16 @@ export function ArrangeBar({ design }: { design: Design }) {
         <span className="tool-group" aria-label="Centre on the stock">
           {tool("centreX", "Centre across the stock", () => edit((d) => centreSelection(d, selection, parts, "x")), nothing)}
           {tool("centreY", "Centre up and down the stock", () => edit((d) => centreSelection(d, selection, parts, "y")), nothing)}
-          {withParts && tool("flushTop", "Flush with the stock's top", () => edit((d) => flushWithTop(d, parts, thickness)), nothing, "", grey.align)}
-          {withParts && tool("sitBottom", "Sit on the stock's bottom", () => edit((d) => sitOnBottom(d, parts)), nothing, "", grey.align)}
+          {/* Actions, not states: greyed where what they do holds already, as both do for a part as tall as the stock. */}
+          {withParts && tool("flushTop", "Flush with the stock's top", () => edit((d) => flushWithTop(d, parts, thickness)), nothing, "", grey.align ?? (holds.flush ? ALREADY : null))}
+          {withParts && tool("sitBottom", "Sit on the stock's bottom", () => edit((d) => sitOnBottom(d, parts)), nothing, "", grey.align ?? (holds.sit ? ALREADY : null))}
         </span>
         <span className="tool-group">
           <MoveToLayerButton design={design} />
-          {tool("copy", "Copy beside (Ctrl+D)", duplicate, none, "", grey.copy)}
+          {tool("copy", "Copy beside (Ctrl+D)", duplicate, nothing)}
           {tool("keep", `Keep only ${selection.length === 1 ? "this" : "these"}: delete every other shape and fit the stock to what is left`, keep, none || everything, "", grey.keep)}
-          {tool("remove", `Delete ${count} (Delete)`, remove, none || everything, " danger", grey.remove)}
+          {tool("remove", `Delete ${count} (Delete)`, remove, nothing || everything, " danger")}
+          {alone && <PartFileMenu design={design} model={alone} />}
         </span>
         <button type="button" className="tool more-toggle" aria-pressed={more} aria-label="More: turn by an angle, scale by a percentage" title="More: turn by an angle, scale by a percentage" onClick={() => setMore(!more)}>
           <ToolIcon name="more" />
@@ -296,13 +342,19 @@ export function ArrangeBar({ design }: { design: Design }) {
                 ))}
               </span>
               <NumberField
+                key={zTyped}
                 deferred
                 disabled={z === null}
                 label="Z"
                 unit="mm"
                 min={-Infinity}
                 value={z ?? undefined}
-                onChange={(v) => v !== undefined && edit((d) => withSelectionZ(d, parts, thickness, zRef, v))}
+                onChange={(v) => {
+                  if (v === undefined) return;
+                  edit((d) => withSelectionZ(d, parts, thickness, zRef, v));
+                  // What holds after it, shown in place of what was typed where the two are not one.
+                  if (selectionZ(withSelectionZ(design, parts, thickness, zRef, v), parts, thickness, zRef) !== v) setZTyped((n) => n + 1);
+                }}
               />
             </span>
           )}

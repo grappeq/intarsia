@@ -49,7 +49,7 @@ export function ArrangePanel({ design }: { design: Design }) {
                   : `Click a shape to select it. The drawing has ${shapes} shape${shapes === 1 ? "" : "s"}.`}
           </p>
           <p className="hint">
-            A click selects one outline; to take a part with everything inside it, drag a box around it.
+            A click selects one outline; to take a shape with everything inside it, drag a box around it.
           </p>
           <div className="row links">
             <button className="link" disabled={everything} onClick={() => dispatch({ type: "setSelection", ids: design.regions.map((r) => r.id), parts: (design.models ?? []).map((m) => m.id) })}>
