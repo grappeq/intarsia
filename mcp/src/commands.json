@@ -2,7 +2,7 @@
  {
   "name": "project_get",
   "title": "Read the project",
-  "description": "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+  "description": "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -141,7 +141,7 @@
  {
   "name": "stock_set",
   "title": "Set the stock",
-  "description": "Sets the size, thickness, material or colour of the stock: the board everything is cut into. Only what is named changes. On a project without a stock it makes one (200 × 150 mm unless given). Shapes stay where they are; the stock never grows by itself, and shapes may lie outside it.",
+  "description": "Sets the size, thickness, material, colour or work origin of the stock: the board everything is cut into. Only what is named changes. The work origin is the point of the board every G-code file counts from: x left, middle or right, y bottom, middle or top, and z, Z0 on the board's top face or on the bed under it (bed: depths count on the thickness, and the build says to measure the board). Plug and insert boards use the same point. The previews and drawings stay in the board's own frame. On a project without a stock it makes one (200 × 150 mm unless given). Shapes stay where they are; the stock never grows by itself, and shapes may lie outside it.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -167,6 +167,39 @@
     "color": {
      "type": "string",
      "description": "The wood's colour in the app's pictures, as #rrggbb."
+    },
+    "origin": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "string",
+       "enum": [
+        "left",
+        "middle",
+        "right"
+       ],
+       "description": "Along X: left (the default), middle or right."
+      },
+      "y": {
+       "type": "string",
+       "enum": [
+        "bottom",
+        "middle",
+        "top"
+       ],
+       "description": "Along Y: bottom (the default), middle or top."
+      },
+      "z": {
+       "type": "string",
+       "enum": [
+        "top",
+        "bed"
+       ],
+       "description": "Z0: top, the board's top face (the default), or bed, the bed under the board."
+      }
+     },
+     "required": [],
+     "additionalProperties": false
     },
     "fitToShapes": {
      "type": "number",

@@ -203,6 +203,40 @@ pub const ARC_FIT_TOLERANCE: f64 = 0.008;
 /// several arcs, so that none comes near a full circle.
 const MAX_SWEEP: f64 = 4.0;
 
+/// The moves measured from `origin` instead of the board's bottom-left
+/// corner and top face: every point less `origin`, arc centres too.
+/// `origin` is to the micrometre, and each point is taken to the micrometre
+/// first, as the file is written: so the file is rounded where it would be
+/// with the origin at the corner, and every number of it is that one's less
+/// `origin`.
+pub fn measured_from(moves: &[Move], origin: P3) -> Vec<Move> {
+    let at = |q: &mut [f64]| {
+        for (v, by) in q.iter_mut().zip(origin) {
+            *v = (*v * 1000.0).round() / 1000.0 - by;
+        }
+    };
+    let mut moves = moves.to_vec();
+    if origin == [0.0; 3] {
+        return moves;
+    }
+    for m in &mut moves {
+        match m {
+            Move::RapidXy { to } => at(to),
+            Move::Rapid { to } | Move::Feed { to, .. } => at(to),
+            Move::Arc { to, center, .. } => {
+                at(to);
+                at(center);
+            }
+            Move::ToolChange { .. }
+            | Move::SpindleOn { .. }
+            | Move::SpindleOff
+            | Move::Dwell { .. }
+            | Move::Comment { .. } => {}
+        }
+    }
+    moves
+}
+
 /// Replaces runs of short straight cuts that lie on a circle by arcs, at one
 /// feed and either level or going down or up evenly along the curve, which
 /// makes a helical arc: a ramp round a corner. Everything else is passed

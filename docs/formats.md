@@ -204,7 +204,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 4,
+  "formatVersion": 5,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -216,9 +216,15 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 4** is the current one. It lets a region of the drawing be an open line
-(`open`). Nothing in a version 3 file changes on reading: the version is raised so that
-an older app refuses a file that may hold lines instead of closing them into areas.
+**Version 5** is the current one. It lets the stock say where its files' work origin is
+(`base.origin`). Nothing in a version 4 file changes on reading: its origin is the
+bottom-left corner with Z0 on the top face, as it always was. The version is raised so
+that an older app refuses a file whose origin may be moved instead of cutting it measured
+from the wrong point.
+
+Version 4 let a region of the drawing be an open line (`open`). Nothing in a version 3
+file changes on reading: the version was raised so that an older app refuses a file that
+may hold lines instead of closing them into areas.
 
 In version 2 every step said what it was cut in, under
 its `material`. The stock is one board, so version 3 says it once, under `base`, and a
@@ -228,7 +234,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 4, and a version of the app
+by renaming the two. Older files are written back as version 5, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -240,7 +246,40 @@ from before a version refuses its files as written by a newer one.
 | `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. |
 | `toolNumbers` | An object from tool id to the number the tool goes by in every file made from the project: each from 1 to 999, no two the same. A tool listed here stays among `tools` while no step uses it. A tool a file uses that has no number takes the lowest one free, from the machine's `firstTool`. May be missing: the tools of a file are then numbered from `firstTool` in the order the file uses them. |
 | `profiles` | Copies of the profiles the steps' `rowProfiles` name, in the profile format above. May be missing. |
-| `base` | The stock, the board the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Outside those two the build warns that the app's toolpaths have only been proven in wood. Its outline is the design's page after scaling; the work origin is the page's bottom-left corner and Z0 is its top face. Optional `color`: the colour of its wood in the app's pictures, as `#rrggbb`. |
+| `base` | The stock, the board the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Outside those two the build warns that the app's toolpaths have only been proven in wood. Its outline is the design's page after scaling. Optional `color`: the colour of its wood in the app's pictures, as `#rrggbb`. Optional `origin`: the work origin, below. |
+
+#### Work origin
+
+`base.origin` is the point every G-code file's coordinates are measured from:
+`{ "x": "right", "y": "top", "z": "bed" }`.
+
+| Key | Values |
+|---|---|
+| `x` | `left` (default), `middle` or `right` of the board. |
+| `y` | `bottom` (default), `middle` or `top` of the board. |
+| `z` | `top` (default): Z0 is the board's top face. `bed`: Z0 is the bed under the board, its bottom face, and every height in the file is greater by the board's thickness. |
+
+Each key may be missing and takes its default; a key at its default is not written, and
+`origin` is not written at all when every key is. Other values are refused.
+
+Each board takes the same point of its own: the stock, a plug blank (the larger board a
+plug is cut out of, when it is), the board loose inserts or a backer plug are cut from.
+"Top right" is the top-right corner of that board, and `bed` its bottom face, so `bed`
+counts on the board being as thick as the project says: a file with Z0 on the bed has
+one more thing to do before it is run, to check that thickness. Where a file gives its
+board's size only as one to use at least, or to trim to afterwards (a plug blank, the
+board a plug is cut out of), a point other than the bottom-left corner lies where that
+board ends: the file then also asks for the board cut to exactly that size.
+
+Only the file moves. Its X is less the point's X, its Y less its Y, and with `bed` its Z,
+travel heights included, more by the thickness; I and J, which are from an arc's start,
+stay as they are. The point is taken to the micrometre, and each point of the file is
+rounded where it would be with the origin at the corner, so that the file reads back to
+the very same moves. Everything else stays measured from the board's bottom-left corner
+and its top face: the drawing, the steps' numbers, depths in messages, the pictures and
+toolpaths shown, and the simulation, which reads the file back into that frame. The file
+has no `G10` or `G92`, and no comment on the origin: the controller is zeroed on the
+point by hand, as always.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
 
@@ -470,7 +509,7 @@ When a G-code file is read back (to check it or to simulate it), numbers are rea
 A hole is at the centre of area of its region's outer outline, whatever the region's shape
 and size. The regions are not joined first as for other operations: two that overlap
 are two holes, and two with one centre are one. The holes are drilled nearest first,
-from the origin. The drill goes down at the `plunge` of its cutting row, by the row's
+from the board's bottom-left corner. The drill goes down at the `plunge` of its cutting row, by the row's
 `stepdown` at a time; between two such pecks it goes up at full speed to `plungeClearance`
 above where the holes start, waits there for `pause` seconds, written as `G4 S` and the
 seconds on a line of its own, and goes back to 0.5 mm above where it stopped. The row's
@@ -576,7 +615,7 @@ text is Windows-1252 before AutoCAD 2007 (`AC1021`) and UTF-8 from it.
   them all, or failing that the one that closes most, with how many it closes; taken,
   the drawing is brought in again with that gap. This holds for SVG drawings too.
 - A DXF file has no page. The base board is the extent of the shapes and lines plus 5 mm on every
-  side, with the work origin at its bottom-left corner.
+  side, with the drawing's origin at its bottom-left corner.
 - Layers are kept, under their names, in the order their first entities appear, the last
   on top; an entity that names no layer is on layer `0`. Lines are joined, and outlines
   cut out of each other, within a layer only. Layers without shapes are left out, and a

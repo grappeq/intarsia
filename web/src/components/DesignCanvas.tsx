@@ -4,6 +4,7 @@ import { addLine, addShape, boxOf, moveOnBoard, placedBox, shapesInBox, stretchO
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
+import { originOf, originPoint, originShort } from "../state/origin";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
 
@@ -166,9 +167,11 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     const ys = box ? [box[1], box[3]].map((y) => height - y * s) : [];
     const [left, right] = [Math.min(0, ...xs), Math.max(width, ...xs)];
     const [top, bottom] = [Math.min(0, ...ys), Math.max(height, ...ys)];
-    const pad = Math.max(right - left, bottom - top) * 0.04;
+    // More room where the work origin's arrows and their labels reach beyond the board.
+    const o = originOf(project.base.origin);
+    const pad = Math.max(right - left, bottom - top) * (o.x === "right" || o.y === "top" ? 0.1 : 0.04);
     return { x: left - pad, y: top - pad, w: right - left + 2 * pad, h: bottom - top + 2 * pad };
-  }, [design, width, height]);
+  }, [design, width, height, project.base.origin]);
   const view = zoomed ?? whole;
   const viewNow = useRef(view);
   viewNow.current = view;
@@ -673,6 +676,36 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               // Board coordinates have Y up; the drawing has Y down.
               <line key={i} x1={a[0]} y1={height - a[1]} x2={b[0]} y2={height - b[1]} />
             ))}
+          </g>
+        )}
+        {pixel > 0 && (
+          // Where the files count from: X and Y always run the same way, only the point moves.
+          <g className="origin-marker" aria-hidden="true" pointerEvents="none">
+            {(() => {
+              const [ox, oy] = originPoint(originOf(project.base.origin), width, height, 0);
+              const cy = height - oy;
+              const o = originOf(project.base.origin);
+              const len = 28 * pixel;
+              // The labels go on the board's side of the point.
+              const lx = o.x === "right" ? -1 : 1;
+              const head = 7 * pixel;
+              return (
+                <>
+                  <title>{`Work origin: ${originShort(originOf(project.base.origin))}`}</title>
+                  <path className="axis axis-x" d={`M${ox} ${cy}H${ox + len}`} />
+                  <path className="axis-head-x" d={`M${ox + len + head} ${cy}l${-head * 1.4} ${-head * 0.55}v${head * 1.1}Z`} />
+                  <path className="axis axis-y" d={`M${ox} ${cy}V${cy - len}`} />
+                  <path className="axis-head-y" d={`M${ox} ${cy - len - head}l${-head * 0.55} ${head * 1.4}h${head * 1.1}Z`} />
+                  <text className="label-x" x={o.x === "right" ? ox + len / 2 : ox + len + head * 1.4} y={o.x === "right" ? cy + (o.y === "top" ? 14 : -6) * pixel : cy + 4 * pixel} textAnchor={o.x === "right" ? "middle" : "start"} style={{ fontSize: 11 * pixel }}>
+                    +X
+                  </text>
+                  <text className="label-y" x={o.y === "top" ? ox + lx * 8 * pixel : ox} y={o.y === "top" ? cy - len / 2 + 4 * pixel : cy - len - head * 1.4} textAnchor={o.y === "top" ? (lx > 0 ? "start" : "end") : "middle"} style={{ fontSize: 11 * pixel }}>
+                    +Y
+                  </text>
+                  <circle className="origin-dot" cx={ox} cy={cy} r={6 * pixel} />
+                </>
+              );
+            })()}
           </g>
         )}
         {shown && <rect className="selection-box" x={shown.x} y={height - shown.y - shown.height} width={shown.width} height={shown.height} />}

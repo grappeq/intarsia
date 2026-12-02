@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
+import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { isHole, openSurface } from "./holes";
 
 /** Most vertices per side of the displayed surface; finer height maps are thinned for display only. */
@@ -62,10 +63,12 @@ interface Props {
   keepCamera?: KeptCamera;
   /** The cell size the heights were simulated at, when they were thinned before they got here. */
   simulatedCell?: number;
+  /** Where the work origin lies on the board shown: the default is bottom left, on the top face. */
+  origin?: Origin;
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell }: Props) {
+export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell, origin = DEFAULT_ORIGIN }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
@@ -157,7 +160,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     pathView.current = path;
 
     // Dimensions: lines in the scene, with labels laid over the canvas so that they stay upright.
-    const dims = buildDimensions(preview, reach, getComputedStyle(el).color);
+    const dims = buildDimensions(preview, reach, getComputedStyle(el).color, origin, thickness);
     dims.group.visible = dimensionsOn.current;
     scene.add(dims.group);
     const overlay = document.createElement("div");
@@ -282,7 +285,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       pathView.current = null;
       stockGroup.current = null;
     };
-  }, [preview, thickness, color, owners, below, colors, keepCamera]);
+  }, [preview, thickness, color, owners, below, colors, keepCamera, origin.x, origin.y, origin.z]);
 
   useEffect(() => {
     const path = pathView.current;
@@ -415,7 +418,7 @@ const AXIS_COLORS ={ x: "#c0392b", y: "#1d8a4c", z: "#2f5fd0" } as const;
  * The dimension lines of the part and the axes at the work origin. Drawn over
  * everything else, so that the wood never hides them.
  */
-function buildDimensions(preview: PocketPreview, reach: number, ink: string): DimensionView {
+function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number): DimensionView {
   const { marks, outlines } = dimensionMarks(preview.built);
   const gap = reach * 0.07;
   const points: number[] = [];
@@ -452,7 +455,10 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string): Di
   lines.renderOrder = 5;
   group.add(lines);
 
-  // The work origin: the board's bottom-left corner, on its top face.
+  // The work origin: a point of the board, on its top face or on the bed under it. The directions of X, Y and Z never turn.
+  const { width: boardWidth, height: boardHeight } = preview.built.stock;
+  const [ox, oy, oz] = originPoint(origin, boardWidth, boardHeight, thickness);
+  const at = new THREE.Vector3(ox, oy, oz);
   const length = reach * 0.16;
   const axes: [keyof typeof AXIS_COLORS, Vec3][] = [
     ["x", [1, 0, 0]],
@@ -460,7 +466,7 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string): Di
     ["z", [0, 0, 1]],
   ];
   for (const [name, direction] of axes) {
-    const arrow = new THREE.ArrowHelper(v(direction), new THREE.Vector3(0, 0, 0), length, AXIS_COLORS[name], length * 0.22, length * 0.1);
+    const arrow = new THREE.ArrowHelper(v(direction), at, length, AXIS_COLORS[name], length * 0.22, length * 0.1);
     for (const part of [arrow.line, arrow.cone]) {
       const material = part.material as THREE.Material;
       material.depthTest = false;
@@ -468,9 +474,12 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string): Di
       part.renderOrder = 6;
     }
     group.add(arrow);
-    labels.push({ at: v(direction).multiplyScalar(length * 1.12), text: name.toUpperCase(), tone: name });
+    // The arrows point the true way; a label whose arrow leaves the board is set at its middle, on the board's side.
+    const back = name === "x" ? origin.x === "right" : name === "y" ? origin.y === "top" : false;
+    const aside = new THREE.Vector3(name === "y" && back ? (origin.x === "right" ? -1 : 1) : 0, name === "x" && back ? (origin.y === "top" ? -1 : 1) : 0, 0).multiplyScalar(gap * 0.6);
+    labels.push({ at: v(direction).multiplyScalar(length * (back ? 0.5 : 1.12)).add(at).add(aside), text: name.toUpperCase(), tone: name });
   }
-  labels.push({ at: new THREE.Vector3(-gap * 0.5, -gap * 0.5, 0), text: "X0 Y0 Z0", tone: "quiet" });
+  labels.push({ at: new THREE.Vector3(ox + (origin.x === "right" ? gap * 0.5 : -gap * 0.5), oy + (origin.y === "top" ? gap * 0.5 : -gap * 0.5), oz), text: "X0 Y0 Z0", tone: "quiet" });
   return { group, labels };
 }
 

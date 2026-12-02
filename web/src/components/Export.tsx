@@ -6,6 +6,7 @@ import { downloadText } from "../util/files";
 import { StepIcon } from "./icons";
 import { BeforeCut, CheckMarks } from "./BeforeCut";
 import { FILES, joinedFile, stockCalledOff } from "../state/work";
+import { originOf, originShort } from "../state/origin";
 import { partName } from "./OutputPanel";
 import { aboutTime, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
@@ -269,6 +270,7 @@ export function ExportList() {
           <>
             <span className="export-file-name">{out.built ? out.built.fileName : out.errors.length > 0 ? "No file" : "Making the file…"}</span>
             <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
+            {out.built && <span className="export-file-origin muted">· origin {originShort(originOf(made.base.origin))}</span>}
             {out.errors.length > 0 && <span className="export-notes">{out.errors.join(" ")}</span>}
             {out.built && (out.built.warnings.length > 0 || out.built.before.length > 0) && (
               <span className="export-marks">
@@ -364,7 +366,6 @@ export function ExportList() {
               <ul className="export-rows">{plugs.map((cut) => card(cut.key, [cut], outs.find((o) => o.key === cut.key)))}</ul>
             </>
           )}
-          <p className="muted export-origin">The work origin of every file is its board's bottom-left corner, on its top face.</p>
           <div className="export-foot">
             <button className="primary" disabled={stale || waiting || ready.length === 0} onClick={download}>
               {waiting ? (

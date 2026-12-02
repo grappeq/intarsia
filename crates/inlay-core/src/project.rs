@@ -11,11 +11,20 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 4;
+pub const PROJECT_FORMAT_VERSION: u32 = 5;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material, open_lines];
+const MIGRATIONS: &[Migration] = &[steps_from_jobs, stock_material, open_lines, work_origin];
+
+/// Version 4 to 5. The stock may say where its files' work origin is
+/// (`base.origin`). Nothing in an older file changes: the version is raised
+/// so that an older app refuses a file whose origin may be moved, instead of
+/// cutting it measured from the wrong point.
+fn work_origin(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 5.into();
+    Ok(file)
+}
 
 /// Version 3 to 4. A shape of the drawing may be an open line (`open`).
 /// Nothing in an older file changes: the version is raised so that an older
@@ -364,9 +373,92 @@ impl Setup {
     }
 }
 
+/// Where across a board its files' work origin lies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginX {
+    #[default]
+    Left,
+    Middle,
+    Right,
+}
+
+/// Where up a board its files' work origin lies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginY {
+    #[default]
+    Bottom,
+    Middle,
+    Top,
+}
+
+/// What a file's Z0 is: the board's top face, or the bed under the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginZ {
+    #[default]
+    Top,
+    Bed,
+}
+
+/// The point every file's coordinates are measured from: one of nine points
+/// of the board it is cut on, and Z0 on its top face or on the bed under it.
+/// Each board takes the same point of its own: the stock, a plug blank, an
+/// insert board. Lengths everywhere else in the app stay measured from the
+/// board's bottom-left corner and its top face; only the file is moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WorkOrigin {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub x: OriginX,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub y: OriginY,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub z: OriginZ,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+impl WorkOrigin {
+    /// The board's bottom-left corner, Z0 on its top face.
+    pub fn is_default(&self) -> bool {
+        *self == WorkOrigin::default()
+    }
+
+    /// Where the file's zero lies on a board `width` × `height` and
+    /// `thickness` thick, in the board's own frame: X and Y from its
+    /// bottom-left corner, Z from its top face. To the micrometre, as the
+    /// file is written, so that a move read back from the file lands where
+    /// it would have with the origin at the corner.
+    pub fn offset(&self, width: f64, height: f64, thickness: f64) -> [f64; 3] {
+        let micro = |v: f64| {
+            let r = (v * 1000.0).round() / 1000.0;
+            if r == 0.0 { 0.0 } else { r }
+        };
+        let x = match self.x {
+            OriginX::Left => 0.0,
+            OriginX::Middle => width / 2.0,
+            OriginX::Right => width,
+        };
+        let y = match self.y {
+            OriginY::Bottom => 0.0,
+            OriginY::Middle => height / 2.0,
+            OriginY::Top => height,
+        };
+        let z = match self.z {
+            OriginZ::Top => 0.0,
+            OriginZ::Bed => -thickness,
+        };
+        [micro(x), micro(y), micro(z)]
+    }
+}
+
 /// The stock: the board that receives the inlays and is cut by the other
-/// operations. Its outline is the design's page (after scaling), with the work
-/// origin at the page's bottom-left corner and Z0 on its top face.
+/// operations. Its outline is the design's page (after scaling). Its files'
+/// work origin is the point `origin` names: the bottom-left corner with Z0
+/// on its top face unless it says otherwise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BaseStock {
@@ -378,6 +470,11 @@ pub struct BaseStock {
     /// The colour of its wood in the app's pictures, as `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The point every file's coordinates are measured from, on the board
+    /// it is cut on. Left out of the file at the bottom-left corner with Z0
+    /// on the top face.
+    #[serde(default, skip_serializing_if = "WorkOrigin::is_default")]
+    pub origin: WorkOrigin,
 }
 
 impl Default for BaseStock {
@@ -386,6 +483,7 @@ impl Default for BaseStock {
             thickness: 18.0,
             material: Material::HARDWOOD,
             color: None,
+            origin: WorkOrigin::default(),
         }
     }
 }
@@ -2099,7 +2197,7 @@ mod tests {
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
-        assert!(project_to_file_json(&old).contains("\"formatVersion\": 4"));
+        assert!(project_to_file_json(&old).contains("\"formatVersion\": 5"));
     }
 
     /// Version 3 says what the stock is made of, once.
@@ -2120,13 +2218,96 @@ mod tests {
         let text = include_str!("../tests/fixtures/project-v4.json");
         let project = project_from_file_json(text).unwrap();
         assert_eq!(project, sample());
-        assert_eq!(project_to_file_json(&project).trim(), text.trim());
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v3.json")).unwrap();
-        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
         // No shape of an older file is a line, and an area does not say so.
         assert!(old.design.as_ref().unwrap().regions.iter().all(|r| !r.open));
         assert!(!text.contains("\"open\""));
+    }
+
+    /// Version 5 lets the stock say where its files' work origin is. A
+    /// version 4 file has it at the bottom-left corner with Z0 on the top
+    /// face, as it always was, and is written back as version 5 without it.
+    #[test]
+    fn version_5_fixture_loads_and_is_what_version_4_becomes() {
+        let text = include_str!("../tests/fixtures/project-v5.json");
+        let project = project_from_file_json(text).unwrap();
+        assert_eq!(project, sample());
+        assert_eq!(project_to_file_json(&project).trim(), text.trim());
+        let old =
+            project_from_file_json(include_str!("../tests/fixtures/project-v4.json")).unwrap();
+        assert_eq!(project_to_file_json(&old).trim(), text.trim());
+        assert!(text.contains("\"formatVersion\": 5"));
+        assert_eq!(old.base.origin, WorkOrigin::default());
+        assert!(!text.contains("\"origin\""));
+    }
+
+    /// The origin is written only as far as it is moved: each key at its
+    /// usual value is left out, and the whole origin when all are.
+    #[test]
+    fn a_work_origin_is_written_only_where_it_is_moved() {
+        let mut project = sample();
+        let text = project_to_file_json(&project);
+        assert!(!text.contains("\"origin\""));
+
+        project.base.origin.x = OriginX::Right;
+        project.base.origin.y = OriginY::Top;
+        project.base.origin.z = OriginZ::Bed;
+        let text = project_to_file_json(&project);
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            file["project"]["base"]["origin"],
+            serde_json::json!({ "x": "right", "y": "top", "z": "bed" })
+        );
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+
+        project.base.origin = WorkOrigin {
+            x: OriginX::Middle,
+            ..WorkOrigin::default()
+        };
+        let text = project_to_file_json(&project);
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            file["project"]["base"]["origin"],
+            serde_json::json!({ "x": "middle" })
+        );
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+
+        // A key that is missing takes its usual value; one the app does not
+        // know is refused rather than guessed at.
+        let given = text.replace("\"x\": \"middle\"", "\"y\": \"middle\"");
+        let read = project_from_file_json(&given).unwrap();
+        assert_eq!(
+            read.base.origin,
+            WorkOrigin {
+                y: OriginY::Middle,
+                ..WorkOrigin::default()
+            }
+        );
+        let empty = text.replace("\"x\": \"middle\"", "");
+        assert_eq!(
+            project_from_file_json(&empty).unwrap().base.origin,
+            WorkOrigin::default()
+        );
+        let unknown = text.replace("\"middle\"", "\"centre\"");
+        assert!(project_from_file_json(&unknown).is_err());
+    }
+
+    /// Where the file's zero lies on a board, in its own frame, to the micrometre.
+    #[test]
+    fn a_work_origin_lies_on_the_board_it_names() {
+        let at = |x, y, z| WorkOrigin { x, y, z }.offset(200.0, 100.0, 18.0);
+        assert_eq!(at(OriginX::Left, OriginY::Bottom, OriginZ::Top), [0.0, 0.0, 0.0]);
+        assert_eq!(at(OriginX::Right, OriginY::Top, OriginZ::Bed), [200.0, 100.0, -18.0]);
+        assert_eq!(at(OriginX::Middle, OriginY::Middle, OriginZ::Top), [100.0, 50.0, 0.0]);
+        assert_eq!(at(OriginX::Left, OriginY::Top, OriginZ::Bed), [0.0, 100.0, -18.0]);
+        let middle = WorkOrigin {
+            x: OriginX::Middle,
+            y: OriginY::Middle,
+            z: OriginZ::Top,
+        };
+        assert_eq!(middle.offset(100.0005, 33.3334, 6.0), [50.0, 16.667, 0.0]);
     }
 
     /// An open line is kept as one, placed as the areas are, and is no area.
@@ -2230,13 +2411,13 @@ mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v4.json")
-            .replace("\"formatVersion\": 4", "\"formatVersion\": 5");
+        let text = include_str!("../tests/fixtures/project-v5.json")
+            .replace("\"formatVersion\": 5", "\"formatVersion\": 6");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 5,
-                supported: 4
+                found: 6,
+                supported: 5
             })
         ));
     }

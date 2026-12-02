@@ -81,6 +81,7 @@ export const KINDS: Kind[] = [
   { title: "Tape", begins: /^Hold .* down with tape/, glyph: "M2 11l9-9 3 3-9 9z", picture: TAPE },
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },
+  { title: "Work origin", begins: /^(?:Check that the board is|Cut the board to exactly)/, glyph: "M8 2v12M2 8h12M8 8m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" },
   { title: "Edge first", begins: /^Run this after the edge has been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
 ];
 export const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };

@@ -73,6 +73,7 @@ import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
+import { OriginField } from "./OriginField";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
@@ -246,7 +247,16 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
   const { replaceDrawing } = useFileActions();
   const setDesign = (change: Partial<Design>) =>
     dispatch({ type: "editDrawing", update: (p) => (p.design ? { ...p, design: { ...p.design, ...change } } : p) });
-  const setBase = (change: Partial<typeof project.base>) => dispatch({ type: "updateProject", update: (p) => ({ ...p, base: { ...p.base, ...change } }) });
+  const setBase = (change: Partial<typeof project.base>) =>
+    dispatch({
+      type: "updateProject",
+      update: (p) => {
+        const base = { ...p.base, ...change };
+        // A setting put back to nothing is not kept as a key.
+        for (const key of Object.keys(change) as (keyof typeof base)[]) if (change[key] === undefined) delete base[key];
+        return { ...p, base };
+      },
+    });
   const count = design.regions.length;
   const box = boxOf(design.regions);
   const outside = box !== null && (box[0] < -1e-6 || box[1] < -1e-6 || box[2] > design.width + 1e-6 || box[3] > design.height + 1e-6);
@@ -261,7 +271,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
         <NumberField deferred label="Height (Y)" unit="mm" min={1} value={round2(design.height)} onChange={(v) => v !== undefined && setDesign({ height: v })} />
         <NumberField label="Thickness" unit="mm" min={0.1} value={project.base.thickness} onChange={(v) => v !== undefined && setBase({ thickness: v })} />
       </div>
-      <p className="hint">The work origin is its bottom-left corner, on its top face.</p>
+      <OriginField value={project.base.origin} onChange={(origin) => setBase({ origin })} />
       {outside && (
         <p className="status-line warn" role="status">
           Some shapes lie outside the stock. A step that uses them cuts there too.

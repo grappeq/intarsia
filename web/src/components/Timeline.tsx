@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Built, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
 import { aboveOrBelow, fmt, isByHand, stepColor, stockColor } from "../state/model";
+import { originOf } from "../state/origin";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { STOCK, isCancelled, stockCalledOff, stockOf, stockRows } from "../state/work";
 import { StepIcon } from "./icons";
@@ -258,6 +259,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         colors={colors}
         keepCamera={camera.current}
         simulatedCell={result.simulatedCell}
+        origin={originOf(made.base.origin)}
       />
     </div>
   );

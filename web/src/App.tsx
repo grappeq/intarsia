@@ -13,6 +13,7 @@ import { Header } from "./components/Header";
 import { ProjectsView } from "./components/ProjectsView";
 import { partName } from "./components/OutputPanel";
 import { isInlay, stepColor, stockColor } from "./state/model";
+import { originOf } from "./state/origin";
 import { StartGuide } from "./components/StartGuide";
 import { TimelineStart, TimelineView } from "./components/Timeline";
 import { SettingsView } from "./components/SettingsView";
@@ -196,6 +197,8 @@ function DesignView() {
             preview={preview}
             thickness={preview.built.stock.thickness}
             color={shown === "plug" ? plugWood : wood}
+            // The files as they were made: the origin they were built with.
+            origin={originOf((mine?.project ?? project).base.origin)}
           />
         ) : (
           <>

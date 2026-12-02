@@ -508,7 +508,7 @@ export interface Project {
   /** Copies of the toolpath profiles the steps' row choices name. */
   profiles?: Profile[];
   /** The stock: the board the pockets and other operations are cut into. Its outline is the design's page. */
-  base: { thickness: number; material: Material; color?: string };
+  base: { thickness: number; material: Material; color?: string; origin?: { x?: "left" | "middle" | "right"; y?: "bottom" | "middle" | "top"; z?: "top" | "bed" } };
   /** A copy of the machine set under Tools and settings. */
   machine: Machine;
   /** For inlays without clearances and tabs of their own. */

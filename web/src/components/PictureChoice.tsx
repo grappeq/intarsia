@@ -182,3 +182,27 @@ export const CONTOUR_PICTURES = {
     </Frame>
   ),
 };
+
+/** Where Z0 is, seen from the side: the board's top face, or the bed under it. */
+export const ORIGIN_Z_PICTURES = {
+  top: (
+    <Frame>
+      <rect className="pic-wood" x="8" y="13" width="40" height="14" />
+      <rect className="pic-area" x="3" y="27" width="50" height="6" />
+      <path className="pic-line" d="M3 13H53" />
+      <text className="pic-text" x="28" y="9" textAnchor="middle">
+        Z0
+      </text>
+    </Frame>
+  ),
+  bed: (
+    <Frame>
+      <rect className="pic-wood" x="8" y="9" width="40" height="14" />
+      <rect className="pic-area" x="3" y="23" width="50" height="6" />
+      <path className="pic-line" d="M3 23H53" />
+      <text className="pic-text" x="28" y="38" textAnchor="middle">
+        Z0
+      </text>
+    </Frame>
+  ),
+};

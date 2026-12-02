@@ -125,6 +125,20 @@ struct State {
 }
 
 pub fn interpret(text: &str) -> Result<Interpreted, GcodeError> {
+    interpret_at(text, [0.0; 3])
+}
+
+/// As [`interpret`], for a file whose work origin lies at `origin` on its
+/// board: every X, Y and Z of the file is read as that much further, so that
+/// the moves come back measured from the board's bottom-left corner and its
+/// top face, whatever point the file was measured from. I and J are from
+/// the arc's start and stay as they are; the height a tool change parks the
+/// tool at is high above the work either way.
+///
+/// `origin` is to the micrometre, as the post writes every number, and so
+/// is each X, Y and Z read with it: what is read is then the very number a
+/// file measured from the corner would have given.
+pub fn interpret_at(text: &str, origin: P3) -> Result<Interpreted, GcodeError> {
     let mut out = Interpreted::default();
     let mut s = State::default();
 
@@ -172,6 +186,12 @@ pub fn interpret(text: &str) -> Result<Interpreted, GcodeError> {
                     }
                 }
                 _ => return Err(fail(format!("{word} is not supported"))),
+            }
+        }
+        for (letter, by) in ['X', 'Y', 'Z'].into_iter().zip(origin) {
+            if let Some(v) = words[(letter as u8 - b'A') as usize].as_mut().filter(|_| by != 0.0) {
+                let r = ((*v + by) * 1000.0).round() / 1000.0;
+                *v = if r == 0.0 { 0.0 } else { r };
             }
         }
         let word = |letter: char| words[(letter as u8 - b'A') as usize];

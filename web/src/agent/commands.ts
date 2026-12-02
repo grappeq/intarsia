@@ -99,6 +99,7 @@ import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
+import { ORIGIN_XS, ORIGIN_YS, ORIGIN_ZS, originOf, originToKeep } from "../state/origin";
 import { object, problemWith, type Schema } from "./schema";
 
 /**
@@ -405,6 +406,7 @@ function describeProject(state: AppState) {
           thickness: project.base.thickness,
           material: project.base.material,
           color: stockColor(project),
+          origin: originOf(project.base.origin),
         }
       : null,
     shapeCount: design?.regions.length ?? 0,
@@ -774,7 +776,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => describeProject(host.state()),
@@ -953,7 +955,7 @@ export const COMMANDS: Command[] = [
     name: "stock_set",
     title: "Set the stock",
     description:
-      "Sets the size, thickness, material or colour of the stock: the board everything is cut into. Only what is named changes. On a project without a stock it makes one (200 × 150 mm unless given). Shapes stay where they are; the stock never grows by itself, and shapes may lie outside it.",
+      "Sets the size, thickness, material, colour or work origin of the stock: the board everything is cut into. Only what is named changes. The work origin is the point of the board every G-code file counts from: x left, middle or right, y bottom, middle or top, and z, Z0 on the board's top face or on the bed under it (bed: depths count on the thickness, and the build says to measure the board). Plug and insert boards use the same point. The previews and drawings stay in the board's own frame. On a project without a stock it makes one (200 × 150 mm unless given). Shapes stay where they are; the stock never grows by itself, and shapes may lie outside it.",
     inputSchema: object({
       width: {
         type: "number",
@@ -975,6 +977,11 @@ export const COMMANDS: Command[] = [
         type: "string",
         description: "The wood's colour in the app's pictures, as #rrggbb.",
       },
+      origin: object({
+        x: { type: "string", enum: [...ORIGIN_XS], description: "Along X: left (the default), middle or right." },
+        y: { type: "string", enum: [...ORIGIN_YS], description: "Along Y: bottom (the default), middle or top." },
+        z: { type: "string", enum: [...ORIGIN_ZS], description: "Z0: top, the board's top face (the default), or bed, the bed under the board." },
+      }),
       fitToShapes: {
         type: "number",
         minimum: 0,
@@ -1000,6 +1007,8 @@ export const COMMANDS: Command[] = [
       }
       if (input.color !== undefined && !/^#[0-9a-f]{6}$/i.test(input.color))
         throw new CommandError("invalid_input", "color must be #rrggbb.");
+      if (input.origin !== undefined && Object.keys(input.origin).length === 0)
+        throw new CommandError("invalid_input", "origin names none of x, y or z.");
       if (!host.state().project.design)
         await host.apply({
           type: "addDrawing",
@@ -1039,10 +1048,18 @@ export const COMMANDS: Command[] = [
         ...(input.material !== undefined ? { material: input.material } : {}),
         ...(input.color !== undefined ? { color: input.color } : {}),
       };
-      if (Object.keys(base).length > 0)
+      if (Object.keys(base).length > 0 || input.origin !== undefined)
         await change(host, {
           type: "updateProject",
-          update: (p) => ({ ...p, base: { ...p.base, ...base } }),
+          update: (p) => {
+            const next = { ...p, base: { ...p.base, ...base } };
+            if (input.origin !== undefined) {
+              const kept = originToKeep({ ...originOf(p.base.origin), ...input.origin });
+              if (kept) next.base.origin = kept;
+              else delete next.base.origin;
+            }
+            return next;
+          },
         });
       return { stock: describeProject(host.state()).stock };
     },

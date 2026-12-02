@@ -4956,10 +4956,9 @@ button.export-show:focus-visible {
   color: var(--text);
   text-align: left;
 }
-.export-origin {
-  margin: 0;
-  padding: 12px 16px;
+.export-file-origin {
   font-size: 12px;
+  white-space: nowrap;
 }
 .export-foot {
   position: sticky;
@@ -6138,4 +6137,111 @@ button.check-line[aria-expanded="true"] {
 }
 .file-facts {
   margin: 2px 0 6px;
+}
+
+/* The work origin: nine points drawn as a small board, and the check that Z0 on the bed brings */
+.origin-pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+}
+.origin-pick {
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  grid-template-rows: repeat(3, 40px);
+  width: max-content;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.origin-pick button {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+}
+.origin-pick button::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--line-strong);
+}
+.origin-pick button:hover::after {
+  background: var(--muted);
+}
+.origin-pick button[aria-pressed="true"]::after {
+  background: var(--accent);
+  border-color: var(--surface);
+  transform: scale(1.5);
+}
+.origin-pick button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+  border-radius: 6px;
+}
+.origin-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.origin-check-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--check);
+  color: var(--check-on);
+  font-size: 12px;
+  font-weight: 700;
+}
+.origin-marker .axis {
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+  fill: none;
+}
+.origin-marker .axis-x {
+  stroke: var(--axis-x, #c0392b);
+}
+.origin-marker .axis-y {
+  stroke: var(--axis-y, #1d8a4c);
+}
+.origin-marker .axis-head-x {
+  fill: var(--axis-x, #c0392b);
+}
+.origin-marker .axis-head-y {
+  fill: var(--axis-y, #1d8a4c);
+}
+.origin-marker .origin-dot {
+  fill: var(--surface);
+  stroke: var(--axis-z, #2f5fd0);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+.origin-marker text {
+  font-size: 11px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+.origin-marker .label-x {
+  fill: var(--axis-x, #c0392b);
+}
+.origin-marker .label-y {
+  fill: var(--axis-y, #1d8a4c);
+}
+.export-file-origin {
+  grid-column: 1 / -1;
 }

@@ -121,3 +121,13 @@ describe("messages by kind", () => {
     expect(checkCount(["An open line is left out: x.", "3 open lines are left out: x."])).toBe(1);
   });
 });
+
+describe("the sentences that say where the work origin is", () => {
+  it("are kept whole by bare()", () => {
+    for (const said of [
+      "Check that the board is 4 mm thick, as Z0 is on the bed under it and every depth counts on that thickness.",
+      "Cut the board to exactly 40 × 30 mm, as the work origin is its top right corner.",
+    ])
+      expect(bare(said)).toBe(said);
+  });
+});

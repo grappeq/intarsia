@@ -319,10 +319,18 @@ takes several files at once.
 
 ### The stock
 
-The stock is the board the pockets and the other operations are cut into. Its bottom-left
-corner is the work origin, with Z0 on its top face. The first drawing sets its size: the
-drawing's page, or for a DXF file, which has no page, the shapes' extent plus 5 mm on every
-side.
+The stock is the board the pockets and the other operations are cut into. The first
+drawing sets its size: the drawing's page, or for a DXF file, which has no page, the shapes'
+extent plus 5 mm on every side.
+
+The **work origin** is where every G-code file counts from, and where you zero the machine.
+Choose it under **Stock and drawings**: X and Y at one of nine points of the board (the
+corners, the middle of each edge, or the centre), picked on the small board drawn there,
+and Z0 on **the top of the board** or on **the bed, under the board**. The default is the
+bottom-left corner, on the top face. X always grows to the right and Y up the board,
+whichever point you pick. Plug and insert boards use the same point on their own board.
+With Z0 on the bed the depths count on the thickness, so measure the board: the app says so
+before cutting. The choice is kept with the project.
 
 Under **Stock and drawings** you set the stock's width, height and thickness, its material, and the
 colour of its wood. Changing the size leaves the shapes where they are and as large as they
@@ -400,7 +408,8 @@ redoes, up to 50 steps, also after editing.
 
 The board and the view:
 
-- The work origin stays at the board's bottom-left corner. Shapes can be moved, resized
+- The work origin stays where it is set under **Stock and drawings**, and is marked on the
+  board with arrows for +X and +Y. Shapes can be moved, resized
   and drawn past any of its edges, and the board keeps its size; the view shows them. "Fit
   board to shapes" makes it the shapes' extent plus a margin.
 - The mouse wheel zooms, also outside editing. Drag with the middle button to move the
@@ -965,7 +974,8 @@ Tick **Show dimensions**, above the 3D view, to measure the part. All numbers ar
 
 - The board's size in X and Y and its thickness are drawn along its edges.
 - Arrows mark the work origin and the directions of X, Y and Z, as the machine must be
-  zeroed.
+  zeroed: at the point you chose, on the board's top face, or on its underside when Z0 is on
+  the bed.
 - On the surface: the extent of the shapes and what is left around them. On a plug that is
   its margin; on the base board, the distance to each edge.
 - A plug cut out of a larger board also shows its own size, the border of board left
@@ -1007,7 +1017,10 @@ plug down firmly, or use a bit with a smaller flat.
 
 Download each file and run it on its own board.
 
-- Set the work origin at the board's bottom-left corner, Z0 on its top face.
+- Set the work origin where the file's card says (**origin** beside its name, such as
+  "top right, bed"): the same point of the board for X and Y, and Z0 on its top face or on
+  the bed. The default is the bottom-left corner, on the top face. A plug or insert board
+  is zeroed at the same point of its own board.
 - Tool numbers in the file start at T1, or at the first tool number set for your machine,
   in the order the tools are used. The firmware asks for each tool in turn.
 - The pocket file, the files of the other operations and the files for the stock are
