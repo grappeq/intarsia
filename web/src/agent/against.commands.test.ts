@@ -14,7 +14,7 @@ vi.mock("../core/client", () => ({
       if (method === "projectToFile") {
         if (project.name === "Refused") return Promise.reject(new Error("the project cannot be written"));
         const s = project.check?.smallest;
-        if (s !== undefined && !(s >= 0.01 && s <= 1)) return Promise.reject(new Error("the smallest difference the check against the model says must be from 0.01 to 1 mm"));
+        if (s !== undefined && !(s >= 0.01 && s <= 1)) return Promise.reject(new Error("the smallest difference the comparison with the part says must be from 0.01 to 1 mm"));
         return Promise.resolve("{}");
       }
       return Promise.reject(new Error("no core in a test"));
@@ -117,7 +117,7 @@ describe("timeline_build tells how the stock differs from each part", () => {
     const said = await build([partOf({ shapes: [shape(1, "area", "cut"), shape(2, "hole", "cut")] })]);
     expect(said.againstModels[0]).toMatchObject({
       checked: true,
-      says: "the stock is as the model has it",
+      says: "the stock is as the part has it",
       leftOnLevelFaces: null,
       leftOnSlopedFaces: null,
       cutIntoAtTheEnd: null,
@@ -473,7 +473,7 @@ describe("what an agent can misread", () => {
     expect(p.shapes).toMatchObject({ cut: 1, withNoCells: 1, notCutOrPartlyCut: 1 });
   });
 
-  it("says a part with no cells on the stock has nothing to compare, and not that the stock is as the model has it", async () => {
+  it("says a part with no cells on the stock has nothing to compare, and not that the stock is as the part has it", async () => {
     const p = await build({ cells: 0 });
     expect(p.says).toBe("the part has no cells on the stock to compare");
   });
@@ -654,5 +654,29 @@ describe("numbers an agent is given, without float noise", () => {
     mocks.result = stock([partOf()], { files: [{ stepIds: ["s1"], built, complete: true, errors: [], problems: [] }] as never });
     const said = await run(app(), "timeline_build");
     expect(said.files[0].board).toEqual({ width: 61.5, height: 40, thickness: 18, through: 0.2 });
+  });
+});
+
+describe("a part cut loose", () => {
+  const build = async (change: Partial<PartChecked>) => {
+    mocks.result = stock([partOf(change)]);
+    return run(app(), "timeline_build");
+  };
+
+  it("is told with the step, where and how much, in the part's line, and as a fault to be reported", async () => {
+    const said = await build({ cutLoose: { stepId: "s1", at: [25.04, 20], area: 1200.4 } });
+    const p = said.againstModels[0];
+    expect(p.cutLooseByStep).toEqual({ stepId: "s1", step: "Engrave", at: [25.04, 20], area: 1200.4 });
+    expect(p.says).toBe('FAULT: cut loose by "Engrave": nothing holds it');
+    expect(said.againstMeaning).toContain("A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user.");
+  });
+
+  it("is none where the core does not say, and is in project_get's line for the part", async () => {
+    expect((await build({})).againstModels[0].cutLooseByStep).toBeNull();
+    expect((await build({ cutLoose: null })).againstModels[0].cutLooseByStep).toBeNull();
+    const host = app();
+    mocks.result = stock([partOf({ cutLoose: { stepId: "s1", at: [1, 1], area: 3 } })]);
+    await run(host, "timeline_build");
+    expect((await run(host, "project_get")).models[0].lastCheck).toBe('FAULT: cut loose by "Engrave": nothing holds it');
   });
 });

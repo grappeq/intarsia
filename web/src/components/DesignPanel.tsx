@@ -68,6 +68,7 @@ import { ArrangePanel } from "./ArrangePanel";
 import { byHandFacing, facingDepthMin } from "./facingNumbers";
 import { NumberField } from "./NumberField";
 import { ModelsSection } from "./ModelsPanel";
+import { INLAYS_FOR_DRAWN, inlaysGreyed, newJobHint, onlyPartShapes } from "../model/choices";
 import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
@@ -139,8 +140,11 @@ export function DesignPanel({ design }: { design: Design }) {
         ) : (
           <>
             <StepsSection design={design} />
-            <StockSection design={design} report={importReport} />
-            <ModelsSection design={design} />
+            {/* Where there is a part, what the stock is held against comes first: the part's card has the verdict. */}
+            {/* Keyed, so that adding the first part or taking the last away moves them and does not make them anew. */}
+            {((design.models?.length ?? 0) > 0
+              ? [<ModelsSection key="models" design={design} />, <StockSection key="stock" design={design} report={importReport} />]
+              : [<StockSection key="stock" design={design} report={importReport} />, <ModelsSection key="models" design={design} />])}
           </>
         )}
       </div>
@@ -300,7 +304,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
       <ColorField label="Wood" value={stockColor(project)} onChange={(color) => setBase({ color: color === DEFAULT_STOCK_COLOR ? undefined : color })} />
 
       <p className="muted file-name">
-        {count === 0 ? "No shapes yet." : `${count} shape${count === 1 ? "" : "s"}${design.sourceName ? ` from ${design.sourceName}` : ""}.`}
+        {count === 0 ? (design.models?.length ? "No drawn shapes. The part's shapes are under 3D models." : "No shapes yet.") : `${count} shape${count === 1 ? "" : "s"}${design.sourceName ? ` from ${design.sourceName}` : ""}.`}
       </p>
       {report && <ReportNotes report={report} />}
       <details className="more">
@@ -424,7 +428,6 @@ function StepsSection({ design }: { design: Design }) {
         return { ...p, steps };
       },
     });
-  const count = `${selection.length} shape${selection.length === 1 ? "" : "s"}`;
   const none = selection.length === 0;
   const several = project.steps.length > 1;
   const sortable = useSortable(project.steps.length, move);
@@ -445,12 +448,12 @@ function StepsSection({ design }: { design: Design }) {
   const candidates = picking === "glue" ? toGlue : picking === "saw" ? toSaw : [];
   // What the kind under the pointer does, in place of a line under every button.
   const [about, setAbout] = useState<StepType | null>(null);
-  const choice = (type: StepType, label: string, disabled: boolean) => (
+  const choice = (type: StepType, label: string, disabled: boolean, title = OPERATION_HINTS[type]) => (
     <button
       key={type}
       className="choice"
       disabled={disabled}
-      title={OPERATION_HINTS[type]}
+      title={title}
       onClick={() => create(type)}
       onPointerEnter={() => setAbout(type)}
       onPointerLeave={() => setAbout(null)}
@@ -511,18 +514,14 @@ function StepsSection({ design }: { design: Design }) {
       <div className="new-job">
         <h3>{project.steps.length === 0 ? "Make the first one" : "Add another"}</h3>
         <p className="status-line" role="status">
-          {design.regions.length === 0
-            ? "The stock has no shapes yet. Add a drawing, draw shapes under Edit, or face the whole stock."
-            : none
-              ? "Click shapes in the drawing, then choose what to make from them. A shape that has an inlay opens it; Shift-click selects it instead, for an operation."
-              : `${count} selected. Choose what to make from ${selection.length === 1 ? "it" : "them"}:`}
+          {newJobHint(design, selection)}
         </p>
         {design.regions.length > 0 && (
           <>
             <h4 className="choice-group">Inlays</h4>
             <div className="choices">
-              {choice("vcarve", "V-carve inlay", none || owned > 0)}
-              {choice("flat", "Flat inlay", none || owned > 0)}
+              {choice("vcarve", "V-carve inlay", inlaysGreyed(design, selection, owned), onlyPartShapes(design, selection) ? INLAYS_FOR_DRAWN : undefined)}
+              {choice("flat", "Flat inlay", inlaysGreyed(design, selection, owned), onlyPartShapes(design, selection) ? INLAYS_FOR_DRAWN : undefined)}
             </div>
             {owned > 0 && (
               <p className="hint">
@@ -711,10 +710,10 @@ function OpEditor({ step }: { step: Step }) {
         <section>
           <h3>The cut</h3>
           {offered && (
-            <p className="callout" title="Its shapes are a part's, and it cuts them to the numbers typed here, as steps did before they took their heights from the model.">
+            <p className="callout" title="Its shapes are a part's, and it cuts them to the numbers typed here, as steps did before they took their depths from the part.">
               A part's shapes · typed depths{" "}
               <button className="link" onClick={() => dispatch({ type: "updateStep", id: step.id, update: (j) => withTie(j, {}) })}>
-                Take the heights from the model
+                Take the depths from the part
               </button>
             </p>
           )}

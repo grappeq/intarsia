@@ -56,9 +56,9 @@ export function StageBar() {
           Edit
         </button>
       </div>
-      <button onClick={addDrawing} title="Put the shapes of further SVG or DXF files on the stock. Files can also be dropped on the window.">
+      <button onClick={addDrawing} title="SVG or DXF drawings, or STEP parts. Files can also be dropped on the window.">
         <ToolIcon name="add" />
-        Add drawing…
+        Add drawing or part…
       </button>
     </div>
   );

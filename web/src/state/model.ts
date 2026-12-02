@@ -1629,7 +1629,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
   if (tieOf(step)) {
     const what = inlay.type === "drill" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
-    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, heights from the model, ${what}`;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, depths from the part, ${what}`;
   }
   switch (inlay.type) {
     case "vcarve":

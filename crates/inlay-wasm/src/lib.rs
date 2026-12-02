@@ -243,7 +243,7 @@ fn model_refitted_of(placed_json: &str, old: &[f32], new: &[f32]) -> Result<Stri
     placed
         .refitted(&triangles_of(old), &triangles_of(new))
         .map(|p| to_json(&p))
-        .ok_or_else(|| "The model's file has no triangles.".to_string())
+        .ok_or_else(|| "The STEP file has no triangles.".to_string())
 }
 
 /// [`model_features`] with its failure as text, which is tested natively:
@@ -1479,7 +1479,7 @@ mod tests {
         assert!(lost["refused"][0]
             .as_str()
             .unwrap()
-            .contains("not in the model's new file (shape 16)"));
+            .contains("not in the part's new STEP file (shape 16)"));
         // A step that is not there.
         assert!(step_cuts(&json, "none").ok().unwrap().is_none());
         // A project that does not hold together, and text that is no project.
@@ -1705,7 +1705,7 @@ mod model_map_tests {
         let (unchecked, timeline) = info(&project);
         assert_eq!(
             unchecked["models"][0]["unchecked"],
-            "\"block.step\" is not checked against: its model's file is not at hand."
+            "\"block.step\" is not checked against: its STEP file is not here."
         );
         assert_eq!(unchecked["smallest"], 0.05);
         assert!(timeline.against(0).is_empty() && timeline.against_kinds(0).is_empty());
@@ -1776,9 +1776,40 @@ mod model_map_tests {
         let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&more).ok().unwrap().info()).unwrap();
         assert_eq!(
             info["models"][10]["unchecked"],
-            "\"bad.step\" is not checked against: its map could not be made (model \"bad.step\": a corner of its triangles is not a number, so it has no map)."
+            "\"bad.step\" is not checked against: its map could not be made (part \"bad.step\": a corner of its triangles is not a number, so it has no map)."
         );
-        assert_eq!(info["models"][10]["why"]["noMap"], "model \"bad.step\": a corner of its triangles is not a number, so it has no map");
+        assert_eq!(info["models"][10]["why"]["noMap"], "part \"bad.step\": a corner of its triangles is not a number, so it has no map");
+    }
+
+    /// A part cut round right through without tabs reaches the page as cut
+    /// loose, by the step, with where and how large.
+    #[test]
+    fn a_part_cut_loose_reaches_the_page() {
+        let placed = serde_json::json!({"id": 1, "fingerprint": format!("{:064x}", 1), "name": "box.step", "up": "+z", "at": [5, 5], "size": [40, 30, 10]});
+        let project = |tabs: bool| {
+            serde_json::json!({
+                "id": "p", "name": "p", "base": {"thickness": 10},
+                "design": {"sourceName": "d.svg", "width": 60, "height": 40,
+                    "models": [placed.clone()],
+                    "regions": [{"id": 0, "outer": [[5, 5], [45, 5], [45, 35], [5, 35]], "holes": []}]},
+                "tools": [{"id": "t", "name": "E", "kind": "flat_end", "diameter": 3.175, "fluteLength": 22, "shankDiameter": 3.175,
+                    "cutting": [{"material": "hardwood", "rpm": 12000, "feed": 600, "plunge": 90, "stepover": 0.62, "stepdown": 1.27}]}],
+                "steps": [{"id": "round", "name": "round", "material": "hardwood", "regionIds": [0],
+                    "task": {"type": "contour", "side": "outside", "depth": null, "tabs": tabs, "toolId": "t"}}]
+            })
+            .to_string()
+        };
+        let free = project(false);
+        model_map_of(&a_box(40.0, 30.0), &placed.to_string(), &free).unwrap();
+        let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&free).ok().unwrap().info()).unwrap();
+        assert_eq!(info["steps"][0]["errors"], serde_json::json!([]), "{info}");
+        let loose = &info["models"][0]["cutLoose"];
+        assert_eq!(loose["stepId"], "round", "{info}");
+        assert!((loose["area"].as_f64().unwrap() - 1200.0).abs() < 5.0 && loose["at"].is_array(), "{loose}");
+        let held = project(true);
+        model_map_of(&a_box(40.0, 30.0), &placed.to_string(), &held).unwrap();
+        let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&held).ok().unwrap().info()).unwrap();
+        assert_eq!(info["models"][0]["cutLoose"], serde_json::Value::Null);
     }
 
     /// Two parts laid over one another reach the page with where they do.
@@ -1881,7 +1912,7 @@ mod model_map_tests {
         bad[4] = f32::NAN;
         assert_eq!(
             model_map_of(&bad, PLACED, &project).unwrap_err(),
-            "model \"block.step\": a corner of its triangles is not a number, so it has no map"
+            "part \"block.step\": a corner of its triangles is not a number, so it has no map"
         );
         assert!(!model_map_kept(&key));
         // A part placed as the project would refuse: no key and no map.
@@ -1890,7 +1921,7 @@ mod model_map_tests {
             placed[field] = serde_json::from_str(value).unwrap();
             let placed = placed.to_string();
             let said = model_map_key_of(&placed, &project).unwrap_err();
-            assert!(said.starts_with("model \"block.step\": it"), "{field}: {said}");
+            assert!(said.starts_with("part \"block.step\": it"), "{field}: {said}");
             assert_eq!(model_map_of(&block(), &placed, &project).unwrap_err(), said);
         }
         MODEL_MAPS.with(|maps| assert!(maps.borrow().is_empty()));

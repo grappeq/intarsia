@@ -5,10 +5,11 @@ import type { PocketPreview } from "../core/types";
 import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 } from "./dimensions";
 import { isHole, openSurface } from "./holes";
 import type { Shown } from "../model/shown";
-import { againstColour, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
+import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
-/** The colour of a 3D model's part in the stock: apart from every wood. */
-const PART = "#5b7ea3";
+
+/** The farthest a finger may move between landing and lifting, px, for it to be a tap. */
+const TAP = 6;
 
 /** The wood's colour when none is given. */
 const WOOD = "#dcbd8e";
@@ -87,7 +88,9 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
   const modelGroup = useRef<THREE.Group | null>(null);
-  const [showModel, setShowModel] = useState(true);
+  // Whether the part is seen through the wood: as chosen, and by default not while the difference is in colour, which it dulls.
+  const [chosenModel, setShowModel] = useState<boolean | null>(null);
+  const showModel = partVisible(chosenModel, againstOn && onAgainst !== undefined);
   // Read when the view is set up, which may be after the tick box was changed.
   const modelOn = useRef(true);
   const redraw = useRef<() => void>(() => {});
@@ -187,7 +190,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(part.triangles, 3));
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: PART, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, flatShading: true, side: THREE.DoubleSide }));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: againstOn && onAgainst ? PART_COLOUR_COMPARING : PART_COLOUR, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, flatShading: true, side: THREE.DoubleSide }));
       mesh.position.set(part.at[0], part.at[1], part.at[2] - thickness);
       mesh.renderOrder = 4;
       model.add(mesh);
@@ -270,9 +273,10 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     // The point of the simulated surface under the cursor, while no button is held.
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const onMove = (e: PointerEvent) => {
+    // What is under the pointer: shown as it moves with no button held, and, for a finger, where a tap lands.
+    const show = (e: PointerEvent) => {
       readout.style.display = "none";
-      if ((!dimensionsOn.current && !against) || e.buttons !== 0) return;
+      if (!dimensionsOn.current && !against) return;
       const box = renderer.domElement.getBoundingClientRect();
       pointer.set(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
       raycaster.setFromCamera(pointer, camera);
@@ -292,9 +296,29 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       readout.style.transform = `translate(${x}px, ${y}px) ${flipX} ${flipY}`;
       readout.style.display = "";
     };
-    const onLeave = () => (readout.style.display = "none");
+    const onMove = (e: PointerEvent) => {
+      if (e.buttons !== 0) return void (readout.style.display = "none");
+      show(e);
+    };
+    // A touch that lands and lifts where it began is a tap: it shows the number there, as pointing does.
+    let down: { x: number; y: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      readout.style.display = "none";
+      down = { x: e.clientX, y: e.clientY };
+    };
+    const onUp = (e: PointerEvent) => {
+      const began = down;
+      down = null;
+      if (e.pointerType === "mouse" || !began || Math.hypot(e.clientX - began.x, e.clientY - began.y) > TAP) return;
+      show(e);
+    };
+    // A finger lifted is no pointer leaving: what a tap shows stays until the next tap elsewhere.
+    const onLeave = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") readout.style.display = "none";
+    };
     el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerdown", onLeave);
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerup", onUp);
     el.addEventListener("pointerleave", onLeave);
 
     const resize = () => {
@@ -313,7 +337,8 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     return () => {
       observer.disconnect();
       el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerdown", onLeave);
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointerleave", onLeave);
       overlay.remove();
       dimensions.current = null;
@@ -391,17 +416,17 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
         {parts && parts.length > 0 && (
           <label className="check">
             <input type="checkbox" checked={showModel} onChange={(e) => setShowModel(e.target.checked)} />
-            Show the model
+            Show the part
           </label>
         )}
         {onAgainst && (
           <label className="check">
             <input type="checkbox" checked={againstOn} onChange={(e) => onAgainst(e.target.checked)} />
-            Against the model
+            Compare with the part
           </label>
         )}
         {onAgainst && againstOn && against && (
-          <ul className="path-legend against-legend" aria-label="Colours of the difference from the model">
+          <ul className="path-legend against-legend" aria-label="Colours of the difference from the part">
             {legendEntries().map((entry) => (
               <li key={entry.kind}>
                 <span className="swatch" style={{ background: entry.colour }} />
@@ -409,7 +434,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
               </li>
             ))}
             <li>
-              <span className="swatch ramp" style={{ background: `linear-gradient(90deg, ${legendRamp(color).from}, ${legendRamp(color).to})` }} />
+              <span className="swatch ramp" style={{ background: `linear-gradient(90deg, ${legendRamp().from}, ${legendRamp().to})` }} />
               {legendScale(least)}
             </li>
           </ul>
@@ -418,7 +443,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
           <>
             <label className="check">
               <input type="checkbox" checked={hideBoard} onChange={(e) => setHideBoard(e.target.checked)} />
-              Hide the board
+              Hide the stock
             </label>
             <label className="check">
               <input type="checkbox" checked={showRapids} onChange={(e) => setShowRapids(e.target.checked)} />
@@ -440,7 +465,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
           </>
         )}
       </div>
-      <div className="viewer-canvas" ref={host} role="img" aria-label="3D preview of the base board after cutting" />
+      <div className="viewer-canvas" ref={host} role="img" aria-label="3D preview of the stock after cutting" />
       {showPath && count > 0 && (
         <div className="viewer-bar path-progress">
           <label htmlFor="path-up-to">Path shown</label>
@@ -466,7 +491,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
       )}
       <p className="viewer-hint muted">
         Drag to turn, scroll to zoom, right-drag to move. Simulated at {simulatedCell ?? preview.cell} mm per cell from the G-code file{simulatedCell ? "s" : ""}.
-        {showDimensions && " Dimensions are in mm; point at the board to read a position and its depth."}
+        {showDimensions && " Dimensions are in mm; point at the stock to read a position and its depth."}
       </p>
     </div>
   );

@@ -3143,3 +3143,71 @@ Slice 4.6 of stage 4, the last, with the owner's decisions (a) and (e).
   coloured; `check_set` is a command of its own and does not ask the user, as `stock_set`
   does not; an agent gets the largest five places, with the count of all.
 - `docs/api.md` names none of these calls and needed no change.
+
+### 3D: a part cut loose says so (2026-12-02)
+
+From a review of the 3D work. A part cut right through all round with no tabs is the most
+dangerous thing a step can do, and its card could read as all clear, since a free outline
+is no news. Where the parts are checked, a piece a step cuts free is that part when it
+holds more than half the cells that hold the part: a part cut loose with a strip of waste
+still joined to it is so, and the slug of a window in it is not. The step's sentence then
+names the part, `The part "x" is cut free, about … : it is loose once cut and can be thrown
+by the tool.`, and says any other pieces after it; and the part, at the end of the list,
+says which step cut it loose, where and how large (`cutLoose`). A step simulated alone has
+no maps, and its sentence is as it was.
+
+### 3D: what a review of how it reads found (2026-12-02)
+
+A review of the 3D work from the side of a hobbyist woodworker with a STEP file, who has
+used the app once or twice for inlays, found that the way in spoke only of drawings, that
+one thing had several names, and that the result of the check against the part was hard to
+find. Mended in words, and in where the verdict shows.
+
+- **Words.** One vocabulary in what a user reads: *part* for the thing in the stock and
+  *STEP file* for its file ("3D models" stays as the section's heading); *stock*, not
+  *board*; *depths from the part* for an operation that follows the model (not "heights
+  from", "tied", "from the model"); *compare with the part* for the comparison.
+  - The way in: "From a drawing or a 3D part to G-code", "Bring in a drawing or a part",
+    "Import drawing or part…", "Add drawing or part…" with its hover, step 4 on files, the
+    empty states, and "Add a part…" in the 3D models section. "No drawn shapes. The part's
+    shapes are under 3D models." where the project has a part.
+  - The stock view: "Compare with the part", "Show the part", the legend "Wood left", "Wood
+    left on slopes", "Cut into the part", "Cut as drawn", its scale a grey ramp so that it
+    is not read as the blue of wood left, the number under the pointer in the legend's
+    words, "Hide the stock", "Whole stock", and `Step 1 of 1: after "Pocket".`
+  - A step's panel: `Depths from "part.step".`, the column "mm below the top", "depths from
+    the part" in the list, "Take the depths from the part", and the help entry.
+  - The card: "Outline not cut yet", "Outline held in 4 places" with "If these are your
+    tabs, this is as meant." on hover, the four ways a part is not checked ("STEP file
+    missing" with **Bring the file…**, "the model could not be read", "too much to
+    compare", "higher than the stock"), the marks "5 sloped faces: not cut by this app
+    yet" and "2 bevels along part of an edge: not cut" with hovers that no longer say
+    "later" as if a later step did it, **Write the shapes anew** among the buttons,
+    "Ignore differences under" behind **More**, and the quoted name in "Remove".
+- **Where the verdict shows.**
+  - The card is rows, faults first (cut loose, cut into by an operation with depths from
+    the part, a cut no step accounts for, overlap), then what is still to cut as one line
+    ("To cut: the outline and 8 shapes"), then the plain facts; still eight at most. A part
+    cut loose is the worst there is and comes first: the core says it (`cutLoose`), and the
+    mark "Cut free" matches the new sentences of a part and of parts cut free together.
+  - Above the stock view, and under "The stock" in Export, one line for each part from the
+    card's own function, with **Details**, which shows the card. Where there is a part, 3D
+    models stands above Stock and drawings.
+  - The comparison is on by itself where a part was checked, the part seen through the wood
+    is grey while it is on, and what the address says is now the exception: `…/stock/<n>/plain`
+    where it is unticked. An address of before, `/against`, still comes to the stock, with
+    the comparison on.
+  - In Export a cut into a part and a piece cut free are written out as lines, as a step's
+    card does; the other checks stay marks. The cards' lines and marks use the same tip as
+    Export's, which can be tapped, and a tap on the stock's 3D view shows the number there.
+  - After a part is in: the hint says to click the part's shapes, and the inlay buttons are
+    greyed, with why, while only a part's shapes are selected. A click on a part's shape in
+    Edit says once that the shape is the part's. A step's own card says it is not checked
+    against the part: see Stock, step by step.
+  - A rapid move through the stock begins its box with "Do not run this file: the tool
+    moves fast through wood." and, for a step with depths from a part whose top is below
+    the stock's and no Facing before it, says how far and what to do.
+- **Left as it is.** The app's name and the default project's name: the owner's to decide.
+  A step's own file is not checked against the part: that is later work in the core. Names
+  for the part's shapes. The cause of a rapid move is said for the one case only. The
+  stock view's line for a part is of the end of the list, whichever point is shown.

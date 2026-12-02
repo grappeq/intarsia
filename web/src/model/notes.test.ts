@@ -128,7 +128,7 @@ const SAID: [string, string][] = [
   ["A bevel or rounding along part of an edge only: 2, not cut by a chamfer.", "edge in part"],
   ["Not reached from above: 790 mm² of faces that look down or lie under what is higher.", "unreached"],
   ["Not reached from above: under 1 mm² of faces that look down or lie under what is higher.", "unreached"],
-  ["Sloped or curved: 12 faces, cut to the model later.", "sloped"],
+  ["Sloped or curved: 12 faces, cut to the part later.", "sloped"],
 ];
 const FIXTURES = [point, counterbore, through].flatMap((fixture) => [...fixture.withFaces.notes, ...fixture.withoutFaces.notes]) as string[];
 
@@ -209,17 +209,19 @@ describe("the notes of level edges and of what cannot be seen from above (slice 
   // As the core words them (crates/inlay-core/src/edges.rs), and as the plan did.
   const PART = "A bevel or rounding along part of an edge only: 1, not cut by a chamfer.";
   const UNREACHED = "Not reached from above: 790 mm² of faces that look down or lie under what is higher.";
-  const SLOPED = "Sloped or curved: 12 faces, cut to the model later.";
+  const SLOPED = "Sloped or curved: 12 faces, cut to the part later.";
 
   it("are marks in a few words, with what they count", () => {
-    expect(noteMarks([PART])).toEqual([{ text: "Edge in part", title: PART }]);
-    expect(noteMarks([PART.replace(": 1,", ": 3,")]).map((m) => m.text)).toEqual(["3 edges in part"]);
-    expect(noteMarks(["A bevel along part of an edge: not cut by a chamfer."]).map((m) => m.text)).toEqual(["Edge in part"]);
+    expect(noteMarks([PART])).toEqual([{ text: "1 bevel along part of an edge: not cut", title: "A bevel or a rounding along part of an edge is not cut: a chamfer goes round whole outlines only." }]);
+    expect(noteMarks([PART.replace(": 1,", ": 2,")]).map((m) => m.text)).toEqual(["2 bevels along part of an edge: not cut"]);
+    expect(noteMarks(["A bevel along part of an edge: not cut by a chamfer."]).map((m) => m.text)).toEqual(["1 bevel along part of an edge: not cut"]);
     expect(noteMarks(["Not reached from above: under 1 mm² of faces that look down or lie under what is higher."]).map((m) => m.text)).toEqual(["under 1 mm² not reached"]);
-    expect(noteMarks(["Sloped or curved: 1 face, cut to the model later."]).map((m) => m.text)).toEqual(["1 face sloped or curved"]);
+    expect(noteMarks(["Sloped or curved: 1 face, cut to the part later."]).map((m) => m.text)).toEqual(["1 sloped face: not cut by this app yet"]);
     expect(noteMarks([UNREACHED, "Not reached from above: 10.4 mm² under the shelf."]).map((m) => m.text)).toEqual(["800 mm² not reached"]);
-    expect(noteMarks([SLOPED]).map((m) => m.text)).toEqual(["12 faces sloped or curved"]);
-    expect(noteMarks(["Sloped or curved faces, cut to the model later."]).map((m) => m.text)).toEqual(["Sloped or curved"]);
+    expect(noteMarks([SLOPED]).map((m) => m.text)).toEqual(["12 sloped faces: not cut by this app yet"]);
+    expect(noteMarks(["Sloped or curved faces, cut to the part later."]).map((m) => m.text)).toEqual(["Sloped faces: not cut by this app yet"]);
+    // The hover does not say "later", as if a later step did it.
+    expect(noteMarks([SLOPED])[0].title).toBe("This version of the app does not cut sloped or curved faces.");
   });
 
   it("are not taken for the notes of holes, nor these for them", () => {

@@ -818,6 +818,9 @@ input[aria-invalid="true"] {
 /* Side panel */
 .panel {
   flex: 0 0 372px;
+  /* Never wider than its own width, whatever a row of buttons asks for: the rows wrap. */
+  min-width: 0;
+  max-width: 372px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2115,6 +2118,7 @@ button.pf-open:hover {
 }
 .row.tools {
   align-items: flex-end;
+  flex-wrap: wrap;
 }
 .row.tools > button {
   flex: 0 0 auto;
@@ -6267,4 +6271,27 @@ button.check-line[aria-expanded="true"] {
 }
 .against-legend .swatch.ramp {
   width: 36px;
+}
+.model-rows,
+.part-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.model-rows li,
+.part-lines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+.part-lines {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.model-add {
+  margin: 0 0 6px;
 }

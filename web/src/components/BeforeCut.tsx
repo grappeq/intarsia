@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 import { Tip } from "./HelpTip";
-import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind } from "./noteKinds";
+import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind, splitChecks } from "./noteKinds";
 
 /** A picture's frame, as the help cards have it: 160 by 90. */
 function Frame(props: { children: ReactNode }) {
@@ -115,6 +115,17 @@ export function BeforeCut({ texts, names }: { texts: string[]; names?: string[] 
 /** What may not come out as drawn or meant, as marks. */
 export function CheckMarks({ texts, names }: { texts: string[]; names?: string[] }) {
   return <Marks name="Check" className="check-mark" texts={texts} kinds={CHECKS} other={OTHER_CHECK} names={names} />;
+}
+
+/** What may not come out as drawn or meant: what is of the parts as lines, written out, and the rest as marks. */
+export function ChecksHere({ texts, names }: { texts: string[]; names?: string[] }) {
+  const { lines, marks } = splitChecks(texts, names);
+  return (
+    <>
+      <CheckMarks texts={marks} names={names} />
+      <CheckLines texts={lines} />
+    </>
+  );
 }
 
 /** What the file does as asked, as quiet marks. */

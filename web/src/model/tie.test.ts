@@ -69,12 +69,12 @@ describe("a part's shape chosen into a step", () => {
   it("is refused in a step on drawn shapes, and a drawn shape in a tied step: the two are never in one operation", () => {
     expect(clicks(step("pocket"), 0, 11)).toEqual({ refused: MIXED });
     expect(clicks(step("contour"), 11, 0)).toEqual({ refused: MIXED });
-    expect(MIXED).toBe("Model shapes and drawn shapes: not in one operation.");
+    expect(MIXED).toBe("The part's shapes and drawn shapes: not in one operation.");
   });
 
   it("is refused in an inlay, which is for drawn shapes", () => {
-    expect(clicks(step("vcarve"), 11)).toEqual({ refused: "Shape 11 is the model's: an inlay is for drawn shapes." });
-    expect(clicks(step("flat"), 0, 11)).toEqual({ refused: "Shape 11 is the model's: an inlay is for drawn shapes." });
+    expect(clicks(step("vcarve"), 11)).toEqual({ refused: "Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock." });
+    expect(clicks(step("flat"), 0, 11)).toEqual({ refused: "Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock." });
     expect(stepOf(clicks(step("flat"), 0, 1)).regionIds).toEqual([0, 1]);
   });
 
@@ -136,7 +136,7 @@ describe("a step made from shapes chosen all at once", () => {
 
   it("is refused for mixed shapes, a part's in an inlay, lost ones and those of a part that is gone, naming them", () => {
     expect(withShapesChosen(step("pocket", [0, 11]), drawing())).toEqual({ refused: MIXED });
-    expect(withShapesChosen(step("vcarve", [11, 12]), drawing())).toEqual({ refused: "Shapes 11, 12 are the model's: an inlay is for drawn shapes." });
+    expect(withShapesChosen(step("vcarve", [11, 12]), drawing())).toEqual({ refused: "Shapes 11, 12 are the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock." });
     expect(withShapesChosen(step("pocket", [11, 14]), drawing())).toEqual({ refused: "Shape 14 is lost: the part as it stands has no such shape." });
     expect(withShapesChosen(step("contour", [15]), drawing())).toEqual({ refused: "Shape 15: its part is no longer in the drawing." });
   });
@@ -212,7 +212,7 @@ describe("clicking shapes into an open step, through the app's reducer", () => {
   it("refuses a part's shape in an inlay with a notice", () => {
     const inlay = step("vcarve");
     const state = reducer(opened([inlay]), { type: "clickRegion", id: 12 });
-    expect(state.notice?.text).toBe("Shape 12 is the model's: an inlay is for drawn shapes.");
+    expect(state.notice?.text).toBe("Shape 12 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock.");
     expect(state.project.steps[0].regionIds).toEqual([]);
   });
 });
@@ -268,16 +268,16 @@ describe("a step made from the shapes selected", () => {
     const made = newStepOn("drill", [12], drawing(), [], setup);
     expect("step" in made && tieOf(made.step)).toEqual({});
     expect(newStepOn("pocket", [0, 11], drawing(), [], setup)).toEqual({ refused: MIXED });
-    expect(newStepOn("vcarve", [11], drawing(), [], setup)).toEqual({ refused: "Shape 11 is the model's: an inlay is for drawn shapes." });
+    expect(newStepOn("vcarve", [11], drawing(), [], setup)).toEqual({ refused: "Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock." });
     expect(newStepOn("facing", [15], drawing(), [], setup)).toEqual({ refused: "Shape 15: its part is no longer in the drawing." });
   });
 });
 
 describe("a tied step in the list", () => {
   it("says it takes its heights from the model, and how many shapes or holes", () => {
-    expect(stepSummary(withTie(step("pocket", [11, 12]), {}), drawing())).toBe("Pocket, heights from the model, 2 shapes");
-    expect(stepSummary(withTie(step("drill", [12]), {}), drawing())).toBe("Drilling, heights from the model, 1 hole");
-    expect(stepSummary(withTie(step("chamfer", [11]), {}), drawing())).toBe("Chamfer or rounded edge, heights from the model, 1 shape");
+    expect(stepSummary(withTie(step("pocket", [11, 12]), {}), drawing())).toBe("Pocket, depths from the part, 2 shapes");
+    expect(stepSummary(withTie(step("drill", [12]), {}), drawing())).toBe("Drilling, depths from the part, 1 hole");
+    expect(stepSummary(withTie(step("chamfer", [11]), {}), drawing())).toBe("Chamfer or rounded edge, depths from the part, 1 shape");
     expect(stepSummary(step("pocket", [0]), drawing())).toMatch(/^Pocket \d+(\.\d+)? mm deep, 1 shape$/);
   });
 });

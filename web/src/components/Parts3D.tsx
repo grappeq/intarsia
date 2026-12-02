@@ -129,7 +129,7 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
 
   const note = broken ? "This browser cannot show 3D." : shownNote(models.length, showable, reading);
   return (
-    <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts of the models in it">
+    <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts in it">
       {note && <p className="parts-3d-note">{note}</p>}
     </div>
   );

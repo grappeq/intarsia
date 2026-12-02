@@ -10,6 +10,9 @@ import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
 import { cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
+import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
+import { useWorkOut } from "./Timeline";
+import { rapidLines } from "../model/rapid";
 
 export { partName, partsOf };
 
@@ -115,6 +118,29 @@ export function GenerateBar({ step, state }: { step: Step; state: OutputState })
   );
 }
 
+/** Said once under a step's files, where its cut is one the stock's list holds against a part and this card does not: where to see it. */
+function NotCheckedHere({ step }: { step: Step }) {
+  const { project, timeline } = useApp();
+  const dispatch = useDispatch();
+  const { busy, workOut } = useWorkOut();
+  if (!needsStockCheck(project, step.id)) return null;
+  const go = () => {
+    const to = stockAtStep(timeline, project, step.id);
+    if (to.work) {
+      dispatch({ type: "setStage", stage: "timeline" });
+      void workOut(to.at);
+    } else stockAtActions(to.at).forEach(dispatch);
+  };
+  return (
+    <p className="hint">
+      Not checked against the part here:{" "}
+      <button type="button" className="link" disabled={busy} onClick={go}>
+        see Stock, step by step
+      </button>
+    </p>
+  );
+}
+
 /** What was generated: each file with its checks, and how the two parts fit. */
 export function Results({ step, state }: { step: Step; state: OutputState }) {
   const { stage } = useApp();
@@ -152,9 +178,11 @@ export function Results({ step, state }: { step: Step; state: OutputState }) {
       {partsOf(step).map((part) => {
         const preview = mine.parts[part];
         return preview ? (
-          <PartCard key={part} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
+          <PartCard key={part} stepId={step.id} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
         ) : null;
       })}
+
+      <NotCheckedHere step={step} />
 
       {step.task.type === "vcarve" && (mine.fit || mine.fitErrors.length > 0) && (
         <section className="card">
@@ -200,8 +228,10 @@ function boardName(part: Part, step: Step): string {
 }
 
 /** One file as it came out: its checks, its numbers and its download. */
-function PartCard(props: { name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
+function PartCard(props: { stepId: string; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
+  const { project } = useApp();
+  const rapid = rapidLines(preview.problems, project, props.stepId);
   const { built } = preview;
   // The file's own warnings, and what its simulation found.
   const clean = cleanStatus(checkCount(fileChecks(built.warnings, preview.checks)));
@@ -219,7 +249,7 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
 
       {preview.problems.length > 0 ? (
         <div className="callout error" role="alert">
-          <p>The simulation found problems. Do not run this file.</p>
+          {rapid.length > 0 ? rapid.map((line) => <p key={line}>{line}</p>) : <p>The simulation found problems. Do not run this file.</p>}
           <ul>
             {preview.problems.map((p) => (
               <li key={`${p.line}${p.message}`}>
@@ -238,7 +268,7 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
         Download {name} file
       </button>
       <p className="hint file-name">
-        {built.fileName}, {built.stats.lines} lines, {fmt(Math.round(built.stats.cuttingLength) / 1000)} m of cutting. Run a new file above the board first: the app comes with no warranty.
+        {built.fileName}, {built.stats.lines} lines, {fmt(Math.round(built.stats.cuttingLength) / 1000)} m of cutting. Run a new file above the stock first: the app comes with no warranty.
       </p>
     </section>
   );

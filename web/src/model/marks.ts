@@ -15,5 +15,5 @@ export const CHECK_MARKS: Record<ModelCheck["kind"], string> = {
 /** What is said of a part whose model cannot be had, or nothing. */
 export function unreadMark(known: Known<unknown> | undefined): string {
   if (!known || "outlines" in known) return "";
-  return "missing" in known ? "STEP file not kept here" : "STEP file not read";
+  return "missing" in known ? "STEP file missing" : "STEP file not read";
 }

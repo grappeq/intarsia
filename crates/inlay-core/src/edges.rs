@@ -102,7 +102,7 @@ pub fn unreached_note(area: f64) -> String {
 
 pub fn sloped_note(count: usize) -> String {
     let faces = if count == 1 { "1 face".to_string() } else { format!("{count} faces") };
-    format!("Sloped or curved: {faces}, cut to the model later.")
+    format!("Sloped or curved: {faces}, cut to the part later.")
 }
 
 /// What a face is, as an edge.
@@ -1279,7 +1279,7 @@ mod tests {
             }
         }
         assert_eq!(unreached_note(790.4), "Not reached from above: 790 mm² of faces that look down or lie under what is higher.");
-        assert_eq!(sloped_note(12), "Sloped or curved: 12 faces, cut to the model later.");
+        assert_eq!(sloped_note(12), "Sloped or curved: 12 faces, cut to the part later.");
         assert_eq!(edge_in_part(2), "A bevel or rounding along part of an edge only: 2, not cut by a chamfer.");
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, isCutFree, kindOf } from "./noteKinds";
+import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, isCutFree, kindOf, splitChecks } from "./noteKinds";
 import { KINDS, OTHER } from "./BeforeCut";
 import { cleanStatus } from "./fileStatus";
 
@@ -37,6 +37,10 @@ const SAID_CHECKS: [string, string][] = [
   // What the simulation finds cut free, of the stock and of a board of its own (crates/inlay-core/src/sim/mod.rs, slice 4.0).
   ["One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.", "Cut free"],
   ["2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: they are loose once cut and can be thrown by the tool.", "Cut free"],
+  ['The part "bracket.step" is cut free, about 40 by 30 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.', "Cut free"],
+  ['The parts "a.step" and "b.step" are cut free together, about 40 by 30 mm, with its middle at X 25 Y 20 mm: they are loose once cut and can be thrown by the tool.', "Cut free"],
+  ['The part "a.step" is cut free, about 40 by 30 mm, with its middle at X 25 Y 20 mm: it is loose once cut and can be thrown by the tool. One more piece is cut free, about 3 by 2 mm, with its middle at X 1 Y 1 mm: it is loose once cut and can be thrown by the tool.', "Cut free"],
+  ['3 more pieces are cut free, the largest about 3 by 2 mm, with its middle at X 1 Y 1 mm: they are loose once cut and can be thrown by the tool.', "Cut free"],
   // A step tied to the model that cuts into a part, found as the stock is taken through the list (crates/inlay-core/src/timeline.rs, slice 4.2).
   ['Cuts into the part "block.step": up to 4 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².', "Cut into the part"],
   ['Cuts into the part "bracket "B".step": up to 0.07 mm deep, the deepest at X 2 Y 0.1 mm, over about 0.01 mm².', "Cut into the part"],
@@ -210,5 +214,89 @@ describe("the kind of a message of a step tied to the model", () => {
   it("does not take a drawn step's messages for a tied one's", () => {
     for (const [sentence, title] of SAID_CHECKS) expect(kindOf(sentence, CHECKS, OTHER_CHECK).title).toBe(title);
     for (const [sentence, title] of SAID_NOTES) expect(kindOf(sentence, NOTES, OTHER_NOTE).title).toBe(title);
+  });
+});
+
+describe("the checks written out as lines where there is room for them (Export)", () => {
+  const into = 'Cuts into the part "Block": up to 0.2 mm deep, the deepest at X 35.1 Y 13.2 mm, over about 12.29 mm².';
+  const freed = 'The part "Block" is cut free, about 40 by 30 mm, with its middle at X 25 Y 20 mm: it is loose once cut and can be thrown by the tool.';
+  const other = "An open line is left out: only a contour can run along it.";
+
+  it("are a cut into a part and a piece cut free; the rest stay marks", () => {
+    expect(splitChecks([other, into, freed])).toEqual({ lines: [into, freed], marks: [other] });
+    expect(splitChecks([other])).toEqual({ lines: [], marks: [other] });
+    expect(splitChecks([])).toEqual({ lines: [], marks: [] });
+  });
+
+  it("are found after a step's name too", () => {
+    expect(splitChecks([`Pocket: ${freed}`], ["Pocket"]).lines).toHaveLength(1);
+  });
+
+  it("have the cut free of every form said once as one check: a part, parts together, other pieces beside them", () => {
+    const together = 'The parts "a.step" and "b.step" are cut free together, about 40 by 30 mm, with its middle at X 25 Y 20 mm: they are loose once cut and can be thrown by the tool.';
+    const both = `${freed} One more piece is cut free, about 3 by 2 mm, with its middle at X 1 Y 1 mm: it is loose once cut and can be thrown by the tool.`;
+    for (const text of [freed, together, both, "One piece is cut free, about 3 by 2 mm, with its middle at X 1 Y 1 mm: it is loose once cut and can be thrown by the tool.", "3 pieces are cut free, the largest about 3 by 2 mm, with its middle at X 1 Y 1 mm on its board: they are loose once cut and can be thrown by the tool."]) {
+      expect(isCutFree(text), text).toBe(true);
+      expect(checkCount([text]), text).toBe(1);
+    }
+    expect(isCutFree("Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass.")).toBe(false);
+  });
+});
+
+describe("the cut free of every sentence the core writes, and of no other", () => {
+  const tail = "about 3 by 2 mm, with its middle at X 1 Y 1 mm: it is loose once cut and can be thrown by the tool.";
+  const said = [
+    `One piece is cut free, ${tail}`,
+    `3 pieces are cut free, the largest ${tail}`,
+    `The part "a.step" is cut free, ${tail}`,
+    `The parts "a" and "b" are cut free together, ${tail}`,
+    `The parts "a", "b" and "c" are cut free together, ${tail}`,
+    `A piece of the part "a.step" is cut free, ${tail}`,
+    `2 pieces of the part "a.step" are cut free, the largest ${tail}`,
+    `4 pieces of the parts "a" and "b" are cut free, the largest ${tail}`,
+    `The part "a" is cut free, ${tail} A piece of the part "b" is cut free, ${tail} One more piece is cut free, ${tail}`,
+    `The part "a" is cut free, ${tail} 3 more pieces are cut free, the largest ${tail}`,
+    `The part "Bracket \"B\"" is cut free, ${tail}`,
+  ];
+
+  it("are each a piece cut free, one check, also after a step's name", () => {
+    for (const text of said) {
+      expect(isCutFree(text), text).toBe(true);
+      expect(kindOf(bare(text), CHECKS, OTHER_CHECK).title, text).toBe("Cut free");
+      if (/^[A-Z]/.test(text)) expect(isCutFree(`Pocket: ${text}`), text).toBe(true);
+      expect(checkCount([text]), text).toBe(1);
+    }
+  });
+
+  it("is not any other sentence that has the words in it", () => {
+    for (const text of ["The tab is cut free, thin enough.", "A tab is cut free, so it holds nothing.", "Holding what the cut free, the tool stops.", `Part "a" is cut free, about 3 mm`, "Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass."]) {
+      expect(isCutFree(text), text).toBe(false);
+    }
+  });
+});
+
+describe("the cut free, word for word from the core's own tests (crates/inlay-core/src/timeline.rs)", () => {
+  const L = "it is loose once cut and can be thrown by the tool.";
+  const T = "they are loose once cut and can be thrown by the tool.";
+  const CORE = [
+    `The part "a.step" is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${L} 2 more pieces are cut free, the largest about 5 by 10 mm, with its middle at X 52.5 Y 5 mm: ${T}`,
+    `The part "b.step" is cut free, about 5 by 10 mm, with its middle at X 52.5 Y 5 mm: ${L} One more piece is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${L}`,
+    `The parts "a.step" and "b.step" are cut free together, about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${T}`,
+    `The parts "a", "b" and "c" are cut free together, about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${T}`,
+    `2 pieces of the part "a.step" are cut free, the largest about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${T} One more piece is cut free, about 3 by 10 mm, with its middle at X 61.5 Y 5 mm: ${L}`,
+    `A piece of the part "a.step" is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${L}`,
+    // A piece that is of several parts: "the parts" after "of", the singular and the plural after the same pattern.
+    `A piece of the parts "a.step" and "b.step" is cut free, about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${L}`,
+    `3 pieces of the parts "a.step", "b.step" and "c.step" are cut free, the largest about 40 by 10 mm, with its middle at X 20 Y 5 mm: ${T}`,
+    `One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: ${L}`,
+    `2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: ${T}`,
+  ];
+
+  it("are each one check named Cut free, a string of several of them too", () => {
+    for (const text of CORE) {
+      expect(isCutFree(text), text).toBe(true);
+      expect(kindOf(bare(text), CHECKS, OTHER_CHECK).title, text).toBe("Cut free");
+      expect(checkCount([text]), text).toBe(1);
+    }
   });
 });

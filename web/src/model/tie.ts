@@ -42,7 +42,7 @@ export function shapeKinds(design: Design): (region: DesignRegion) => ShapeIs {
 }
 
 /** What is said when a part's shapes and drawn shapes would be in one step. */
-export const MIXED = "Model shapes and drawn shapes: not in one operation.";
+export const MIXED = "The part's shapes and drawn shapes: not in one operation.";
 
 /** A shape chosen into a step: the step as it then is, or why it is not taken, in a line. */
 export type Chosen = { step: Step } | { refused: string };
@@ -66,7 +66,7 @@ export function chooseShape(step: Step, design: Design, id: number): Chosen {
   const regionIds = [...step.regionIds, id];
   if (is === "model") {
     if (region.feature?.lost) return { refused: `Shape ${id} is lost: the part as it stands has no such shape.` };
-    if (isInlayTask(step.task)) return { refused: `Shape ${id} is the model's: an inlay is for drawn shapes.` };
+    if (isInlayTask(step.task)) return { refused: `Shape ${id} is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock.` };
     if (!canTie(step.task)) return { step: { ...step, regionIds } };
     if (others.includes("drawn")) return { refused: MIXED };
     // The first shape ties the step; one made before this, on a part's shapes and not tied, stays as it is.
@@ -93,7 +93,7 @@ export function withShapesChosen(step: Step, design: Design | null, was?: Step):
   if (orphans.length > 0) return { refused: `${named(orphans)}: ${orphans.length === 1 ? "its" : "their"} part is no longer in the drawing.` };
   const lost = regions.filter((r) => kind(r) === "model" && r.feature?.lost).map((r) => r.id);
   if (lost.length > 0) return { refused: `${named(lost)} ${lost.length === 1 ? "is" : "are"} lost: the part as it stands has no such shape.` };
-  if (models.length > 0 && isInlayTask(step.task)) return { refused: `${named(models)} ${models.length === 1 ? "is" : "are"} the model's: an inlay is for drawn shapes.` };
+  if (models.length > 0 && isInlayTask(step.task)) return { refused: `${named(models)} ${models.length === 1 ? "is" : "are"} the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock.` };
   if (!canTie(step.task)) return { step };
   if (models.length > 0 && drawn.length > 0) return { refused: MIXED };
   const before = was && design ? design.regions.filter((r) => was.regionIds.includes(r.id)) : [];

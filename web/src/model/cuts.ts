@@ -132,7 +132,7 @@ export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design 
     const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
     const type = step.task.type;
     return {
-      heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "From · to, mm deep",
+      heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "mm below the top",
       rows: answer.cuts.map((cut) => {
         const feature = regions.get(cut.shape)?.feature;
         return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature));
@@ -177,4 +177,9 @@ export function sayingsByShape(texts: readonly string[], toolNames: readonly str
   const out = new Map<number, string[]>();
   for (const text of texts) for (const id of shapesNamed(text, toolNames)) out.set(id, [...(out.get(id) ?? []), text]);
   return out;
+}
+
+/** The heading over a step's rows: depths from the part, but a chamfer's rows are edges, which are no depths. */
+export function cutsHeading(type: string, parts: readonly string[]): string {
+  return `${type === "chamfer" ? "Edges" : "Depths"} from ${parts.length > 0 ? parts.map((name) => `"${name}"`).join(" and ") : "the part"}.`;
 }

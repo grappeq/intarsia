@@ -14528,7 +14528,7 @@ pub(crate) mod tests {
         p.steps.iter_mut().find(|s| s.id == "m-drill").unwrap().region_ids.push(16);
         let said = build(&p, "m-drill", Part::Pocket).unwrap_err();
         assert_eq!(said.len(), 1, "{said:?}");
-        assert!(said[0].contains("not in the model's new file (shape 16)"));
+        assert!(said[0].contains("not in the part's new STEP file (shape 16)"));
         let ids = vec!["m-drill".to_string()];
         assert!(build_combined(&p, &ids).is_err());
     }
@@ -15596,12 +15596,12 @@ pub(crate) mod tests {
         let said = build(&p, "m-lost", Part::Pocket).unwrap_err();
         assert_eq!(
             said,
-            ["1 of its shapes is not in the model's new file (shape 16): take it out, or choose another."]
+            ["1 of its shapes is not in the part's new STEP file (shape 16): take it out, or choose another."]
         );
         let mut mixed = p.clone();
         mixed.steps.iter_mut().find(|s| s.id == "m-contour").unwrap().region_ids.push(0);
         assert!(build(&mixed, "m-contour", Part::Pocket).unwrap_err()[0]
-            .starts_with("Model shapes and drawn shapes: not in one operation."));
+            .starts_with("The part's shapes and drawn shapes: not in one operation."));
         let mut thin = p.clone();
         thin.base.thickness = 5.0;
         assert!(build(&thin, "m-pocket", Part::Pocket).unwrap_err()[0]
@@ -16932,7 +16932,7 @@ pub(crate) mod tests {
             let said = build(&p, "j1", part).unwrap_err();
             assert_eq!(
                 said,
-                ["Shape 11 is the model's: an inlay is for drawn shapes. Draw it over the part, as on any stock."]
+                ["Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock."]
             );
         }
         // An operation that is not tied, on a part that does not fit.
