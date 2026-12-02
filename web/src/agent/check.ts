@@ -4,6 +4,7 @@
 import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { AGAINST_COLOURS, againstColour, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
+import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
 
@@ -19,9 +20,12 @@ export const OVERLAPS_MOST = 10;
 export const AGAINST_MEANING =
   "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of wood left above the part, or a depth cut below it. A step tied to the model that took wood out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Wood left is no error by itself: it is wood no step has cut yet. Wood left on sloped or curved faces cannot be cut yet. Held means the part is still joined to the stock by wood there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; woodStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Wood cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
 
-/** What a name is, of a part: from the check's own list first, else from the design. One way for every answer. */
+/**
+ * What a part is called in an answer: its name, and where it lies where another part of the project has the same name (two copies of
+ * one file on a board). One way for every answer.
+ */
 function modelName(result: StockTimeline | null, project: Project, id: number): string {
-  return result?.models?.find((m) => m.model === id)?.name ?? project.design?.models?.find((m) => m.id === id)?.name ?? `model ${id}`;
+  return partWords((project.design?.models ?? []) as Named[], id, result?.models?.find((m) => m.model === id)?.name ?? `model ${id}`);
 }
 
 /** A difference with where it is: mm, the centre of its deepest cell in the drawing's millimetres, and the area it covers, mm². Null where there is none. */
@@ -147,13 +151,13 @@ export function describeAgainst(result: StockTimeline, project: Project) {
     smallestDifference: smallest,
     againstModels: models.map((part) => {
       if (typeof part.unchecked === "string") {
-        return { model: part.model, name: part.name, checked: false, why: whyKind(part.why) ?? "unchecked", says: part.unchecked };
+        return { model: part.model, name: modelName(result, project, part.model), checked: false, why: whyKind(part.why) ?? "unchecked", says: part.unchecked };
       }
       const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(part.model));
       const standing = unaccountedCut(part, smallest);
       return {
         model: part.model,
-        name: part.name,
+        name: modelName(result, project, part.model),
         checked: true,
         says: said(part, project, smallest),
         leftOnLevelFaces: foundAs(part.end?.left),
@@ -196,6 +200,24 @@ export function describeHeldAt(result: StockTimeline, project: Project, at: numb
       says: heldSays(a.held, a.cutInto),
       ...heldAs(a.held),
       cutIntoByThisStep: foundAs(a.cutInto),
+      ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
+    })),
+  };
+}
+
+/**
+ * What the last step of the list itself took out of each part, and whether that step is tied to the model: what `heldAtThisPoint` has
+ * besides what the end of the list has, said under a name that says so. Nothing for the fresh stock or an older core.
+ */
+export function describeLastStep(result: StockTimeline, project: Project, at: number) {
+  const step = at > 0 ? result.steps[at - 1] : undefined;
+  if (!step?.against) return {};
+  return {
+    lastStepTook: step.against.map((a) => ({
+      model: a.model,
+      name: modelName(result, project, a.model),
+      step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
+      tookOutOfThePart: foundAs(a.cutInto),
       ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
     })),
   };

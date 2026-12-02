@@ -117,7 +117,7 @@ import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
-import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, whyNoColours } from "./check";
+import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, describeLastStep, whyNoColours } from "./check";
 import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { object, problemWith, type Schema } from "./schema";
 
@@ -2663,7 +2663,7 @@ export const COMMANDS: Command[] = [
     name: "stock_render",
     title: "Picture of the cut wood",
     description:
-      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours (blue wood left, violet wood left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step) or says why none is drawn.",
+      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does, and `lastStepTook`, what the last step took out of each part; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours (blue wood left, violet wood left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step) or says why none is drawn.",
     inputSchema: object({
       at: { type: "integer", minimum: 0 },
       stepId: { type: "string" },
@@ -2768,7 +2768,8 @@ export const COMMANDS: Command[] = [
           : (result.models?.length ?? 0) > 0
             ? { againstModelsNote: `The numbers for how the stock differs from each part at the end of the list come with timeline_build, or with stock_render at ${result.steps.length}.` }
             : {}),
-        ...describeHeldAt(result, timeline.project, at),
+        // At the end of the list the numbers are those of `againstModels`: only what the last step itself took is added.
+        ...(end ? describeLastStep(result, timeline.project, at) : describeHeldAt(result, timeline.project, at)),
         deepest: r3(-picture.lowest),
         ...(picture.through ? { cutThrough: true } : {}),
         standsAbove: r3(Math.max(0, picture.highest)),

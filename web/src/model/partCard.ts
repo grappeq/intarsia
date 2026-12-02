@@ -8,6 +8,7 @@ import type { Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeli
 import { pickable } from "../state/layers";
 import type { Action } from "../state/store";
 import { hasAgainst } from "./againstSeen";
+import { partWords, type Named } from "./partName";
 import { smallestSaid } from "./smallest";
 
 /** Where a click on a line leads: the stock at a point of the list, with the colours on where there are any, or shapes lit in the drawing. */
@@ -173,16 +174,22 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   // The parts that hold the same wood, in one line.
   const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(model.id));
   if (overlaps.length > 0) {
+    // The parts as the project had them: two of one name are told apart by where each lies.
+    const placed = (timeline.project.design?.models ?? []) as Named[];
     const named = overlaps.map((o) => {
       const other = o.models[0] === model.id ? o.models[1] : o.models[0];
-      return { name: timeline.project.design?.models?.find((m) => m.id === other)?.name, area: o.area, at: o.at };
+      return {
+        short: partWords(placed, other, "another part", quoted),
+        whole: partWords(placed, other, "another part", (n) => quoted(n, false)),
+        area: o.area,
+        at: o.at,
+      };
     });
-    const label = (n: { name?: string }) => (n.name !== undefined ? quoted(n.name) : "another part");
     lines.push({
       key: "overlap",
       tone: "check",
-      text: overlaps.length === 1 ? `Overlaps ${label(named[0])}: ${area(named[0].area)}` : `Overlaps ${overlaps.length} parts`,
-      title: `Holds the same wood as ${named.map((n) => `${n.name !== undefined ? quoted(n.name, false) : "another part"}, about ${area(n.area)}${usable(n.at?.[0]) && usable(n.at?.[1]) ? ` near X ${n.at[0].toFixed(1)} Y ${n.at[1].toFixed(1)} mm` : ""}`).join("; ")}. Each is held to the stock on its own.`,
+      text: overlaps.length === 1 ? `Overlaps ${named[0].short}: ${area(named[0].area)}` : `Overlaps ${overlaps.length} parts`,
+      title: `Holds the same wood as ${named.map((n) => `${n.whole}, about ${area(n.area)}${usable(n.at?.[0]) && usable(n.at?.[1]) ? ` near X ${n.at[0].toFixed(1)} Y ${n.at[1].toFixed(1)} mm` : ""}`).join("; ")}. Each is held to the stock on its own.`,
     });
   }
   if (lines.length === 0) lines.push({ key: "none", tone: "quiet", text: "The stock is as the model has it", title: `Nothing differs by ${depth(smallest)} mm or more.` });
