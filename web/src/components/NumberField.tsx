@@ -24,6 +24,8 @@ interface Props {
   deferred?: boolean;
   /** Shown, and not to be typed in: there is nothing for the number to be of. */
   disabled?: boolean;
+  /** Shown and to be read, and not to be typed in: the number is what it is, as a part's size is. */
+  readOnly?: boolean;
   /** Told when the field gets and loses the cursor, for a drawing that marks what the number moves. */
   onFocusChange?: (focused: boolean) => void;
 }
@@ -32,7 +34,7 @@ interface Props {
  * A number input that only reports complete, in-range numbers. While the text
  * is not a usable number the field is marked invalid and the last good value stays.
  */
-export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, help, deferred, disabled, onFocusChange }: Props) {
+export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, help, deferred, disabled, readOnly, onFocusChange }: Props) {
   const id = useId();
   const unusable = (n: number) => Number.isNaN(n) || n < min || n > max || (whole === true && !Number.isInteger(n));
   const [text, setText] = useState(value === undefined ? "" : fmt(value));
@@ -96,6 +98,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
           value={text}
           aria-invalid={invalid}
           disabled={disabled}
+          readOnly={readOnly}
           onChange={(e) => change(e.target.value)}
           onFocus={onFocusChange && (() => onFocusChange(true))}
           onBlur={() => {

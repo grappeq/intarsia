@@ -634,6 +634,15 @@ input[aria-invalid="true"] {
 .models .held > path:first-child {
   stroke-dasharray: 4 3;
 }
+/* A part selected in Edit: drawn in the colour of the selection, with its name and size. */
+.models .picked > path:first-child {
+  fill: color-mix(in srgb, var(--select) 18%, transparent);
+  stroke: var(--select);
+  stroke-width: 2px;
+}
+.models .picked text {
+  fill: var(--select);
+}
 /* The stock in 3D with the parts in it, in place of the drawing. */
 .parts-3d {
   position: absolute;
@@ -3860,6 +3869,11 @@ details.toolset[open] > summary {
 .tool-row.numbers .anchor {
   grid-template-columns: repeat(3, 10px);
   grid-auto-rows: 10px;
+}
+/* Z of a part is of its top, middle or bottom: three points one above the other. */
+.tool-row.numbers .anchor.z-anchor {
+  grid-template-columns: 10px;
+  align-self: center;
 }
 
 .draw .outline.break {

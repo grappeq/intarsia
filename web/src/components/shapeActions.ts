@@ -1,6 +1,7 @@
 import type { Design, Project } from "../core/types";
 import { duplicateShapes, emptiedSteps, heldByPart, keepOnly, moveToLayer, removeShapes } from "../state/arrange";
 import { addLayer, layerOf, shapesOn } from "../state/layers";
+import { partsIn } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
 
 /** Board left around the shapes that are kept by "Keep only", mm. */
@@ -12,7 +13,7 @@ const KEEP_MARGIN = 5;
  * menu a right click opens and from the list of layers.
  */
 export function useShapeActions(design: Design) {
-  const { project, selection, activeStepId } = useApp();
+  const { project, selection, selectedParts, activeStepId } = useApp();
   const dispatch = useDispatch();
 
   const editProject = (update: (p: Project) => Project, select?: number[], layer?: number) => dispatch({ type: "editDrawing", update, select, layer });
@@ -24,9 +25,11 @@ export function useShapeActions(design: Design) {
   const held = heldByPart(design);
   const drawn = design.regions.filter((r) => !held(r));
   const everything = selection.length === drawn.length;
+  // The parts selected beside the shapes: copying and deleting are not for them here yet, and Keep only is for drawn shapes.
+  const parts = partsIn(design, selectedParts).length;
 
   const remove = () => {
-    if (none) return;
+    if (none || parts > 0) return;
     if (everything) return say("This would leave the stock without shapes. To start over, replace the drawing.");
     const inUse = new Set(project.steps.flatMap((j) => j.regionIds));
     const used = selection.filter((id) => inUse.has(id)).length;
@@ -40,13 +43,13 @@ export function useShapeActions(design: Design) {
   };
 
   const duplicate = () => {
-    if (none) return;
+    if (none || parts > 0) return;
     const copy = duplicateShapes(design, selection, 5 / design.scale);
     editProject((p) => ({ ...p, design: copy.design }), copy.ids);
   };
 
   const keep = () => {
-    if (none || everything) return;
+    if (none || everything || parts > 0) return;
     const kept = selection;
     const others = drawn.length - kept.length;
     const emptied = emptiedSteps(
@@ -87,5 +90,5 @@ export function useShapeActions(design: Design) {
   const chosen = new Set(selection);
   const selectedOn = new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf));
 
-  return { none, count, everything, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
+  return { none, count, everything, parts, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
 }

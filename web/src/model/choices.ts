@@ -36,13 +36,6 @@ export function newJobHint(design: Pick<Design, "regions" | "models">, selection
   return `${selection.length} shape${selection.length === 1 ? "" : "s"} selected. Choose what to make from ${selection.length === 1 ? "it" : "them"}:`;
 }
 
-/** What a click on a part's shape says while the drawing is edited: it cannot be moved, resized or deleted by hand. Null for a drawn shape or none. */
-export const PART_SHAPE_CLICK = "This shape is the part's: move the part to move it.";
-export function partShapeClick(design: Pick<Design, "regions">, id: number | null): string | null {
-  if (id === null) return null;
-  return design.regions.find((r) => r.id === id)?.feature !== undefined ? PART_SHAPE_CLICK : null;
-}
-
 /** Whether a step's own file is one the stock's list checks against a part, and its own card is not: it has depths from a part, or its shapes lie over a part's box. */
 export function needsStockCheck(project: Pick<Project, "steps" | "design">, stepId: string): boolean {
   const step = project.steps.find((s) => s.id === stepId);
