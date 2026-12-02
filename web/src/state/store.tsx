@@ -41,6 +41,7 @@ import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
+import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape } from "../model/tie";
 import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import {
@@ -121,8 +122,13 @@ export interface AppState {
   restore: Restore | null;
   /** The point of the list an address named before the stock was worked out: shown once it is. */
   stockAt: number | null;
-  /** Regions picked for a new inlay. */
+  /** Regions picked for a new inlay; while the drawing is edited, the drawn shapes selected. */
   selection: number[];
+  /**
+   * While the drawing is edited, the parts selected beside the shapes, by their models' ids: a part is selected as a whole, and its
+   * shapes are never in `selection` then. Empty while shapes are picked: there a click picks one of a part's shapes.
+   */
+  selectedParts: number[];
   /** The inlay being edited; region clicks then add to or remove from it. */
   activeStepId: string | null;
   importReport: ImportReport | null;
@@ -228,7 +234,13 @@ export type Action =
   | { type: "goTo"; route: Route; rebuild?: boolean }
   | { type: "restored" }
   | { type: "clickRegion"; id: number; add?: boolean }
-  | { type: "setSelection"; ids: number[] }
+  /** A click on a part, its outline or its name, while the drawing is edited: it is selected as a whole; with `add`, added or taken away. */
+  | { type: "clickPart"; id: number; add?: boolean }
+  /**
+   * Makes the selection these shapes, and while the drawing is edited these parts: a part's shape among `ids` stands for its part
+   * then. Without `parts`, no part but those.
+   */
+  | { type: "setSelection"; ids: number[]; parts?: number[] }
   | { type: "setActiveStep"; id: string | null }
   | {
       type: "setImportReport";
@@ -254,13 +266,17 @@ export type Action =
   | { type: "setArranging"; on: boolean }
   | { type: "setDrawTool"; tool: DrawTool | null }
   | { type: "setDrawOptions"; options: DrawOptions }
-  /** Changes the drawing, as one step to undo. `select` are the shapes selected afterwards; `layer` becomes the active layer. */
+  /**
+   * Changes the drawing, as one step to undo. `select` are the shapes selected afterwards and `selectParts` the parts, while the
+   * drawing is edited: with either, the selection is those and no more. `layer` becomes the active layer.
+   */
   | {
       type: "editDrawing";
       update: (project: Project) => Project;
       tag?: string;
       at?: number;
       select?: number[];
+      selectParts?: number[];
       layer?: number;
     }
   | { type: "setActiveLayer"; id: number }
@@ -290,6 +306,7 @@ export const initial: AppState = {
   restore: null,
   stockAt: null,
   selection: [],
+  selectedParts: [],
   activeStepId: null,
   importReport: null,
   importAgain: null,
@@ -398,6 +415,7 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         project: relinkTools(normalised(action.project), state.tools),
         selection: [],
+        selectedParts: [],
         activeStepId: null,
         importReport: action.importReport ?? null,
         importAgain: null,
@@ -475,6 +493,7 @@ function step(state: AppState, action: Action): AppState {
       return {
         ...next,
         selection: opened ? [] : next.selection,
+        selectedParts: opened ? [] : next.selectedParts,
         arranging: opened && next.activeStepId ? false : next.arranging,
         drawTool: opened && next.activeStepId ? null : next.drawTool,
       };
@@ -483,12 +502,16 @@ function step(state: AppState, action: Action): AppState {
       return { ...state, restore: null };
     case "clickRegion":
       return clickRegion(state, action.id, action.add ?? false);
+    case "clickPart":
+      return clickPart(state, action.id, action.add ?? false);
     case "setSelection": {
+      const design = state.project.design;
       // Shapes on a hidden layer are not picked, nor those on a locked one while the drawing is edited.
-      const can = state.project.design
-        ? pickable(state.project.design, state.arranging)
-        : () => true;
-      return { ...state, selection: action.ids.filter(can) };
+      const can = design ? pickable(design, state.arranging) : () => true;
+      // While the drawing is edited a part's shapes stand for their part; while shapes are picked they are shapes like any other.
+      if (!state.arranging || !design) return { ...state, selection: action.ids.filter(can), selectedParts: [] };
+      const split = splitShapes(design, action.ids);
+      return { ...state, selection: split.shapes.filter(can), selectedParts: partsKept(design, [...(action.parts ?? []), ...split.parts]) };
     }
     case "setActiveLayer":
       return { ...state, activeLayer: action.id };
@@ -498,6 +521,7 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         activeStepId: action.id,
         selection: [],
+        selectedParts: [],
         restore: null,
         stage:
           action.id === null && state.stage === "timeline"
@@ -570,6 +594,7 @@ function step(state: AppState, action: Action): AppState {
         timelineAt: at,
         activeStepId: step?.id ?? null,
         selection: [],
+        selectedParts: [],
       };
     }
     case "addDrawing": {
@@ -584,6 +609,7 @@ function step(state: AppState, action: Action): AppState {
             steps: action.replace ? [] : state.project.steps,
           },
           selection: [],
+          selectedParts: [],
           activeStepId: null,
           output: null,
           timeline: null,
@@ -607,6 +633,7 @@ function step(state: AppState, action: Action): AppState {
         redo: [],
         lastEdit: null,
         selection: ids,
+        selectedParts: [],
         activeStepId: null,
         stage: "drawing",
         view: "design",
@@ -620,6 +647,7 @@ function step(state: AppState, action: Action): AppState {
         arranging: action.on,
         drawTool: null,
         selection: [],
+        selectedParts: [],
         activeStepId: null,
         stage: "drawing",
         lastEdit: null,
@@ -630,6 +658,7 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         drawTool: action.tool,
         selection: action.tool ? [] : state.selection,
+        selectedParts: action.tool ? [] : state.selectedParts,
         lastEdit: null,
       };
     case "setDrawOptions":
@@ -649,15 +678,19 @@ function step(state: AppState, action: Action): AppState {
       const can = project.design
         ? pickable(project.design, state.arranging)
         : () => true;
+      // Either named, the selection is what is named; neither, it is what it was, but for what is gone or hidden.
+      const named = action.select !== undefined || action.selectParts !== undefined;
+      const parts = named ? (action.selectParts ?? []) : state.selectedParts;
       return withSnapshots({
         ...state,
         project,
         undo: folds ? state.undo : [...state.undo.slice(-49), state.project],
         redo: [],
         lastEdit: action.tag !== undefined ? { tag: action.tag, at } : null,
-        selection: (action.select ?? state.selection).filter(
+        selection: (named ? (action.select ?? []) : state.selection).filter(
           (id) => left.has(id) && can(id),
         ),
+        selectedParts: state.arranging ? partsKept(project.design, parts) : [],
         activeLayer: action.layer ?? state.activeLayer,
       });
     }
@@ -693,6 +726,7 @@ function step(state: AppState, action: Action): AppState {
             other.design?.regions.some((r) => r.id === id) &&
             (!other.design || pickable(other.design, state.arranging)(id)),
         ),
+        selectedParts: partsKept(other.design, state.selectedParts),
       });
     }
   }
@@ -737,8 +771,11 @@ function normalised(project: Project): Project {
 
 function clickRegion(state: AppState, id: number, add: boolean): AppState {
   if (state.arranging && state.project.design) {
+    // A part's shape is not to be had by itself: a click on it is a click on its part.
+    const part = partOfShape(state.project.design, id);
+    if (part !== null) return clickPart(state, part, add);
     // One outline is picked, without what lies inside it.
-    if (!add) return { ...state, selection: [id] };
+    if (!add) return { ...state, selection: [id], selectedParts: [] };
     return {
       ...state,
       selection: state.selection.includes(id)
@@ -797,6 +834,15 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     ? state.selection.filter((r) => r !== id)
     : [...state.selection, id];
   return { ...state, selection };
+}
+
+/** A part clicked while the drawing is edited: selected alone, or with `add` added to the selection or taken out of it. Not a part on a hidden layer. */
+function clickPart(state: AppState, id: number, add: boolean): AppState {
+  const design = state.project.design;
+  if (!state.arranging || !design || !partPickable(design, id)) return state;
+  if (!add) return { ...state, selection: [], selectedParts: [id] };
+  const had = state.selectedParts.includes(id);
+  return { ...state, selectedParts: had ? state.selectedParts.filter((one) => one !== id) : [...state.selectedParts, id] };
 }
 
 /** Whether the tool list is still the one read at start: it is written only once it is changed here. */

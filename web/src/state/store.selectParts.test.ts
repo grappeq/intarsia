@@ -1,0 +1,152 @@
+// Selecting parts in Edit: a part is selected as a whole, beside drawn shapes, and lets go where it is gone or hidden. Picking
+// shapes for a step is as it was: there a part's shape is a shape.
+
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
+
+import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
+import { removeModel } from "../model/place";
+import { changeLayer } from "./layers";
+import { moveSelection } from "./arrangeParts";
+import { newProject } from "./model";
+import { initial as start, reducer, type Action, type AppState } from "./store";
+
+const FP = "a".repeat(64);
+const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+];
+const partShape = (id: number, model: number, ring: Ring, layer: number): DesignRegion => ({ id, layer, outer: ring, holes: [], feature: { model, key: `k${id}`, kind: "area", floor: 2 } });
+const bracket: PlacedModel = { id: 1, fingerprint: FP, name: "bracket.step", up: "+z", at: [20, 30], size: [40, 20, 6] };
+const plate: PlacedModel = { id: 2, fingerprint: FP, name: "plate.step", up: "+z", at: [100, 10], size: [30, 30, 4] };
+
+/** A drawn square (1) and a drawn square (4), the bracket with its shapes (2, 3) on its locked layer, and the plate without shapes. */
+function drawing(): Design {
+  return {
+    sourceName: "test.svg",
+    width: 200,
+    height: 100,
+    scale: 1,
+    mirror: false,
+    layers: [{ id: 0, name: "Layer 1" }, { id: 1, name: "bracket.step", locked: true, model: 1 }],
+    regions: [{ id: 1, outer: square(0, 0, 10, 10), holes: [] }, partShape(2, 1, square(20, 30, 60, 50), 1), partShape(3, 1, square(25, 35, 30, 40), 1), { id: 4, outer: square(150, 50, 160, 60), holes: [] }],
+    models: [bracket, plate],
+  };
+}
+
+function opened(arranging = true): AppState {
+  const project: Project = { ...newProject("Bracket"), design: drawing() };
+  const loaded = reducer(start, {
+    type: "loaded", tools: [], lists: {}, home: "browser", machine: start.machine, defaults: start.defaults,
+    project, projects: [], folders: [], route: null,
+  } as Action);
+  return arranging ? reducer(loaded, { type: "setArranging", on: true }) : loaded;
+}
+const run = (state: AppState, ...actions: Action[]) => actions.reduce(reducer, state);
+const picked = (state: AppState) => ({ shapes: state.selection, parts: state.selectedParts });
+
+describe("a click while the drawing is edited", () => {
+  it("on a part's shape selects the part as a whole, and none of its shapes", () => {
+    expect(picked(run(opened(), { type: "clickRegion", id: 3 }))).toEqual({ shapes: [], parts: [1] });
+  });
+
+  it("on a part, its outline or its name, selects it alone; on a drawn shape, the shape alone", () => {
+    const state = run(opened(), { type: "clickRegion", id: 1 }, { type: "clickPart", id: 2 });
+    expect(picked(state)).toEqual({ shapes: [], parts: [2] });
+    expect(picked(run(state, { type: "clickRegion", id: 4 }))).toEqual({ shapes: [4], parts: [] });
+  });
+
+  it("with Shift adds a part to shapes and parts, and takes it away again", () => {
+    const state = run(opened(), { type: "clickRegion", id: 1 }, { type: "clickRegion", id: 2, add: true }, { type: "clickPart", id: 2, add: true });
+    expect(picked(state)).toEqual({ shapes: [1], parts: [1, 2] });
+    expect(picked(run(state, { type: "clickRegion", id: 3, add: true }))).toEqual({ shapes: [1], parts: [2] });
+    expect(picked(run(state, { type: "clickRegion", id: 4, add: true }))).toEqual({ shapes: [1, 4], parts: [1, 2] });
+  });
+
+  it("does not pick a part on a hidden layer, nor one that is not in the drawing", () => {
+    const hidden = run(opened(), { type: "editDrawing", update: (p) => ({ ...p, design: changeLayer(p.design!, 1, { hidden: true }) }) });
+    expect(run(hidden, { type: "clickPart", id: 1 })).toBe(hidden);
+    expect(run(opened(), { type: "clickPart", id: 9 }).selectedParts).toEqual([]);
+  });
+});
+
+describe("a click while shapes are picked", () => {
+  it("picks one of a part's shapes, as it did, and never a part", () => {
+    const state = opened(false);
+    expect(picked(run(state, { type: "clickRegion", id: 3 }))).toEqual({ shapes: [3], parts: [] });
+    expect(run(state, { type: "clickPart", id: 1 })).toBe(state);
+    expect(picked(run(state, { type: "setSelection", ids: [2, 3], parts: [1] }))).toEqual({ shapes: [2, 3], parts: [] });
+  });
+});
+
+describe("setting the selection while the drawing is edited", () => {
+  it("takes a part for its shapes, with the parts named, and leaves out what is gone", () => {
+    expect(picked(run(opened(), { type: "setSelection", ids: [1, 2, 3, 4], parts: [2, 9] }))).toEqual({ shapes: [1, 4], parts: [2, 1] });
+  });
+
+  it("without parts named, selects no part but those of the shapes", () => {
+    const state = run(opened(), { type: "clickPart", id: 2 });
+    expect(picked(run(state, { type: "setSelection", ids: [] }))).toEqual({ shapes: [], parts: [] });
+    expect(picked(run(state, { type: "setSelection", ids: [1] }))).toEqual({ shapes: [1], parts: [] });
+  });
+});
+
+describe("the parts selected", () => {
+  const withParts = () => run(opened(), { type: "clickRegion", id: 1 }, { type: "clickPart", id: 1, add: true }, { type: "clickPart", id: 2, add: true });
+
+  it("are let go of where the selection is: leaving Edit, a drawing tool, opening a step or a project", () => {
+    expect(run(withParts(), { type: "setArranging", on: false }).selectedParts).toEqual([]);
+    expect(run(withParts(), { type: "setArranging", on: true }).selectedParts).toEqual([]);
+    expect(run(withParts(), { type: "setDrawTool", tool: "rectangle" }).selectedParts).toEqual([]);
+    expect(run(withParts(), { type: "setDrawTool", tool: null }).selectedParts).toEqual([1, 2]);
+    expect(run(withParts(), { type: "setActiveStep", id: null }).selectedParts).toEqual([]);
+    expect(run(withParts(), { type: "openProject", project: { ...newProject("Other"), design: drawing() } }).selectedParts).toEqual([]);
+  });
+
+  it("stay through a change of the drawing, but for a part taken away or hidden", () => {
+    const state = withParts();
+    const moved = run(state, { type: "editDrawing", update: (p) => ({ ...p, design: moveSelection(p.design!, [1], [1, 2], 5, 5) }) });
+    expect(picked(moved)).toEqual({ shapes: [1], parts: [1, 2] });
+    expect(run(moved, { type: "editDrawing", update: (p) => removeModel(p, 1) }).selectedParts).toEqual([2]);
+    expect(run(moved, { type: "editDrawing", update: (p) => ({ ...p, design: changeLayer(p.design!, 1, { hidden: true }) }) }).selectedParts).toEqual([2]);
+  });
+
+  it("are what a change names, when it names a selection", () => {
+    const state = withParts();
+    const edit = (extra: Partial<Extract<Action, { type: "editDrawing" }>>) => run(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 300 } }), ...extra });
+    expect(picked(edit({ select: [4] }))).toEqual({ shapes: [4], parts: [] });
+    expect(picked(edit({ selectParts: [2] }))).toEqual({ shapes: [], parts: [2] });
+    expect(picked(edit({ select: [1], selectParts: [1, 9] }))).toEqual({ shapes: [1], parts: [1] });
+  });
+
+  it("move with their shapes as one step, which undo takes back and redo makes again, keeping them selected", () => {
+    const state = withParts();
+    const moved = run(state, { type: "editDrawing", update: (p) => ({ ...p, design: moveSelection(p.design!, state.selection, state.selectedParts, 10, 0) }) });
+    expect(moved.undo.length).toBe(state.undo.length + 1);
+    expect(moved.project.design!.models![0].at).toEqual([30, 30]);
+    expect(moved.project.design!.regions.find((r) => r.id === 2)!.outer[0]).toEqual([30, 30]);
+    const back = run(moved, { type: "undoDrawing" });
+    expect(back.project.design!.models![0].at).toEqual([20, 30]);
+    expect(back.project.design!.regions.find((r) => r.id === 1)!.outer[0]).toEqual([0, 0]);
+    expect(picked(back)).toEqual({ shapes: [1], parts: [1, 2] });
+    expect(run(back, { type: "redoDrawing" }).project.design!.models![0].at).toEqual([30, 30]);
+  });
+
+  it("let go on undo and redo of a part that is not in the drawing there", () => {
+    const state = run(opened(), { type: "editDrawing", update: (p) => removeModel(p, 1) });
+    const back = run(state, { type: "undoDrawing" }, { type: "clickPart", id: 1 }, { type: "clickPart", id: 2, add: true });
+    expect(back.selectedParts).toEqual([1, 2]);
+    expect(run(back, { type: "redoDrawing" }).selectedParts).toEqual([2]);
+  });
+
+  it("are folded with the shapes into one step of nudges", () => {
+    const state = withParts();
+    const nudge = (at: number): Action => ({ type: "editDrawing", tag: "nudge", at, update: (p) => ({ ...p, design: moveSelection(p.design!, [1], [1, 2], 1, 0) }) });
+    const nudged = run(state, nudge(1000), nudge(1100), nudge(1200));
+    expect(nudged.undo.length).toBe(state.undo.length + 1);
+    expect(nudged.project.design!.models!.map((m) => m.at[0])).toEqual([23, 103]);
+  });
+});

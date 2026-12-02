@@ -163,6 +163,21 @@ const ARRANGE_ICONS = {
       <rect x="11.5" y="6.5" width="4" height="7" rx="1" fill="currentColor" fillOpacity="0.3" />
     </>
   ),
+  // The stock seen from the side, with a part in it: its top on the stock's top, or its bottom on the stock's bottom.
+  flushTop: (
+    <>
+      <path d="M2 4h16" />
+      <path d="M2 4v12h16V4" strokeOpacity="0.5" />
+      <rect x="6.5" y="4" width="7" height="6" rx="0.5" fill="currentColor" fillOpacity="0.3" />
+    </>
+  ),
+  sitBottom: (
+    <>
+      <path d="M2 16h16" />
+      <path d="M2 16V4h16v12" strokeOpacity="0.5" />
+      <rect x="6.5" y="10" width="7" height="6" rx="0.5" fill="currentColor" fillOpacity="0.3" />
+    </>
+  ),
   copy: (
     <>
       <rect x="7" y="7" width="10" height="10" rx="1.5" />

@@ -8,6 +8,7 @@ import { LAYER_COLORS, LAYER_COLOR_NAMES, activeLayerOf, addLayer, changeLayer, 
 import { useApp, useDispatch } from "../state/store";
 import { ToolIcon } from "./icons";
 import { useShapeActions } from "./shapeActions";
+import { partGreyed, partsIn } from "../state/arrangeParts";
 import { Grip, useSortable } from "./sortable";
 
 /**
@@ -113,7 +114,7 @@ function MoveToLayerItems({ design, done }: { design: Design; done: () => void }
 
 /** The toolbar's button that puts the selected shapes on another layer. */
 export function MoveToLayerButton({ design }: { design: Design }) {
-  const { selection } = useApp();
+  const { selection, selectedParts } = useApp();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const back = () => focusSoon(() => wrap.current?.querySelector("button"));
@@ -122,9 +123,11 @@ export function MoveToLayerButton({ design }: { design: Design }) {
     if (byKey) back();
   });
   const none = selection.length === 0;
+  // With parts alone selected there is nothing to move: a part stays on its own layer. With drawn shapes beside them, those move.
+  const title = (none && partsIn(design, selectedParts).length > 0 && partGreyed(0, selectedParts.length).toLayer) || "Move to layer";
   return (
     <span className="tool-menu" ref={wrap}>
-      <button type="button" className="tool" disabled={none} aria-haspopup="menu" aria-expanded={open} aria-label="Move to layer" title="Move to layer" onClick={() => setOpen(!open)}>
+      <button type="button" className="tool" disabled={none} aria-haspopup="menu" aria-expanded={open} aria-label="Move to layer" title={title} onClick={() => setOpen(!open)}>
         <ToolIcon name="toLayer" />
       </button>
       {open && !none && (
@@ -149,7 +152,7 @@ export function MoveToLayerButton({ design }: { design: Design }) {
  */
 export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: number; y: number; region: number; close: () => void }) {
   const { arranging } = useApp();
-  const { count, everything, remove, duplicate, selectLayer } = useShapeActions(design);
+  const { count, everything, parts, remove, duplicate, selectLayer } = useShapeActions(design);
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ x, y });
   // Closed by a key or by choosing, the focus goes to the shape the menu was opened on.
@@ -184,10 +187,10 @@ export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: 
       )}
       {arranging && (
         <>
-          <button type="button" role="menuitem" onClick={then(duplicate)}>
+          <button type="button" role="menuitem" disabled={parts > 0} title={partGreyed(1, parts).copy ?? undefined} onClick={then(duplicate)}>
             Copy beside
           </button>
-          <button type="button" role="menuitem" className="danger" disabled={everything} onClick={then(remove)}>
+          <button type="button" role="menuitem" className="danger" disabled={everything || parts > 0} title={partGreyed(1, parts).remove ?? undefined} onClick={then(remove)}>
             Delete
           </button>
         </>

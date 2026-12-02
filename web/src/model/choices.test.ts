@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Project, Step } from "../core/types";
-import { INLAYS_FOR_DRAWN, PART_SHAPE_CLICK, hasPart, inlaysGreyed, newJobHint, onlyPartShapes, partShapeClick, needsStockCheck, stockAtActions, stockAtStep, stepNoteHead } from "./choices";
+import { INLAYS_FOR_DRAWN, hasPart, inlaysGreyed, newJobHint, onlyPartShapes, needsStockCheck, stockAtActions, stockAtStep, stepNoteHead } from "./choices";
 
 const region = (id: number, part = false) => ({ id, outer: [], holes: [], ...(part ? { feature: { model: 1, key: "k", kind: "area", floor: 1 } } : {}) });
 const drawing = (regions: ReturnType<typeof region>[], models = false) => ({ regions, ...(models ? { models: [{ id: 1 }] } : {}) }) as unknown as Design;
@@ -39,22 +39,6 @@ describe("after a part is in: what the choices say", () => {
     expect(inlaysGreyed(design, [3], 1)).toBe(true);
   });
 });
-
-describe("a click on a part's shape in Edit", () => {
-  it("says the shape is the part's, and that the part is what moves", () => {
-    const design = drawing([region(1, true), region(2)]);
-    expect(partShapeClick(design, 1)).toBe("This shape is the part's: move the part to move it.");
-    expect(PART_SHAPE_CLICK).toBe("This shape is the part's: move the part to move it.");
-  });
-
-  it("says nothing of a drawn shape, one that is not there, or none", () => {
-    const design = drawing([region(1, true), region(2)]);
-    expect(partShapeClick(design, 2)).toBeNull();
-    expect(partShapeClick(design, 9)).toBeNull();
-    expect(partShapeClick(design, null)).toBeNull();
-  });
-});
-
 
 function withPart(steps: Partial<Step>[]): Project {
   const sq = (id: number, x: number, y: number, size: number, feature?: object) => ({ id, outer: [[x, y], [x + size, y], [x + size, y + size], [x, y + size]], holes: [], ...(feature ? { feature } : {}) });
