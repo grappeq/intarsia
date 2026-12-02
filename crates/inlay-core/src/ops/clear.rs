@@ -11,7 +11,7 @@
 use crate::geom::boolean::{difference, intersection};
 use crate::geom::offset::{offset, open};
 use crate::geom::{distance, Point, Region, Ring};
-use crate::ops::pass_count;
+use crate::ops::{light_finish, pass_count};
 use crate::project::PassDirection;
 use crate::toolpath::{PathBuilder, THIN_TOLERANCE};
 
@@ -228,10 +228,15 @@ pub(crate) fn ring_run(ring: &Ring, start: usize, length: f64) -> Vec<Point> {
 }
 
 /// One light pass along the walls: the tool's centre follows every ring of
-/// `tracks` down to `p.depth`, in steps no deeper than the tool is wide. For
-/// taking off the little that roughing left on the walls.
-pub fn finish_walls(path: &mut PathBuilder, tracks: &[Region], p: &ClearParams) {
-    let passes = pass_count(p.cut(), p.tool_diameter);
+/// `tracks` down to `p.depth`, taking `allowance` off them, the little that
+/// roughing left. In steps no deeper than the tool is wide while that is
+/// light ([`crate::ops::LIGHT_FINISH`]), else by the row's stepdown, and
+/// never deeper than the tool is wide. Returns the step it went down by
+/// where that took more passes than steps of the tool's width would have:
+/// where being held to the stepdown changed anything.
+pub fn finish_walls(path: &mut PathBuilder, tracks: &[Region], p: &ClearParams, allowance: f64) -> Option<f64> {
+    let step = finish_step(p.tool_diameter, p.stepdown, allowance);
+    let passes = pass_count(p.cut(), step);
     for ring in tracks.iter().flat_map(|r| r.rings()) {
         for pass in 1..=passes {
             let z = p.level(pass, passes);
@@ -260,6 +265,19 @@ pub fn finish_walls(path: &mut PathBuilder, tracks: &[Region], p: &ClearParams) 
         }
     }
     path.retract();
+    (passes > pass_count(p.cut(), p.tool_diameter)).then_some(step)
+}
+
+/// The step a pass that finishes walls goes down by, of a tool `diameter`
+/// wide whose row steps down by `stepdown`, taking `allowance` off them: the
+/// tool's width while that is light, else the stepdown, never more than the
+/// tool's width.
+pub fn finish_step(diameter: f64, stepdown: f64, allowance: f64) -> f64 {
+    if light_finish(allowance, diameter) {
+        diameter
+    } else {
+        stepdown.min(diameter)
+    }
 }
 
 /// How closely the way across the floor from one depth to the next is
@@ -763,8 +781,9 @@ mod tests {
         d
     }
 
-    /// Wall finishing steps down a tool's width at a time: 2.1 under a
-    /// 0.7 mm tool is three steps, though 2.1 / 0.7 is a hair over 3.
+    /// Wall finishing steps down a tool's width at a time, taking a tenth of
+    /// it off the walls: 2.1 under a 0.7 mm tool is three steps, though
+    /// 2.1 / 0.7 is a hair over 3.
     #[test]
     fn finishing_walls_a_whole_number_of_tool_widths_deep_takes_that_many_passes() {
         let p = ClearParams {
@@ -774,7 +793,7 @@ mod tests {
         };
         let mut path = PathBuilder::new(5.0);
         path.start_tool(7, 12000);
-        finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p);
+        finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p, 0.07);
         let got = depths(&path.finish());
         assert_eq!(got.len(), 3, "{got:?}");
         for (d, e) in got.iter().zip([0.7, 1.4, 2.1]) {
@@ -1566,5 +1585,65 @@ mod tests {
             [0.0, 3.0],
         ];
         assert_eq!(pieces[ramp_start(&pieces, Some([12.0, -1.0]), 10.0)], [12.0, 0.0]);
+    }
+
+    /// The finishing pass goes down by its tool's width while what it takes
+    /// off the walls is at most a tenth of that width, exactly a tenth
+    /// within, and by its row's stepdown, never more than the tool's width,
+    /// above that: 4 mm deep with a stepdown of 0.5. If this fails, a thin
+    /// tool, or one asked to take much off its walls, is driven deep into
+    /// them at once.
+    #[test]
+    fn a_finishing_pass_goes_down_by_its_tools_width_only_while_it_is_light() {
+        for (tool, stepdown, allowance, expected) in [
+            (1.0, 0.5, 0.1, vec![1.0, 2.0, 3.0, 4.0]),
+            (1.0, 0.5, 0.11, (1..=8).map(|k| k as f64 * 0.5).collect()),
+            (0.8, 0.5, 0.1, (1..=8).map(|k| k as f64 * 0.5).collect()),
+            (3.175, 0.5, 0.3, vec![2.0, 4.0]),
+            (3.175, 0.5, 0.4, (1..=8).map(|k| k as f64 * 0.5).collect()),
+            // A stepdown wider than the tool: the tool's width.
+            (0.8, 2.0, 0.1, (1..=5).map(|k| k as f64 * 0.8).collect()),
+        ] {
+            let p = ClearParams {
+                tool_diameter: tool,
+                depth: 4.0,
+                stepdown,
+                ..params()
+            };
+            let mut path = PathBuilder::new(5.0);
+            path.start_tool(7, 12000);
+            let step = finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p, allowance);
+            let got = depths(&path.finish());
+            assert_eq!(got.len(), expected.len(), "{tool} {allowance}: {got:?}");
+            for (d, e) in got.iter().zip(&expected) {
+                assert!((d - e).abs() < 1e-9, "{tool} {allowance}: {got:?}");
+            }
+            // Said to be held only where that took more passes.
+            let more = expected.len() > crate::ops::pass_count(4.0, tool);
+            assert_eq!(step, more.then(|| finish_step(tool, stepdown, allowance)), "{tool} {allowance}");
+        }
+        assert!(crate::ops::light_finish(0.1, 1.0));
+        assert!(crate::ops::light_finish(0.3, 3.0));
+        assert!(!crate::ops::light_finish(0.1001, 1.0));
+    }
+
+    /// Of a pocket, the held pass is said only where it takes more passes
+    /// than steps of the tool's width: a stepdown wider than the tool goes
+    /// by its width, as before; 1.2 deep with a 0.8 mm tool and a stepdown
+    /// of 1.5 is two passes either way. If this fails, a pocket is told it
+    /// is held where nothing changed.
+    #[test]
+    fn a_pocket_is_said_to_be_held_only_where_it_takes_more_passes() {
+        for (tool, depth, stepdown, allowance) in [(3.0, 4.0, 4.0, 0.4), (0.8, 1.2, 1.5, 0.1)] {
+            let p = ClearParams {
+                tool_diameter: tool,
+                depth,
+                stepdown,
+                ..params()
+            };
+            let mut path = PathBuilder::new(5.0);
+            path.start_tool(7, 12000);
+            assert_eq!(finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p, allowance), None);
+        }
     }
 }

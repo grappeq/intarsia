@@ -141,6 +141,15 @@ test("a file is read here for the page, and the page's files are written here", 
   await ask("tools/call", { name: "drawing_import", arguments: { path: "leaf.svg", replace: true } });
   assert.deepEqual(seen, { replace: true, file: { name: "leaf.svg", text: "<svg/>" } });
 
+  // A STEP file is text, and goes as its bytes all the same: with the mark at its start that making it text would drop.
+  const step = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("ISO-10303-21;\n")]);
+  writeFileSync(join(dir, "Part.STEP"), step);
+  await ask("tools/call", { name: "drawing_import", arguments: { path: "Part.STEP" } });
+  assert.deepEqual(seen, { file: { name: "Part.STEP", base64: step.toString("base64") } });
+  writeFileSync(join(dir, "part.stp"), "ISO-10303-21;\n");
+  await ask("tools/call", { name: "drawing_import", arguments: { path: "part.stp" } });
+  assert.deepEqual(seen, { file: { name: "part.stp", base64: Buffer.from("ISO-10303-21;\n").toString("base64") } });
+
   const first = JSON.parse((await ask("tools/call", { name: "gcode_export", arguments: { folder: "out" } })).content[0].text);
   assert.deepEqual(seen, {});
   assert.equal(first.saved[0].path, join(dir, "out", "pocket.nc"));

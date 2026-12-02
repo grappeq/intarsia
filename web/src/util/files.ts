@@ -44,20 +44,22 @@ export function pickBinaryFile(accept: string): Promise<{ name: string; bytes: U
   });
 }
 
-/** A file brought into the app. `bytes` are there for the kinds that may not be text: a DXF, which may be binary, and a Makera library. */
+/** A file brought into the app. `bytes` are there for the kinds that may not be text, or are known by their bytes: a DXF, which may be binary, a Makera library, and a STEP file, whose fingerprint is of its bytes as they are. */
 export interface InFile {
   name: string;
   text: string;
   bytes?: Uint8Array;
 }
 
-const BINARY = /\.(dxf|tlslibrary)$/i;
+const BINARY = /\.(dxf|tlslibrary|step|stp)$/i;
+/** A STEP file is read from its bytes alone, and may be large: it is not made into text as well. */
+const BYTES_ONLY = /\.(step|stp)$/i;
 
 /** Reads a picked or dropped file, as text, and as bytes for the kinds that may not be text. */
 export async function readFile(file: File): Promise<InFile> {
   if (!BINARY.test(file.name)) return { name: file.name, text: await file.text() };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return { name: file.name, text: new TextDecoder().decode(bytes), bytes };
+  return { name: file.name, text: BYTES_ONLY.test(file.name) ? "" : new TextDecoder().decode(bytes), bytes };
 }
 
 /** Opens the file picker. Resolves to null when the user cancels. */

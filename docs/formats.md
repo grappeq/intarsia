@@ -39,6 +39,9 @@ A file written by any released version of the app opens in every later version.
 
 - Adding a field that has a default does not change `formatVersion`. Old files simply lack
   the field and get the default.
+- A field whose loss would lose what the file holds raises `formatVersion` all the same,
+  though it has a default: an older app would read the file without it and write it back
+  without it. Open lines, models, and a model's shapes with steps tied to them were added so.
 - Any other change (renaming, removing, changing meaning or units) raises `formatVersion`
   and adds a migration that rewrites the old JSON into the new shape. Loading runs every
   migration between the file's version and the current one, in order.
@@ -204,7 +207,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 5,
+  "formatVersion": 7,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -216,11 +219,23 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 5** is the current one. It lets the stock say where its files' work origin is
-(`base.origin`). Nothing in a version 4 file changes on reading: its origin is the
-bottom-left corner with Z0 on the top face, as it always was. The version is raised so
-that an older app refuses a file whose origin may be moved instead of cutting it measured
-from the wrong point.
+**Version 7** is the current one. It lets the stock say where its files' work origin is
+(`base.origin`). Nothing in a version 6 file changes on reading: its origin is the
+bottom-left corner with Z0 on the top face, as it always was, and a version 6 file written
+again differs only in its `formatVersion`. The version is raised so that an older app
+refuses a file whose origin may be moved instead of cutting it measured from the wrong
+point.
+
+Version 6 let a drawing hold a model's shapes with their
+heights (a region's `feature`), each part's on a layer of its own (a layer's `model`), and
+let a pocket, contour, chamfer or drilling take its heights from the model (a task's
+`fromModel`). Nothing in a version 5 file changes on reading, and a version 5 file written
+again differs only in its `formatVersion`: the version was raised so that an older app
+refuses a file with a step tied to the model instead of cutting the depth typed into it.
+
+Version 5 let a drawing hold 3D models placed in the stock (`models`). Nothing in a
+version 4 file changes on reading: the version was raised so that an older app refuses a
+file that may hold a model instead of opening it without its part.
 
 Version 4 let a region of the drawing be an open line (`open`). Nothing in a version 3
 file changes on reading: the version was raised so that an older app refuses a file that
@@ -234,7 +249,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 5, and a version of the app
+by renaming the two. Older files are written back as version 7, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -268,7 +283,8 @@ plug is cut out of, when it is), the board loose inserts or a backer plug are cu
 counts on the board being as thick as the project says: a file with Z0 on the bed has
 one more thing to do before it is run, to check that thickness. Where a file gives its
 board's size only as one to use at least, or to trim to afterwards (a plug blank, the
-board a plug is cut out of), a point other than the bottom-left corner lies where that
+board a plug is cut out of), or works it out from the shapes (the board loose inserts are
+cut from), a point other than the bottom-left corner lies where that
 board ends: the file then also asks for the board cut to exactly that size.
 
 Only the file moves. Its X is less the point's X, its Y less its Y, and with `bed` its Z,
@@ -282,6 +298,7 @@ has no `G10` or `G92`, and no comment on the origin: the controller is zeroed on
 point by hand, as always.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
+| `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
 
 ### Machine
 
@@ -322,6 +339,7 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 | `mirror` | Flip the whole design left to right. Default false. The app now writes false: on opening a project it works a mirrored design into the regions. |
 | `regions` | The shapes of the drawing: filled areas, and open lines. |
 | `layers` | The drawing's layers, the top one first. May be missing: a drawing without layers is one layer, with the id 0, and is written without them. |
+| `models` | The 3D models placed in the stock, each a part to be cut from it: see Model. May be missing, and is not written when there are none. |
 
 ### Layer
 
@@ -336,6 +354,183 @@ layers lie on top of each other whole.
 | `hidden` | `true`: not drawn on the screens. Its shapes are cut all the same by the steps that use them. Default false; not written when false. |
 | `locked` | `true`: its shapes are not moved, resized or deleted on the screens. Default false; not written when false. |
 | `color` | The colour of its shapes' lines on the screens, as `#rrggbb`. May be missing: the screens then choose one by the layer's id. |
+| `model` | The layer of a part's shapes: the `id` of the model whose shapes are on it. The app makes it locked, named after the part, with the part's shapes, and takes it away with them, so that a model has one such layer and it holds that model's shapes alone. A file where that does not hold, or whose `model` names no model, is read all the same: see "A model's shape" below. May be missing, for a layer of drawn shapes, and is not written then. |
+
+### Model
+
+A 3D model placed in the stock: a part to be cut from it. The model itself, a STEP file,
+is not in the project. It is kept beside the projects under its fingerprint, and put into
+a project file that is written to be passed on: see "A project file with its models"
+below. What is here is which model it is and how the part sits.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | Unique within the design. |
+| `fingerprint` | yes | The SHA-256 of the STEP file's bytes, as 64 digits of 0 to 9 and a to f. The same file is the same model wherever it is met; a file that has changed is another. |
+| `name` | yes | The name of the file it was read from. Not empty, not spaces alone, and at most 255 characters. |
+| `body` | no | Which body of the file, counted from 0 in the file's order. Missing for all of its bodies together. `at` and `size` are then of that body alone. |
+| `up` | yes | Which side of the model is up in the stock, by the axes of its file: `+z`, `-z`, `+y`, `-y`, `+x` or `-x`. A STEP file does not say. Each side has its one turn: see below. |
+| `turn` | no | How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above, from -360 to 360. Default 0; not written when 0. |
+| `at` | yes | Where the part lies: the lower left corner of the box round the part's own box, turned as the part is, in mm from the stock's lower left corner, each within 100000 mm of it. It is in the stock's millimetres as they are: the design's `scale` and `mirror` are of its regions alone. |
+| `lift` | no | How far the part's bottom is above the stock's bottom, mm, from 0 to 100000. Default 0, a part that stands on the stock's bottom, which a cut right through the stock frees at its true size; not written when 0. |
+| `size` | yes | The size of the box round the part as it stands with `up` up, before it is turned by `turn`: along x, along y, and its height, mm, each from 0.001 to 100000. It follows from the model, `body` and `up`, and whoever changes one of them writes it anew. Kept so that the project says how large its part is where the model is not at hand. |
+
+A field of a model that is not in this table is not kept. `models` may be missing, but
+not `null`.
+
+A side alone does not say how the part lies about the upright axis once it is up, so
+each side has its one turn, a turn and never a mirror. A point (x, y, z) of the file
+stands at:
+
+| `up` | The point stands at | Which is |
+|---|---|---|
+| `+z` | (x, y, z) | as it is in the file |
+| `-z` | (x, -y, -z) | turned over about the file's x axis |
+| `+y` | (x, -z, y) | a quarter turn about the file's x axis |
+| `-y` | (x, z, -y) | a quarter turn the other way about it |
+| `+x` | (-z, y, x) | a quarter turn about the file's y axis |
+| `-x` | (z, y, -x) | a quarter turn the other way about it |
+
+The part is then moved so that the box round it has its lower left corner at `at`, once
+turned by `turn`, and its bottom `lift` above the stock's bottom.
+
+How a part sits in the stock is not refused when a file is read. The core says of it,
+for the app to show: a part that with its `lift` is higher than the stock is thick does
+not fit in the stock, and cannot be cut; one whose box reaches past the edge of the
+stock is cut only where it lies on it; and one that is lifted has that much left under it
+by a cut through the stock, and an underside that is not cut. The box is that of `size`
+turned by `turn`: a part that is not itself a box, turned off the square, lies inside it
+without filling it, and may be said to reach past an edge that only its box crosses.
+
+#### A model's part
+
+What the reader of STEP files makes of a model, and what everything that works with the
+model is given. It is not written in any file: it follows from the model, and is made
+anew whenever it is wanted and not at hand.
+
+| Field | Meaning |
+|---|---|
+| `triangles` | The model's surface as triangles, nine numbers each: the x, y and z of three corners, mm, in the axes of the file. As 32-bit numbers. Which way a triangle is wound says nothing. No further off the true surface than 0.01 mm. |
+| `size` | The size of the box round the triangles along the file's x, y and z, mm. |
+| `bodies` | How many bodies the file holds that have a surface: those that can be placed. |
+| `starts` | For a file with more than one such body: at which triangle each body begins, the first at 0, each later than the one before. The triangles are then body by body, in the file's order, and what of the file is in no body is left out. Missing for a file with one body or none, which is read whole. |
+| `kinds` | How many faces of each kind the file has: `plane`, `cylinder` and so on, as the reader names them. |
+| `faces` | The faces the triangles are of, in the order of the triangles: see below. Missing for a part made before the reader gave faces, and for one whose faces were set aside. |
+| `facesSetAside` | True for a part whose faces were made and are not what is written below, as when the reader's face groups are not as it takes them: the part is used without them, its holes told from its triangles, and its card says so. Missing for false. |
+
+**The faces.** A list, in the order of the triangles, of one entry to each face the reader
+made triangles of. Every triangle is of exactly one face: the faces' runs follow each other
+without a gap, the first beginning at triangle 0 and the last ending at the last triangle,
+and a body of a file with several begins where a face does, so that no face is of two
+bodies. A face of the file that has no triangle is not in the list: every face has one
+triangle or more. The bodies' `starts` are each later than the one before, the first at 0.
+Faces that are not so are not a part's faces: a part whose faces are not so is used without
+them, and the core sets aside faces it is given that are not so. Numbers are in the
+file's own axes and in millimetres, as the triangles are, whatever unit the file is drawn
+in; angles are in radians.
+
+| Field | Of | Meaning |
+|---|---|---|
+| `kind` | every face | `plane`, `cylinder`, `cone`, `torus`, `sphere`, or `other` for any other surface (a spline, a surface of revolution, an offset surface) and for a face the reader gives triangles of and no surface. |
+| `first` | every face | The face's first triangle among the part's, counted from 0. |
+| `count` | every face | How many triangles it has, from `first` on. |
+| `reversed` | every face | True where the face's outward side, the side away from the part's material, is against its surface's own normal. A plane's surface normal is `normal`; a cylinder's and a cone's looks away from its axis, a torus's away from the middle of its tube (the circle of its large radius round its axis), a sphere's away from its centre. So the wall of a hole, which looks in towards its axis, is `true`, and the wall of a boss, a rounded outside edge or the outside of a part is `false`; a floor's fillet, which is hollow, is `true`. It means this whatever the surface's frame in the file, also for a part mirrored by its placing, where the face's own orientation alone would say the other way: the reader tells it from the way the mesh looks out of the part. |
+| `normal` | plane | `[x, y, z]`: the surface's own normal, of length 1, whichever way the face looks: the face looks the other way where it is `reversed`. |
+| `axis` | cylinder, cone, torus | `[x, y, z]`: the direction of its axis, of length 1. |
+| `at` | cylinder, cone, torus, sphere | `[x, y, z]`: a point on the axis, the surface's own origin; of a sphere, its centre. |
+| `radius` | cylinder, cone, torus, sphere | A cylinder's and a sphere's radius; a cone's radius in the plane through `at` across its axis, 0 where `at` is its apex; a torus's large radius, from its axis to the middle of its tube. |
+| `semiAngle` | cone | The angle between the cone's side and its axis: half its point's angle, so 59° for a drill's point of 118°. |
+| `minor` | torus | The radius of its tube. |
+| `sweep` | cylinder, cone, torus | How far round its axis the face goes: 2π for a wall all round, less for a part of one, such as a hole's wall that comes as two faces, or a rounded edge. |
+| `area` | every face | The face's area, mm², from its surface, not its triangles. 0 for a face of which no more is known. |
+| `meets` | every face | The places in this list of the faces it shares an edge with, smallest first. Never itself, though a cylinder's seam lies on it twice; of the same body only; and each face it names names it back. |
+
+The triangles of a face are as the reader makes them: which way one is wound says nothing,
+as for all the triangles. A part of one body of a file with several is given the faces of
+that body alone, `first` counted from its first triangle and `meets` among its faces.
+
+The file's unit is the reader's to know: whatever the file is drawn in, the part is in
+millimetres. Which side is up, how far the part is turned and where it lies are not of the
+part: the same triangles serve every way the part may be placed, and the core places
+them (`PlacedModel::place`).
+
+A browser keeps the part beside the model, so that the model need not be read again, nor
+the reader fetched, each time a project that uses it is opened. It is kept under the
+model's fingerprint with the reader's name and version, the 0.01 mm and the angle it was
+asked to keep to, and a number for how the app makes and holds a part, so that a part
+made otherwise is never taken for it: 3 since the part has its faces, so that a part kept
+before is read once more. One part is kept to a model. It goes with its model, and may be thrown away
+at any time. A part whose triangles are more than 64 MB is not kept.
+
+The core holds the parts it was given, their triangles and their faces, by their models'
+fingerprints, six at most, and
+lets go of the one it was asked about longest ago. It is asked about a part by that
+fingerprint, and says so when it does not hold it, as after its worker was started anew:
+it is then asked again with the part, which it keeps.
+
+#### A project file with its models
+
+A project that is kept, in a browser, a folder or on a server, holds only the
+fingerprints of its models. A project file that is written to be passed on carries the
+models themselves, in a section beside `project`:
+
+```json
+{
+  "app": "wooden-inlays",
+  "kind": "project",
+  "formatVersion": 6,
+  "project": { "…": "as above" },
+  "models": [
+    { "fingerprint": "9f86d0…", "name": "bracket.step", "step": "SVNPLTEwMzAzLTIxOw…" }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `fingerprint` | As in the project's `models`. |
+| `name` | The name of the file. |
+| `step` | The STEP file's bytes in base64, with `+` and `/`. Spaces and line breaks in it are passed over. |
+
+A model that is in the section twice is taken once. A section that is `null` is none.
+
+When such a file is opened, each model's bytes are to be checked against its
+fingerprint, and the models kept beside the projects unless they are there already. One
+whose bytes are not what its fingerprint says is not kept, and is named. The project is
+then kept without the section. So what is kept and what is written to a file are the same
+text only for a project without a model: for one with a model, the one is the other with
+its models put in. The core takes no notice of the section. A file without it, for a
+project that has models, opens all the same: the app is to ask for the STEP files it
+lacks.
+
+The app writes and opens such files: the workings are in `web/src/storage/modelFile.ts`.
+
+#### Models in a folder and on a server
+
+A folder the app was given and the server's data folder keep models the same way, beside
+`projects/`:
+
+```
+models/<fingerprint>.step                  a STEP file's bytes, exactly as they are
+backups/model-<stamp>-<fingerprint>.step   a model that a sweep took away
+```
+
+- `<fingerprint>` is the 64 digits of the project's `fingerprint`, and `<stamp>` is that of
+  the other backups, `YYYYMMDD-HHMMSS-mmm`, UTC.
+- A model has no name there: the name of a part is in the project that places it.
+- A model is written once. Putting one that is there changes nothing, unless its file is
+  not what its name says, which is written over.
+- A model is taken as kept only when its bytes hash to its fingerprint. Bytes read from a
+  folder or a server are checked before they are trusted, since anything can change a file
+  in a folder.
+- A sweep moves to `backups/` the models that no project under `projects/` names and that
+  the caller did not ask to keep, and whose file was last written before the time it
+  gave. It takes nothing when a project file there cannot be looked into or read. Model
+  backups older than 60 days are dropped when a sweep runs. Projects in `backups/` do
+  not count as using a model.
+- One model may be 64 MiB (67108864 bytes), and all models on a server 4 GiB.
+
+The server's routes for models are in [api.md](api.md).
 
 ### Region
 
@@ -349,10 +544,45 @@ One shape, the unit the user selects: a filled area, or an open line.
 | `outer` | Outer boundary: a list of `[x, y]` points, counter-clockwise. The closing segment is implied. Of an open line, its points from one end to the other, two or more: nothing joins the last to the first. |
 | `holes` | Holes, each a list of points, clockwise. None for an open line. |
 | `open` | `true` for an open line, which has no area: only a contour runs along it, on the line, and any other step leaves it out. Default `false`; not written when `false`. |
+| `feature` | A shape of a model's part, below. May be missing, for a drawn shape, and is not written then. |
 
 Coordinates are unscaled millimetres with Y pointing up and the origin at the page's
 bottom-left corner. Curves have already been replaced by straight segments no further than
 0.01 mm from the original curve.
+
+#### A model's shape
+
+The app writes a part's shapes into the drawing from the model, on the part's layer, and
+writes them anew when the part is placed otherwise or its file changes. They are not
+changed by hand. Such a shape is an area, never an open line. Its shapes, like its part,
+are in the stock's own millimetres.
+
+What a shape says of itself is checked when a file is read, and a file is refused for it:
+the numbers and the fields below, and that it is not an open line. How it stands to its
+part, its layer and the drawing is not: the app's own edits can leave that untidy, and a
+rule they could break would make a project that can be neither opened nor saved. So a
+file is read as it is where a layer's `model` names no model, two layers name one model, a
+drawn shape lies on a part's layer or a part's shape on another layer, a shape's `model`
+names no model, or a drawing with a part's shapes has a `scale` other than 1 or `mirror`
+set. A step that such a file would cut wrongly is refused when its file is made instead:
+see "A step tied to the model" below.
+
+Heights are mm above the stock's bottom, not depths, so that a change of the stock's
+thickness changes none of them. Each is from 0 to 100000.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
+| `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. |
+| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge. `surface`: a face sloped or curved in height, which no operation cuts yet. |
+| `top` | no | Where its wood begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
+| `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
+| `open` | no | Of an area open to the side only: how far it runs into the waste past the part, mm, more than 0. |
+| `hole` | no | Of an area or a hole only: `{ "diameter", "end", "angle", "tip" }`. `diameter` more than 0. `end` is `through`, `flat` or `point`; a shape of kind `hole` has one, and it ends in a point. Of a point only, and each may be missing: `angle`, the point's angle in degrees, between 0 and 180; `tip`, the height of the point, from 0 up to `floor`. |
+| `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the wood is cut away. `width`: how wide it is seen from above, more than 0. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. |
+| `lost` | no | `true`: the feature is not in the model's present file. Such a shape is cut by nothing. Default `false`; not written when `false`. |
+
+Lengths other than heights are at most 100000.
 
 ### Step
 
@@ -423,6 +653,7 @@ have their defaults.
 | `pattern` | The shape of the tool's path. `offset` (default): rings that follow the outline, from the middle outwards. `raster`: straight passes side to side, then once round the edge of each area at each depth. |
 | `direction` | Which way `raster` passes run: `longer` (default; may be missing), along the longer side of each area; `x`, left and right; `y`, to and from the front. Rings take no direction. |
 | `clearingToolIds` | Flat end mills, in the order they are used. Each cuts only what those before it left. Inside corners are left rounded to the smallest. |
+| `fromModel` | The pocket takes its heights from the model: see "A step tied to the model" below. May be missing. |
 
 `task` for a facing: an area milled flat.
 
@@ -454,6 +685,7 @@ half its diameter beyond it. The tool travels `safeHeight` above the standing wo
 | `startDepth` | How deep the cut starts: the wood above it, where the tool runs, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth`, or than the stock's thickness in a cut right through. Default 0; may be missing, and is not written when it is 0. |
 | `tabs` | Leave tabs across the cut, on the outer outline of each region. Default false. Their size is in the step's `setup`; in a cut that is not through they are no thicker than half its depth. |
 | `toolId` | A flat end mill or a V-bit, or `null` when not chosen yet. |
+| `fromModel` | The contour takes its heights from the model: see "A step tied to the model" below. May be missing. |
 
 With an open line among the regions the whole contour is cut on the line, whatever `side`
 says, the closed regions too. A line is cut from one end to the
@@ -478,6 +710,7 @@ V-bit or rounded over with a corner-rounding bit.
 | `startDepth` | How deep the edge lies below the surface, as the edge of an opening in a pocket's floor: the passes are those of an edge at the surface, that much lower. The wood above it is taken to be gone on both sides of the edge. 0 or more; the tip must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
 | `tipClearance` | How far beyond its tip flat a V-bit's axis is kept from the outline. 0 to 5. Default 0.2; may be missing, and is not written when it is 0.2. Not used with a corner-rounding bit. |
 | `toolId` | The V-bit or corner-rounding bit, or `null` when not chosen yet. Files written when a chamfer took a V-bit only have `vbitToolId` instead, which is read the same. |
+| `fromModel` | The chamfer takes its heights from the model: see "A step tied to the model" below. May be missing. |
 
 A V-bit's axis runs its tip-flat radius plus `tipClearance` from the outline, on the side
 named, with the tip (`width` + `tipClearance`) / tan(half the bit's angle) below the
@@ -505,6 +738,7 @@ When a G-code file is read back (to check it or to simulate it), numbers are rea
 | `startDepth` | How deep the holes start: the wood above, over each hole, is taken to be gone already, and the drill comes down fast to there. `depth` is still measured from the surface. 0 or more. A file is made only when it is less than the depth the tip ends at, or than the stock's thickness in a hole right through. Default 0; may be missing, and is not written when it is 0. |
 | `pause` | Whole seconds the tool waits out of the hole after each lift between two pecks, 0 to 30. Default 0; may be missing, and is not written when it is 0. |
 | `toolId` | The drill, or a flat end mill, which is plunged straight down and has no point; or `null` when not chosen yet. |
+| `fromModel` | The drilling takes its heights from the model: see "A step tied to the model" below. May be missing. |
 
 A hole is at the centre of area of its region's outer outline, whatever the region's shape
 and size. The regions are not joined first as for other operations: two that overlap
@@ -518,6 +752,43 @@ seconds on a line of its own, and goes back to 0.5 mm above where it stopped. Th
 no higher than the surface, or an end mill's more than its `fluteLength` below the
 surface. In the simulation a drill is its cylinder with a cone of its
 `tipAngle` for a point.
+
+#### A step tied to the model
+
+A pocket, contour, chamfer or drilling with `fromModel` in its `task` is tied to the model:
+its shapes are a model's, and it cuts each from the top to the floor that the shape's
+`feature` gives, made into depths below the stock's surface (`start` = thickness - `top`, 0
+where `top` is missing; depth = thickness - `floor`). A floor within 0.000001 mm of the
+stock's bottom is cut right through, `throughCut` past it. A drilling goes down to the
+point of a hole that ends in one. The side a contour or chamfer runs on is the shape's:
+inside an area or a hole, outside an outline, the `side` of an edge; a chamfer is as wide as
+its edge. The `depth`, `startDepth`, `side` and `width` typed into the task are kept and not
+used while it is tied, and are used again if `fromModel` is taken away. Any other step with
+`fromModel` is refused.
+
+| Field | Meaning |
+|---|---|
+| `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and a chamfer, which shapes its edge whole, does not use it. Default 0; not written when 0. |
+| `openEdges` | Where the tool may go at the part's open edges, where an area runs out to its side. `outside` (default): past the edge into the waste, as far as the area runs into it, so that what a round bit leaves at the end of its run falls there. `inside`: within the part, as where another part or a clamp lies beside it; what the bit leaves stands at the open end. Not written when `outside`. |
+| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
+| `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
+
+A step tied to the model with none of these is written `"fromModel": {}`.
+
+Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` in
+`crates/inlay-core/src/heights.rs`. A shape named twice in a step is cut once. It refuses
+a step tied to the model unless every shape of it is a model's, each is of a kind the
+operation cuts (a pocket: areas and holes; a contour: any but a surface; a chamfer: edges;
+a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
+higher than the stock's surface, a cut right through begins above the stock's bottom, and
+`leave` leaves something of each to cut. In any step it refuses a `lost` shape, a shape of
+a part that does not fit in the stock or is no longer in the drawing, a part's shape in a
+drawing that is scaled or mirrored, which would be scaled with it, and a model's shape in
+an inlay, which is for drawn shapes.
+
+The file of a step is not made while any of these is refused. A step tied to the model is
+not cut to its heights yet, and is not made a file at all, rather than be cut to the depths
+typed into it.
 
 `task` for a glue-up: the plug or the inserts of an inlay glued into its pocket, by hand.
 

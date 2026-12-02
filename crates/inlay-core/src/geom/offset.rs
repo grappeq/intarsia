@@ -54,13 +54,95 @@ pub fn offset(regions: &[Region], delta: f64) -> Vec<Region> {
         .into_iter()
         .filter(|shape| !shape.is_empty())
         .map(|mut shape| {
-            let outer = shape.remove(0);
-            Region::with_holes(outer, shape)
+            let outer = without_spikes(shape.remove(0));
+            // A hole closed by growing may leave a ring of no area behind,
+            // two points or a line out and back: no hole, and a tool sent
+            // round it would go into the shape.
+            let holes = shape
+                .into_iter()
+                .map(without_spikes)
+                .filter(|hole| hole.len() >= 3 && ring_area(hole).abs() > SCRAP_AREA)
+                .collect();
+            Region::with_holes(outer, holes)
         })
         // Rounding leaves the odd sliver of a few points and no area behind,
         // most often on outlines made of very many short pieces.
-        .filter(|region| region.area() > SCRAP_AREA)
+        .filter(|region| region.outer.len() >= 3 && region.area() > SCRAP_AREA)
         .collect()
+}
+
+/// How wide a reversal of a ring may be and still be a spike of no width:
+/// at the shorter of its two legs, the one lies within this of the other,
+/// far below the file's thousandth. mm.
+const SPIKE: f64 = 1e-4;
+
+/// How long both legs of a reversal must be for it to be taken out, mm. A
+/// shorter one moves the tool less than the file's own arcs may
+/// ([`crate::toolpath::ARC_FIT_TOLERANCE`]), and is left as it is, so that
+/// no ring is changed for what cannot matter.
+const SPIKE_LEG: f64 = 0.01;
+
+/// Points of a ring nearer each other than this are one point, as rounding
+/// to single precision leaves them in pairs, mm.
+const SAME_POINT: f64 = 1e-6;
+
+/// A ring without the spikes of no width that an offset leaves at a corner
+/// of its outline that is all but straight: there a grown or shrunk outline
+/// may run out to a point and come straight back the way it went, along a
+/// leg as long as the offset. A tool that follows the ring would go out
+/// along the spike and bite into the shape. The tip of a spike may be two
+/// points a hair apart.
+///
+/// Only a true reversal is taken out: the ring comes to the tip and goes
+/// back along the line it came by, the two legs no further apart than
+/// [`SPIKE`] where the shorter ends, and both legs at least [`SPIKE_LEG`]
+/// long. A point the ring goes on through, or turns at by any angle that
+/// leaves room between its legs, stays, and so does every other ring.
+pub(crate) fn without_spikes(mut ring: Ring) -> Ring {
+    let far = |p: Point, q: Point| (p[0] - q[0]).hypot(p[1] - q[1]) > SAME_POINT;
+    loop {
+        let n = ring.len();
+        if n < 3 {
+            return ring;
+        }
+        let spike = (0..n).find_map(|i| {
+            let (a, v) = (ring[(i + n - 1) % n], ring[i]);
+            // From the first point of the tip, and on past those a hair
+            // after it.
+            if !far(a, v) {
+                return None;
+            }
+            let mut tip = 1;
+            while tip < n && !far(ring[(i + tip) % n], v) {
+                tip += 1;
+            }
+            if tip + 2 > n {
+                return None;
+            }
+            let b = ring[(i + tip) % n];
+            let (to_a, to_b) = ([a[0] - v[0], a[1] - v[1]], [b[0] - v[0], b[1] - v[1]]);
+            let (la, lb) = (to_a[0].hypot(to_a[1]), to_b[0].hypot(to_b[1]));
+            if la < SPIKE_LEG || lb < SPIKE_LEG {
+                return None;
+            }
+            // Both legs on one side of the tip, at no width apart.
+            let same_way = to_a[0] * to_b[0] + to_a[1] * to_b[1] > 0.0;
+            let sine = (to_a[0] * to_b[1] - to_a[1] * to_b[0]).abs() / (la * lb);
+            (same_way && la.min(lb) * sine < SPIKE).then_some((i, tip))
+        });
+        match spike {
+            Some((i, tip)) => {
+                let gone: Vec<usize> = (0..tip).map(|k| (i + k) % n).collect();
+                ring = ring
+                    .iter()
+                    .enumerate()
+                    .filter(|(k, _)| !gone.contains(k))
+                    .map(|(_, p)| *p)
+                    .collect();
+            }
+            None => return ring,
+        }
+    }
 }
 
 /// Shrinks then grows by `radius`: removes everything a round tool of that
@@ -206,6 +288,77 @@ mod tests {
     use super::super::fixtures::*;
     use super::*;
     use std::f64::consts::PI;
+
+    /// A rectangle turned 37 degrees, as a part turned off the square
+    /// gives, with a vertex on its first side 4 mm from the corner: grown,
+    /// it keeps no point nearer the rectangle than it is grown by. If this
+    /// fails, the grown outline runs out to the vertex and back, and a
+    /// contour along it bites into the shape by the tool's radius.
+    #[test]
+    fn a_grown_outline_has_no_spike_back_to_a_vertex_on_a_side() {
+        let (c, s) = (37f64.to_radians().cos(), 37f64.to_radians().sin());
+        let at = |x: f64, y: f64| [60.0 + x * c - y * s, 50.0 + x * s + y * c];
+        let corners = [at(-25.0, -15.0), at(25.0, -15.0), at(25.0, 15.0), at(-25.0, 15.0)];
+        let (a, b) = (corners[0], corners[1]);
+        let t = 4.0 / (b[0] - a[0]).hypot(b[1] - a[1]);
+        let mut ring = corners.to_vec();
+        ring.insert(1, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        let shape = Region::new(ring);
+        for by in [1.5875, 1.6875, 3.0] {
+            let grown = offset(std::slice::from_ref(&shape), by);
+            let nearest = grown[0]
+                .outer
+                .iter()
+                .map(|q| shape.distance_to_boundary(*q))
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest > by - 0.01, "{by}: {nearest}");
+        }
+    }
+
+    /// A spike of no width goes; a point a hair from the last, and a sharp
+    /// corner that is no spike, stay.
+    #[test]
+    fn a_spike_of_no_width_is_taken_out_and_nothing_else() {
+        let spiked = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 3.0], [10.00001, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!(
+            without_spikes(spiked),
+            vec![[0.0, 0.0], [10.0, 0.0], [10.00001, 0.0], [10.0, 10.0], [0.0, 10.0]]
+        );
+        let hair = vec![[0.0, 0.0], [10.0, 0.0], [9.999999, 0.0000001], [10.0, 10.0]];
+        assert_eq!(without_spikes(hair.clone()), hair);
+        let sharp = vec![[0.0, 0.0], [10.0, 0.0], [0.0, 0.5]];
+        assert_eq!(without_spikes(sharp.clone()), sharp);
+        // A spike whose tip is two points a hair apart goes whole.
+        let doubled = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 3.0], [10.0000001, 3.0], [10.00001, 0.0], [10.0, 10.0]];
+        assert_eq!(
+            without_spikes(doubled),
+            vec![[0.0, 0.0], [10.0, 0.0], [10.00001, 0.0], [10.0, 10.0]]
+        );
+        // A reversal shorter than the file's arcs could matter stays: no
+        // ring is changed for it.
+        let short = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 0.005], [10.0, 0.0000001], [10.0, 10.0]];
+        assert_eq!(without_spikes(short.clone()), short);
+        // A turn of any width at the tip is no spike.
+        let narrow = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 3.0], [10.001, 0.0], [10.0, 10.0]];
+        assert_eq!(without_spikes(narrow.clone()), narrow);
+    }
+
+    /// A hole that growing closes leaves no ring of no area behind. If this
+    /// fails, a contour runs round a hole that is not there, inside the
+    /// shape.
+    #[test]
+    fn a_hole_closed_by_growing_leaves_nothing_behind() {
+        let shape = Region::with_holes(rect(0.0, 0.0, 40.0, 30.0), vec![rect_cw(10.0, 10.0, 13.0, 20.0)]);
+        for by in [1.4, 1.5, 1.5875, 2.0] {
+            let grown = offset(std::slice::from_ref(&shape), by);
+            assert_eq!(grown.len(), 1);
+            assert!(
+                grown[0].holes.iter().all(|h| h.len() >= 3 && ring_area(h).abs() > SCRAP_AREA),
+                "{by}: {:?}",
+                grown[0].holes
+            );
+        }
+    }
 
     /// Arcs are replaced by inscribed polylines, so areas come out slightly small.
     fn assert_area(regions: &[Region], expected: f64) {

@@ -2,7 +2,7 @@
  {
   "name": "project_get",
   "title": "Read the project",
-  "description": "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+  "description": "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -12,9 +12,27 @@
   "readOnly": true
  },
  {
+  "name": "check_set",
+  "title": "Set the smallest difference said",
+  "description": "Sets the smallest difference from a 3D part that the check says, mm: wood left on a part, or a cut into it, under it is not told. 0.05 unless the project says otherwise, from 0.01 to 1; the usual is left out of the project file. One undo step, as the page's field. Where the number changes, the stock worked out before is out of date: work it out again with timeline_build. Where it is the one in force, nothing changes. Answers the number now in force.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "smallest": {
+     "type": "number",
+     "description": "mm, from 0.01 to 1."
+    }
+   },
+   "required": [
+    "smallest"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "projects_list",
   "title": "List the kept projects",
-  "description": "The projects kept in this browser (or on the server the page came from), last changed first, which one is open, and the folders they are filed in. A folder is its path, with / between nested ones (Gifts/Christmas); a project's folder is empty when it is in none.",
+  "description": "The projects kept where the app keeps them (this browser, a folder on the user's computer, or the server the page came from), last changed first, which one is open, and the folders they are filed in. A folder is its path, with / between nested ones (Gifts/Christmas); a project's folder is empty when it is in none.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -98,7 +116,7 @@
  {
   "name": "project_save",
   "title": "Save the project to a file",
-  "description": "Writes the open project as a project file (.task.json), which the app opens again on any computer.",
+  "description": "Writes the open project as a project file (.task.json), which the app opens again on any computer. The STEP files of its 3D models are written inside it; modelsMissing names those kept neither in this browser nor where the projects are kept, which the file goes without.",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -110,7 +128,7 @@
  {
   "name": "project_load",
   "title": "Open a project file",
-  "description": "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy.",
+  "description": "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. The 3D models the file carries are kept with the projects: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file, this browser nor the place the projects are kept in has.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -214,7 +232,7 @@
  {
   "name": "drawing_import",
   "title": "Bring in a drawing",
-  "description": "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
+  "description": "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes, those on a part's shapes too; the parts stay, with their shapes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -337,9 +355,154 @@
   }
  },
  {
+  "name": "model_import",
+  "title": "Bring in a 3D model",
+  "description": "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, what the app says of it, and found: what the core found of the part that is no shape, such as a round hole that opens downward under the part, which nothing reaches from above, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "base64": {
+       "type": "string",
+       "description": "The file's bytes."
+      }
+     },
+     "required": [
+      "name"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "file"
+   ],
+   "additionalProperties": false
+  },
+  "takesFile": true
+ },
+ {
+  "name": "model_replace",
+  "title": "Bring a new version of a model's file",
+  "description": "Reads a new version of the STEP file of a part already placed (id from project_get), keeps it with the projects, and makes the part of it as one undo step. The part keeps its side up, turn, lift and body (where the new file has that body; else it is all of the file, as said then says), and is placed so that the file's origin stays where it was in the stock. Its shapes are worked out for the new file and matched to the old: a shape found again keeps its id, so a step keeps it and cuts it as the new file has it; one not found again that a step uses stays, marked lost, cut by nothing, and the step is not ready until it is taken out (project_get: missing); one no step uses goes; a new one gets a new id. Only this part is replaced, also where another part is of the same file. The same file changes nothing. Answers how it went (replaced; same; dropped, when the part was changed meanwhile), the part as it lies, the ids of the shapes changed (inSteps: those of them a step holds whose cut is not as it was: heights, through or not, a hole's or an edge's numbers), the same, new, lost in steps and gone, what the app says of it (said: with the part's new size and how far its box moved, where the new file changed them), found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "description": "The part's model id, from project_get."
+    },
+    "file": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "base64": {
+       "type": "string",
+       "description": "The file's bytes."
+      }
+     },
+     "required": [
+      "name"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "required": [
+    "id",
+    "file"
+   ],
+   "additionalProperties": false
+  },
+  "takesFile": true
+ },
+ {
+  "name": "model_place",
+  "title": "Place a model's part",
+  "description": "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), what the app says of it, such as that it is higher than the stock is thick, and found, where its shapes were worked out in this visit: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "description": "The model's id, from project_get."
+    },
+    "x": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "lift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "sideUp": {
+     "type": "string",
+     "enum": [
+      "+z",
+      "-z",
+      "+y",
+      "-y",
+      "+x",
+      "-x"
+     ]
+    },
+    "turn": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "body": {
+     "type": "integer",
+     "minimum": -1,
+     "description": "Which body of the file, from 0; -1 for all of them together."
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "model_remove",
+  "title": "Take a model's part away",
+  "description": "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "integer",
+     "description": "The model's id, from project_get."
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "shapes_move",
   "title": "Move shapes",
-  "description": "Moves shapes by dx and dy, mm (Y up). One undo step.",
+  "description": "Moves shapes by dx and dy, mm (Y up). One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -370,7 +533,7 @@
  {
   "name": "shapes_rotate",
   "title": "Turn shapes",
-  "description": "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step.",
+  "description": "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -397,7 +560,7 @@
  {
   "name": "shapes_scale",
   "title": "Scale shapes",
-  "description": "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step.",
+  "description": "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -425,7 +588,7 @@
  {
   "name": "shapes_mirror",
   "title": "Mirror shapes",
-  "description": "Mirrors shapes together within their box: axis \"x\" swaps left and right, \"y\" swaps top and bottom. One undo step.",
+  "description": "Mirrors shapes together within their box: axis \"x\" swaps left and right, \"y\" swaps top and bottom. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -456,7 +619,7 @@
  {
   "name": "shapes_duplicate",
   "title": "Copy shapes",
-  "description": "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step.",
+  "description": "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -483,7 +646,7 @@
  {
   "name": "shapes_remove",
   "title": "Delete shapes",
-  "description": "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back.",
+  "description": "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back. A model's shape is refused: it moves with its part.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -765,7 +928,7 @@
  {
   "name": "step_add",
   "title": "Add an inlay or operation",
-  "description": "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
+  "description": "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -824,7 +987,7 @@
  {
   "name": "step_update",
   "title": "Change an inlay or operation",
-  "description": "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. The files made before are out of date after this: build again.",
+  "description": "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket or a contour, openEdges (\"outside\": the tool runs past a part's open edges into the waste, the usual; \"inside\": it stays within the part). A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -916,7 +1079,7 @@
  {
   "name": "step_build",
   "title": "Make and simulate one step's files",
-  "description": "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export.",
+  "description": "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -933,7 +1096,7 @@
  {
   "name": "timeline_build",
   "title": "Take the stock through the list",
-  "description": "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes.",
+  "description": "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. With 3D parts in the project it also gives `againstModels`: how the stock differs from each part at the end of the list, with `againstMeaning` to read it by. A cut into a part by a step tied to the model is a fault: report it to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
   "inputSchema": {
    "type": "object",
    "properties": {},
@@ -944,7 +1107,7 @@
  {
   "name": "gcode_export",
   "title": "Write the G-code files",
-  "description": "Writes the G-code files to disk: the files for the stock and, unless parts is false, each inlay's plug or insert file. With stepIds, only those steps: the picked steps of one stretch come to one file. The list is worked out first if the project changed since timeline_build. A file whose simulation found problems is withheld and named in `withheld` unless withProblems is true: such a file must not be run, and the user decides. Answers `made` (each file with what to do before it is run), `saved` (where each was written) and `notSaved` (a file of that name is there already: pass overwrite), `notMade` and why. After a change to the project, export again with overwrite.",
+  "description": "Writes the G-code files to disk: the files for the stock and, unless parts is false, each inlay's plug or insert file. With stepIds, only those steps: the picked steps of one stretch come to one file. The list is worked out first if the project changed since timeline_build. A file whose simulation found problems is withheld and named in `withheld` unless withProblems is true: such a file must not be run, and the user decides. Answers `made` (each file with what to do before it is run), `saved` (where each was written) and `notSaved` (a file of that name is there already: pass overwrite), `notMade` and why. After a change to the project, export again with overwrite. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -992,7 +1155,7 @@
  {
   "name": "stock_render",
   "title": "Picture of the cut wood",
-  "description": "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert).",
+  "description": "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does, and `lastStepTook`, what the last step took out of each part; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours (blue wood left, violet wood left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step) or says why none is drawn.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1009,6 +1172,10 @@
       "pocket",
       "plug"
      ]
+    },
+    "against": {
+     "type": "boolean",
+     "description": "Draw the difference from the 3D parts over the wood: wood left, wood left on sloped faces, cuts into a part by a step tied to the model and by a drawn step. Only for the stock, not a step's own board. Said so where no part is checked."
     },
     "width": {
      "type": "integer",

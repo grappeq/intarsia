@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BuildStats, Built, Step, StepType, StockTimeline } from "../core/types";
 import { aboveOrBelow, isByHand, isInlay, stepColor } from "../state/model";
-import { message, useApp, useDispatch, type Timeline } from "../state/store";
+import { message, useApp, useDispatch } from "../state/store";
 import { downloadText } from "../util/files";
 import { StepIcon } from "./icons";
-import { BeforeCut, CheckMarks } from "./BeforeCut";
-import { FILES, joinedFile, stockCalledOff } from "../state/work";
+import { BeforeCut, CheckMarks, ChecksHere } from "./BeforeCut";
+import { PartLines } from "./PartLines";
+import { partLinesFor } from "../model/partCard";
+import { FILES, buildBegins, joinedFile, recordBuilt, stockCalledOff } from "../state/work";
+import { changedMark, changedNotes } from "../model/built";
+import { useChangedSteps } from "./ModelCuts";
 import { originOf, originShort } from "../state/origin";
 import { partName } from "./OutputPanel";
-import { aboutTime, formatMinutes } from "./fileStatus";
+import { aboutTime, fileChecks, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
 
@@ -36,7 +40,7 @@ interface Cut {
 type Row = Cut | { kind: "hand"; key: string; name: string; type: StepType; color?: string; seat: string; notes: string[]; warnings: string[]; at: number };
 
 /** Everything there is to cut and to do, in the order to do it: a part is cut before the glue-up that needs it. */
-function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
+export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
   const out: Row[] = [];
   const shown = new Set<string>();
   const part = (inlayId: string) => {
@@ -54,7 +58,8 @@ function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       type: inlay.task.type,
       stats: found.built?.stats ?? null,
       errors: found.errors,
-      warnings: [],
+      // What the simulation on its board found: the pieces it cuts free.
+      warnings: fileChecks([], found.checks),
       problems: found.problems.length,
     });
   };
@@ -107,9 +112,12 @@ interface Out {
   errors: string[];
 }
 
-/** Files joined from some of the entries between two steps done by hand, by the ids of those entries, for one working out of the list. */
+/**
+ * Files joined from some of the entries between two steps done by hand, by the ids of those entries, for one working out of the
+ * list: kept by its result, which stays when recording what was cut repoints the timeline to the project as it then is.
+ */
 interface Joined {
-  of: Timeline | null;
+  of: StockTimeline | null;
   files: Record<string, Built | string[]>;
 }
 
@@ -158,7 +166,7 @@ export function ExportList() {
 
   // The files the ticks come to, in the order of the list.
   const [joined, setJoined] = useState<Joined>({ of: null, files: {} });
-  const have = joined.of === timeline ? joined.files : {};
+  const have = result !== null && joined.of === result ? joined.files : {};
   const outs: Out[] = [];
   const wanted: string[] = [];
   for (const cut of picked) {
@@ -180,20 +188,21 @@ export function ExportList() {
     if (!got) wanted.push(ids);
   }
 
-  const asked = useRef<{ of: Timeline | null; ids: Set<string> }>({ of: null, ids: new Set() });
+  const asked = useRef<{ of: StockTimeline | null; ids: Set<string> }>({ of: null, ids: new Set() });
   const wantedKey = wanted.join("\n\n");
   useEffect(() => {
-    if (!timeline || stale || wanted.length === 0) return;
-    if (asked.current.of !== timeline) asked.current = { of: timeline, ids: new Set() };
+    if (!timeline || !result || stale || wanted.length === 0) return;
+    if (asked.current.of !== result) asked.current = { of: result, ids: new Set() };
     for (const ids of wanted) {
       if (asked.current.ids.has(ids)) continue;
       asked.current.ids.add(ids);
-      const put = (value: Built | string[]) => setJoined((was) => ({ of: timeline, files: { ...(was.of === timeline ? was.files : {}), [ids]: value } }));
+      const put = (value: Built | string[]) => setJoined((was) => ({ of: result, files: { ...(was.of === result ? was.files : {}), [ids]: value } }));
+      // Made to be shown: what the steps cut is recorded when the files are taken, not here.
       joinedFile(timeline.project, ids.split("\n")).then(put, (e) => put(message(e).split("\n")));
     }
     // `wanted` is what `wantedKey` says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantedKey, timeline, stale]);
+  }, [wantedKey, result, stale]);
 
   const show = (at: number) => {
     dispatch({ type: "setTimelineAt", at });
@@ -204,8 +213,13 @@ export function ExportList() {
   const minutes = ready.reduce((sum, o) => sum + (o.built ? o.built.stats.minutes + o.built.stats.toolChangeMinutes : 0), 0);
   const numbers = [...new Set(ready.flatMap((o) => o.built?.stats.perTool.map((t) => t.number) ?? []))].sort((a, b) => a - b);
   const download = () => {
+    const begun = buildBegins();
     for (const o of ready) if (o.built) downloadText(o.built.fileName, o.built.gcode, "text/plain");
+    // The files are taken: what each tied step of them cut is recorded, and what they say changed since is gone from the steps.
+    if (timeline) void recordBuilt(timeline.project, [...new Set(ready.flatMap((o) => o.cuts.map((c) => c.stepId)))], dispatch, begun);
   };
+  // The steps whose shapes cut otherwise than when their files were last made: said where the files are taken.
+  const changed = useChangedSteps();
 
   // The stock's lines as they come to files: the lines from one step done by hand to the next together, and the steps done by hand between them.
   type Hand = Exclude<Row, Cut>;
@@ -234,6 +248,16 @@ export function ExportList() {
           </span>
           <span className="export-name">{row.name}</span>
         </label>
+        {(() => {
+          const mark = changedMark(changed.get(row.stepId) ?? 0);
+          return (
+            mark && (
+              <span className="mark warn" title={mark.title}>
+                {mark.text}
+              </span>
+            )
+          );
+        })()}
         {row.stats && (
           <span className="export-tools" title={row.stats.perTool.map((t) => `T${t.number}: ${t.name}`).join(", ")}>
             {row.stats.perTool.map((t) => `T${t.number}`).join(" ")}
@@ -255,7 +279,7 @@ export function ExportList() {
             )}
           </span>
         )}
-        <CheckMarks texts={row.warnings} />
+        <ChecksHere texts={row.warnings} />
       </li>
     );
   };
@@ -272,6 +296,7 @@ export function ExportList() {
             <span className="export-time">{out.built ? short(out.built.stats.minutes + out.built.stats.toolChangeMinutes) : ""}</span>
             {out.built && <span className="export-file-origin muted">· origin {originShort(originOf(made.base.origin))}</span>}
             {out.errors.length > 0 && <span className="export-notes">{out.errors.join(" ")}</span>}
+            {out.built && changedNotes(out.built.notes).length > 0 && <span className="export-notes warn">{changedNotes(out.built.notes).join(" ")}</span>}
             {out.built && (out.built.warnings.length > 0 || out.built.before.length > 0) && (
               <span className="export-marks">
                 <CheckMarks texts={out.built.warnings} names={made.steps.map((s) => s.name)} />
@@ -339,6 +364,7 @@ export function ExportList() {
             </button>
           </div>
           <h3 className="export-board">The stock</h3>
+          <PartLines lines={partLinesFor({ timeline, project }, calledOff)} workOut={() => workOut()} busy={busy} />
           <ul className="export-rows">
             {stock.map((group) =>
               "cuts" in group ? (
@@ -353,7 +379,7 @@ export function ExportList() {
                   </button>
                   <span className="muted">by hand</span>
                   {group.notes.length > 0 && <span className="export-notes">{group.notes.join(" ")}</span>}
-                  <CheckMarks texts={group.warnings} />
+                  <ChecksHere texts={group.warnings} />
                 </li>
               ),
             )}

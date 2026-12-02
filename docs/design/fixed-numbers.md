@@ -24,6 +24,8 @@ has it.
 | Relief stays below the face | | "Finer points". `reliefKeep`, default 0.5 mm. |
 | Face judged below the surface | | "Finer points". `trimDepth`, default 0.1 mm. |
 | A chamfer's tip clearance | | The chamfer panel. `tipClearance`, default 0.2 mm. |
+| Smallest difference from a part said | Wood left on a 3D model's part, or cut into it, under this is not said. | The project's `check.smallest`, default 0.05 mm, from 0.01 to 1 mm. Its field, "Smallest difference said", is at the foot of the panel's 3D models, and an agent sets it with `check_set`. |
+| What an agent is told of the check | The answers are bounded: the worst 20 shapes of a part not cut or not cut through, at most 3 places of a held wall, 5 of the largest places of wood left, and 10 overlaps, with the counts of what is left out. | Fixed in `web/src/agent/check.ts`: `SHAPES_MOST`, `WALL_PLACES_MOST`, `OVERLAPS_MOST`. |
 
 Spindle power stays fixed at 200 W: it is the same on the Carvera and the Carvera Air,
 the only machines the app writes for.
@@ -113,6 +115,10 @@ Thresholds and tolerances that a user has no reason to turn.
 | Floor and wall bands | `analysis.rs` | 0.01 to 0.02 mm | Sort cells into floor, wall and full height. |
 | Problems listed | `sim/mod.rs` | 50 | The list of simulation problems stops there. |
 | Corner-rounding bit | `sim/mod.rs` | 16 samples | How finely its profile is sampled on a sloped move. |
+| What is named of a part | `against.rs` `MOST_PLACES`, `RIM`, `CUT_SHARE`, `SMALL_CUT_SHARE`, `NOT_CUT_SHARE`, `WHOLE`, `MOST_HELD` | 12 places; 2 mm; 2 %; 25 %; 75 %; 90 %; 12 places | At the end of the list: at most 12 places of wood left are handed on. A shape is cut where wood is left on no more than 2 % of its cells farther than 2 mm from its outline: a corner's wood reaches 0.29 of the bit's radius from the walls, under 2 mm for a bit up to some 13.8 mm. A shape with no cell that far is cut where wood is left on no more than 25 % of its cells: a square pocket as wide as its bit keeps 21.5 % in its corners. It is not cut where wood stands at 90 % of the height there was to cut, or more, on 75 % of its cells or more; an untouched bevel keeps an eighth of its band under the smallest difference said. Beside a wall, standing wood holds the part only where it reaches farther from it than 2 mm, by a straight distance, across the cut to the wood beyond: a corner's wood, a sliver and a speck do not. A way through with no cell farther than 2 mm from its wall, under 4 mm across, and the part of one that runs on past 2 mm from its wide part narrower than that, as a slot, are judged by their own cells: cut where the stock stands on 25 % of them or less, not cut on 75 % or more. At most 12 places where a wall is held are handed on. |
+| Maps of parts kept | `against.rs` `Maps::MOST_BYTES` | 256 MB | The maps of 3D models' parts kept together; a project's own are held within it, and a part whose map does not fit is unchecked. Ten maps of a part over a whole board. |
+| The setting's edge, and where it is most | `against.rs` `HAIR`, `MOST_HAIR` | 0.00001 mm; 0.0001 mm | A difference that far under the smallest said is still said; cells that close to the most are where it is most. |
+| A piece cut free | `sim/mod.rs` `NARROWEST`, `THROUGH` | 2 cells; 0.0001 mm | A loose piece no wider than two cells anywhere is a sliver and is not said; wood no thicker than this over the stock's bottom is cut right through. |
 | Flat inlay checks | `build.rs` | 0.01 mm, 0.01 mm²; 0.2 %; 0.5 mm² | Overlap that is ignored, the "cannot follow the drawing" warning, and wood left between inserts on a backer, which is an error. |
 
 **Feeds model.** `feeds.rs` holds a table of nine material classes with about fourteen

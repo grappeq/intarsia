@@ -12,6 +12,14 @@ use crate::progress::{self, Stage};
 use crate::toolpath::P3;
 use crate::tools::{Tool, ToolKind};
 
+/// How many cells of `cell` mm a block `size` mm long has: a cell belongs to
+/// the block when its centre does, and there is at least one. Rounding up
+/// instead would add a row of cells past the edge that no cut along the edge
+/// reaches, and it would show as a fin of uncut stock.
+pub fn cells_along(size: f64, cell: f64) -> usize {
+    (size / cell + 0.5).floor().max(1.0) as usize
+}
+
 /// The stock's top surface as a grid of heights. Z0 is the uncut top face.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeightMap {
@@ -27,11 +35,17 @@ pub struct HeightMap {
 impl HeightMap {
     /// A fresh block `width` by `height` mm, sampled every `cell` mm.
     pub fn new(width: f64, height: f64, cell: f64) -> Self {
-        // A cell belongs to the block when its centre does. Rounding up
-        // instead would add a row of cells past the edge that no cut along
-        // the edge reaches, and it would show as a fin of uncut stock.
-        let count = |size: f64| ((size / cell + 0.5).floor().max(1.0)) as usize;
-        let (nx, ny) = (count(width), count(height));
+        let (nx, ny) = (cells_along(width, cell), cells_along(height, cell));
+        Self {
+            cell,
+            nx,
+            ny,
+            z: vec![0.0; nx * ny],
+        }
+    }
+
+    /// A fresh block on cells of `cell` mm, `nx` along x and `ny` along y.
+    pub fn on(cell: f64, nx: usize, ny: usize) -> Self {
         Self {
             cell,
             nx,
@@ -530,6 +544,343 @@ pub fn simulate_segments(
     problems
 }
 
+/// Wood no thicker than this over the stock's bottom, mm, is cut right
+/// through.
+const THROUGH: f64 = 1e-4;
+
+/// A piece no wider than this many cells anywhere is a sliver: it is not
+/// said to be cut free.
+pub const NARROWEST: usize = 2;
+
+/// Wood of the stock that hangs together: cells that are not cut right
+/// through, each joined to those beside it. Two that touch only corner to
+/// corner are not joined.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    /// How many cells it has.
+    pub cells: usize,
+    /// Its area, mm².
+    pub area: f64,
+    /// Its box, `[x0, y0, x1, y1]` mm: the outer edges of its outermost cells.
+    pub bounds: [f64; 4],
+    /// Its first cell, row by row from Y = 0.
+    pub first: usize,
+    /// Somewhere it is [`NARROWEST`] cells wide both ways: it is no sliver.
+    pub wide: bool,
+    /// How many of its cells lie on the edge of the grid: the board's edge,
+    /// where it is held.
+    pub edge: usize,
+}
+
+impl Piece {
+    /// Its box's width and height, mm.
+    pub fn size(&self) -> [f64; 2] {
+        let [x0, y0, x1, y1] = self.bounds;
+        [x1 - x0, y1 - y0]
+    }
+
+    /// The middle of its box, mm.
+    pub fn middle(&self) -> [f64; 2] {
+        let [x0, y0, x1, y1] = self.bounds;
+        [(x0 + x1) / 2.0, (y0 + y1) / 2.0]
+    }
+}
+
+/// The pieces of wood of a map, and which piece each cell is in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pieces {
+    /// Per cell, row by row, the piece it is in, counted from 1; 0 where it
+    /// is cut right through.
+    pub of: Vec<u32>,
+    pub pieces: Vec<Piece>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has looked for the pieces of a map.
+    pub(crate) static SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl Pieces {
+    /// The pieces of a grid `nx` cells wide with `cell` mm cells, `wood`
+    /// saying for each cell, row by row, whether wood is there.
+    pub fn find(wood: &[bool], nx: usize, cell: f64) -> Pieces {
+        #[cfg(test)]
+        SEARCHES.with(|s| s.set(s.get() + 1));
+        let ny = wood.len() / nx.max(1);
+        let mut of = vec![0u32; wood.len()];
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut stack: Vec<usize> = Vec::new();
+        for first in 0..wood.len() {
+            if !wood[first] || of[first] != 0 {
+                continue;
+            }
+            let label = pieces.len() as u32 + 1;
+            let (mut cells, mut edge, mut lo, mut hi) = (0, 0, [usize::MAX; 2], [0usize; 2]);
+            of[first] = label;
+            stack.push(first);
+            while let Some(at) = stack.pop() {
+                let (ix, iy) = (at % nx, at / nx);
+                cells += 1;
+                if ix == 0 || iy == 0 || ix + 1 == nx || iy + 1 == ny {
+                    edge += 1;
+                }
+                lo = [lo[0].min(ix), lo[1].min(iy)];
+                hi = [hi[0].max(ix), hi[1].max(iy)];
+                let mut join = |next: usize| {
+                    if wood[next] && of[next] == 0 {
+                        of[next] = label;
+                        stack.push(next);
+                    }
+                };
+                if ix > 0 {
+                    join(at - 1);
+                }
+                if ix + 1 < nx {
+                    join(at + 1);
+                }
+                if iy > 0 {
+                    join(at - nx);
+                }
+                if iy + 1 < ny {
+                    join(at + nx);
+                }
+            }
+            pieces.push(Piece {
+                cells,
+                area: cells as f64 * cell * cell,
+                bounds: [
+                    lo[0] as f64 * cell,
+                    lo[1] as f64 * cell,
+                    (hi[0] + 1) as f64 * cell,
+                    (hi[1] + 1) as f64 * cell,
+                ],
+                first,
+                wide: false,
+                edge,
+            });
+        }
+        // Wide where some block of cells, as many as the narrowest a side,
+        // is wood throughout: joined, they are one piece's.
+        let n = NARROWEST;
+        if nx >= n && ny >= n {
+            for iy in 0..=ny - n {
+                for ix in 0..=nx - n {
+                    let at = iy * nx + ix;
+                    let label = of[at];
+                    if label == 0 || pieces[label as usize - 1].wide {
+                        continue;
+                    }
+                    if (0..n).all(|j| (0..n).all(|i| wood[at + j * nx + i])) {
+                        pieces[label as usize - 1].wide = true;
+                    }
+                }
+            }
+        }
+        Pieces { of, pieces }
+    }
+
+    /// The board: the piece with the most cells on the edge of the grid,
+    /// since that is where a board is held. Of two with as much edge, or
+    /// where none reaches it, the largest; of two as large, the first.
+    pub fn board(&self) -> Option<usize> {
+        self.board_among(0..self.pieces.len())
+    }
+
+    /// The board by the same rule, of the pieces `among`.
+    fn board_among(&self, among: impl IntoIterator<Item = usize>) -> Option<usize> {
+        let rank = |k: usize| (self.pieces[k].edge, self.pieces[k].cells);
+        let mut best: Option<usize> = None;
+        for k in among {
+            if best.is_none_or(|b| rank(k) > rank(b)) {
+                best = Some(k);
+            }
+        }
+        best
+    }
+}
+
+impl HeightMap {
+    /// Where there is wood: each cell, row by row, that is not cut right
+    /// through a stock `bottom` mm thick.
+    pub fn wood(&self, bottom: f64) -> Vec<bool> {
+        let through = (-bottom + THROUGH) as f32;
+        self.z.iter().map(|&z| z > through).collect()
+    }
+}
+
+/// Whether any of `segments` goes down to the bottom of a stock `bottom` mm
+/// thick: only such moves can cut it right through anywhere.
+pub fn reaches_bottom(segments: &[Segment], bottom: f64) -> bool {
+    segments
+        .iter()
+        .any(|s| s.from[2].min(s.to[2]) <= -bottom + THROUGH)
+}
+
+/// What a cut has cut free of the board: the pieces of wood after it, where
+/// there is wood as `after` says, that were part of the board before it,
+/// where there was wood as `before` says, but for the one of them that is
+/// the board now, by the rule of [`Pieces::board`]. Of a grid `nx` cells wide
+/// with `cell` mm cells. Slivers are left out; the largest comes first. A
+/// piece that was loose before is not cut free again, nor can it be the
+/// board now.
+pub fn cut_free(before: &[bool], after: &[bool], nx: usize, cell: f64) -> Vec<Piece> {
+    cut_free_found(before, after, nx, cell).0
+}
+
+/// As [`cut_free`], with the pieces of the wood after the cut, by which a
+/// piece cut free is known by its cells: `of[cell] == of[piece.first]`. None
+/// where nothing was looked for.
+pub fn cut_free_found(before: &[bool], after: &[bool], nx: usize, cell: f64) -> (Vec<Piece>, Option<Pieces>) {
+    let now = Pieces::find(after, nx, cell);
+    // Only where there is more than one piece, and one of them is no
+    // sliver, is the wood before looked at.
+    if now.pieces.len() < 2 || !now.pieces.iter().any(|p| p.wide) {
+        return (Vec::new(), None);
+    }
+    let was = Pieces::find(before, nx, cell);
+    let Some(was_board) = was.board() else {
+        return (Vec::new(), None);
+    };
+    // Cutting takes wood away: all of a piece was in one piece before.
+    let of_board: Vec<usize> = (0..now.pieces.len())
+        .filter(|&k| was.of[now.pieces[k].first] == was_board as u32 + 1)
+        .collect();
+    let board = now.board_among(of_board.iter().copied());
+    let mut freed: Vec<Piece> = of_board
+        .into_iter()
+        .filter(|&k| Some(k) != board && now.pieces[k].wide)
+        .map(|k| now.pieces[k].clone())
+        .collect();
+    freed.sort_by(|a, b| b.cells.cmp(&a.cells).then(a.first.cmp(&b.first)));
+    (freed, Some(now))
+}
+
+/// What is said of the pieces a file or a step cuts free, largest first:
+/// how many, and of the largest its size and the middle of its box, which
+/// are those of its cells and so about right, to a cell. `None` when there
+/// are none. `own_board`: they are cut from a board of their
+/// own, whose place is said in that board's millimetres.
+pub fn cut_free_check(freed: &[Piece], own_board: bool) -> Option<String> {
+    let largest = freed.first()?;
+    let tenth = |v: f64| {
+        let s = format!("{:.1}", (v * 10.0).round() / 10.0 + 0.0);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    let [w, h] = largest.size();
+    let [x, y] = largest.middle();
+    let on = if own_board { " on its board" } else { "" };
+    let what = format!(
+        "about {} by {} mm, with its middle at X {} Y {} mm{on}",
+        tenth(w),
+        tenth(h),
+        tenth(x),
+        tenth(y)
+    );
+    Some(if freed.len() == 1 {
+        format!("One piece is cut free, {what}: it is loose once cut and can be thrown by the tool.")
+    } else {
+        format!(
+            "{} pieces are cut free, the largest {what}: they are loose once cut and can be thrown by the tool.",
+            freed.len()
+        )
+    })
+}
+
+/// Of a piece cut free: the parts it is whole, and those it is a piece of,
+/// by their names.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OfParts<'a> {
+    pub whole: Vec<&'a str>,
+    pub pieces_of: Vec<&'a str>,
+}
+
+/// What is said of the pieces a step cuts free where some of them are parts
+/// of the drawing's models, or pieces of them: `parts` gives, for each piece
+/// of `freed`, what it is of them. A piece that is a whole part is said
+/// first, by its part; then the pieces of parts, part by part; then the rest
+/// as more, as [`cut_free_check`] says them. Every sentence keeps "is cut
+/// free, " or "are cut free, ". Where no piece is of a part, what
+/// [`cut_free_check`] says.
+pub fn cut_free_check_naming(freed: &[Piece], parts: &[OfParts]) -> Option<String> {
+    if parts.iter().all(|p| p.whole.is_empty() && p.pieces_of.is_empty()) {
+        return cut_free_check(freed, false);
+    }
+    let what = |piece: &Piece| {
+        let tenth = |v: f64| {
+            let s = format!("{:.1}", (v * 10.0).round() / 10.0 + 0.0);
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        let ([w, h], [x, y]) = (piece.size(), piece.middle());
+        format!("about {} by {} mm, with its middle at X {} Y {} mm", tenth(w), tenth(h), tenth(x), tenth(y))
+    };
+    let named = |names: &[&str]| {
+        let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+        match quoted.len() {
+            1 => format!("the part {}", quoted[0]),
+            n => format!("the parts {} and {}", quoted[..n - 1].join(", "), quoted[n - 1]),
+        }
+    };
+    let loose = "loose once cut and can be thrown by the tool.";
+    let mut said = Vec::new();
+    for (piece, of) in freed.iter().zip(parts) {
+        match of.whole.len() {
+            0 => {}
+            1 => said.push(format!("The part \"{}\" is cut free, {}: it is {loose}", of.whole[0], what(piece))),
+            _ => {
+                let names = named(&of.whole);
+                said.push(format!("The{} are cut free together, {}: they are {loose}", &names[3..], what(piece)))
+            }
+        }
+    }
+    // The pieces of parts, part by part, largest first.
+    let mut groups: Vec<(&Vec<&str>, Vec<&Piece>)> = Vec::new();
+    for (piece, of) in freed.iter().zip(parts) {
+        if !of.whole.is_empty() || of.pieces_of.is_empty() {
+            continue;
+        }
+        match groups.iter_mut().find(|(names, _)| **names == of.pieces_of) {
+            Some((_, pieces)) => pieces.push(piece),
+            None => groups.push((&of.pieces_of, vec![piece])),
+        }
+    }
+    for (names, pieces) in &groups {
+        let of = named(names);
+        said.push(match pieces.len() {
+            1 => format!("A piece of {of} is cut free, {}: it is {loose}", what(pieces[0])),
+            n => format!("{n} pieces of {of} are cut free, the largest {}: they are {loose}", what(pieces[0])),
+        });
+    }
+    let rest: Vec<&Piece> = freed
+        .iter()
+        .zip(parts)
+        .filter(|(_, of)| of.whole.is_empty() && of.pieces_of.is_empty())
+        .map(|(p, _)| p)
+        .collect();
+    match rest.len() {
+        0 => {}
+        1 => said.push(format!("One more piece is cut free, {}: it is {loose}", what(rest[0]))),
+        n => said.push(format!("{n} more pieces are cut free, the largest {}: they are {loose}", what(rest[0]))),
+    }
+    Some(said.join(" "))
+}
+
+/// Of a sentence that pieces are cut free: the largest's width, height and
+/// the middle of its box, mm.
+#[cfg(test)]
+pub(crate) fn said_size_and_place(said: &str) -> [f64; 4] {
+    let number = |after: &str| -> f64 {
+        let at = said.find(after).unwrap_or_else(|| panic!("{said}")) + after.len();
+        said[at..]
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap_or_else(|_| panic!("{said}"))
+    };
+    [number(" about "), number(" by "), number(" at X "), number(" Y ")]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,6 +1136,271 @@ mod tests {
         assert!(sim.problems[0]
             .message
             .contains("T9 is used but not defined"));
+    }
+
+    /// A grid drawn row by row from the top, as it is seen: `#` wood, `.`
+    /// cut right through. Its rows, from Y = 0, and its width.
+    fn drawn(rows: &[&str]) -> (Vec<bool>, usize) {
+        let nx = rows[0].len();
+        let wood = rows.iter().rev().flat_map(|row| row.chars().map(|c| c == '#')).collect();
+        (wood, nx)
+    }
+
+    #[test]
+    fn wood_that_hangs_together_is_one_piece() {
+        let (wood, nx) = drawn(&["#####", "##.##", "#####"]);
+        let found = Pieces::find(&wood, nx, 0.5);
+        assert_eq!(found.pieces.len(), 1);
+        let piece = &found.pieces[0];
+        assert_eq!(piece.cells, 14);
+        assert_eq!(piece.area, 3.5);
+        assert_eq!(piece.bounds, [0.0, 0.0, 2.5, 1.5]);
+        assert_eq!(piece.size(), [2.5, 1.5]);
+        assert_eq!(piece.middle(), [1.25, 0.75]);
+        assert!(piece.wide);
+        assert_eq!(found.of[nx + 2], 0, "a cell cut through is in no piece");
+        // A ring a cell wide hangs together, but is a sliver.
+        let (ring, nx) = drawn(&["####", "#..#", "####"]);
+        let found = Pieces::find(&ring, nx, 0.5);
+        assert_eq!(found.pieces.len(), 1);
+        assert!(!found.pieces[0].wide);
+        assert_eq!(found.board(), Some(0));
+    }
+
+    #[test]
+    fn wood_parted_by_a_cut_is_two_pieces_and_the_larger_is_the_board() {
+        let (wood, nx) = drawn(&["##.####", "##.####", "##.####"]);
+        let found = Pieces::find(&wood, nx, 1.0);
+        assert_eq!(found.pieces.len(), 2);
+        let cells: Vec<usize> = found.pieces.iter().map(|p| p.cells).collect();
+        assert_eq!(cells, [6, 12]);
+        assert_eq!(found.board(), Some(1));
+        assert_eq!(found.pieces[1].bounds, [3.0, 0.0, 7.0, 3.0]);
+    }
+
+    #[test]
+    fn wood_that_touches_only_corner_to_corner_is_two_pieces() {
+        let (wood, nx) = drawn(&["##..", "##..", "..##", "..##"]);
+        let found = Pieces::find(&wood, nx, 1.0);
+        assert_eq!(found.pieces.len(), 2);
+        assert_ne!(found.of[2], found.of[3 * nx]);
+        // Of two with as much edge and as large, the first is the board.
+        assert_eq!(found.board(), Some(0));
+    }
+
+    #[test]
+    fn a_sliver_a_cell_wide_is_dropped() {
+        // A long strip one cell wide, and a block, cut free of the board round them.
+        let (before, nx) = drawn(&["############"; 9]);
+        let (after, _) = drawn(&[
+            "############",
+            "#..........#",
+            "#.########.#",
+            "#..........#",
+            "#..........#",
+            "#.##.......#",
+            "#.##.......#",
+            "#..........#",
+            "############",
+        ]);
+        let pieces = Pieces::find(&after, nx, 1.0);
+        let strip = pieces.of[6 * nx + 2] as usize - 1;
+        assert_eq!(pieces.pieces[strip].cells, 8);
+        assert!(!pieces.pieces[strip].wide);
+        let freed = cut_free(&before, &after, nx, 1.0);
+        assert_eq!(freed.len(), 1, "{freed:?}");
+        assert_eq!(freed[0].bounds, [2.0, 2.0, 4.0, 4.0]);
+        // Nor is it said with nothing else beside it.
+        let (alone, _) = drawn(&[
+            "############",
+            "#..........#",
+            "#.########.#",
+            "#..........#",
+            "#..........#",
+            "#..........#",
+            "#..........#",
+            "#..........#",
+            "############",
+        ]);
+        assert_eq!(cut_free(&before, &alone, nx, 1.0), []);
+    }
+
+    #[test]
+    fn a_skin_of_a_tenth_of_a_millimetre_at_the_bottom_joins() {
+        // A square cut round in a 6 mm board, down to a tenth above its
+        // bottom, and then right through.
+        let ring = |depth: f64| {
+            let mut map = HeightMap::new(20.0, 20.0, 0.1);
+            let tool = ToolProfile::flat(1.0);
+            let corners = [[5.0, 5.0], [15.0, 5.0], [15.0, 15.0], [5.0, 15.0], [5.0, 5.0]];
+            let before = map.wood(6.0);
+            for pair in corners.windows(2) {
+                map.cut(&tool, [pair[0][0], pair[0][1], -depth], [pair[1][0], pair[1][1], -depth]);
+            }
+            cut_free(&before, &map.wood(6.0), map.nx, map.cell)
+        };
+        assert_eq!(ring(5.9), []);
+        let freed = ring(6.0);
+        assert_eq!(freed.len(), 1);
+        let [w, h] = freed[0].size();
+        assert!((w - 9.0).abs() < 0.15 && (h - 9.0).abs() < 0.15, "{w} by {h}");
+        let [x, y] = freed[0].middle();
+        assert!((x - 10.0).abs() < 1e-9 && (y - 10.0).abs() < 1e-9, "{x} {y}");
+    }
+
+    #[test]
+    fn a_piece_loose_before_is_not_cut_free_again() {
+        let (before, nx) = drawn(&[
+            "#########",
+            "#.......#",
+            "#.#####.#",
+            "#.#####.#",
+            "#.......#",
+            "#########",
+        ]);
+        // The loose block is cut in two: neither half was the board's.
+        let (after, _) = drawn(&[
+            "#########",
+            "#.......#",
+            "#.##.##.#",
+            "#.##.##.#",
+            "#.......#",
+            "#########",
+        ]);
+        assert_eq!(Pieces::find(&after, nx, 1.0).pieces.len(), 3);
+        assert_eq!(cut_free(&before, &after, nx, 1.0), []);
+    }
+
+    #[test]
+    fn the_board_is_the_piece_with_the_most_of_the_grids_edge_not_the_largest() {
+        // A frame a cell wide round a part larger than it, cut free between them.
+        let (before, nx) = drawn(&["############"; 10]);
+        let mut rows = vec!["############", "#..........#"];
+        rows.extend(["#.########.#"; 6]);
+        rows.extend(["#..........#", "############"]);
+        let (after, _) = drawn(&rows);
+        let found = Pieces::find(&after, nx, 1.0);
+        let part = found.of[5 * nx + 5] as usize - 1;
+        assert!(found.pieces[part].cells > found.pieces[found.board().unwrap()].cells);
+        assert_ne!(found.board(), Some(part));
+        let freed = cut_free(&before, &after, nx, 1.0);
+        assert_eq!(freed.len(), 1);
+        assert_eq!(freed[0].bounds, [2.0, 2.0, 10.0, 8.0]);
+    }
+
+    #[test]
+    fn several_pieces_cut_free_come_largest_first() {
+        let (before, nx) = drawn(&["##########"; 8]);
+        let (after, _) = drawn(&[
+            "##########",
+            "#........#",
+            "#.##.###.#",
+            "#.##.###.#",
+            "#....###.#",
+            "#........#",
+            "#........#",
+            "##########",
+        ]);
+        let freed = cut_free(&before, &after, nx, 1.0);
+        let cells: Vec<usize> = freed.iter().map(|p| p.cells).collect();
+        assert_eq!(cells, [9, 4]);
+        assert_eq!(freed[0].bounds, [5.0, 3.0, 8.0, 6.0]);
+    }
+
+    #[test]
+    fn a_piece_cut_free_at_the_grids_edge_is_loose_where_the_board_has_more_edge() {
+        let (before, nx) = drawn(&["########"; 6]);
+        // A corner parted from the rest by a cut.
+        let (after, _) = drawn(&["########", "########", "########", "..######", "##.#####", "##.#####"]);
+        let found = Pieces::find(&after, nx, 1.0);
+        assert_eq!(found.pieces.len(), 2);
+        assert_eq!(found.pieces[0].edge, 3);
+        let freed = cut_free(&before, &after, nx, 1.0);
+        assert_eq!(freed.len(), 1);
+        assert_eq!(freed[0].bounds, [0.0, 0.0, 2.0, 2.0]);
+    }
+
+    #[test]
+    fn a_map_one_cell_wide_or_high_has_pieces_and_no_piece_cut_free() {
+        let (column, nx) = drawn(&["#", ".", "#", "#"]);
+        assert_eq!(nx, 1);
+        let found = Pieces::find(&column, nx, 1.0);
+        assert_eq!(found.pieces.len(), 2);
+        assert!(found.pieces.iter().all(|p| !p.wide && p.edge == p.cells));
+        assert_eq!(cut_free(&[true; 4], &column, nx, 1.0), []);
+        let (row, nx) = drawn(&["##.###"]);
+        let found = Pieces::find(&row, nx, 1.0);
+        assert_eq!(found.pieces.iter().map(|p| p.cells).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(found.board(), Some(1));
+        assert_eq!(cut_free(&[true; 6], &row, nx, 1.0), []);
+    }
+
+    #[test]
+    fn a_cut_into_the_board_beside_a_loose_piece_frees_only_what_it_parts_from_the_board() {
+        // On the left a piece that an earlier cut left loose, with more of
+        // the edge than what this cut leaves of the board on the right.
+        let (before, nx) = drawn(&["####.#####"; 6]);
+        let (after, _) = drawn(&[
+            "####......",
+            "####.###..",
+            "####.###..",
+            "####......",
+            "####....##",
+            "####....##",
+        ]);
+        let found = Pieces::find(&after, nx, 1.0);
+        assert_eq!(found.board(), Some(0), "by the edge alone the loose piece would be the board");
+        let freed = cut_free(&before, &after, nx, 1.0);
+        assert_eq!(freed.len(), 1, "{freed:?}");
+        assert_eq!(freed[0].bounds, [5.0, 3.0, 8.0, 5.0]);
+    }
+
+    #[test]
+    fn what_is_cut_free_is_said_with_how_many_and_the_largest() {
+        let piece = |bounds: [f64; 4]| Piece {
+            cells: 1,
+            area: 1.0,
+            bounds,
+            first: 0,
+            wide: true,
+            edge: 0,
+        };
+        assert_eq!(cut_free_check(&[], false), None);
+        assert_eq!(
+            cut_free_check(&[piece([5.0, 5.0, 35.04, 25.0])], false).as_deref(),
+            Some("One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.")
+        );
+        assert_eq!(
+            cut_free_check(&[piece([0.0, 0.0, 3.6, 3.66]), piece([0.0, 0.0, 1.0, 1.0])], true).as_deref(),
+            Some("2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: they are loose once cut and can be thrown by the tool.")
+        );
+    }
+
+    /// How long the pieces of a full board take to find, a board of about 2
+    /// million cells cut into 484 pieces: `cargo test --release -p inlay-core
+    /// the_pieces_of_a_full_board -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn the_pieces_of_a_full_board_are_found_in_a_time_that_is_printed() {
+        let cell = HeightMap::cell_for(300.0, 200.0, 2_000_000.0, 0.05);
+        let mut map = HeightMap::new(300.0, 200.0, cell);
+        let before = map.wood(18.0);
+        // Cut right through by 21 lines each way across it: 22 by 22 pieces.
+        let tool = ToolProfile::flat(1.0);
+        for k in 0..=20 {
+            let (x, y) = (50.0 + 10.0 * k as f64, 50.0 + 5.0 * k as f64);
+            map.cut(&tool, [x, 0.0, -18.0], [x, 200.0, -18.0]);
+            map.cut(&tool, [0.0, y, -18.0], [300.0, y, -18.0]);
+        }
+        let after = map.wood(18.0);
+        println!("{} by {} cells, {} in all", map.nx, map.ny, map.z.len());
+        let start = std::time::Instant::now();
+        let pieces = Pieces::find(&after, map.nx, map.cell);
+        println!("one search: {:?}, {} pieces", start.elapsed(), pieces.pieces.len());
+        let start = std::time::Instant::now();
+        let freed = cut_free(&before, &after, map.nx, map.cell);
+        println!("what is cut free, before and after: {:?}, {} pieces", start.elapsed(), freed.len());
+        assert_eq!(freed.len(), 22 * 22 - 1);
     }
 
     #[test]

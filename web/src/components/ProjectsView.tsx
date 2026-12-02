@@ -44,6 +44,7 @@ import { fillThumbs, thumbOf } from "../state/thumbs";
 import { mayLeave } from "../state/unsaved";
 import * as db from "../storage/home";
 import type { Thumb } from "../storage/db";
+import { packed, packedText } from "../storage/modelFile";
 import { keptText, placeName } from "../storage/places";
 import { recall, remember } from "../storage/view";
 import { downloadBytes, downloadText, fileStem, pickTextFile } from "../util/files";
@@ -275,18 +276,23 @@ export function ProjectsView() {
     run(async (task) => {
       const taken = new Set<string>();
       const files: { name: string; text: string }[] = [];
+      const without: string[] = [];
       const { done, error } = await inTurn(task, ids, nameOfProject, async (id) => {
         const stem = fileStem(nameOfProject(id));
         let name = `${stem}.task.json`;
         for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n}).task.json`;
         taken.add(name.toLowerCase());
-        files.push({ name, text: await textOf(id) });
+        // A file to pass on has the project's 3D models inside it.
+        const { text, lacking } = await packed(await textOf(id), db.models);
+        files.push({ name, text });
+        if (lacking.length > 0) without.push(packedText(name, lacking, db.modelsWhere()));
       });
       if (error) throw error;
       // Stopped: nothing is saved, as a .zip of some of them would pass for all.
       if (done < ids.length) return info("Stopped: no file was saved.");
       if (files.length === 1) downloadText(files[0].name, files[0].text);
       else if (files.length > 1) downloadBytes("projects.zip", zipFiles(files), "application/zip");
+      if (without.length > 0) info(without.join(" "));
     }, each("Reading the projects to save", ids));
 
   const remove = (ids: string[]) => {
@@ -622,12 +628,12 @@ export function ProjectsView() {
               {searching
                 ? `Nothing ${scope.kind === "all" ? "" : `in ${where} `}has that in its name.`
                 : projects.length === 0 && folders.length === 0
-                  ? "Nothing kept yet. A project is kept as soon as it has a drawing."
+                  ? "Nothing kept yet. A project is kept as soon as it has a drawing or a part."
                   : scope.kind === "folder"
                     ? "Nothing in this folder. Drag projects onto it, or start a new one here."
                     : scope.kind === "unfiled"
                       ? "Every project is in a folder."
-                      : "Nothing kept yet. A project is kept as soon as it has a drawing."}
+                      : "Nothing kept yet. A project is kept as soon as it has a drawing or a part."}
             </p>
             {searching && scope.kind !== "all" && (
               <button

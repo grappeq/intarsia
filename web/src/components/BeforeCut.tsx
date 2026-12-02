@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 import { Tip } from "./HelpTip";
-import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind } from "./noteKinds";
+import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, byKind, splitChecks } from "./noteKinds";
 
 /** A picture's frame, as the help cards have it: 160 by 90. */
 function Frame(props: { children: ReactNode }) {
@@ -82,7 +82,10 @@ export const KINDS: Kind[] = [
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },
   { title: "Work origin", begins: /^(?:Check that the board is|Cut the board to exactly)/, glyph: "M8 2v12M2 8h12M8 8m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" },
-  { title: "Edge first", begins: /^Run this after the edge has been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
+  { title: "Edge first", begins: /^Run this after .* ha(?:s|ve) been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
+  // A step tied to the model whose shapes start below the surface, as those of a part inside another do: what is above them is
+  // cut first. What drawn steps say of the wood above their start stays where it was, under "Before cutting".
+  { title: "Wood above first", begins: /^Run this after the wood above/, glyph: "M2 13h12M4 9h8M6 5h4M8 2v2" },
 ];
 export const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };
 
@@ -113,6 +116,17 @@ export function BeforeCut({ texts, names }: { texts: string[]; names?: string[] 
 /** What may not come out as drawn or meant, as marks. */
 export function CheckMarks({ texts, names }: { texts: string[]; names?: string[] }) {
   return <Marks name="Check" className="check-mark" texts={texts} kinds={CHECKS} other={OTHER_CHECK} names={names} />;
+}
+
+/** What may not come out as drawn or meant: what is of the parts as lines, written out, and the rest as marks. */
+export function ChecksHere({ texts, names }: { texts: string[]; names?: string[] }) {
+  const { lines, marks } = splitChecks(texts, names);
+  return (
+    <>
+      <CheckMarks texts={marks} names={names} />
+      <CheckLines texts={lines} />
+    </>
+  );
 }
 
 /** What the file does as asked, as quiet marks. */

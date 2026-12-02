@@ -163,6 +163,21 @@ const ARRANGE_ICONS = {
       <rect x="11.5" y="6.5" width="4" height="7" rx="1" fill="currentColor" fillOpacity="0.3" />
     </>
   ),
+  // The stock seen from the side, with a part in it: its top on the stock's top, or its bottom on the stock's bottom.
+  flushTop: (
+    <>
+      <path d="M2 4h16" />
+      <path d="M2 4v12h16V4" strokeOpacity="0.5" />
+      <rect x="6.5" y="4" width="7" height="6" rx="0.5" fill="currentColor" fillOpacity="0.3" />
+    </>
+  ),
+  sitBottom: (
+    <>
+      <path d="M2 16h16" />
+      <path d="M2 16V4h16v12" strokeOpacity="0.5" />
+      <rect x="6.5" y="10" width="7" height="6" rx="0.5" fill="currentColor" fillOpacity="0.3" />
+    </>
+  ),
   copy: (
     <>
       <rect x="7" y="7" width="10" height="10" rx="1.5" />
@@ -242,6 +257,14 @@ const ARRANGE_ICONS = {
     </>
   ),
   close: <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />,
+  // A part of a 3D model: a block seen from a corner.
+  part: (
+    <>
+      <path d="M10 2.5l6.5 3.5v8L10 17.5 3.5 14V6z" />
+      <path d="M3.5 6L10 9.5 16.5 6M10 9.5v8" />
+      <path d="M10 9.5L3.5 6 10 2.5 16.5 6z" fill="currentColor" fillOpacity="0.2" stroke="none" />
+    </>
+  ),
   plus: <path d="M10 4v12M4 10h12" />,
   more: (
     <>

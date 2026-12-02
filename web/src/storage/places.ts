@@ -11,8 +11,9 @@
 import * as db from "./db";
 import { openFolder, type Dir, type FolderStore, type Memo, type Seen } from "./fs";
 import * as keep from "./keep";
+import { checkedPlace } from "./placeModels";
 import * as server from "./server";
-import { turned, type Base, type Store } from "./sync";
+import { turned, type Base, type Store, type SyncSetting } from "./sync";
 
 export type Home = "browser" | "server" | "folder";
 
@@ -31,6 +32,8 @@ interface KeptFolder {
 }
 
 const CHOICE = "inlay.place";
+/** Set once this browser has kept things on a server or in a folder: from then on its own projects are not all there are. */
+const ELSEWHERE = "inlay.elsewhere";
 const FOLDER = "folder";
 
 let finding: Promise<Home> | null = null;
@@ -98,10 +101,46 @@ export function findHome(): Promise<Home> {
             changed();
           });
     gate = null;
+    // A server found, a folder known or either chosen: remembered, for the starts at which the server does not answer or the
+    // folder is forgotten.
+    if (found !== "browser" || serverFound || kept || (chosen() !== null && chosen() !== "browser")) noteElsewhere();
     changed();
     return found;
   })();
   return finding;
+}
+
+/**
+ * True when this browser is the only place the page keeps projects in: it started on the browser, there is no server, no folder is
+ * known, neither was chosen, and the browser has never kept things in either. Only then are the projects in the browser's own
+ * database all the projects there are. `elsewhere` is whether it ever kept things on a server or in a folder, or `null` when that
+ * cannot be told, which is taken for yes: a server that does not answer at this start is still where its projects are.
+ */
+export function onlyHere(home: Home, hasServer: boolean, hasFolder: boolean, choice: Home | null, elsewhere: boolean | null): boolean {
+  return home === "browser" && !hasServer && !hasFolder && (choice === null || choice === "browser") && elsewhere === false;
+}
+
+/** Whether this browser ever kept things on a server or in a folder, or null when the browser keeps no such word. */
+function everElsewhere(): boolean | null {
+  try {
+    return localStorage.getItem(ELSEWHERE) !== null;
+  } catch {
+    return null;
+  }
+}
+
+/** Notes, for good, that this browser keeps things on a server or in a folder. */
+function noteElsewhere(): void {
+  try {
+    localStorage.setItem(ELSEWHERE, "1");
+  } catch {
+    // Without storage it cannot be noted, and is then taken to be so: see `everElsewhere`.
+  }
+}
+
+/** `onlyHere`, of this page, once `findHome` has answered. */
+export function keepsOnlyHere(): boolean {
+  return onlyHere(found, !!serverFound, kept !== null, chosen(), everElsewhere());
 }
 
 /** Where things are kept, once `findHome` has answered. */
@@ -141,11 +180,17 @@ function memo(key: string): Memo {
   return { read: () => keep.recall<Record<string, Seen>>(`seen:${key}`), write: (seen) => keep.keep(`seen:${key}`, seen) };
 }
 
+/** The core's fingerprint of a model's bytes. The core is loaded when it is first asked, so that what does not ask needs none. */
+async function fingerprintOf(bytes: Uint8Array): Promise<string> {
+  const { core } = await import("../core/client");
+  return core.call("modelFingerprint", bytes);
+}
+
 /** The folder that was picked, as a place. Throws while there is none, or it may not be used. */
 export function folderStore(): FolderStore {
   if (!kept) throw new Error("No folder has been chosen.");
   if (!granted) throw new Error(`The folder "${kept.name}" has to be reconnected, under Settings, Storage.`);
-  store ??= openFolder(kept.handle, memo(kept.key));
+  store ??= openFolder(kept.handle, memo(kept.key), fingerprintOf);
   return store;
 }
 
@@ -176,6 +221,11 @@ export function places(): PlaceInfo[] {
 /** A place in a few words: "this browser", "the folder Inlays", "the server". */
 export function placeName(id: Home): string {
   return id === "browser" ? "this browser" : id === "server" ? "the server" : kept ? `the folder ${kept.name}` : "a folder";
+}
+
+/** Where a place keeps things, to end a sentence with: "in this browser", "in the folder Inlays", "on the server". */
+export function keptWhere(id: Home): string {
+  return id === "server" ? "on the server" : `in ${placeName(id)}`;
 }
 
 /** Where everything is kept, for the foot of a list. */
@@ -252,18 +302,24 @@ export function reloadPage(): void {
   location.reload();
 }
 
-/** A place as syncing uses it. */
-export function storeOf(id: Home): Store {
+/**
+ * A place as syncing uses it, and as the page asks it for models. A model read from a folder or a server is checked against its
+ * fingerprint, and one that is not what it says is not there.
+ */
+export function storeOf(id: Home): Store & ModelsOf {
   if (id === "folder") {
     const folder = folderStore();
-    return {
-      ...folder,
-      putSetting: async (key, value, at) => {
-        // A tool list written over by a sync is kept, as the server keeps the one it replaces.
-        if (key === "tools" && (await folder.getSetting(key)) !== value) await folder.setToolsAside();
-        await folder.putSetting(key, value, at);
+    return checkedPlace(
+      {
+        ...folder,
+        putSetting: async (key: SyncSetting, value: string, at?: number) => {
+          // A tool list written over by a sync is kept, as the server keeps the one it replaces.
+          if (key === "tools" && (await folder.getSetting(key)) !== value) await folder.setToolsAside();
+          await folder.putSetting(key, value, at);
+        },
       },
-    };
+      fingerprintOf,
+    );
   }
   if (id === "browser")
     return {
@@ -273,7 +329,21 @@ export function storeOf(id: Home): Store {
         // Kept without a picture, it keeps the one of the drawing it had: that one goes, and it is drawn again.
         if (project.thumb === undefined) await db.clearThumb(project.id);
       },
+      lackingModels: async (fingerprints) => {
+        const lacking: string[] = [];
+        for (const fingerprint of new Set(fingerprints)) if (!(await db.hasModel(fingerprint))) lacking.push(fingerprint);
+        return lacking;
+      },
+      putModel: (model) => db.putModel({ ...model, added: Date.now() }),
     };
+  return checkedPlace(serverPlace(), fingerprintOf);
+}
+
+/** What every place has of the models, as `storeOf` gives it. */
+type ModelsOf = Required<Pick<Store, "lackingModels" | "getModel" | "putModel" | "sweepModels">>;
+
+/** The server as a place. */
+function serverPlace(): Store & ModelsOf {
   return {
     readShelf: server.readShelf,
     getProject: server.getProject,
@@ -288,6 +358,10 @@ export function storeOf(id: Home): Store {
       if (!now) throw new Error("the server gave no tool list to write over");
       if ((await server.writeLibrary(value, now.token)) === "conflict") throw new Error("the tool list was changed on the server at the same moment: compare again");
     },
+    lackingModels: server.lackingModels,
+    getModel: server.getModel,
+    putModel: server.putModel,
+    sweepModels: server.sweepModels,
   };
 }
 

@@ -1,5 +1,7 @@
 # Builds the app and publishes it to GitHub Pages.
 # Needs Settings > Pages > Source set to "GitHub Actions" in the repository.
+# Runs only while the repository is public: on a free plan a private repository has no
+# Pages, and the deploy would fail. Made public again, it publishes from the next push.
 name: Pages
 
 on:
@@ -18,6 +20,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

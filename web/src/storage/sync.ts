@@ -7,8 +7,13 @@
 // "deleted there" from "new here", the two places' state after a sync is
 // remembered (`Base`): a mark of each thing as it then was on either side.
 // A side whose thing still has its mark has not changed since.
+//
+// A project copied to a side takes along the models it names that the side
+// lacks: from the other side, or failing that from the browser's store.
 
 import type { Shelf, StoredProject, Thumb } from "./db";
+import { modelsOfText, type Model, type ModelStore } from "./modelFile";
+import { modelName } from "./placeModels";
 
 /** What is synced besides the projects. */
 export const SETTINGS = ["tools", "machine", "inlayDefaults"] as const;
@@ -27,6 +32,12 @@ export interface Store {
   settingSaved?(key: SyncSetting): Promise<number | undefined>;
   /** `at`: when it was changed where it is copied from, for a place that can date it as there. */
   putSetting(key: SyncSetting, value: string, at?: number): Promise<void>;
+  /** The models among `fingerprints` that the place does not keep. A place without it takes no models. */
+  lackingModels?(fingerprints: string[]): Promise<string[]>;
+  /** A model's bytes, checked, and its name where the place keeps one; undefined when it keeps none. */
+  getModel?(fingerprint: string): Promise<{ bytes: Uint8Array; name?: string } | undefined>;
+  putModel?(model: Model): Promise<unknown>;
+  sweepModels?(keep: string[], before: number): Promise<string[]>;
 }
 
 export type Kind = "project" | SyncSetting;
@@ -174,9 +185,50 @@ async function unchanged(store: Store, row: Row, was: Side | undefined): Promise
   if (now !== was?.text) throw new Error("changed since the two were compared: compare again");
 }
 
-async function put(to: Store, id: string, from: Side, there: Side | undefined): Promise<void> {
+/** The name a project's text gives the part placed of a model. */
+function placedName(text: string, fingerprint: string): string | undefined {
+  try {
+    const models: unknown = JSON.parse(text)?.project?.design?.models;
+    const placed = Array.isArray(models) ? models.find((m: { fingerprint?: unknown } | null) => m?.fingerprint === fingerprint) : undefined;
+    return typeof placed?.name === "string" ? placed.name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Copies to `to` the models a project's text names that it lacks: from `source`, or failing that from `browser`. Gives the
+ * fingerprints of those that could not be copied. Never throws: the project is copied whatever becomes of its models.
+ */
+async function copyModels(text: string, to: Store, source: Store, browser: Pick<ModelStore, "get"> | undefined): Promise<string[]> {
+  const named = modelsOfText(text) ?? [];
+  if (named.length === 0 || !to.lackingModels || !to.putModel) return [];
+  let lacking: string[];
+  try {
+    lacking = await to.lackingModels(named);
+  } catch {
+    return named;
+  }
+  const missed: string[] = [];
+  for (const fingerprint of lacking) {
+    try {
+      const model = (await source.getModel?.(fingerprint)) ?? (await browser?.get(fingerprint));
+      if (!model) {
+        missed.push(fingerprint);
+        continue;
+      }
+      await to.putModel({ fingerprint, name: model.name || modelName(fingerprint, placedName(text, fingerprint)), bytes: model.bytes });
+    } catch {
+      missed.push(fingerprint);
+    }
+  }
+  return missed;
+}
+
+async function put(to: Store, id: string, from: Side, there: Side | undefined, source: Store, browser: Pick<ModelStore, "get"> | undefined, missed: Set<string>): Promise<void> {
   await to.putProject({ id, name: from.name, modified: from.modified ?? Date.now(), text: from.text, folder: from.folder, steps: from.steps, thumb: from.thumb });
   if (there && there.folder.toLowerCase() !== from.folder.toLowerCase()) await to.moveProject(id, from.folder);
+  for (const fingerprint of await copyModels(from.text, to, source, browser)) missed.add(fingerprint);
 }
 
 export interface Applied {
@@ -186,15 +238,28 @@ export interface Applied {
   wroteB: boolean;
   done: number;
   failed: { name: string; error: string }[];
+  /** The models of projects copied that could not be copied with them, by fingerprint: found neither on the other side nor in the browser, or not taken. */
+  modelsMissed: string[];
 }
 
 /**
  * Does what was chosen for each row, one after the other; a row that fails
  * does not stop the rest. Gives the marks to remember: the two places are
  * read again, and what was done is marked as it is now on either side.
+ * `browser` is the browser's store of models, where a model a project
+ * copied needs is taken from when the side it is copied from lacks it.
  */
-export async function apply(rows: { row: Row; action: Action }[], a: Store, b: Store, base: Base, duplicate: Duplicate, progress?: (done: number, name: string | null) => void): Promise<Applied> {
-  const out: Applied = { base: { ...base }, wroteA: false, wroteB: false, done: 0, failed: [] };
+export async function apply(
+  rows: { row: Row; action: Action }[],
+  a: Store,
+  b: Store,
+  base: Base,
+  duplicate: Duplicate,
+  progress?: (done: number, name: string | null) => void,
+  browser?: Pick<ModelStore, "get">,
+): Promise<Applied> {
+  const out: Applied = { base: { ...base }, wroteA: false, wroteB: false, done: 0, failed: [], modelsMissed: [] };
+  const missed = new Set<string>();
   const settled: string[] = [];
   for (const { row, action } of rows) {
     const what = effect(row, action);
@@ -209,17 +274,17 @@ export async function apply(rows: { row: Row; action: Action }[], a: Store, b: S
         const copy = await duplicate(row.a!.text, taken);
         const mine: Side = { ...row.a!, text: copy.text, name: copy.name, thumb: row.a!.thumb };
         out.wroteA = out.wroteB = true;
-        await put(a, copy.id, mine, undefined);
-        await put(b, copy.id, mine, undefined);
-        await put(a, id, row.b!, row.a);
+        await put(a, copy.id, mine, undefined, b, browser, missed);
+        await put(b, copy.id, mine, undefined, a, browser, missed);
+        await put(a, id, row.b!, row.a, b, browser, missed);
         settled.push(row.key, `project:${copy.id}`);
       } else {
-        const [from, to, there] = action === "toB" ? [row.a, b, row.b] : [row.b, a, row.a];
+        const [from, to, there, source] = action === "toB" ? [row.a, b, row.b, a] : [row.b, a, row.a, b];
         await unchanged(to, row, there);
         if (action === "toB") out.wroteB = true;
         else out.wroteA = true;
         if (what === "delete") await to.deleteProject(id);
-        else if (row.kind === "project") await put(to, id, from!, there);
+        else if (row.kind === "project") await put(to, id, from!, there, source, browser, missed);
         else await to.putSetting(row.kind, from!.text, from!.modified);
         settled.push(row.key);
       }
@@ -229,6 +294,7 @@ export async function apply(rows: { row: Row; action: Action }[], a: Store, b: S
     }
   }
   progress?.(out.done + out.failed.length, null);
+  out.modelsMissed = [...missed].sort();
   if (settled.length > 0) {
     const [x, y] = [await snapshot(a), await snapshot(b)];
     for (const key of settled) {

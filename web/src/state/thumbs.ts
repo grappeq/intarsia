@@ -4,12 +4,22 @@
 
 import { core } from "../core/client";
 import type { Design } from "../core/types";
+import { outlines } from "../model/live";
+import { partsAsShapes } from "../model/outline";
 import * as db from "../storage/home";
 import { tasks } from "./tasks";
 
-/** The picture of a drawing; null for none. */
+/**
+ * The picture of a drawing; null for none. A part of a 3D model is in it as its outline when that has been worked out in this
+ * visit, as it has for a drawing that was on screen, and as the box round it otherwise, which is what the core draws of a model.
+ */
 export function thumbOf(design: Design | null): Promise<db.Thumb | null> {
-  return design ? core.call("designThumbnail", design) : Promise.resolve(null);
+  if (!design) return Promise.resolve(null);
+  const pictured = partsAsShapes(design, (model) => {
+    const known = outlines.get(model);
+    return known && "outlines" in known ? known.outlines : undefined;
+  });
+  return core.call("designThumbnail", pictured);
 }
 
 // Projects whose picture was tried for already: one that cannot be read is not read again and again.

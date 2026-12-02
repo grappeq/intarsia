@@ -603,6 +603,98 @@ input[aria-invalid="true"] {
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
+/* The part of a 3D model as it lies in the stock: its outline from above, with the ways through it left open. */
+.models path {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+/* A part whose outline is not there to draw: the box round it. */
+.models .unread path {
+  fill: none;
+  stroke-dasharray: 6 4;
+}
+.models text {
+  fill: var(--accent);
+  font-weight: 600;
+  user-select: none;
+}
+/* While the drawing is edited a part is taken by its outline or its name. */
+.models .model-grip {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+  vector-effect: non-scaling-stroke;
+  cursor: move;
+}
+.models .grip text {
+  cursor: move;
+}
+.models .held > path:first-child {
+  stroke-dasharray: 4 3;
+}
+/* A part selected in Edit: drawn in the colour of the selection, with its name and size. */
+.models .picked > path:first-child {
+  fill: color-mix(in srgb, var(--select) 18%, transparent);
+  stroke: var(--select);
+  stroke-width: 2px;
+}
+.models .picked text {
+  fill: var(--select);
+}
+/* The stock in 3D with the parts in it, in place of the drawing. */
+.parts-3d {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow: hidden;
+  color: var(--text);
+}
+.parts-3d canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.parts-3d-note {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.canvas-zoom {
+  z-index: 1;
+}
+/* The parts of the 3D models in the panel: one card to a part. */
+.model-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.model-card:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.model-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.model-name {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .narrow line {
   stroke: #d21f3c;
   stroke-width: 3px;
@@ -735,6 +827,9 @@ input[aria-invalid="true"] {
 /* Side panel */
 .panel {
   flex: 0 0 372px;
+  /* Never wider than its own width, whatever a row of buttons asks for: the rows wrap. */
+  min-width: 0;
+  max-width: 372px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2032,6 +2127,7 @@ button.pf-open:hover {
 }
 .row.tools {
   align-items: flex-end;
+  flex-wrap: wrap;
 }
 .row.tools > button {
   flex: 0 0 auto;
@@ -3774,6 +3870,11 @@ details.toolset[open] > summary {
   grid-template-columns: repeat(3, 10px);
   grid-auto-rows: 10px;
 }
+/* Z of a part is of its top, middle or bottom: three points one above the other. */
+.tool-row.numbers .anchor.z-anchor {
+  grid-template-columns: 10px;
+  align-self: center;
+}
 
 .draw .outline.break {
   stroke-width: 1;
@@ -4609,6 +4710,41 @@ select.tool-number {
   grid-template-columns: auto 1fr;
 }
 /* What comes after an inlay is cut: a row for each step, in the list or not yet. */
+/* A step tied to the model: a row to a shape, with what is cut of it. */
+.cut-table {
+  font-size: 13px;
+  margin: 2px 0 10px;
+}
+.cut-table td {
+  white-space: normal;
+  padding: 5px 8px;
+}
+.cut-table td:first-child {
+  width: 4.5em;
+  color: var(--muted);
+}
+.cut-table tr.off td {
+  color: var(--muted);
+  font-style: italic;
+}
+.cut-table .mark {
+  margin-left: 8px;
+}
+/* A shape cut otherwise than when the step was last generated, or an edge no bit of the step or the list cuts. */
+.cut-table tr.changed td:last-child,
+.cut-table tr.warn td:last-child {
+  color: var(--warn);
+}
+/* A step's line whose shapes cut otherwise than when it was last generated. */
+.job .mark.changed {
+  grid-column: 2;
+  font-size: 12px;
+}
+/* Rows of the project as it was, while what is cut in the project as it is now is worked out. */
+.cut-table.dim,
+.hint.dim {
+  opacity: 0.45;
+}
 .life {
   list-style: none;
   margin: 0;
@@ -5270,6 +5406,11 @@ button.export-show:focus-visible {
 .region.locked {
   pointer-events: none;
   stroke-dasharray: 2 3;
+}
+/* A model's shape that is not in the part as it stands now: kept for the step that uses it, and cut by nothing. */
+.region.lost {
+  stroke-dasharray: 6 3;
+  fill-opacity: 0.05;
 }
 
 .layers,
@@ -6244,4 +6385,75 @@ button.check-line[aria-expanded="true"] {
 }
 .export-file-origin {
   grid-column: 1 / -1;
+}
+.against-legend .swatch {
+  height: 10px;
+}
+.against-legend .swatch.ramp {
+  width: 36px;
+}
+.model-rows,
+.part-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.model-rows li,
+.part-lines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+.part-lines {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.model-add {
+  margin: 0 0 6px;
+}
+
+/* Turning about X, Y and Z, where the drawing has a part: each pair of buttons after the axis it turns about. */
+.arrange-tools .axis-name {
+  align-self: center;
+  padding: 0 1px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+/* "Its file ▾", while one part alone is selected: a word, not a symbol. */
+.arrange-tools .tool.part-file {
+  width: auto;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+/* A part's row in the layers: the part's name with a mark of a part, and the count of its shapes, which go with it. */
+.layer-name.part-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.layer-name.part-name .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+span.layer-count {
+  margin: 0 2px;
+  padding: 0 6px;
+  line-height: 18px;
+  color: var(--muted);
+}
+/* Where a part lies, on its card: one line, the whole of it on hover where the panel is too narrow. */
+.model-where {
+  margin: 2px 0;
+  /* A size smaller than the card's text, so that a part neither turned nor lifted fits the panel. */
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

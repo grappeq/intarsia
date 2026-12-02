@@ -31,7 +31,9 @@ import type {
   ToolLists,
 } from "../core/types";
 import * as db from "../storage/home";
-import { startProblem } from "../storage/places";
+import { keepsOnlyHere, startProblem } from "../storage/places";
+import { sweepModels } from "../storage/db";
+import { sweepAtStart } from "../model/sweep";
 import { loadView } from "../storage/view";
 import * as server from "../storage/server";
 import { scopeThatIs, startOf, started, type Scope } from "./folders";
@@ -39,6 +41,9 @@ import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
+import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
+import { chooseShape } from "../model/tie";
+import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import {
   DEFAULT_DRAW_OPTIONS,
   type DrawOptions,
@@ -50,10 +55,12 @@ import {
   DEFAULT_MACHINE,
   DEFAULT_SETUP,
   addDrawing,
+  asDrawn,
   isByHand,
   isInlay,
   newProject,
   normaliseDesign,
+  withModelsOf,
   profileSnapshots,
   readMachine,
   readSetup,
@@ -79,8 +86,11 @@ export type SettingsPage =
 export type Stage = "drawing" | "pocket" | "plug" | "fit" | "timeline";
 /** What the panel shows while no inlay or operation is open: the list to work on, its tools, or what of it to export. */
 export type PanelPage = "list" | "tools" | "export";
-/** A line under the header. `action` is a button on it, as Undo after a move: the notice goes when it is pressed. */
-export type Notice = { kind: "info" | "error"; text: string; action?: { label: string; run: () => void } };
+/**
+ * A line under the header. `action` is a button on it, as Undo after a move: the notice goes when it is pressed. `untilUndo`: it
+ * is of the last change of the drawing, and goes when that is undone.
+ */
+export type Notice = { kind: "info" | "error"; text: string; action?: { label: string; run: () => void }; untilUndo?: boolean };
 /** The open project as it was saved from somewhere else, over what this page last read or wrote. */
 export interface ProjectConflict {
   id: string;
@@ -95,7 +105,7 @@ export interface AppState {
   tools: Tool[];
   /** The materials, profiles and groups the tools refer to. Kept with the tools. */
   lists: ToolLists;
-  /** Where everything is kept: in this browser, or on the server the app came from, shared by everyone who opens it. Never some of it in one and some in the other. */
+  /** Where everything is kept: in this browser, in a folder on this computer, or on the server the app came from, shared by everyone who opens it. Never some of it in one and some in another. */
   home: db.Home;
   /** The machine the files are for. Like the tools, it is copied into the open project. */
   machine: Machine;
@@ -115,8 +125,13 @@ export interface AppState {
   restore: Restore | null;
   /** The point of the list an address named before the stock was worked out: shown once it is. */
   stockAt: number | null;
-  /** Regions picked for a new inlay. */
+  /** Regions picked for a new inlay; while the drawing is edited, the drawn shapes selected. */
   selection: number[];
+  /**
+   * While the drawing is edited, the parts selected beside the shapes, by their models' ids: a part is selected as a whole, and its
+   * shapes are never in `selection` then. Empty while shapes are picked: there a click picks one of a part's shapes.
+   */
+  selectedParts: number[];
   /** The inlay being edited; region clicks then add to or remove from it. */
   activeStepId: string | null;
   importReport: ImportReport | null;
@@ -141,6 +156,8 @@ export interface AppState {
   timeline: Timeline | null;
   /** The point of the list the stock is shown at: 0 for the fresh stock, n for the stock after the nth entry. */
   timelineAt: number;
+  /** The stock's 3D view compares the stock with the parts, in colours: on unless unticked, and it starts on. Unticked, the address says so. */
+  stockAgainst: boolean;
   stage: Stage;
   panelPage: PanelPage;
   /** The drawing is being edited (the screens' "Edit"): shapes are drawn, and clicks select shapes to move, resize or delete. */
@@ -157,6 +174,11 @@ export interface AppState {
   redo: Project[];
   /** The kind and time of the last change to the drawing, to fold a run of small ones into one undo step. */
   lastEdit: { tag: string; at: number } | null;
+  /**
+   * By step id: when the making of the files whose cuts were last recorded in the step began, as this page counts (`buildBegins`
+   * in work.ts). A recording of files begun earlier, which ends later, is not written over it. Not kept in the project.
+   */
+  builtBegun: Record<string, number>;
 }
 
 /** Everything generated for one inlay in one go: both files and their fit. */
@@ -215,7 +237,13 @@ export type Action =
   | { type: "goTo"; route: Route; rebuild?: boolean }
   | { type: "restored" }
   | { type: "clickRegion"; id: number; add?: boolean }
-  | { type: "setSelection"; ids: number[] }
+  /** A click on a part, its outline or its name, while the drawing is edited: it is selected as a whole; with `add`, added or taken away. */
+  | { type: "clickPart"; id: number; add?: boolean }
+  /**
+   * Makes the selection these shapes, and while the drawing is edited these parts: a part's shape among `ids` stands for its part
+   * then. Without `parts`, no part but those.
+   */
+  | { type: "setSelection"; ids: number[]; parts?: number[] }
   | { type: "setActiveStep"; id: string | null }
   | {
       type: "setImportReport";
@@ -233,24 +261,35 @@ export type Action =
   | { type: "setTimeline"; timeline: Timeline | null }
   /** Shows the stock at a point of the list. With `open`, the panel turns to the entry it is shown after, or to the list for the fresh stock. */
   | { type: "setTimelineAt"; at: number; open?: boolean }
+  /** Ticks the stock's 3D view to be coloured by its difference from the 3D models, or not. */
+  | { type: "setStockAgainst"; on: boolean }
   | { type: "setPanelPage"; page: PanelPage }
   /** Brings in a drawing: onto the stock beside what is there, or in place of it. */
   | { type: "addDrawing"; design: Design; replace: boolean }
   | { type: "setArranging"; on: boolean }
   | { type: "setDrawTool"; tool: DrawTool | null }
   | { type: "setDrawOptions"; options: DrawOptions }
-  /** Changes the drawing, as one step to undo. `select` are the shapes selected afterwards; `layer` becomes the active layer. */
+  /**
+   * Changes the drawing, as one step to undo. `select` are the shapes selected afterwards and `selectParts` the parts, while the
+   * drawing is edited: with either, the selection is those and no more. `layer` becomes the active layer.
+   */
   | {
       type: "editDrawing";
       update: (project: Project) => Project;
       tag?: string;
       at?: number;
       select?: number[];
+      selectParts?: number[];
       layer?: number;
     }
   | { type: "setActiveLayer"; id: number }
   | { type: "undoDrawing" }
-  | { type: "redoDrawing" };
+  | { type: "redoDrawing" }
+  /**
+   * What tied steps cut when their files were just generated, by step id, written into project `projectId`'s steps: see
+   * `recordBuilt` in work.ts. Not a step of the drawing to undo, and the files just made stay fresh.
+   */
+  | { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; stock: number; begun: number };
 
 /** The state before anything is loaded. */
 export const initial: AppState = {
@@ -270,6 +309,7 @@ export const initial: AppState = {
   restore: null,
   stockAt: null,
   selection: [],
+  selectedParts: [],
   activeStepId: null,
   importReport: null,
   importAgain: null,
@@ -282,6 +322,7 @@ export const initial: AppState = {
   output: null,
   timeline: null,
   timelineAt: 0,
+  stockAgainst: true,
   stage: "drawing",
   panelPage: "list",
   arranging: false,
@@ -291,6 +332,7 @@ export const initial: AppState = {
   undo: [],
   redo: [],
   lastEdit: null,
+  builtBegun: {},
 };
 
 /** Keeps the project's copies of the tools and the machine in step with its steps, the tool list and the machine. */
@@ -332,7 +374,7 @@ function withSnapshots(state: AppState): AppState {
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = step(state, action);
+  const next = withBuiltKept(state, step(state, action), action);
   // What was said of one view is not said on another, however the view changed:
   // an Undo on it would act on a view that is gone. An error stays until it is dismissed.
   return next.view !== state.view &&
@@ -341,6 +383,17 @@ export function reducer(state: AppState, action: Action): AppState {
     next.notice.kind === "info"
     ? { ...next, notice: null }
     : next;
+}
+
+/**
+ * The one place a tied step's record of what it cut is held to the shapes it holds and the drawing has, whatever took a shape out
+ * of a step or the drawing: a click, an agent, a deleted layer or part, an undo. Ids are given again after a shape is deleted, and
+ * an entry left for one would speak for a new one. Not on loading or opening a project, which is as its file has it.
+ */
+function withBuiltKept(before: AppState, next: AppState, action: Action): AppState {
+  if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
+  const project = withBuiltPruned(next.project);
+  return project === next.project ? next : { ...next, project };
 }
 
 function step(state: AppState, action: Action): AppState {
@@ -365,6 +418,7 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         project: relinkTools(normalised(action.project), state.tools),
         selection: [],
+        selectedParts: [],
         activeStepId: null,
         importReport: action.importReport ?? null,
         importAgain: null,
@@ -372,6 +426,7 @@ function step(state: AppState, action: Action): AppState {
         output: null,
         timeline: null,
         timelineAt: 0,
+        stockAgainst: true,
         stage: "drawing",
         restore: null,
         stockAt: null,
@@ -382,6 +437,7 @@ function step(state: AppState, action: Action): AppState {
         undo: [],
         redo: [],
         lastEdit: null,
+        builtBegun: {},
       });
     case "updateProject":
       return withSnapshots({ ...state, project: action.update(state.project) });
@@ -440,6 +496,7 @@ function step(state: AppState, action: Action): AppState {
       return {
         ...next,
         selection: opened ? [] : next.selection,
+        selectedParts: opened ? [] : next.selectedParts,
         arranging: opened && next.activeStepId ? false : next.arranging,
         drawTool: opened && next.activeStepId ? null : next.drawTool,
       };
@@ -448,12 +505,16 @@ function step(state: AppState, action: Action): AppState {
       return { ...state, restore: null };
     case "clickRegion":
       return clickRegion(state, action.id, action.add ?? false);
+    case "clickPart":
+      return clickPart(state, action.id, action.add ?? false);
     case "setSelection": {
+      const design = state.project.design;
       // Shapes on a hidden layer are not picked, nor those on a locked one while the drawing is edited.
-      const can = state.project.design
-        ? pickable(state.project.design, state.arranging)
-        : () => true;
-      return { ...state, selection: action.ids.filter(can) };
+      const can = design ? pickable(design, state.arranging) : () => true;
+      // While the drawing is edited a part's shapes stand for their part; while shapes are picked they are shapes like any other.
+      if (!state.arranging || !design) return { ...state, selection: action.ids.filter(can), selectedParts: [] };
+      const split = splitShapes(design, action.ids);
+      return selected(state, split.shapes.filter(can), partsKept(design, [...(action.parts ?? []), ...split.parts]));
     }
     case "setActiveLayer":
       return { ...state, activeLayer: action.id };
@@ -463,6 +524,7 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         activeStepId: action.id,
         selection: [],
+        selectedParts: [],
         restore: null,
         stage:
           action.id === null && state.stage === "timeline"
@@ -490,6 +552,20 @@ function step(state: AppState, action: Action): AppState {
       return { ...state, reconnects: state.reconnects + 1 };
     case "setOutput":
       return { ...state, output: action.output };
+    case "recordBuilt": {
+      if (action.projectId !== state.project.id) return state;
+      // A step whose files were made since this began, and recorded, keeps what those cut.
+      const later = (id: string) => (state.builtBegun[id] ?? -Infinity) > action.begun;
+      const built = Object.fromEntries(Object.entries(action.built).filter(([id]) => !later(id)));
+      if (Object.keys(built).length === 0) return state;
+      const builtBegun = { ...state.builtBegun, ...Object.fromEntries(Object.keys(built).map((id) => [id, action.begun])) };
+      const project = withBuilt(state.project, built, action.stock);
+      if (project === state.project) return Object.keys(built).every((id) => state.builtBegun[id] === action.begun) ? state : { ...state, builtBegun };
+      // Staleness is told by identity: what was made of the project as it was is of it as it is, the record aside. What was made
+      // of an older project stays stale. Undo and redo are left as they are: they keep the steps, and so what they cut when generated.
+      const repoint = <T extends { project: Project }>(made: T | null): T | null => (made && made.project === state.project ? { ...made, project } : made);
+      return { ...state, project, builtBegun, output: repoint(state.output), timeline: repoint(state.timeline) };
+    }
     case "setStage":
       return { ...state, stage: action.stage };
     case "setTimeline":
@@ -502,6 +578,8 @@ function step(state: AppState, action: Action): AppState {
           action.timeline?.result?.steps.length ?? 0,
         ),
       };
+    case "setStockAgainst":
+      return state.stockAgainst === action.on ? state : { ...state, stockAgainst: action.on };
     case "setPanelPage":
       return { ...state, panelPage: action.page };
     case "setTimelineAt": {
@@ -519,6 +597,7 @@ function step(state: AppState, action: Action): AppState {
         timelineAt: at,
         activeStepId: step?.id ?? null,
         selection: [],
+        selectedParts: [],
       };
     }
     case "addDrawing": {
@@ -528,10 +607,12 @@ function step(state: AppState, action: Action): AppState {
           ...state,
           project: {
             ...state.project,
-            design: normaliseDesign(action.design),
+            // The parts of 3D models are not of the drawing that goes: they stay where they lie.
+            design: withModelsOf(normaliseDesign(asDrawn(action.design)), current),
             steps: action.replace ? [] : state.project.steps,
           },
           selection: [],
+          selectedParts: [],
           activeStepId: null,
           output: null,
           timeline: null,
@@ -555,6 +636,7 @@ function step(state: AppState, action: Action): AppState {
         redo: [],
         lastEdit: null,
         selection: ids,
+        selectedParts: [],
         activeStepId: null,
         stage: "drawing",
         view: "design",
@@ -568,6 +650,7 @@ function step(state: AppState, action: Action): AppState {
         arranging: action.on,
         drawTool: null,
         selection: [],
+        selectedParts: [],
         activeStepId: null,
         stage: "drawing",
         lastEdit: null,
@@ -578,6 +661,7 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         drawTool: action.tool,
         selection: action.tool ? [] : state.selection,
+        selectedParts: action.tool ? [] : state.selectedParts,
         lastEdit: null,
       };
     case "setDrawOptions":
@@ -597,15 +681,19 @@ function step(state: AppState, action: Action): AppState {
       const can = project.design
         ? pickable(project.design, state.arranging)
         : () => true;
+      // Either named, the selection is what is named; neither, it is what it was, but for what is gone or hidden.
+      const named = action.select !== undefined || action.selectParts !== undefined;
+      const parts = named ? (action.selectParts ?? []) : state.selectedParts;
       return withSnapshots({
         ...state,
         project,
         undo: folds ? state.undo : [...state.undo.slice(-49), state.project],
         redo: [],
         lastEdit: action.tag !== undefined ? { tag: action.tag, at } : null,
-        selection: (action.select ?? state.selection).filter(
+        selection: (named ? (action.select ?? []) : state.selection).filter(
           (id) => left.has(id) && can(id),
         ),
+        selectedParts: state.arranging ? partsKept(project.design, parts) : [],
         activeLayer: action.layer ?? state.activeLayer,
       });
     }
@@ -623,13 +711,19 @@ function step(state: AppState, action: Action): AppState {
         ...state,
         // The drawing goes back, and with it the inlays a deleted shape took along. What was done to inlays since stays:
         // an inlay keeps its present settings, and one made since is kept where its shapes are still in the drawing.
-        project: {
-          ...state.project,
-          design: other.design,
-          steps: stepsAfterUndo(state.project.steps, other),
-        },
+        // The smallest difference said is changed as the drawing is, and goes back with it.
+        project: withCheckOf(
+          {
+            ...state.project,
+            design: other.design,
+            steps: stepsAfterUndo(state.project.steps, other),
+          },
+          other,
+        ),
         undo: action.type === "undoDrawing" ? rest : kept,
         redo: action.type === "undoDrawing" ? kept : rest,
+        // What was said of the change undone is not so any more.
+        notice: action.type === "undoDrawing" && state.notice?.untilUndo ? null : state.notice,
         lastEdit: null,
         activeStepId: state.activeStepId,
         selection: state.selection.filter(
@@ -637,9 +731,17 @@ function step(state: AppState, action: Action): AppState {
             other.design?.regions.some((r) => r.id === id) &&
             (!other.design || pickable(other.design, state.arranging)(id)),
         ),
+        selectedParts: partsKept(other.design, state.selectedParts),
       });
     }
   }
+}
+
+/** The project with the check settings `other` has; where it has none, the project has no `check` key at all. */
+function withCheckOf(project: Project, other: Project): Project {
+  if (project.check === other.check) return project;
+  const { check: _gone, ...rest } = project;
+  return other.check === undefined ? rest : { ...rest, check: other.check };
 }
 
 /**
@@ -674,14 +776,12 @@ function normalised(project: Project): Project {
 
 function clickRegion(state: AppState, id: number, add: boolean): AppState {
   if (state.arranging && state.project.design) {
+    // A part's shape is not to be had by itself: a click on it is a click on its part.
+    const part = partOfShape(state.project.design, id);
+    if (part !== null) return clickPart(state, part, add);
     // One outline is picked, without what lies inside it.
-    if (!add) return { ...state, selection: [id] };
-    return {
-      ...state,
-      selection: state.selection.includes(id)
-        ? state.selection.filter((r) => r !== id)
-        : [...state.selection, id],
-    };
+    if (!add) return selected(state, [id], []);
+    return selected(state, state.selection.includes(id) ? state.selection.filter((r) => r !== id) : [...state.selection, id], state.selectedParts);
   }
   const owner = regionOwners(state.project.steps).get(id);
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
@@ -710,13 +810,16 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
         },
       };
     }
-    const regionIds = active.regionIds.includes(id)
-      ? active.regionIds.filter((r) => r !== id)
-      : [...active.regionIds, id];
+    // A part's shape ties a pocket, contour, chamfer or drilling to the model; it and a drawn shape are never in one step.
+    const chosen = state.project.design
+      ? chooseShape(active, state.project.design, id)
+      : { step: { ...active, regionIds: active.regionIds.includes(id) ? active.regionIds.filter((r) => r !== id) : [...active.regionIds, id] } };
+    if ("refused" in chosen)
+      return { ...state, notice: { kind: "info", text: chosen.refused } };
     return reducer(state, {
       type: "updateStep",
       id: active.id,
-      update: (step) => ({ ...step, regionIds }),
+      update: () => chosen.step,
     });
   }
   // A shape that already has an inlay opens that inlay; with Shift it is selected, for an operation.
@@ -731,6 +834,25 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     ? state.selection.filter((r) => r !== id)
     : [...state.selection, id];
   return { ...state, selection };
+}
+
+/** A part clicked while the drawing is edited: selected alone, or with `add` added to the selection or taken out of it. Not a part on a hidden layer. */
+function clickPart(state: AppState, id: number, add: boolean): AppState {
+  const design = state.project.design;
+  if (!state.arranging || !design || !partPickable(design, id)) return state;
+  if (!add) return selected(state, [], [id]);
+  const had = state.selectedParts.includes(id);
+  return selected(state, state.selection, had ? state.selectedParts.filter((one) => one !== id) : [...state.selectedParts, id]);
+}
+
+/**
+ * The selection made these shapes and parts while the drawing is edited. Another selection ends a run of nudges: those of what was
+ * selected before and of what is selected now are two steps to undo.
+ */
+function selected(state: AppState, selection: number[], parts: number[]): AppState {
+  const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+  if (same(selection, state.selection) && same(parts, state.selectedParts)) return { ...state, selection, selectedParts: parts };
+  return { ...state, selection, selectedParts: parts, lastEdit: null };
 }
 
 /** Whether the tool list is still the one read at start: it is written only once it is changed here. */
@@ -762,6 +884,8 @@ export async function loadStoredProject(id: string): Promise<Project> {
   const stored = await db.getProject(id);
   if (!stored) throw new Error("That project is no longer kept.");
   bases.set(id, { text: stored.text, token: stored.token });
+  // Its models go to the place it is kept in, as for one kept there before models were.
+  db.settleOpened(stored.text);
   return core.call("projectFromFile", stored.text);
 }
 
@@ -875,6 +999,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       if (opened.project) project = opened.project;
       const route = opened.route;
+      // The models nothing uses any more are taken away, now that nothing is being brought in. Not waited for, and not said when
+      // it fails: it is tidying, and is tried again at the next start.
+      // With a folder or a server in use, it is that place that is swept.
+      void sweepAtStart({ onlyHere: keepsOnlyHere(), place: home, open: project, now: Date.now() }, sweepModels, db.sweepPlaceModels).catch(() => undefined);
       problem ??= opened.problem ?? startProblem();
       const { projects, folders } = await db
         .readShelf()
@@ -1269,6 +1397,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [waiting]);
+
+  // A model that could not be kept in the folder or on the server in use is said, once: it is tried again.
+  useEffect(
+    () =>
+      db.subscribeModelTrouble((text) =>
+        dispatch({ type: "notice", notice: { kind: "error", text } }),
+      ),
+    [],
+  );
 
   useEffect(() => {
     if (!state.ready || state.machine === asLoaded.current.machine) return;

@@ -16,20 +16,25 @@ import type {
   CutValues,
   CuttingSettings,
   DesignRegion,
+  PlacedModel,
   PocketPreview,
   Project,
   Ring,
   Step,
   StepType,
   StockTimeline,
+  TimelineStep,
   Task,
   Tool,
   ToolKind,
 } from "../core/types";
-import { isCancelled, remakeOutput, stockOf } from "../state/work";
+import { buildBegins, builtByOutput, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
+import { changedCuts, changedSinceBuilt } from "../model/built";
 import {
   addLine,
+  heldByPart,
   linesRefused,
+  modelBox,
   addShape,
   duplicateShapes,
   emptiedSteps,
@@ -94,12 +99,27 @@ import {
   type Timeline,
 } from "../state/store";
 import { hasUnsaved } from "../state/unsaved";
+import { fileChecks } from "../components/fileStatus";
+import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
+import { packed, unpacked } from "../storage/modelFile";
+import { bringModel } from "../model/bring";
+import { bodyCount } from "../model/bodies";
+import { bitAngle, featureMargin, shapesLost, shapesOf as partShapes } from "../model/features";
+import { bringingTo, featureNotes, featuresOf, lookAgain, partOf, replacingTo } from "../model/live";
+import { replaceModel } from "../model/replace";
+import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
+import { rewriteShapes } from "../model/rewrite";
+import { canTie, isTied, shapeKinds, tieOf, vbitProblem, withShapesChosen } from "../model/tie";
+import type { ReadPart } from "../model/reader";
+import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
 import { ORIGIN_XS, ORIGIN_YS, ORIGIN_ZS, originOf, originToKeep } from "../state/origin";
+import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, describeLastStep, whyNoColours } from "./check";
+import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { object, problemWith, type Schema } from "./schema";
 
 /**
@@ -149,6 +169,11 @@ export interface Command {
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** An object's numbers to three decimals, as the rest of an answer's are: what the file holds is stored as it came, with its float noise. */
+export function rounded<T extends object>(values: T): T {
+  return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" && Number.isFinite(v) ? r3(v) : v])) as T;
+}
 const ids = (description: string): Schema => ({
   type: "array",
   items: { type: "integer", minimum: 0 },
@@ -178,6 +203,26 @@ function shapesOf(state: AppState, wanted: number[]): number[] {
   return [...new Set(wanted)];
 }
 
+/**
+ * The shapes named, for a command that changes shapes by hand: a part's shape is refused, since it is written from its model and
+ * moves with its part. A model's shape whose part is no longer in the drawing is taken as drawn.
+ */
+function drawnShapesOf(state: AppState, wanted: number[]): number[] {
+  const picked = shapesOf(state, wanted);
+  const design = designOf(state);
+  const held = heldByPart(design);
+  const models = new Set(design.regions.filter(held).map((r) => r.id));
+  const theirs = picked.filter((id) => models.has(id));
+  if (theirs.length > 0)
+    throw new CommandError(
+      "invalid_input",
+      theirs.length === 1
+        ? `Shape ${theirs[0]} is the model's: it moves with its part. model_place moves the part, model_remove takes it away.`
+        : `Shapes ${theirs.join(", ")} are the model's: they move with their part. model_place moves the part, model_remove takes it away.`,
+    );
+  return picked;
+}
+
 function stepOf(state: AppState, id: string): Step {
   const step = state.project.steps.find((j) => j.id === id);
   if (!step)
@@ -204,7 +249,18 @@ function boxOf(ring: Ring): [number, number, number, number] {
   return box;
 }
 
-function describeShape(r: DesignRegion, owners: Map<number, Step>) {
+/** A model's shape's heights as depths below the surface of stock `thickness` mm thick: where its wood begins, and its floor or "through". */
+function shapeDepths(feature: NonNullable<DesignRegion["feature"]>, thickness: number) {
+  const tip = feature.hole?.end === "point" ? feature.hole.tip : undefined;
+  return {
+    from: r3(Math.max(0, thickness - (feature.top ?? thickness))),
+    // A hole ending in a point goes down to its point; the bottom of its cylinder, where its full width ends, is said beside.
+    to: feature.floor <= 1e-6 ? ("through" as const) : r3(thickness - (tip ?? feature.floor)),
+    ...(tip !== undefined ? { fullWidthTo: r3(thickness - feature.floor) } : {}),
+  };
+}
+
+function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: number) {
   const [x0, y0, x1, y1] = boxOf(r.outer);
   return {
     id: r.id,
@@ -214,6 +270,19 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>) {
     height: r3(y1 - y0),
     holes: r.holes.length,
     inlay: owners.get(r.id)?.id ?? null,
+    // A model's shape: which part it is of, and what of it; written from the model, never changed by hand.
+    ...(r.feature
+      ? {
+          model: r.feature.model,
+          kind: r.feature.kind,
+          ...(thickness !== undefined ? shapeDepths(r.feature, thickness) : {}),
+          ...(r.feature.open !== undefined ? { openMargin: r3(r.feature.open) } : {}),
+          ...(r.feature.hole ? { hole: rounded(r.feature.hole) } : {}),
+          // The file's numbers, a bevel's angle off upright among them, with the included angle of the V-bit that cuts it beside.
+          ...(r.feature.edge ? { edge: { ...rounded(r.feature.edge), ...(bitAngle(r.feature.edge) !== undefined ? { vBitAngle: r3(bitAngle(r.feature.edge)!) } : {}) } } : {}),
+          ...(r.feature.lost ? { lost: true } : {}),
+        }
+      : {}),
     // An open line: no area, and only a contour runs along it.
     ...(r.open
       ? {
@@ -386,12 +455,40 @@ function describeStep(step: Step, state: AppState) {
     })),
     /** What has to be chosen before its files can be made, or null. */
     missing:
-      missingFor(step) ??
+      missingFor(step, project.design, (id) => resolveTool(id, state.tools, project)) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };
 }
 
 const SHAPES_MOST = 400;
+
+/** A placed part as an agent is told of it: where the box round it lies in the stock, and how it stands. */
+function describeModel(model: PlacedModel) {
+  const [x0, y0, x1, y1] = modelBox(model);
+  return {
+    id: model.id,
+    name: model.name,
+    x: r3(x0),
+    y: r3(y0),
+    width: r3(x1 - x0),
+    height: r3(y1 - y0),
+    tall: r3(model.size[2]),
+    lift: r3(model.lift ?? 0),
+    sideUp: model.up,
+    turn: model.turn ?? 0,
+    // Which body of a file with several, counted from 0. Not said for all of them together.
+    ...(model.body === undefined ? {} : { body: model.body }),
+  };
+}
+
+/** What the core says of how one part sits in the stock, or nothing when it cannot say. */
+async function modelNotes(project: Project, id: number): Promise<string[]> {
+  try {
+    return (await core.call("modelChecks", project)).filter((check) => check.model === id).map((check) => check.text);
+  } catch {
+    return [];
+  }
+}
 
 function describeProject(state: AppState) {
   const { project } = state;
@@ -413,10 +510,28 @@ function describeProject(state: AppState) {
     shapes: design
       ? design.regions
           .slice(0, SHAPES_MOST)
-          .map((r) => describeShape(r, owners))
+          .map((r) => describeShape(r, owners, project.base.thickness))
       : [],
     ...(design && design.regions.length > SHAPES_MOST
       ? { shapesNote: `Only the first ${SHAPES_MOST} shapes are listed.` }
+      : {}),
+    ...(design?.models?.length
+      ? (() => {
+          const last = describeLastCheck(state.timeline, project);
+          return {
+            // How the stock last worked out differed from the parts, and whether that is out of date.
+            stockCheck: last.stockCheck,
+            models: design.models.map((model) => ({
+              ...describeModel(model),
+              // Those it has: not the lost ones, which steps keep and nothing cuts.
+              shapes: partShapes(design, model.id).filter((r) => !r.feature?.lost).length,
+              // What the core found of it that is no shape, where it was worked out in this visit.
+              ...foundOf(model),
+              // What the last worked-out stock found of it, in short; null where the stock is not worked out.
+              lastCheck: last.lastCheck?.get(model.id) ?? null,
+            })),
+          };
+        })()
       : {}),
     steps: project.steps.map((step) => describeStep(step, state)),
     undo: { steps: state.undo.length, redoSteps: state.redo.length },
@@ -475,11 +590,11 @@ function leaveGuard() {
 const OPTIONAL_KEYS: Record<StepType, string[]> = {
   vcarve: ["startDepth", "floorRidge", "reliefKeep", "trimDepth"],
   flat: ["startDepth"],
-  pocket: ["startDepth", "direction"],
+  pocket: ["startDepth", "direction", "fromModel"],
   facing: ["startDepth", "aboveAuto", "marginAuto", "direction"],
-  contour: ["startDepth"],
-  chamfer: ["startDepth", "tipClearance"],
-  drill: ["startDepth", "depthOf", "pause"],
+  contour: ["startDepth", "fromModel"],
+  chamfer: ["startDepth", "tipClearance", "fromModel"],
+  drill: ["startDepth", "depthOf", "pause", "fromModel"],
   glue: [],
   saw: [],
 };
@@ -535,6 +650,8 @@ const SETTING_NOTES: Record<string, string> = {
     "Drilling: whole seconds the tool waits out of the hole after each lift between two pecks, 0 to 30. Default 0. For chips to fall off a small drill, or lubricant to run back in.",
   inlayId: "The inlay this step is done for. Set by forInlay.",
   leave: "How far above the surface the saw leaves the plug standing.",
+  fromModel:
+    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of wood left above each floor, 0 to 10, default 0, not for a chamfer; openEdges: "outside" (default), the tool runs past a part\'s open edges into the waste, or "inside", it stays within the part }. Set by choosing a model\'s shapes; null unties the step.',
 };
 
 /** A step's settings with a patch made to them: a key named is set, an optional one given as null is taken away. */
@@ -553,9 +670,33 @@ function patchTask(task: Task, patch: Input): Task {
       );
     }
     if (value === null && optional.includes(key)) delete out[key];
+    else if (key === "fromModel") out[key] = fromModelPatch(out[key], value, type);
     else out[key] = value;
   }
   return out as Task;
+}
+
+/** A step's tie to the model with what an agent named set over it: leave and openEdges, each checked. What was cut when it was last made stays. */
+function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new CommandError("invalid_input", "task.fromModel must be an object, { leave, openEdges }, or null.");
+  const out: Input = { ...(typeof had === "object" && had !== null ? had : {}) };
+  for (const [key, v] of Object.entries(value as Input)) {
+    if (key === "leave") {
+      if (type === "chamfer" && v !== null && v !== 0)
+        throw new CommandError("invalid_input", "task.fromModel.leave is not for a chamfer: it shapes each edge whole, and leaves nothing above a floor.");
+      if (v === null || v === 0) delete out.leave;
+      else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 10) out.leave = v;
+      else throw new CommandError("invalid_input", "task.fromModel.leave must be a number from 0 to 10.");
+    } else if (key === "openEdges") {
+      if (type !== "pocket" && type !== "contour" && v !== null && v !== "outside")
+        throw new CommandError("invalid_input", "task.fromModel.openEdges is for a pocket or a contour: a drilling or a chamfer does not run out past a part's open edges.");
+      if (v === null || v === "outside") delete out.openEdges;
+      else if (v === "inside") out.openEdges = v;
+      else throw new CommandError("invalid_input", 'task.fromModel.openEdges must be "outside" or "inside".');
+    } else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave and openEdges.`);
+  }
+  return out;
 }
 
 /** Checks that the tools a step names exist and are of the kind their place takes. */
@@ -663,15 +804,16 @@ const firstProblems = (problems: { line: number; message: string }[]) => ({
     : {}),
 });
 
-function describeBuilt(built: Built) {
+/** A made file, as an agent is told it. `checks`: what its simulation found worth checking, said after its own warnings. */
+function describeBuilt(built: Built, checks?: string[]) {
   return {
     fileName: built.fileName,
-    board: built.stock,
+    board: rounded(built.stock),
     ...describeStats(built.stats),
     /** What to do before the file is run. */
     before: built.before,
-    /** What may not come out as drawn or meant. */
-    warnings: built.warnings,
+    /** What may not come out as drawn or meant, and the pieces the simulation finds it cuts free. */
+    warnings: fileChecks(built.warnings, checks),
     /** What the file does as asked: worth knowing, asking for nothing. */
     notes: built.notes,
     ...(built.flatFit ? { fit: built.flatFit } : {}),
@@ -721,6 +863,7 @@ function describeTimeline(result: StockTimeline, project: Project) {
   const name = (id: string) =>
     project.steps.find((j) => j.id === id)?.name ?? id;
   return {
+    ...describeAgainst(result, project),
     steps: result.steps.map((step, index) => ({
       at: index + 1,
       stepId: step.stepId,
@@ -759,7 +902,7 @@ function describeTimeline(result: StockTimeline, project: Project) {
       name: name(part.stepId),
       errors: part.errors,
       ...firstProblems(part.problems),
-      ...(part.built ? describeBuilt(part.built) : {}),
+      ...(part.built ? describeBuilt(part.built, part.checks) : {}),
     })),
   };
 }
@@ -776,16 +919,43 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), and the steps in the order they are done, each with its settings (task), its tools and `missing`: what must still be chosen before its files can be made. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), openMargin for an area open to the side (how far it runs into the waste), hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
-    run: async (_input, host) => describeProject(host.state()),
+    run: async (_input, host) => {
+      const state = host.state();
+      const described = describeProject(state);
+      return { ...described, steps: await Promise.all(described.steps.map((step) => withCuts(step, state))) };
+    },
+  },
+  {
+    name: "check_set",
+    title: "Set the smallest difference said",
+    description:
+      "Sets the smallest difference from a 3D part that the check says, mm: wood left on a part, or a cut into it, under it is not told. 0.05 unless the project says otherwise, from 0.01 to 1; the usual is left out of the project file. One undo step, as the page's field. Where the number changes, the stock worked out before is out of date: work it out again with timeline_build. Where it is the one in force, nothing changes. Answers the number now in force.",
+    inputSchema: object({ smallest: { type: "number", description: `mm, from ${SMALLEST_SAID_RANGE[0]} to ${SMALLEST_SAID_RANGE[1]}.` } }, ["smallest"]),
+    run: async (input, host) => {
+      // The core is asked first, with the number as given and whether or not the project was fine before, so that it refuses in its
+      // own words what it would not write, and success is never answered of a project it refuses.
+      const asked = host.preview(editDrawing((p) => ({ ...p, check: { ...p.check, smallest: input.smallest } }))).project;
+      try {
+        await core.call("projectToFile", asked);
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      const before = host.state();
+      if (smallestSaid(before.project) === input.smallest && withSmallestSaid(before.project, input.smallest) === before.project) {
+        return { smallest: input.smallest, changed: false, note: "That is the number in force already: nothing changed.", undo: { steps: before.undo.length, redoSteps: before.redo.length } };
+      }
+      const state = await host.apply(editDrawing((p) => withSmallestSaid(p, input.smallest)));
+      return { smallest: smallestSaid(state.project), changed: true, undo: { steps: state.undo.length, redoSteps: state.redo.length } };
+    },
   },
   {
     name: "projects_list",
     title: "List the kept projects",
     description:
-      "The projects kept in this browser (or on the server the page came from), last changed first, which one is open, and the folders they are filed in. A folder is its path, with / between nested ones (Gifts/Christmas); a project's folder is empty when it is in none.",
+      "The projects kept where the app keeps them (this browser, a folder on the user's computer, or the server the page came from), last changed first, which one is open, and the folders they are filed in. A folder is its path, with / between nested ones (Gifts/Christmas); a project's folder is empty when it is in none.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -896,19 +1066,19 @@ export const COMMANDS: Command[] = [
     name: "project_save",
     title: "Save the project to a file",
     description:
-      "Writes the open project as a project file (.task.json), which the app opens again on any computer.",
+      "Writes the open project as a project file (.task.json), which the app opens again on any computer. The STEP files of its 3D models are written inside it; modelsMissing names those kept neither in this browser nor where the projects are kept, which the file goes without.",
     inputSchema: object({}),
     givesFiles: true,
     run: async (_input, host) => {
       const project = host.state().project;
       try {
+        const { text, lacking } = await packed(
+          await core.call("projectToFile", project),
+          db.models,
+        );
         return {
-          files: [
-            {
-              name: `${fileStem(project.name)}.task.json`,
-              text: await core.call("projectToFile", project),
-            },
-          ],
+          files: [{ name: `${fileStem(project.name)}.task.json`, text }],
+          ...(lacking.length > 0 ? { modelsMissing: lacking } : {}),
         };
       } catch (e) {
         throw new CommandError("failed", message(e));
@@ -919,7 +1089,7 @@ export const COMMANDS: Command[] = [
     name: "project_load",
     title: "Open a project file",
     description:
-      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy.",
+      "Opens a project file (.task.json) from disk in place of the open project, which stays kept. A file whose project is kept here already under the same id opens as a copy. The 3D models the file carries are kept with the projects: modelsLeftOut names those that are not the STEP files the project names, modelsMissing those the project uses and neither the file, this browser nor the place the projects are kept in has.",
     inputSchema: object(
       {
         file: object({ name: { type: "string" }, text: { type: "string" } }, [
@@ -941,6 +1111,13 @@ export const COMMANDS: Command[] = [
           `${input.file.name}: ${message(e)}`,
         );
       }
+      const report = await unpacked(
+        input.file.text,
+        project,
+        db.models,
+        (bytes) => core.call("modelFingerprint", bytes),
+      );
+      report.taken.forEach(lookAgain);
       const clash =
         project.id !== host.state().project.id &&
         (await db.listProjects()).some((p) => p.id === project.id);
@@ -948,7 +1125,13 @@ export const COMMANDS: Command[] = [
         type: "openProject",
         project: clash ? { ...project, id: newId() } : project,
       });
-      return { openedAsCopy: clash, ...describeProject(state) };
+      return {
+        openedAsCopy: clash,
+        ...(report.bad.length > 0 ? { modelsLeftOut: report.bad } : {}),
+        ...(report.lacking.length > 0 ? { modelsMissing: report.lacking } : {}),
+        ...(report.failed !== undefined ? { modelsFailed: report.failed } : {}),
+        ...describeProject(state),
+      };
     },
   },
   {
@@ -1068,7 +1251,7 @@ export const COMMANDS: Command[] = [
     name: "drawing_import",
     title: "Bring in a drawing",
     description:
-      "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
+      "Reads an SVG or DXF drawing (text or binary DXF) from disk and puts its shapes on the stock: the closed ones as areas, and outlines that do not close as open lines, which only a contour can run along. The first drawing of a project sets the stock to its page; a later one is added in the middle of the stock, beside what is there, and shapes_move then puts it in place. With replace, it takes the place of the whole drawing, and every step made from the old one goes, those on a part's shapes too; the parts stay, with their shapes. Answers the new shapes and what of the file was not read. Ends of lines are joined where they meet within 0.01 mm; when outlines were left open, notRead.joinable names a larger gap that would close them: call again with joinGap and replace to bring the drawing in that way, after telling the user.",
     inputSchema: object(
       {
         file: object(
@@ -1163,7 +1346,8 @@ export const COMMANDS: Command[] = [
       const owners = regionOwners(state.project.steps);
       const added =
         replace || had.size === 0
-          ? design.regions
+          ? // The parts' shapes, which stay with their parts, did not come with the drawing.
+            design.regions.filter((r) => r.feature === undefined)
           : design.regions.filter((r) => !had.has(r.id));
       return {
         added: added.length,
@@ -1306,9 +1490,235 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "model_import",
+    title: "Bring in a 3D model",
+    description:
+      "Reads a STEP file (.step, .stp) from disk, keeps it with the projects and places its part in the stock: stood on its thinnest side, in the middle of the stock, on the stock's bottom. A project without a stock gets one from the part, with 5 mm round it. The part comes with its shapes, written from the model on a locked layer of its own: the areas at each flat height, each way through, and the outline. They are listed among the shapes with model and kind, and move with the part. model_place puts the part where it belongs. Answers how it went (placed; awaited, when a part of the project was waiting for this file, which is then not placed again; kept, when another project was opened meanwhile), the part as placed, what the app says of it, and found: what the core found of the part that is no shape, such as a round hole that opens downward under the part, which nothing reaches from above, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+    inputSchema: object(
+      {
+        file: object(
+          {
+            name: { type: "string" },
+            text: { type: "string" },
+            base64: { type: "string", description: "The file's bytes." },
+          },
+          ["name"],
+        ),
+      },
+      ["file"],
+    ),
+    takesFile: true,
+    run: async (input, host) => {
+      if (
+        typeof input.file.text !== "string" &&
+        typeof input.file.base64 !== "string"
+      )
+        throw new CommandError(
+          "invalid_input",
+          "file needs its bytes as base64, or its text.",
+        );
+      let bytes: Uint8Array;
+      try {
+        bytes =
+          typeof input.file.base64 === "string"
+            ? Uint8Array.from(atob(input.file.base64), (c) => c.charCodeAt(0))
+            : new TextEncoder().encode(input.file.text);
+      } catch {
+        throw new CommandError(
+          "invalid_input",
+          `${input.file.name}: its bytes are not base64.`,
+        );
+      }
+      let brought;
+      try {
+        brought = await bringModel(
+          { name: input.file.name, bytes },
+          bringingTo(host),
+        );
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      if (brought.how === "awaited") lookAgain(brought.fingerprint);
+      return {
+        how: brought.how,
+        ...(brought.how === "placed"
+          ? { model: describeModel(brought.placed) }
+          : {}),
+        said: brought.text,
+        ...(brought.how === "placed" ? foundOf(brought.placed) : {}),
+      };
+    },
+  },
+  {
+    name: "model_replace",
+    title: "Bring a new version of a model's file",
+    description:
+      "Reads a new version of the STEP file of a part already placed (id from project_get), keeps it with the projects, and makes the part of it as one undo step. The part keeps its side up, turn, lift and body (where the new file has that body; else it is all of the file, as said then says), and is placed so that the file's origin stays where it was in the stock. Its shapes are worked out for the new file and matched to the old: a shape found again keeps its id, so a step keeps it and cuts it as the new file has it; one not found again that a step uses stays, marked lost, cut by nothing, and the step is not ready until it is taken out (project_get: missing); one no step uses goes; a new one gets a new id. Only this part is replaced, also where another part is of the same file. The same file changes nothing. Answers how it went (replaced; same; dropped, when the part was changed meanwhile), the part as it lies, the ids of the shapes changed (inSteps: those of them a step holds whose cut is not as it was: heights, through or not, a hole's or an edge's numbers), the same, new, lost in steps and gone, what the app says of it (said: with the part's new size and how far its box moved, where the new file changed them), found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+    inputSchema: object(
+      {
+        id: { type: "integer", description: "The part's model id, from project_get." },
+        file: object(
+          {
+            name: { type: "string" },
+            text: { type: "string" },
+            base64: { type: "string", description: "The file's bytes." },
+          },
+          ["name"],
+        ),
+      },
+      ["id", "file"],
+    ),
+    takesFile: true,
+    run: async (input, host) => {
+      if (!host.state().project.design?.models?.some((model) => model.id === input.id))
+        throw new CommandError("not_found", `There is no model ${input.id}. project_get lists the models.`);
+      if (typeof input.file.text !== "string" && typeof input.file.base64 !== "string")
+        throw new CommandError("invalid_input", "file needs its bytes as base64, or its text.");
+      let bytes: Uint8Array;
+      try {
+        bytes = typeof input.file.base64 === "string" ? Uint8Array.from(atob(input.file.base64), (c) => c.charCodeAt(0)) : new TextEncoder().encode(input.file.text);
+      } catch {
+        throw new CommandError("invalid_input", `${input.file.name}: its bytes are not base64.`);
+      }
+      let replaced;
+      try {
+        replaced = await replaceModel({ name: input.file.name, bytes }, input.id, replacingTo(host));
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      if (replaced.how !== "replaced") return { how: replaced.how, said: replaced.text };
+      return {
+        how: replaced.how,
+        model: describeModel(replaced.placed),
+        shapes: replaced.what,
+        said: replaced.text,
+        ...(replaced.notes.length > 0 ? { found: replaced.notes } : {}),
+        ...(replaced.unreached !== undefined ? { unreached: r3(replaced.unreached) } : {}),
+      };
+    },
+  },
+  {
+    name: "model_place",
+    title: "Place a model's part",
+    description:
+      "Puts the part of a 3D model where it belongs in the stock. x and y are the lower left corner of the box round it, mm from the stock's lower left corner (Y up); lift is how far its bottom is off the stock's bottom, mm; sideUp is which side of the model is up, in the axes of its file; turn is degrees about the upright axis, counter-clockwise seen from above, and is kept within half a turn either way, so 270 comes back as -90; body is which body of a STEP file with several the part is, counted from 0 in the file's order, or -1 for all of them together, and the answer says under bodies how many the file has. Only what is named changes. sideUp and turn are made about the middle of the part's box; x and y, given with them, are of the box as it then is. The part's shapes go with it: moved, turned and lifted at once; for another sideUp or body they are worked out anew from the model first, which takes a moment, and the call waits for them. One undo step. Answers the part as it lies, how many shapes it has (not counting lost ones), the ids of shapes that steps use and that the part no longer has (lostShapes: kept, and cut by nothing), what the app says of it, such as that it is higher than the stock is thick, and found, where its shapes were worked out in this visit: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces).",
+    inputSchema: object(
+      {
+        id: { type: "integer", description: "The model's id, from project_get." },
+        x: { type: "number", minimum: -MOST_AWAY, maximum: MOST_AWAY },
+        y: { type: "number", minimum: -MOST_AWAY, maximum: MOST_AWAY },
+        lift: { type: "number", minimum: 0, maximum: MOST_AWAY },
+        sideUp: { type: "string", enum: [...UPS] },
+        turn: { type: "number", minimum: -360, maximum: 360 },
+        body: { type: "integer", minimum: -1, description: "Which body of the file, from 0; -1 for all of them together." },
+      },
+      ["id"],
+    ),
+    run: async (input, host) => {
+      const there = (state: AppState) =>
+        state.project.design?.models?.find((model) => model.id === input.id);
+      if (!there(host.state()))
+        throw new CommandError(
+          "not_found",
+          `There is no model ${input.id}. project_get lists the models.`,
+        );
+      // Which body is a question to the model itself, which has to be at hand for it.
+      let part: ReadPart | undefined;
+      if (input.body !== undefined) {
+        try {
+          part = await partOf(there(host.state())!.fingerprint);
+          // Asked here, so that a body the file does not have is refused before anything is changed.
+          ofBody(there(host.state())!, input.body === -1 ? undefined : input.body, part);
+        } catch (e) {
+          throw new CommandError("invalid_input", `The body cannot be chosen: ${message(e)}`);
+        }
+      }
+      const place = (model: PlacedModel): PlacedModel => {
+        let next = model;
+        if (part) next = ofBody(next, input.body === -1 ? undefined : input.body, part);
+        if (input.sideUp !== undefined) next = stoodOn(next, input.sideUp);
+        if (input.turn !== undefined) next = turnedTo(next, input.turn);
+        if (input.lift !== undefined) next = liftedTo(next, input.lift);
+        if (input.x !== undefined || input.y !== undefined)
+          next = movedTo(next, [input.x ?? next.at[0], input.y ?? next.at[1]]);
+        return next;
+      };
+      let state: AppState;
+      let lost: number[] = [];
+      const before = there(host.state())!;
+      if (carriable(before, place(before))) {
+        // Moved, turned or lifted: its shapes go with it.
+        state = await change(
+          host,
+          editDrawing((p) => inDrawing(p, (d) => withModel(d, input.id, place))),
+        );
+      } else {
+        // Another side up or another body: other shapes, worked out first, then written with the change as one step.
+        const written = await rewriteShapes(
+          {
+            project: () => host.state().project,
+            margin: () => featureMargin(host.state().tools),
+            find: async (model, margin) => featuresOf(await partOf(model.fingerprint), model, margin),
+            change: async (update) => (await change(host, editDrawing(update))).project,
+          },
+          input.id,
+          place,
+        );
+        if (written.how === "failed")
+          throw new CommandError("failed", `Nothing was changed: the part's shapes could not be worked out. ${written.why}`);
+        if (written.how === "dropped")
+          throw new CommandError("failed", "Nothing was changed: the part was changed or taken away while its shapes were worked out.");
+        lost = written.lost;
+        state = host.state();
+      }
+      const placed = there(state);
+      if (!placed)
+        throw new CommandError("failed", "The part is no longer there.");
+      return {
+        model: describeModel(placed),
+        ...(part ? { bodies: bodyCount(part) } : {}),
+        shapes: partShapes(designOf(state), placed.id).filter((r) => !r.feature?.lost).length,
+        ...(lost.length > 0 ? { lostShapes: lost } : {}),
+        notes: await modelNotes(state.project, placed.id),
+        ...foundOf(placed),
+      };
+    },
+  },
+  {
+    name: "model_remove",
+    title: "Take a model's part away",
+    description:
+      "Takes the part of a 3D model off the stock, with its shapes and their layer. The steps that used its shapes lose them, and a step left without shapes is removed: the answer names both (stepsLosingShapes, removedSteps). Its STEP file stays kept, so taking it away can be undone, steps and all. One undo step.",
+    inputSchema: object(
+      { id: { type: "integer", description: "The model's id, from project_get." } },
+      ["id"],
+    ),
+    run: async (input, host) => {
+      if (
+        !host
+          .state()
+          .project.design?.models?.some((model) => model.id === input.id)
+      )
+        throw new CommandError(
+          "not_found",
+          `There is no model ${input.id}. project_get lists the models.`,
+        );
+      const losing = shapesLost(host.state().project, input.id);
+      const state = await change(
+        host,
+        editDrawing((p) => removeModel(p, input.id)),
+      );
+      return {
+        models: (state.project.design?.models ?? []).map(describeModel),
+        stepsLosingShapes: losing.map((step) => ({ step: step.id, name: step.name, shapes: step.shapes })),
+        removedSteps: losing.filter((step) => step.emptied).map((step) => step.id),
+      };
+    },
+  },
+  {
     name: "shapes_move",
     title: "Move shapes",
-    description: "Moves shapes by dx and dy, mm (Y up). One undo step.",
+    description: "Moves shapes by dx and dy, mm (Y up). One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
@@ -1326,7 +1736,7 @@ export const COMMANDS: Command[] = [
     name: "shapes_rotate",
     title: "Turn shapes",
     description:
-      "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step.",
+      "Turns shapes together about the middle of their box, counter-clockwise, in degrees. One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       { ids: ids("The shapes' ids."), degrees: { type: "number" } },
       ["ids", "degrees"],
@@ -1340,7 +1750,7 @@ export const COMMANDS: Command[] = [
     name: "shapes_scale",
     title: "Scale shapes",
     description:
-      "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step.",
+      "Scales shapes together by a factor (2 doubles them), keeping the lower left corner of their box where it is. One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
@@ -1357,7 +1767,7 @@ export const COMMANDS: Command[] = [
     name: "shapes_mirror",
     title: "Mirror shapes",
     description:
-      'Mirrors shapes together within their box: axis "x" swaps left and right, "y" swaps top and bottom. One undo step.',
+      'Mirrors shapes together within their box: axis "x" swaps left and right, "y" swaps top and bottom. One undo step. A model\'s shape is refused: it moves with its part.',
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
@@ -1374,13 +1784,13 @@ export const COMMANDS: Command[] = [
     name: "shapes_duplicate",
     title: "Copy shapes",
     description:
-      "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step.",
+      "Copies shapes and puts the copy to the right of the originals, `gap` mm away (default 5). Answers the copies, which belong to no inlay. One undo step. A model's shape is refused: it moves with its part.",
     inputSchema: object(
       { ids: ids("The shapes' ids."), gap: { type: "number", minimum: 0 } },
       ["ids"],
     ),
     run: async (input, host) => {
-      const picked = shapesOf(host.state(), input.ids);
+      const picked = drawnShapesOf(host.state(), input.ids);
       let made: number[] = [];
       const state = await change(
         host,
@@ -1403,11 +1813,11 @@ export const COMMANDS: Command[] = [
     name: "shapes_remove",
     title: "Delete shapes",
     description:
-      "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back.",
+      "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back. A model's shape is refused: it moves with its part.",
     inputSchema: object({ ids: ids("The shapes' ids.") }, ["ids"]),
     run: async (input, host) => {
       const before = host.state();
-      const picked = shapesOf(before, input.ids);
+      const picked = drawnShapesOf(before, input.ids);
       if (picked.length === designOf(before).regions.length) {
         throw new CommandError(
           "invalid_input",
@@ -1800,7 +2210,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -1939,14 +2349,17 @@ export const COMMANDS: Command[] = [
         }),
       });
       await host.apply({ type: "setActiveStep", id: added.id });
-      return { step: describeStep(stepOf(next, added.id), next) };
+      return {
+        step: await withCuts(describeStep(stepOf(next, added.id), next), next),
+        ...(isTied(added) ? { became: "tied to the model" } : {}),
+      };
     },
   },
   {
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket or a contour, openEdges (\"outside\": the tool runs past a part's open edges into the waste, the usual; \"inside\": it stays within the part). A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -1972,14 +2385,18 @@ export const COMMANDS: Command[] = [
     ),
     run: async (input, host) => {
       const state = host.state();
-      const updated = applyStepInput(stepOf(state, input.id), input, state);
+      const was = stepOf(state, input.id);
+      const updated = applyStepInput(was, input, state);
       const next = await change(host, {
         type: "updateStep",
         id: input.id,
         update: () => updated,
       });
       await host.apply({ type: "setActiveStep", id: input.id });
-      return { step: describeStep(stepOf(next, input.id), next) };
+      return {
+        step: await withCuts(describeStep(stepOf(next, input.id), next), next),
+        ...(isTied(was) !== isTied(updated) ? { became: isTied(updated) ? "tied to the model" : "cut to its own numbers" } : {}),
+      };
     },
   },
   {
@@ -2037,7 +2454,7 @@ export const COMMANDS: Command[] = [
     name: "step_build",
     title: "Make and simulate one step's files",
     description:
-      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export.",
+      "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
       const state = host.state();
@@ -2048,13 +2465,14 @@ export const COMMANDS: Command[] = [
           `"${step.name}" is done by hand: it has no file.`,
         );
       const missing =
-        missingFor(step) ??
+        missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project)) ??
         missingSettings(step, everyTool(state), state.lists, state.project);
       if (missing) throw new CommandError("invalid_state", missing);
       const project = state.project;
       // The step is opened first, so that its panel shows the files being made.
       await host.apply({ type: "setActiveStep", id: step.id });
       // As from the step's own button: what was made last stays until the new is there, and comes back when the user calls this off.
+      const begun = buildBegins();
       const out: Output = await remakeOutput(
         project,
         step,
@@ -2065,6 +2483,8 @@ export const COMMANDS: Command[] = [
         throw isCancelled(e) ? new CommandError("failed", CALLED_OFF) : e;
       });
       await host.apply({ type: "setOutput", output: out });
+      // Generated: what the step cuts is recorded, as the panel's Generate records it.
+      await recordBuilt(out.project, builtByOutput(out), (action) => host.apply(action), begun);
       const stage: Stage = out.fit
         ? "fit"
         : out.parts.pocket
@@ -2076,7 +2496,7 @@ export const COMMANDS: Command[] = [
       const part = (preview: PocketPreview | undefined) =>
         preview
           ? {
-              ...describeBuilt(preview.built),
+              ...describeBuilt(preview.built, preview.checks),
               ...firstProblems(preview.problems),
             }
           : undefined;
@@ -2105,10 +2525,13 @@ export const COMMANDS: Command[] = [
     name: "timeline_build",
     title: "Take the stock through the list",
     description:
-      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`) and what it does as asked (`notes`). Report all of them to the user. Takes seconds to minutes.",
+      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. With 3D parts in the project it also gives `againstModels`: how the stock differs from each part at the end of the list, with `againstMeaning` to read it by. A cut into a part by a step tied to the model is a fault: report it to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({}),
     run: async (_input, host) => {
+      // Asked to build: its files are generated, and what each tied step cut is recorded.
+      const begun = buildBegins();
       const { result, timeline } = await workOut(host);
+      await recordTimeline(timeline, (action) => host.apply(action), begun);
       await host.apply({ type: "setTimelineAt", at: result.steps.length });
       await host.apply({ type: "setStage", stage: "timeline" });
       return describeTimeline(result, timeline.project);
@@ -2118,7 +2541,7 @@ export const COMMANDS: Command[] = [
     name: "gcode_export",
     title: "Write the G-code files",
     description:
-      "Writes the G-code files to disk: the files for the stock and, unless parts is false, each inlay's plug or insert file. With stepIds, only those steps: the picked steps of one stretch come to one file. The list is worked out first if the project changed since timeline_build. A file whose simulation found problems is withheld and named in `withheld` unless withProblems is true: such a file must not be run, and the user decides. Answers `made` (each file with what to do before it is run), `saved` (where each was written) and `notSaved` (a file of that name is there already: pass overwrite), `notMade` and why. After a change to the project, export again with overwrite.",
+      "Writes the G-code files to disk: the files for the stock and, unless parts is false, each inlay's plug or insert file. With stepIds, only those steps: the picked steps of one stretch come to one file. The list is worked out first if the project changed since timeline_build. A file whose simulation found problems is withheld and named in `withheld` unless withProblems is true: such a file must not be run, and the user decides. Answers `made` (each file with what to do before it is run), `saved` (where each was written) and `notSaved` (a file of that name is there already: pass overwrite), `notMade` and why. After a change to the project, export again with overwrite. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({
       stepIds: {
         type: "array",
@@ -2139,8 +2562,11 @@ export const COMMANDS: Command[] = [
     }),
     givesFiles: true,
     run: async (input, host) => {
+      const begun = buildBegins();
       const { result, timeline } = await freshTimeline(host);
       const project = timeline.project;
+      // The steps of the files given: what each tied one cut is recorded, once they are all made.
+      const given: string[] = [];
       const wanted: Set<string> | null = input.stepIds
         ? new Set(input.stepIds as string[])
         : null;
@@ -2151,10 +2577,14 @@ export const COMMANDS: Command[] = [
       const made: unknown[] = [];
       const notMade: unknown[] = [];
       const withheld: unknown[] = [];
+      // `checks`: what the simulation found worth checking, as the steps of the file or its board say it.
+      // Of the steps' warnings only what they cut free belongs to the file: the rest is of how each step went on the stock.
+      const cutFreeOf = (steps: TimelineStep[]) => steps.flatMap((s) => s.warnings).filter(isCutFree);
       const put = (
         built: Built,
         steps: string[],
         problems: { line: number; message: string }[],
+        checks?: string[],
       ) => {
         if (problems.length > 0 && input.withProblems !== true) {
           withheld.push({
@@ -2162,14 +2592,15 @@ export const COMMANDS: Command[] = [
             steps,
             ...firstProblems(problems),
           });
-          return;
+          return false;
         }
         files.push({ name: built.fileName, text: built.gcode });
         made.push({
           steps,
-          ...describeBuilt(built),
+          ...describeBuilt(built, checks),
           ...firstProblems(problems),
         });
+        return true;
       };
       // Left out of the list: there is no file to give.
       for (const s of result.steps)
@@ -2194,20 +2625,21 @@ export const COMMANDS: Command[] = [
           file.complete &&
           file.built
         ) {
-          put(file.built, names, file.problems);
+          if (put(file.built, names, file.problems, cutFreeOf(picked))) given.push(...picked.map((s) => s.stepId));
           continue;
         }
         // Less than the whole stretch: its picked steps are joined into a file of their own.
         try {
-          put(
-            await core.call(
-              "exportSteps",
-              project,
-              picked.map((s) => s.stepId),
-            ),
-            names,
-            picked.flatMap((s) => s.problems),
-          );
+          const ids = picked.map((s) => s.stepId);
+          if (
+            put(
+              await core.call("exportSteps", project, ids),
+              names,
+              picked.flatMap((s) => s.problems),
+              cutFreeOf(picked),
+            )
+          )
+            given.push(...ids);
         } catch (e) {
           notMade.push({ steps: names, errors: message(e).split("\n") });
         }
@@ -2217,10 +2649,11 @@ export const COMMANDS: Command[] = [
           if (wanted && !wanted.has(part.stepId)) continue;
           const inlay = project.steps.find((j) => j.id === part.stepId);
           const what = `${name(part.stepId)}, ${inlay ? partName("plug", inlay) : "plug"}`;
-          if (part.built) put(part.built, [what], part.problems);
+          if (part.built) put(part.built, [what], part.problems, part.checks);
           else notMade.push({ step: what, errors: part.errors });
         }
       }
+      await recordBuilt(project, given, (action) => host.apply(action), begun);
       return { files, made, notMade, withheld };
     },
   },
@@ -2252,11 +2685,15 @@ export const COMMANDS: Command[] = [
     name: "stock_render",
     title: "Picture of the cut wood",
     description:
-      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert).",
+      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does, and `lastStepTook`, what the last step took out of each part; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours (blue wood left, violet wood left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step) or says why none is drawn.",
     inputSchema: object({
       at: { type: "integer", minimum: 0 },
       stepId: { type: "string" },
       part: { type: "string", enum: ["pocket", "plug"] },
+      against: {
+        type: "boolean",
+        description: "Draw the difference from the 3D parts over the wood: wood left, wood left on sloped faces, cuts into a part by a step tied to the model and by a drawn step. Only for the stock, not a step's own board. Said so where no part is checked.",
+      },
       width: widthSchema,
     }),
     readOnly: true,
@@ -2291,9 +2728,10 @@ export const COMMANDS: Command[] = [
           width,
         );
         return {
+          ...(input.against === true ? { against: "Only the stock is held against the 3D parts, not a step's own board: this picture is drawn without." } : {}),
           what: `${partName(part, step)} of "${step.name}"`,
           upToDate: state.output?.project === state.project,
-          board: preview.built.stock,
+          board: rounded(preview.built.stock),
           deepest: r3(-picture.lowest),
           ...(picture.through ? { cutThrough: true } : {}),
           images: [
@@ -2318,6 +2756,10 @@ export const COMMANDS: Command[] = [
           return inlay ? stepColor(inlay, timeline.project.steps) : "#888888";
         }),
       ];
+      const smallest = typeof result.smallest === "number" && result.smallest > 0 ? result.smallest : smallestSaid(timeline.project);
+      const why = input.against === true ? whyNoColours(result, timeline.project, at, smallest) : null;
+      const drawn = input.against === true && why === null;
+      const end = at === result.steps.length;
       const picture = reliefPng(
         {
           nx: result.nx,
@@ -2327,6 +2769,7 @@ export const COMMANDS: Command[] = [
           owners: snapshot.owners,
           colors,
           thickness: result.thickness,
+          ...(drawn ? { against: { diff: snapshot.against!, bits: snapshot.againstKinds, smallest } } : {}),
         },
         width,
       );
@@ -2338,6 +2781,17 @@ export const COMMANDS: Command[] = [
         what: done,
         at,
         of: result.steps.length,
+        ...(input.against === true
+          ? { against: drawn ? againstLegend(smallest) : why }
+          : {}),
+        // The numbers of the end of the list go with a picture of the end only: a picture of another point has its own.
+        ...(end
+          ? describeAgainst(result, timeline.project)
+          : (result.models?.length ?? 0) > 0
+            ? { againstModelsNote: `The numbers for how the stock differs from each part at the end of the list come with timeline_build, or with stock_render at ${result.steps.length}.` }
+            : {}),
+        // At the end of the list the numbers are those of `againstModels`: only what the last step itself took is added.
+        ...(end ? describeLastStep(result, timeline.project, at) : describeHeldAt(result, timeline.project, at)),
         deepest: r3(-picture.lowest),
         ...(picture.through ? { cutThrough: true } : {}),
         standsAbove: r3(Math.max(0, picture.highest)),
@@ -2345,7 +2799,7 @@ export const COMMANDS: Command[] = [
           {
             mimeType: "image/png",
             data: picture.data,
-            label: `From above: ${done}, as simulated.`,
+            label: `From above: ${done}, as simulated${drawn ? ", with the difference from the 3D parts in colour" : ""}.`,
           },
         ],
       };
@@ -2400,7 +2854,7 @@ async function transformShapes(
     picked: number[],
   ) => NonNullable<Project["design"]>,
 ) {
-  const picked = shapesOf(host.state(), wanted);
+  const picked = drawnShapesOf(host.state(), wanted);
   const state = await change(
     host,
     editDrawing((p) =>
@@ -2431,6 +2885,11 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
       );
     out.regionIds =
       input.shapeIds.length > 0 ? shapesOf(state, input.shapeIds) : [];
+    // A model's shapes tie a pocket, contour, chamfer or drilling to the model; drawn ones untie it; the two together are refused.
+    // By the rule of a click: a step made before steps were tied, on a part's shapes and untied, stays untied.
+    const chosen = withShapesChosen(out, state.project.design, added ? undefined : step);
+    if ("refused" in chosen) throw new CommandError("invalid_input", chosen.refused);
+    out = chosen.step;
   }
   if (input.material !== undefined) {
     if (!allMaterials(state.lists).some((m) => m.value === input.material)) {
@@ -2451,7 +2910,23 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     out.color = input.color;
   }
   if (input.task !== undefined) {
+    // A tied step on a model's shapes is not untied: it would cut them to its typed numbers.
+    if (input.task.fromModel === null && isTied(step)) {
+      const kind = state.project.design ? shapeKinds(state.project.design) : () => "drawn";
+      if (state.project.design?.regions.some((r) => out.regionIds.includes(r.id) && kind(r) === "model"))
+        throw new CommandError(
+          "invalid_input",
+          "A step on a model's shapes takes its heights from the model: take the shapes out, with shapeIds, to make it a step on drawn shapes.",
+        );
+    }
     out.task = patchTask(out.task, input.task);
+    // Tied by hand: only on a model's shapes.
+    if (input.task.fromModel !== undefined && input.task.fromModel !== null && canTie(out.task)) {
+      const chosen = withShapesChosen(out, state.project.design);
+      if ("refused" in chosen) throw new CommandError("invalid_input", chosen.refused);
+      const drawn = state.project.design?.regions.some((r) => out.regionIds.includes(r.id) && r.feature === undefined);
+      if (drawn) throw new CommandError("invalid_input", "task.fromModel is for a model's shapes, and this step has drawn shapes: choose the model's shapes.");
+    }
     if (out.task.type === "contour")
       out.task = contourAsSaid(
         out.task,
@@ -2461,6 +2936,11 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
         Object.keys(input.task),
         state.project.base.thickness,
       );
+  }
+  // A V-bit does not cut right through, and a tied contour has no depth to give it.
+  if (out.task.type === "contour") {
+    const vbit = vbitProblem(out, state.project.design, typeof out.task.toolId === "string" ? resolveTool(out.task.toolId, state.tools, state.project) : undefined);
+    if (vbit) throw new CommandError("invalid_input", vbit);
   }
   for (const key of ["rowProfiles", "cutOverrides", "cutOutToolId"] as const) {
     if (input[key] === undefined) continue;
@@ -2512,4 +2992,39 @@ export async function runCommand(
     if (e instanceof CommandError) throw e;
     throw new CommandError("failed", message(e));
   }
+}
+
+/** A step as an agent is told of it, with, for one tied to the model, what the core says it cuts: each shape's from and to, mm below the surface, or why it cannot be cut as it is. */
+async function withCuts<D extends { id: string }>(described: D, state: AppState): Promise<D> {
+  const step = state.project.steps.find((j) => j.id === described.id);
+  if (!step || !tieOf(step)) return described;
+  try {
+    const said = await core.call("stepCuts", state.project, step.id);
+    if (!said) return described;
+    if ("refused" in said) return { ...described, refused: said.refused };
+    return {
+      ...described,
+      cuts: said.cuts.map((cut) => ({
+        shape: cut.shape,
+        from: r3(cut.start),
+        to: cut.through ? "through" : cut.depth === null ? null : r3(cut.depth),
+        ...(cut.nothingToCut ? { nothingToCut: cut.nothingToCut } : {}),
+      })),
+      // What cuts otherwise than when the step was last generated: until it is generated again.
+      ...(changedCuts(said.cuts).length > 0 ? { changedSinceBuilt: changedSinceBuilt(said.cuts) } : {}),
+    };
+  } catch (e) {
+    // The project as it is cannot be read by the core: what it said is said.
+    return { ...described, cutsError: message(e) };
+  }
+}
+
+/**
+ * What the core found of a part that is no shape of it, as `found`, where it is at hand: a round hole it cannot reach, and the like;
+ * and as `unreached` the area of its faces not reached from above, mm², where the core said it.
+ */
+function foundOf(model: PlacedModel): { found?: string[]; unreached?: number } {
+  const noted = featureNotes.get(model);
+  if (!noted) return {};
+  return { ...(noted.notes.length > 0 ? { found: noted.notes } : {}), ...(noted.unreached !== undefined ? { unreached: r3(noted.unreached) } : {}) };
 }

@@ -3,7 +3,12 @@
 
 import init, * as wasm from "../wasm/inlay_wasm";
 import { createPace } from "./calls";
-import type { CoreApi, CoreNote, CoreRequest, CoreResponse, ProgressStage } from "./protocol";
+import { rangeOf } from "../model/bodies";
+import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
+import { createGiven } from "../model/given";
+import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
+import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
+import type { FoundShape } from "./types";
 
 /** The call that is going on, for its words of progress to be sent under. */
 let current: number | null = null;
@@ -27,6 +32,27 @@ const ready = init().then(() => {
   }
 });
 
+/** The parts of models the core was given: their triangles and faces, kept for as long as this worker lives. */
+const given = createGiven<GivenPart>();
+
+/** The part a question is about, held or given: all of it, or the triangles `range` names with their faces. */
+function asked(fingerprint: string, range: [number, number] | null, part?: GivenPart): Handed {
+  return partInRange(given.of(fingerprint, part), range);
+}
+
+/** The triangles a question that needs no faces is about: those of the part held or given, all of them or the ones `range` names. */
+const trianglesAsked = (fingerprint: string, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(fingerprint, part).triangles, range);
+
+/**
+ * A call of the core that this build of it may not have yet (slice 3.7): the core's own function by its name, or one that fails in
+ * words. When the page's copy of the core has it, it is called as any other.
+ */
+function later(name: "modelRefitted" | "matchFeatures"): (...args: unknown[]) => string {
+  const call = (wasm as unknown as Record<string, unknown>)[name];
+  if (typeof call !== "function") throw new Error(`This build of the core cannot do ${name} yet: it comes with slice 3.7.`);
+  return call as (...args: unknown[]) => string;
+}
+
 const api: CoreApi = {
   coreVersion: () => wasm.coreVersion(),
   importSvg: (text, sourceName, gap) => JSON.parse(wasm.importSvg(text, sourceName, gap)),
@@ -35,6 +61,25 @@ const api: CoreApi = {
   projectFromFile: (text) => JSON.parse(wasm.projectFromFile(text)),
   projectToFile: (project) => wasm.projectToFile(JSON.stringify(project)),
   designThumbnail: (design) => JSON.parse(wasm.designThumbnail(JSON.stringify(design))),
+  modelFingerprint: (bytes) => wasm.modelFingerprint(bytes),
+  modelChecks: (project) => JSON.parse(wasm.modelChecks(JSON.stringify(project))),
+  // The outline and the triangles need no faces, and are had whatever the faces are.
+  modelOutline: (fingerprint, placed, range, part) => JSON.parse(wasm.modelOutline(trianglesAsked(fingerprint, range, part), JSON.stringify(placed))),
+  modelMesh: (fingerprint, placed, range, part) => wasm.modelMesh(trianglesAsked(fingerprint, range, part), JSON.stringify(placed)),
+  modelFeatures: (fingerprint, placed, range, margin, part) => {
+    const { triangles, faces } = asked(fingerprint, range, part).part;
+    // The faces tell the core's round holes apart by how they end. A part read before the reader gave faces has none.
+    return JSON.parse(wasm.modelFeatures(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+  },
+  modelFeaturesNoted: (fingerprint, placed, range, margin, part) => {
+    const handed = asked(fingerprint, range, part);
+    const { triangles, faces } = handed.part;
+    const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+    // Faces left out as not fitting the body's triangles: said, as the core says it of faces it sets aside.
+    return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
+  },
+  modelRefitted: (placed, before, after) => JSON.parse(later("modelRefitted")(JSON.stringify(placed), before, after)),
+  matchFeatures: (old, found) => JSON.parse(later("matchFeatures")(JSON.stringify(old), JSON.stringify(found))),
   starterLibrary: () => JSON.parse(wasm.starterLibrary()),
   libraryFromFile: (text) => JSON.parse(wasm.libraryFromFile(text)),
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),
@@ -64,18 +109,38 @@ const api: CoreApi = {
     const planned = wasm.chamferPlan(JSON.stringify(project), stepId);
     return planned ? JSON.parse(planned) : null;
   },
-  stockTimeline: (project) => {
-    const timeline = wasm.stockTimeline(JSON.stringify(project));
+  stepCuts: (project, stepId) => {
+    const cuts = wasm.stepCuts(JSON.stringify(project), stepId);
+    return cuts ? JSON.parse(cuts) : null;
+  },
+  stockTimeline: (project, given) => {
+    const text = JSON.stringify(project);
+    // The maps of the parts the core lacks, first. A core older than the check has none to keep, and checks nothing.
+    const core = wasm as unknown as Record<string, unknown>;
+    const [lacking, make] = [core.modelMapsLacking, core.modelMap] as ((...args: unknown[]) => unknown)[];
+    if (typeof lacking === "function" && typeof make === "function") {
+      giveMaps(
+        project,
+        { lacking: () => JSON.parse(lacking(text) as string), make: (triangles, placed) => void make(triangles, JSON.stringify(placed), text) },
+        given,
+        (fingerprint, range, part) => trianglesAsked(fingerprint, range, part),
+      );
+    }
+    const timeline = wasm.stockTimeline(text);
     try {
       const info = JSON.parse(timeline.info);
       return {
         ...info,
         steps: info.steps.map((step: object, i: number) => ({ ...step, path: timeline.path(i) })),
-        snapshots: [...Array(info.steps.length + 1).keys()].map((i) => ({ heights: timeline.heights(i), owners: timeline.owners(i), unders: timeline.unders(i), floors: timeline.floors(i) })),
+        snapshots: snapshotsOf(timeline as unknown as TimelineSnapshots, info.steps.length),
       };
     } finally {
       timeline.free();
     }
+  },
+  modelMapsLacking: (project) => {
+    const lacking = (wasm as unknown as Record<string, unknown>).modelMapsLacking;
+    return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project)) as string) : [];
   },
   exportSteps: (project, stepIds) => JSON.parse(wasm.exportSteps(JSON.stringify(project), JSON.stringify(stepIds))),
   checkFit: (project, stepId) => {

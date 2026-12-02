@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>STEP trial</title>
+    <style>
+      body {
+        font: 14px/1.5 system-ui, sans-serif;
+        margin: 24px;
+      }
+      pre {
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- The trial of the 3D plan, stage 0: docs/design/3d-plan.md. The dev server serves this page; the build leaves it out. -->
+    <h1>STEP trial</h1>
+    <p>A STEP file read in a worker, and the core's areas worked out on its triangles.</p>
+    <input id="file" type="file" accept=".step,.stp" />
+    <pre id="out"></pre>
+    <script type="module" src="/src/trial/stepTrial.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+[package]
+name = "areas"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# A tool of its own, not a member of the repository's workspace.
+[workspace]
+
+[dependencies]
+inlay-core = { path = "../../../crates/inlay-core" }

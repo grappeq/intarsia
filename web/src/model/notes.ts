@@ -1,0 +1,177 @@
+// What the core found of a part that is no shape of it: a round hole that
+// opens downward or lies closed inside the part, one at a slant, one whose
+// bottom is not given, faces it set aside. Said in sentences, worked out with
+// the shapes, and not kept in the project: kept for the visit, by the part's
+// file, body and side up, with the place it was worked out for, and carried
+// to wherever the part lies now. Free of the window, the reader and the core,
+// which it is given, so that it can be tested.
+
+import type { Design, FoundShape, PlacedModel } from "../core/types";
+import { fmt } from "../state/model";
+import { FACES_SET_ASIDE } from "./faces";
+import { carrying, sameStanding, shapesOf } from "./features";
+import type { ReadPart } from "./reader";
+
+/** What the core answers when it works out a part's shapes: the shapes, and what it found that is none. */
+export interface Found {
+  shapes: FoundShape[];
+  notes: string[];
+  /** The area of the part's faces that nothing reaches from above, mm²: 0 for none, and for a part without faces. Missing from a core before slice 3.6. */
+  unreached?: number;
+}
+
+/** What is known of a part's notes: the sentences, carried to where the part lies, and the round holes the core tells apart, by key and how each ends. */
+export interface Noted {
+  notes: string[];
+  holes: string[];
+  /** The area not reached from above, mm², where the core said it: see `Found`. */
+  unreached?: number;
+}
+
+/** What the notes depend on: the part's file, body and side up. A move, a turn or a lift only moves where they say a hole is. */
+export const standingKey = (model: PlacedModel): string => [model.fingerprint, model.body ?? "all", model.up].join("|");
+
+/** The round holes among shapes, as "key:end", for telling whether the drawing has them as the core now tells them apart. */
+export function holesOf(shapes: readonly { feature?: FoundShape["feature"] }[]): string[] {
+  return shapes.filter((shape) => shape.feature?.hole).map((shape) => `${shape.feature!.key}:${shape.feature!.hole!.end}`);
+}
+
+const mm = (value: number) => fmt(Math.round(value * 100) / 100);
+
+/** The sentences with the places they name, "at (x, y)" and "near (x, y)", carried from where the part lay, `from`, to where it lies, `to`. */
+export function carryNotes(notes: readonly string[], from: PlacedModel, to: PlacedModel): string[] {
+  const carry = sameStanding(from, to) ? carrying(from, to) : null;
+  if (!carry) return [...notes];
+  return notes.map((note) =>
+    note.replace(/\b(at|near) \((-?[\d.]+), (-?[\d.]+)\)/g, (_all, word: string, x: string, y: string) => {
+      const [[cx, cy]] = carry({ outer: [[Number(x), Number(y)]], holes: [] }).outer;
+      return `${word} (${mm(cx)}, ${mm(cy)})`;
+    }),
+  );
+}
+
+/**
+ * The notes of the parts, kept for the visit. `ask` works out a part's shapes and notes through the core, for a part whose shapes
+ * were not worked out in this visit. `put` keeps what was worked out when its shapes were written.
+ */
+export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) {
+  const known = new Map<string, { placed: PlacedModel; notes: string[]; holes: string[]; unreached?: number } | { failed: string }>();
+  const asked = new Map<string, Promise<void>>();
+  let looks = 0;
+  const hearers = new Set<() => void>();
+  const told = () => {
+    looks++;
+    for (const hearer of [...hearers]) hearer();
+  };
+
+  function put(model: PlacedModel, found: Found): void {
+    known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(found.shapes), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
+    told();
+  }
+
+  return {
+    put,
+    /** What is known of a part's notes, carried to where it lies; undefined while nothing is, or when they could not be had. */
+    get(model: PlacedModel): Noted | undefined {
+      const one = known.get(standingKey(model));
+      if (!one || "failed" in one) return undefined;
+      return { notes: carryNotes(one.notes, one.placed, model), holes: one.holes, ...(one.unreached !== undefined ? { unreached: one.unreached } : {}) };
+    },
+    /** Works out a part's notes when nothing is known of them: once for a file, body and side up. Null when there is nothing to wait for. */
+    ask(model: PlacedModel): Promise<void> | null {
+      const key = standingKey(model);
+      if (known.has(key)) return null;
+      let going = asked.get(key);
+      if (!going) {
+        going = ask(model).then(
+          (found) => put(model, found),
+          (error: unknown) => void known.set(key, { failed: error instanceof Error ? error.message : String(error) }),
+        );
+        going.finally(() => asked.delete(key));
+        asked.set(key, going);
+      }
+      return going;
+    },
+    /** Forgets what could not be had of a model, so that it is asked again: for when its file has been brought. */
+    lookAgain(fingerprint: string): void {
+      for (const [key, one] of known) if (key.startsWith(`${fingerprint}|`) && "failed" in one) known.delete(key);
+      told();
+    },
+    hear(hearer: () => void): () => void {
+      hearers.add(hearer);
+      return () => void hearers.delete(hearer);
+    },
+    looks: () => looks,
+  };
+}
+
+/** True when the drawing's shapes of a part lack a round hole as the core now tells it apart: shapes written before it told holes by how they end. */
+export function holesBehind(noted: Noted, design: Design, modelId: number): boolean {
+  const written = new Set(holesOf(shapesOf(design, modelId)));
+  return noted.holes.some((hole) => !written.has(hole));
+}
+
+/** A mark on a part's card: a few words, with the core's sentences behind them. */
+export interface NoteMark {
+  text: string;
+  title: string;
+}
+
+/** The numbers a kind's sentences give, added up: "790 mm²" in each, or "12 faces". */
+const total = (sentences: readonly string[], unit: RegExp): number =>
+  sentences.reduce((sum, sentence) => sum + [...sentence.matchAll(unit)].reduce((one, m) => one + Number(m[1]), 0), 0);
+/** The area the sentences give, as a mark says it: "under 1" where all of it is less than 1 mm², as the core says such an area. */
+const area = (sentences: readonly string[]) => {
+  const mm2 = total(sentences, /(?<!under )([\d.]+) mm²/g);
+  return mm2 < 1 ? "under 1" : String(Math.round(mm2));
+};
+
+/**
+ * The kinds of note, each with what its sentences say and the few words of its mark for them. Sorted by the first that a sentence
+ * is of, in this order; one of none of them is "N notes". To be added to as the core says more: a sentence is of a kind by its words.
+ */
+export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentences: readonly string[]) => string; title?: string }[] = [
+  // What faces of the part look down, or lie under what is higher, and are not reached from above: said with their area (3.6).
+  { kind: "unreached", says: /mm².*not reached|not reached.*mm²/i, mark: (_n, sentences) => `${area(sentences)} mm² not reached` },
+  // A hole the tool cannot come to from above: it opens downward, lies closed inside, or is at a slant.
+  { kind: "not reached", says: /not reached|is not cut from above/, mark: (n) => (n === 1 ? "1 hole not reached" : `${n} holes not reached`) },
+  // A hole whose bottom cannot be told: it opens below into something wider, narrows to the bottom, ends in a point not read.
+  { kind: "bottom unknown", says: /its bottom is not given/, mark: (n) => (n === 1 ? "1 hole's bottom unknown" : `${n} holes' bottoms unknown`) },
+  // A bevel or a rounding along part of an edge, which a chamfer, going round whole rings, does not cut (3.6).
+  // The core's sentence counts them ("…part of an edge only: 3, not cut…"); one without a count is one.
+  { kind: "edge in part", says: /part of an edge|not cut by a chamfer/, mark: (_n, sentences) => {
+    const edges = sentences.reduce((sum, sentence) => sum + Number(/:\s*(\d+)\s*,/.exec(sentence)?.[1] ?? 1), 0);
+    return `${edges} bevel${edges === 1 ? "" : "s"} along part of an edge: not cut`;
+  }, title: "A bevel or a rounding along part of an edge is not cut: a chamfer goes round whole outlines only." },
+  // Faces sloped or curved in height, which this version of the app does not cut (3.6). Said with how many.
+  { kind: "sloped", says: /sloped or curved/i, mark: (_n, sentences) => {
+    const faces = total(sentences, /(\d+) faces?/g);
+    return faces > 0 ? `${faces} sloped face${faces === 1 ? "" : "s"}: not cut by this app yet` : "Sloped faces: not cut by this app yet";
+  }, title: "This version of the app does not cut sloped or curved faces." },
+  // The part's faces not used: they could not be read, or do not fit its triangles. Its holes are told from its triangles alone.
+  { kind: "faces set aside", says: /faces do not fit|faces could not be read/, mark: () => "Faces set aside" },
+  // The faces used, but doubted about a wall: the faces say a hole and the triangles a pin, or the other way, and the triangles win.
+  { kind: "faces doubted", says: /the triangles are believed/, mark: (n) => (n === 1 ? "Faces doubted at 1 wall" : `Faces doubted at ${n} walls`) },
+];
+
+/** Between the sentences of a mark's title: one to a line. */
+const NEWLINE = "\n";
+
+/** The notes as marks for the card, one to each kind they are of, in the order of the kinds, with the sentences behind each. */
+export function noteMarks(notes: readonly string[]): NoteMark[] {
+  const out: NoteMark[] = [];
+  const left = [...notes];
+  for (const kind of NOTE_KINDS) {
+    const mine = left.filter((note) => kind.says.test(note));
+    if (mine.length === 0) continue;
+    for (const note of mine) left.splice(left.indexOf(note), 1);
+    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE) });
+  }
+  if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE) });
+  return out;
+}
+
+/** What the core found, with, for a part whose faces were set aside when it was read or kept, that said: the core was given none to set aside itself. */
+export function withSetAside(found: Found, part: Pick<ReadPart, "facesSetAside">): Found {
+  return part.facesSetAside && !found.notes.includes(FACES_SET_ASIDE) ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
+}

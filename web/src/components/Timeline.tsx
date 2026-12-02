@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Built, Step, PocketPreview, Project, StockTimeline, TimelineStep } from "../core/types";
 import { aboveOrBelow, fmt, isByHand, stepColor, stockColor } from "../state/model";
 import { originOf } from "../state/origin";
@@ -7,9 +7,15 @@ import { STOCK, isCancelled, stockCalledOff, stockOf, stockRows } from "../state
 import { StepIcon } from "./icons";
 import { ProgressLine, useTask } from "./Progress";
 import { Viewer3D, type KeptCamera } from "./Viewer3D";
+import { useShownParts } from "../model/useOutlines";
+import { againstAt, hasAgainst } from "../model/againstSeen";
+import { endNote, partLinesFor } from "../model/partCard";
+import { stepNoteHead } from "../model/choices";
+import { rapidLines } from "../model/rapid";
+import { PartLines } from "./PartLines";
 
 /** Whether a step has something to say: it could not be done, went wrong, or wants a look. */
-function troubled(step: TimelineStep): boolean {
+export function troubled(step: TimelineStep): boolean {
   return step.errors.length > 0 || step.problems.length > 0 || step.warnings.length > 0;
 }
 
@@ -25,6 +31,7 @@ export function useWorkOut() {
   const workOut = async (at?: number) => {
     try {
       const result = await stockOf(project);
+      // Worked out to be looked at: nothing is recorded of what the steps cut, which is for files asked for.
       dispatch({ type: "setTimeline", timeline: { project, result, errors: [] } });
       dispatch({ type: "setTimelineAt", at: at ?? result.steps.length });
     } catch (e) {
@@ -42,7 +49,7 @@ const inHand = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: "near
 const ROW_TEXT = { kept: "Kept", done: "Done", now: "In hand", wait: "Waiting" } as const;
 
 /** What is wrong with a step, in a few words. */
-function summary(step: TimelineStep): string {
+export function summary(step: TimelineStep): string {
   if (step.errors.length > 0) return "could not be done";
   const parts: string[] = [];
   if (step.problems.length > 0) parts.push(`${step.problems.length} problem${step.problems.length === 1 ? "" : "s"} while cutting`);
@@ -139,9 +146,9 @@ function noFile(project: Project, thickness: number): Built {
 
 /** The stock in 3D at one point of the list, with the list to step through above it. */
 export function TimelineView({ timeline, result }: { timeline: Timeline; result: StockTimeline }) {
-  const { project, timelineAt, panelPage, activeStepId } = useApp();
+  const { project, timelineAt, panelPage, activeStepId, stockAgainst } = useApp();
   const dispatch = useDispatch();
-  const { busy, task, workOut } = useWorkOut();
+  const { busy, task, calledOff, workOut } = useWorkOut();
   // While the panel is on what to export, it stays there to be looked through.
   const stay = panelPage === "export" && activeStepId === null;
   // Names and colours are those of the project as it was when this was worked out.
@@ -151,6 +158,8 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   const step = at > 0 ? result.steps[at - 1] : null;
   const stepOf = (id: string): Step | undefined => made.steps.find((j) => j.id === id);
   const camera = useRef<KeptCamera>({});
+  // The parts of the 3D models, as the project had them when this was worked out.
+  const { parts } = useShownParts(made.design?.models);
 
   // The wood of each glued-in inlay, by its number in the snapshots.
   const colors = useMemo(
@@ -170,6 +179,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
     return {
       built: file?.built ?? noFile(made, result.thickness),
       problems: shown?.problems ?? [],
+      checks: [],
       cell: result.cell,
       nx: result.nx,
       ny: result.ny,
@@ -177,6 +187,11 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
       path: shown?.path ?? NO_PATH,
     };
   }, [result, at, made]);
+
+  // The tick box is where the stock was held against a part; what it colours is the difference at the point shown.
+  const checked = useMemo(() => hasAgainst(result), [result]);
+  const onAgainst = useCallback((on: boolean) => dispatch({ type: "setStockAgainst", on }), [dispatch]);
+  const seen = againstAt(result, at);
 
   // The panel follows to the entry shown, unless it stays.
   const go = (to: number) => dispatch({ type: "setTimelineAt", at: to, open: !stay });
@@ -249,6 +264,7 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
           )
         )}
         <StepNote step={step} at={at} result={result} made={made} />
+        <PartLines lines={partLinesFor({ timeline, project }, calledOff)} workOut={() => workOut(at)} busy={busy} prefix={endNote(at, count)} />
       </div>
       <Viewer3D
         preview={preview}
@@ -260,6 +276,12 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
         keepCamera={camera.current}
         simulatedCell={result.simulatedCell}
         origin={originOf(made.base.origin)}
+        parts={parts}
+        againstOn={stockAgainst}
+        onAgainst={checked ? onAgainst : undefined}
+        difference={seen?.difference}
+        differenceKinds={seen?.kinds}
+        smallest={result.smallest}
       />
     </div>
   );
@@ -300,7 +322,7 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
   return (
     <>
       <p className="status-line" role="status">
-        Step {at} of {result.steps.length}: the stock after "{name}".{" "}
+        {stepNoteHead(at, result.steps.length, name, (made.design?.models?.length ?? 0) > 0)}{" "}
         {seat
           ? `Glued in by hand, its top is ${aboveOrBelow(seat.above)} the surface${
               Math.abs(seat.proud) >= 0.02 ? `, ${fmt(Math.round(Math.abs(seat.proud) * 100) / 100)} mm ${seat.proud > 0 ? "higher" : "lower"} than designed` : ""
@@ -308,11 +330,14 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
           : step.byHand
             ? "Done by hand."
             : step.stats
-            ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the wood stands on the stock. ` : ""}Cut into the stock as the step before left it.`
+            ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the wood stands on the stock.` : ""}${(made.design?.models?.length ?? 0) > 0 ? "" : `${step.startsAbove !== null ? " " : ""}Cut into the stock as the step before left it.`}`
             : ""}
       </p>
       {(step.problems.length > 0 || step.warnings.length > 0) && (
         <div className="callout warn">
+          {rapidLines(step.problems, made, step.stepId).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
           <ul>
             {step.warnings.map((warning) => (
               <li key={warning}>{warning}</li>

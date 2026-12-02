@@ -1,0 +1,290 @@
+{
+ "what": "Two bodies: a plate 60 by 40 by 10 with a hole of radius 3 right through at (15, 20), and a block 20 by 20 by 8 at x 70 with a blind hole of radius 2, 5 deep, at (80, 10), as the reader gives them (occt-wasm 5.18.6).",
+ "triangles": 1036,
+ "starts": [
+  0,
+  520
+ ],
+ "faces": [
+  {
+   "kind": "plane",
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "first": 0,
+   "count": 2,
+   "reversed": true,
+   "area": 399.99999999999994,
+   "meets": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    1,
+    0
+   ],
+   "first": 2,
+   "count": 2,
+   "reversed": true,
+   "area": 599.9999999999999,
+   "meets": [
+    0,
+    2,
+    4,
+    5
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "first": 4,
+   "count": 130,
+   "reversed": false,
+   "area": 2371.725666117692,
+   "meets": [
+    0,
+    1,
+    3,
+    5,
+    6
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    1,
+    0
+   ],
+   "first": 134,
+   "count": 2,
+   "reversed": false,
+   "area": 599.9999999999999,
+   "meets": [
+    0,
+    2,
+    4,
+    5
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "first": 136,
+   "count": 130,
+   "reversed": true,
+   "area": 2371.725666117692,
+   "meets": [
+    0,
+    1,
+    3,
+    5,
+    6
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "first": 266,
+   "count": 2,
+   "reversed": false,
+   "area": 399.99999999999994,
+   "meets": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "kind": "cylinder",
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "at": [
+    15,
+    20,
+    0
+   ],
+   "radius": 3,
+   "sweep": 6.28318530718,
+   "first": 268,
+   "count": 252,
+   "reversed": true,
+   "area": 188.4955592154,
+   "meets": [
+    2,
+    4
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "first": 520,
+   "count": 2,
+   "reversed": true,
+   "area": 160,
+   "meets": [
+    8,
+    9,
+    10,
+    11
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    1,
+    0
+   ],
+   "first": 522,
+   "count": 2,
+   "reversed": true,
+   "area": 160,
+   "meets": [
+    7,
+    9,
+    11,
+    12
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "first": 524,
+   "count": 130,
+   "reversed": false,
+   "area": 387.4336293856408,
+   "meets": [
+    7,
+    8,
+    10,
+    12,
+    13
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    1,
+    0
+   ],
+   "first": 654,
+   "count": 2,
+   "reversed": false,
+   "area": 160,
+   "meets": [
+    7,
+    9,
+    11,
+    12
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "first": 656,
+   "count": 2,
+   "reversed": true,
+   "area": 399.99999999999994,
+   "meets": [
+    7,
+    8,
+    10,
+    12
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "first": 658,
+   "count": 2,
+   "reversed": false,
+   "area": 160,
+   "meets": [
+    8,
+    9,
+    10,
+    11
+   ]
+  },
+  {
+   "kind": "cylinder",
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "at": [
+    80,
+    10,
+    3
+   ],
+   "radius": 2,
+   "sweep": 6.28318530718,
+   "first": 660,
+   "count": 252,
+   "reversed": true,
+   "area": 62.8318530718,
+   "meets": [
+    9,
+    14
+   ]
+  },
+  {
+   "kind": "plane",
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "first": 912,
+   "count": 124,
+   "reversed": false,
+   "area": 12.566370614359167,
+   "meets": [
+    13
+   ]
+  }
+ ]
+}

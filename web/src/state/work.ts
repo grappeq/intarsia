@@ -6,6 +6,9 @@ import { isCancelled } from "../core/calls";
 import { core } from "../core/client";
 import type { CoreProgress } from "../core/protocol";
 import type { Built, Project, Step, StockTimeline } from "../core/types";
+import { builtFrom, stepsBuiltIn, type BuiltPairs } from "../model/built";
+import { isTied } from "../model/tie";
+import { withMaps } from "../model/maps";
 import { partName, partsOf } from "./model";
 import type { Output } from "./store";
 import { tasks, type Actor, type Task, type TaskHandle } from "./tasks";
@@ -149,14 +152,16 @@ export function stockOf(project: Project, by: Actor = "user"): Promise<StockTime
     };
     return tasks.run({ key: STOCK, label: "Cutting the stock", stage: "One step after the other", unit: "step", heavy: true, view: "design", by, onCancel: cancel }, (task) => {
       const said = stockProgress(project.steps.map((s) => s.name));
-      return core.work(
-        tag,
-        (p) => {
-          const change = said(p);
-          if (change) task.update(change);
-        },
-        "stockTimeline",
+      const progress = (p: CoreProgress) => {
+        const change = said(p);
+        if (change) task.update(change);
+      };
+      // The maps of the parts are given first: only the parts whose maps the core lacks are read and sent.
+      return withMaps(
         project,
+        () => core.call("modelMapsLacking", project),
+        (given) => core.work(tag, progress, "stockTimeline", project, given),
+        async () => (await import("../model/live")).partOf,
       );
     });
   });
@@ -265,3 +270,44 @@ export function createFileRuns(join: (project: Project, ids: string[]) => Promis
 
 /** The file that cuts some of the entries of the list, as one of the export tab's files. */
 export const joinedFile = createFileRuns((project, ids) => core.call("exportSteps", project, ids));
+
+let begins = 0;
+/**
+ * A count of this page's, taken when the making of files that are to be recorded begins: a recording carries it, and one of files
+ * begun earlier is not written over one of files begun later (`recordBuilt` in the store), whichever ends first.
+ */
+export const buildBegins = (): number => ++begins;
+
+/** What `recordBuilt` gives the store. */
+export type RecordAction = { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; stock: number; begun: number };
+
+/**
+ * Records what the tied steps among `stepIds` cut, as the files of `project` whose making began at `begun` (`buildBegins`) cut
+ * them, in the open project's steps, with the stock's thickness they were cut in: one `recordBuilt` action, given to `apply`. For
+ * files asked for, by the user or an agent, and not for what a view works out for itself. The one place the page asks the core
+ * what to record: its `stepCuts` for `project`, each cut's `recorded` pair (slice 3.8). A step the core refuses, fails on, or gives
+ * no pair for is not recorded. Never fails: the files are made whatever comes of this.
+ */
+export async function recordBuilt(project: Project, stepIds: readonly string[], apply: (action: RecordAction) => unknown, begun: number): Promise<void> {
+  const built: Record<string, BuiltPairs> = {};
+  for (const step of project.steps.filter((s) => stepIds.includes(s.id) && isTied(s))) {
+    try {
+      const answer = await core.call("stepCuts", project, step.id);
+      if (answer && "cuts" in answer && answer.cuts.every((cut) => cut.recorded !== undefined)) built[step.id] = builtFrom(step, answer.cuts);
+    } catch {
+      // Not recorded: the step says nothing of what changed until it is generated again.
+    }
+  }
+  if (Object.keys(built).length > 0) await apply({ type: "recordBuilt", projectId: project.id, built, stock: project.base.thickness, begun });
+}
+
+/** The steps an output made the files of: its step, where every part of it was made and nothing was refused. */
+export function builtByOutput(out: Output): string[] {
+  const step = out.project.steps.find((s) => s.id === out.stepId);
+  return step && out.errors.length === 0 && partsOf(step).every((part) => out.parts[part]) ? [step.id] : [];
+}
+
+/** Records what the tied steps cut that a taking of the stock through the list, asked for to make files, made the files of: see `recordBuilt`. */
+export function recordTimeline(timeline: { project: Project; result: StockTimeline | null }, apply: Parameters<typeof recordBuilt>[2], begun: number): Promise<void> {
+  return timeline.result ? recordBuilt(timeline.project, stepsBuiltIn(timeline.result), apply, begun) : Promise.resolve();
+}

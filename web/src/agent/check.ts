@@ -1,0 +1,311 @@
+// What an agent is told of how the stock differs from the parts of the 3D models: the numbers the core found as the stock was worked
+// out, in words an agent cannot misread, and what the picture's colours mean. Free of the window and of the core.
+
+import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline } from "../core/types";
+import { AGAINST_COLOURS, againstColour, legendScale, type AgainstKind } from "../components/against";
+import { unaccountedCut } from "../model/partCard";
+import { partWords, type Named } from "../model/partName";
+import { smallestSaid } from "../model/smallest";
+import type { Timeline } from "../state/store";
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+
+/** The most shapes told one by one for a part, the most places told of a wall, and the most overlaps. The counts say what was left out. */
+export const SHAPES_MOST = 20;
+export const WALL_PLACES_MOST = 3;
+export const OVERLAPS_MOST = 10;
+
+/** What the check's words mean, said once with the answer. */
+export const AGAINST_MEANING =
+  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of wood left above the part, or a depth cut below it. A step tied to the model that took wood out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Wood left is no error by itself: it is wood no step has cut yet. Wood left on sloped or curved faces cannot be cut yet. Held means the part is still joined to the stock by wood there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; woodStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Wood cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
+
+/**
+ * What a part is called in an answer: its name, and where it lies where another part of the project has the same name (two copies of
+ * one file on a board). One way for every answer.
+ */
+function modelName(result: StockTimeline | null, project: Project, id: number): string {
+  return partWords((project.design?.models ?? []) as Named[], id, result?.models?.find((m) => m.model === id)?.name ?? `model ${id}`);
+}
+
+/** A difference with where it is: mm, the centre of its deepest cell in the drawing's millimetres, and the area it covers, mm². Null where there is none. */
+function foundAs(found: Found | null | undefined) {
+  if (!found || !usable(found.most)) return null;
+  return {
+    most: r3(found.most),
+    ...(Array.isArray(found.at) && usable(found.at[0]) && usable(found.at[1]) ? { at: [r3(found.at[0]), r3(found.at[1])] } : {}),
+    ...(usable(found.area) ? { area: r3(found.area) } : {}),
+  };
+}
+
+/** What a step took, with the step: its id and its name. */
+function byStep(found: (Found & { stepId: string }) | null | undefined, project: Project) {
+  const said = foundAs(found);
+  if (!said || !found) return null;
+  return { ...said, stepId: found.stepId, step: project.steps.find((s) => s.id === found.stepId)?.name ?? found.stepId };
+}
+
+/** A part cut loose: the step, where and how much. Null where it is not. */
+function looseAs(loose: PartChecked["cutLoose"], project: Project) {
+  if (!loose || typeof loose.stepId !== "string") return null;
+  return {
+    stepId: loose.stepId,
+    step: project.steps.find((s) => s.id === loose.stepId)?.name ?? loose.stepId,
+    ...(Array.isArray(loose.at) && usable(loose.at[0]) && usable(loose.at[1]) ? { at: [r3(loose.at[0]), r3(loose.at[1])] } : {}),
+    ...(usable(loose.area) ? { area: r3(loose.area) } : {}),
+  };
+}
+
+/** Why a part is not checked, as a word. */
+function whyKind(why: PartChecked["why"]): string | undefined {
+  if (why === "notHere" || why === "noRoom" || why === "tooHigh") return why;
+  if (why && typeof why === "object") return "noMap";
+  return undefined;
+}
+
+/** What a shape's state is, in words an agent reads by themselves: of a wall, "stillHeld" and "notCut" (held all along); of the rest, "partlyCut" and "notCut". */
+function shapeState(s: ShapeJudged): "notCut" | "partlyCut" | "stillHeld" {
+  if (s.verdict === "notCut") return "notCut";
+  return s.wall ? "stillHeld" : "partlyCut";
+}
+
+/** How much of a shape is not cut, to put the worst first. */
+function badness(s: ShapeJudged): number {
+  const part = s.wall ? (s.wall.length > 0 ? s.wall.held / s.wall.length : 0) : s.share;
+  return (s.verdict === "notCut" ? 10 : 0) + (usable(part) ? part : 0);
+}
+
+/** A shape that is not cut or not cut all through, with what backs it. */
+function shapeAs(s: ShapeJudged) {
+  const wall = s.wall;
+  return {
+    shape: s.shape,
+    kind: s.kind,
+    judgedBy: wall ? "the wood beside its wall" : "its own cells",
+    state: shapeState(s),
+    ...(wall
+      ? {
+          heldInPlaces: wall.places,
+          heldLengthMm: r3(wall.held),
+          wallLengthMm: r3(wall.length),
+          ...(usable(wall.standing) ? { woodStandsMmAboveBottom: r3(wall.standing) } : {}),
+          ...(wall.at ? { heldAt: wall.at.slice(0, WALL_PLACES_MOST).map(([x, y]) => [r3(x), r3(y)]) } : {}),
+        }
+      : {
+          share: r3(s.share),
+          ...(usable(s.shareWhole) ? { shareWhole: r3(s.shareWhole) } : {}),
+          ...(usable(s.most) ? { mostWoodLeftMm: r3(s.most) } : {}),
+        }),
+  };
+}
+
+/** The shapes of a part: those cut counted, those not cut through listed worst first up to a bound, the rest counted, and by kind. */
+function shapesAs(shapes: ShapeJudged[]) {
+  const unfinished = shapes.filter((s) => s.verdict === "notCut" || s.verdict === "inPart");
+  const byKind: Record<string, number> = {};
+  for (const s of unfinished) byKind[s.kind] = (byKind[s.kind] ?? 0) + 1;
+  const worst = [...unfinished].sort((a, b) => badness(b) - badness(a)).slice(0, SHAPES_MOST);
+  return {
+    cut: shapes.filter((s) => s.verdict === "cut").length,
+    withNoCells: shapes.filter((s) => s.verdict === "noCells").length,
+    notCutOrPartlyCut: unfinished.length,
+    byKind,
+    worst: worst.map(shapeAs),
+    ...(unfinished.length > worst.length ? { omitted: unfinished.length - worst.length, omittedNote: `Only the ${SHAPES_MOST} worst are told, the not cut first.` } : {}),
+  };
+}
+
+/** What the stock holds over a part at some point of the list. */
+function heldAs(held: Compared | undefined) {
+  if (!held) return {};
+  return { left: foundAs(held.left), leftSloped: foundAs(held.leftSloped), cutInto: foundAs(held.cutInto) };
+}
+
+/** A line of what the stock holds over a part at a point of the list. */
+function heldSays(held: Compared | undefined, cutByStep: Found | null | undefined): string {
+  const bits: string[] = [];
+  if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
+  if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
+  if (held?.left && usable(held.left.most)) bits.push(`wood left up to ${r3(held.left.most)} mm`);
+  if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`wood left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which cannot be cut yet`);
+  return bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
+}
+
+/** What the end of the list came to for a part, as a line. A cut that was made is told in the past: a later step may have filled it. */
+function said(part: PartChecked, project: Project, smallest: number): string {
+  if (part.cells === 0) return "the part has no cells on the stock to compare";
+  const bits: string[] = [];
+  const stepName = (id: string) => project.steps.find((s) => s.id === id)?.name ?? id;
+  const tied = part.tied && usable(part.tied.most) ? part.tied : null;
+  const drawn = part.drawn && usable(part.drawn.most) ? part.drawn : null;
+  const cutLoose = part.cutLoose;
+  if (cutLoose && typeof cutLoose.stepId === "string") bits.push(`FAULT: cut loose by "${stepName(cutLoose.stepId)}": nothing holds it`);
+  if (tied) bits.push(`FAULT: a step tied to the model took up to ${r3(tied.most)} mm out of the part (${stepName(tied.stepId)})`);
+  if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
+  const standing = unaccountedCut(part, smallest);
+  if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
+  if (part.end?.left && usable(part.end.left.most)) bits.push(`wood left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
+  if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`wood left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which cannot be cut yet`);
+  const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
+  if (loose > 0) bits.push(`${loose} shape${loose === 1 ? "" : "s"} not cut or not cut through`);
+  return bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
+}
+
+/**
+ * Each placed part as the whole list leaves it, for an answer about the stock worked out (`againstModels`, said to be of the end of
+ * the list). Nothing for an older core that does not say, and nothing for a project without parts.
+ */
+export function describeAgainst(result: StockTimeline, project: Project) {
+  const models = result.models;
+  if (!models || models.length === 0) return {};
+  const smallest = usable(result.smallest) ? result.smallest : smallestSaid(project);
+  return {
+    againstMeaning: AGAINST_MEANING,
+    smallestDifference: smallest,
+    againstModels: models.map((part) => {
+      if (typeof part.unchecked === "string") {
+        return { model: part.model, name: modelName(result, project, part.model), checked: false, why: whyKind(part.why) ?? "unchecked", says: part.unchecked };
+      }
+      const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(part.model));
+      const standing = unaccountedCut(part, smallest);
+      return {
+        model: part.model,
+        name: modelName(result, project, part.model),
+        checked: true,
+        says: said(part, project, smallest),
+        leftOnLevelFaces: foundAs(part.end?.left),
+        leftOnSlopedFaces: foundAs(part.end?.leftSloped),
+        ...(part.places
+          ? {
+              places: {
+                count: part.places.count,
+                area: r3(part.places.area),
+                largest: part.places.largest.slice(0, 5).map((p) => ({ most: r3(p.most), at: [r3(p.at[0]), r3(p.at[1])], area: r3(p.area), ...(p.shape !== undefined ? { shape: p.shape } : {}) })),
+              },
+            }
+          : {}),
+        cutLooseByStep: looseAs(part.cutLoose, project),
+        tookOutByStepTiedToTheModel: byStep(part.tied, project),
+        tookOutByDrawnStep: byStep(part.drawn, project),
+        cutIntoAtTheEnd: foundAs(part.end?.cutInto),
+        cutIntoWithNoStepKnown: foundAs(standing),
+        ...(part.shapes ? { shapes: shapesAs(part.shapes) } : {}),
+        overlaps: overlaps.slice(0, OVERLAPS_MOST).map((o) => {
+          const other = o.models[0] === part.model ? o.models[1] : o.models[0];
+          return { withModel: other, name: modelName(result, project, other), area: r3(o.area), at: [r3(o.at[0]), r3(o.at[1])] };
+        }),
+        ...(overlaps.length > OVERLAPS_MOST ? { overlapsInAll: overlaps.length } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * What the stock holds over each part after `at` entries of the list, from that entry's own check, with a line for each. Nothing for
+ * the fresh stock or an older core.
+ */
+export function describeHeldAt(result: StockTimeline, project: Project, at: number) {
+  const step = at > 0 ? result.steps[at - 1] : undefined;
+  if (!step?.against) return {};
+  return {
+    heldAtThisPoint: step.against.map((a) => ({
+      model: a.model,
+      name: modelName(result, project, a.model),
+      says: heldSays(a.held, a.cutInto),
+      ...heldAs(a.held),
+      cutIntoByThisStep: foundAs(a.cutInto),
+      ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
+    })),
+  };
+}
+
+/**
+ * What the last step of the list itself took out of each part, and whether that step is tied to the model: what `heldAtThisPoint` has
+ * besides what the end of the list has, said under a name that says so. Nothing for the fresh stock or an older core.
+ */
+export function describeLastStep(result: StockTimeline, project: Project, at: number) {
+  const step = at > 0 ? result.steps[at - 1] : undefined;
+  if (!step?.against) return {};
+  return {
+    lastStepTook: step.against.map((a) => ({
+      model: a.model,
+      name: modelName(result, project, a.model),
+      step: project.steps.find((s) => s.id === step.stepId)?.name ?? step.stepId,
+      tookOutOfThePart: foundAs(a.cutInto),
+      ...(step.tied !== undefined ? { thisStepIsTiedToTheModel: step.tied } : {}),
+    })),
+  };
+}
+
+/** What the colours of a picture of the difference mean. */
+export function againstLegend(smallest: number) {
+  const means: Record<AgainstKind, string> = {
+    left: "wood left on level faces of a part: stronger with more",
+    sloped: "wood left on sloped or curved faces: cannot be cut yet",
+    fault: "a cut into a part by a step tied to the model, or by none known: a FAULT",
+    drawn: "a cut into a part by a drawn step: what the user drew, no fault",
+  };
+  return {
+    colours: (Object.keys(AGAINST_COLOURS) as AgainstKind[]).map((kind) => ({ colour: AGAINST_COLOURS[kind], means: means[kind] })),
+    scale: `${legendScale(smallest)}: the colour is weakest at the first number, the smallest difference said, and full at the second`,
+    elsewhere: "the wood as in a picture without `against`",
+  };
+}
+
+/** Whether some cell of a snapshot's difference has a colour: an array of nothing said draws nothing. */
+export function hasDifferenceAt(result: StockTimeline, at: number, smallest = 0.05): boolean {
+  const snapshot = result.snapshots[at];
+  const diff = snapshot?.against;
+  if (!diff || diff.length === 0) return false;
+  for (let k = 0; k < diff.length; k++) if (againstColour(diff[k], snapshot.againstKinds?.[k], smallest)) return true;
+  return false;
+}
+
+/**
+ * Why a picture asked to show the difference shows none, in a true sentence: the project has no part, the core does not say, no
+ * part is checked, or the parts are checked and nothing differs at this point. Null where it is drawn.
+ */
+export function whyNoColours(result: StockTimeline, project: Project, at: number, smallest: number): string | null {
+  if ((project.design?.models?.length ?? 0) === 0) return "The project has no 3D part to hold the stock against, so the picture is drawn without the difference.";
+  if (result.models === undefined) return "This core does not say how the stock differs from the parts, so the picture is drawn without the difference.";
+  if (!result.models.some((m) => typeof m.unchecked !== "string")) return "No part of a 3D model is checked (timeline_build says why), so the picture is drawn without the difference.";
+  if (!hasDifferenceAt(result, at, smallest)) return `The parts are checked and nothing differs from them by ${smallest} mm or more at this point, so there is nothing to colour.`;
+  return null;
+}
+
+/** What the last worked-out stock found of each part, for project_get: whether it is worked out, failed, up to date or out of date, and a line for each part. */
+export function describeLastCheck(timeline: Timeline | null, project: Project) {
+  const models = project.design?.models ?? [];
+  if (models.length === 0) return {};
+  const smallestDifference = smallestSaid(project);
+  const none = new Map<number, string | null>();
+  if (timeline && !timeline.result && timeline.errors.length > 0) {
+    return { stockCheck: { state: "failed", smallestDifference, firstError: timeline.errors[0], note: "The stock could not be worked out: timeline_build tries again and reports every error." }, lastCheck: none };
+  }
+  const result = timeline?.result;
+  if (!timeline || !result) {
+    return { stockCheck: { state: "notWorkedOut", smallestDifference, note: "The stock is not worked out: timeline_build does it, and then tells how it differs from each part." }, lastCheck: none };
+  }
+  const upToDate = timeline.project === project;
+  const state = upToDate ? "upToDate" : "outOfDate";
+  if (result.models === undefined) {
+    return { stockCheck: { state, smallestDifference, note: "This core does not give the check against the model." }, lastCheck: none };
+  }
+  const smallest = usable(result.smallest) ? result.smallest : smallestDifference;
+  const lastCheck = new Map<number, string | null>(
+    models.map((m) => {
+      const part = result.models?.find((p) => p.model === m.id);
+      if (!part) return [m.id, null];
+      const line = typeof part.unchecked === "string" ? `not checked: ${part.unchecked}` : said(part, timeline.project, smallest);
+      return [m.id, upToDate ? line : `out of date: ${line}`];
+    }),
+  );
+  return {
+    stockCheck: {
+      state,
+      smallestDifference,
+      ...(upToDate ? {} : { note: "The project has changed since the stock was last worked out: timeline_build makes this current." }),
+    },
+    lastCheck,
+  };
+}

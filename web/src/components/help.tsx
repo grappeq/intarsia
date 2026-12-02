@@ -217,7 +217,7 @@ export const HELP = {
     text: "An end mill goes down into wood along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected.",
     picture: RAMP,
   },
-  finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off in one light pass at the end. 0 for none.", picture: FINISH },
+  finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },
   cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut." },
   insertFitExtra: {
@@ -280,6 +280,18 @@ export const HELP = {
     title: "Start depth",
     text: "How deep the surface the pocket is cut into lies, such as the floor of an earlier pocket or facing: the pocket is cut as it would be at the top, that much lower, and the plug or insert is cut as before. The wood above must be gone over the plug's blank, or over loose inserts. 0 for the stock's surface.",
     picture: START,
+  },
+  fromModel: {
+    title: "Depths from the part",
+    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
+  },
+  leaveAbove: {
+    title: "Leave above the floors",
+    text: "Wood left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through. 0 cuts each floor as the part has it.",
+  },
+  openEdges: {
+    title: "At the part's open edges",
+    text: "Where an area of the part runs out to its side. Outside the part: the tool runs on past the edge into the waste, and what a round bit leaves at the end of its run falls there. Inside the part: the tool stays within the part, as where another part or a clamp lies beside it, and what the bit leaves stands at the open end.",
   },
   facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the wood proud." },
   byHand: { title: "A step done by hand", text: "Its place in the list is what counts: the steps below it find the stock as this one leaves it. Drag it in the list to move it." },

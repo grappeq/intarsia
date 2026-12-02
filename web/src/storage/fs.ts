@@ -3,19 +3,21 @@
 // folder is (store.rs), and follows its rules, so that one folder can be
 // read by both: `tools.json`, `settings.json` with one text per key,
 // `projects/` with one file per project, named by its id, in the folders
-// the user files them in, and `backups/` for what was deleted.
+// the user files them in, `models/` with one STEP file per model, named by
+// its fingerprint, and `backups/` for what was deleted or swept away.
 //
 // What is here works on the few calls of a directory handle that it needs
 // (`Dir`), so that it is tested against folders in memory.
 
 import { allFolders, createFolderIn, deleteFolderIn, isFolderPath, folderNameProblem, joinFolder, parentOf, renameFolderIn, resolveFolder, within } from "../state/folders";
 import type { ProjectSummary, Shelf, StoredProject, Thumb } from "./db";
+import { isFingerprint, modelsOfText, type Model } from "./modelFile";
 
 export interface FileNode {
   kind: "file";
   name: string;
-  getFile(): Promise<{ text(): Promise<string>; lastModified: number; size: number }>;
-  createWritable(): Promise<{ write(text: string): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }>;
+  getFile(): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer>; lastModified: number; size: number }>;
+  createWritable(): Promise<{ write(data: string | Uint8Array): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }>;
 }
 
 export interface Dir {
@@ -35,6 +37,8 @@ export interface Seen {
   steps: number;
   /** Missing until it is drawn. */
   thumb?: Thumb | null;
+  /** The fingerprints of the models it names. Missing in what was remembered before models were, and for a text that is no project file. */
+  models?: string[];
 }
 
 /** Where what was read is remembered from one visit to the next. */
@@ -47,7 +51,14 @@ const TOOLS = "tools.json";
 const SETTINGS = "settings.json";
 const PROJECTS = "projects";
 const BACKUPS = "backups";
+const MODELS = "models";
+/** How long a model a sweep took away is kept in `backups/`, ms: 60 days. */
+export const MODEL_BACKUP_KEPT = 60 * 24 * 60 * 60 * 1000;
+/** A model a sweep took away, as it is named in `backups/`: its stamp and its fingerprint. */
+const MODEL_BACKUP = /^model-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})-[0-9a-f]{64}\.step$/;
 const MAX_DEPTH = 4;
+/** The deepest a sweep looks for project files: past it, a folder is taken for one that cannot be looked into. */
+const SWEEP_DEPTH = 32;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Whether an id can name a project's file, as the server has it. */
@@ -103,7 +114,11 @@ function datesOf(all: Record<string, unknown>): Record<string, unknown> {
   return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
 }
 
-export function openFolder(root: Dir, memo?: Memo) {
+/**
+ * `fingerprintOf` is the core's: with it a model's file is checked against its name before it is said to be there, so that a file
+ * that was changed, or written half way, is put again. Without it, a file that is there and not empty is taken for the model.
+ */
+export function openFolder(root: Dir, memo?: Memo, fingerprintOf?: (bytes: Uint8Array) => Promise<string> | string) {
   let seen: Record<string, Seen> | null = null;
   // Where each project was when the folder was last gone through.
   let where = new Map<string, string>();
@@ -203,11 +218,11 @@ export function openFolder(root: Dir, memo?: Memo) {
     return (await walk()).files.find((f) => f.id === id) ?? null;
   }
 
-  async function write(dir: Dir, name: string, text: string): Promise<FileNode> {
+  async function write(dir: Dir, name: string, data: string | Uint8Array): Promise<FileNode> {
     const file = await dir.getFileHandle(name, { create: true });
     const out = await file.createWritable();
     try {
-      await out.write(text);
+      await out.write(data);
       await out.close();
     } catch (e) {
       // Let go of, so that the file is not left locked for the next write.
@@ -222,7 +237,7 @@ export function openFolder(root: Dir, memo?: Memo) {
     const all = await remembered();
     const { lastModified, size } = await file.getFile();
     const summary = summaryOf(text);
-    all[id] = { modified: lastModified, size, name: summary.name, steps: given.steps ?? summary.steps, thumb: given.thumb !== undefined ? given.thumb : summary.blank ? null : undefined };
+    all[id] = { modified: lastModified, size, name: summary.name, steps: given.steps ?? summary.steps, thumb: given.thumb !== undefined ? given.thumb : summary.blank ? null : undefined, models: modelsOfText(text) };
   }
 
   async function readShelf(): Promise<Shelf> {
@@ -235,8 +250,9 @@ export function openFolder(root: Dir, memo?: Memo) {
         const at = await file.getFile();
         let had = all[id];
         if (!had || had.modified !== at.lastModified || had.size !== at.size) {
-          const summary = summaryOf(await at.text());
-          had = all[id] = { modified: at.lastModified, size: at.size, name: summary.name, steps: summary.steps, thumb: summary.blank ? null : undefined };
+          const text = await at.text();
+          const summary = summaryOf(text);
+          had = all[id] = { modified: at.lastModified, size: at.size, name: summary.name, steps: summary.steps, thumb: summary.blank ? null : undefined, models: modelsOfText(text) };
           changed = true;
         }
         projects.push({ id, name: had.name, modified: had.modified, folder, steps: had.steps, thumb: had.thumb });
@@ -448,7 +464,238 @@ export function openFolder(root: Dir, memo?: Memo) {
     if (text !== undefined) await write(await root.getDirectoryHandle(BACKUPS, { create: true }), `tools-${stamp(new Date())}.json`, text);
   }
 
+  /** `models/`; null when it is not there. With `create`, it is made. */
+  async function modelsDir(create = false): Promise<Dir | null> {
+    try {
+      return await root.getDirectoryHandle(MODELS, { create });
+    } catch (e) {
+      if (!create && named(e, "NotFoundError", "TypeMismatchError")) return null;
+      throw e;
+    }
+  }
+
+  /** A model's file; null when it is not there. */
+  async function modelAt(fingerprint: string): Promise<FileNode | null> {
+    const dir = await modelsDir();
+    if (!dir) return null;
+    try {
+      return await dir.getFileHandle(`${fingerprint}.step`);
+    } catch (e) {
+      if (named(e, "NotFoundError", "TypeMismatchError")) return null;
+      throw e;
+    }
+  }
+
+  // The models whose files were found to be what their names say, as the files then were: a file is not read again at every save.
+  const sound = new Map<string, { modified: number; size: number }>();
+
+  /** A model's bytes as its file was when they were read, to be checked against its name. */
+  interface Unchecked {
+    bytes: Uint8Array;
+    modified: number;
+    size: number;
+  }
+
+  /**
+   * What can be told of a model's file without the core: true when it is known to hold the model, false when there is none or it
+   * is empty, and else its bytes, to be checked. Run in turn: it only reads.
+   */
+  async function look(fingerprint: string): Promise<boolean | Unchecked> {
+    const file = await modelAt(fingerprint);
+    if (!file) return false;
+    const at = await file.getFile();
+    if (at.size === 0) return false;
+    if (!fingerprintOf) return true;
+    const was = sound.get(fingerprint);
+    if (was && was.modified === at.lastModified && was.size === at.size) return true;
+    return { bytes: new Uint8Array(await at.arrayBuffer()), modified: at.lastModified, size: at.size };
+  }
+
+  /**
+   * Whether what `look` found holds the model. Run out of turn, so that the folder is not held while the core works: what is noted
+   * is of the file as it was read, and a file changed since is checked again, for its time or its size is another.
+   */
+  async function holds(fingerprint: string, seen: boolean | Unchecked): Promise<boolean> {
+    if (typeof seen === "boolean") return seen;
+    const good = (await fingerprintOf!(seen.bytes)) === fingerprint;
+    if (good) sound.set(fingerprint, { modified: seen.modified, size: seen.size });
+    return good;
+  }
+
+  const lookInTurn = inTurn(look);
+
+  /** The models among `fingerprints` that the folder does not keep, or keeps in a file that is not what its name says. */
+  async function lackingModels(fingerprints: string[]): Promise<string[]> {
+    const lacking: string[] = [];
+    for (const fingerprint of new Set(fingerprints.filter(isFingerprint))) {
+      if (!(await holds(fingerprint, await lookInTurn(fingerprint)))) lacking.push(fingerprint);
+    }
+    return lacking;
+  }
+
+  /** A model's bytes as its file has them, unchecked; undefined when there is no file. Whoever trusts them checks them. */
+  async function getModel(fingerprint: string): Promise<{ bytes: Uint8Array } | undefined> {
+    if (!isFingerprint(fingerprint)) return undefined;
+    const file = await modelAt(fingerprint);
+    if (!file) return undefined;
+    return { bytes: new Uint8Array(await (await file.getFile()).arrayBuffer()) };
+  }
+
+  /** Writes a model's file. */
+  async function writeModel(model: Pick<Model, "fingerprint" | "bytes">): Promise<void> {
+    const there = await modelAt(model.fingerprint);
+    const dir = (await modelsDir(true))!;
+    const name = `${model.fingerprint}.step`;
+    try {
+      await write(dir, name, model.bytes);
+    } catch (e) {
+      // A file begun and not finished is not left to be taken for the model.
+      if (!there) await dir.removeEntry(name).catch(() => undefined);
+      throw e;
+    }
+    sound.delete(model.fingerprint);
+  }
+
+  const writeInTurn = inTurn(writeModel);
+
+  /** Keeps a model, unless it is kept already: a model is written once. Says whether it was written. A file that is not what its name says is written over. */
+  async function putModel(model: Pick<Model, "fingerprint" | "bytes">): Promise<boolean> {
+    if (!isFingerprint(model.fingerprint)) throw new Error("A model is kept under its fingerprint, which this is not.");
+    if (await holds(model.fingerprint, await lookInTurn(model.fingerprint))) return false;
+    await writeInTurn(model);
+    return true;
+  }
+
+  /**
+   * Every project file under `projects/`, also those the list of projects leaves out: a second file of one id, one in a folder too
+   * deep or with a name the app would not give. Each with the id it is listed by, where it is the one the list has. Throws when any
+   * folder in it cannot be listed, or is deeper than a folder could sensibly be: what is in it is not known.
+   */
+  async function everyProjectFile(): Promise<{ file: FileNode; id?: string }[]> {
+    const { files } = await walk();
+    const listed = new Map(files.map((f) => [joinFolder(f.folder, `${f.id}.json`), f.id]));
+    const every: { file: FileNode; id?: string }[] = [];
+    const into = async (dir: Dir, folder: string, depth: number): Promise<void> => {
+      if (depth > SWEEP_DEPTH) throw new Error("A folder of projects is too deep to be looked through.");
+      const inner: [string, Dir][] = [];
+      for await (const [name, node] of dir.entries()) {
+        if (node.kind === "directory") inner.push([name, node]);
+        else if (name.toLowerCase().endsWith(".json")) every.push({ file: node, id: listed.get(joinFolder(folder, name)) });
+      }
+      for (const [name, node] of inner) await into(node, joinFolder(folder, name), depth + 1);
+    };
+    const top = await dirOf("");
+    if (top) await into(top, "", 0);
+    return every;
+  }
+
+  /**
+   * The models the projects name, every project file under `projects/` counted. A file the list of projects has is read only when
+   * it has changed since it was last read; the others, which are rare, each time. Undefined when anything there cannot be looked
+   * into or read well enough to say.
+   */
+  async function namedModels(): Promise<Set<string> | undefined> {
+    let every: { file: FileNode; id?: string }[];
+    try {
+      every = await everyProjectFile();
+    } catch {
+      return undefined;
+    }
+    const all = await remembered();
+    const used = new Set<string>();
+    let changed = false;
+    try {
+      for (const { id, file } of every) {
+        let models: string[] | undefined;
+        try {
+          const at = await file.getFile();
+          const had = id === undefined ? undefined : all[id];
+          const fresh = had && had.modified === at.lastModified && had.size === at.size;
+          if (fresh && had.models) models = had.models;
+          else {
+            const text = await at.text();
+            models = modelsOfText(text);
+            if (models && id !== undefined) {
+              const summary = summaryOf(text);
+              all[id] = fresh ? { ...had, models } : { modified: at.lastModified, size: at.size, name: summary.name, steps: summary.steps, thumb: summary.blank ? null : undefined, models };
+              changed = true;
+            }
+          }
+        } catch {
+          models = undefined;
+        }
+        if (!models) return undefined;
+        for (const fingerprint of models) used.add(fingerprint);
+      }
+      return used;
+    } finally {
+      if (changed) await remember();
+    }
+  }
+
+  /** When a stamp in a file's name was made, ms since 1970. */
+  function stampedAt(match: RegExpExecArray): number {
+    const [y, mo, d, h, mi, s, ms] = match.slice(1, 8).map(Number);
+    return Date.UTC(y, mo - 1, d, h, mi, s, ms);
+  }
+
+  /** Drops the models a sweep took away more than 60 days ago. */
+  async function dropOldModels(now: number): Promise<void> {
+    let backups: Dir;
+    try {
+      backups = await root.getDirectoryHandle(BACKUPS);
+    } catch {
+      return;
+    }
+    const old: string[] = [];
+    for await (const [name, node] of backups.entries()) {
+      const match = node.kind === "file" ? MODEL_BACKUP.exec(name) : null;
+      if (match && stampedAt(match) < now - MODEL_BACKUP_KEPT) old.push(name);
+    }
+    for (const name of old) await backups.removeEntry(name).catch(() => undefined);
+  }
+
+  /**
+   * Takes away every model that no project in the folder names, that is not in `keep`, and whose file was changed before `before`,
+   * ms since 1970: it is moved to `backups/`. Gives the fingerprints taken away. When a project cannot be read well enough to say
+   * which models it names, nothing is taken, nor dropped. Models taken away more than 60 days ago are dropped.
+   */
+  async function sweepModels(keep: Iterable<string> = [], before = Infinity): Promise<string[]> {
+    const used = await namedModels();
+    if (!used) return [];
+    for (const fingerprint of keep) used.add(fingerprint);
+    const taken: string[] = [];
+    const dir = await modelsDir();
+    if (dir) {
+      const unused: [string, FileNode][] = [];
+      for await (const [name, node] of dir.entries()) {
+        const fingerprint = name.endsWith(".step") ? name.slice(0, -".step".length) : "";
+        if (node.kind === "file" && isFingerprint(fingerprint) && !used.has(fingerprint)) unused.push([fingerprint, node]);
+      }
+      for (const [fingerprint, node] of unused) {
+        try {
+          const at = await node.getFile();
+          if (!(at.lastModified < before)) continue;
+          const backups = await root.getDirectoryHandle(BACKUPS, { create: true });
+          await write(backups, `model-${stamp(new Date())}-${fingerprint}.step`, new Uint8Array(await at.arrayBuffer()));
+          await dir.removeEntry(`${fingerprint}.step`);
+          sound.delete(fingerprint);
+          taken.push(fingerprint);
+        } catch {
+          // One that cannot be moved stays, and the others go.
+        }
+      }
+    }
+    await dropOldModels(Date.now());
+    return taken.sort();
+  }
+
   return {
+    // These take their turns themselves: the core's check of a model's bytes is made out of turn.
+    lackingModels,
+    getModel: inTurn(getModel),
+    putModel,
+    sweepModels: inTurn(sweepModels),
     setToolsAside: inTurn(setToolsAside),
     readShelf: inTurn(readShelf),
     getProject: inTurn(getProject),

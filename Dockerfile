@@ -6,7 +6,7 @@ FROM rust:1-slim-bookworm AS core
 RUN rustup target add wasm32-unknown-unknown && cargo install wasm-pack --locked
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-COPY .cargo .cargo
+COPY vendor vendor
 COPY crates crates
 RUN wasm-pack build crates/inlay-wasm --target web --release --out-dir /src/wasm \
     && cargo build --release --locked -p inlay-server

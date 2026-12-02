@@ -1,6 +1,8 @@
 // Pure helpers over the data model: no React, no storage.
 
 import { freeName, layersOf } from "./layers";
+import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
+import { linesOf, shapesFor } from "./arrange";
 import type { ContourOp, CutOverride, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
@@ -81,6 +83,17 @@ export function readMachine(text: string | undefined): Machine {
     toolChangeSeconds:
       typeof stored.toolChangeSeconds === "number" && stored.toolChangeSeconds >= 0 && stored.toolChangeSeconds <= MAX_TOOL_CHANGE_SECONDS ? stored.toolChangeSeconds : 0,
   };
+}
+
+/** The smallest difference from a part the check says unless a project says otherwise, mm, and what it may be set to: the core's. */
+export const SMALLEST_SAID = coreValues.check.smallest.default;
+export const SMALLEST_SAID_RANGE = coreValues.check.smallest.range as [number, number];
+
+/** The smallest difference from a part the check says, mm: the project's own where it is one the core takes, else the usual. */
+export function smallestSaid(project: Pick<Project, "check">): number {
+  const smallest = project.check?.smallest;
+  const [lo, hi] = SMALLEST_SAID_RANGE;
+  return typeof smallest === "number" && smallest >= lo && smallest <= hi ? smallest : SMALLEST_SAID;
 }
 
 export function newProject(name = "Untitled inlay"): Project {
@@ -279,6 +292,9 @@ export function insertAfter(steps: Step[], afterId: string | undefined, step: St
 export function duplicateStep(step: Step, existing: Step[]): Step | null {
   if (isByHand(step.task)) return null;
   const copy = structuredClone(step);
+  // A copy tied to the model is tied as its step is; what was cut when that step was last made is that step's own.
+  const tie = "fromModel" in copy.task ? copy.task.fromModel : undefined;
+  if (tie?.built) delete tie.built;
   return { ...copy, id: newId(), name: copyName(step.name, existing.map((j) => j.name)), regionIds: isInlay(step.task) ? [] : copy.regionIds };
 }
 
@@ -485,10 +501,20 @@ export function cutOutDepth(step: Step, project: Project): number {
   return board + stepSetup(step, project).throughCut;
 }
 
-/** What has to be chosen before a step's files can be made, or null when nothing is missing. */
-export function missingFor(step: Step): string | null {
+/**
+ * What has to be chosen before a step's files can be made, or null when nothing is missing. With the drawing, also what of its
+ * shapes the core refuses whatever the numbers: shapes lost from their part or of a part that is gone, and with `toolOf`, which
+ * gives a tool by its id, a V-bit on a contour tied to the model that holds a cut right through.
+ */
+export function missingFor(step: Step, design: Design | null = null, toolOf?: (id: string | null) => Tool | undefined): string | null {
   const inlay = step.task;
   if (step.regionIds.length === 0 && inlay.type !== "facing" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
+  const shapes = shapesProblem(step, design);
+  if (shapes) return shapes;
+  if (toolOf && inlay.type === "contour") {
+    const vbit = vbitProblem(step, design, toolOf(inlay.toolId));
+    if (vbit) return vbit;
+  }
   switch (inlay.type) {
     case "vcarve":
       return inlay.vbitToolId === null ? "Choose a V-bit first, under Wood and tools." : null;
@@ -612,9 +638,11 @@ export function grooveReach(bit: Tool): number {
 }
 
 /** What is wrong with a contour's settings for the tool that cuts it, as a sentence; null when nothing is. A V-bit neither cuts through the stock nor leaves tabs. */
-export function contourSettingsProblem(task: { depth?: unknown; tabs?: unknown }, tool: Tool | undefined): string | null {
+export function contourSettingsProblem(task: { depth?: unknown; tabs?: unknown; fromModel?: unknown }, tool: Tool | undefined): string | null {
   if (tool?.kind !== "v_bit") return null;
-  if (typeof task.depth !== "number") return "depth must be a number for a V-bit, which does not cut through the stock.";
+  // Tied to the model, a contour cuts to the model's heights, and is not asked for a depth it does not use.
+  const tied = task.fromModel !== undefined && task.fromModel !== null;
+  if (!tied && typeof task.depth !== "number") return "depth must be a number for a V-bit, which does not cut through the stock.";
   if (task.tabs === true) return "tabs must be false for a V-bit, which leaves none.";
   return null;
 }
@@ -875,6 +903,8 @@ export function withDefaultProfile(step: Step, toolId: string, use: CutUse, tool
  * The drawing with its scale and mirroring worked into the shapes, so that
  * its width and height are the stock's own and a shape's numbers are where it
  * lies on the stock. Older projects scaled and mirrored the drawing as a whole.
+ * A model's shapes are in the stock's own millimetres already, as its part is,
+ * and are left as they are.
  */
 export function normaliseDesign(design: Design): Design {
   if (design.scale === 1 && !design.mirror) return design;
@@ -891,7 +921,7 @@ export function normaliseDesign(design: Design): Design {
     scale: 1,
     mirror: false,
     // A line has no way round to put back: its points stay in their order.
-    regions: design.regions.map((r) => ({ ...r, outer: r.open && mirror ? place(r.outer).reverse() : place(r.outer), holes: r.holes.map(place) })),
+    regions: design.regions.map((r) => (r.feature ? r : { ...r, outer: r.open && mirror ? place(r.outer).reverse() : place(r.outer), holes: r.holes.map(place) })),
   };
 }
 
@@ -899,8 +929,53 @@ export function normaliseDesign(design: Design): Design {
  * Puts the shapes of another drawing on the stock, beside what is there: in
  * the middle of the stock, which keeps its size. Returns the new shapes' ids.
  */
+/**
+ * A drawing that takes the place of another, with the parts of the 3D models that lay in that one: they are not of the drawing, and
+ * stay where they are, with their shapes and their layers. The shapes get ids above those of the new drawing, and the layers ids
+ * above its layers', under them. What the new drawing brings of models' shapes or parts' layers is not taken: it is drawn.
+ */
+export function withModelsOf(design: Design, before: Design | null): Design {
+  const drawn = asDrawn(design);
+  if (!before?.models?.length) return drawn;
+  const parts = new Set(before.models.map((m) => m.id));
+  const shapes = before.regions.filter((r) => r.feature !== undefined && parts.has(r.feature.model));
+  const theirs = (before.layers ?? []).filter((l) => l.model !== undefined && parts.has(l.model));
+  if (theirs.length === 0 && shapes.length === 0) return { ...drawn, models: before.models };
+  const layers = layersOf(drawn);
+  let nextLayer = layers.reduce((most, l) => Math.max(most, l.id), -1) + 1;
+  const layerIds = new Map(theirs.map((l) => [l.id, nextLayer++]));
+  let next = drawn.regions.reduce((most, r) => Math.max(most, r.id), -1) + 1;
+  return {
+    ...drawn,
+    models: before.models,
+    layers: [...layers, ...theirs.map((l) => ({ ...l, id: layerIds.get(l.id)! }))],
+    // A shape whose layer was not its part's is put on it: a part's shapes are on its layer and nowhere else.
+    regions: [
+      ...drawn.regions,
+      ...shapes.map((r) => {
+        const layer = layerIds.get(r.layer ?? 0) ?? layerIds.get(theirs.find((l) => l.model === r.feature!.model)?.id ?? -1);
+        const { layer: _was, ...rest } = r;
+        return { ...rest, id: next++, ...(layer !== undefined ? { layer } : {}) };
+      }),
+    ],
+  };
+}
+
+/** A drawing as one brought in is taken: its shapes drawn, and its layers of drawn shapes, whatever it says. */
+export function asDrawn(design: Design): Design {
+  const shapes = design.regions.some((r) => r.feature !== undefined);
+  const layers = design.layers?.some((l) => l.model !== undefined);
+  if (!shapes && !layers) return design;
+  return {
+    ...design,
+    regions: design.regions.map(({ feature: _model, ...r }) => r),
+    ...(design.layers ? { layers: design.layers.map(({ model: _part, ...l }) => l) } : {}),
+  };
+}
+
 export function addDrawing(design: Design, incoming: Design): { design: Design; ids: number[] } {
-  const added = normaliseDesign(incoming);
+  // What comes in is drawn: a model's shapes are written by the app, for a part that is placed.
+  const added = normaliseDesign(asDrawn(incoming));
   let box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const r of added.regions) for (const [x, y] of r.outer) box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
   if (added.regions.length === 0) return { design, ids: [] };
@@ -1545,4 +1620,43 @@ export function partName(part: Part, step: Step): string {
 /** The parts a step has a file for. */
 export function partsOf(step: Step): Part[] {
   return isInlay(step.task) ? ["pocket", "plug"] : ["pocket"];
+}
+
+/** A step in a line, for the list: what it is, how deep, and on how many shapes. */
+export function stepSummary(step: Step, design: Design | null = null): string {
+  const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
+  const inlay = step.task;
+  // Tied to the model: its numbers are not used, and its heights are the shapes'.
+  if (tieOf(step)) {
+    const what = inlay.type === "drill" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, depths from the part, ${what}`;
+  }
+  switch (inlay.type) {
+    case "vcarve":
+      return `V-carve inlay${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
+    case "flat":
+      return `Flat inlay${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
+    case "pocket":
+      return `Pocket ${fmt(inlay.depth)} mm deep${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
+    case "facing":
+      return `Facing${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length === 0 ? "the whole stock" : `over ${shapes}`}`;
+    case "contour":
+      // With an open line among its shapes a contour runs on the line, whatever side it keeps.
+      return `Contour ${inlay.side === "on" || (design !== null && linesOf(design, step.regionIds).length > 0) ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
+    case "chamfer":
+      return `Chamfer or rounded edge${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
+    case "drill":
+      return `Drilling ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}`;
+    case "glue":
+    case "saw":
+      return "By hand, no file";
+  }
+}
+
+/**
+ * A new step of a type on the shapes selected, as the panel makes it before its tools are chosen: open lines go into a contour
+ * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused.
+ */
+export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup): Chosen {
+  return withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup), design);
 }

@@ -19,6 +19,7 @@ import { TimelineStart, TimelineView } from "./components/Timeline";
 import { SettingsView } from "./components/SettingsView";
 import { FolderGate } from "./components/StorageView";
 import { Viewer3D } from "./components/Viewer3D";
+import { useShownParts } from "./model/useOutlines";
 import { useFileActions } from "./state/files";
 import { readFile } from "./util/files";
 import {
@@ -107,8 +108,8 @@ function Shell() {
       )}
       {dragging && (
         <div className="drop-hint">
-          Drop SVG or DXF drawings, a project or tool file, tools.yaml, or a
-          Makera export
+          Drop SVG or DXF drawings, STEP models, a project or tool file,
+          tools.yaml, or a Makera export
         </div>
       )}
     </div>
@@ -123,6 +124,9 @@ function DesignView() {
   // Only when they are made again, and not for the first moments: quick work does not flicker.
   const remaking = useTask(generateKey(activeStepId ?? ""));
   const making = remaking !== null && remaking.again && remaking.shown;
+  // The parts of the 3D models, for the stock in 3D, and asked for only when that is what is looked at. The hook stands here,
+  // before anything else is decided, as a hook has to.
+  const { parts: stockParts } = useShownParts(project.design?.models, stage === "pocket");
   if (!project.design) return <StartGuide />;
 
   const step = project.steps.find((j) => j.id === activeStepId);
@@ -199,6 +203,8 @@ function DesignView() {
             color={shown === "plug" ? plugWood : wood}
             // The files as they were made: the origin they were built with.
             origin={originOf((mine?.project ?? project).base.origin)}
+            // The parts of the 3D models lie in the stock, not in the board a plug is cut from.
+            parts={shown === "plug" ? undefined : stockParts}
           />
         ) : (
           <>

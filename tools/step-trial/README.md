@@ -1,0 +1,40 @@
+# The trial of a STEP reader
+
+Stage 0 of [the 3D plan](../../docs/design/3d-plan.md): what a reader of STEP gives of a
+part, and what the core's `model.rs` makes of its triangles. Not part of the app, and
+nothing here is built or tested with it. What was learned is in
+[plan.md](../../docs/design/plan.md).
+
+The reader is [occt-wasm](https://github.com/andymai/occt-wasm), OpenCASCADE compiled to
+WebAssembly. Its compiled module is LGPL-2.1; it is fetched by `npm install` and not kept
+in this repository.
+
+```
+npm install --ignore-scripts
+node make-part.mjs                          # writes test-part.step, test-part-inch.step, two-bodies.step
+node read-part.mjs test-part.step test-part # lists features, writes test-part.tris
+cargo run --release --manifest-path areas/Cargo.toml -- 3 test-part.tris
+```
+
+- `make-part.mjs` makes the plan's test part with the reader's own modelling calls: a
+  counterbore over a hole right through, a pocket open to the side, a floor with a
+  fillet, a drafted wall, an island, holes blind and through, flat and pointed, a bevel
+  and a rounded edge.
+- `read-part.mjs <file.step> <out> [up] [deflection] [--faces] [--edges]` reads any STEP
+  file and lists the unit it is written in, its bodies, and the features of the plan's
+  table: floors, holes and how each ends, walls, slopes, roundings, and what faces down.
+  `--faces` lists every face with its kind, its numbers and the faces it meets, and
+  `--edges` every edge with its kind, its numbers and the faces it lies between. `up`
+  is `auto` (along the part's thinnest side), or one of `+z -z +y -y +x -x`. It writes
+  `<out>.tris`, the triangles turned so that up is +Z and stood on z = 0, in the folder
+  it is run from and never beside the file read.
+- `areas <margin> <out.tris>...` runs `Model` on those triangles: the flat heights, and
+  the areas and the floor seen at each.
+
+The same in a browser is the page `web/step-trial.html`, which the web app's dev server
+serves and its build leaves out: `npm --prefix web run dev`, then
+`/step-trial.html?file=trial-data/test-part.step`, with the file put in `web/trial-data`,
+which git does not see; or choose a file on the page.
+
+What is written here is ignored by git. STEP files that are not the project's own are
+read where they lie and never copied in.

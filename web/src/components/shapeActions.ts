@@ -1,6 +1,7 @@
 import type { Design, Project } from "../core/types";
-import { duplicateShapes, emptiedSteps, keepOnly, moveToLayer, removeShapes } from "../state/arrange";
+import { emptiedSteps, heldByPart, keepOnly, moveToLayer } from "../state/arrange";
 import { addLayer, layerOf, shapesOn } from "../state/layers";
+import { copySelection, deleteRefused, partsIn, planDelete, selectionWords } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
 
 /** Board left around the shapes that are kept by "Keep only", mm. */
@@ -12,43 +13,48 @@ const KEEP_MARGIN = 5;
  * menu a right click opens and from the list of layers.
  */
 export function useShapeActions(design: Design) {
-  const { project, selection, activeStepId } = useApp();
+  const { project, selection, selectedParts, activeStepId } = useApp();
   const dispatch = useDispatch();
 
-  const editProject = (update: (p: Project) => Project, select?: number[], layer?: number) => dispatch({ type: "editDrawing", update, select, layer });
+  const editProject = (update: (p: Project) => Project, select?: number[], layer?: number, selectParts?: number[]) => dispatch({ type: "editDrawing", update, select, layer, selectParts });
   const say = (text: string) => dispatch({ type: "notice", notice: { kind: "info", text } });
 
+  // The parts selected beside the shapes, as a whole each: copied and deleted with them. Keep only is for drawn shapes.
+  const partIds = partsIn(design, selectedParts).map((model) => model.id);
+  const parts = partIds.length;
   const none = selection.length === 0;
-  const count = `${selection.length} shape${selection.length === 1 ? "" : "s"}`;
-  const everything = selection.length === design.regions.length;
+  const nothing = none && parts === 0;
+  const count = selectionWords(design, selection, partIds);
+  // The drawn shapes: a part's go only with their part, and are neither deleted nor counted here.
+  const held = heldByPart(design);
+  const drawn = design.regions.filter((r) => !held(r));
+  const everything = selection.length === drawn.length && !(none && parts > 0);
 
+  // Delete is refused only where nothing would be left on the stock, and then says why.
+  const refused = project.design ? deleteRefused(project.design, selection, partIds) : null;
   const remove = () => {
-    if (none) return;
-    if (everything) return say("This would leave the stock without shapes. To start over, replace the drawing.");
-    const inUse = new Set(project.steps.flatMap((j) => j.regionIds));
-    const used = selection.filter((id) => inUse.has(id)).length;
-    const emptied = emptiedSteps(project, selection);
-    const consequence =
-      emptied.length > 0
-        ? `${emptied.map((n) => `"${n}"`).join(" and ")} will have no shapes left and will be removed too.`
-        : `${used === 1 ? "It" : "They"} will be taken out of ${used === 1 ? "it" : "them"}.`;
-    if (used > 0 && !confirm(`${used} of these shapes ${used === 1 ? "is" : "are"} used by an inlay or operation. ${consequence} Delete?`)) return;
-    editProject((p) => removeShapes(p, selection));
+    const plan = planDelete(project, selection, partIds);
+    if (!plan) return;
+    if ("refused" in plan) return say(plan.refused);
+    // One question for all of it, where a step uses what goes.
+    if (plan.ask && !confirm(plan.ask)) return;
+    editProject(plan.update);
   };
 
+  /** Copies the selection beside it, the copy then selected: a part's copy is a second placing of its STEP file, with its own shapes. */
   const duplicate = () => {
-    if (none) return;
-    const copy = duplicateShapes(design, selection, 5 / design.scale);
-    editProject((p) => ({ ...p, design: copy.design }), copy.ids);
+    if (nothing) return;
+    const copy = copySelection(design, selection, partIds);
+    editProject((p) => ({ ...p, design: copy.design }), copy.shapes, undefined, copy.parts);
   };
 
   const keep = () => {
-    if (none || everything) return;
+    if (none || everything || parts > 0) return;
     const kept = selection;
-    const others = design.regions.length - kept.length;
+    const others = drawn.length - kept.length;
     const emptied = emptiedSteps(
       project,
-      design.regions.map((r) => r.id).filter((id) => !kept.includes(id)),
+      drawn.map((r) => r.id).filter((id) => !kept.includes(id)),
     );
     const gone = emptied.length > 0 ? ` ${emptied.map((n) => `"${n}"`).join(" and ")} will be removed with them.` : "";
     if (!confirm(`Delete the other ${others} shape${others === 1 ? "" : "s"} and fit the stock to what is left?${gone}`)) return;
@@ -84,5 +90,5 @@ export function useShapeActions(design: Design) {
   const chosen = new Set(selection);
   const selectedOn = new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf));
 
-  return { none, count, everything, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
+  return { none, nothing, count, everything, refused, parts, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
 }

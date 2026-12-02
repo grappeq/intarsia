@@ -248,6 +248,7 @@ fn project_of(import: &SvgImport, region_ids: &[u32], kind: Kind) -> Project {
             cut_overrides: Default::default(),
             suppressed: false,
             task: inlay,
+            from_model: None,
         }],
         tools: vec![end_mill(), vbit],
         tool_numbers: Default::default(),
@@ -255,6 +256,7 @@ fn project_of(import: &SvgImport, region_ids: &[u32], kind: Kind) -> Project {
         base: BaseStock::default(),
         machine: Default::default(),
         setup: Default::default(),
+        check: Default::default(),
     }
 }
 

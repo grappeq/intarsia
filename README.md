@@ -105,7 +105,8 @@ Under Settings, Storage, another place can be chosen, and two places synced:
 
 - **A folder on this computer**, in Chrome and Edge on a computer: the browser asks for the
   folder once, and for leave to use it again on a later visit. It is laid out as the
-  server's data folder is (`tools.json`, `settings.json`, `projects/`), so its files can be
+  server's data folder is (`tools.json`, `settings.json`, `projects/`, and `models/` for
+  the STEP files of 3D models), so its files can be
   seen, copied and backed up, and a deleted project's file goes to `backups/` in it.
   Do not point it at the folder of an `inlay-server` that is running: the two do not know
   of each other's writes.
@@ -180,3 +181,14 @@ that import wrongly (attach the file). Run `cargo test --workspace` and, in `web
 ## Licence
 
 [MIT](LICENSE). The interface uses IBM Plex Sans, under the SIL Open Font License.
+
+STEP files are read with [OpenCASCADE](https://dev.opencascade.org/), which is under the
+[GNU LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) with Open
+CASCADE's exception, as [occt-wasm](https://github.com/andymai/occt-wasm) builds it for
+the browser (occt-wasm's own code is MIT or Apache 2.0). It is not in this repository and
+not part of the app's code: `npm ci` fetches the version `web/package.json` names, and
+the built app has it as files of its own, `assets/occt-wasm-<version>.wasm` and the
+`assets/occt-wasm-<version>.js` that loads it, which another build of the same version
+can replace together. Its source is in occt-wasm's repository, at the release of that
+version. The built app carries this as a notice with the licence's text, under
+`licences/`, which Settings links to.

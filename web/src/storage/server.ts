@@ -15,6 +15,8 @@
 
 import { allFolders } from "../state/folders";
 import type { ProjectSummary, Shelf, Thumb } from "./db";
+import { isFingerprint, MOST_MODEL_BYTES } from "./modelFile";
+import { RefusedModel } from "./placeModels";
 
 type Reach = "reachable" | "unreachable";
 let reach: Reach = "reachable";
@@ -198,12 +200,79 @@ export async function getProject(id: string): Promise<{ id: string; name: string
 
 /** Keeps a project. With `basedOn`, the token of the version this page read, it is refused when the project was saved from elsewhere since: "conflict". `folder` is where one that is not kept yet goes; a kept one stays where it is. Gives the token of the version kept. */
 export async function putProject(id: string, text: string, basedOn?: string, folder?: string): Promise<string | undefined | "conflict"> {
+  const put = await keepProject(id, text, basedOn, folder);
+  return put === "conflict" ? put : put.token;
+}
+
+/**
+ * As `putProject`, with what the server says it lacks: the models the project names that it does not keep. `lacking` is missing
+ * when the server does not say, as one from before it kept models.
+ */
+export async function keepProject(id: string, text: string, basedOn?: string, folder?: string): Promise<{ token?: string; lacking?: string[] } | "conflict"> {
   const headers: Record<string, string> = basedOn ? { ...WRITE, "If-Match": `"${basedOn}"` } : WRITE;
   const where = folder ? `?folder=${encodeURIComponent(folder)}` : "";
   const response = await call(`api/projects/${encodeURIComponent(id)}${where}`, { method: "PUT", headers, body: text });
   if (response.status === 409) return "conflict";
   const body = await (await answer(response)).json();
-  return typeof body?.token === "string" ? body.token : undefined;
+  const lacking = Array.isArray(body?.lacking) ? (body.lacking as unknown[]).filter(isFingerprint) : undefined;
+  return { ...(typeof body?.token === "string" ? { token: body.token } : {}), ...(lacking ? { lacking } : {}) };
+}
+
+/** The models among `fingerprints` that the server does not keep with the right bytes. */
+export async function lackingModels(fingerprints: string[]): Promise<string[]> {
+  const wanted = [...new Set(fingerprints.filter(isFingerprint))];
+  if (wanted.length === 0) return [];
+  const response = await call("api/models/lacking", { method: "POST", headers: WRITE, body: JSON.stringify({ fingerprints: wanted }) });
+  const body = await (await answer(response)).json();
+  if (!Array.isArray(body?.lacking)) throw new Error("the server did not say which models it lacks");
+  return (body.lacking as unknown[]).filter(isFingerprint);
+}
+
+/** A model's bytes as the server has them, unchecked; undefined when it keeps none. Whoever trusts them checks them. */
+export async function getModel(fingerprint: string): Promise<{ bytes: Uint8Array } | undefined> {
+  if (!isFingerprint(fingerprint)) return undefined;
+  const response = await call(`api/models/${fingerprint}`, { cache: "no-store" });
+  if (response.status === 404) return undefined;
+  await answer(response);
+  return { bytes: new Uint8Array(await response.arrayBuffer()) };
+}
+
+/** What the server says in its own words of a refusal, or null for an answer that is not one of its own: a proxy's, most likely. */
+async function worded(response: Response): Promise<string | null> {
+  try {
+    const body = await response.clone().json();
+    return typeof body?.error?.message === "string" ? body.error.message : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps a model on the server. Says whether it was written: one the server keeps already is not. A model larger than the server
+ * takes is not sent. A refusal in the server's own words (any 4xx, and 507 for a server whose models are full) would be the same
+ * again, and fails as a `RefusedModel`; one without, as a server out of reach, as another error.
+ */
+export async function putModel(model: { fingerprint: string; bytes: Uint8Array }): Promise<boolean> {
+  if (!isFingerprint(model.fingerprint)) throw new Error("A model is kept under its fingerprint, which this is not.");
+  if (model.bytes.length > MOST_MODEL_BYTES) throw new RefusedModel(`It is larger than ${MOST_MODEL_BYTES / 1024 / 1024} MB, the most a model may be.`);
+  const response = await call(`api/models/${model.fingerprint}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream", "X-Inlay": "1" },
+    body: model.bytes as Uint8Array<ArrayBuffer>,
+  });
+  if ((response.status >= 400 && response.status < 500) || response.status === 507) {
+    const why = await worded(response);
+    if (why !== null) throw new RefusedModel(why);
+  }
+  const body = await (await answer(response)).json();
+  return body?.kept === true;
+}
+
+/** Takes away the models no project on the server names, but for those in `keep` and those changed since `before`. Gives the fingerprints taken away. */
+export async function sweepModels(keep: Iterable<string> = [], before?: number): Promise<string[]> {
+  const response = await call("api/models/sweep", { method: "POST", headers: WRITE, body: JSON.stringify({ keep: [...keep], ...(before !== undefined && Number.isFinite(before) ? { before } : {}) }) });
+  const body = await (await answer(response)).json();
+  return Array.isArray(body?.removed) ? (body.removed as unknown[]).filter(isFingerprint) : [];
 }
 
 export async function deleteProject(id: string): Promise<void> {

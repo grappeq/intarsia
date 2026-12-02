@@ -4,12 +4,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import { tasks } from "../state/tasks";
-import { GCODE, STOCK, isCancelled, stockOf } from "../state/work";
+import { GCODE, STOCK, buildBegins, isCancelled, recordBuilt, stockOf } from "../state/work";
 import { useTask } from "./Progress";
 import type { Built, Step } from "../core/types";
 import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isSuppressed, sawOf, sawRoom, sawStep, standingPart, trimFacing, trimOf, withSuppressed, withoutStep } from "../state/model";
 import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
+import { fileChecks } from "./fileStatus";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 
 /**
@@ -117,6 +118,7 @@ export function useStepFiles() {
     mine(() =>
     // It stands for the cutting of the stock while that goes on inside it.
     tasks.run({ key: GCODE, label: `Making the G-code of "${step.name}"`, cover: true, heavy: true, view: "design" }, async () => {
+      const begun = buildBegins();
       const { result, errors, project: made } = await current();
       const files: Built[] = [];
       const why: string[] = [...errors];
@@ -130,6 +132,8 @@ export function useStepFiles() {
         else {
           try {
             files.push(await core.call("exportSteps", made, [step.id]));
+            // The file asked for: what the step cut is recorded.
+            await recordBuilt(made, [step.id], dispatch, begun);
           } catch (e) {
             why.push(...message(e).split("\n"));
           }
@@ -139,7 +143,10 @@ export function useStepFiles() {
       if (second) {
         if (second.errors.length > 0) why.push(...second.errors);
         else if (second.problems.length > 0) why.push(found(second.problems.length, "the plug or inserts"));
-        else if (second.built) files.push(second.built);
+        else if (second.built) {
+          files.push(second.built);
+          notes.push(...fileChecks([], second.checks));
+        }
       }
       if (why.length > 0 || files.length === 0) {
         dispatch({ type: "notice", notice: { kind: "error", text: `The G-code of "${step.name}" was not saved. ${[...new Set(why)].join(" ")}`.trim() } });

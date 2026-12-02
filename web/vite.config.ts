@@ -1,5 +1,14 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import pkg from "./package.json";
+import { assetName, chunkName } from "./src/model/readerName";
+
+// The reader of STEP files and the code that loads it are given out under names of their own: see src/model/readerName.ts.
+const reader = pkg.dependencies["occt-wasm"];
+const output = {
+  assetFileNames: (asset: { names?: readonly string[]; name?: string }) => assetName(asset, reader),
+  chunkFileNames: (chunk: { name?: string }) => chunkName(chunk, reader),
+};
 
 export default defineConfig(({ mode }) => {
   // INLAY_SERVER=http://localhost:8000 npm run dev: the dev server passes /api on to a
@@ -9,7 +18,9 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     // Relative asset paths, so the built app works from any folder on a static host.
     base: "./",
-    worker: { format: "es" },
+    // The reader is asked for by its worker, so it is the worker's build that names it.
+    worker: { format: "es", rolldownOptions: { output } },
+    build: { rolldownOptions: { output } },
     server: { port: 5173, strictPort: true, proxy: server ? { "/api": server } : undefined },
   };
 });

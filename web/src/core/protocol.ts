@@ -2,7 +2,15 @@
 // here once, so the worker and the client cannot drift apart.
 
 import type { Thumb } from "../storage/db";
-import type { Attention, Built, Design, EdgePlan, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { PartFace } from "../model/reader";
+import type { GivenMaps } from "../model/maps";
+import type { Attention, Built, Design, EdgePlan, Feature, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+
+/** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
+export interface GivenPart {
+  triangles: Float32Array;
+  faces?: PartFace[];
+}
 
 export interface CoreApi {
   coreVersion(): string;
@@ -17,6 +25,47 @@ export interface CoreApi {
   projectToFile(project: Project): string;
   /** A small picture of a drawing, for the list of projects; null for one without a size. */
   designThumbnail(design: Design): Thumb | null;
+  /** The fingerprint of a model's file, which it is kept and named by. */
+  modelFingerprint(bytes: Uint8Array): string;
+  /** What is to be said of how each model's part sits in the stock. */
+  modelChecks(project: Project): ModelCheck[];
+  /** The size of the box round a model as it stands with `up` up: along x, along y and its height, mm. `triangles`: those of its file, nine numbers each. Empty for none. */
+  /** The outline from above of a model as it is placed, in the stock's millimetres: an outer ring and the ways through it, for each piece. */
+  /**
+   * The outline from above of a model's part, placed as `placed` says. The part is named by its model's `fingerprint`: the core
+   * holds the parts it was given. `part`, its triangles and faces, gives it the part, which it then keeps; without it, it fails
+   * with `NOT_GIVEN` (model/given.ts) when it does not hold the part, and is then asked again with it. `range` is which of the
+   * part's triangles are meant, from which up to which, for one body of a file with several, and its faces are cut to that body;
+   * `null` for all of them.
+   */
+  modelOutline(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { outer: Ring; holes: Ring[] }[];
+  /** The triangles of a model's part as it lies in the stock: nine numbers each, mm, z up from the stock's bottom. Asked as `modelOutline` is. */
+  modelMesh(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): Float32Array;
+  /**
+   * The shapes of a model's part as it is placed, largest first, each with its heights above the stock's bottom and its key, and
+   * `feature.model` the id of `placed`. `margin`: how far an area open to the side runs into the waste, mm. Asked as `modelOutline`
+   * is. Fails, in words, for a margin that is not more than 0 and at most 1000 mm, and a part that reaches too high.
+   */
+  modelFeatures(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, part?: GivenPart): FoundShape[];
+  /**
+   * As `modelFeatures`, with what the core found of the part that is no shape, in sentences for its card: a round hole that opens
+   * downward or lies closed inside the part, one at a slant, one whose bottom is not given, faces that do not fit the triangles.
+   * The faces it is given are those of the body `range` names, `first` and `meets` counted from that body's first triangle and
+   * face (`facesInRange`).
+   */
+  modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  /**
+   * A part placed for a new version of its file: `placed` as it is, for the old file's triangles `before` (those of the body
+   * placed), made to be of the new file's `after`, with `size` said anew and `at` put so that the file's origin stays where it was
+   * in the stock. Side up, turn, lift and body stay. Slice 3.7: the core's `modelRefitted`.
+   */
+  modelRefitted(placed: PlacedModel, before: Float32Array, after: Float32Array): PlacedModel;
+  /**
+   * Which of a part's new shapes each of its old shapes is, as long as `old`: the index in `found` of the shape it is, or null for
+   * one the new file does not have. `old` is the part's shapes as the drawing has them, in its order; `found` what
+   * `modelFeaturesNoted` gave for the new file. Slice 3.7: the core's `matchFeatures`.
+   */
+  matchFeatures(old: { outer: Ring; holes: Ring[]; feature: Feature }[], found: FoundShape[]): (number | null)[];
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */
@@ -57,8 +106,21 @@ export interface CoreApi {
   facingStart(project: Project, stepId: string): number | null;
   /** For a chamfer: how its edge would be cut, pass by pass, or why it cannot be. Null for any other step. */
   chamferPlan(project: Project, stepId: string): { plan: EdgePlan } | { problem: string } | null;
-  /** Takes the stock through every inlay and operation of the project, in the order of the list, and makes the files for the stock. Fails only for a project without a drawing. */
-  stockTimeline(project: Project): StockTimeline;
+  /**
+   * From where to where a step cuts each of its shapes: to the numbers typed into it, or, tied to the model, from each shape's top
+   * to its floor. Else everything that keeps it from being cut as it is, in words. Null for a step not in the project.
+   */
+  stepCuts(project: Project, stepId: string): { cuts: ShapeCut[] } | { refused: string[] } | null;
+  /**
+   * Takes the stock through every inlay and operation of the project, in the order of the list, and makes the files for the
+   * stock. Fails only for a project without a drawing. Each part of the drawing's models is checked against on the way, by its
+   * map: the core is given first the map of each part that it lacks (model/maps.ts). `given` are the parts the page has of
+   * those, and the models whose files it has not; a lacking part that is in neither fails with `NOT_GIVEN`, and it is asked again.
+   * A part with no map is unchecked, and the core says why.
+   */
+  stockTimeline(project: Project, given?: GivenMaps): StockTimeline;
+  /** The ids of the project's models whose maps the core lacks and can still be given (model/maps.ts). The project's maps are held from then on. */
+  modelMapsLacking(project: Project): number[];
   /** One file for the picked entries of the list, which have to stand between the same two steps done by hand. Fails with every reason it cannot be made, one per line of the error message. */
   exportSteps(project: Project, stepIds: string[]): Built;
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */

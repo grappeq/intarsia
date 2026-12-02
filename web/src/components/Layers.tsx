@@ -3,11 +3,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { Design, Layer } from "../core/types";
-import { emptiedSteps } from "../state/arrange";
+import { emptiedSteps, partsLayer } from "../state/arrange";
 import { LAYER_COLORS, LAYER_COLOR_NAMES, activeLayerOf, addLayer, changeLayer, layerColor, layerOf, layersOf, removeLayer, reorderLayers, shapesOn } from "../state/layers";
 import { useApp, useDispatch } from "../state/store";
 import { ToolIcon } from "./icons";
 import { useShapeActions } from "./shapeActions";
+import { selectPartActions } from "../model/partCard";
+import { greyedName, partGreyed, partsIn } from "../state/arrangeParts";
 import { Grip, useSortable } from "./sortable";
 
 /**
@@ -72,7 +74,8 @@ function MoveToLayerItems({ design, done }: { design: Design; done: () => void }
         Move to layer
       </span>
       <div className="menu-group" role="group" aria-labelledby="move-to-layer">
-        {layersOf(design).map((layer) => {
+        {/* A part's layer holds its part's shapes and nothing else. */}
+        {layersOf(design).filter((layer) => !partsLayer(design, layer.id)).map((layer) => {
           const here = selectedOn.size === 1 && selectedOn.has(layer.id);
           const off = layer.hidden ? "hidden" : layer.locked ? "locked" : "";
           return (
@@ -112,7 +115,7 @@ function MoveToLayerItems({ design, done }: { design: Design; done: () => void }
 
 /** The toolbar's button that puts the selected shapes on another layer. */
 export function MoveToLayerButton({ design }: { design: Design }) {
-  const { selection } = useApp();
+  const { selection, selectedParts } = useApp();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const back = () => focusSoon(() => wrap.current?.querySelector("button"));
@@ -121,9 +124,11 @@ export function MoveToLayerButton({ design }: { design: Design }) {
     if (byKey) back();
   });
   const none = selection.length === 0;
+  // With parts alone selected there is nothing to move: a part stays on its own layer. With drawn shapes beside them, those move.
+  const title = (none && partsIn(design, selectedParts).length > 0 && partGreyed(0, selectedParts.length).toLayer) || "Move to layer";
   return (
     <span className="tool-menu" ref={wrap}>
-      <button type="button" className="tool" disabled={none} aria-haspopup="menu" aria-expanded={open} aria-label="Move to layer" title="Move to layer" onClick={() => setOpen(!open)}>
+      <button type="button" className="tool" disabled={none} aria-haspopup="menu" aria-expanded={open} aria-label="Move to layer" title={title} onClick={() => setOpen(!open)}>
         <ToolIcon name="toLayer" />
       </button>
       {open && !none && (
@@ -148,7 +153,7 @@ export function MoveToLayerButton({ design }: { design: Design }) {
  */
 export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: number; y: number; region: number; close: () => void }) {
   const { arranging } = useApp();
-  const { count, everything, remove, duplicate, selectLayer } = useShapeActions(design);
+  const { none, count, refused, remove, duplicate, selectLayer } = useShapeActions(design);
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ x, y });
   // Closed by a key or by choosing, the focus goes to the shape the menu was opened on.
@@ -174,8 +179,9 @@ export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: 
   };
   return (
     <div ref={menu} className="menu-items context-menu layer-menu" role="menu" aria-label={arranging ? `What to do with ${count}` : "Layer"} style={{ left: at.x, top: at.y }} onKeyDown={walkMenu} onContextMenu={(e) => e.preventDefault()}>
-      {arranging && <MoveToLayerItems design={design} done={done} />}
-      {arranging && <hr />}
+      {/* A part stays on its own layer: drawn shapes alone are put on another. */}
+      {arranging && !none && <MoveToLayerItems design={design} done={done} />}
+      {arranging && !none && <hr />}
       {layer && (
         <button type="button" role="menuitem" onClick={then(() => selectLayer(layer.id))}>
           Select all on “{layer.name}”
@@ -186,7 +192,7 @@ export function ShapeMenu({ design, x, y, region, close }: { design: Design; x: 
           <button type="button" role="menuitem" onClick={then(duplicate)}>
             Copy beside
           </button>
-          <button type="button" role="menuitem" className="danger" disabled={everything} onClick={then(remove)}>
+          <button type="button" role="menuitem" className="danger" disabled={refused !== null} title={refused ?? undefined} aria-label={greyedName("Delete", refused)} onClick={then(remove)}>
             Delete
           </button>
         </>
@@ -239,7 +245,7 @@ function readOpen(): boolean | null {
  * puts it back in the corner.
  */
 export function LayersPanel({ design }: { design: Design }) {
-  const { project, arranging, activeLayer, activeStepId, selection } = useApp();
+  const { project, arranging, activeLayer, activeStepId, selection, selectedParts } = useApp();
   const dispatch = useDispatch();
   const { moveTo, selectLayer, selectedOn } = useShapeActions(design);
   const layers = layersOf(design);
@@ -319,7 +325,10 @@ export function LayersPanel({ design }: { design: Design }) {
     edit((d) => addLayer(d, active.id).design, made.id);
     setRenaming(made.id);
   };
+  // A part's layer goes only with its part, and the last layer of drawn shapes stays.
+  const drawnLayers = layers.filter((layer) => !partsLayer(design, layer.id)).length;
   const remove = (layer: Layer) => {
+    if (partsLayer(design, layer.id)) return;
     const ids = shapesOn(design, layer.id);
     if (ids.length > 0) {
       const emptied = emptiedSteps(project, ids);
@@ -354,8 +363,11 @@ export function LayersPanel({ design }: { design: Design }) {
           const ids = shapesOn(design, layer.id);
           const holds = selectedOn.has(layer.id);
           // The selection can come here when some of it is elsewhere and the layer takes shapes.
-          const takes = arranging && selection.length > 0 && !layer.hidden && !layer.locked && !(holds && selectedOn.size === 1);
-          const canSelect = ids.length > 0 && !layer.hidden && !(arranging && layer.locked) && activeStepId === null;
+          const part = partsLayer(design, layer.id);
+          const takes = arranging && !part && selection.length > 0 && !layer.hidden && !layer.locked && !(holds && selectedOn.size === 1);
+          // A part's row selects the part while the drawing is edited, and its shapes while shapes are picked.
+          const canSelect = ids.length > 0 && !layer.hidden && !(arranging && layer.locked && !part) && activeStepId === null;
+          const model = part ? design.models?.find((one) => one.id === layer.model) : undefined;
           const shapes = `${ids.length} shape${ids.length === 1 ? "" : "s"}`;
           return (
             <li key={layer.id} data-layer={layer.id} className={`${arranging && layer.id === active.id ? "active" : ""}${layer.hidden ? " hidden" : ""}`} {...(arranging ? sortable.row(i) : {})}>
@@ -391,7 +403,7 @@ export function LayersPanel({ design }: { design: Design }) {
                       e.currentTarget.blur();
                     }}
                   />
-                ) : arranging ? (
+                ) : arranging && !part ? (
                   <button
                     type="button"
                     className="layer-name"
@@ -403,9 +415,21 @@ export function LayersPanel({ design }: { design: Design }) {
                   >
                     {layer.name}
                   </button>
+                ) : arranging && model ? (
+                  <button
+                    type="button"
+                    className="layer-name part-name"
+                    aria-pressed={selectedParts.includes(model.id)}
+                    title={layer.hidden ? `${model.name}: hidden. Click to show and select it.` : `${model.name}: click to select the part; Shift-click adds it`}
+                    onClick={(e) => selectPartActions(design, model.id, { edit: false, add: e.shiftKey }).forEach(dispatch)}
+                  >
+                    <ToolIcon name="part" />
+                    {model.name}
+                  </button>
                 ) : (
-                  <span className="layer-name" title={layer.name}>
-                    {layer.name}
+                  <span className={`layer-name${model ? " part-name" : ""}`} title={model ? `${model.name}: a part, its shapes written from its STEP file` : layer.name}>
+                    {model && <ToolIcon name="part" />}
+                    {model ? model.name : layer.name}
                   </span>
                 )}
                 {takes && (
@@ -421,10 +445,14 @@ export function LayersPanel({ design }: { design: Design }) {
                     <ToolIcon name="toLayer" />
                   </button>
                 )}
-                <button type="button" className={`layer-count${holds ? " holds" : ""}`} disabled={!canSelect} onClick={() => selectLayer(layer.id)} aria-label={`${shapes} on ${layer.name}${holds ? ", some selected" : ""}. Select them.`} title={canSelect ? `Select the ${shapes} on this layer` : shapes}>
-                  {ids.length}
-                </button>
-                {arranging && (
+                {arranging && model ? (
+                  <span className="layer-count" title={`The part's ${shapes}`}>{ids.length}</span>
+                ) : (
+                  <button type="button" className={`layer-count${holds ? " holds" : ""}`} disabled={!canSelect} onClick={() => selectLayer(layer.id)} aria-label={`${shapes} on ${model ? model.name : layer.name}${holds ? ", some selected" : ""}. Select them.`} title={canSelect ? `Select the ${shapes} on this layer` : shapes}>
+                    {ids.length}
+                  </button>
+                )}
+                {arranging && !part && (
                   <button type="button" className="tool" aria-pressed={!!layer.locked} onClick={() => edit((d) => changeLayer(d, layer.id, { locked: !layer.locked }))} aria-label={`${layer.locked ? "Unlock" : "Lock"} ${layer.name}`} title={layer.locked ? "Locked: its shapes cannot be changed. Click to unlock." : "Lock, so that its shapes cannot be changed"}>
                     <ToolIcon name={layer.locked ? "lock" : "unlock"} />
                   </button>
@@ -432,7 +460,7 @@ export function LayersPanel({ design }: { design: Design }) {
                 <button type="button" className="tool" aria-pressed={!layer.hidden} onClick={() => edit((d) => changeLayer(d, layer.id, { hidden: !layer.hidden }))} aria-label={`${layer.hidden ? "Show" : "Hide"} ${layer.name}`} title={layer.hidden ? "Hidden. Click to show." : "Hide"}>
                   <ToolIcon name={layer.hidden ? "eyeOff" : "eye"} />
                 </button>
-                {arranging && layers.length > 1 && (
+                {arranging && !part && drawnLayers > 1 && (
                   <button type="button" className="tool danger quiet" onClick={() => remove(layer)} aria-label={`Delete ${layer.name}`} title="Delete the layer and its shapes">
                     <ToolIcon name="remove" />
                   </button>

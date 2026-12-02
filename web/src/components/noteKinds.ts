@@ -1,3 +1,5 @@
+import { CHANGED_NOTE } from "../model/built";
+
 // What a made file's messages are about, by how the core words them: each
 // kind with a short title and a 16 by 16 symbol, for a row of marks.
 
@@ -36,13 +38,32 @@ const G = {
   depth: "M3 2v12M1 14h4M7 3h6l-3 6z",
   layers: "M2 13l12-10M2 9l8-7M6 14l8-7",
   peck: "M8 2v12M5 5h6M5 9h6",
+  loose: "M2 9h6v5H2zM9 7l5-5M10 2h4v4",
+  into: "M2 6h12v8H2zM8 1v8M5 6l3 3 3-3",
 };
+
+/** What the core's simulation says of the pieces a step or a file cuts free. */
+// The openings the core writes (crates/inlay-core/src/sim/mod.rs, `cut_free_check_naming`), and no other sentence that has "is cut free, "
+// somewhere in it. Of the stock: "One piece is cut free, about …", "3 pieces are cut free, the largest about …". Of parts: 'The part "a" is cut
+// free, …', 'The parts "a" and "b" are cut free together, …', 'A piece of the part "a" is cut free, …', '3 pieces of the parts "a" and "b" are
+// cut free, the largest …'; and, after them in the one string, "One more piece is cut free, …", "3 more pieces are cut free, the largest …".
+const CUT_FREE = /^(?:One piece is cut free, |\d+ pieces are cut free, the largest |The parts? ".+?" (?:is|are) cut free(?: together)?, |A piece of the parts? ".+?" is cut free, |\d+ pieces of the parts? ".+?" are cut free, the largest |One more piece is cut free, |\d+ more pieces are cut free, the largest )/;
+
+/** Whether a sentence is what the simulation says of pieces cut free, also after a step's name. */
+export function isCutFree(text: string): boolean {
+  return CUT_FREE.test(bare(text));
+}
 
 /** What may not come out as drawn or meant: shown openly. */
 export const CHECKS: NoteKind[] = [
   { title: "Open lines left out", says: /open lines? (?:is|are) left out/, glyph: G.line },
   { title: "Too narrow for the plug", says: /too narrow for the plug to seat/, glyph: G.narrow },
-  { title: "Shapes outside the stock", says: /lie outside the stock/, glyph: G.outside },
+  // Of a step tied to the model: a shape past the stock's edge, or of which nothing lies within it.
+  { title: "Shapes outside the stock", says: /lie outside the stock|past the edge of the stock|lies (?:within|outside) the stock|kept within the stock/, glyph: G.outside },
+  // Not the note of what changed since a step was last generated, which may say that a shape has nothing to cut now.
+  { title: "Nothing to cut", says: /^(?!Since it was last generated:).*(?:has nothing to cut|leaves nothing of shape)/, glyph: G.unused },
+  { title: "No tool fits a shape", says: /No end mill of the step fits in shape/, glyph: G.width },
+  { title: "Short of an open edge", says: /past the part's open edges/, glyph: G.corner },
   { title: "Flute length unknown", says: /flute length of .* is unknown/, glyph: G.unknown },
   { title: "A tool is not used", says: /so it is not used/, glyph: G.unused },
   { title: "Not cut as drawn", says: /cannot follow the drawing exactly|of the shapes is not cut|is left on the shapes/, glyph: G.corner },
@@ -50,7 +71,9 @@ export const CHECKS: NoteKind[] = [
   { title: "Cut on the outlines", says: /are cut on their outlines/, glyph: G.outline },
   { title: "Not a circle", says: /not (?:a circle|circles):/, glyph: G.square },
   { title: "A hole lands outside its shape", says: /(?:bent round|hollow at) (?:its|their) centre of area/, glyph: G.astray },
-  { title: "Not drilled as wide as drawn", says: / drawn [\d.]+(?: to [\d.]+)? mm wide, but /, glyph: G.width },
+  { title: "Not drilled as wide as drawn", says: / drawn [\d.]+(?: to [\d.]+)? mm wide, but |(?:is a hole|are holes) wider than/, glyph: G.width },
+  { title: "Not drilled to its point", says: /ends in a point whose depth is not known|leaves a flat floor in shape|is blunter than that of shape/, glyph: G.depth },
+  { title: "A point in a flat hole", says: /leaves a point in (?:it|them)/, glyph: G.depth },
   { title: "No tabs", says: /too short for tabs/, glyph: G.tabs },
   { title: "Glued in before its pocket", says: /is cut later in the list/, glyph: G.order },
   { title: "Sits higher than designed", says: /higher than designed/, glyph: G.high },
@@ -58,6 +81,12 @@ export const CHECKS: NoteKind[] = [
   { title: "The facing starts in the wood", says: /into the wood at once/, glyph: G.plunge },
   { title: "Needs an end mill that cuts at its centre", says: /is plunged straight down/, glyph: G.plunge },
   { title: "Not drilled to full width", says: /drill's point is .* long, so a hole this shallow/, glyph: G.depth },
+  // A tied chamfer's round bit, which does not reach into a corner of an edge.
+  { title: "Left in the corners", says: /is left in its corners/, glyph: G.corner },
+  // Found by the simulation, where a step or a file cuts a piece of the stock or of a board loose.
+  { title: "Cut free", says: CUT_FREE, glyph: G.loose },
+  // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.
+  { title: "Cut into the part", says: /^Cuts into the part ".*": up to [\d.]+ mm deep/, glyph: G.into },
 ];
 /** A check the table does not know: its line is the core's sentence itself. */
 export const OTHER_CHECK: NoteKind = { title: "Check", says: /./, glyph: G.warn };
@@ -68,16 +97,20 @@ export const NOTES: NoteKind[] = [
   { title: "Tool barely used", says: /removes only/, glyph: G.unused },
   { title: "Mirrored", says: /mirrored: glue/, glyph: G.flip },
   { title: "Inserts cut out", says: /cuts the inserts out/, glyph: G.corner },
-  { title: "Tabs", says: /\d+ tabs [\d.]+ mm wide/, glyph: G.tabs },
+  { title: "Tabs", says: /\d+ tabs [\d.]+ mm wide|No tabs are left: they hold what is cut right through/, glyph: G.tabs },
   { title: "Passes", says: /takes passes .* apart/, glyph: G.passes },
   { title: "Slower floor", says: /flat floor on its own/, glyph: G.slow },
   { title: "Room for glue", says: /to leave room for glue/, glyph: G.narrow },
-  { title: "Cut through", says: /cut right through as holes/, glyph: G.plunge },
+  { title: "Cut through", says: /cut right through as holes|cut right through the stock, as/, glyph: G.plunge },
   { title: "Above the surface", says: /above the stock's surface/, glyph: G.high },
   { title: "Past the area", says: /beyond it\.$/, glyph: G.outside },
-  { title: "Hole depth", says: /The depth is that of/, glyph: G.depth },
+  { title: "Hole depth", says: /The depth is that of|is drilled to (?:its point|[\d.]+ mm above its point)/, glyph: G.depth },
   { title: "Pecking", says: / at a time, its depth per pass/, glyph: G.peck },
+  // The walls' finishing pass, gone down by the tool's stepdown where what it takes off is more than a tenth of its width.
+  { title: "Walls finished in steps", says: /finishes the walls [\d.]+ mm at a time/, glyph: G.passes },
   { title: "Layers", says: /bevels .* from one track/, glyph: G.layers },
+  // A step tied to the model whose shapes cut otherwise than when it was last generated: said once, by the Generate that records it.
+  { title: "Changed since last generated", says: CHANGED_NOTE, glyph: G.depth },
 ];
 export const OTHER_NOTE: NoteKind = { title: "Note", says: /./, glyph: G.info };
 
@@ -121,6 +154,17 @@ export function byKind<K extends { title: string; says?: RegExp; begins?: RegExp
     else if (!found.sentences.includes(sentence)) found.sentences.push(sentence);
   }
   return out;
+}
+
+/** The checks that are written out as lines where there is room: what the stock's list says of the parts, which is what to mend. */
+export const LINE_CHECKS = ["Cut into the part", "Cut free"];
+
+/** The sentences to write out as lines, and those to leave as marks. */
+export function splitChecks(texts: string[], names: string[] = []): { lines: string[]; marks: string[] } {
+  const lines: string[] = [];
+  const marks: string[] = [];
+  for (const text of texts) (LINE_CHECKS.includes(kindOf(bare(text, names), CHECKS, OTHER_CHECK).title) ? lines : marks).push(text);
+  return { lines, marks };
 }
 
 /** How many lines of checks a file's card shows for these sentences. */

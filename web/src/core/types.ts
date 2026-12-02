@@ -242,6 +242,55 @@ export interface DesignRegion {
   holes: Ring[];
   /** An open line and not a filled area: it has no inside, and only a contour runs along it. Missing for an area. */
   open?: boolean;
+  /** A shape of a model's part, written by the app from the model and never changed by hand: which feature it is, and its heights. Missing for a drawn shape. */
+  feature?: Feature;
+}
+
+/** What a shape of a model's part is. A surface is a face sloped or curved in height, which no operation cuts yet. */
+export type FeatureKind = "area" | "outline" | "hole" | "edge" | "surface";
+
+/** A shape of a model's part. Heights are mm above the stock's bottom; a step makes them into depths. */
+export interface Feature {
+  /** The id of the placed model it is a feature of. */
+  model: number;
+  /** Which feature of the part it is, in the axes of the model's file, so that it is known again after a move or a new export. */
+  key: string;
+  kind: FeatureKind;
+  /** Where its wood begins: the floor of the shape it lies in. Missing for the stock's surface. */
+  top?: number;
+  /** The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. */
+  floor: number;
+  /** For an area open to the side: how far it runs into the waste past the part, mm. */
+  open?: number;
+  /** Of an area or a hole: a round hole. */
+  hole?: HoleShape;
+  /** Of an edge: its bevel or rounding. */
+  edge?: EdgeShape;
+  /** Not in the model's present file: cut by nothing. Missing for false. */
+  lost?: boolean;
+}
+
+/** A shape of a model's part as the core finds it: a `DesignRegion` but for its id and layer, which the page gives. */
+export interface FoundShape {
+  outer: Ring;
+  holes: Ring[];
+  feature: Feature;
+}
+
+/** A round hole of a model's part: its diameter, how it ends, and of a point its angle (degrees) and the height of its tip above the stock's bottom. */
+export interface HoleShape {
+  diameter: number;
+  end: "through" | "flat" | "point";
+  angle?: number;
+  tip?: number;
+}
+
+/** A bevel or rounding along a level edge of a model's part: where the wood is cut away, its width seen from above, and a bevel's angle off upright (degrees) or a rounding's radius, one of the two. */
+export interface EdgeShape {
+  side: "outside" | "inside";
+  width: number;
+  angle?: number;
+  radius?: number;
 }
 
 /**
@@ -258,6 +307,8 @@ export interface Layer {
   locked?: boolean;
   /** The colour of its shapes' lines, as `#rrggbb`. Without one it is chosen by the layer's id. */
   color?: string;
+  /** The layer of a part's shapes: the id of the placed model whose shapes are on it, and nothing else is. One to a part. Missing for a layer of drawn shapes. */
+  model?: number;
 }
 
 export interface Design {
@@ -269,6 +320,46 @@ export interface Design {
   regions: DesignRegion[];
   /** The layers, the top one first. A drawing without any is one layer, with the id 0. */
   layers?: Layer[];
+  /** The 3D models placed in the stock, each a part to be cut from it. Missing for none. */
+  models?: PlacedModel[];
+}
+
+/** Which side of a model is up in the stock, by the axes of its file. */
+export type Up = "+z" | "-z" | "+y" | "-y" | "+x" | "-x";
+
+/**
+ * A 3D model placed in the stock: a part to be cut from it. The model itself, a STEP file, is not in the project: it is kept beside the
+ * projects under its fingerprint, and put into a project file when one is written to be passed on.
+ */
+export interface PlacedModel {
+  /** Unique within the design. */
+  id: number;
+  /** The fingerprint of the model's file: the SHA-256 of its bytes as 64 digits of 0 to 9 and a to f. */
+  fingerprint: string;
+  /** The name of the file it was read from. */
+  name: string;
+  /** Which body of the file, counted from 0. Missing for all of its bodies together. */
+  body?: number;
+  up: Up;
+  /** How far the part is turned about the upright axis once it stands, degrees, counter-clockwise seen from above. Missing for 0. */
+  turn?: number;
+  /** The lower left corner of the box round the part, turned as it is, in mm from the stock's lower left corner. */
+  at: [number, number];
+  /** How far the part's bottom is above the stock's bottom, mm. Missing for a part that stands on it. */
+  lift?: number;
+  /** The part's size as it stands, before it is turned: along x, along y and its height, mm. */
+  size: [number, number, number];
+}
+
+/** What is to be said of how a part sits in the stock. */
+export interface ModelCheck {
+  /** The id of the model it is about. */
+  model: number;
+  /** Which thing it says: the part stands higher than the stock is thick, its box reaches past the stock's edge, or it is lifted off the bottom. */
+  kind: "tooHigh" | "pastEdge" | "lifted";
+  /** True for what cannot be cut as it is; false for what is to be known. */
+  refused: boolean;
+  text: string;
 }
 
 export interface VcarveInlay {
@@ -322,6 +413,46 @@ export interface FlatInlay {
 /** Which side of the shapes' outlines a tool runs on. */
 export type Side = "outside" | "inside" | "on";
 
+/**
+ * A pocket, contour, chamfer or drilling tied to the model: it cuts each of its shapes, a model's, from the top to the floor the
+ * model gives it. The depths typed into the task are kept, and not used while it is tied. Every field is left out at its usual value.
+ */
+export interface FromModel {
+  /** Wood left above each floor, mm, 0 to 10. A cut right through goes through all the same. Absent: 0. */
+  leave?: number;
+  /** Where the tool may go at the part's open edges: past them into the waste (absent), or within the part. */
+  openEdges?: "outside" | "inside";
+  /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through. */
+  built?: Record<string, [number, number]>;
+  /** The stock's thickness, mm, when `built` was written: what tells, with it, whether an old cut went right through. */
+  builtStock?: number;
+}
+
+/** Where a step cuts one of its shapes, mm below the stock's surface. */
+export interface ShapeCut {
+  shape: number;
+  start: number;
+  /** Null where it has no depth of its own: a cut right through the stock, and a chamfer on drawn shapes, which its bit gives. Null alone does not say that a cut goes through: `through` does. */
+  depth: number | null;
+  /** What says that the cut goes right through the stock, `throughCut` past its bottom; `depth` is then null. */
+  through: boolean;
+  /** Which side of the shape's outline the tool runs on, for a step to which it matters. */
+  side?: Side;
+  /** For a chamfer: how wide its bevel is seen from above. */
+  width?: number;
+  /** Of a shape of a step tied to the model that has nothing to cut, why, in words. The step leaves it out with a warning. */
+  nothingToCut?: string;
+  /**
+   * Of a step tied to the model: what a Generate records of this cut in `fromModel.built`, its start and end mm below the surface,
+   * the stock's thickness for a cut right through; null where there is nothing to cut. Slice 3.8; missing from a core before it.
+   */
+  recorded?: [number, number] | null;
+  /** The pair `built` held, where it differs from `recorded` by more than a thousandth: what the step cut when it was last generated. */
+  was?: [number, number];
+  /** Where there is a `was`: the old cut went right through the stock as it was then. Missing for false. */
+  wasThrough?: boolean;
+}
+
 /** The shapes cleared to a flat floor. */
 /** The shape of the path a tool clears an area along: rings that follow its outline, or straight passes side to side. */
 export type Pattern = "offset" | "raster";
@@ -338,6 +469,8 @@ export interface PocketOp {
   direction?: PassDirection;
   /** End mills, in the order they are used. */
   clearingToolIds: string[];
+  /** Tied to the model: each shape cleared from its top to its floor. Absent for a pocket cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** An area milled flat: the whole stock when the step has no shapes, else the rectangle around the shapes grown by the margin. */
@@ -371,6 +504,8 @@ export interface ContourOp {
   startDepth?: number;
   tabs: boolean;
   toolId: string | null;
+  /** Tied to the model: each shape cut round from its top to its floor, on the side the shape gives. Absent for a contour cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** The top edge along the outlines of the shapes, bevelled with a V-bit or rounded over with a corner-rounding bit. */
@@ -386,6 +521,8 @@ export interface ChamferOp {
   tipClearance?: number;
   /** The V-bit or corner-rounding bit. */
   toolId: string | null;
+  /** Tied to the model: each edge shaped at its own height, width and side. Absent for a chamfer cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** A hole drilled at the centre of each shape, as wide as the drill. */
@@ -401,6 +538,8 @@ export interface DrillOp {
   pause?: number;
   /** The drill, or a flat end mill plunged straight down for a hole with a flat floor. */
   toolId: string | null;
+  /** Tied to the model: each hole from its top to its floor, or to its point. Absent for a drilling cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** A step done by hand, with no file: the plug or the inserts of an inlay glued into its pocket. */
@@ -513,6 +652,8 @@ export interface Project {
   machine: Machine;
   /** For inlays without clearances and tabs of their own. */
   setup: Setup;
+  /** How the stock is checked against the parts of the 3D models: missing, or without `smallest`, for the usual (`smallestSaid`). */
+  check?: { smallest?: number };
 }
 
 export interface ImportReport {
@@ -700,6 +841,8 @@ export interface PocketPreview {
   built: Built;
   /** Problems found while simulating, each with its G-code line. */
   problems: { line: number; message: string }[];
+  /** What is worth checking that the simulation found, apart from the file's own warnings: the pieces it cuts free. Missing from a core older than it. */
+  checks?: string[];
   /** Height-map cell size, mm. */
   cell: number;
   nx: number;
@@ -721,6 +864,7 @@ export interface TimelineStep {
   problems: { line: number; message: string }[];
   /** Why the step could not be done. The stock is then left as it was. */
   errors: string[];
+  /** Things worth checking about how the step went, among them the pieces it cuts free of the stock. */
   warnings: string[];
   /** A glue-up: where the part rests, how much higher that is than designed, and how far it stands above the surface, mm. */
   seat: { height: number; proud: number; above: number } | null;
@@ -732,7 +876,135 @@ export interface TimelineStep {
   stats: BuildStats | null;
   /** The step's stretch of its file as a tool path, as in a preview, with the file's lines and tool numbers. Empty without a file. */
   path: Float32Array;
+  /** The step is tied to the model: what it cuts into a part is a check among its warnings. Missing from an older core. */
+  tied?: boolean;
+  /** Each part checked, in the order of the drawing's models: what the stock holds over it after this step, and what this step cut into it. Missing from an older core. */
+  against?: StepAgainst[];
 }
+
+/** A difference between the stock and a part over some of its cells. Lengths mm, area mm², `at` in the drawing's millimetres, origin lower left. */
+export interface Found {
+  /** How high wood stands over the part at most, or how deep a cut goes into it. */
+  most: number;
+  /** The centre of a cell where it is most: of the cells within a hair of the most, the one nearest their middle. Rounded to a hundredth, `most` to a ten-thousandth. */
+  at: [number, number];
+  /** The area where it is the smallest difference said or more, counted from 0.00001 mm under it. */
+  area: number;
+  cells: number;
+}
+
+/** What the stock holds over a part: wood left over its level faces, over its sloped or curved ones, and the most it is cut into. Null where nothing comes to the smallest difference said. */
+export interface Compared {
+  left: Found | null;
+  leftSloped: Found | null;
+  cutInto: Found | null;
+}
+
+/** One part checked, after one step. */
+export interface StepAgainst {
+  /** The part's id among the drawing's models. */
+  model: number;
+  held: Compared;
+  /** What the step took of the part itself: from where the stock stood before it, or the part's lowest, down to where it stands, held at the part's bottom. Null for a step done by hand. */
+  cutInto: Found | null;
+}
+
+/** A part of the drawing's models as the whole list leaves it. */
+export interface PartChecked {
+  model: number;
+  name: string;
+  /** Why it is not checked, in words. Null for a part that is checked. */
+  unchecked: string | null;
+  /** And as a kind: its file is not here, its map could not be made (with the core's reason), there was no room, or it is higher than the stock. Missing from an older core. */
+  why?: "notHere" | { noMap: string } | "noRoom" | "tooHigh" | null;
+  /** How many cells of the stock's grid hold it: 0 for a part with nothing to compare. */
+  cells: number;
+  /** What the stock holds over it at the end of the list. */
+  end: Compared;
+  /** The worst any step tied to the model ever took of it, and the worst any drawn step did, each with the step: as it was taken, though filled again since. What is cut into it at the end is `end.cutInto`. */
+  tied: (Found & { stepId: string }) | null;
+  drawn: (Found & { stepId: string }) | null;
+  /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
+  cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
+  /** Where wood is left on its level faces at the end of the list. Missing from an older core. */
+  places?: Places;
+  /** How far each of its shapes in the drawing is cut at the end of the list, in the order of the drawing's regions: its areas that are not lost; a lost shape is cut by nothing and left out. Missing from an older core. */
+  shapes?: ShapeJudged[];
+}
+
+/** Wood left on a part's level faces that hangs together, side to side. */
+export interface Place {
+  /** The most wood left in it, mm. */
+  most: number;
+  /** The centre of its cell nearest its middle, in the drawing's millimetres. */
+  at: [number, number];
+  /** mm²: short of the ring of cells along a floor's walls, which the nine-cell rule says nothing of. */
+  area: number;
+  cells: number;
+  /** The shape whose own floor its middle lies on, by its id among the drawing's regions; null where none. Missing from an older core. */
+  shape?: number | null;
+}
+
+/** The places wood is left on a part's level faces: the largest, at most 12, the largest first; how many there are in all and the area of all, mm². Wood on sloped faces is `end.leftSloped`, not among them. */
+export interface Places {
+  largest: Place[];
+  count: number;
+  area: number;
+}
+
+/**
+ * How far a shape of a part is cut at the end of the list. "cut": but for what a round bit leaves within 2 mm of its outline; of
+ * a wall, nothing that reaches across the cut holds it, it is free. "inPart": some of it, or wood left on most of it but lower than
+ * the whole height there was to cut; of a wall, held in places. "notCut": wood stands at 90% of the height there was to cut or
+ * more on 75% of it or more, untouched or nearly; of a wall, held all along. "noCells": it has no cell of its own on the stock's
+ * grid, and is none of the three.
+ */
+export type Verdict = "cut" | "inPart" | "notCut" | "noCells";
+
+/** One shape of a part in the drawing, as the stock at the end of the list leaves it. */
+export interface ShapeJudged {
+  /** The shape's id among the drawing's regions, and its kind. */
+  shape: number;
+  kind: FeatureKind;
+  verdict: Verdict;
+  /** The cells it is judged by: an area's own floor, a blind hole's bottom or cone, an edge's or a surface's own cells, or of a wall (the outline, a way through, a hole right through) the second and third cell out from it on its open side; a way through too narrow for those, its own cells. */
+  cells: number;
+  /** The share of those cells wood stands on, 0 to 1: wood left over the part, or beside a wall wood not down to the part's bottom. */
+  share: number;
+  /** That share of its cells farther than 2 mm from its outline, where it has any. Null of a wall. */
+  shareInside: number | null;
+  /** The share of its cells where the wood stands at about the whole height there was to cut, 90% of it or more. Null of a wall. Missing from an older core. */
+  shareWhole?: number | null;
+  /** The most wood left on its cells, mm. Null of a wall and of a shape without cells. */
+  most: number | null;
+  /** The most on those farther than 2 mm from its outline, where it has any: the corners a round bit leaves aside. Null otherwise. Missing from an older core. */
+  mostInside?: number | null;
+  /** Of a wall judged by the wood beside it: where the part is held. Null otherwise. */
+  wall: Wall | null;
+}
+
+/**
+ * A wall judged by the wood beside it: in how many places the part is held, by standing wood that goes across the cut to farther
+ * than 2 mm from the part; the length held and the wall's length, mm, the length being its outline's on the stock. `standing`: how
+ * high the wood stands where it holds, mm above the part's bottom, 0 where free. `at`: the middle of each place, at most 12. Those
+ * two are missing from an older core.
+ */
+export interface Wall {
+  places: number;
+  held: number;
+  length: number;
+  standing?: number;
+  at?: [number, number][];
+}
+
+/** Where two checked parts both hold cells: the parts by their ids, the area, mm², and the cell nearest the middle of them. */
+export interface Overlap {
+  models: [number, number];
+  area: number;
+  at: [number, number];
+  cells: number;
+}
+
 
 /** One file for the stock: the entries of the list from one step done by hand to the next. */
 export interface StockFile {
@@ -759,13 +1031,38 @@ export interface StockTimeline {
   thickness: number;
   /** The ids of the inlays glued in, in the order of their glue-ups. */
   glued: string[];
+  /** The smallest difference from a part that is said, mm. Missing from an older core. */
+  smallest?: number;
+  /** Each of the drawing's models as the list leaves it. Missing from an older core. */
+  models?: PartChecked[];
+  /** Where two checked parts both hold cells. Missing from an older core. */
+  overlaps?: Overlap[];
   /** The files for the stock, in the order they are run. */
   files: StockFile[];
   /** The plug or insert file of every inlay, in the order of the list: each is cut from a board of its own. */
-  parts: { stepId: string; built: Built | null; errors: string[]; problems: { line: number; message: string }[] }[];
+  parts: {
+    stepId: string;
+    built: Built | null;
+    errors: string[];
+    problems: { line: number; message: string }[];
+    /** What is worth checking that the simulation on its own board found: the pieces it cuts free. Missing from a core older than it. */
+    checks?: string[];
+  }[];
   steps: TimelineStep[];
   /** The fresh stock, then the stock after each step: height per cell, and whose wood it is in (0 the stock, else a number into `glued`, from 1). Where a cell is in glued-in wood, `unders` has the height of that wood's underside and `floors` the surface it was put on; NaN elsewhere. */
-  snapshots: { heights: Float32Array; owners: Uint8Array; unders: Float32Array; floors: Float32Array }[];
+  snapshots: {
+    heights: Float32Array;
+    owners: Uint8Array;
+    unders: Float32Array;
+    floors: Float32Array;
+    /**
+     * The difference from the parts checked, thinned as `heights`: per cell the worst of its block, positive for wood left and
+     * negative for a cut into a part, mm, NaN off the parts and where nothing is said; and per cell the bits of `AGAINST_BITS` (model/maps.ts).
+     * Empty where no part is checked; missing from an older core.
+     */
+    against?: Float32Array;
+    againstKinds?: Uint8Array;
+  }[];
 }
 
 /** A tool list written for Makera CAM or Makera Studio. */

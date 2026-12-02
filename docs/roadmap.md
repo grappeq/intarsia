@@ -143,6 +143,85 @@ Recorded as limits when version 1 was finished, and not looked at again since.
   chosen region, were planned and not built.
 - Tapered ball-nose bits for deep, steep-walled V inlays.
 
+Found while the 3D work was tried, older than it:
+
+- The pass that finishes a pocket's walls goes down in steps as deep as its tool is wide,
+  and a contour's or a flat inlay's insert's down the wall's whole height at once, or to
+  the tabs' top where there are tabs, while what it takes off the walls, the finishing
+  allowance, is at most a tenth of the tool's diameter: a light cut taken deep. Above
+  that it goes down by the stepdown of the tool's row, never deeper than the tool is
+  wide, and the build says so in a note where that takes more passes. Decided by the
+  owner on 2026-11-30; with the default allowance of 0.1 mm every end mill of 1 mm and
+  wider is as before. Below the tabs' top a contour's last lap still goes down by the
+  stepdown, as roughing does, also where that is deeper than the tool is wide: the one
+  place a finishing lap can, older than this and left. It was first taken for a fault of the passes that clear
+  what a larger tool left, which it is not: those take no more than the stepdown, and the
+  deep moves seen in them go down through air.
+- A V-carve on an outline that rounding to a thousandth of a millimetre breaks gave a
+  different file from run to run and could cut outside the shape. Since 2026-12-01 such
+  an outline is mended or refused with its place, and a build is the same every time.
+  It was seen on shapes made at random, not on a drawing. Left: a hairline cut, at most
+  some 0.06 mm², across a slit or a spike about a thousandth wide; minutes of work on an
+  outline of thousands of long hairs; a middle line with stretches missing, which would
+  leave wood uncut, is not seen by the check; and whether a very fine cluster is refused
+  can go by its place on the grid.
+- A step whose plug cannot be carved gives its pocket's file and shows the plug's error,
+  as before: decided by the owner on 2026-12-01. Holding the pocket back would have
+  stopped exports that work today.
+- Not decided: whether a mended outline or a piece left out for being narrower than a
+  thousandth should be said in a note, where today nothing is said.
+
+## 3D machining from a model
+
+A plan, begun with its trial: [design/3d-plan.md](design/3d-plan.md). It says what in it
+is agreed and what is only proposed, and its checklist is where its progress is kept. A
+stage leaves this list when its lines there are all ticked. In the order proposed:
+
+- Stage 0: a trial read of real STEP files and of a test part, before anything is built
+  on a reader. Done, and the four decisions before stage 1 are taken.
+- Stage 1: a CAD part comes in from its STEP file, is kept, placed in the stock and seen
+  there. Done, for a browser that keeps its own projects.
+- Stage 2: models are kept wherever projects are, in a folder and on a server, synced and
+  swept there. Done.
+- Stage 3: the areas at a part's flat heights, its outline, holes and edges become shapes
+  with heights, and a pocket, a contour, a drilling and a chamfer on them take their
+  heights from the model, each shape cut to its own. Built. What is left of it is the
+  owner's: a first part cut on the machine and measured against the drawing.
+- Stage 4: the stock as cut is checked against the model. Built. Whenever the stock is
+  worked out, it is held against each placed part after every line of the list: wood left
+  and cuts into the part, level and sloped faces apart, the places, each shape of the part
+  cut, partly cut or not, the outline and the ways through by the wood beside them, parts
+  that overlap, and a piece cut free as a check of its own. A cut by a step tied to the
+  model is a check on the step, the card and the file's list, and a cut by a drawn step is
+  said plainly. The part's card says it in a few lines, the stock's 3D view colours it
+  ("Against the model", in the address), the smallest difference said is a setting of the
+  project, and an agent is told it and can draw it. Nothing of it has been tried on the
+  machine. What is left of it is the owner's: the first part cut from a STEP file, held
+  against the stock as it comes out. Cut to the model on sloped and curved faces waits for
+  stage 5.
+- Stages 5 to 7, which can wait or be dropped: what those operations cannot make is
+  cleared "to the model" by levels and finished with a ball end mill.
+- Stage 8: holder and Z travel.
+- Beside these, if it is wanted: adaptive clearing as a pattern of a pocket.
+- After stage 3, wanted by the owner: a chamfer along part of an outline, so that a bevel
+  or a rounding that runs along some of a part's edges and not all the way round is cut.
+  Stage 3 names such an edge on the part's card and does not cut it, since the chamfer
+  goes round whole outlines only.
+- Beside these, if it is missed: "Copy as a drawn shape" on a model's shape, which gives
+  an ordinary shape of its outline to inlay into. An inlay is for drawn shapes and
+  refuses a model's.
+- Beside these, if a part asks for it: "Leave through holes out", a tick on a step that
+  takes the holes right through out of its area and cuts the rim alone. Without it the
+  step round a wide window is cleared across the whole window down to the step's depth,
+  which is wood the window's own cut takes anyway.
+- Left for later there: more than one setup, which covers cutting a part from both sides
+  and an indexed 4th axis.
+
+It reaches into "Toolpaths and checks" above: the shank in its stage 5 and the holder and
+Z travel in stage 8; a finer simulation over a model, and no more of that item, in stage
+7; a tapered ball-nose bit in the tool list and the simulation, but no inlay that cuts
+with one, in stage 6.
+
 ## Further out
 
 From the original requirements' list of what version 1 would not do.

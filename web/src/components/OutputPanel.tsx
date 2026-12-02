@@ -1,15 +1,18 @@
 import { useEffect, useRef } from "react";
 import type { Built, FitCheck, Step, Part, PocketPreview } from "../core/types";
-import { fmt, isInlay, missingFor, missingSettings, partName, partsOf } from "../state/model";
+import { fmt, isInlay, missingFor, missingSettings, partName, partsOf, resolveTool } from "../state/model";
 import { stageMade } from "../state/route";
 import { useApp, useDispatch, type Stage } from "../state/store";
 import { tasks } from "../state/tasks";
-import { generateKey, isCancelled, remakeOutput } from "../state/work";
+import { buildBegins, builtByOutput, generateKey, isCancelled, recordBuilt, remakeOutput } from "../state/work";
 import { downloadText } from "../util/files";
 import { BeforeCut, CheckLines, NoteMarks } from "./BeforeCut";
-import { cleanStatus, fileFacts, formatMinutes } from "./fileStatus";
+import { cleanStatus, fileChecks, fileFacts, formatMinutes } from "./fileStatus";
 import { checkCount } from "./noteKinds";
 import { ProgressLine, Spinner, useTask } from "./Progress";
+import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
+import { useWorkOut } from "./Timeline";
+import { rapidLines } from "../model/rapid";
 
 export { partName, partsOf };
 
@@ -34,15 +37,18 @@ export function useOutput(step: Step) {
   // Any edit since generating may have changed the result.
   const stale = mine !== null && mine.project !== project;
   // What has to be chosen before anything can be made.
-  const missing = missingFor(step) ?? missingSettings(step, [...project.tools, ...tools.filter((t) => !project.tools.some((p) => p.id === t.id))], lists, project);
+  const missing = missingFor(step, project.design, (id) => resolveTool(id, tools, project)) ?? missingSettings(step, [...project.tools, ...tools.filter((t) => !project.tools.some((p) => p.id === t.id))], lists, project);
 
   /** `want`: the stage to show when it is made, in place of the one that says most. */
   const generate = async (want?: Stage) => {
     // Already being made: a second asking does not start it again.
     if (tasks.find(generateKey(step.id))) return;
     try {
+      const begun = buildBegins();
       const out = await remakeOutput(project, step, () => shown.current, (made) => dispatch({ type: "setOutput", output: made }));
       dispatch({ type: "setStage", stage: stageMade(out, want) });
+      // Generated: what the step cuts is recorded, and what it said of changes since is gone from its rows.
+      await recordBuilt(out.project, builtByOutput(out), dispatch, begun);
     } catch (e) {
       // Called off: what there was before is what there is, and nothing went wrong.
       if (!isCancelled(e)) throw e;
@@ -112,6 +118,29 @@ export function GenerateBar({ step, state }: { step: Step; state: OutputState })
   );
 }
 
+/** Said once under a step's files, where its cut is one the stock's list holds against a part and this card does not: where to see it. */
+function NotCheckedHere({ step }: { step: Step }) {
+  const { project, timeline } = useApp();
+  const dispatch = useDispatch();
+  const { busy, workOut } = useWorkOut();
+  if (!needsStockCheck(project, step.id)) return null;
+  const go = () => {
+    const to = stockAtStep(timeline, project, step.id);
+    if (to.work) {
+      dispatch({ type: "setStage", stage: "timeline" });
+      void workOut(to.at);
+    } else stockAtActions(to.at).forEach(dispatch);
+  };
+  return (
+    <p className="hint">
+      Not checked against the part here:{" "}
+      <button type="button" className="link" disabled={busy} onClick={go}>
+        see Stock, step by step
+      </button>
+    </p>
+  );
+}
+
 /** What was generated: each file with its checks, and how the two parts fit. */
 export function Results({ step, state }: { step: Step; state: OutputState }) {
   const { stage } = useApp();
@@ -149,9 +178,11 @@ export function Results({ step, state }: { step: Step; state: OutputState }) {
       {partsOf(step).map((part) => {
         const preview = mine.parts[part];
         return preview ? (
-          <PartCard key={part} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
+          <PartCard key={part} stepId={step.id} name={partName(part, step)} board={boardName(part, step)} preview={preview} stale={stale} shown={stage === part} onShow={() => show(part)} />
         ) : null;
       })}
+
+      <NotCheckedHere step={step} />
 
       {step.task.type === "vcarve" && (mine.fit || mine.fitErrors.length > 0) && (
         <section className="card">
@@ -197,10 +228,13 @@ function boardName(part: Part, step: Step): string {
 }
 
 /** One file as it came out: its checks, its numbers and its download. */
-function PartCard(props: { name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
+function PartCard(props: { stepId: string; name: string; board: string; preview: PocketPreview; stale: boolean; shown: boolean; onShow: () => void }) {
   const { preview, name, board } = props;
+  const { project } = useApp();
+  const rapid = rapidLines(preview.problems, project, props.stepId);
   const { built } = preview;
-  const clean = cleanStatus(checkCount(built.warnings));
+  // The file's own warnings, and what its simulation found.
+  const clean = cleanStatus(checkCount(fileChecks(built.warnings, preview.checks)));
   return (
     <section className="card">
       <header className="card-head">
@@ -215,7 +249,7 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
 
       {preview.problems.length > 0 ? (
         <div className="callout error" role="alert">
-          <p>The simulation found problems. Do not run this file.</p>
+          {rapid.length > 0 ? rapid.map((line) => <p key={line}>{line}</p>) : <p>The simulation found problems. Do not run this file.</p>}
           <ul>
             {preview.problems.map((p) => (
               <li key={`${p.line}${p.message}`}>
@@ -228,13 +262,13 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
         <p className={clean.className}>{clean.text}</p>
       )}
 
-      <FileNotes built={built} />
+      <FileNotes built={built} checks={preview.checks} />
 
       <button className="download" disabled={props.stale} onClick={() => downloadText(built.fileName, built.gcode, "text/plain")}>
         Download {name} file
       </button>
       <p className="hint file-name">
-        {built.fileName}, {built.stats.lines} lines, {fmt(Math.round(built.stats.cuttingLength) / 1000)} m of cutting. Run a new file above the board first: the app comes with no warranty.
+        {built.fileName}, {built.stats.lines} lines, {fmt(Math.round(built.stats.cuttingLength) / 1000)} m of cutting. Run a new file above the stock first: the app comes with no warranty.
       </p>
     </section>
   );
@@ -242,12 +276,13 @@ function PartCard(props: { name: string; board: string; preview: PocketPreview; 
 
 /**
  * What a file asks of whoever runs it, and what is worth knowing about it:
- * what to check, open, then what to do and the notes, as marks.
+ * what to check, open, then what to do and the notes, as marks. `checks`:
+ * what its simulation found worth checking, after its own warnings.
  */
-export function FileNotes({ built }: { built: Built }) {
+export function FileNotes({ built, checks }: { built: Built; checks?: string[] }) {
   return (
     <>
-      <CheckLines texts={built.warnings} />
+      <CheckLines texts={fileChecks(built.warnings, checks)} />
       {(built.before.length > 0 || built.notes.length > 0) && (
         <p className="file-marks">
           <BeforeCut texts={built.before} />

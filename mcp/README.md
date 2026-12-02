@@ -90,8 +90,10 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `project_get` | The stock, the shapes with their ids and places, the steps and what each still lacks |
 | `projects_list`, `project_open`, `project_new`, `project_rename` | The kept projects, and the folders they are filed in |
 | `project_move` | Files a kept project in a folder, or in none |
-| `project_save`, `project_load` | A project as a file on disk |
+| `project_save`, `project_load` | A project as a file on disk, with its 3D models inside |
+| `model_import`, `model_place`, `model_remove` | A STEP file's part in the stock: brought in, moved, turned, stood on another side, made to be one body of a file with several, taken away |
 | `stock_set` | The stock's size, thickness, material and colour |
+| `check_set` | The smallest difference from a 3D part that the check says, 0.01 to 1 mm |
 | `drawing_import` | An SVG or DXF drawing, text or binary, from disk onto the stock; `joinGap` joins wider gaps |
 | `shape_add` | A circle, rectangle, ellipse, polygon or outline |
 | `shapes_move`, `shapes_rotate`, `shapes_scale`, `shapes_mirror`, `shapes_duplicate`, `shapes_remove` | Shapes, by id |
@@ -104,7 +106,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |
 | `gcode_export` | The G-code files written to disk |
-| `drawing_render`, `stock_render` | Pictures: the drawing with shape ids, and the cut wood from above |
+| `drawing_render`, `stock_render` | Pictures: the drawing with shape ids, and the cut wood from above, with `against` the difference from the 3D parts in colour |
 | `view_show` | Turns the page to a view, a step or a stage |
 
 What a command does and takes is in its description, which the agent reads; the commands

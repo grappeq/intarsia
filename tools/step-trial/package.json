@@ -1,0 +1,9 @@
+{
+  "name": "step-trial",
+  "private": true,
+  "type": "module",
+  "description": "The trial of a STEP reader for the 3D plan. Not part of the app.",
+  "dependencies": {
+    "occt-wasm": "5.18.6"
+  }
+}
