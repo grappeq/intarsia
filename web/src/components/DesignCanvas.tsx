@@ -13,7 +13,7 @@ import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
-import { originOf, originPoint, originShort } from "../state/origin";
+import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
 
@@ -793,10 +793,11 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               const [ox, oy] = originPoint(originOf(project.base.origin), width, height, 0);
               const cy = height - oy;
               const o = originOf(project.base.origin);
-              const len = 28 * pixel;
+              const size = markerSizes(pixel);
+              const len = size.arrow;
               // The labels go on the board's side of the point.
               const lx = o.x === "right" ? -1 : 1;
-              const head = 7 * pixel;
+              const head = size.head;
               return (
                 <>
                   <title>{`Work origin: ${originShort(originOf(project.base.origin))}`}</title>
@@ -804,13 +805,13 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
                   <path className="axis-head-x" d={`M${ox + len + head} ${cy}l${-head * 1.4} ${-head * 0.55}v${head * 1.1}Z`} />
                   <path className="axis axis-y" d={`M${ox} ${cy}V${cy - len}`} />
                   <path className="axis-head-y" d={`M${ox} ${cy - len - head}l${-head * 0.55} ${head * 1.4}h${head * 1.1}Z`} />
-                  <text className="label-x" x={o.x === "right" ? ox + len / 2 : ox + len + head * 1.4} y={o.x === "right" ? cy + (o.y === "top" ? 14 : -6) * pixel : cy + 4 * pixel} textAnchor={o.x === "right" ? "middle" : "start"} style={{ fontSize: 11 * pixel }}>
+                  <text className="label-x" x={o.x === "right" ? ox + len / 2 : ox + len + head * 1.4} y={o.x === "right" ? cy + (o.y === "top" ? 14 : -6) * pixel : cy + 4 * pixel} textAnchor={o.x === "right" ? "middle" : "start"} style={{ fontSize: size.font, strokeWidth: size.halo }}>
                     +X
                   </text>
-                  <text className="label-y" x={o.y === "top" ? ox + lx * 8 * pixel : ox} y={o.y === "top" ? cy - len / 2 + 4 * pixel : cy - len - head * 1.4} textAnchor={o.y === "top" ? (lx > 0 ? "start" : "end") : "middle"} style={{ fontSize: 11 * pixel }}>
+                  <text className="label-y" x={o.y === "top" ? ox + lx * 8 * pixel : ox} y={o.y === "top" ? cy - len / 2 + 4 * pixel : cy - len - head * 1.4} textAnchor={o.y === "top" ? (lx > 0 ? "start" : "end") : "middle"} style={{ fontSize: size.font, strokeWidth: size.halo }}>
                     +Y
                   </text>
-                  <circle className="origin-dot" cx={ox} cy={cy} r={6 * pixel} />
+                  <circle className="origin-dot" cx={ox} cy={cy} r={size.dot} />
                 </>
               );
             })()}
