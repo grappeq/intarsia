@@ -2963,6 +2963,15 @@ owner's decisions (c), (d) and (g).
     away from its outline is handed on beside the most.
   - A place now says the shape whose floor it lies on.
   - Overlaps are kept with the maps' key.
+  - Found with the project's test part in the page: a hole 5 mm across right through a
+    counterbore's floor, never cut, read as cut. No wood in a way through under some 5.6
+    mm across could reach 2 mm from its wall, measured along rows and columns, so
+    nothing in it held. The distance is now a straight one, and a way through with no
+    cell farther than 2 mm from its wall, and the part of one that runs on narrower than
+    that past 2 mm from its wide part, as a slot from a window, are judged by their own
+    cells: cut where the stock stands on a quarter of them or less, not cut on three
+    quarters or more, in part between. A wide way's corners stay with its wide part.
+    Holes of 2 to 8 mm and a slot 3 wide are tested untouched, cut and half cut.
 - Known and left, as limits: an overlap is of parts seen from above, whatever their
   heights; a wall is judged only where the stock is, and another part's wood beside it
   holds it like any other wood; the ring of cells along a floor's walls is in no place, so

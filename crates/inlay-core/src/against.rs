@@ -1150,7 +1150,15 @@ pub const MOST_PLACES: usize = 12;
 /// walls, under 2 mm for a bit up to some 13.8 mm. It does not keep a shape
 /// from being cut; and beside a wall, standing wood that reaches no farther
 /// from the part than this, a corner's, a sliver along the wall or a speck,
-/// holds nothing.
+/// holds nothing. Distances to a wall are straight ones, from a cell's
+/// centre to the nearest cell of the part, less half a cell.
+///
+/// Where no wood can reach past the rim, in a way through with no cell
+/// farther than this from its wall, under 4 mm across, or in the part of one
+/// that runs on narrower than that past the rim from its wide part, as a slot
+/// from a window does, that part is judged by its own cells instead: the
+/// share of them the stock is not down to the part's bottom on, cut at
+/// [`SMALL_CUT_SHARE`] or less, not cut at [`NOT_CUT_SHARE`] or more.
 pub const RIM: f64 = 2.0;
 
 /// A shape is cut where wood is left on no more than this share of its own
@@ -1269,8 +1277,9 @@ pub struct Judged {
     pub verdict: Verdict,
     /// The cells it is judged by: an area's own floor, a blind hole's
     /// bottom or cone, an edge's or a surface's own cells, or the wood beside
-    /// a wall, the second and third cell out from it on its open side; a way
-    /// through too narrow for those, its own cells.
+    /// a wall, the second and third cell out from it on its open side; of a
+    /// way through, also the cells of its narrow part, and of one that is
+    /// narrow all of it, those alone (see [`RIM`]).
     pub cells: usize,
     /// The share of them wood stands on, from 0 to 1: wood left over the
     /// part, or beside a wall wood not down to the part's bottom.
@@ -1474,6 +1483,65 @@ pub struct Shape<'a> {
     pub region: &'a Region,
 }
 
+/// The squared distance along a line to the nearest of the places where `f`
+/// is 0, as a parabola's lower envelope (Felzenszwalb and Huttenlocher): `f`
+/// is 0 at a seed and very large elsewhere, or a column's squared distances.
+fn squared_along(f: &[f64]) -> Vec<f64> {
+    let n = f.len();
+    let mut d = vec![0.0; n];
+    if n == 0 {
+        return d;
+    }
+    let (mut v, mut z) = (vec![0usize; n], vec![0.0f64; n + 1]);
+    let mut k = 0;
+    z[0] = f64::NEG_INFINITY;
+    z[1] = f64::INFINITY;
+    let sq = |q: usize| (q * q) as f64;
+    for q in 1..n {
+        let mut s = ((f[q] + sq(q)) - (f[v[k]] + sq(v[k]))) / (2.0 * q as f64 - 2.0 * v[k] as f64);
+        while s <= z[k] {
+            k -= 1;
+            s = ((f[q] + sq(q)) - (f[v[k]] + sq(v[k]))) / (2.0 * q as f64 - 2.0 * v[k] as f64);
+        }
+        k += 1;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = f64::INFINITY;
+    }
+    k = 0;
+    for (q, out) in d.iter_mut().enumerate() {
+        while z[k + 1] < q as f64 {
+            k += 1;
+        }
+        let dq = q as f64 - v[k] as f64;
+        *out = dq * dq + f[v[k]];
+    }
+    d
+}
+
+/// For each cell of a window `w` cells wide, the straight distance from its
+/// centre to the centre of the nearest cell of `seed`, in cells: very large
+/// where there is none.
+fn straight_from(seed: &[bool], w: usize) -> Vec<f32> {
+    let h = seed.len() / w.max(1);
+    let far = 1e12;
+    let mut f: Vec<f64> = seed.iter().map(|&s| if s { 0.0 } else { far }).collect();
+    let mut line = Vec::with_capacity(w.max(h));
+    for i in 0..w {
+        line.clear();
+        line.extend((0..h).map(|j| f[j * w + i]));
+        for (j, d) in squared_along(&line).into_iter().enumerate() {
+            f[j * w + i] = d;
+        }
+    }
+    for j in 0..h {
+        let row = &mut f[j * w..(j + 1) * w];
+        let done = squared_along(row);
+        row.copy_from_slice(&done);
+    }
+    f.into_iter().map(|d| d.sqrt() as f32).collect()
+}
+
 /// What lies round a part on the grid, for its walls: over its window and
 /// `reach` cells more each way, how far each cell off the part is from it,
 /// side to side or corner to corner, up to `reach` + 1.
@@ -1481,6 +1549,9 @@ struct Beside {
     window: Window,
     reach: u16,
     near: Vec<u16>,
+    /// The straight distance from each cell's centre to the centre of the
+    /// part's nearest cell, in cells.
+    straight: Vec<f32>,
     through: Vec<bool>,
 }
 
@@ -1542,7 +1613,15 @@ impl Beside {
                 }
             }
         }
-        Beside { window, reach, near, through }
+        let on_part: Vec<bool> = near.iter().map(|&n| n == 0).collect();
+        let straight = straight_from(&on_part, ew);
+        Beside {
+            window,
+            reach,
+            near,
+            straight,
+            through,
+        }
     }
 }
 
@@ -1721,16 +1800,56 @@ fn judge_wall(
     };
     let (lw, lh) = (columns.len(), rows.len());
     let (lx0, ly0) = (x0 + columns.start, y0 + rows.start);
+    let local = |i: usize, j: usize| (j - rows.start) * lw + i - columns.start;
+    // Farther from the part than the rim, by the straight distance from its
+    // wall: half a cell less than from the centre of its nearest cell.
+    let beyond_rim = |i: usize, j: usize| (beside.straight[j * w + i] as f64 - 0.5) * grid.cell > RIM;
+    // A way through's own cells, and of them those in its wide part: within
+    // the rim of a cell farther than the rim from its wall. The rest is
+    // narrow, where no wood can reach past the rim: judged by its own cells.
+    let mut own = vec![false; lw * lh];
+    let mut wide = vec![!outline; lw * lh];
+    if !outline {
+        let mut core = vec![false; lw * lh];
+        for j in rows.clone() {
+            for i in columns.clone() {
+                let k = j * w + i;
+                if beside.through[k] && in_shape(x0 + i, y0 + j) {
+                    own[local(i, j)] = true;
+                    core[local(i, j)] = beyond_rim(i, j);
+                }
+            }
+        }
+        let from_core = straight_from(&core, lw.max(1));
+        for (l, wide) in wide.iter_mut().enumerate() {
+            *wide = own[l] && (from_core[l] as f64 * grid.cell) <= RIM + grid.cell / 2.0;
+        }
+        // What is left of a wide way through is narrow only where it goes on
+        // past the rim from its wide part, as a slot does from a window: the
+        // corners a circle of the rim's radius does not reach are the wide
+        // part's own.
+        if wide.iter().any(|&w| w) {
+            let rest: Vec<bool> = own.iter().zip(&wide).map(|(&o, &w)| o && !w).collect();
+            let from_wide = straight_from(&wide, lw.max(1));
+            for group in groups(&rest, lw.max(1), false) {
+                if !group.iter().any(|&l| from_wide[l] as f64 * grid.cell > RIM) {
+                    for l in group {
+                        wide[l] = true;
+                    }
+                }
+            }
+        }
+    }
     // On its open side, off the part: outside it for the outline, in the
-    // way through for a way through; within the reach looked at.
+    // wide part of the way through for a way through; within the reach
+    // looked at.
     let open_at = |i: usize, j: usize| {
         let k = j * w + i;
         let near = beside.near[k];
-        near >= 1 && near <= beside.reach && if outline { !beside.through[k] } else { beside.through[k] && in_shape(x0 + i, y0 + j) }
+        near >= 1 && near <= beside.reach && if outline { !beside.through[k] } else { wide[local(i, j)] }
     };
     // The standing wood on the open side, and which of it goes on, side to
     // side, to farther from the part than the rim: what can hold the part.
-    let rim = (RIM / grid.cell).ceil() as u16;
     let mut standing = vec![false; lw * lh];
     for j in rows.clone() {
         for i in columns.clone() {
@@ -1741,10 +1860,7 @@ fn judge_wall(
     }
     let mut holds = vec![false; lw * lh];
     for group in groups(&standing, lw, false) {
-        let far = group.iter().any(|&k| {
-            let (i, j) = (columns.start + k % lw, rows.start + k / lw);
-            beside.near[j * w + i] > rim
-        });
+        let far = group.iter().any(|&k| beyond_rim(columns.start + k % lw, rows.start + k / lw));
         if far {
             for k in group {
                 holds[k] = true;
@@ -1781,27 +1897,37 @@ fn judge_wall(
             Verdict::InPart
         }
     };
-    if cells == 0 && !outline {
-        // Too narrow for wood beside its wall: its own cells, all down or not.
-        let (mut own, mut standing) = (0usize, 0usize);
-        if let Some((m, mask)) = mask {
-            for j in 0..m.h {
-                for i in 0..m.w {
-                    let (ix, iy) = (m.x0 + i, m.y0 + j);
-                    let inside = ix >= x0 && iy >= y0 && ix < x0 + w && iy < y0 + h;
-                    if mask[j * m.w + i] && inside && beside.through[(iy - y0) * w + ix - x0] {
-                        own += 1;
-                        standing += !down(stock.at(ix, iy)) as usize;
-                    }
-                }
+    // The narrow part of a way through, by its own cells: the share of
+    // them the stock is not down to the part's bottom on, with the limits of
+    // a small shape.
+    let (mut narrow, mut narrow_standing) = (0usize, 0usize);
+    for j in rows.clone() {
+        for i in columns.clone() {
+            let l = local(i, j);
+            if own[l] && !wide[l] {
+                narrow += 1;
+                narrow_standing += !down(stock.at(x0 + i, y0 + j)) as usize;
             }
         }
+    }
+    let narrow_verdict = (narrow > 0).then(|| {
+        let share = narrow_standing as f64 / narrow as f64;
+        if share >= NOT_CUT_SHARE {
+            Verdict::NotCut
+        } else if share <= SMALL_CUT_SHARE {
+            Verdict::Cut
+        } else {
+            Verdict::InPart
+        }
+    });
+    if cells == 0 && !outline {
+        // All of it narrow: its own cells alone.
         return Judged {
             shape: shape.id,
             kind: shape.feature.kind,
-            verdict: verdict_of(own, standing),
-            cells: own,
-            share: if own > 0 { rounded(standing as f64 / own as f64, 4) } else { 0.0 },
+            verdict: narrow_verdict.unwrap_or(Verdict::NoCells),
+            cells: narrow,
+            share: if narrow > 0 { rounded(narrow_standing as f64 / narrow as f64, 4) } else { 0.0 },
             share_inside: None,
             share_whole: None,
             most: None,
@@ -1827,12 +1953,19 @@ fn judge_wall(
             middle_of(&cells, grid)
         })
         .collect();
+    // A way through with a wide part and a narrow one: the two together.
+    let verdict = match (verdict_of(cells, held_cells), narrow_verdict) {
+        (wall, None) => wall,
+        (wall, Some(narrow)) if wall == narrow => wall,
+        _ => Verdict::InPart,
+    };
+    let (judged, standing) = (cells + narrow, held_cells + narrow_standing);
     Judged {
         shape: shape.id,
         kind: shape.feature.kind,
-        verdict: verdict_of(cells, held_cells),
-        cells,
-        share: if cells > 0 { rounded(held_cells as f64 / cells as f64, 4) } else { 0.0 },
+        verdict,
+        cells: judged,
+        share: if judged > 0 { rounded(standing as f64 / judged as f64, 4) } else { 0.0 },
         share_inside: None,
         share_whole: None,
         most: None,
@@ -2387,6 +2520,138 @@ mod tests {
         assert_eq!(wall.at.len(), 1);
         assert!((wall.standing - 1.0).abs() < 1e-4, "{wall:?}");
         assert_eq!(wall.length, 36.0);
+    }
+
+    /// A round plate of radius 20, 10 high, with a hole of radius `r` right
+    /// through it, or, with `bore`, through the floor of a blind counterbore
+    /// of radius 5 whose floor is 4 below the top.
+    fn round_plate_with_hole(r: f64, bore: bool) -> Vec<Triangle> {
+        use crate::geom::fixtures::circle;
+        let (plate, wide, narrow) = (circle(0.0, 0.0, 20.0, 64), circle(0.0, 0.0, 5.0, 64), circle(0.0, 0.0, r, 64));
+        let mut part = band(&plate, 10.0, &plate, 0.0);
+        if bore {
+            part.extend(band(&plate, 10.0, &wide, 10.0));
+            part.extend(band(&wide, 10.0, &wide, 6.0));
+            part.extend(band(&wide, 6.0, &narrow, 6.0));
+            part.extend(band(&narrow, 6.0, &narrow, 0.0));
+        } else {
+            part.extend(band(&plate, 10.0, &narrow, 10.0));
+            part.extend(band(&narrow, 10.0, &narrow, 0.0));
+        }
+        part.extend(inside_out(&band(&plate, 0.0, &narrow, 0.0)));
+        part
+    }
+
+    /// A way through as it is judged: the hole of `part` placed at (5, 5) on
+    /// cells of 0.1, its centre at (25, 25), with the stock untouched over it
+    /// (at the part's top, 8 below the surface), and down to the bottom where
+    /// `cut` says, by a point's distance from the centre.
+    fn hole_judged(part: &[Triangle], shape: &Region, cut: impl Fn(f64) -> bool) -> Judged {
+        let grid = grid(0.1, 50.0, 50.0);
+        let map = ModelMap::new(part, &at([5.0, 5.0]), grid, THICK).unwrap();
+        let mut stock = cut_to_the_part(&map, -8.0);
+        for (ix, iy, cell) in map.cells() {
+            let [x, y] = grid.centre(ix, iy);
+            if cell.top.is_none() && cut((x - 25.0).hypot(y - 25.0)) {
+                stock.z[iy * stock.nx + ix] = -18.2;
+            }
+        }
+        judged(&stock, &map, &feature(FeatureKind::Area, 0.0), shape)
+    }
+
+    #[test]
+    fn a_hole_right_through_a_counterbores_floor_untouched_is_not_cut_and_drilled_is_cut() {
+        use crate::geom::fixtures::circle;
+        let part = round_plate_with_hole(2.5, true);
+        let hole = Region::new(circle(25.0, 25.0, 2.5, 64));
+        let untouched = hole_judged(&part, &hole, |_| false);
+        assert_eq!(untouched.verdict, Verdict::NotCut, "{untouched:?}");
+        let drilled = hole_judged(&part, &hole, |_| true);
+        assert_eq!(drilled.verdict, Verdict::Cut, "{drilled:?}");
+        // Bored round inside by a bit of 1.5: a pin of wood 2 wide stands
+        // free in it. Its wall is free all round: the pin is a piece cut free,
+        // which the list says on the step, and holds nothing.
+        let pin = hole_judged(&part, &hole, |d| d > 1.0);
+        assert_eq!(pin.verdict, Verdict::Cut, "{pin:?}");
+    }
+
+    #[test]
+    fn round_holes_right_through_a_plate_untouched_are_not_cut_and_drilled_are_cut() {
+        use crate::geom::fixtures::circle;
+        for diameter in [2.0, 3.0, 4.0, 6.0, 8.0] {
+            let r = diameter / 2.0;
+            let part = round_plate_with_hole(r, false);
+            let hole = Region::new(circle(25.0, 25.0, r, 64));
+            let untouched = hole_judged(&part, &hole, |_| false);
+            assert_eq!(untouched.verdict, Verdict::NotCut, "Ø{diameter}: {untouched:?}");
+            let drilled = hole_judged(&part, &hole, |_| true);
+            assert_eq!(drilled.verdict, Verdict::Cut, "Ø{diameter}: {drilled:?}");
+        }
+    }
+
+    #[test]
+    fn a_slot_3_wide_and_30_long_is_not_cut_in_part_or_cut_by_its_own_cells() {
+        // A plate 40 by 30 at (1, 1) with a slot from (5, 13) to (35, 16).
+        let grid = grid(0.1, 50.0, 40.0);
+        let mut part = Vec::new();
+        for piece in [rect(0.0, 0.0, 40.0, 13.0), rect(0.0, 16.0, 40.0, 30.0), rect(0.0, 13.0, 5.0, 16.0), rect(35.0, 13.0, 40.0, 16.0)] {
+            part.extend(cap(&piece, 10.0));
+            part.extend(cap_down(&piece, 0.0));
+        }
+        let map = ModelMap::new(&part, &at([1.0, 1.0]), grid, THICK).unwrap();
+        let slot = Region::new(rect(6.0, 14.0, 36.0, 17.0));
+        let way = feature(FeatureKind::Area, 0.0);
+        let cut_to = |upto: f64| {
+            let mut stock = cut_to_the_part(&map, -8.0);
+            for (ix, iy, cell) in map.cells() {
+                if cell.top.is_none() && grid.centre(ix, iy)[0] < upto {
+                    stock.z[iy * stock.nx + ix] = -18.2;
+                }
+            }
+            judged(&stock, &map, &way, &slot)
+        };
+        assert_eq!(cut_to(0.0).verdict, Verdict::NotCut, "{:?}", cut_to(0.0));
+        assert_eq!(cut_to(21.0).verdict, Verdict::InPart, "{:?}", cut_to(21.0));
+        assert_eq!(cut_to(50.0).verdict, Verdict::Cut, "{:?}", cut_to(50.0));
+    }
+
+    #[test]
+    fn a_way_through_with_a_wide_part_and_a_narrow_slot_judges_the_slot_by_its_own_cells() {
+        // A plate 50 by 30 at (1, 1) with a window 10 by 10 and a slot 2 wide
+        // running 15 on from it.
+        let grid = grid(0.1, 60.0, 40.0);
+        let mut part = Vec::new();
+        for piece in [
+            rect(0.0, 0.0, 50.0, 8.0),
+            rect(0.0, 18.0, 50.0, 30.0),
+            rect(0.0, 8.0, 10.0, 18.0),
+            rect(20.0, 8.0, 50.0, 12.0),
+            rect(20.0, 14.0, 50.0, 18.0),
+            rect(35.0, 12.0, 50.0, 14.0),
+        ] {
+            part.extend(cap(&piece, 10.0));
+            part.extend(cap_down(&piece, 0.0));
+        }
+        let map = ModelMap::new(&part, &at([1.0, 1.0]), grid, THICK).unwrap();
+        let ring: Vec<crate::geom::Point> = [[10.0, 8.0], [20.0, 8.0], [20.0, 12.0], [35.0, 12.0], [35.0, 14.0], [20.0, 14.0], [20.0, 18.0], [10.0, 18.0]]
+            .iter()
+            .map(|q| [q[0] + 1.0, q[1] + 1.0])
+            .collect();
+        let way = Region::new(ring);
+        let through = feature(FeatureKind::Area, 0.0);
+        let cut_to = |upto: f64| {
+            let mut stock = cut_to_the_part(&map, -8.0);
+            for (ix, iy, cell) in map.cells() {
+                if cell.top.is_none() && grid.centre(ix, iy)[0] < upto {
+                    stock.z[iy * stock.nx + ix] = -18.2;
+                }
+            }
+            judged(&stock, &map, &through, &way)
+        };
+        // The window cleared and the slot not: in part; both: cut; neither: not cut.
+        assert_eq!(cut_to(21.0).verdict, Verdict::InPart, "{:?}", cut_to(21.0));
+        assert_eq!(cut_to(60.0).verdict, Verdict::Cut, "{:?}", cut_to(60.0));
+        assert_eq!(cut_to(0.0).verdict, Verdict::NotCut, "{:?}", cut_to(0.0));
     }
 
     #[test]

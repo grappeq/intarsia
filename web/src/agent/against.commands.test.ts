@@ -220,16 +220,26 @@ describe("stock_render", () => {
     expect(said.images[0].label).toBe("From above: the stock after \"Engrave\", as simulated.");
   });
 
-  it("tells how the stock differs from each part at the end, and what it holds over each at the point", async () => {
+  it("tells at the end of the list how the stock differs from each part once, and what the last step itself took, under a name that says so", async () => {
     const said = await render();
     expect(said.againstModels).toHaveLength(1);
     expect(said.againstMeaning).toContain("of the end of the list");
     expect("againstModelsNote" in said).toBe(false);
+    // Not the same numbers twice.
+    expect("heldAtThisPoint" in said).toBe(false);
+    expect(said.lastStepTook).toEqual([{ model: 1, name: "bracket.step", step: "Engrave", tookOutOfThePart: { most: 0.2, at: [10.123, 20], area: 12.5 }, thisStepIsTiedToTheModel: false }]);
+  });
+
+  it("tells at an earlier point what the stock holds over each part there, as it did", async () => {
+    mocks.result = stock([partOf()], { steps: [stock([]).steps[0], { ...stock([]).steps[0], stepId: "s2" }] as never, snapshots: [...stock([]).snapshots, ...stock([]).snapshots.slice(1)] as never });
+    const said = await run(app(), "stock_render", { at: 1 });
+    expect("lastStepTook" in said).toBe(false);
     expect(said.heldAtThisPoint).toEqual([
       { model: 1, name: "bracket.step", says: "the stock stands up to 0.2 mm below the part; this step took up to 0.2 mm out of the part; wood left up to 0.3 mm", left: { most: 0.3, at: [10.123, 20], area: 12.5 }, leftSloped: null, cutInto: { most: 0.2, at: [10.123, 20], area: 12.5 }, cutIntoByThisStep: { most: 0.2, at: [10.123, 20], area: 12.5 }, thisStepIsTiedToTheModel: false },
     ]);
     // The fresh stock has no step to say it of.
     expect("heldAtThisPoint" in (await render({ at: 0 }))).toBe(false);
+    expect("lastStepTook" in (await render({ at: 0 }))).toBe(false);
   });
 
   it("gives the numbers of the end of the list with a picture of the end only: a picture of another point has its own and says where the rest is", async () => {
@@ -468,10 +478,37 @@ describe("what an agent can misread", () => {
     expect(p.says).toBe("the part has no cells on the stock to compare");
   });
 
-  it("names the other part of an overlap from the check's list first, as the step's part is", async () => {
-    mocks.result = stock([partOf(), partOf({ model: 2, name: "wedge (as the check names it)" })], { overlaps: [{ models: [1, 2], area: 3, at: [1, 2], cells: 4 }] });
+  it("names the other part of an overlap as the project names it, as every part is named in an answer", async () => {
+    mocks.result = stock([partOf(), partOf({ model: 2, name: "wedge.step" })], { overlaps: [{ models: [1, 2], area: 3, at: [1, 2], cells: 4 }] });
     const said = await run(app(), "timeline_build");
-    expect(said.againstModels[0].overlaps[0].name).toBe("wedge (as the check names it)");
+    expect(said.againstModels[0].overlaps[0].name).toBe("wedge.step");
+    expect(said.againstModels[1].overlaps[0].name).toBe("bracket.step");
+  });
+
+  it("tells two parts of one name apart by where each lies, in every line that names one", async () => {
+    const twin: PlacedModel = { ...part, id: 2, at: [50, 30] };
+    const one: PlacedModel = { ...part, at: [20.04, 60] };
+    mocks.result = stock([partOf({ tied: { ...found(0.2), stepId: "s1" } }), partOf({ model: 2, name: "bracket.step" })], {
+      overlaps: [{ models: [1, 2], area: 3, at: [1, 2], cells: 4 }],
+      steps: [{ ...stock([]).steps[0], against: [{ model: 1, held: { left: null, leftSloped: null, cutInto: null }, cutInto: null }, { model: 2, held: { left: null, leftSloped: null, cutInto: null }, cutInto: null }] }] as never,
+    });
+    const said = await run(app([one, twin]), "timeline_build");
+    const first = 'bracket.step, the one 20 mm from the left, 60 mm from the front';
+    const second = 'bracket.step, the one 50 mm from the left, 30 mm from the front';
+    expect(said.againstModels.map((m: { name: string }) => m.name)).toEqual([first, second]);
+    expect(said.againstModels[0].overlaps[0].name).toBe(second);
+    expect(said.againstModels[1].overlaps[0].name).toBe(first);
+    const picture = await run(app([one, twin]), "stock_render", {});
+    expect(picture.lastStepTook.map((m: { name: string }) => m.name)).toEqual([first, second]);
+    mocks.result = stock([partOf(), partOf({ model: 2 })], { overlaps: [{ models: [1, 2], area: 3, at: [1, 2], cells: 4 }], steps: [{ ...stock([]).steps[0], against: [1, 2].map((model) => ({ model, held: { left: null, leftSloped: null, cutInto: null }, cutInto: null })) }, { ...stock([]).steps[0], stepId: "s2" }] as never, snapshots: [...stock([]).snapshots, ...stock([]).snapshots.slice(1)] as never });
+    const middle = await run(app([one, twin]), "stock_render", { at: 1 });
+    expect(middle.heldAtThisPoint.map((m: { name: string }) => m.name)).toEqual([first, second]);
+  });
+
+  it("names parts of names of their own as it did", async () => {
+    mocks.result = stock([partOf(), partOf({ model: 2, name: "wedge.step" })], { overlaps: [{ models: [1, 2], area: 3, at: [1, 2], cells: 4 }] });
+    const said = await run(app(), "timeline_build");
+    expect(said.againstModels[0].name).toBe("bracket.step");
   });
 
   it("bounds the overlaps told", async () => {

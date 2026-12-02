@@ -343,6 +343,19 @@ describe("parts that overlap, in one line", () => {
     expect(line.title).toContain('"Wedge", about 4.0 mm²');
   });
 
+  it("tells two parts of one name apart by where each lies, on the card and on hover", () => {
+    const twins = { ...project, design: { models: [{ ...model, name: "test-part.step", at: [50, 30] }, { ...other, name: "test-part.step", at: [120.04, 30.26] }] } } as unknown as Project;
+    const r = result(both, { overlaps: [overlap] });
+    const line = lines(cardOf(worked(r, twins), twins, model))[0];
+    expect(line.text).toBe('Overlaps "test-part.step", the one 120 mm from the left, 30.3 mm from the front: 30.5 mm²');
+    expect(line.title).toContain('"test-part.step", the one 120 mm from the left, 30.3 mm from the front, about 30.5 mm²');
+    expect(lines(cardOf(worked(r, twins), twins, other))[0].text).toBe('Overlaps "test-part.step", the one 50 mm from the left, 30 mm from the front: 30.5 mm²');
+    // Three parts, two of one name: only those that share are told by place.
+    const three = { ...project, design: { models: [...(twins.design!.models ?? []), { id: 3, name: "Wedge", at: [1, 1] }] } } as unknown as Project;
+    const more = result(both, { overlaps: [{ ...overlap, models: [1, 3] }] });
+    expect(lines(cardOf(worked(more, three), three, model))[0].text).toBe('Overlaps "Wedge": 30.5 mm²');
+  });
+
   it("is on neither where the parts do not overlap, or the older core does not say", () => {
     expect(texts(cardOf(worked(result(both)), project, model))).toEqual(["The stock is as the model has it"]);
     expect(texts(cardOf(worked(result(both, { overlaps: [{ ...overlap, models: [2, 3] }] })), project, model))).toEqual(["The stock is as the model has it"]);
