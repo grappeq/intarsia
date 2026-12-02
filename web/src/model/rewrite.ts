@@ -99,3 +99,17 @@ export function writtenNotice(written: Written, name: string, asked: Asked): { k
   const what = asked === "side" ? "side not changed" : asked === "body" ? "body not changed" : "shapes not written";
   return written.how === "failed" ? { kind: "error", text: `${name}: ${what}. ${written.why}` } : { kind: "info", text: `${name}: ${what}; the part changed meanwhile.` };
 }
+
+/**
+ * The notice for shapes written anew that left shapes a step uses lost, which it had not lost before: as when a part is turned about
+ * X or Y, which gives its shapes other keys, so that a step's shapes are not found again. Only shapes that a step of the project
+ * uses once the shapes are written count: `used` are the shapes the steps hold then, `before` the part's shapes lost already.
+ * Null where none was newly lost. It goes with an undo of the change.
+ */
+export function lostNotice(written: Written, name: string, asked: Asked, before: readonly number[], used: readonly number[]): { kind: "info"; text: string; untilUndo: true } | null {
+  if (written.how !== "written") return null;
+  const lost = written.lost.filter((id) => !before.includes(id) && used.includes(id)).length;
+  if (lost === 0) return null;
+  const undo = asked === "side" ? "Undo turns it back." : "Undo puts it back.";
+  return { kind: "info", text: `"${name}": ${lost} shape${lost === 1 ? " a step uses is" : "s steps use are"} lost. ${undo}`, untilUndo: true };
+}

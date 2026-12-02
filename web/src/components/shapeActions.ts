@@ -1,7 +1,7 @@
 import type { Design, Project } from "../core/types";
 import { emptiedSteps, heldByPart, keepOnly, moveToLayer } from "../state/arrange";
 import { addLayer, layerOf, shapesOn } from "../state/layers";
-import { copySelection, deleteQuestion, deleteSelection, partsIn, selectionWords } from "../state/arrangeParts";
+import { copySelection, deleteRefused, partsIn, planDelete, selectionWords } from "../state/arrangeParts";
 import { useApp, useDispatch } from "../state/store";
 
 /** Board left around the shapes that are kept by "Keep only", mm. */
@@ -30,13 +30,15 @@ export function useShapeActions(design: Design) {
   const drawn = design.regions.filter((r) => !held(r));
   const everything = selection.length === drawn.length && !(none && parts > 0);
 
+  // Delete is refused only where nothing would be left on the stock, and then says why.
+  const refused = project.design ? deleteRefused(project.design, selection, partIds) : null;
   const remove = () => {
-    if (nothing) return;
-    if (everything) return say("This would leave the stock without shapes. To start over, replace the drawing.");
+    const plan = planDelete(project, selection, partIds);
+    if (!plan) return;
+    if ("refused" in plan) return say(plan.refused);
     // One question for all of it, where a step uses what goes.
-    const asked = deleteQuestion(project, selection, partIds);
-    if (asked && !confirm(asked)) return;
-    editProject((p) => deleteSelection(p, selection, partIds));
+    if (plan.ask && !confirm(plan.ask)) return;
+    editProject(plan.update);
   };
 
   /** Copies the selection beside it, the copy then selected: a part's copy is a second placing of its STEP file, with its own shapes. */
@@ -88,5 +90,5 @@ export function useShapeActions(design: Design) {
   const chosen = new Set(selection);
   const selectedOn = new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf));
 
-  return { none, nothing, count, everything, parts, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
+  return { none, nothing, count, everything, refused, parts, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
 }

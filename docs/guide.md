@@ -795,15 +795,53 @@ click adds a shape to it or takes it away.
 
 A STEP file (`.step`, `.stp`) brought onto the stock is a part to be cut out of it: drop it
 on the window, or choose it where drawings are added. It is stood on its thinnest side in
-the middle of the stock, and **3D models** in the panel moves it, turns it, lifts it off
-the bottom and stands it on another side. The part brings its **shapes**, worked out from
-the model, on a locked layer named after it: the area at each flat height with what is
+the middle of the stock, on the bottom. The part brings its **shapes**, worked out from
+the model, on a layer of its own named after it: the area at each flat height with what is
 deeper inside it, each way right through as a shape of its own, and the outline. An area
 that runs out to the side of the part runs on past it into the waste, by the widest end
-mill of your tool list and 1 mm, at least 6 mm. The shapes move with the part and cannot
-be changed by hand. A part's card says how many it has; **Write the shapes anew**, among its buttons,
-is for when the tool list has changed or a project from before had none. **Add a part…**,
-at the head of **3D models**, brings another STEP file.
+mill of your tool list and 1 mm, at least 6 mm. The shapes go with the part and cannot
+be changed one by one. **Add a part…**, at the head of **3D models**, brings another STEP file.
+
+#### Placing a part
+
+A part is placed under **Edit**, as drawn shapes are. A click on any of its shapes, its
+outline or its name selects the whole part: one box, its name and size beside it, and no
+handles, since a part keeps its size. Shift-click and a box dragged round it add it to
+what is selected, and a selection may hold parts and drawn shapes together; Ctrl+A takes
+the parts too. **Select it in the drawing** on a part's card does the same, and shows the
+part's layer first where it is hidden. On the drawing a part whose layer is hidden is not
+selected.
+
+- **Moving**: drag it, or nudge it with the arrow keys. **X** and **Y** are of the point of
+  the selection's box chosen in the 3 by 3 grid. **Z** is the part's height in the stock,
+  0 at the stock's top and less below it, of its top, middle or bottom as its own three
+  points choose: a part on the bottom of 12 mm stock is at Z −12 of its bottom. A part
+  goes no lower than the bottom. **W**, **H** and **Tall** are shown and not typed.
+- **Turning** reads *about X, Y and Z*. About Z a part turns by quarter turns or by the
+  angle typed, alone or with drawn shapes, which then stay where they lie on it. About X
+  and Y one part alone turns by quarter turns, and its shapes are worked out anew; a step
+  that held one of them may then find it lost, which a notice says, and undo turns it back.
+  What stays put is the chosen point of the box, and for X and Y the chosen point of the
+  part's height too, but a part that stands on the stock's bottom stands on it after. A
+  lifted part that a turn would put under the bottom is held on the bottom, and stays there
+  after: four turns bring a part back to where it began only where none of them held it.
+- **Flush with the stock's top** puts each part's top at Z 0; **Sit on the stock's
+  bottom** stands it on the bottom. Each is greyed where it is so already. The centre
+  buttons centre the whole selection.
+- **Copy beside** (Ctrl+D) places the same STEP file again beside it, with its own shapes
+  on its own layer; **Delete** takes the part away with its shapes, asking first where a
+  step uses them. Delete is refused only where it would leave nothing on the stock.
+- **Its file ▾**, with one part alone selected, holds **New version of the file…**,
+  **Write the shapes anew** (for when the tool list has changed or a project from before
+  had none), and the choice of body where the file has several.
+
+Mirror, scale, the size fields and **Keep only** are greyed while a part is in the
+selection, and turning about X and Y while it holds more than one part or drawn shapes,
+while the STEP file is not read, and while the shapes are being written: the title says
+why. The part's card in **3D models** says its name and size, where it lies in one line,
+how many shapes it has, its marks and what the stock came to for it. In **Layers** a
+part's row is the part: hide or show it there, and in Edit a click on its name selects it,
+showing it first where it is hidden.
 
 Click a part's shapes into a pocket, a contour, a chamfer or a drilling, or select them
 and choose the operation: the step then takes its **depths from the part**. Each shape
@@ -856,7 +894,7 @@ What is refused, with a line at the top:
 - a part's shapes and drawn shapes in one step, whichever comes first;
 - a part's shape in an inlay, which is for drawn shapes: draw the inlay over the part, as
   on any stock;
-- a shape the part no longer has after it was stood on another side or made another body:
+- a shape the part no longer has after it was turned about X or Y or made another body:
   its row says "lost", and **Take lost shapes out** takes them out of the step; until
   then, and while a shape of a part that is gone is in it, the step cannot be generated.
 
@@ -872,7 +910,7 @@ as a shape is said on the part's card in a word or two, the sentences when you p
 it: a hole that opens downward under the part or lies closed inside it ("1 hole not
 reached"), one whose bottom it cannot tell, and faces it set aside. A part whose shapes
 were written before holes were told apart says "Holes not told apart": **Write the shapes
-anew** tells them, and a step keeps the holes it holds.
+anew**, under **Its file**, tells them, and a step keeps the holes it holds.
 
 A level edge bevelled or rounded all the way round is a shape of its own, an **edge**, named
 with its bevel's width and the included angle of the V-bit that cuts it, or its rounding's
@@ -885,7 +923,7 @@ card names what it cannot give: an
 edge bevelled along part of its length ("2 bevels along part of an edge: not cut"), which no chamfer cuts; the area of
 faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 sloped faces: not cut by this app yet"), which this version of the app does not cut.
 
-**New version of the file…** on a part's card brings a changed STEP file of it. The part
+**New version of the file…**, under **Its file** with the part selected in Edit, brings a changed STEP file of it. The part
 keeps its side up, turn, lift and body, and is placed so that the file's origin stays where
 it was on the stock; where the new file has no such body, the part is all of it, and the
 notice says so. Its shapes are worked out anew and matched to the old ones: a shape found

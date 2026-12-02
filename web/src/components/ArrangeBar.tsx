@@ -4,6 +4,7 @@ import { mirrorOnBoard, stretchOnBoard } from "../state/arrange";
 import {
   ALREADY,
   alignHolds,
+  greyedName,
   centreSelection,
   flushWithTop,
   moveSelection,
@@ -19,6 +20,7 @@ import {
   type ZRef,
 } from "../state/arrangeParts";
 import { usePartFile } from "./partFile";
+import { inDrawing } from "../model/place";
 import { PartFileMenu } from "./PartFileMenu";
 import { hasPart } from "../model/choices";
 import { DRAW_LIMITS, type DrawTool } from "../state/shapes";
@@ -118,8 +120,8 @@ export function ArrangeBar({ design }: { design: Design }) {
   // Where the bar is narrow, turning by an angle and scaling by a percentage wait behind a button.
   const [more, setMore] = useState(false);
 
-  const edit = (update: (d: Design) => Design, tag?: string) =>
-    dispatch({ type: "editDrawing", tag, at: Date.now(), update: (p) => (p.design ? { ...p, design: update(p.design) } : p) });
+  // A change that changes nothing, such as a Z the part cannot go to, is no step to undo.
+  const edit = (update: (d: Design) => Design, tag?: string) => dispatch({ type: "editDrawing", tag, at: Date.now(), update: (p) => inDrawing(p, update) });
 
   // The parts selected that are in the drawing, and what they grey of the bar.
   const parts = partsIn(design, selectedParts).map((model) => model.id);
@@ -146,7 +148,7 @@ export function ArrangeBar({ design }: { design: Design }) {
   const resize = (fx: number, fy: number) => {
     if (box && parts.length === 0) edit((d) => stretchOnBoard(d, selection, fx, fy, at));
   };
-  const { count, everything, remove, duplicate, keep } = useShapeActions(design);
+  const { count, everything, refused, remove, duplicate, keep } = useShapeActions(design);
   const none = selection.length === 0;
   const z = selectionZ(design, parts, thickness, zRef);
   const tall = selectionTall(design, parts);
@@ -219,7 +221,7 @@ export function ArrangeBar({ design }: { design: Design }) {
 
   /** A button of the bar. Greyed for `why`, it says why on hover in place of what it does. */
   const tool = (icon: ToolIconName, label: string, onClick: () => void, off = none, extra = "", why?: string | null) => (
-    <button type="button" className={`tool${extra}`} disabled={off || !!why} onClick={onClick} aria-label={label} title={why ?? label}>
+    <button type="button" className={`tool${extra}`} disabled={off || !!why} onClick={onClick} aria-label={greyedName(label, why)} title={why ?? label}>
       <ToolIcon name={icon} />
     </button>
   );
@@ -285,7 +287,7 @@ export function ArrangeBar({ design }: { design: Design }) {
           <MoveToLayerButton design={design} />
           {tool("copy", "Copy beside (Ctrl+D)", duplicate, nothing)}
           {tool("keep", `Keep only ${selection.length === 1 ? "this" : "these"}: delete every other shape and fit the stock to what is left`, keep, none || everything, "", grey.keep)}
-          {tool("remove", `Delete ${count} (Delete)`, remove, nothing || everything, " danger")}
+          {tool("remove", `Delete ${count} (Delete)`, remove, nothing, " danger", refused)}
           {alone && <PartFileMenu design={design} model={alone} />}
         </span>
         <button type="button" className="tool more-toggle" aria-pressed={more} aria-label="More: turn by an angle, scale by a percentage" title="More: turn by an angle, scale by a percentage" onClick={() => setMore(!more)}>

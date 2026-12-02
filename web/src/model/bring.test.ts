@@ -76,7 +76,7 @@ describe("a STEP file brought into a project", () => {
     const { to } = app(project("p1", there), { part: partOf([3.14159, 40, 20.5], 2), checks });
     const brought = await bringModel(file(), to);
     // The thinnest side, 3.14 mm along the x of the file, is up: the height is said last.
-    expect(brought.text).toBe("bracket.step: a part 20.5 by 40 by 3.14 mm, stood on its thinnest side. The file has 2 bodies, taken together: one of them can be chosen under 3D models. The part does not fit in the stock.");
+    expect(brought.text).toBe("bracket.step: a part 20.5 by 40 by 3.14 mm, stood on its thinnest side. The file has 2 bodies, taken together: one of them can be chosen under Its file, with the part selected in Edit. The part does not fit in the stock.");
     expect(brought.how === "placed" && [brought.placed.id, brought.placed.up]).toEqual([2, "+x"]);
   });
 

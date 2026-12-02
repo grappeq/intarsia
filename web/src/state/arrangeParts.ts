@@ -16,7 +16,7 @@
 
 import type { Design, FoundShape, PlacedModel, Project } from "../core/types";
 import { carrying, partLayer, shapesLost, shapesOf, withFeatures } from "../model/features";
-import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, turnedTo, withModel } from "../model/place";
+import { liftedTo, MOST_AWAY, movedBy, movedTo, removeModel, tidyTurn, withModel } from "../model/place";
 import { partTurnedAbout } from "../model/turnAbout";
 import { centreOnBoard, duplicateShapes, emptiedSteps, heldByPart, modelBox, moveOnBoard, placedBox, removeShapes, rotateOnBoard, type Box, type Placed } from "./arrange";
 
@@ -135,24 +135,39 @@ export function turnSelection(design: Design, shapes: readonly number[], parts: 
   const exact = degrees % 90 === 0;
   const cos = exact ? [1, 0, -1, 0][quarter] : Math.cos((degrees * Math.PI) / 180);
   const sin = exact ? [0, 1, 0, -1][quarter] : Math.sin((degrees * Math.PI) / 180);
-  // Where a middle goes when it is turned about the selection's middle: each piece turns about its own middle, and then goes there.
+  // How far a middle goes when it is turned about the selection's middle: each piece turns about its own middle, and then goes there.
   const carried = ([x, y]: [number, number]): [number, number] => [cx + (x - cx) * cos - (y - cy) * sin - x, cy + (x - cx) * sin + (y - cy) * cos - y];
-  let out = design;
+  const middle = (b: Box): [number, number] => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  // Worked out first, and made once: the drawn shapes turned, and each part turned where the turn takes it, none of it held yet.
   const drawn = placedBox(design, [...shapes]);
-  if (drawn) {
-    const [dx, dy] = carried(pointOf(drawn, [0.5, 0.5]));
-    out = moveOnBoard(rotateOnBoard(out, [...shapes], degrees), [...shapes], dx, dy);
-  }
-  for (const model of models) {
-    const b = partBox(model);
-    const [dx, dy] = carried([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]);
-    out = withModel(out, model.id, (m) => movedBy(turnedTo(m, (m.turn ?? 0) + degrees), dx, dy));
-  }
-  const after = selectionBox(out, shapes, parts);
-  if (!after) return out;
+  const turnedShapes = drawn ? rotateOnBoard(design, [...shapes], degrees) : design;
+  const shapesBy = drawn ? carried(pointOf(drawn, [0.5, 0.5])) : ([0, 0] as [number, number]);
+  const placed = models.map((model) => {
+    const turn = tidyTurn((model.turn ?? 0) + degrees);
+    const { turn: _was, ...rest } = model;
+    const turned: PlacedModel = turn === 0 ? rest : { ...rest, turn };
+    const [wanted, now] = [middle(partBox(model)), middle(partBox(turned))];
+    const by = carried(wanted);
+    return { id: model.id, turned, at: [model.at[0] + wanted[0] + by[0] - now[0], model.at[1] + wanted[1] + by[1] - now[1]] as [number, number] };
+  });
+  // The box of all of it as it then lies, and the move that puts its reference point back.
+  let box: Box | null = null;
+  const take = (b: Box) => (box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b);
+  const shapesBox = drawn && placedBox(turnedShapes, [...shapes]);
+  if (shapesBox) take([shapesBox.x + shapesBy[0], shapesBox.y + shapesBy[1], shapesBox.x + shapesBox.width + shapesBy[0], shapesBox.y + shapesBox.height + shapesBy[1]]);
+  for (const one of placed) take(partBox({ ...one.turned, at: one.at }));
+  const after: Box = box!;
   const [x0, y0] = pointOf(before, anchor);
-  const [x1, y1] = pointOf(after, anchor);
-  return moveSelection(out, shapes, parts, x0 - x1, y0 - y1);
+  const [x1, y1] = pointOf({ x: after[0], y: after[1], width: after[2] - after[0], height: after[3] - after[1] }, anchor);
+  // Held as one where a part would go further than the core takes, so that what is drawn over it stays on it.
+  let [dx, dy] = [x0 - x1, y0 - y1];
+  for (const one of placed) {
+    dx = Math.min(MOST_AWAY - one.at[0], Math.max(-MOST_AWAY - one.at[0], dx));
+    dy = Math.min(MOST_AWAY - one.at[1], Math.max(-MOST_AWAY - one.at[1], dy));
+  }
+  let out = drawn ? moveOnBoard(turnedShapes, [...shapes], shapesBy[0] + dx, shapesBy[1] + dy) : design;
+  for (const one of placed) out = withModel(out, one.id, () => movedTo(one.turned, [one.at[0] + dx, one.at[1] + dy]));
+  return out;
 }
 
 /** How far the bottom and the top of the selected parts are above the stock's bottom, all of them together, mm; null without a part. */
@@ -233,7 +248,7 @@ export function alignHolds(design: Design, parts: readonly number[], thickness: 
 /**
  * A part turned a quarter about the stock's X or Y, ↺ for `sign` 1: another side up and its size anew (`partTurnedAbout`). What
  * stays put is the point `anchor` of its box, counted from the box's left and bottom, and the point `ref` of its height, held no
- * lower than the stock's bottom.
+ * lower than the stock's bottom; but a part that stands on the stock's bottom stands on it after the turn too.
  */
 export function partTurnedInPlace(model: PlacedModel, axis: "x" | "y", sign: 1 | -1, anchor: readonly [number, number], ref: ZRef): PlacedModel {
   const turned = partTurnedAbout(model, axis, sign);
@@ -244,7 +259,9 @@ export function partTurnedInPlace(model: PlacedModel, axis: "x" | "y", sign: 1 |
   const [x0, y0] = pointOf(box(model), anchor);
   const [x1, y1] = pointOf(box(turned), anchor);
   const placed = movedTo(turned, [turned.at[0] + x0 - x1, turned.at[1] + y0 - y1]);
-  return liftedTo(placed, (model.lift ?? 0) + zFraction(ref) * (model.size[2] - turned.size[2]));
+  // A part on the stock's bottom stays on it, whatever point of its height Z is of: four turns then come back to where they began.
+  const lift = model.lift ?? 0;
+  return lift === 0 ? placed : liftedTo(placed, lift + zFraction(ref) * (model.size[2] - turned.size[2]));
 }
 
 /** The parts that can be selected whose boxes lie wholly inside a box in the stock's millimetres: left, bottom, right, top. */
@@ -409,4 +426,55 @@ export function partGreyed(shapes: number, parts: number, one: { read: boolean; 
     turnXY: !part ? NO_PART : parts > 1 ? ONE_PART : shapes > 0 ? NOT_WITH_DRAWN : one.writing ? WRITING : !one.read ? NOT_READ : null,
     align: part ? null : NO_PART,
   };
+}
+
+/** Why a deletion is refused: it would leave nothing on the stock. Said as before where the drawing has no part. */
+export const NOTHING_LEFT = "This would leave nothing on the stock. To start over, replace the drawing.";
+export const NO_SHAPES_LEFT = "This would leave the stock without shapes. To start over, replace the drawing.";
+
+/**
+ * Why deleting a selection is refused, or null where it is not: only when nothing would be left on the stock, no drawn shape and no
+ * part. Every drawn shape may go while a part stays, and every part while a drawn shape does.
+ */
+export function deleteRefused(design: Design, shapes: readonly number[], parts: readonly number[]): string | null {
+  const held = heldByPart(design);
+  const chosen = new Set(shapes);
+  const gone = new Set(partsIn(design, parts).map((model) => model.id));
+  if (chosen.size === 0 && gone.size === 0) return null;
+  const drawnLeft = design.regions.some((region) => !held(region) && !chosen.has(region.id));
+  const partsLeft = (design.models ?? []).some((model) => !gone.has(model.id));
+  if (drawnLeft || partsLeft) return null;
+  return (design.models ?? []).length > 0 ? NOTHING_LEFT : NO_SHAPES_LEFT;
+}
+
+/**
+ * What deleting a selection comes to, from the button, the key or the menu alike: refused, with why; or the question to ask first
+ * (null for none) and the change, one step to undo.
+ */
+export function planDelete(project: Project, shapes: readonly number[], parts: readonly number[]): { refused: string } | { ask: string | null; update: (project: Project) => Project } | null {
+  const design = project.design;
+  const chosen = design ? partsIn(design, parts).map((model) => model.id) : [];
+  if (!design || (shapes.length === 0 && chosen.length === 0)) return null;
+  const refused = deleteRefused(design, shapes, chosen);
+  if (refused) return { refused };
+  const [drawn, models] = [[...shapes], chosen];
+  return { ask: deleteQuestion(project, drawn, models), update: (p) => deleteSelection(p, drawn, models) };
+}
+
+/**
+ * What of "Its file ▾" is greyed for one part, and why: writing its shapes needs its STEP file read, and nothing waits while they are
+ * being written; a new version of the file can be brought for a part whose file is not read, which is how a missing file is mended.
+ * The writing is "Write the shapes" for a part that has none yet.
+ */
+export function partFileGreyed(one: { read: boolean; writing: boolean; hasShapes: boolean }): { replace: string | null; write: string | null; writeLabel: string } {
+  return {
+    replace: one.writing ? WRITING : null,
+    write: one.writing ? WRITING : !one.read ? NOT_READ : null,
+    writeLabel: one.hasShapes ? "Write the shapes anew" : "Write the shapes",
+  };
+}
+
+/** What a button greyed for `why` is called to a screen reader: what it does, and why it cannot now, as its title says on hover. */
+export function greyedName(label: string, why: string | null | undefined): string {
+  return why ? `${label}: not now. ${why}` : label;
 }

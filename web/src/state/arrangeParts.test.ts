@@ -8,7 +8,13 @@ import { MOST_AWAY, removeModel } from "../model/place";
 import { orientation } from "../model/turnAbout";
 import {
   ALREADY,
+  NOTHING_LEFT,
+  NO_SHAPES_LEFT,
   alignHolds,
+  greyedName,
+  partFileGreyed,
+  deleteRefused,
+  planDelete,
   copySelection,
   deleteQuestion,
   deleteSelection,
@@ -544,5 +550,186 @@ describe("deleting a selection", () => {
   it("asks once of drawn shapes and parts together", () => {
     expect(deleteQuestion(project(), [1], [1])).toBe('3 of the shapes are used by an inlay or operation. "Both" and "Hole" will have no shapes left and will be removed too. Delete bracket.step and 1 shape?');
     expect(deleteQuestion(project({ ...design(), regions: [...design().regions, { id: 4, outer: square(150, 50, 160, 60), holes: [] }] }), [4], [2])).toBeNull();
+  });
+});
+
+describe("four quarter turns about X or Y", () => {
+  const ways: ["x" | "y", 1 | -1][] = [
+    ["x", 1],
+    ["x", -1],
+    ["y", 1],
+    ["y", -1],
+  ];
+  const refs = ["top", "middle", "bottom"] as const;
+
+  it("come back to where they began from the stock's bottom, whatever point Z is of: the part stays on the bottom", () => {
+    for (const [axis, sign] of ways) {
+      for (const ref of refs) {
+        let now: PlacedModel = bracket;
+        for (let i = 0; i < 4; i++) {
+          now = partTurnedInPlace(now, axis, sign, [0, 0], ref);
+          expect(now.lift, `${axis} ${sign} ${ref} ${i}`).toBeUndefined();
+        }
+        expect(now, `${axis} ${sign} ${ref}`).toEqual(bracket);
+      }
+    }
+  });
+
+  it("come back from a lift where the point of the height Z is of stays put and never goes under the bottom", () => {
+    for (const [axis, sign] of ways) {
+      for (const ref of refs) {
+        // High enough that no turn puts it under the bottom: about Y it stands 40 tall.
+        const high = { ...bracket, lift: 40 };
+        let now: PlacedModel = high;
+        for (let i = 0; i < 4; i++) now = partTurnedInPlace(now, axis, sign, [0, 0], ref);
+        expect(now, `${axis} ${sign} ${ref}`).toEqual(high);
+      }
+    }
+  });
+
+  it("held at the bottom by the first turn, stand on it after: the part does not climb", () => {
+    // Lifted 2, its top at 8: turned about X it is 20 tall, and its top at 8 would put it under the bottom. It sits on it.
+    let now = partTurnedInPlace({ ...bracket, lift: 2 }, "x", 1, [0, 0], "top");
+    expect(now.lift).toBeUndefined();
+    for (let i = 0; i < 3; i++) now = partTurnedInPlace(now, "x", 1, [0, 0], "top");
+    expect(now).toEqual(bracket);
+  });
+});
+
+describe("a Z the part cannot go to", () => {
+  it("changes nothing, and so is no step to undo", async () => {
+    const { inDrawing } = await import("../model/place");
+    const d = design({ models: [bracket, { ...plate, lift: MOST_AWAY - 4 }] });
+    expect(withSelectionZ(d, [1], 12, "top", -500)).toBe(d);
+    expect(withSelectionZ(d, [2], 12, "bottom", MOST_AWAY * 3)).not.toBe(d);
+    const top = withSelectionZ(d, [2], 12, "bottom", MOST_AWAY * 3);
+    expect(withSelectionZ(top, [2], 12, "bottom", MOST_AWAY * 4)).toBe(top);
+    const p = { design: d };
+    expect(inDrawing(p, (one) => withSelectionZ(one, [1], 12, "top", -500))).toBe(p);
+  });
+});
+
+describe("what deleting is refused", () => {
+  it("is refused only where nothing would be left on the stock, and says why", () => {
+    // Every drawn shape while a part stays, and every part while a drawn shape stays.
+    expect(deleteRefused(design(), [1], [])).toBeNull();
+    expect(deleteRefused(design(), [], [1, 2])).toBeNull();
+    expect(deleteRefused(design(), [1], [1, 2])).toBe(NOTHING_LEFT);
+    // Parts alone, all of them.
+    expect(deleteRefused(design({ regions: design().regions.slice(1) }), [], [1, 2])).toBe(NOTHING_LEFT);
+    // A drawing without parts is refused as before.
+    const plain = design({ models: [], layers: undefined, regions: [drawn(1, square(0, 0, 10, 10))] });
+    expect(deleteRefused(plain, [1], [])).toBe(NO_SHAPES_LEFT);
+    expect(deleteRefused(design(), [], [])).toBeNull();
+  });
+
+  it("is what the Delete key, the button and the menu all do: refused, asked or done as one step", () => {
+    const p = project();
+    expect(planDelete(p, [1], [1, 2])).toEqual({ refused: NOTHING_LEFT });
+    expect(planDelete(p, [], [])).toBeNull();
+    const plan = planDelete(p, [1], []);
+    expect(plan && "ask" in plan && plan.ask).toBe("1 of these shapes is used by an inlay or operation. It will be taken out of it. Delete?");
+    if (!plan || !("update" in plan)) throw new Error("not planned");
+    expect(plan.update(p)).toEqual(deleteSelection(p, [1], []));
+    const parts = planDelete(p, [], [1, 2]);
+    if (!parts || !("update" in parts)) throw new Error("not planned");
+    expect(parts.update(p).design!.models).toBeUndefined();
+    expect(parts.update(p).design!.regions.map((r) => r.id)).toEqual([1]);
+  });
+});
+
+describe("a mixed selection turned about Z at the furthest a part may lie", () => {
+  it("is held as one: the part stops, and what is drawn over it with it", () => {
+    // The bracket at the very right of what the core takes, a square drawn on it.
+    const far = design({ models: [{ ...bracket, at: [MOST_AWAY - 40, 30] }], regions: [drawn(4, square(MOST_AWAY - 38, 32, MOST_AWAY - 34, 36))] });
+    // Its right end kept: turned, it is 20 wide, and its box's right edge stays at the limit, so its corner is 20 in.
+    const turned = turnSelection(far, [4], [1], 90, [1, 0]);
+    expect(model(turned, 1).at[0]).toBe(MOST_AWAY - 20);
+    // With the left end kept the part would go past the limit by nothing: its corner stays where it was.
+    const left = turnSelection(far, [4], [1], 90, [0, 0]);
+    expect(model(left, 1).at).toEqual([MOST_AWAY - 40, 30]);
+    // A turn whose box would reach past the limit: the whole selection stops at it, the square on the part.
+    const over = design({ models: [{ ...bracket, at: [MOST_AWAY, 30], size: [10, 40, 6] }], regions: [drawn(4, square(MOST_AWAY + 2, 32, MOST_AWAY + 4, 34))] });
+    const held = turnSelection(over, [4], [1], 90, [0.5, 0.5]);
+    const turnedPart = model(held, 1);
+    expect(turnedPart.at[0]).toBeLessThanOrEqual(MOST_AWAY);
+    const [x0, y0, x1, y1] = partBox(turnedPart);
+    const sq = placedBox(held, [4])!;
+    expect(sq.x >= x0 && sq.x + sq.width <= x1 && sq.y >= y0 && sq.y + sq.height <= y1).toBe(true);
+    // As it lies on the part: the square turned about the part's middle with it.
+    const unheld = turnSelection(design({ models: [{ ...bracket, at: [0, 30], size: [10, 40, 6] }], regions: [drawn(4, square(2, 32, 4, 34))] }), [4], [1], 90, [0.5, 0.5]);
+    const a = placedBox(unheld, [4])!;
+    const pa = partBox(model(unheld, 1));
+    expect([sq.x - x0, sq.y - y0].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([a.x - pa[0], a.y - pa[1]].map((v) => Math.round(v * 1e6) / 1e6));
+  });
+});
+
+describe("copies of parts, more", () => {
+  it("of a part lifted and turned by an angle: its shapes at the same heights, turned as the original's, beside it", () => {
+    const raised = { ...partShape(2, 1, square(20, 30, 60, 50), 1), feature: { model: 1, key: "k2", kind: "area" as const, floor: 5, top: 9, hole: { diameter: 3, end: "point" as const, angle: 118, tip: 4 } } };
+    const d = design({ models: [{ ...bracket, lift: 3, turn: 30 }], regions: [drawn(1, square(0, 0, 10, 10)), raised] });
+    const copy = copySelection(d, [], [1]);
+    const original = region(copy.design, 2);
+    const theirs = copy.design.regions.find((r) => r.feature?.model === 2)!;
+    expect(theirs.feature).toEqual({ ...original.feature, model: 2 });
+    const by = partBox(model(copy.design, 2))[0] - partBox(model(copy.design, 1))[0];
+    expect(by).toBeCloseTo(selectionBox(d, [], [1])!.width + 5, 9);
+    // The same outline, moved across by that and nothing else: no turn of its own.
+    theirs.outer.forEach(([x, y], i) => {
+      expect(x - original.outer[i][0]).toBeCloseTo(by, 9);
+      expect(y).toBeCloseTo(original.outer[i][1], 9);
+    });
+    expect(model(copy.design, 2)).toEqual({ ...bracket, id: 2, lift: 3, turn: 30, at: [bracket.at[0] + by, bracket.at[1]] });
+  });
+
+  it("of several parts together: each its own id, layer and shapes, none of them in a step", () => {
+    const d = design({ layers: [...design().layers!, { id: 2, name: "plate.step", locked: true, model: 2 }], regions: [...design().regions, partShape(4, 2, square(100, 10, 130, 40), 2)] });
+    const p = project(d);
+    const copy = copySelection(d, [], [1, 2]);
+    expect(copy.parts).toEqual([3, 4]);
+    const layers = copy.design.layers!.filter((l) => l.model === 3 || l.model === 4);
+    expect(layers.map((l) => [l.id, l.name, l.model])).toEqual([
+      [3, "bracket.step 2", 3],
+      [4, "plate.step 2", 4],
+    ]);
+    const ids = copy.design.regions.map((r) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const theirs = copy.design.regions.filter((r) => r.feature && r.feature.model >= 3).map((r) => r.id);
+    expect(theirs.length).toBe(3);
+    expect(p.steps.flatMap((step) => step.regionIds).some((id) => theirs.includes(id))).toBe(false);
+    // The copies lie the width of both and the gap to the right: the box from 20 to 130.
+    expect(model(copy.design, 3).at).toEqual([135, 30]);
+    expect(model(copy.design, 4).at).toEqual([215, 10]);
+  });
+});
+
+describe("a part whose STEP file is not read, or that has no shapes yet", () => {
+  it("is selected as any part: by its outline or name, by a box round it, and from its card", async () => {
+    const { pressedOn } = await import("./press");
+    // The plate has no shapes and no layer; whether its file is read is nothing selecting asks.
+    expect(partPickable(design(), 2)).toBe(true);
+    expect(pressedOn(design(), null, 2)).toEqual({ id: 2, part: true });
+    expect(partsInBox(design(), [99, 9, 131, 41])).toEqual([2]);
+    expect(selectionBox(design(), [], [2])).toEqual({ x: 100, y: 10, width: 30, height: 30 });
+  });
+
+  it("is deleted, and its file reached: a new version can be brought whatever, the shapes written once the file is read", () => {
+    const p = project();
+    const plan = planDelete(p, [], [2]);
+    if (!plan || !("update" in plan)) throw new Error("not planned");
+    expect(plan.ask).toBeNull();
+    expect(plan.update(p).design!.models!.map((m) => m.id)).toEqual([1]);
+    expect(partFileGreyed({ read: false, writing: false, hasShapes: false })).toEqual({ replace: null, write: NOT_READ, writeLabel: "Write the shapes" });
+    expect(partFileGreyed({ read: true, writing: false, hasShapes: false })).toEqual({ replace: null, write: null, writeLabel: "Write the shapes" });
+    expect(partFileGreyed({ read: true, writing: false, hasShapes: true }).writeLabel).toBe("Write the shapes anew");
+    expect(partFileGreyed({ read: true, writing: true, hasShapes: true })).toEqual({ replace: WRITING, write: WRITING, writeLabel: "Write the shapes anew" });
+  });
+});
+
+describe("what a greyed button is called", () => {
+  it("says to a screen reader why it is greyed, as its title says on hover", () => {
+    expect(greyedName("Delete 2 parts (Delete)", NOTHING_LEFT)).toBe("Delete 2 parts (Delete): not now. This would leave nothing on the stock. To start over, replace the drawing.");
+    expect(greyedName("Delete", null)).toBe("Delete");
+    expect(greyedName("Copy beside (Ctrl+D)", undefined)).toBe("Copy beside (Ctrl+D)");
   });
 });

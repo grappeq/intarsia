@@ -83,7 +83,7 @@ export function splitTurn(degrees: number): { quarters: number; rest: number } {
   // −45 is taken as the quarter below and 45 on, so that each turn has one split.
   if (rest <= -45) [quarters, rest] = [quarters - 1, rest + 90];
   else if (rest > 45) [quarters, rest] = [quarters + 1, rest - 90];
-  return { quarters, rest };
+  return { quarters: quarters + 0, rest };
 }
 
 /**

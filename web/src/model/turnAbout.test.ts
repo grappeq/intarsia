@@ -107,3 +107,49 @@ describe("a part turned a quarter about X or Y", () => {
     expect(partTurnedAbout({ ...part, up: "+x" }, "x", 1).turn).toBeDefined();
   });
 });
+
+describe("turns worked out by hand", () => {
+  it("of a part standing on its right side (+X up), turned 90°, a quarter about X the right-handed way", () => {
+    // Stood, the file's x is up, y is y, z is −x; turned 90° about Z, x is up, y goes to −x, z to −y.
+    expect(apply(orientation("+x", 90), [1, 0, 0])).toEqual([0, 0, 1]);
+    expect(apply(orientation("+x", 90), [0, 1, 0])).toEqual([-1, 0, 0]);
+    expect(apply(orientation("+x", 90), [0, 0, 1])).toEqual([0, -1, 0]);
+    // About X, y goes to z and z to −y: the file's x goes to −y, its y stays at −x, its z goes down. Its −z is up, turned −90°.
+    const after = turnedAbout("+x", 90, SIZE, "x", 1);
+    expect(after).toEqual({ up: "-z", turn: -90, size: [6, 20, 40] });
+    expect(apply(orientation(after.up, after.turn), [1, 0, 0])).toEqual([0, -1, 0]);
+    expect(apply(orientation(after.up, after.turn), [0, 1, 0])).toEqual([-1, 0, 0]);
+    expect(apply(orientation(after.up, after.turn), [0, 0, 1])).toEqual([0, 0, -1]);
+  });
+
+  it("of a part standing on its front (−Y up), turned 180°, a quarter about Y the right-handed way", () => {
+    // Stood, x is x, y goes down, z to y; turned 180°, x goes to −x, y stays down, z goes to −y.
+    expect(apply(orientation("-y", 180), [1, 0, 0])).toEqual([-1, 0, 0]);
+    expect(apply(orientation("-y", 180), [0, 1, 0])).toEqual([0, 0, -1]);
+    expect(apply(orientation("-y", 180), [0, 0, 1])).toEqual([0, -1, 0]);
+    // About Y, z goes to x and x to −z: the file's x comes up, its y goes to −x, its z stays at −y. Its +X is up, turned 90°.
+    const after = turnedAbout("-y", 180, SIZE, "y", 1);
+    expect(after).toEqual({ up: "+x", turn: 90, size: [20, 6, 40] });
+    expect(apply(orientation(after.up, after.turn), [1, 0, 0])).toEqual([0, 0, 1]);
+    expect(apply(orientation(after.up, after.turn), [0, 1, 0])).toEqual([-1, 0, 0]);
+    expect(apply(orientation(after.up, after.turn), [0, 0, 1])).toEqual([0, -1, 0]);
+  });
+
+  it("stand a part as the core's Up::stand does, written out", async () => {
+    const { TURN } = await import("./turn");
+    // crates/inlay-core/src/project.rs, Up::stand, for the point (x, y, z) = (1, 2, 3).
+    const core: Record<Up, [number, number, number]> = { "+z": [1, 2, 3], "-z": [1, -2, -3], "+y": [1, -3, 2], "-y": [1, 3, -2], "+x": [-3, 2, 1], "-x": [3, 2, -1] };
+    for (const up of UPS) {
+      const p = TURN[up]({ x: 1, y: 2, z: 3 });
+      expect([p.x, p.y, p.z], up).toEqual(core[up]);
+    }
+  });
+
+  it("split a turn that lies halfway between two quarters to the quarter below and +45°", () => {
+    expect(splitTurn(135)).toEqual({ quarters: 1, rest: 45 });
+    expect(splitTurn(-135)).toEqual({ quarters: -2, rest: 45 });
+    expect(splitTurn(44.999)).toEqual({ quarters: 0, rest: 44.999 });
+    expect(splitTurn(-44.999)).toEqual({ quarters: 0, rest: -44.999 });
+    expect(splitTurn(45.001)).toEqual({ quarters: 1, rest: -44.999 });
+  });
+});

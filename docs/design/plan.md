@@ -3211,3 +3211,49 @@ find. Mended in words, and in where the verdict shows.
   A step's own file is not checked against the part: that is later work in the core. Names
   for the part's shapes. The cause of a rapid move is said for the one case only. The
   stock view's line for a part is of the end of the list, whichever point is shown.
+
+### One Edit for shapes and parts (2026-12-02)
+
+A part was placed from its card in **3D models**, with fields and six buttons of its own,
+and dragged in the drawing by its name; a drawn shape was placed under **Edit**. Now a part
+is placed under Edit too, with the same tools, and the card only says what it is.
+
+- **Built.**
+  - Selecting: a part is selected as a whole, by any of its shapes, its outline or its name,
+    and beside drawn shapes (`selectedParts` in the store, beside `selection`); Shift, a
+    dragged box (a part whose whole box lies inside), Ctrl+A and the part's row in Layers
+    take it too; a part on a hidden layer takes no press. Its name is its one Tab stop.
+  - Moving: drag and arrow keys for the whole selection as one step; X and Y of the 3 by 3
+    reference point, and Z of a reference point of its own (top, middle or bottom), 0 at the
+    stock's top; W, H and Tall read only.
+  - Turning: about Z, parts and drawn shapes as one; about X and Y, one part alone, its
+    shapes written anew through the core (`partTurnedInPlace`, `model/turnAbout.ts`).
+  - Aligning: the centre buttons, and *Flush with the stock's top* and *Sit on the stock's
+    bottom*, greyed "Already so" where they hold.
+  - Copy beside: the same STEP file placed again, its shapes copied and carried, on a
+    layer of its own, without the core; Delete with the confirm of before, once for a mixed
+    selection, refused only where nothing would be left on the stock.
+  - *Its file ▾*: a new version of the file, writing the shapes, the body.
+  - The card: name and size, where it lies in one line (`partWhere`), *Select it in the
+    drawing*, which shows a hidden part's layer first, its marks and the comparison's lines.
+    The Layers row of a part is the part, and its name selects it the same way.
+  - The writing of a part's shapes is known to the whole page (`model/writing.ts`), by
+    project and part.
+- **Decided.**
+  - What stays put when a selection holding a part turns: the chosen point of its box, and
+    for X and Y the chosen point of the part's height, except that a part standing on the
+    stock's bottom stands on it after, so that four quarter turns come back to the start.
+  - About X or Y of a part turned by an angle that is no quarter: about its own level edge
+    nearest the stock's axis; its turn is split 90k + r, r more than −45° and no more than
+    45°, and the quarter turn made between the two.
+  - Turning about X or Y is for one part alone: the core writes its shapes anew, whose keys
+    go with the side up, so a step's shapes come back lost, and a notice says so.
+  - Z starts at the part's top. Several parts move by one amount, held between the stock's
+    bottom and the furthest the core takes; flush and sit are each part's own.
+  - A selection stops as one at the furthest a part may lie, moved or turned, so that what
+    is drawn over a part stays on it.
+  - A change that changes nothing, such as a Z the part cannot go to, is no step to undo.
+  - No new version of the project file: `up`, `turn`, `at`, `lift` and `size` hold it all.
+- **Left.** A copy has its original's name; a copy may land on another part, or at the
+  furthest the core takes; a part on a hidden layer is still drawn; X and Y typed at that
+  furthest keep the typed value.
