@@ -100,12 +100,24 @@ describe("a part that is checked", () => {
 
   it("says wood left, the most and the places, with one place said in the singular", () => {
     const left = (count: number) => card({ end: { left: found(5), leftSloped: null, cutInto: null }, places: { largest: [], count, area: 20 } });
-    expect(texts(left(3))).toEqual(["Wood left: up to 5.0 mm in 3 places"]);
-    expect(texts(left(1))).toEqual(["Wood left: up to 5.0 mm in 1 place"]);
-    expect(texts(left(14))).toEqual(["Wood left: up to 5.0 mm in 14 places"]);
-    expect(texts(card({ end: { left: found(0.3), leftSloped: null, cutInto: null }, places: { largest: [], count: 5, area: 1 } }))).toEqual(["Wood left: up to 0.3 mm in 5 places"]);
+    expect(texts(left(3))).toEqual(["Wood left: up to 5.0 mm in 3 places, 20.0 mm² in all"]);
+    expect(texts(left(1))).toEqual(["Wood left: up to 5.0 mm in 1 place, 20.0 mm² in all"]);
+    expect(texts(left(14))).toEqual(["Wood left: up to 5.0 mm in 14 places, 20.0 mm² in all"]);
+    expect(texts(card({ end: { left: found(0.3), leftSloped: null, cutInto: null }, places: { largest: [], count: 5, area: 1 } }))).toEqual(["Wood left: up to 0.3 mm in 5 places, 1.0 mm² in all"]);
     expect(lines(left(3))[0]).toMatchObject({ tone: "plain", go: { to: "stock", at: 3, colours: true } });
     expect(lines(left(3))[0].title).toContain("X 10.0 Y 20.0");
+  });
+
+  it("says how little the wood left is: the area of all the places, in the card's way, and under a tenth as that", () => {
+    const left = (most: number, count: number, area: number) => texts(card({ end: { left: found(most), leftSloped: null, cutInto: null }, places: { largest: [], count, area } }))[0];
+    // A coin box's slots, cut as the model has them: tall corners, small in all.
+    expect(left(19.8, 20, 8.14)).toBe("Wood left: up to 19.8 mm in 20 places, 8.1 mm² in all");
+    expect(left(0.4, 1, 0.4)).toBe("Wood left: up to 0.4 mm in 1 place, 0.4 mm² in all");
+    expect(left(1, 3, 0.04)).toBe("Wood left: up to 1.0 mm in 3 places, under 0.1 mm² in all");
+    expect(left(1, 3, 250.4)).toBe("Wood left: up to 1.0 mm in 3 places, 250 mm² in all");
+    // An older core gives no places, and no count to say: as it was. A place count with no area says no area.
+    expect(texts(card({ end: { left: found(5), leftSloped: null, cutInto: null } }))).toEqual(["Wood left: up to 5.0 mm"]);
+    expect(texts(card({ end: { left: found(5), leftSloped: null, cutInto: null }, places: { largest: [], count: 4 } as never }))).toEqual(["Wood left: up to 5.0 mm in 4 places"]);
   });
 
   it("says wood on sloped or curved faces short, and that it is cut to the model later on hover", () => {

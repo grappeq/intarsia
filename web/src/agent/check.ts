@@ -131,7 +131,7 @@ function said(part: PartChecked, project: Project, smallest: number): string {
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
   const standing = unaccountedCut(part, smallest);
   if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
-  if (part.end?.left && usable(part.end.left.most)) bits.push(`wood left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}` : ""}`);
+  if (part.end?.left && usable(part.end.left.most)) bits.push(`wood left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
   if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`wood left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which cannot be cut yet`);
   const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
   if (loose > 0) bits.push(`${loose} shape${loose === 1 ? "" : "s"} not cut or not cut through`);

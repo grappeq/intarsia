@@ -993,8 +993,9 @@ to the stock or the drawing is a link; a longer sentence is there when you point
   part, as you drew it. It is no fault and no check.
 - "▲ Cut into, by no step known: up to 0.3 mm": the stock stands below the part where no
   step named above accounts for it.
-- "Wood left: up to 5.0 mm in 3 places": what no step has cut yet. It is no error by
-  itself; the places are those that hang together.
+- "Wood left: up to 5.0 mm in 3 places, 8.1 mm² in all": what no step has cut yet, with the
+  area of all the places, which says how little it may be: the corners a round bit leaves
+  are many and small. It is no error by itself; the places are those that hang together.
 - "On sloped or curved faces: up to 2.0 mm": nothing cuts those yet, so they are left to
   the cut to the model that is to come.
 - "Outline not cut" or "Outline still held in 4 places": the wood beside the outline is not

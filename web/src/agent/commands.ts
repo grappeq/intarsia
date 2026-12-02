@@ -168,6 +168,11 @@ export interface Command {
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** An object's numbers to three decimals, as the rest of an answer's are: what the file holds is stored as it came, with its float noise. */
+export function rounded<T extends object>(values: T): T {
+  return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" && Number.isFinite(v) ? r3(v) : v])) as T;
+}
 const ids = (description: string): Schema => ({
   type: "array",
   items: { type: "integer", minimum: 0 },
@@ -270,10 +275,10 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: n
           model: r.feature.model,
           kind: r.feature.kind,
           ...(thickness !== undefined ? shapeDepths(r.feature, thickness) : {}),
-          ...(r.feature.open !== undefined ? { openMargin: r.feature.open } : {}),
-          ...(r.feature.hole ? { hole: r.feature.hole } : {}),
+          ...(r.feature.open !== undefined ? { openMargin: r3(r.feature.open) } : {}),
+          ...(r.feature.hole ? { hole: rounded(r.feature.hole) } : {}),
           // The file's numbers, a bevel's angle off upright among them, with the included angle of the V-bit that cuts it beside.
-          ...(r.feature.edge ? { edge: { ...r.feature.edge, ...(bitAngle(r.feature.edge) !== undefined ? { vBitAngle: r3(bitAngle(r.feature.edge)!) } : {}) } } : {}),
+          ...(r.feature.edge ? { edge: { ...rounded(r.feature.edge), ...(bitAngle(r.feature.edge) !== undefined ? { vBitAngle: r3(bitAngle(r.feature.edge)!) } : {}) } } : {}),
           ...(r.feature.lost ? { lost: true } : {}),
         }
       : {}),
@@ -801,7 +806,7 @@ const firstProblems = (problems: { line: number; message: string }[]) => ({
 function describeBuilt(built: Built, checks?: string[]) {
   return {
     fileName: built.fileName,
-    board: built.stock,
+    board: rounded(built.stock),
     ...describeStats(built.stats),
     /** What to do before the file is run. */
     before: built.before,
@@ -2709,7 +2714,7 @@ export const COMMANDS: Command[] = [
           ...(input.against === true ? { against: "Only the stock is held against the 3D parts, not a step's own board: this picture is drawn without." } : {}),
           what: `${partName(part, step)} of "${step.name}"`,
           upToDate: state.output?.project === state.project,
-          board: preview.built.stock,
+          board: rounded(preview.built.stock),
           deepest: r3(-picture.lowest),
           ...(picture.through ? { cutThrough: true } : {}),
           images: [
