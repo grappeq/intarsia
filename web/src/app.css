@@ -6324,3 +6324,30 @@ button.check-line[aria-expanded="true"] {
   padding: 0 8px;
   white-space: nowrap;
 }
+/* A part's row in the layers: the part's name with a mark of a part, and the count of its shapes, which go with it. */
+.layer-name.part-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.layer-name.part-name .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+span.layer-count {
+  margin: 0 2px;
+  padding: 0 6px;
+  line-height: 18px;
+  color: var(--muted);
+}
+/* Where a part lies, on its card: one line, the whole of it on hover where the panel is too narrow. */
+.model-where {
+  margin: 2px 0;
+  /* A size smaller than the card's text, so that a part neither turned nor lifted fits the panel. */
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

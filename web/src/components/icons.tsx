@@ -257,6 +257,14 @@ const ARRANGE_ICONS = {
     </>
   ),
   close: <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />,
+  // A part of a 3D model: a block seen from a corner.
+  part: (
+    <>
+      <path d="M10 2.5l6.5 3.5v8L10 17.5 3.5 14V6z" />
+      <path d="M3.5 6L10 9.5 16.5 6M10 9.5v8" />
+      <path d="M10 9.5L3.5 6 10 2.5 16.5 6z" fill="currentColor" fillOpacity="0.2" stroke="none" />
+    </>
+  ),
   plus: <path d="M10 4v12M4 10h12" />,
   more: (
     <>

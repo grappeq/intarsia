@@ -4,8 +4,9 @@
 // The most a card says is eight lines: a cut by a tied step, a cut by a drawn step, a cut no step is known for, wood left, wood on
 // sloped or curved faces, the outline, the other shapes together, and the parts it overlaps together.
 
-import type { Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
-import { pickable } from "../state/layers";
+import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
+import { changeLayer, pickable } from "../state/layers";
+import { partLayer } from "./features";
 import type { Action } from "../state/store";
 import { hasAgainst } from "./againstSeen";
 import { partWords, type Named } from "./partName";
@@ -398,4 +399,37 @@ export function endNote(at: number, count: number): string {
 /** What a "Details" link does: the panel to its list page and no step open, where the part's card is. */
 export function detailsActions(): Action[] {
   return [{ type: "setPanelPage", page: "list" }, { type: "setActiveStep", id: null }];
+}
+
+/** The side up as the card says it: by the view of the CAD program the part was drawn in. */
+const SIDE_UP: Record<PlacedModel["up"], string> = { "+z": "Top", "-z": "Bottom", "-y": "Front", "+y": "Back", "+x": "Right", "-x": "Left" };
+
+const said = (mm: number) => `${Math.round(mm * 100) / 100 + 0}`;
+
+/**
+ * Where a part lies, in one short line for its card: the side up, where its box's lower left corner is on the stock, its turn about
+ * the upright where it has one, and its height in the stock: "Top side up · X 20, Y 30 mm · on the bottom".
+ */
+export function partWhere(model: Pick<PlacedModel, "up" | "turn" | "at" | "lift">): string {
+  const turn = model.turn ?? 0;
+  const lift = model.lift ?? 0;
+  return [
+    // "Top side up": "top up" and "back up" read as other words.
+    `${SIDE_UP[model.up]} side up`,
+    `X ${said(model.at[0])}, Y ${said(model.at[1])} mm`,
+    ...(turn !== 0 ? [`turned ${said(turn)}°`] : []),
+    lift > 0 ? `${said(lift)} mm off the bottom` : "on the bottom",
+  ].join(" · ");
+}
+
+/**
+ * What "Select it in the drawing" does, and a click on the part's row in the layers: the drawing is edited, with the part alone
+ * selected. A part whose layer is hidden is shown first, as the layer's eye shows it, so that the part can always be reached. With
+ * `edit` false the drawing is edited already, and the selection is left as it is but for the part: `add` adds it to it.
+ */
+export function selectPartActions(design: Pick<Design, "layers" | "models">, id: number, options: { edit?: boolean; add?: boolean } = {}): Action[] {
+  const layer = partLayer(design as Design, id);
+  const show: Action[] = layer?.hidden ? [{ type: "editDrawing", update: (p) => (p.design ? { ...p, design: changeLayer(p.design, layer.id, { hidden: false }) } : p) }] : [];
+  const pick: Action = { type: "clickPart", id, add: options.add };
+  return options.edit === false ? [...show, pick] : [{ type: "setArranging", on: true }, ...show, pick];
 }

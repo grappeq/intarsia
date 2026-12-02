@@ -6,24 +6,24 @@
 import { useSyncExternalStore } from "react";
 import { host } from "../agent/host";
 import type { Design, PlacedModel } from "../core/types";
-import { featureMargin } from "../model/features";
+import { featureMargin, shapesOf } from "../model/features";
 import { replacingTo, rewriteFeatures } from "../model/live";
 import { replaceModel } from "../model/replace";
-import { writtenNotice, type Asked } from "../model/rewrite";
+import { lostNotice, writtenNotice, type Asked } from "../model/rewrite";
 import { useParts } from "../model/useOutlines";
-import { writing } from "../model/writing";
+import { writing, writingKey } from "../model/writing";
 import { pickBinaryFile } from "../util/files";
 import { useApp, useDispatch } from "../state/store";
 
 export function usePartFile(design: Design) {
-  const { tools } = useApp();
+  const { tools, project } = useApp();
   const dispatch = useDispatch();
   const parts = useParts(design.models);
   const busy = useSyncExternalStore(writing.hear, writing.looks);
   const margin = featureMargin(tools);
 
   /** Whether the part's shapes are being written right now. */
-  const isWriting = (model: PlacedModel) => busy.includes(model.id);
+  const isWriting = (model: PlacedModel) => busy.includes(writingKey(project.id, model.id));
   /** Whether the part's model is read, so that its shapes can be worked out: side and body wait for it, rather than leave stale shapes, and for shapes being worked out. */
   const read = (model: PlacedModel) => parts.has(model.fingerprint) && !isWriting(model);
 
@@ -31,10 +31,13 @@ export function usePartFile(design: Design) {
   const rewrite = (model: PlacedModel, asked: Asked, how?: (model: PlacedModel) => PlacedModel) => {
     const app = host();
     if (!app) return;
-    void writing.during(model.id, async () => {
+    const design = app.state().project.design;
+    const before = design ? shapesOf(design, model.id).filter((region) => region.feature?.lost).map((region) => region.id) : [];
+    void writing.during(writingKey(app.state().project.id, model.id), async () => {
       const written = await rewriteFeatures(app, model.id, how);
-      // Come to nothing, the part stays as it was, and that is said.
-      const notice = writtenNotice(written, model.name, asked);
+      // Come to nothing, the part stays as it was, and that is said; written, the shapes its steps lost by it are said.
+      const used = app.state().project.steps.flatMap((step) => step.regionIds);
+      const notice = writtenNotice(written, model.name, asked) ?? lostNotice(written, model.name, asked, before, used);
       if (notice) dispatch({ type: "notice", notice });
     });
   };
@@ -44,7 +47,7 @@ export function usePartFile(design: Design) {
     const app = host();
     const file = await pickBinaryFile(".step,.stp");
     if (!app || !file) return;
-    await writing.during(model.id, async () => {
+    await writing.during(writingKey(project.id, model.id), async () => {
       try {
         const replaced = await replaceModel(file, model.id, replacingTo(app));
         dispatch({ type: "notice", notice: { kind: "info", text: replaced.text } });

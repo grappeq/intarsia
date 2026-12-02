@@ -8,7 +8,7 @@ import { bodyCount } from "../model/bodies";
 import { partLayer } from "../model/features";
 import { ofBody } from "../model/place";
 import { fmt } from "../state/model";
-import { NOT_READ } from "../state/arrangeParts";
+import { NOT_READ, partFileGreyed } from "../state/arrangeParts";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 import { usePartFile } from "./partFile";
 
@@ -30,6 +30,7 @@ export function PartFileMenu({ design, model }: { design: Design; model: PlacedM
   const bodies = part ? bodyCount(part) : 1;
   const writing = isWriting(model);
   const had = parts.has(model.fingerprint);
+  const grey = partFileGreyed({ read: had, writing, hasShapes: !!partLayer(design, model.id) });
   return (
     <span className="tool-menu" ref={wrap}>
       <button type="button" className="tool part-file" aria-haspopup="menu" aria-expanded={open} title={`What only a part has: its STEP file, ${model.name}`} onClick={() => setOpen(!open)}>
@@ -37,17 +38,17 @@ export function PartFileMenu({ design, model }: { design: Design; model: PlacedM
       </button>
       {open && (
         <div className="menu-items layer-menu part-file-menu" role="menu" aria-label={`The STEP file of ${model.name}`} onKeyDown={walkMenu}>
-          <button type="button" role="menuitem" disabled={writing} title="Bring a new version of this part's STEP file: its shapes are matched to the old, and steps keep those found again" onClick={done(() => void replace(model))}>
+          <button type="button" role="menuitem" disabled={!!grey.replace} title={grey.replace ?? "Bring a new version of this part's STEP file: its shapes are matched to the old, and steps keep those found again"} onClick={done(() => void replace(model))}>
             New version of the file…
           </button>
           <button
             type="button"
             role="menuitem"
-            disabled={writing || !had}
-            title={had ? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste` : NOT_READ}
+            disabled={!!grey.write}
+            title={grey.write ?? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste`}
             onClick={done(() => rewrite(model, "shapes"))}
           >
-            {partLayer(design, model.id) ? "Write the shapes anew" : "Write the shapes"}
+            {grey.writeLabel}
           </button>
           {part && bodies > 1 && (
             <>

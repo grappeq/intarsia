@@ -167,3 +167,29 @@ describe("shapes found, put into the project as it is", () => {
     ).toBeNull();
   });
 });
+
+describe("a part turned about X or Y, its shapes written anew", () => {
+  it("loses the shapes its steps use, whose keys go with the side up, and that is said once, with how to undo it", async () => {
+    const { partTurnedInPlace } = await import("../state/arrangeParts");
+    const { lostNotice } = await import("./rewrite");
+    const start = opened();
+    const pocket = shapesOf(start.design!, 1).find((r) => r.feature!.kind === "area")!.id;
+    const withStep = { ...start, steps: [{ id: "s", name: "Pocket", material: "hardwood", regionIds: [pocket], task: { type: "pocket" } }] } as unknown as Project;
+    const { to } = app(withStep);
+    const written = await rewriteShapes(to, 1, (m) => partTurnedInPlace(m, "x", 1, [0, 0], "top"));
+    expect(written.how).toBe("written");
+    if (written.how !== "written") return;
+    expect(written.model.up).toBe("+y");
+    expect(written.lost).toEqual([pocket]);
+    // The shapes the steps hold once the shapes are written.
+    const used = to.project().steps.flatMap((step) => step.regionIds);
+    expect(lostNotice(written, "test-part.step", "side", [], used)).toEqual({ kind: "info", text: '"test-part.step": 1 shape a step uses is lost. Undo turns it back.', untilUndo: true });
+    // Lost before, it is not said again; nothing lost, nothing said; and nothing for a write that came to nothing.
+    expect(lostNotice(written, "part.step", "side", [pocket], used)).toBeNull();
+    expect(lostNotice({ ...written, lost: [] }, "part.step", "side", [], used)).toBeNull();
+    expect(lostNotice({ how: "dropped" }, "part.step", "side", [], used)).toBeNull();
+    // Only what a step of the project uses once the shapes are written: a step deleted meanwhile does not count.
+    expect(lostNotice(written, "part.step", "side", [], [])).toBeNull();
+    expect(lostNotice({ ...written, lost: [4, 5, 6] }, "part.step", "body", [], [4, 5])!.text).toBe('"part.step": 2 shapes steps use are lost. Undo puts it back.');
+  });
+});

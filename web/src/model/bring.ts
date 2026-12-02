@@ -138,7 +138,7 @@ export async function bringModel(file: { name: string; bytes: Uint8Array }, to: 
   if (unfound) said.push(`Its shapes were not written: ${unfound}`);
   // As many as can be chosen from: those the reader told apart.
   const bodies = bodyCount(part);
-  if (bodies > 1) said.push(`The file has ${bodies} bodies, taken together: one of them can be chosen under 3D models.`);
+  if (bodies > 1) said.push(`The file has ${bodies} bodies, taken together: one of them can be chosen under Its file, with the part selected in Edit.`);
   try {
     said.push(...(await to.checks(after)).filter((check) => check.model === placed.id).map((check) => check.text));
   } catch (error) {

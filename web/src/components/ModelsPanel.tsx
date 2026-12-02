@@ -1,17 +1,14 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import type { Design, PlacedModel, Up } from "../core/types";
-import { bodyCount } from "../model/bodies";
+import { useEffect, useSyncExternalStore } from "react";
+import type { Design, PlacedModel } from "../core/types";
 import { marginOf, partLayer, shapesOf } from "../model/features";
-import { deleteQuestion } from "../state/arrangeParts";
 import { featureNotes } from "../model/live";
 import { pickTextFiles } from "../util/files";
 import { holesBehind, noteMarks, type Noted } from "../model/notes";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
-import { centredOn, inDrawing, liftedTo, MOST_AWAY, movedTo, ofBody, opposite, removeModel, SIDES, stoodOn, tidyTurn, turnedTo, withModel } from "../model/place";
 import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines } from "../model/useOutlines";
 import { usePartFile } from "./partFile";
-import { cardOf, goActions, type Card, type CardLine, type Go } from "../model/partCard";
+import { cardOf, goActions, partWhere, selectPartActions, type Card, type CardLine, type Go } from "../model/partCard";
 import { SMALLEST_SAID_RANGE, smallestSaid, withSmallestSaid } from "../model/smallest";
 import { fmt } from "../state/model";
 import { useFileActions } from "../state/files";
@@ -22,7 +19,10 @@ import { Tip } from "./HelpTip";
 
 const mm = (value: number) => Math.round(value * 1000) / 1000;
 
-/** The parts of the 3D models placed in the stock: where each lies, which side is up, and what the core says of how it sits. */
+/**
+ * The parts of the 3D models placed in the stock, a card each: its name and size, where it lies in a line, a link that selects it in
+ * the drawing, its marks and what the list came to for it. Where it lies is changed under Edit, with the part selected.
+ */
 export function ModelsSection({ design, heading: Heading = "h2" }: { design: Design; heading?: "h2" | "h3" }) {
   const { project, timeline, arranging, activeStepId } = useApp();
   const dispatch = useDispatch();
@@ -32,28 +32,17 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
   const outlines = useOutlines(design.models);
   // Writing a part's shapes and bringing a new version of its file: shared with the drawing's toolbar.
   const file = usePartFile(design);
-  const { parts, rewrite, replace, read } = file;
+  const { parts } = file;
   // What the core found of each part that is no shape: worked out with its shapes, or asked for here for a part whose shapes were
   // written in an earlier visit, once its model is read.
   const noted = useSyncExternalStore(featureNotes.hear, featureNotes.looks);
   useEffect(() => {
     for (const model of design.models ?? []) if (parts.has(model.fingerprint)) void featureNotes.ask(model);
   }, [design.models, parts, noted]);
-  // A turn typed as 270 is kept as -90: the field is made anew to show what is kept.
-  const [typed, setTyped] = useState(0);
   const models = design.models ?? [];
   if (models.length === 0) return null;
   const margin = file.margin;
 
-  /** Changes one part, as one step of the drawing. Moved, turned or lifted, its shapes go with it. */
-  const change = (id: number, how: (model: PlacedModel) => PlacedModel) =>
-    dispatch({ type: "editDrawing", update: (p) => inDrawing(p, (d) => withModel(d, id, how)) });
-  /** Takes a part away with its shapes, as one step; the steps lose its shapes, as when drawn shapes are deleted. */
-  const remove = (model: PlacedModel) => {
-    const asked = deleteQuestion(project, [], [model.id]);
-    if (asked && !confirm(asked)) return;
-    dispatch({ type: "editDrawing", update: (p) => removeModel(p, model.id) });
-  };
   return (
     <section className="models-section">
       <Heading>3D models</Heading>
@@ -70,76 +59,14 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
               {fmt(mm(model.size[0]))} × {fmt(mm(model.size[1]))} × {fmt(mm(model.size[2]))} mm
             </span>
           </p>
-          <div className="row">
-            <NumberField deferred label="From the left (X)" unit="mm" min={-MOST_AWAY} max={MOST_AWAY} value={mm(model.at[0])} onChange={(v) => v !== undefined && change(model.id, (m) => movedTo(m, [v, m.at[1]]))} />
-            <NumberField deferred label="From the front (Y)" unit="mm" min={-MOST_AWAY} max={MOST_AWAY} value={mm(model.at[1])} onChange={(v) => v !== undefined && change(model.id, (m) => movedTo(m, [m.at[0], v]))} />
-            <NumberField deferred label="Off the bottom" unit="mm" min={0} max={MOST_AWAY} value={mm(model.lift ?? 0)} onChange={(v) => v !== undefined && change(model.id, (m) => liftedTo(m, v))} />
-          </div>
-          <div className="row">
-            <label className="field">
-              <span className="field-label">Side up</span>
-              <select value={model.up} disabled={!read(model)} title={read(model) || file.isWriting(model) ? undefined : "Not while its STEP file is not read"} onChange={(e) => rewrite(model, "side", (m) => stoodOn(m, e.target.value as Up))}>
-                {SIDES.map((side) => (
-                  <option key={side.up} value={side.up}>
-                    {side.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <NumberField
-              key={typed}
-              deferred
-              label="Turned"
-              unit="°"
-              min={-360}
-              max={360}
-              value={model.turn ?? 0}
-              onChange={(v) => {
-                if (v === undefined) return;
-                change(model.id, (m) => turnedTo(m, v));
-                if (tidyTurn(v) !== v) setTyped((n) => n + 1);
-              }}
-            />
-          </div>
-          {(() => {
-            // A file with several bodies: which of them the part is, or all together.
-            const part = parts.get(model.fingerprint);
-            const count = part ? bodyCount(part) : 1;
-            if (!part || count < 2) return null;
-            return (
-              <label className="field">
-                <span className="field-label">Body</span>
-                <select value={model.body ?? "all"} disabled={!read(model)} title={read(model) || file.isWriting(model) ? undefined : "Not while its STEP file is not read"} onChange={(e) => rewrite(model, "body", (m) => ofBody(m, e.target.value === "all" ? undefined : Number(e.target.value), part))}>
-                  <option value="all">All {count} together</option>
-                  {Array.from({ length: count }, (_, body) => (
-                    <option key={body} value={body}>
-                      {body + 1} of {count}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            );
-          })()}
-          <div className="row tools">
-            <button disabled={!read(model)} title={read(model) || file.isWriting(model) ? undefined : "Not while its STEP file is not read"} onClick={() => rewrite(model, "side", (m) => stoodOn(m, opposite(m.up)))}>
-              Turn over
+          <p className="model-where muted" title={`${partWhere(model)}. X and Y are of the lower left corner of its box, from the stock's lower left corner. Change where it lies under Edit, with the part selected.`}>
+            {partWhere(model)}
+          </p>
+          <p className="model-select">
+            <button type="button" className="link" onClick={() => selectPartActions(design, model.id).forEach(dispatch)}>
+              Select it in the drawing
             </button>
-            <button onClick={() => change(model.id, (m) => turnedTo(m, (m.turn ?? 0) + 90))}>Turn 90°</button>
-            <button onClick={() => change(model.id, (m) => centredOn(m, design))}>Centre</button>
-            <button disabled={file.isWriting(model)} title="Bring a new version of this part's STEP file: its shapes are matched to the old, and steps keep those found again" onClick={() => replace(model)}>
-              New version of the file…
-            </button>
-            <button
-              disabled={file.isWriting(model) || !parts.has(model.fingerprint)}
-              title={parts.has(model.fingerprint) ? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste` : "Not while its STEP file is not read"}
-              onClick={() => rewrite(model, "shapes")}
-            >
-              {partLayer(design, model.id) ? "Write the shapes anew" : "Write the shapes"}
-            </button>
-            <button className="danger" onClick={() => remove(model)}>
-              Remove
-            </button>
-          </div>
+          </p>
           <ShapesLine design={design} model={model} margin={margin} noted={featureNotes.get(model)} writing={file.isWriting(model)} />
           {(() => {
             const card = cardOf(timeline, project, model, calledOff);

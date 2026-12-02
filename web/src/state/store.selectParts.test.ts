@@ -8,7 +8,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/types";
 import { removeModel } from "../model/place";
 import { changeLayer } from "./layers";
-import { moveSelection } from "./arrangeParts";
+import { copySelection, moveSelection } from "./arrangeParts";
 import { newProject } from "./model";
 import { initial as start, reducer, type Action, type AppState } from "./store";
 
@@ -171,5 +171,52 @@ describe("nudges of one selection and then another", () => {
     const state = run(opened(), { type: "clickPart", id: 1 });
     const a = run(state, nudge(1000), { type: "clickPart", id: 1 }, nudge(1100));
     expect(a.undo.length).toBe(state.undo.length + 1);
+  });
+});
+
+describe("a copy of a part and a drawn shape", () => {
+  it("is one step to undo, with the copies selected after, and undo takes it all back", () => {
+    const state = run(opened(), { type: "clickRegion", id: 1 }, { type: "clickPart", id: 1, add: true });
+    const copy = copySelection(state.project.design!, state.selection, state.selectedParts);
+    const copied = run(state, { type: "editDrawing", update: (p) => ({ ...p, design: copy.design }), select: copy.shapes, selectParts: copy.parts });
+    expect(copied.undo.length).toBe(state.undo.length + 1);
+    expect(picked(copied)).toEqual({ shapes: copy.shapes, parts: [3] });
+    expect(copied.project.design!.models!.map((m) => m.id)).toEqual([1, 2, 3]);
+    const back = run(copied, { type: "undoDrawing" });
+    expect(back.project.design).toEqual(state.project.design);
+    // What was copied is gone, and is let go of.
+    expect(picked(back)).toEqual({ shapes: [], parts: [] });
+  });
+});
+
+describe("nudges with something else between them", () => {
+  const nudge = (at: number): Action => ({ type: "editDrawing", tag: "nudge", at, update: (p) => ({ ...p, design: moveSelection(p.design!, [], [1], 1, 0) }) });
+
+  it("are two steps around a write of the core, which is a step of its own", () => {
+    const state = run(opened(), { type: "clickPart", id: 1 });
+    const written: Action = { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, models: p.design!.models!.map((m) => (m.id === 1 ? { ...m, at: [m.at[0], m.at[1] + 1] as [number, number] } : m)) } }) };
+    const after = run(state, nudge(1000), written, nudge(1100));
+    expect(after.undo.length).toBe(state.undo.length + 3);
+  });
+
+  it("are two steps around an undo", () => {
+    const state = run(opened(), { type: "clickPart", id: 1 });
+    const after = run(state, nudge(1000), nudge(1100), { type: "undoDrawing" }, nudge(1200));
+    expect(after.undo.length).toBe(state.undo.length + 1);
+    expect(after.redo.length).toBe(0);
+    expect(after.project.design!.models![0].at).toEqual([21, 30]);
+  });
+});
+
+describe("a notice of the last change of the drawing", () => {
+  const moved: Action = { type: "editDrawing", update: (p) => ({ ...p, design: moveSelection(p.design!, [1], [], 1, 0) }) };
+
+  it("goes when that change is undone; another notice stays", () => {
+    const said = run(opened(), moved, { type: "notice", notice: { kind: "info", text: '"test-part.step": 1 shape a step uses is lost. Undo turns it back.', untilUndo: true } });
+    expect(run(said, { type: "undoDrawing" }).notice).toBeNull();
+    const other = run(opened(), moved, { type: "notice", notice: { kind: "info", text: "Something else." } });
+    expect(run(other, { type: "undoDrawing" }).notice?.text).toBe("Something else.");
+    // Redo does not take it away either: there is nothing then of the change to be wrong.
+    expect(run(said, { type: "redoDrawing" }).notice?.untilUndo).toBe(true);
   });
 });

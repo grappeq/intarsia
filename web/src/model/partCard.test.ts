@@ -4,7 +4,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { Design, Found, Overlap, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { initial as start, reducer, type Action, type AppState } from "../state/store";
-import { cardOf, depth, detailsActions, endNote, goActions, partLines, partLinesFor, quoted, type Card, type CardLine } from "./partCard";
+import { cardOf, depth, detailsActions, endNote, goActions, partLines, partLinesFor, partWhere, quoted, selectPartActions, type Card, type CardLine } from "./partCard";
 
 const found = (most: number, change: Partial<Found> = {}): Found => ({ most, at: [10, 20], area: 12, cells: 40, ...change });
 const model = { id: 1, name: "Block" } as unknown as PlacedModel;
@@ -582,5 +582,48 @@ describe("where a click leads", () => {
     expect(run(state, [{ type: "setSelection", ids: [2] }]).selection).toEqual([]);
     const c = cardOf(worked(result([part({ shapes: [shape(2, "area", "notCut")] })]), state.project), state.project, model);
     expect(lines(c)[0].go).toBeUndefined();
+  });
+});
+
+describe("where a part lies, in one line of its card", () => {
+  const at = { up: "+z" as const, at: [20, 30] as [number, number] };
+
+  it("says the side up, where the corner of its box is, and that it is on the bottom", () => {
+    expect(partWhere(at)).toBe("Top side up · X 20, Y 30 mm · on the bottom");
+  });
+
+  it("says a turn and a lift where there are, rounded to a hundredth", () => {
+    expect(partWhere({ ...at, up: "-y", turn: 30, lift: 3 })).toBe("Front side up · X 20, Y 30 mm · turned 30° · 3 mm off the bottom");
+    expect(partWhere({ up: "+x", at: [12.3456, -0.001], turn: -90 })).toBe("Right side up · X 12.35, Y 0 mm · turned -90° · on the bottom");
+    expect(["-z", "+y", "-x"].map((up) => partWhere({ ...at, up: up as PlacedModel["up"] }).split(" · ")[0])).toEqual(["Bottom side up", "Back side up", "Left side up"]);
+  });
+});
+
+describe("Select it in the drawing", () => {
+  it("edits the drawing with the part alone selected, from picking shapes or from Edit with something else selected", () => {
+    const part: PlacedModel = { id: 1, fingerprint: "a".repeat(64), name: "bracket.step", up: "+z", at: [20, 30], size: [40, 20, 6] };
+    const design: Design = { sourceName: "", width: 100, height: 100, scale: 1, mirror: false, regions: [{ id: 1, outer: [[0, 0], [5, 0], [5, 5]], holes: [] }], models: [part] };
+    const loaded = reducer(start, { type: "loaded", tools: [], lists: {}, home: "browser", machine: start.machine, defaults: start.defaults, project: { ...start.project, design }, projects: [], folders: [], route: null } as Action);
+    const picked = (state: AppState) => [state.arranging, state.selection, state.selectedParts];
+    expect(picked(selectPartActions(design, 1).reduce(reducer, loaded))).toEqual([true, [], [1]]);
+    const editing = [{ type: "setArranging", on: true }, { type: "clickRegion", id: 1 }].reduce((s, a) => reducer(s, a as Action), loaded);
+    expect(picked(selectPartActions(design, 1).reduce(reducer, editing))).toEqual([true, [], [1]]);
+    // From the layers, already editing: Shift adds the part to what is selected.
+    expect(picked(selectPartActions(design, 1, { edit: false, add: true }).reduce(reducer, editing))).toEqual([true, [1], [1]]);
+  });
+
+  it("shows a part whose layer is hidden, as the layer's eye does, and then selects it", () => {
+    const part: PlacedModel = { id: 1, fingerprint: "a".repeat(64), name: "bracket.step", up: "+z", at: [20, 30], size: [40, 20, 6] };
+    const shape = { id: 2, layer: 1, outer: [[20, 30], [60, 30], [60, 50]] as [number, number][], holes: [], feature: { model: 1, key: "k", kind: "area" as const, floor: 2 } };
+    const design: Design = { sourceName: "", width: 100, height: 100, scale: 1, mirror: false, layers: [{ id: 0, name: "Layer 1" }, { id: 1, name: "bracket.step", locked: true, hidden: true, model: 1 }], regions: [shape], models: [part] };
+    const loaded = reducer(start, { type: "loaded", tools: [], lists: {}, home: "browser", machine: start.machine, defaults: start.defaults, project: { ...start.project, design }, projects: [], folders: [], route: null } as Action);
+    const after = selectPartActions(design, 1).reduce(reducer, loaded);
+    expect(after.project.design!.layers!.find((l) => l.id === 1)).toEqual({ id: 1, name: "bracket.step", locked: true, model: 1 });
+    expect([after.arranging, after.selectedParts]).toEqual([true, [1]]);
+    // Showing it is a step of the drawing, as the eye's is: undo hides it again.
+    expect(after.undo.length).toBe(1);
+    // Shown already, nothing is changed but the selection.
+    const shown = selectPartActions(after.project.design!, 1).reduce(reducer, after);
+    expect(shown.undo.length).toBe(1);
   });
 });

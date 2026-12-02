@@ -86,8 +86,11 @@ export type SettingsPage =
 export type Stage = "drawing" | "pocket" | "plug" | "fit" | "timeline";
 /** What the panel shows while no inlay or operation is open: the list to work on, its tools, or what of it to export. */
 export type PanelPage = "list" | "tools" | "export";
-/** A line under the header. `action` is a button on it, as Undo after a move: the notice goes when it is pressed. */
-export type Notice = { kind: "info" | "error"; text: string; action?: { label: string; run: () => void } };
+/**
+ * A line under the header. `action` is a button on it, as Undo after a move: the notice goes when it is pressed. `untilUndo`: it
+ * is of the last change of the drawing, and goes when that is undone.
+ */
+export type Notice = { kind: "info" | "error"; text: string; action?: { label: string; run: () => void }; untilUndo?: boolean };
 /** The open project as it was saved from somewhere else, over what this page last read or wrote. */
 export interface ProjectConflict {
   id: string;
@@ -719,6 +722,8 @@ function step(state: AppState, action: Action): AppState {
         ),
         undo: action.type === "undoDrawing" ? rest : kept,
         redo: action.type === "undoDrawing" ? kept : rest,
+        // What was said of the change undone is not so any more.
+        notice: action.type === "undoDrawing" && state.notice?.untilUndo ? null : state.notice,
         lastEdit: null,
         activeStepId: state.activeStepId,
         selection: state.selection.filter(
