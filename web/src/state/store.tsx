@@ -511,7 +511,7 @@ function step(state: AppState, action: Action): AppState {
       // While the drawing is edited a part's shapes stand for their part; while shapes are picked they are shapes like any other.
       if (!state.arranging || !design) return { ...state, selection: action.ids.filter(can), selectedParts: [] };
       const split = splitShapes(design, action.ids);
-      return { ...state, selection: split.shapes.filter(can), selectedParts: partsKept(design, [...(action.parts ?? []), ...split.parts]) };
+      return selected(state, split.shapes.filter(can), partsKept(design, [...(action.parts ?? []), ...split.parts]));
     }
     case "setActiveLayer":
       return { ...state, activeLayer: action.id };
@@ -775,13 +775,8 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     const part = partOfShape(state.project.design, id);
     if (part !== null) return clickPart(state, part, add);
     // One outline is picked, without what lies inside it.
-    if (!add) return { ...state, selection: [id], selectedParts: [] };
-    return {
-      ...state,
-      selection: state.selection.includes(id)
-        ? state.selection.filter((r) => r !== id)
-        : [...state.selection, id],
-    };
+    if (!add) return selected(state, [id], []);
+    return selected(state, state.selection.includes(id) ? state.selection.filter((r) => r !== id) : [...state.selection, id], state.selectedParts);
   }
   const owner = regionOwners(state.project.steps).get(id);
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
@@ -840,9 +835,19 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
 function clickPart(state: AppState, id: number, add: boolean): AppState {
   const design = state.project.design;
   if (!state.arranging || !design || !partPickable(design, id)) return state;
-  if (!add) return { ...state, selection: [], selectedParts: [id] };
+  if (!add) return selected(state, [], [id]);
   const had = state.selectedParts.includes(id);
-  return { ...state, selectedParts: had ? state.selectedParts.filter((one) => one !== id) : [...state.selectedParts, id] };
+  return selected(state, state.selection, had ? state.selectedParts.filter((one) => one !== id) : [...state.selectedParts, id]);
+}
+
+/**
+ * The selection made these shapes and parts while the drawing is edited. Another selection ends a run of nudges: those of what was
+ * selected before and of what is selected now are two steps to undo.
+ */
+function selected(state: AppState, selection: number[], parts: number[]): AppState {
+  const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+  if (same(selection, state.selection) && same(parts, state.selectedParts)) return { ...state, selection, selectedParts: parts };
+  return { ...state, selection, selectedParts: parts, lastEdit: null };
 }
 
 /** Whether the tool list is still the one read at start: it is written only once it is changed here. */

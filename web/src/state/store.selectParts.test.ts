@@ -150,3 +150,26 @@ describe("the parts selected", () => {
     expect(nudged.project.design!.models!.map((m) => m.at[0])).toEqual([23, 103]);
   });
 });
+
+describe("nudges of one selection and then another", () => {
+  const nudge = (at: number): Action => ({ type: "editDrawing", tag: "nudge", at, update: (p) => ({ ...p, design: moveSelection(p.design!, [], [1], 1, 0) }) });
+
+  it("are two steps to undo: another selection between them ends the run", () => {
+    const state = run(opened(), { type: "clickPart", id: 1 });
+    const a = run(state, nudge(1000), nudge(1100));
+    expect(a.undo.length).toBe(state.undo.length + 1);
+    // Another part, then nudges of it within the second.
+    const b = run(a, { type: "clickPart", id: 2 }, nudge(1200), nudge(1300));
+    expect(b.undo.length).toBe(state.undo.length + 2);
+    const c = run(a, { type: "clickRegion", id: 4 }, nudge(1200));
+    expect(c.undo.length).toBe(state.undo.length + 2);
+    const d = run(a, { type: "setSelection", ids: [1] }, nudge(1200));
+    expect(d.undo.length).toBe(state.undo.length + 2);
+  });
+
+  it("are one run while the selection is clicked to what it is", () => {
+    const state = run(opened(), { type: "clickPart", id: 1 });
+    const a = run(state, nudge(1000), { type: "clickPart", id: 1 }, nudge(1100));
+    expect(a.undo.length).toBe(state.undo.length + 1);
+  });
+});
