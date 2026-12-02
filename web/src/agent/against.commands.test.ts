@@ -138,7 +138,7 @@ describe("timeline_build tells how the stock differs from each part", () => {
     expect(p.places.count).toBe(8);
     expect(p.places.largest).toHaveLength(5);
     expect(p.places.largest[0]).toEqual({ most: 5, at: [10, 20], area: 30, shape: 11 });
-    expect(p.says).toBe("wood left up to 5 mm in 8 places; wood left on sloped or curved faces up to 2 mm, which cannot be cut yet");
+    expect(p.says).toBe("wood left up to 5 mm in 8 places, 150.5 mm² in all; wood left on sloped or curved faces up to 2 mm, which cannot be cut yet");
   });
 
   it("is a cut by a step tied to the model, a fault, with the step and where", async () => {
@@ -629,5 +629,30 @@ describe("the picture laid over the stock", () => {
     expect(px(data, 2)).toEqual([...againstPixel(WOOD, -0.1, onPart | drawn, 0.05), 255]);
     expect(px(data, 3)).toEqual([...WOOD, 255]);
     expect(px(data, 0)).toEqual([...WOOD, 255]);
+  });
+});
+
+describe("numbers an agent is given, without float noise", () => {
+  it("rounds a hole's and an edge's numbers and an area's open margin to three decimals", async () => {
+    const host = app();
+    const noisy = { ...host.state().project.design!, regions: [
+      { id: 20, layer: 1, outer: square(0, 0, 10, 10), holes: [], feature: { model: 1, key: "hole@a", kind: "hole", floor: 2, top: 12, open: 6.000000000000002, hole: { diameter: 10.30000000000002, end: "point", angle: 118.0000000000396, tip: 4.79827880859375 } } },
+      { id: 21, layer: 1, outer: square(0, 0, 10, 10), holes: [], feature: { model: 1, key: "edge@a", kind: "edge", floor: 2, top: 12, edge: { side: "outside", width: 1.349999999999998, angle: 44.99999999999999 } } },
+    ], layers: [{ id: 0, name: "L" }, { id: 1, name: "part", locked: true, model: 1 }] };
+    await host.apply({ type: "updateProject", update: (p) => ({ ...p, design: noisy as never }) });
+    const shapes = (await run(host, "project_get")).shapes as Record<string, any>[];
+    const of = (id: number) => shapes.find((s) => s.id === id)!;
+    expect(of(20).hole).toEqual({ diameter: 10.3, end: "point", angle: 118, tip: 4.798 });
+    expect(of(20).openMargin).toBe(6);
+    expect(of(21).edge).toMatchObject({ side: "outside", width: 1.35, angle: 45 });
+    // What is stored is as it came.
+    expect(host.now().project.design!.regions[0].feature!.hole!.diameter).toBe(10.30000000000002);
+  });
+
+  it("rounds a file's board to three decimals in a timeline's answer", async () => {
+    const built = { fileName: "f.nc", gcode: "", stock: { width: 61.50000095367432, height: 40, thickness: 18, through: 0.20000000000000018 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [], warnings: [], notes: [], narrow: [] };
+    mocks.result = stock([partOf()], { files: [{ stepIds: ["s1"], built, complete: true, errors: [], problems: [] }] as never });
+    const said = await run(app(), "timeline_build");
+    expect(said.files[0].board).toEqual({ width: 61.5, height: 40, thickness: 18, through: 0.2 });
   });
 });

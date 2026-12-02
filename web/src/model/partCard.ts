@@ -155,7 +155,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     lines.push({
       key: "left",
       tone: "plain",
-      text: `Wood left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}` : ""}`,
+      // The area of all the places says how little it may be: the corners a round bit leaves are many and small.
+      text: `Wood left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
       title: `Wood stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
       go: toEnd,
     });
