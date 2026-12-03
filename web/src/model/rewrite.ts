@@ -1,5 +1,5 @@
 // Writing a part's shapes anew through the core: for another side up,
-// another body, another margin, or a part that has none, such as one of a
+// another body, or a part that has none, such as one of a
 // project kept before parts had shapes: never by itself, always asked for. The core
 // takes a while, and the user goes on meanwhile: what it finds is written
 // into the project as it is when the answer comes, or dropped when it no
@@ -14,10 +14,8 @@ import { movedFound, sameStanding, shapesOf, withFeatures } from "./features";
 export interface Writing {
   /** The open project as it is now. */
   project(): Project;
-  /** How far open areas run into the waste, mm: `featureMargin` of the user's tool list. */
-  margin(): number;
   /** The core's shapes of a part placed as `model` says. */
-  find(model: PlacedModel, margin: number): Promise<FoundShape[]>;
+  find(model: PlacedModel): Promise<FoundShape[]>;
   /** Changes the open project as one step to undo, and answers with it as it then is. */
   change(update: (project: Project) => Project): Promise<Project>;
 }
@@ -70,7 +68,7 @@ export async function rewriteShapes(to: Writing, modelId: number, change?: (mode
   let found: FoundShape[];
   try {
     wanted = change ? change(before) : before;
-    found = await to.find(wanted, to.margin());
+    found = await to.find(wanted);
   } catch (error) {
     return { how: "failed", why: said(error) };
   }

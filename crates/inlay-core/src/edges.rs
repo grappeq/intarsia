@@ -581,7 +581,6 @@ mod tests {
     use crate::model::fixtures::{band, cap, cap_down, inside_out};
     use crate::project::{FeatureKind, PlacedModel, Up};
 
-    const MARGIN: f64 = 6.0;
 
     fn placing(up: Up, turn: f64, at: [f64; 2], lift: f64) -> PlacedModel {
         PlacedModel {
@@ -662,7 +661,7 @@ mod tests {
         }
 
         fn found(&self, placed: &PlacedModel) -> crate::features::Features {
-            features_with(&self.triangles, Some(&self.faces), placed, MARGIN).unwrap()
+            features_with(&self.triangles, Some(&self.faces), placed).unwrap()
         }
 
         /// As placed with `up` up: its triangles and faces put in the axes

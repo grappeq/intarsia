@@ -234,6 +234,7 @@ mod tests {
             hole: None,
             edge: None,
             lost: false,
+            areas: Vec::new(),
         }
     }
 
@@ -300,9 +301,11 @@ mod tests {
     }
 
     /// The old shapes of a part, the new, and what each old one is.
+    /// Every shape found, the areas at flat heights the outline keeps among
+    /// them, as an older app wrote them, which are matched as any area.
     fn matched(before: &[Triangle], after: &[Triangle]) -> (Vec<Found>, Vec<Found>, Vec<Option<usize>>) {
-        let was = features(before, &placed(), 6.0).unwrap();
-        let now = features(after, &placed(), 6.0).unwrap();
+        let was = crate::features::every_found(before, None, &placed());
+        let now = crate::features::every_found(after, None, &placed());
         let found = match_features(&old(&was), &now);
         (was, now, found)
     }
@@ -352,8 +355,8 @@ mod tests {
                 };
                 let now = was.refitted(&before, &after).unwrap();
                 assert_eq!((now.up, now.turn, now.lift, now.body), (up, turn, 1.0, None));
-                let a = features(&before, &was, 6.0).unwrap();
-                let b = features(&after, &now, 6.0).unwrap();
+                let a = crate::features::every_found(&before, None, &was);
+                let b = crate::features::every_found(&after, None, &now);
                 let mut kept = 0;
                 for f in &a {
                     if let Some(g) = b.iter().find(|g| g.feature.key == f.feature.key) {
@@ -547,8 +550,8 @@ mod tests {
         use crate::build::{build, Part};
         let drilled = |before: f64, after: f64| -> Result<crate::build::Built, Vec<String>> {
             let placed = PlacedModel { at: [10.0, 10.0], ..placed() };
-            let was = features(&plate_with_hole(before), &placed, 6.0).unwrap();
-            let now = features(&plate_with_hole(after), &placed, 6.0).unwrap();
+            let was = features(&plate_with_hole(before), &placed).unwrap();
+            let now = features(&plate_with_hole(after), &placed).unwrap();
             let found = match_features(&old(&was), &now);
             let i = was.iter().position(|f| f.feature.hole.is_some()).unwrap();
             let j = found[i].expect("the same hole");

@@ -14,6 +14,12 @@
       ]
     }
   },
+  "fromModel": {
+    "margin": {
+      "default": 6.0,
+      "max": 1000.0
+    }
+  },
   "machine": {
     "defaults": {
       "firstTool": 1,

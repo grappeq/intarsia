@@ -43,17 +43,17 @@ export interface CoreApi {
   modelMesh(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): Float32Array;
   /**
    * The shapes of a model's part as it is placed, largest first, each with its heights above the stock's bottom and its key, and
-   * `feature.model` the id of `placed`. `margin`: how far an area open to the side runs into the waste, mm. Asked as `modelOutline`
-   * is. Fails, in words, for a margin that is not more than 0 and at most 1000 mm, and a part that reaches too high.
+   * `feature.model` the id of `placed`: its outline, which keeps its areas at flat heights, its ways through, round holes and edges.
+   * Asked as `modelOutline` is. Fails, in words, for a placing the file refuses, as a part that reaches too high.
    */
-  modelFeatures(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, part?: GivenPart): FoundShape[];
+  modelFeatures(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): FoundShape[];
   /**
    * As `modelFeatures`, with what the core found of the part that is no shape, in sentences for its card: a round hole that opens
    * downward or lies closed inside the part, one at a slant, one whose bottom is not given, faces that do not fit the triangles.
    * The faces it is given are those of the body `range` names, `first` and `meets` counted from that body's first triangle and
    * face (`facesInRange`).
    */
-  modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, margin: number, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
+  modelFeaturesNoted(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): { shapes: FoundShape[]; notes: string[]; unreached?: number };
   /**
    * A part placed for a new version of its file: `placed` as it is, for the old file's triangles `before` (those of the body
    * placed), made to be of the new file's `after`, with `size` said anew and `at` put so that the file's origin stays where it was

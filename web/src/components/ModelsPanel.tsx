@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Design, PlacedModel } from "../core/types";
-import { marginOf, partLayer, shapesOf } from "../model/features";
+import { partLayer, shapesOf } from "../model/features";
 import { featureNotes } from "../model/live";
 import { pickTextFiles } from "../util/files";
 import { holesBehind, noteMarks, type Noted } from "../model/notes";
@@ -41,7 +41,6 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
   }, [design.models, parts, noted]);
   const models = design.models ?? [];
   if (models.length === 0) return null;
-  const margin = file.margin;
 
   return (
     <section className="models-section">
@@ -67,7 +66,7 @@ export function ModelsSection({ design, heading: Heading = "h2" }: { design: Des
               Select it in the drawing
             </button>
           </p>
-          <ShapesLine design={design} model={model} margin={margin} noted={featureNotes.get(model)} writing={file.isWriting(model)} />
+          <ShapesLine design={design} model={model} noted={featureNotes.get(model)} writing={file.isWriting(model)} />
           {(() => {
             const card = cardOf(timeline, project, model, calledOff);
             const unread = card.state === "unchecked" ? "" : unreadMark(outlines.get(model.id));
@@ -159,11 +158,10 @@ function CardLines({ card, busy, workOut, bring, go }: { card: Card; busy: boole
   );
 }
 
-/** A part's shapes in a line: how many, how many are lost, and the margin they were written with when the tool list now asks another. */
-function ShapesLine({ design, model, margin, noted, writing }: { design: Design; model: PlacedModel; margin: number; noted?: Noted; writing: boolean }) {
+/** A part's shapes in a line: how many, and how many are lost. */
+function ShapesLine({ design, model, noted, writing }: { design: Design; model: PlacedModel; noted?: Noted; writing: boolean }) {
   const shapes = shapesOf(design, model.id);
   const lost = shapes.filter((region) => region.feature?.lost).length;
-  const written = marginOf(design, model.id);
   const count = shapes.length - lost;
   // A part of a project kept before parts had shapes has none until they are asked for: nothing is written by itself.
   const never = !partLayer(design, model.id);
@@ -174,7 +172,6 @@ function ShapesLine({ design, model, margin, noted, writing }: { design: Design;
       {lost > 0 && mark(`${lost} lost`, "Not in the part as it stands now, and used by a step: cut by nothing")}
       {!never && noted && holesBehind(noted, design, model.id) && mark("Holes not told apart", "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that.")}
       {(noted ? noteMarks(noted.notes) : []).map((m) => mark(m.text, m.title))}
-      {written !== null && written !== margin && mark(`Margin ${fmt(written)} mm, now ${fmt(margin)} mm`, `Open areas run ${fmt(written)} mm into the waste. Your widest end mill now asks for ${fmt(margin)} mm: write the shapes anew for that.`)}
     </p>
   );
 }

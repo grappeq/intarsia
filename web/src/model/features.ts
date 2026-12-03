@@ -4,27 +4,17 @@
 // by hand. Free of the window, the reader and the core, so that it can be
 // tested.
 
-import type { Design, DesignRegion, Feature, FoundShape, Layer, PlacedModel, Project, Ring, Step, Tool } from "../core/types";
+import type { Design, DesignRegion, Feature, FlatArea, FoundShape, Layer, PlacedModel, Project, Ring, Step } from "../core/types";
+import coreValues from "../core/core-values.json";
 import { heldByPart, modelBox } from "../state/arrange";
 import { freeName, layersOf } from "../state/layers";
 import { fmt } from "../state/model";
 
-/** The least an open area runs into the waste past its part, mm: decided by the owner, 2026-11-30. */
-export const LEAST_MARGIN = 6;
-/** The most the core takes, mm: `MOST_MARGIN` in `model.rs`. */
-export const MOST_MARGIN = 1000;
+/** The widest margin round a part's outline the core takes, mm: `MOST_MARGIN` in `model.rs`. */
+export const MOST_MARGIN: number = coreValues.fromModel.margin.max;
 
 /** True for a shape of a model's part, written from the model: it is never moved, changed or deleted by hand. */
 export const isModelShape = (region: Pick<DesignRegion, "feature">): boolean => region.feature !== undefined;
-
-/**
- * How far an open area of a part runs into the waste, mm: the widest flat end mill of the user's tool list and 1 mm more, so that
- * the tool that takes its corners runs out past the part; at least 6 mm, and no more than the core takes.
- */
-export function featureMargin(tools: readonly Pick<Tool, "kind" | "diameter">[]): number {
-  const widest = tools.reduce((most, tool) => (tool.kind === "flat_end" && Number.isFinite(tool.diameter) && tool.diameter > most ? tool.diameter : most), 0);
-  return Math.min(MOST_MARGIN, Math.max(LEAST_MARGIN, Math.round((widest + 1) * 1000) / 1000));
-}
 
 /** The layer of a part's shapes, or undefined for a part whose shapes were never written. */
 export function partLayer(design: Design, modelId: number): Layer | undefined {
@@ -34,11 +24,6 @@ export function partLayer(design: Design, modelId: number): Layer | undefined {
 /** The shapes of a part in the drawing. */
 export function shapesOf(design: Design, modelId: number): DesignRegion[] {
   return design.regions.filter((region) => region.feature?.model === modelId);
-}
-
-/** How far the part's open areas run into the waste as they were written, mm, or null for a part without one. */
-export function marginOf(design: Design, modelId: number): number | null {
-  return shapesOf(design, modelId).find((region) => region.feature?.open !== undefined)?.feature?.open ?? null;
 }
 
 /** True when two placings are of the same part standing the same way, so that one's shapes are the other's carried: the same file, body and side up. */
@@ -80,11 +65,18 @@ export function carrying(before: PlacedModel, after: PlacedModel): (<S extends S
     return [b[0] + dx * cos - dy * sin + 0, b[1] + dx * sin + dy * cos + 0];
   };
   const ring = (points: Ring): Ring => points.map(point);
+  // The areas an outline keeps go with it: moved and turned, and raised.
+  const area = (kept: FlatArea): FlatArea => {
+    const out: FlatArea = { ...kept, outer: ring(kept.outer), floor: kept.floor + rise };
+    if (kept.holes) out.holes = kept.holes.map(ring);
+    if (kept.top !== undefined) out.top = kept.top + rise;
+    return out;
+  };
   const raised = (feature: Feature): Feature => {
-    if (rise === 0) return feature;
     const out: Feature = { ...feature, floor: feature.floor + rise };
     if (feature.top !== undefined) out.top = feature.top + rise;
     if (feature.hole?.tip !== undefined) out.hole = { ...feature.hole, tip: feature.hole.tip + rise };
+    if (feature.areas) out.areas = feature.areas.map(area);
     return out;
   };
   return (shape) => ({ ...shape, outer: ring(shape.outer), holes: shape.holes.map(ring), ...(shape.feature ? { feature: raised(shape.feature) } : {}) });
@@ -185,7 +177,8 @@ export function near(a: unknown, b: unknown, within = NEAR): boolean {
 }
 
 /** What of a shape tells what a step cuts of it, beside its outline: its kind, its heights, a hole's and an edge's numbers. */
-const cutOf = (feature: Feature) => ({ kind: feature.kind, top: feature.top, floor: feature.floor, hole: feature.hole, edge: feature.edge });
+// The heights of the areas an outline keeps are a pocket's cut on it.
+const cutOf = (feature: Feature) => ({ kind: feature.kind, top: feature.top, floor: feature.floor, hole: feature.hole, edge: feature.edge, areas: feature.areas?.map((a) => [a.top, a.floor, a.open ?? false]) });
 
 /**
  * Whether `matches` is an answer of the core's matching for so many old shapes and so many new: one entry to each old shape, null

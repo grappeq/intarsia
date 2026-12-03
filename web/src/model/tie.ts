@@ -6,6 +6,7 @@
 // can be tested.
 
 import type { Design, DesignRegion, FromModel, Step, Task } from "../core/types";
+import coreValues from "../core/core-values.json";
 import { heldByPart } from "../state/arrange";
 
 /** The kinds of step that can take their heights from the model. */
@@ -24,6 +25,22 @@ export function tieOf(step: Pick<Step, "task">): FromModel | undefined {
 
 /** True for a step tied to the model. */
 export const isTied = (step: Pick<Step, "task">): boolean => tieOf(step) !== undefined;
+
+/** How far round a part's outline a Pocket on it clears when the step says nothing, mm: `FromModel::MARGIN` in the core. */
+export const MARGIN: number = coreValues.fromModel.margin.default;
+
+/**
+ * True for a tied step that takes a margin: a Pocket on a part's outline, and a Pocket or a Contour on an area open to the side
+ * written before version 8, which a margin of 0 keeps within the part.
+ */
+export function takesMargin(step: Pick<Step, "task" | "regionIds">, design: Design | null | undefined): boolean {
+  if (!isTied(step) || (step.task.type !== "pocket" && step.task.type !== "contour")) return false;
+  const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
+  return step.regionIds.some((id) => {
+    const feature = regions.get(id)?.feature;
+    return (step.task.type === "pocket" && feature?.kind === "outline") || feature?.open !== undefined;
+  });
+}
 
 /** The step tied to the model with these settings, or cut to its own numbers again with none. Only a step that can be tied is. */
 export function withTie(step: Step, tie: FromModel | undefined): Step {

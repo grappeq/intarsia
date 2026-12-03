@@ -153,8 +153,7 @@ struct FoundShape {
 /// The shapes of a model's part as it is placed in the stock, largest
 /// first, each with its heights above the stock's bottom and its key.
 /// `triangles` are those of the model's file, or of the body placed, nine
-/// numbers each; `placed_json` is its `PlacedModel`; `margin` is how far an
-/// area open to the side runs into the waste, mm; `faces_json`, where the
+/// numbers each; `placed_json` is its `PlacedModel`; `faces_json`, where the
 /// reader gave them, the faces of the same triangles as `docs/formats.md`
 /// writes them, which tell its round holes apart by how they end. Missing,
 /// an empty text, `null` or `[]`: none, and the shapes are as without them.
@@ -163,10 +162,9 @@ struct FoundShape {
 pub fn model_features(
     triangles: &[f32],
     placed_json: &str,
-    margin: f64,
     faces_json: Option<String>,
 ) -> Result<String, JsError> {
-    model_features_of(triangles, placed_json, margin, faces_json.as_deref().unwrap_or(""))
+    model_features_of(triangles, placed_json, faces_json.as_deref().unwrap_or(""))
         .map(|(shapes, _, _)| to_json(&shapes))
         .map_err(|e| JsError::new(&e))
 }
@@ -179,10 +177,9 @@ pub fn model_features(
 pub fn model_features_noted(
     triangles: &[f32],
     placed_json: &str,
-    margin: f64,
     faces_json: Option<String>,
 ) -> Result<String, JsError> {
-    model_features_of(triangles, placed_json, margin, faces_json.as_deref().unwrap_or(""))
+    model_features_of(triangles, placed_json, faces_json.as_deref().unwrap_or(""))
         .map(|(shapes, notes, unreached)| {
             to_json(&serde_json::json!({ "shapes": shapes, "notes": notes, "unreached": unreached }))
         })
@@ -252,7 +249,6 @@ fn model_refitted_of(placed_json: &str, old: &[f32], new: &[f32]) -> Result<Stri
 fn model_features_of(
     triangles: &[f32],
     placed_json: &str,
-    margin: f64,
     faces_json: &str,
 ) -> Result<(Vec<FoundShape>, Vec<String>, f64), String> {
     let placed: inlay_core::project::PlacedModel = serde_json::from_str(placed_json)
@@ -265,7 +261,7 @@ fn model_features_of(
             None
         }
     };
-    let found = inlay_core::features::features_with(&triangles_of(triangles), faces.as_deref(), &placed, margin)?;
+    let found = inlay_core::features::features_with(&triangles_of(triangles), faces.as_deref(), &placed)?;
     notes.extend(found.notes);
     let unreached = found.unreached;
     let shapes: Vec<FoundShape> = found
@@ -1301,57 +1297,48 @@ mod tests {
         let placed = r#"{"id": 3, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             "name": "plate.step", "up": "+z", "at": [20, 30], "lift": 1, "size": [10, 10, 4]}"#;
         let shapes: serde_json::Value =
-            serde_json::from_str(&model_features(&part, placed, 6.0, None).ok().unwrap()).unwrap();
+            serde_json::from_str(&model_features(&part, placed, None).ok().unwrap()).unwrap();
         let shapes = shapes.as_array().unwrap();
-        assert_eq!(shapes.len(), 3, "{shapes:#?}");
-        // The top, the recess and the outline, largest first.
-        let kinds: Vec<(&str, f64)> = shapes
-            .iter()
-            .map(|s| {
-                (
-                    s["feature"]["kind"].as_str().unwrap(),
-                    s["feature"]["floor"].as_f64().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(kinds, [("area", 5.0), ("outline", 1.0), ("area", 3.0)]);
-        // The recess, as a DesignRegion has it but for its id and layer.
+        // The outline alone: no area at a flat height is a shape of its
+        // own, the outline keeps them.
+        assert_eq!(shapes.len(), 1, "{shapes:#?}");
+        let outline = &shapes[0]["feature"];
+        assert_eq!((outline["kind"].as_str(), outline["floor"].as_f64()), (Some("outline"), Some(1.0)));
+        // The top, open to the side, and the recess, as the file has them.
         assert_eq!(
-            shapes[2],
-            serde_json::json!({
-                "outer": [[23.0, 37.0], [23.0, 33.0], [27.0, 33.0], [27.0, 37.0]],
-                "holes": [],
-                "feature": { "model": 3, "key": "area@5.00,5.00,2.00", "kind": "area", "top": 5.0, "floor": 3.0 },
-            })
+            outline["areas"],
+            serde_json::json!([
+                { "outer": [[20.0, 40.0], [20.0, 30.0], [30.0, 30.0], [30.0, 40.0]], "floor": 5.0, "open": true },
+                { "outer": [[23.0, 37.0], [23.0, 33.0], [27.0, 33.0], [27.0, 37.0]], "top": 5.0, "floor": 3.0 },
+            ])
         );
-        assert_eq!(shapes[0]["feature"]["open"], 6.0);
-        assert!(shapes[0]["feature"].get("top").is_none());
         // What the core refuses, in words, and what is no model.
-        let said = model_features_of(&part, placed, 0.0, "").unwrap_err();
-        assert!(said.contains("into the waste"), "{said}");
-        let said = model_features_of(&part, "{}", 6.0, "").unwrap_err();
+        let wild = placed.replace(r#""at": [20, 30]"#, r#""at": [20, 30], "turn": 400"#);
+        let said = model_features_of(&part, &wild, "").unwrap_err();
+        assert!(said.contains("turn"), "{said}");
+        let said = model_features_of(&part, "{}", "").unwrap_err();
         assert!(said.starts_with("Internal error: bad model data"), "{said}");
-        assert!(model_features_of(&[], placed, 6.0, "").unwrap().0.is_empty());
+        assert!(model_features_of(&[], placed, "").unwrap().0.is_empty());
         // Faces of none, null or an empty list, as the page sends for a
         // part read from a mesh, are none, and nothing is said; faces that
         // cannot be read are left aside and said to be, with the same shapes.
         for none in ["", "null", " null ", "[]"] {
-            let (with, notes, _) = model_features_of(&part, placed, 6.0, none).unwrap();
-            assert_eq!(to_json(&with), to_json(&model_features_of(&part, placed, 6.0, "").unwrap().0));
+            let (with, notes, _) = model_features_of(&part, placed, none).unwrap();
+            assert_eq!(to_json(&with), to_json(&model_features_of(&part, placed, "").unwrap().0));
             assert!(notes.is_empty());
         }
-        let (with, notes, _) = model_features_of(&part, placed, 6.0, "[{\"kind\": 3}]").unwrap();
-        assert_eq!(with.len(), 3);
+        let (with, notes, _) = model_features_of(&part, placed, "[{\"kind\": 3}]").unwrap();
+        assert_eq!(with.len(), 1);
         assert!(notes[0].starts_with("The part's faces could not be read"), "{notes:?}");
         // Faces of other triangles are left aside, in words.
         let faces = r#"[{"kind": "plane", "first": 0, "count": 99, "normal": [0, 0, 1]}]"#;
-        let (with, notes, _) = model_features_of(&part, placed, 6.0, faces).unwrap();
-        assert_eq!(with.len(), 3);
+        let (with, notes, _) = model_features_of(&part, placed, faces).unwrap();
+        assert_eq!(with.len(), 1);
         assert_eq!(notes, ["The part's faces do not fit its triangles, so its holes are told from its triangles alone."]);
         // With notes, for the part's card.
         let noted: serde_json::Value =
-            serde_json::from_str(&model_features_noted(&part, placed, 6.0, Some(faces.into())).ok().unwrap()).unwrap();
-        assert_eq!(noted["shapes"].as_array().unwrap().len(), 3);
+            serde_json::from_str(&model_features_noted(&part, placed, Some(faces.into())).ok().unwrap()).unwrap();
+        assert_eq!(noted["shapes"].as_array().unwrap().len(), 1);
         assert_eq!(noted["notes"][0], notes[0]);
     }
 
@@ -1405,7 +1392,7 @@ mod tests {
         let placed = r#"{"id": 2, "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "point.step", "up": "+z", "at": [0, 0], "size": [60, 40, 10]}"#;
         let faces = file["faces"].to_string();
         let noted: serde_json::Value = serde_json::from_str(
-            &model_features_noted(&triangles, placed, 6.0, Some(faces.clone())).ok().unwrap(),
+            &model_features_noted(&triangles, placed, Some(faces.clone())).ok().unwrap(),
         )
         .unwrap();
         assert_eq!(noted["notes"], serde_json::json!([]));
@@ -1423,11 +1410,11 @@ mod tests {
         assert!((hole["tip"].as_f64().unwrap() - 3.798).abs() < 0.01);
         // The array alone, as before, holds the same shapes.
         let shapes: serde_json::Value =
-            serde_json::from_str(&model_features(&triangles, placed, 6.0, Some(faces)).ok().unwrap()).unwrap();
+            serde_json::from_str(&model_features(&triangles, placed, Some(faces)).ok().unwrap()).unwrap();
         assert_eq!(shapes, noted["shapes"]);
         // Without faces, no pointed hole: the triangles alone do not tell it.
         let shapes: serde_json::Value =
-            serde_json::from_str(&model_features(&triangles, placed, 6.0, None).ok().unwrap()).unwrap();
+            serde_json::from_str(&model_features(&triangles, placed, None).ok().unwrap()).unwrap();
         assert!(shapes.as_array().unwrap().iter().all(|s| s["feature"]["kind"] != "hole"));
     }
 
@@ -1446,40 +1433,52 @@ mod tests {
         assert_eq!(
             answer("m-pocket")["cuts"],
             serde_json::json!([
-                { "shape": 10, "start": 0.0, "depth": 11.5, "through": false, "side": "inside", "recorded": [0.0, 11.5] },
-                { "shape": 11, "start": 11.5, "depth": 14.5, "through": false, "side": "inside", "recorded": [11.5, 14.5] },
+                { "shape": 13, "start": 0.0, "depth": 14.5, "through": false, "side": "inside", "recorded": [0.0, 14.5] },
                 { "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside", "recorded": [14.5, 18.0] },
             ])
         );
+
+        // What it cut when last generated, where that is otherwise now: in
+        // a stock 6 thick, the outline less deep, the way through from
+        // higher up, as it went right through the stock it was made in.
+        let thin = |thickness: f64| {
+            let mut thin = project.clone();
+            thin.base.thickness = thickness;
+            thin.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().built_stock = Some(18.0);
+            let thin = serde_json::to_string(&thin).unwrap();
+            serde_json::from_str::<serde_json::Value>(&step_cuts(&thin, "m-pocket").ok().unwrap().unwrap()).unwrap()
+        };
+        let cuts = thin(6.0);
+        assert!(cuts["cuts"][0].get("nothingToCut").is_none());
+        assert_eq!(cuts["cuts"][0]["recorded"], serde_json::json!([0.0, 2.5]));
+        assert_eq!(cuts["cuts"][0]["was"], serde_json::json!([0.0, 14.5]));
+        assert!(cuts["cuts"][0].get("wasThrough").is_none());
+        assert_eq!(cuts["cuts"][1]["recorded"], serde_json::json!([2.5, 6.0]));
+        assert_eq!(cuts["cuts"][1]["was"], serde_json::json!([14.5, 18.0]));
+        assert_eq!(cuts["cuts"][1]["wasThrough"], true);
         // A shape with nothing to cut is kept, with why.
-        let mut thin = project.clone();
-        thin.base.thickness = 6.0;
-        thin.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().built_stock = Some(18.0);
-        let thin = serde_json::to_string(&thin).unwrap();
+        let mut high = project.clone();
+        high.base.thickness = 6.0;
+        high.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().leave = 4.0;
         let cuts: serde_json::Value =
-            serde_json::from_str(&step_cuts(&thin, "m-pocket").ok().unwrap().unwrap()).unwrap();
+            serde_json::from_str(&step_cuts_of(&serde_json::to_string(&high).unwrap(), "m-pocket").unwrap().unwrap()).unwrap();
         assert_eq!(
             cuts["cuts"][0]["nothingToCut"],
-            "Shape 10 has nothing to cut: its floor is not below its top."
+            "Leaving 4 mm above the floors leaves nothing of shape 13, the part's outline, to cut."
         );
-        assert!(cuts["cuts"][1].get("nothingToCut").is_none());
-        // What it cut when last generated, where that is otherwise now: in
-        // a stock 6 thick, nothing of the first, the second higher.
         assert_eq!(cuts["cuts"][0]["recorded"], serde_json::Value::Null);
-        assert_eq!(cuts["cuts"][0]["was"], serde_json::json!([0.0, 11.5]));
-        assert_eq!(cuts["cuts"][1]["was"], serde_json::json!([11.5, 14.5]));
-        // The third went right through the stock it was generated in, and
-        // goes through now, from higher up.
-        assert_eq!(cuts["cuts"][2]["was"], serde_json::json!([14.5, 18.0]));
-        assert_eq!(cuts["cuts"][2]["wasThrough"], true);
-        assert!(cuts["cuts"][1].get("wasThrough").is_none());
-        // What keeps a step from being cut, in words.
-        let lost = answer("m-lost");
+        // What keeps a step from being cut, in words: the part's outline
+        // not in its new file.
+        let mut lost = project.clone();
+        let design = lost.design.as_mut().unwrap();
+        design.regions.iter_mut().find(|r| r.id == 13).unwrap().feature.as_mut().unwrap().lost = true;
+        let lost: serde_json::Value =
+            serde_json::from_str(&step_cuts_of(&serde_json::to_string(&lost).unwrap(), "m-lost").unwrap().unwrap()).unwrap();
         assert!(lost.get("cuts").is_none());
         assert!(lost["refused"][0]
             .as_str()
             .unwrap()
-            .contains("not in the part's new STEP file (shape 16)"));
+            .contains("not in the part's new STEP file (shape 13)"), "{lost}");
         // A step that is not there.
         assert!(step_cuts(&json, "none").ok().unwrap().is_none());
         // A project that does not hold together, and text that is no project.

@@ -66,15 +66,15 @@ const api: CoreApi = {
   // The outline and the triangles need no faces, and are had whatever the faces are.
   modelOutline: (fingerprint, placed, range, part) => JSON.parse(wasm.modelOutline(trianglesAsked(fingerprint, range, part), JSON.stringify(placed))),
   modelMesh: (fingerprint, placed, range, part) => wasm.modelMesh(trianglesAsked(fingerprint, range, part), JSON.stringify(placed)),
-  modelFeatures: (fingerprint, placed, range, margin, part) => {
+  modelFeatures: (fingerprint, placed, range, part) => {
     const { triangles, faces } = asked(fingerprint, range, part).part;
     // The faces tell the core's round holes apart by how they end. A part read before the reader gave faces has none.
-    return JSON.parse(wasm.modelFeatures(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+    return JSON.parse(wasm.modelFeatures(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null));
   },
-  modelFeaturesNoted: (fingerprint, placed, range, margin, part) => {
+  modelFeaturesNoted: (fingerprint, placed, range, part) => {
     const handed = asked(fingerprint, range, part);
     const { triangles, faces } = handed.part;
-    const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), margin, faces ? JSON.stringify(faces) : null));
+    const found: { shapes: FoundShape[]; notes: string[]; unreached?: number } = JSON.parse(wasm.modelFeaturesNoted(triangles, JSON.stringify(placed), faces ? JSON.stringify(faces) : null));
     // Faces left out as not fitting the body's triangles: said, as the core says it of faces it sets aside.
     return handed.setAside ? { ...found, notes: [FACES_SET_ASIDE, ...found.notes] } : found;
   },

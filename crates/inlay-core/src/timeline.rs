@@ -799,12 +799,17 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         let named: Vec<(Places, Vec<Judged>)> = checked
             .iter()
             .map(|(id, _, map)| {
-                let regions: Vec<(u32, &crate::project::Feature, Region)> = design
+                // The areas an outline keeps, placed as its shape is.
+                let regions: Vec<(u32, crate::project::Feature, Region)> = design
                     .regions
                     .iter()
                     .filter(|r| !r.open)
                     .filter_map(|r| {
                         let f = r.feature.as_ref().filter(|f| f.model == *id && !f.lost)?;
+                        let f = crate::project::Feature {
+                            areas: f.areas.iter().map(|a| design.placed_area(a)).collect(),
+                            ..f.clone()
+                        };
                         Some((r.id, f, design.placed_regions(&[r.id]).into_iter().next()?))
                     })
                     .collect();
@@ -3285,6 +3290,7 @@ mod tests {
                 hole: None,
                 edge: None,
                 lost: false,
+                areas: Vec::new(),
             }),
         }
     }

@@ -35,7 +35,6 @@ function app(start: Project, options: { fails?: string; meanwhile?: (project: Pr
   const world = { open: start, changes: 0, asked: [] as PlacedModel[] };
   const to: Writing = {
     project: () => world.open,
-    margin: () => 6,
     find: async (model) => {
       world.asked.push(model);
       // The user goes on while the core works.

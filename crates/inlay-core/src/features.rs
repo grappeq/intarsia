@@ -5,19 +5,23 @@
 //!
 //! What is found, from [`Model`] as it is:
 //!
-//! - **An area** for each flat height and each area there that holds a floor
-//!   at that height: everything of the part at or below the height inside
-//!   the walls that rise above it, so with whatever is deeper inside it and
-//!   with the ways right through it filled, islands kept as its holes, and
-//!   where no wall closes it carried into the waste by the margin. An area
-//!   with no floor at its height, the opening of a deeper pocket or of a way
-//!   through, is none.
+//! - **The outline**, its outer edge alone, its floor at the part's bottom,
+//!   keeping the part's **areas** at its flat heights that lie within it
+//!   ([`FlatArea`]): for each flat height and each area there that holds a
+//!   floor at that height, everything of the part at or below the height
+//!   inside the walls that rise above it, so with whatever is deeper inside
+//!   it and with the ways right through it filled, islands kept as its
+//!   holes, within the outline. An area with no floor at its height, the
+//!   opening of a deeper pocket or of a way through, is none. The areas are
+//!   no shapes of the drawing: a pocket on the outline clears them all.
+//!   A way through the outline is a shape of its own: a contour of the
+//!   outline that ran round each window too would cut what was not chosen,
+//!   and cut it again, in air and with tabs that hold nothing, when it was.
 //! - **Each way right through the part** as an area whose floor is the part's
 //!   bottom. A round one says so, with its diameter.
-//! - **The outline**, its outer edge alone, its floor at the part's bottom.
-//!   A way through it is a shape of its own: a contour of the outline that
-//!   ran round each window too would cut what was not chosen, and cut it
-//!   again, in air and with tabs that hold nothing, when it was.
+//! - **Each round hole with a flat floor**, as an area at its floor with the
+//!   hole's numbers, and each round hole ending in a point.
+//! - **Each edge** with a bevel or a rounding all round.
 //!
 //! Each starts where the wood above it is gone: at the floor of the smallest
 //! area found at a higher height that holds it, or, where none does, at the
@@ -25,7 +29,7 @@
 //! height are not shapes here: a flat cut to their lowest point would cut
 //! into the part, and nothing cuts them yet. A floor that meets a fillet or
 //! a drafted wall ends at the slope's foot, and the area at the next flat
-//! height above takes in the slope: a pocket on it leaves the slope's wood
+//! height above takes in the slope: a pocket leaves the slope's wood
 //! standing, which is safe, but is not the model.
 
 use crate::geom::boolean::{difference, intersection};
@@ -33,8 +37,8 @@ use crate::geom::offset::total_area;
 use crate::geom::simplify::simplify;
 use crate::geom::{distance, ring_area, Point, Region, Ring};
 use crate::holes::{End, PartFace, Placing};
-use crate::model::{self, Model, Triangle, FLOOR_AREA, LEVEL, MOST_MARGIN};
-use crate::project::{EdgeShape, Feature, FeatureKind, HoleEnd, HoleShape, PlacedModel};
+use crate::model::{self, Model, Triangle, FLOOR_AREA, LEVEL};
+use crate::project::{EdgeShape, Feature, FeatureKind, FlatArea, HoleEnd, HoleShape, PlacedModel};
 use crate::toolpath::P3;
 
 /// How far a written shape's outline may lie from the one found, mm. A
@@ -74,28 +78,20 @@ struct Shape {
     open: bool,
     hole: Option<HoleShape>,
     edge: Option<EdgeShape>,
-    /// Where it lies on the part itself, which the key is taken from: the
-    /// waste beside the part changes with the margin.
+    /// Where it lies on the part itself, which the key is taken from.
     on_the_part: Vec<Region>,
 }
 
 /// The shapes of a part, largest first, so that inner shapes are drawn last
 /// and take the clicks. `triangles` are those of the model's file, or of
 /// the body of it that is placed, in the file's own axes; `placed` says how
-/// the part lies in the stock, and its id is each shape's `model`; `margin`
-/// is how far an area open to the side is carried into the waste past the
-/// part, mm.
+/// the part lies in the stock, and its id is each shape's `model`.
 ///
-/// Fails, in words, for a margin that is not more than 0 and at most
-/// [`MOST_MARGIN`], a placing that a project would refuse, and a part that
-/// reaches higher than a shape's heights may be. A part without triangles,
-/// or of triangles that are not numbers, has no shapes.
-pub fn features(
-    triangles: &[Triangle],
-    placed: &PlacedModel,
-    margin: f64,
-) -> Result<Vec<Found>, String> {
-    features_with(triangles, None, placed, margin).map(|found| found.shapes)
+/// Fails, in words, for a placing that a project would refuse, and a part
+/// that reaches higher than a shape's heights may be. A part without
+/// triangles, or of triangles that are not numbers, has no shapes.
+pub fn features(triangles: &[Triangle], placed: &PlacedModel) -> Result<Vec<Found>, String> {
+    features_with(triangles, None, placed).map(|found| found.shapes)
 }
 
 /// A part's shapes, and what was found of it that is no shape, in words.
@@ -125,24 +121,60 @@ pub fn features_with(
     triangles: &[Triangle],
     faces: Option<&[PartFace]>,
     placed: &PlacedModel,
-    margin: f64,
 ) -> Result<Features, String> {
+    let Every { found, open, mut notes, unreached, bottom } = every_shape(triangles, faces, placed)?;
+    let shapes = refused(kept_on_outlines(found, &open, bottom), &mut notes);
+    Ok(Features {
+        shapes,
+        notes,
+        unreached,
+    })
+}
+
+/// Every shape [`features_with`] finds of a part, its areas at flat heights
+/// shapes of their own as the outline keeps them: for tests of how they are
+/// found.
+#[cfg(test)]
+pub(crate) fn every_found(
+    triangles: &[Triangle],
+    faces: Option<&[PartFace]>,
+    placed: &PlacedModel,
+) -> Vec<Found> {
+    every_shape(triangles, faces, placed).unwrap().found
+}
+
+/// Every shape found of a part, its areas at flat heights among them,
+/// before the outline keeps them: see [`every_shape`].
+struct Every {
+    found: Vec<Found>,
+    /// Of each shape, whether it runs out to the part's edge.
+    open: Vec<bool>,
+    notes: Vec<String>,
+    unreached: f64,
+    /// The part's bottom, mm above the stock's.
+    bottom: f64,
+}
+
+/// What [`features_with`] finds, every area at a flat height a shape of
+/// its own as the outline is to keep it.
+fn every_shape(
+    triangles: &[Triangle],
+    faces: Option<&[PartFace]>,
+    placed: &PlacedModel,
+) -> Result<Every, String> {
     let given = triangles.len();
-    if !(margin.is_finite() && margin > 0.0 && margin <= MOST_MARGIN) {
-        return Err(format!(
-            "How far an open area runs into the waste must be more than 0 and at most {MOST_MARGIN} mm."
-        ));
-    }
     placed.validate()?;
     let triangles: Vec<Triangle> = triangles
         .iter()
         .filter(|t| t.iter().flatten().all(|v| v.is_finite()))
         .copied()
         .collect();
-    let none = || Features {
-        shapes: Vec::new(),
+    let none = || Every {
+        found: Vec::new(),
+        open: Vec::new(),
         notes: Vec::new(),
         unreached: 0.0,
+        bottom: 0.0,
     };
     let Some(extent) = model::extent(&triangles) else {
         return Ok(none());
@@ -163,6 +195,7 @@ pub fn features_with(
     let ground = model.footprint();
 
     // From the top down, so that the areas round each are found before it.
+    // Each within the part: the waste beside it is the step's to take.
     let mut shapes: Vec<Shape> = Vec::new();
     for (height, floors) in model.flat_floors().into_iter().rev() {
         // A floor at the part's bottom is a part of no thickness there: a
@@ -171,16 +204,12 @@ pub fn features_with(
             continue;
         }
         let mut here = Vec::new();
-        for area in model.areas_at(height, margin) {
+        for area in model.areas_at(height, 0.0) {
             let floor = intersection(&area.region, &floors);
             if total_area(&floor) < FLOOR_AREA {
                 continue;
             }
-            let on_the_part = if area.open {
-                intersection(&area.region, ground)
-            } else {
-                vec![area.region.clone()]
-            };
+            let on_the_part = vec![area.region.clone()];
             here.push(Shape {
                 top: lying_in(&shapes, &floor),
                 region: area.region,
@@ -319,7 +348,7 @@ pub fn features_with(
             } else {
                 format!("{key}#{}", taken + 1)
             };
-            Found {
+            let found = Found {
                 region: thinned(&shape.region),
                 feature: Feature {
                     model: placed.id,
@@ -327,14 +356,16 @@ pub fn features_with(
                     kind: shape.kind,
                     top: shape.top,
                     floor: shape.floor,
-                    open: shape.open.then_some(margin),
+                    open: None,
                     hole: shape.hole,
                     edge: shape.edge,
                     lost: false,
+                    areas: Vec::new(),
                 },
-            }
+            };
+            (found, shape.open)
         })
-        .collect::<Vec<Found>>();
+        .collect::<Vec<(Found, bool)>>();
     // A hole right through, or with a flat floor, on the area that is its
     // circle at its floor, with the diameter of its cylinder, which is exact
     // where the triangles' is not. Not on another: a counterbore's disc
@@ -343,7 +374,7 @@ pub fn features_with(
     // its circle: a hole with a chamfered or rounded exit, into a recess
     // open underneath, through a plate on feet; its bottom is not given
     // where it is not.
-    let mut found = found;
+    let (mut found, opens): (Vec<Found>, Vec<bool>) = found.into_iter().unzip();
     let mut open: Vec<(crate::geom::Point, &str)> = Vec::new();
     for hole in &holes {
         let (end, floor) = match &hole.end {
@@ -379,12 +410,61 @@ pub fn features_with(
         }
     }
     notes.extend(open.into_iter().map(|(_, said)| said.to_string()));
-    let shapes = refused(found, &mut notes);
-    Ok(Features {
-        shapes,
+    Ok(Every {
+        found,
+        open: opens,
         notes,
         unreached: seen.unreached,
+        bottom,
     })
+}
+
+/// The shapes as they are written: each area at a flat height kept by the
+/// outline it lies in, cut to it, and no shape of its own; a round hole with
+/// a flat floor both. `open` says of each shape whether it runs out to the
+/// part's edge. Keys are given before, so that a shape's key is the same
+/// whether the areas are shapes or not.
+fn kept_on_outlines(found: Vec<Found>, open: &[bool], bottom: f64) -> Vec<Found> {
+    let flat = |f: &Found| f.feature.kind == FeatureKind::Area && f.feature.floor > bottom + LEVEL;
+    let areas: Vec<(&Found, bool)> = found
+        .iter()
+        .zip(open)
+        .filter(|(f, _)| flat(f))
+        .map(|(f, open)| (f, *open))
+        .collect();
+    let kept: Vec<Vec<FlatArea>> = found
+        .iter()
+        .map(|outline| {
+            if outline.feature.kind != FeatureKind::Outline {
+                return Vec::new();
+            }
+            let within = std::slice::from_ref(&outline.region);
+            areas
+                .iter()
+                .flat_map(|(area, open)| {
+                    intersection(&area.region, within)
+                        .into_iter()
+                        .filter(|piece| piece.area() >= FLOOR_AREA)
+                        .map(move |piece| FlatArea {
+                            outer: piece.outer,
+                            holes: piece.holes,
+                            top: area.feature.top,
+                            floor: area.feature.floor,
+                            open: *open,
+                        })
+                })
+                .collect()
+        })
+        .collect();
+    found
+        .into_iter()
+        .zip(kept)
+        .filter(|(f, _)| !flat(f) || f.feature.hole.is_some())
+        .map(|(mut f, areas)| {
+            f.feature.areas = areas;
+            f
+        })
+        .collect()
 }
 
 /// The shapes the project's file takes, the others left out, each in words:
@@ -572,7 +652,6 @@ mod tests {
     use crate::model::fixtures::*;
     use crate::project::Up;
 
-    const MARGIN: f64 = 6.0;
 
     /// A placing of a part at `at`, turned and lifted, with `up` up.
     fn placing(up: Up, turn: f64, at: [f64; 2], lift: f64) -> PlacedModel {
@@ -594,8 +673,22 @@ mod tests {
         placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0)
     }
 
+    /// Every shape of a part, its areas at flat heights shapes of their own
+    /// as the outline keeps them, each open one said to be, run into the
+    /// waste by nothing.
     fn found(part: &[Triangle], placed: &PlacedModel) -> Vec<Found> {
-        features(part, placed, MARGIN).unwrap()
+        let every = every_shape(part, None, placed).unwrap();
+        every
+            .found
+            .into_iter()
+            .zip(every.open)
+            .map(|(mut f, open)| {
+                if f.feature.kind == FeatureKind::Area && open {
+                    f.feature.open = Some(0.0);
+                }
+                f
+            })
+            .collect()
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -661,8 +754,9 @@ mod tests {
         // The part's top, open all round, from the stock's surface.
         let top = at(&shapes, FeatureKind::Area, 10.0);
         assert_eq!(top.feature.top, None);
-        assert_eq!(top.feature.open, Some(MARGIN));
-        assert!(top.region.contains([0.0, 20.0 + MARGIN - 0.1]));
+        assert!(top.feature.open.is_some());
+        assert!(top.region.contains([0.5, 20.0]));
+        assert!(!top.region.contains([-0.1, 20.0]));
         // The counterbore: a whole disc, from the part's top.
         let disc = at(&shapes, FeatureKind::Area, 7.0);
         assert_eq!(disc.feature.top, Some(10.0));
@@ -735,24 +829,26 @@ mod tests {
     }
 
     #[test]
-    fn a_rebate_open_to_the_side_runs_into_the_waste_by_the_margin() {
-        // Were it not open, a round tool would leave wood in its corners at
-        // the part's edge; were it carried further, the cut would run into
-        // whatever lies beside the part.
+    fn a_rebate_open_to_the_side_is_open_and_ends_at_the_part() {
+        // Were it not open, the step's margin would not run past it, and a
+        // round tool would leave wood in its corners at the part's edge;
+        // were it carried past the part, the cut would run into whatever
+        // lies beside the part, whatever the step's margin.
         let shapes = found(&rebate(), &as_it_is());
         let step = at(&shapes, FeatureKind::Area, 6.0);
-        assert_eq!(step.feature.open, Some(MARGIN));
+        assert!(step.feature.open.is_some());
         assert_eq!(step.feature.top, Some(10.0));
-        assert!(step.region.contains([40.0 + MARGIN - 0.1, 15.0]));
-        assert!(!step.region.contains([40.0 + MARGIN + 0.1, 15.0]));
+        assert!(step.region.contains([40.0 - 0.1, 15.0]));
+        assert!(!step.region.contains([40.0 + 0.1, 15.0]));
         assert!(!step.region.contains([29.0, 15.0]));
-        // Its key is where it lies on the part, whatever the margin.
-        let wider = features(&rebate(), &as_it_is(), 2.0 * MARGIN).unwrap();
-        assert_eq!(
-            at(&wider, FeatureKind::Area, 6.0).feature.key,
-            step.feature.key
-        );
         assert_eq!(step.feature.key, "area@35.00,15.00,6.00");
+        // As written, the outline keeps it, open.
+        let written = features(&rebate(), &as_it_is()).unwrap();
+        assert_eq!(written.len(), 1, "{written:#?}");
+        let areas = &written[0].feature.areas;
+        let kept = areas.iter().find(|a| close(a.floor, 6.0)).unwrap();
+        assert!(kept.open && kept.top == Some(10.0));
+        assert!(close(kept.region().area(), step.region.area()));
     }
 
     #[test]
@@ -786,8 +882,8 @@ mod tests {
         // Were they taken as one, a key would stand for two features.
         let mut part = plate_with_pocket();
         part.extend(moved(&plate_with_pocket(), [50.0, 0.0, 0.0]));
-        // 10 apart, with margins of 3.
-        let shapes = features(&part, &as_it_is(), 3.0).unwrap();
+        // 10 apart.
+        let shapes = found(&part, &as_it_is());
         let count = |kind: FeatureKind, floor: f64| {
             shapes
                 .iter()
@@ -803,14 +899,18 @@ mod tests {
         assert!(keys.contains(&"area@70.00,15.00,6.00"));
         keys.dedup();
         assert_eq!(keys.len(), 6);
-        // Margins that meet in the waste between them make one top.
-        let wide = found(&part, &as_it_is());
-        assert_eq!(
-            wide.iter()
-                .filter(|s| s.feature.kind == FeatureKind::Area && close(s.feature.floor, 10.0))
-                .count(),
-            1
-        );
+        // As written, each outline keeps its own body's areas alone.
+        let written = features(&part, &as_it_is()).unwrap();
+        assert_eq!(written.len(), 2, "{written:#?}");
+        for outline in &written {
+            assert_eq!(outline.feature.kind, FeatureKind::Outline);
+            assert_eq!(outline.feature.areas.len(), 2);
+            let within = std::slice::from_ref(&outline.region);
+            for area in &outline.feature.areas {
+                let inside = total_area(&intersection(&area.region(), within));
+                assert!(close(inside, area.region().area()));
+            }
+        }
     }
 
     #[test]
@@ -958,7 +1058,7 @@ mod tests {
     fn a_project_holding_the_shapes_is_one_the_file_takes() {
         // Were a shape refused by the file's checks, the project it is
         // written into could be neither saved nor opened.
-        let mut project = crate::project::tests::sample_with_model_shapes();
+        let mut project = crate::project::tests::sample_with_outline_shapes();
         let design = project.design.as_mut().unwrap();
         let placed = PlacedModel {
             id: 1,
@@ -969,7 +1069,7 @@ mod tests {
         project.steps.retain(|s| s.from_model.is_none());
         let mut id = 100;
         for part in parts() {
-            for shape in found(&part, &placed) {
+            for shape in features(&part, &placed).unwrap() {
                 id += 1;
                 design.regions.push(crate::project::DesignRegion {
                     id,
@@ -1165,7 +1265,7 @@ mod tests {
         design.models = vec![placed.clone()];
         design.regions.retain(|r| r.feature.is_none());
         project.steps.retain(|s| s.from_model.is_none());
-        let shapes = found(&counterbore(true), &placed);
+        let shapes = features(&counterbore(true), &placed).unwrap();
         for (i, shape) in shapes.iter().enumerate() {
             design.regions.push(crate::project::DesignRegion {
                 id: 100 + i as u32,
@@ -1183,12 +1283,9 @@ mod tests {
                 .position(|s| s.feature.kind == kind && close(s.feature.floor, floor))
                 .unwrap() as u32
         };
-        let (top, disc, hole) = (
-            id_of(FeatureKind::Area, 10.0),
-            id_of(FeatureKind::Area, 7.0),
-            id_of(FeatureKind::Area, 0.0),
-        );
-        step.region_ids = vec![top, disc, hole];
+        let (outline, hole) = (id_of(FeatureKind::Outline, 0.0), id_of(FeatureKind::Area, 0.0));
+        assert_eq!(shapes.len(), 2, "{shapes:#?}");
+        step.region_ids = vec![outline, hole];
         step.from_model = Some(FromModel::default());
         project.steps.push(step.clone());
         project.validate().unwrap();
@@ -1201,28 +1298,19 @@ mod tests {
             width: None,
             nothing_to_cut: None,
         };
-        // The wood above the part's top from the surface, the counterbore
-        // from the part's top as a whole disc, and the hole from the
-        // counterbore's floor right through.
+        // On the outline, the wood above the part's top from the surface
+        // and the counterbore from the part's top as a whole disc; the hole
+        // from the counterbore's floor right through.
         assert_eq!(
             shape_cuts(&project, &step).unwrap(),
-            [
-                cut(top, 0.0, Some(2.0)),
-                cut(disc, 2.0, Some(5.0)),
-                cut(hole, 5.0, None),
-            ]
+            [cut(outline, 0.0, Some(5.0)), cut(hole, 5.0, None)]
         );
-        // The counterbore alone is cut as a whole disc to its floor, and no
-        // deeper; the outline is not a pocket's.
-        let outline = id_of(FeatureKind::Outline, 0.0);
-        step.region_ids = vec![disc, outline];
-        let refused = shape_cuts(&project, &step).unwrap_err().join(" ");
-        assert!(refused.contains("the part's outline"), "{refused}");
-        step.region_ids = vec![disc];
-        assert_eq!(
-            shape_cuts(&project, &step).unwrap(),
-            [cut(disc, 2.0, Some(5.0))]
-        );
+        let feature = project.design.as_ref().unwrap().regions[2].feature.clone().unwrap();
+        let areas = crate::heights::outline_areas(&project, &step, outline, &feature, 0.0).unwrap();
+        let heights: Vec<(f64, f64, bool)> = areas.iter().map(|a| (a.start, a.depth, a.open)).collect();
+        assert_eq!(heights, [(0.0, 2.0, true), (2.0, 5.0, false)]);
+        assert!(areas[1].region.holes.is_empty());
+        assert!(close(areas[1].region.area(), sided(6.0, 64)));
     }
 
     #[test]
@@ -1249,18 +1337,14 @@ mod tests {
     }
 
     #[test]
-    fn a_margin_or_a_placing_the_file_would_refuse_is_refused() {
+    fn a_placing_the_file_would_refuse_is_refused() {
         // Were they written, the project would be one the file refuses.
         let part = plate_with_pocket();
-        for margin in [0.0, -1.0, f64::NAN, f64::INFINITY, 1000.5] {
-            let said = features(&part, &as_it_is(), margin).unwrap_err();
-            assert!(said.contains("into the waste"), "{margin}: {said}");
-        }
-        assert!(features(&part, &as_it_is(), 1000.0).is_ok());
+        assert!(features(&part, &as_it_is()).is_ok());
         let wild = placing(Up::PlusZ, 400.0, [0.0, 0.0], 0.0);
-        assert!(features(&part, &wild, MARGIN).unwrap_err().contains("turn"));
+        assert!(features(&part, &wild).unwrap_err().contains("turn"));
         let high = placing(Up::PlusZ, 0.0, [0.0, 0.0], 99_995.0);
-        assert!(features(&part, &high, MARGIN)
+        assert!(features(&part, &high)
             .unwrap_err()
             .contains("more than 100000 mm above"));
     }
@@ -1533,7 +1617,7 @@ mod tried {
                 placing(Up::PlusX, 0.0, [0.0, 0.0], 0.0),
                 placing(Up::MinusY, -123.0, [1.0, 1.0], 1.0),
             ] {
-                let shapes = match features(&part, &placed, 4.0) {
+                let shapes = match features(&part, &placed) {
                     Ok(s) => s,
                     Err(e) => {
                         bad.push(format!("case {case} {:?}: error {e}", placed.up));
@@ -1590,13 +1674,13 @@ mod tried {
             // which a reader's faces, sharing the points of their edges,
             // never do: the merging may then join them or not.
             for up in [Up::PlusZ, Up::MinusZ] {
-                let base = features(&part, &placing(up, 0.0, [0.0, 0.0], 0.0), 4.0).unwrap();
+                let base = features(&part, &placing(up, 0.0, [0.0, 0.0], 0.0)).unwrap();
                 for (turn, at, lift) in [
                     (0.0, [17.3, 9.1], 0.0),
                     (37.0, [3.0, 3.0], 2.0),
                     (-91.5, [50.0, 1.0], 7.25),
                 ] {
-                    let there = features(&part, &placing(up, turn, at, lift), 4.0).unwrap();
+                    let there = features(&part, &placing(up, turn, at, lift)).unwrap();
                     let coarse = |s: &[Found]| -> Vec<String> {
                         let mut v: Vec<String> = keys(s)
                             .iter()
@@ -1651,7 +1735,7 @@ mod tried {
             (0.0, [0.0, 0.0], 0.1),
             (0.0, [0.0, 0.0], 3.3),
         ] {
-            let shapes = features(&part, &placing(Up::PlusZ, turn, at, lift), 4.0).unwrap();
+            let shapes = features(&part, &placing(Up::PlusZ, turn, at, lift)).unwrap();
             let k = keys(&shapes);
             all.push(format!("{turn} {at:?} {lift}: {k:?}"));
             seen.insert(k);
@@ -1673,7 +1757,7 @@ mod tried {
             } else {
                 undercut()
             };
-            let base = features(&part, &placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0), 4.0).unwrap();
+            let base = features(&part, &placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0)).unwrap();
             let base_areas: Vec<f64> = {
                 let mut a: Vec<f64> = base.iter().map(|s| s.region.area()).collect();
                 a.sort_by(f64::total_cmp);
@@ -1682,7 +1766,7 @@ mod tried {
             for turn in (1..360).step_by(7) {
                 for at in [[0.0, 0.0], [13.37, 4.2]] {
                     let placed = placing(Up::PlusZ, turn as f64, at, 0.0);
-                    let shapes = features(&part, &placed, 4.0).unwrap();
+                    let shapes = features(&part, &placed).unwrap();
                     let mut a: Vec<f64> = shapes.iter().map(|s| s.region.area()).collect();
                     a.sort_by(f64::total_cmp);
                     let same = a.len() == base_areas.len()
@@ -1715,7 +1799,7 @@ mod tried {
             rebate(),
             undercut(),
         ] {
-            let base = features(&part, &placing(Up::PlusZ, 0.0, [5.0, 5.0], 1.0), 4.0).unwrap();
+            let base = features(&part, &placing(Up::PlusZ, 0.0, [5.0, 5.0], 1.0)).unwrap();
             let sig = |s: &[Found]| {
                 let mut v: Vec<_> = s
                     .iter()
@@ -1734,7 +1818,7 @@ mod tried {
             };
             for up in Up::ALL {
                 let file: Vec<Triangle> = part.iter().map(|t| t.map(|p| up.unstand(p))).collect();
-                let shapes = features(&file, &placing(up, 0.0, [5.0, 5.0], 1.0), 4.0).unwrap();
+                let shapes = features(&file, &placing(up, 0.0, [5.0, 5.0], 1.0)).unwrap();
                 assert_eq!(sig(&shapes), sig(&base), "{up:?}");
             }
         }
@@ -1752,7 +1836,7 @@ mod tried {
         part.extend(wall(1.0));
         for up in Up::ALL {
             let placed = placing(up, 13.0, [1.0, 2.0], 1.0);
-            let shapes = features(&part, &placed, 4.0).unwrap();
+            let shapes = features(&part, &placed).unwrap();
             let mesh = placed.place(&part);
             assert!(problems(&mesh, &shapes).is_empty(), "{up:?}");
         }
@@ -1768,7 +1852,7 @@ mod tried {
         part.push([[0.0, 0.0, 10.0], [1e-9, 0.0, 10.0], [0.0, 1e-9, 10.0]]);
         part.extend(part.clone());
         let placed = placing(Up::PlusZ, 17.0, [0.0, 0.0], 0.0);
-        let shapes = features(&part, &placed, 4.0).unwrap();
+        let shapes = features(&part, &placed).unwrap();
         let mesh = placed.place(&part);
         assert_eq!(problems(&mesh, &shapes), Vec::<String>::new());
     }
@@ -1787,7 +1871,7 @@ mod tried {
             part.extend(cap_down(&r, 0.0));
         }
         let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
-        let shapes = features(&part, &placed, 4.0).unwrap();
+        let shapes = features(&part, &placed).unwrap();
         let mesh = placed.place(&part);
         assert_eq!(problems(&mesh, &shapes), Vec::<String>::new());
         assert!(
@@ -1822,7 +1906,7 @@ mod tried {
         part.extend(band(&pin, 6.0, &pin, 0.0));
         part.extend(cap_down(&pin, 0.0));
         let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
-        let shapes = features(&part, &placed, 4.0).unwrap();
+        let shapes = features(&part, &placed).unwrap();
         let mesh = placed.place(&part);
         assert_eq!(problems(&mesh, &shapes), Vec::<String>::new());
         for s in &shapes {

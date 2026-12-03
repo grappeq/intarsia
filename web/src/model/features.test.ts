@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Design, Feature, FoundShape, PlacedModel, Project, Ring, Tool } from "../core/types";
-import { carried, carrying, featureMargin, featureWords, shapeLabel, isModelShape, marginOf, movedFound, partLayer, replaceWords, shapesLost, shapesOf, withFeatures, withoutFeatures } from "./features";
+import type { Design, Feature, FoundShape, PlacedModel, Project, Ring } from "../core/types";
+import { carried, carrying, featureWords, shapeLabel, isModelShape, movedFound, partLayer, replaceWords, shapesLost, shapesOf, withFeatures, withoutFeatures } from "./features";
 import { modelBox } from "../state/arrange";
 import { writtenNotice } from "./rewrite";
 import { liftedTo, movedBy, removeModel, stoodOn, turnedTo, withModel, withoutModel } from "./place";
@@ -48,22 +48,6 @@ function drawing(extra: Partial<Design> = {}): Design {
 const steps = (...used: number[][]) => used.map((regionIds, i) => ({ id: `s${i}`, name: `Step ${i + 1}`, regionIds }));
 const keys = (design: Design) => shapesOf(design, 1).map((r) => [r.id, r.feature!.key]);
 const flat = (ring: Ring) => ring.flat();
-
-describe("how far a part's open areas run into the waste", () => {
-  const tool = (kind: Tool["kind"], diameter: number) => ({ kind, diameter });
-  it("is the widest flat end mill of the tool list and 1 mm more", () => {
-    expect(featureMargin([tool("flat_end", 3), tool("flat_end", 6.35), tool("flat_end", 4)])).toBe(7.35);
-    expect(featureMargin([tool("flat_end", 12)])).toBe(13);
-  });
-
-  it("is never less than 6 mm, nor more than the core takes, and goes by end mills alone", () => {
-    expect(featureMargin([])).toBe(6);
-    expect(featureMargin([tool("flat_end", 2)])).toBe(6);
-    expect(featureMargin([tool("v_bit", 30), tool("ball_end", 20), tool("drill", 16), tool("flat_end", 3)])).toBe(6);
-    expect(featureMargin([tool("flat_end", 5000)])).toBe(1000);
-    expect(featureMargin([tool("flat_end", NaN)])).toBe(6);
-  });
-});
 
 describe("a part's shapes written into the drawing", () => {
   it("come on a locked layer of the part's own, named after it, under the drawing's one layer, which is then named", () => {
@@ -139,11 +123,6 @@ describe("a part's shapes written into the drawing", () => {
     const design = drawing();
     expect(withFeatures(design, 7, found(), [])).toBe(design);
   });
-
-  it("say the margin they were written with", () => {
-    expect(marginOf(withFeatures(drawing(), 1, found(), []), 1)).toBe(6);
-    expect(marginOf(withFeatures(drawing(), 1, found().slice(1), []), 1)).toBeNull();
-  });
 });
 
 describe("a part's shapes carried with it", () => {
@@ -159,6 +138,32 @@ describe("a part's shapes carried with it", () => {
     expect(shape(after, "outline@0").outer).toEqual(square(25, 20, 105, 80));
     expect(shape(after, "area@pocket").feature).toEqual(shape(before, "area@pocket").feature);
     expect(after.regions.slice(0, 2)).toEqual(before.regions.slice(0, 2));
+  });
+
+  it("carry the areas the outline keeps: moved, turned and lifted with it", () => {
+    const kept: FoundShape[] = [
+      {
+        outer: square(20, 30, 100, 90),
+        holes: [],
+        feature: feature("outline@0", { kind: "outline", floor: 0, areas: [{ outer: square(20, 30, 100, 90), floor: 12, open: true }, { outer: square(40, 40, 60, 50), holes: [hole(48, 43, 52, 47)], top: 12, floor: 7 }] }),
+      },
+    ];
+    const before = withFeatures(drawing(), 1, kept, []);
+    const moved = withModel(before, 1, (m) => movedBy(m, 5, -10));
+    const areas = (design: Design) => shape(design, "outline@0").feature!.areas!;
+    expect(areas(moved)[1]).toEqual({ outer: square(45, 30, 65, 40), holes: [hole(53, 33, 57, 37)], top: 12, floor: 7 });
+    expect(areas(moved)[0]).toEqual({ outer: square(25, 20, 105, 80), floor: 12, open: true });
+    const turned = withModel(before, 1, (m) => turnedTo(m, 90));
+    expect(areas(turned)[1].outer).toEqual([
+      [80, 40],
+      [80, 60],
+      [70, 60],
+      [70, 40],
+    ]);
+    const lifted = withModel(before, 1, (m) => liftedTo(m, 2));
+    expect(areas(lifted)[1]).toMatchObject({ outer: square(40, 40, 60, 50), top: 14, floor: 9 });
+    expect(areas(lifted)[0]).toMatchObject({ floor: 14, open: true });
+    expect(areas(lifted)[0].top).toBeUndefined();
   });
 
   it("turn with it about the middle of its box, a quarter turn exactly", () => {

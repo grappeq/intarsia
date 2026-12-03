@@ -283,15 +283,15 @@ export const HELP = {
   },
   fromModel: {
     title: "Depths from the part",
-    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
+    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A Pocket on the outline clears all the wood above the part, level by level, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
   },
   leaveAbove: {
     title: "Leave above the floors",
     text: "Wood left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through. 0 cuts each floor as the part has it.",
   },
-  openEdges: {
-    title: "At the part's open edges",
-    text: "Where an area of the part runs out to its side. Outside the part: the tool runs on past the edge into the waste, and what a round bit leaves at the end of its run falls there. Inside the part: the tool stays within the part, as where another part or a clamp lies beside it, and what the bit leaves stands at the open end.",
+  margin: {
+    title: "Margin",
+    text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
   },
   facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the wood proud." },
   byHand: { title: "A step done by hand", text: "Its place in the list is what counts: the steps below it find the stock as this one leaves it. Drag it in the list to move it." },

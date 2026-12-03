@@ -1981,19 +1981,30 @@ fn judge_wall(
 }
 
 /// Gives each place the shape whose own floor its middle lies on: an area
-/// of the part, inside it, where the part is level at its floor's height.
+/// of the part, inside it, where the part is level at its floor's height;
+/// else the outline that keeps such an area, which a pocket on the outline
+/// clears.
 pub fn place_shapes(places: &mut Places, map: &ModelMap, thickness: f64, shapes: &[Shape]) {
     let grid = map.grid();
     for place in &mut places.largest {
         let (ix, iy) = ((place.at[0] / grid.cell) as usize, (place.at[1] / grid.cell) as usize);
         let cell = map.at(ix, iy);
         let centre = grid.centre(ix, iy);
+        let on = |floor: f64| {
+            let floor = (floor - thickness) as f32;
+            cell.top.is_some_and(|top| !cell.sloped && (top - floor).abs() <= FLOOR_HAIR)
+        };
         place.shape = shapes
             .iter()
             .filter(|s| s.feature.kind == FeatureKind::Area)
-            .find(|s| {
-                let floor = (s.feature.floor - thickness) as f32;
-                cell.top.is_some_and(|top| !cell.sloped && (top - floor).abs() <= FLOOR_HAIR) && s.region.contains(centre)
+            .find(|s| on(s.feature.floor) && s.region.contains(centre))
+            .or_else(|| {
+                shapes.iter().filter(|s| s.feature.kind == FeatureKind::Outline).find(|s| {
+                    s.feature
+                        .areas
+                        .iter()
+                        .any(|a| on(a.floor) && a.region().contains(centre))
+                })
             })
             .map(|s| s.id);
     }
@@ -2327,6 +2338,7 @@ mod tests {
             hole: None,
             edge: None,
             lost: false,
+            areas: Vec::new(),
         }
     }
 

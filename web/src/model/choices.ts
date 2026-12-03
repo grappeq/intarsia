@@ -30,7 +30,7 @@ export function newJobHint(design: Pick<Design, "regions" | "models">, selection
   if (design.regions.length === 0) return "The stock has no shapes yet. Add a drawing or a part, draw shapes under Edit, or face the whole stock.";
   if (selection.length === 0) {
     return hasPart(design)
-      ? "Click the part's shapes: areas for a Pocket, the outline for a Contour, round holes for Drilling."
+      ? "Click the part's shapes: the outline for a Pocket or a Contour, round holes for Drilling."
       : "Click shapes in the drawing, then choose what to make from them. A shape that has an inlay opens it; Shift-click selects it instead, for an operation.";
   }
   return `${selection.length} shape${selection.length === 1 ? "" : "s"} selected. Choose what to make from ${selection.length === 1 ? "it" : "them"}:`;

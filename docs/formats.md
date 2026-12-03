@@ -219,7 +219,31 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 7** is the current one. It lets the stock say where its files' work origin is
+**Version 8** is the current one. A part's areas at flat heights are no longer shapes of
+their own: its outline keeps them (a `feature`'s `areas`), and a pocket on the outline
+clears them all, with a ring of `fromModel.margin` mm round it, where `openEdges` was. A
+version 7 file is changed on reading:
+
+- each outline is given the areas of its part at flat heights that lie in it, cut to it,
+  each `open` where the area was;
+- in a tied pocket, each such area is replaced by the outline it lies in, named once, where
+  the first of them stood; ways through and round holes stay; an area that no outline
+  takes, of a part without one, stays. So a pocket that held only some of a part's levels
+  is a pocket on the whole outline, and clears every level above the part; a second such
+  pocket on the same part, after it, finds nothing left to cut there;
+- such an area no step but a tied pocket names is taken out of the drawing; one a contour
+  or another step names stays, with its other shapes;
+- a tied pocket's `openEdges` `inside` becomes `margin` 0, and `outside` the most that its
+  own open areas ran into the waste, at most 1000, or 0 where it held none open: a pocket
+  that cut no ring is given none. A tied contour on an area open to the side is given its
+  margin by the same rule; other steps are given none;
+- what an area was cut as when the step was last made (`built`) is kept for its outline,
+  from the highest start to the deepest end; entries for shapes no longer in the step go.
+
+The version is raised so that an older app refuses a pocket on an outline, which it would
+cut through the part.
+
+Version 7 let the stock say where its files' work origin is
 (`base.origin`). Nothing in a version 6 file changes on reading: its origin is the
 bottom-left corner with Z0 on the top face, as it always was, and a version 6 file written
 again differs only in its `formatVersion`. The version is raised so that an older app
@@ -249,7 +273,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 7, and a version of the app
+by renaming the two. Older files are written back as version 8, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -577,7 +601,8 @@ thickness changes none of them. Each is from 0 to 100000.
 | `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge. `surface`: a face sloped or curved in height, which no operation cuts yet. |
 | `top` | no | Where its wood begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
-| `open` | no | Of an area open to the side only: how far it runs into the waste past the part, mm, more than 0. |
+| `open` | no | Of an area written before version 8 only: open to the side, and how far it runs into the waste past the part, mm, more than 0. Such an area of a tied pocket or contour runs into the waste unless the step's `margin` is 0. |
+| `areas` | no | Of an outline only: the part's areas at flat heights that lie in it, at most 10000 with at most 1000000 points together, holes' too, which a pocket on the outline clears. Each is `{ "outer", "holes", "top", "floor", "open" }`: `outer` and `holes` rings as a region's, `outer` of 3 points or more; `top` and `floor` heights as the shape's own, `top` no lower than `floor` and missing for the stock's surface; `open` `true` for an area that runs out to the side of the part, missing for false. Not written when empty. |
 | `hole` | no | Of an area or a hole only: `{ "diameter", "end", "angle", "tip" }`. `diameter` more than 0. `end` is `through`, `flat` or `point`; a shape of kind `hole` has one, and it ends in a point. Of a point only, and each may be missing: `angle`, the point's angle in degrees, between 0 and 180; `tip`, the height of the point, from 0 up to `floor`. |
 | `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the wood is cut away. `width`: how wide it is seen from above, more than 0. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. |
 | `lost` | no | `true`: the feature is not in the model's present file. Such a shape is cut by nothing. Default `false`; not written when `false`. |
@@ -769,7 +794,7 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 | Field | Meaning |
 |---|---|
 | `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and a chamfer, which shapes its edge whole, does not use it. Default 0; not written when 0. |
-| `openEdges` | Where the tool may go at the part's open edges, where an area runs out to its side. `outside` (default): past the edge into the waste, as far as the area runs into it, so that what a round bit leaves at the end of its run falls there. `inside`: within the part, as where another part or a clamp lies beside it; what the bit leaves stands at the open end. Not written when `outside`. |
+| `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
 | `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
 
@@ -778,7 +803,7 @@ A step tied to the model with none of these is written `"fromModel": {}`.
 Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` in
 `crates/inlay-core/src/heights.rs`. A shape named twice in a step is cut once. It refuses
 a step tied to the model unless every shape of it is a model's, each is of a kind the
-operation cuts (a pocket: areas and holes; a contour: any but a surface; a chamfer: edges;
+operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface; a chamfer: edges;
 a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
 higher than the stock's surface, a cut right through begins above the stock's bottom, and
 `leave` leaves something of each to cut. In any step it refuses a `lost` shape, a shape of

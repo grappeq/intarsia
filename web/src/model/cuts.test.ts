@@ -150,6 +150,8 @@ const NAMING: [string, number[]][] = [
   ["1 of its shapes is not in the part's new STEP file (shape 16): take it out, or choose another.", [16]],
   ['Shape 13 is a bevel of 45° off upright, 1.5 mm wide, and "V" cuts one of 30°: choose a V-bit of 90°.', [13]],
   ['No end mill of the step fits in shape 13, so it is not cut: the smallest, "Ø8", is 8 mm wide.', [13]],
+  [`No end mill of the step fits in an area of shape 13, the part's outline, 5 mm deep, so it is not cut: the smallest, "Ø8", is 8 mm wide.`, [13]],
+  [`The radius of "Ø6" is 3 mm, and the step's margin round shape 13, the part's outline, only 2 mm: the tool leaves wood on the part where its open edges meet its walls.`, [13]],
   ["Nothing is left of shape 10 once it is kept within the stock and the part's outline and off the other parts, so it is not cut.", [10]],
   ["Shape 16 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.", [16]],
   ["The cut goes 18.2 mm deep, but the cutting edges are only 12 mm long.", []],

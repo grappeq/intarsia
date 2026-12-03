@@ -805,11 +805,10 @@ click adds a shape to it or takes it away.
 A STEP file (`.step`, `.stp`) brought onto the stock is a part to be cut out of it: drop it
 on the window, or choose it where drawings are added. It is stood on its thinnest side in
 the middle of the stock, on the bottom. The part brings its **shapes**, worked out from
-the model, on a layer of its own named after it: the area at each flat height with what is
-deeper inside it, each way right through as a shape of its own, and the outline. An area
-that runs out to the side of the part runs on past it into the waste, by the widest end
-mill of your tool list and 1 mm, at least 6 mm. The shapes go with the part and cannot
-be changed one by one. **Add a part…**, at the head of **3D models**, brings another STEP file.
+the model, on a layer of its own named after it: the outline, each way right through and
+each round hole as a shape of its own, and its bevelled or rounded edges. The outline
+keeps the part's areas at flat heights: they are not shapes of their own. The shapes go
+with the part and cannot be changed one by one. **Add a part…**, at the head of **3D models**, brings another STEP file.
 
 #### Placing a part
 
@@ -841,8 +840,8 @@ selected.
   on its own layer; **Delete** takes the part away with its shapes, asking first where a
   step uses them. Delete is refused only where it would leave nothing on the stock.
 - **Its file ▾**, with one part alone selected, holds **New version of the file…**,
-  **Write the shapes anew** (for when the tool list has changed or a project from before
-  had none), and the choice of body where the file has several.
+  **Write the shapes anew** (for a project from before that had none, or shapes from an
+  older app), and the choice of body where the file has several.
 
 Mirror, scale, the size fields and **Keep only** are greyed while a part is in the
 selection, and turning about X and Y while it holds more than one part or drawn shapes,
@@ -857,7 +856,9 @@ and choose the operation: the step then takes its **depths from the part**. Each
 is cut from its own top to its own floor, and there is no depth or start to type. The
 panel shows a row to a shape, from where to where it is cut, in mm below the surface:
 
-- "6 to 11 mm"; the outline and the ways through go down to the part's bottom, which is
+- for a pocket on the outline, from the top of its highest level to its deepest floor:
+  it clears all the wood above the part, level by level, and never below its surface;
+- "6 to 11 mm"; the outline of a contour and the ways through go down to the part's bottom, which is
   "through" where the part stands on the stock's bottom, and a depth where it is lifted
   off it. A contour leaves its tabs on what it cuts right through;
 - for a drilling the hole's width and how it ends, "Ø 6, through"; for a chamfer the edge's
@@ -886,17 +887,27 @@ made cut. A shape taken out of the step, or deleted, leaves the record with it.
 
 **Leave above the floors** leaves that much wood on every floor, for a finishing step
 later. Nothing is left on the outline or the ways through: they go to the part's bottom.
-A chamfer leaves nothing, and has no such field. Where a pocket or a contour has an area
-open to the side, **At the part's open edges** chooses whether the tool runs on past them into the
-waste (*Outside the part*, the usual) or stays within the part, as where another part or
-a clamp lies beside it (*Inside the part*). A contour's tool list offers to show only
+A chamfer leaves nothing, and has no such field. A pocket on the outline has a
+**Margin**, 6 mm unless you change it: a ring that wide round the outline is cleared too,
+down to the part's lowest level open to the side, so that the tool runs on past the open
+edges into the waste. Make it at least the tool's radius, or the file says the tool
+leaves wood where the open edges meet the walls. 0 keeps the tool within the outline, as
+where another part or a clamp lies beside it. The pocket keeps off the other parts, and the ring
+within the stock. A contour's tool list offers to show only
 tools long enough for its deepest row. A contour that cuts right through the stock takes
 an end mill: a V-bit does not cut through, and the panel says so.
 
 A shape inside another starts on that one's floor. Cut the one round it first, in the same
 step or one before it: the file says what has to be gone before it runs. Choose the
-outline and the ways through for a contour right through, with tabs, and the areas for
-pockets.
+outline for a pocket, which clears the part's levels, and the outline and the ways through
+for a contour right through, with tabs, which frees the part. Round holes are for a
+drilling.
+
+A project from before, whose pockets held the part's areas, opens with each such pocket on
+the whole outline. A pocket that held only some levels, say only a counterbore, then
+clears every level above the part, and a second such pocket on the same part, after it,
+finds nothing left to cut. Its margin is as far as its own open areas ran into the waste,
+or 0 where it held none open.
 
 What is refused, with a line at the top:
 

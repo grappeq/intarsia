@@ -314,6 +314,11 @@ describe("writing a part's shapes matched to a new file's", () => {
     // Right through where it was not: changed in its step.
     const through = old.map((s, i) => (i === 1 ? { ...s, feature: { ...s.feature, floor: 0 } } : s));
     expect(withMatched(start, 1, [0, 1, 2], through, [{ regionIds: [2] }]).what.inSteps).toEqual([2]);
+    // An outline whose areas lie at other heights: a pocket on it cuts otherwise; whose areas alone moved, not.
+    const kept = (floor: number, x = 0) => old.map((s, i) => (i === 0 ? { ...s, feature: { ...s.feature, areas: [{ outer: [[x, 0], [x + 5, 0], [x + 5, 5]] as Ring, floor }] } } : s));
+    const withAreas = withMatched(start, 1, [0, 1, 2], kept(7), []).design;
+    expect(withMatched(withAreas, 1, [0, 1, 2], kept(6), [{ regionIds: [1] }]).what).toMatchObject({ changed: [1], inSteps: [1] });
+    expect(withMatched(withAreas, 1, [0, 1, 2], kept(7, 1), [{ regionIds: [1] }]).what).toMatchObject({ changed: [1], inSteps: [] });
   });
 });
 

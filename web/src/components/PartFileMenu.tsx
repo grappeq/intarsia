@@ -7,13 +7,12 @@ import type { Design, PlacedModel } from "../core/types";
 import { bodyCount } from "../model/bodies";
 import { partLayer } from "../model/features";
 import { ofBody } from "../model/place";
-import { fmt } from "../state/model";
 import { NOT_READ, partFileGreyed } from "../state/arrangeParts";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
 import { usePartFile } from "./partFile";
 
 export function PartFileMenu({ design, model }: { design: Design; model: PlacedModel }) {
-  const { parts, margin, isWriting, read, rewrite, replace } = usePartFile(design);
+  const { parts, isWriting, read, rewrite, replace } = usePartFile(design);
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const back = () => focusSoon(() => wrap.current?.querySelector("button"));
@@ -45,7 +44,7 @@ export function PartFileMenu({ design, model }: { design: Design; model: PlacedM
             type="button"
             role="menuitem"
             disabled={!!grey.write}
-            title={grey.write ?? `Work out the part's shapes again, open areas ${fmt(margin)} mm into the waste`}
+            title={grey.write ?? "Work out the part's shapes again"}
             onClick={done(() => rewrite(model, "shapes"))}
           >
             {grey.writeLabel}
