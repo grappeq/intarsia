@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from "react";
 import { host } from "../agent/host";
 import type { Design, PlacedModel } from "../core/types";
-import { featureMargin, shapesOf } from "../model/features";
+import { shapesOf } from "../model/features";
 import { replacingTo, rewriteFeatures } from "../model/live";
 import { replaceModel } from "../model/replace";
 import { lostNotice, writtenNotice, type Asked } from "../model/rewrite";
@@ -16,11 +16,10 @@ import { pickBinaryFile } from "../util/files";
 import { useApp, useDispatch } from "../state/store";
 
 export function usePartFile(design: Design) {
-  const { tools, project } = useApp();
+  const { project } = useApp();
   const dispatch = useDispatch();
   const parts = useParts(design.models);
   const busy = useSyncExternalStore(writing.hear, writing.looks);
-  const margin = featureMargin(tools);
 
   /** Whether the part's shapes are being written right now. */
   const isWriting = (model: PlacedModel) => busy.includes(writingKey(project.id, model.id));
@@ -57,5 +56,5 @@ export function usePartFile(design: Design) {
     });
   };
 
-  return { parts, margin, isWriting, read, rewrite, replace };
+  return { parts, isWriting, read, rewrite, replace };
 }

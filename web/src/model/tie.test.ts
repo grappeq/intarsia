@@ -5,7 +5,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Design, Feature, PlacedModel, Ring, Step, StepType, Tool } from "../core/types";
 import { contourSettingsProblem, duplicateStep, missingFor, newProject, newStep, newStepOn, stepSummary, taskSettingsProblem } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
-import { MIXED, chooseShape, isTied, lostShapes, shapesProblem, throughShapes, tieOf, tieOffered, vbitProblem, withShapesChosen, withTie, withoutLost } from "./tie";
+import { MARGIN, MIXED, chooseShape, isTied, lostShapes, shapesProblem, takesMargin, throughShapes, tieOf, tieOffered, vbitProblem, withShapesChosen, withTie, withoutLost } from "./tie";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
   [x0, y0],
@@ -90,12 +90,12 @@ describe("a part's shape chosen into a step", () => {
   });
 
   it("is taken out again by a second click; the step stays tied with its settings when its last shape goes, until a drawn shape unties it", () => {
-    const tied = withTie(stepOf(clicks(step("pocket"), 11)), { leave: 1, openEdges: "inside" });
+    const tied = withTie(stepOf(clicks(step("pocket"), 11)), { leave: 1, margin: 0 });
     const emptied = stepOf(chooseShape(tied, drawing(), 11));
     expect(emptied.regionIds).toEqual([]);
-    expect(tieOf(emptied)).toEqual({ leave: 1, openEdges: "inside" });
+    expect(tieOf(emptied)).toEqual({ leave: 1, margin: 0 });
     // Another of the part's shapes keeps the settings.
-    expect(tieOf(stepOf(chooseShape(emptied, drawing(), 12)))).toEqual({ leave: 1, openEdges: "inside" });
+    expect(tieOf(stepOf(chooseShape(emptied, drawing(), 12)))).toEqual({ leave: 1, margin: 0 });
     // A drawn one unties it.
     const drawn = stepOf(chooseShape(emptied, drawing(), 0));
     expect(drawn.regionIds).toEqual([0]);
@@ -284,7 +284,7 @@ describe("a tied step in the list", () => {
 
 describe("a tied step's settings through undo and redo", () => {
   it("are kept as they are now when the drawing goes back and forth", () => {
-    const tied = withTie(step("pocket", [11]), { leave: 1, openEdges: "inside" });
+    const tied = withTie(step("pocket", [11]), { leave: 1, margin: 0 });
     const project = { ...newProject("Bracket"), design: drawing(), steps: [tied] };
     let state = reducer(initial, { type: "loaded", tools: [], lists: {}, home: "browser", machine: initial.machine, defaults: initial.defaults, project, projects: [], folders: [], route: null } as Action);
     state = reducer(state, { type: "editDrawing", update: (p) => ({ ...p, design: { ...p.design!, width: 210 } }) });
@@ -296,5 +296,25 @@ describe("a tied step's settings through undo and redo", () => {
     expect(tieOf(state.project.steps[0])).toEqual({ leave: 2 });
     const kept = reducer(state, { type: "undoDrawing" });
     expect(tieOf(reducer(kept, { type: "redoDrawing" }).project.steps[0])).toEqual({ leave: 2 });
+  });
+});
+
+describe("the margin of a tied step", () => {
+  const tied = (type: StepType, ...ids: number[]) => withTie(step(type, ids), {});
+  it("is a Pocket's on the part's outline, and a Pocket's or a Contour's on an area open to the side written before version 8", () => {
+    expect(takesMargin(tied("pocket", 13), drawing())).toBe(true);
+    expect(takesMargin(tied("pocket", 13, 12), drawing())).toBe(true);
+    expect(takesMargin(tied("contour", 13), drawing())).toBe(false);
+    expect(takesMargin(tied("pocket", 10), drawing())).toBe(true);
+    expect(takesMargin(tied("contour", 10), drawing())).toBe(true);
+    expect(takesMargin(tied("pocket", 11, 12), drawing())).toBe(false);
+    expect(takesMargin(tied("drill", 12), drawing())).toBe(false);
+    expect(takesMargin(tied("chamfer", 13), drawing())).toBe(false);
+  });
+
+  it("is none of a step cut to its own numbers, and is 6 mm when the step says nothing, as the core takes it", () => {
+    expect(takesMargin(step("pocket", [13]), drawing())).toBe(false);
+    expect(takesMargin(tied("pocket", 13), null)).toBe(false);
+    expect(MARGIN).toBe(6);
   });
 });

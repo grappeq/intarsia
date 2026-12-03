@@ -1013,7 +1013,6 @@ mod tests {
     use crate::model::fixtures::{band, cap, cap_down, counterbore, inside_out};
     use crate::project::{FeatureKind, HoleEnd};
 
-    const MARGIN: f64 = 6.0;
 
     fn placing(turn: f64, at: [f64; 2], lift: f64) -> PlacedModel {
         PlacedModel {
@@ -1143,7 +1142,7 @@ mod tests {
     /// what edges and what cannot be seen from above say is
     /// [`crate::edges`]'s to test.
     fn with(part: &[Triangle], faces: &[PartFace], placed: &PlacedModel) -> crate::features::Features {
-        let mut found = features_with(part, Some(faces), placed, MARGIN).unwrap();
+        let mut found = features_with(part, Some(faces), placed).unwrap();
         found.notes.retain(|n| {
             !(n.starts_with("Not reached from above:") || n.starts_with("Sloped or curved:") || n.starts_with("A bevel or rounding along part"))
         });
@@ -1176,12 +1175,20 @@ mod tests {
         assert_eq!(hole[0].feature.hole.map(|h| (h.diameter, h.end)), Some((6.0, HoleEnd::Through)));
         // Nothing else is a hole.
         assert_eq!(found.shapes.iter().filter(|f| f.feature.hole.is_some()).count(), 2);
-        // The same shapes, with the same keys, as without faces.
-        let without = features(&part, &placed, MARGIN).unwrap();
+        // The same shapes, with the same keys, as without faces; the disc,
+        // a round hole, is a shape of its own as well as an area the
+        // outline keeps.
+        let every = crate::features::every_found(&part, Some(&counterbore_faces()), &placed);
+        let without = crate::features::every_found(&part, None, &placed);
         let keys = |f: &[Found]| f.iter().map(|s| s.feature.key.clone()).collect::<Vec<_>>();
-        assert_eq!(keys(&found.shapes), keys(&without));
+        assert_eq!(keys(&every), keys(&without));
         let regions = |f: &[Found]| f.iter().map(|s| s.region.clone()).collect::<Vec<_>>();
-        assert_eq!(regions(&found.shapes), regions(&without));
+        assert_eq!(regions(&every), regions(&without));
+        let written = keys(&found.shapes);
+        assert_eq!(written, ["outline@0.00,0.00,0.00", "area@0.00,0.00,7.00", "area@0.00,0.00,0.00/d6.00"]);
+        assert!(!keys(&features(&part, &placed).unwrap()).contains(&written[1]));
+        let outline = &found.shapes[0].feature;
+        assert_eq!(outline.areas.iter().map(|a| a.floor).collect::<Vec<_>>(), [10.0, 7.0]);
     }
 
     /// A counterbore over a blind hole: both flat, each on its own area.
@@ -1493,7 +1500,7 @@ mod tests {
     fn faces_that_do_not_fit_are_left_aside_and_said_to_be() {
         let placed = placing(0.0, [0.0, 0.0], 0.0);
         let part = counterbore(true);
-        let without = features(&part, &placed, MARGIN).unwrap();
+        let without = features(&part, &placed).unwrap();
         let said = "The part's faces do not fit its triangles, so its holes are told from its triangles alone.";
         let mut beyond = counterbore_faces();
         beyond[5].count = 500;
@@ -1784,7 +1791,7 @@ mod tests {
         assert_eq!(holes.len(), 1);
         let shape = holes[0].feature.hole.unwrap();
         assert_eq!((shape.diameter, shape.end), (6.0, HoleEnd::Through));
-        let without = features(&part, &placed, MARGIN).unwrap();
+        let without = features(&part, &placed).unwrap();
         let keys = |f: &[Found]| f.iter().map(|s| s.feature.key.clone()).collect::<Vec<_>>();
         assert_eq!(keys(&found.shapes), keys(&without));
     }
@@ -2035,6 +2042,7 @@ mod tests {
                 }),
                 edge: None,
                 lost: false,
+                areas: Vec::new(),
             },
         };
         let mut bad = good.clone();
@@ -2362,7 +2370,7 @@ mod tests {
     fn faces_that_say_what_their_triangles_do_not_are_set_aside_and_said() {
         let placed = placing(0.0, [0.0, 0.0], 0.0);
         let part = counterbore(true);
-        let without = features(&part, &placed, MARGIN).unwrap();
+        let without = features(&part, &placed).unwrap();
         let changes: [fn(&mut PartFace); 8] = [
             |f| f.radius = None,
             |f| f.radius = Some(-3.0),
@@ -2431,7 +2439,7 @@ mod tests {
         let found = with(&part, &faces, &placed);
         let all = started.elapsed();
         let started = std::time::Instant::now();
-        let bare = features(&part, &placed, MARGIN).unwrap();
+        let bare = features(&part, &placed).unwrap();
         let triangles = started.elapsed();
         eprintln!(
             "400 holes, countersunk {countersunk}, {} triangles, {} faces: holes alone {alone:?} ({} holes, {} notes); edges and what is not seen {edges:?} ({} edges, {} notes); all shapes with faces {all:?} ({} shapes), without {triangles:?} ({} shapes)",

@@ -23,7 +23,7 @@ use crate::ops::vcarve::{
 use crate::post::carvera;
 use crate::progress::{self, Stage};
 use crate::project::{
-    DrillDepth, FeatureKind, InsertStyle, Machine, OpenEdges, OriginX, OriginY, OriginZ, PassDirection,
+    DrillDepth, FeatureKind, InsertStyle, Machine, OriginX, OriginY, OriginZ, PassDirection,
     Pattern, Project, Setup, Side, Step, Task, VcarveTuning,
 };
 use crate::sim::{self, HeightMap, ToolProfile};
@@ -1266,8 +1266,9 @@ struct Band {
     /// Which side of their outlines a contour runs on.
     side: Side,
     /// Of a step tied to the model, each shape's own area as it is cut,
-    /// before the band's are joined. Empty for drawn shapes.
-    parts: Vec<(u32, Vec<Region>)>,
+    /// before the band's are joined, and for an area a pocket on a part's
+    /// outline clears, how deep it ends. Empty for drawn shapes.
+    parts: Vec<(u32, Vec<Region>, Option<f64>)>,
     /// Of the model's areas that run past the part's open edges into the
     /// waste, with the tool let past them: how far each runs.
     open: Vec<OpenRun>,
@@ -1278,6 +1279,10 @@ struct Band {
 #[derive(Debug, Clone)]
 struct OpenRun {
     shape: u32,
+    /// An area a pocket on the outline `shape` clears, run into the waste
+    /// by the step's margin; else an area an older app wrote open, run as
+    /// far as it was written.
+    margin: bool,
     /// How far the area as written runs past the part, mm.
     open: f64,
     /// The area as written.
@@ -1453,6 +1458,89 @@ fn tied_bands(
             nothing.push(format!("{why} It is left out."));
             continue;
         }
+        // A pocket on the part's outline: each area it keeps, a band of its
+        // own heights, the open ones run into the ring of waste round it.
+        if feature.kind == FeatureKind::Outline && matches!(step.task, Task::Pocket { .. }) {
+            let areas = match crate::heights::outline_areas(project, step, cut.shape, feature, tie.leave) {
+                Ok(areas) => areas,
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            };
+            let own: Vec<Region> = design
+                .placed_regions(&[cut.shape])
+                .into_iter()
+                .map(|r| Region::new(r.outer))
+                .collect();
+            let margin = tie.margin;
+            // The other parts stand where they stand: neither the areas nor
+            // the ring go into them.
+            let others = other_outlines(design, cut.shape);
+            let ring: Vec<Region> = if margin > 0.0 && areas.iter().any(|a| a.open) {
+                offset(&own, margin)
+                    .iter()
+                    .flat_map(|r| difference(r, &own))
+                    .flat_map(|r| difference(&r, &others))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut past = false;
+            let mut left_out = false;
+            let mut under_others = false;
+            for area in areas {
+                let open = area.open && !ring.is_empty();
+                let mut written = if others.is_empty() {
+                    vec![area.region]
+                } else {
+                    difference(&area.region, &others)
+                        .into_iter()
+                        .filter(|r| r.area() > SLIVER_AREA)
+                        .collect()
+                };
+                if written.is_empty() {
+                    under_others = true;
+                    continue;
+                }
+                if open {
+                    written.extend(ring.iter().cloned());
+                    written = union(&written);
+                }
+                let whole = total_area(&written);
+                let regions = within_the_stock(&written);
+                if regions.is_empty() {
+                    left_out = true;
+                    continue;
+                }
+                past |= !open && whole - total_area(&regions) > SLIVER_AREA;
+                let open_run = open.then(|| OpenRun {
+                    shape: cut.shape,
+                    margin: true,
+                    open: margin,
+                    written,
+                    outline: own.clone(),
+                    cut: regions.clone(),
+                });
+                add_to_bands(&mut bands, cut.shape, regions, area.start, area.depth, false, Side::Inside, open_run, Some(area.depth));
+            }
+            if past && !past_the_edge.contains(&cut.shape) {
+                past_the_edge.push(cut.shape);
+            }
+            if left_out {
+                nothing.push(format!(
+                    "Of shape {}, the part's outline, an area lies wholly outside the stock, so it is not cut.",
+                    cut.shape
+                ));
+            }
+            if under_others {
+                nothing.push(format!(
+                    "Of shape {}, the part's outline, an area lies wholly under another part, so it is not cut.",
+                    cut.shape
+                ));
+            }
+            continue;
+        }
         let mut regions = design.placed_regions(&[cut.shape]);
         if feature.kind == FeatureKind::Outline {
             regions = regions.into_iter().map(|r| Region::new(r.outer)).collect();
@@ -1461,11 +1549,11 @@ fn tied_bands(
         if let Some(margin) = feature.open {
             let written = regions.clone();
             let outline = outlines_of(design, feature.model, true);
-            let inside = tie.open_edges == OpenEdges::Inside;
+            let inside = tie.margin == 0.0;
             if inside {
                 if outline.is_empty() {
                     errors.push(format!(
-                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or let the tool pass the open edges.",
+                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or give the step a margin.",
                         cut.shape
                     ));
                     continue;
@@ -1494,6 +1582,7 @@ fn tied_bands(
             if !inside {
                 open_run = Some(OpenRun {
                     shape: cut.shape,
+                    margin: false,
                     open: margin,
                     written,
                     outline,
@@ -1528,30 +1617,7 @@ fn tied_bands(
             _ => thickness + through_cut,
         };
         let side = cut.side.unwrap_or(Side::Inside);
-        let alike = |b: &&mut Band| {
-            b.through == cut.through
-                && (b.start - start).abs() < 1e-9
-                && (b.depth - depth).abs() < 1e-9
-                && b.side == side
-        };
-        match bands.iter_mut().find(alike) {
-            Some(band) => {
-                band.shapes.push(cut.shape);
-                band.regions.extend(regions.iter().cloned());
-                band.parts.push((cut.shape, regions));
-                band.open.extend(open_run);
-            }
-            None => bands.push(Band {
-                shapes: vec![cut.shape],
-                regions: regions.clone(),
-                start,
-                depth,
-                through: cut.through,
-                side,
-                parts: vec![(cut.shape, regions)],
-                open: open_run.into_iter().collect(),
-            }),
-        }
+        add_to_bands(&mut bands, cut.shape, regions, start, depth, cut.through, side, open_run, None);
     }
     if !errors.is_empty() {
         return Err(errors);
@@ -1583,6 +1649,64 @@ fn tied_bands(
             .then(a.depth.total_cmp(&b.depth))
     });
     Ok((bands, warnings))
+}
+
+/// Adds a shape's areas, cut from `start` to `depth`, to the band of those
+/// heights and side, or to a new one. `within`: of an area a pocket on the
+/// part's outline clears, how deep it ends.
+#[allow(clippy::too_many_arguments)]
+fn add_to_bands(
+    bands: &mut Vec<Band>,
+    shape: u32,
+    regions: Vec<Region>,
+    start: f64,
+    depth: f64,
+    through: bool,
+    side: Side,
+    open_run: Option<OpenRun>,
+    within: Option<f64>,
+) {
+    let alike = |b: &&mut Band| {
+        b.through == through
+            && (b.start - start).abs() < 1e-9
+            && (b.depth - depth).abs() < 1e-9
+            && b.side == side
+    };
+    match bands.iter_mut().find(alike) {
+        Some(band) => {
+            if !band.shapes.contains(&shape) {
+                band.shapes.push(shape);
+            }
+            band.regions.extend(regions.iter().cloned());
+            band.parts.push((shape, regions, within));
+            band.open.extend(open_run);
+        }
+        None => bands.push(Band {
+            shapes: vec![shape],
+            regions: regions.clone(),
+            start,
+            depth,
+            through,
+            side,
+            parts: vec![(shape, regions, within)],
+            open: open_run.into_iter().collect(),
+        }),
+    }
+}
+
+/// The outer edges of the outlines of every part in the drawing but the
+/// outline `shape`: of the other parts, and of the other bodies of its own.
+fn other_outlines(design: &crate::project::Design, shape: u32) -> Vec<Region> {
+    design
+        .regions
+        .iter()
+        .filter(|r| {
+            r.id != shape
+                && r.feature.as_ref().is_some_and(|f| f.kind == FeatureKind::Outline && !f.lost)
+        })
+        .flat_map(|r| design.placed_regions(&[r.id]))
+        .map(|r| Region::new(r.outer))
+        .collect()
 }
 
 /// For a step tied to the model, what is to be gone before it runs: the
@@ -2577,24 +2701,23 @@ fn chamfer_tied(
         // part stands round it: up to the floor of the area round it, or
         // the stock's surface for one that has none. A hole ending in a
         // point is air down to the bottom of its cylinder, as an area is.
-        let areas: Vec<(u32, Region, f64, Option<f64>)> = design
+        // The areas the part's outline keeps are its as well, each of the
+        // outline's id. Those open to the side run out to the outline: no
+        // wall there.
+        let areas: Vec<(u32, Region, f64, Option<f64>, bool)> = design
             .regions
             .iter()
-            .filter_map(|r| {
-                let f = r.feature.as_ref()?;
-                (f.model == s.feature.model
-                    && matches!(f.kind, FeatureKind::Area | FeatureKind::Hole)
-                    && !f.lost)
-                    .then(|| (r.id, r.to_region(), f.floor, f.top))
+            .flat_map(|r| {
+                let mut out = Vec::new();
+                let Some(f) = r.feature.as_ref().filter(|f| f.model == s.feature.model && !f.lost) else {
+                    return out;
+                };
+                if matches!(f.kind, FeatureKind::Area | FeatureKind::Hole) {
+                    out.push((r.id, r.to_region(), f.floor, f.top, f.open.is_some()));
+                }
+                out.extend(f.areas.iter().map(|a| (r.id, a.region(), a.floor, a.top, a.open)));
+                out
             })
-            .collect();
-        // The areas open to the side, whose outer rings run in the waste
-        // where they are open: no wall there.
-        let open: Vec<u32> = design
-            .regions
-            .iter()
-            .filter(|r| r.feature.as_ref().is_some_and(|f| f.open.is_some()))
-            .map(|r| r.id)
             .collect();
         let on_the_part = |q: Point| outline.iter().any(|r| r.contains(q));
         // The floor beside the edge, where the tip runs: of each place along
@@ -2617,9 +2740,9 @@ fn chamfer_tied(
                     off_the_part = true;
                     continue;
                 }
-                let Some((id, _, floor, _)) = areas
+                let Some((id, _, floor, ..)) = areas
                     .iter()
-                    .filter(|(_, r, _, _)| r.contains(q))
+                    .filter(|(_, r, ..)| r.contains(q))
                     .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
                 else {
                     continue;
@@ -2699,7 +2822,7 @@ fn chamfer_tied(
         for (track, depths) in &tracks {
             let tip = thickness - (start + depths.iter().copied().fold(0.0, f64::max));
             for q in along(track) {
-                for (id, region, _, top) in areas.iter().filter(|a| a.1.contains(q) && !open.contains(&a.0)) {
+                for (id, region, _, top, _) in areas.iter().filter(|a| a.1.contains(q) && !a.4) {
                     // An island's height is for the check of all within reach
                     // below, which finds it.
                     let rings = std::iter::once((&region.outer, *top));
@@ -2732,7 +2855,7 @@ fn chamfer_tied(
             // The box round each area, quick to ask first.
             let boxes: Vec<[f64; 4]> = areas
                 .iter()
-                .map(|(_, r, _, _)| {
+                .map(|(_, r, ..)| {
                     r.outer.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
                         [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
                     })
@@ -2755,9 +2878,9 @@ fn chamfer_tied(
                     .zip(&boxes)
                     .filter(|(_, b)| q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])
                     .map(|(a, _)| a)
-                    .filter(|(_, r, _, _)| r.contains(q))
+                    .filter(|(_, r, ..)| r.contains(q))
                     .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
-                    .map(|(id, _, floor, _)| (*id, *floor, true))
+                    .map(|(id, _, floor, ..)| (*id, *floor, true))
             }, |rho| bit_lift(&shape_of_bit, rho), body, thickness - start)
             // A hundredth inside where it begins, so that a bit as wide as
             // said passes.
@@ -4944,13 +5067,24 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
         return None;
     }
     // Of a model's shapes, each that no tool of the step fits in.
-    for (shape, part) in bands.iter().flat_map(|b| &b.parts) {
+    for (shape, part, within) in bands.iter().flat_map(|b| &b.parts) {
         if offset(part, -smallest.diameter / 2.0).is_empty() {
-            ctx.warnings.push(format!(
-                "No end mill of the step fits in shape {shape}, so it is not cut: the smallest, \"{}\", is {} mm wide.",
-                smallest.name,
-                num(smallest.diameter)
-            ));
+            let warning = match within {
+                Some(depth) => format!(
+                    "No end mill of the step fits in an area of shape {shape}, the part's outline, {} mm deep, so it is not cut: the smallest, \"{}\", is {} mm wide.",
+                    num(*depth),
+                    smallest.name,
+                    num(smallest.diameter)
+                ),
+                None => format!(
+                    "No end mill of the step fits in shape {shape}, so it is not cut: the smallest, \"{}\", is {} mm wide.",
+                    smallest.name,
+                    num(smallest.diameter)
+                ),
+            };
+            if !ctx.warnings.contains(&warning) {
+                ctx.warnings.push(warning);
+            }
         }
     }
     // The smallest goes last into the corners.
@@ -5060,6 +5194,13 @@ fn open_edges_warning(ctx: &mut Context, bands: &[Band], tool: &Tool, radii: &[f
         for run in &band.open {
             let warning = match run.short_of(radius) {
                 None => continue,
+                Some(Short::Written) if run.margin => format!(
+                    "The radius of \"{}\" is {} mm, and the step's margin round shape {}, the part's outline, only {} mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool.",
+                    tool.name,
+                    num(radius),
+                    run.shape,
+                    num(run.open)
+                ),
                 Some(Short::Written) => format!(
                     "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one.",
                     tool.name,
@@ -14805,7 +14946,7 @@ pub(crate) mod tests {
             tied_pocket("bore", vec![11], &["t-endmill"]),
             tied_drilling("d", vec![12], "t-drill"),
         ]);
-        tie_of(&mut list, "top").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut list, "top").margin = 0.0;
         for step in &crate::timeline::timeline(&list).unwrap().steps {
             assert_eq!(step.problems, [], "{}", step.step_id);
         }
@@ -14979,7 +15120,7 @@ pub(crate) mod tests {
             tied_pocket("bore", vec![11], &["t-endmill"]),
             tied_drilling("d", vec![12, 14, 30], "t-drill"),
         ]);
-        tie_of(&mut p, "top").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "top").margin = 0.0;
         let list = crate::timeline::timeline(&p).unwrap();
         for step in &list.steps {
             assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
@@ -14998,8 +15139,7 @@ pub(crate) mod tests {
     fn the_holes_features_finds_are_drilled_through_from_their_counterbore() {
         use crate::model::fixtures::counterbore;
         let (mut p, found) = with_features(&counterbore(true), placing(0.0, [30.0, 30.0]), 12.0);
-        let top = found_id(&found, FeatureKind::Area, 10.0);
-        let disc = found_id(&found, FeatureKind::Area, 7.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
         let hole = found_id(&found, FeatureKind::Area, 0.0);
         let mut six = twist_drill();
         six.id = "t-drill6".into();
@@ -15007,8 +15147,7 @@ pub(crate) mod tests {
         six.diameter = 6.0;
         p.tools.push(six);
         p.steps = vec![
-            tied_pocket("top", vec![top], &["t-six"]),
-            tied_pocket("bore", vec![disc], &["t-six", "t-endmill"]),
+            tied_pocket("part", vec![outline], &["t-six", "t-endmill"]),
             tied_drilling("d", vec![hole], "t-drill6"),
         ];
         for step in &crate::timeline::timeline(&p).unwrap().steps {
@@ -15424,7 +15563,7 @@ pub(crate) mod tests {
             tied_pocket("finish", vec![10], &["t-six"]),
         ]);
         for id in ["rough", "finish"] {
-            tie_of(&mut p, id).open_edges = crate::project::OpenEdges::Inside;
+            tie_of(&mut p, id).margin = 0.0;
         }
         tie_of(&mut p, "rough").leave = 1.5;
         let list = crate::timeline::timeline(&p).unwrap();
@@ -15653,7 +15792,7 @@ pub(crate) mod tests {
             tied_pocket("bore", vec![11], &["t-endmill"]),
             tied_chamfer("c", vec![31], "t-v90"),
         ]);
-        tie_of(&mut p, "top").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "top").margin = 0.0;
         let ids = vec!["top".to_string(), "bore".to_string(), "c".to_string()];
         let joined = preview_combined(&p, &ids).unwrap();
         assert_eq!(joined.problems, []);
@@ -15971,7 +16110,7 @@ pub(crate) mod tests {
             tied_pocket("bore", vec![11], &["t-endmill"]),
             tied_pocket("hole", vec![12], &["t-endmill"]),
         ]);
-        tie_of(&mut after, "top").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut after, "top").margin = 0.0;
         let list = crate::timeline::timeline(&after).unwrap();
         for step in &list.steps {
             assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
@@ -16010,7 +16149,7 @@ pub(crate) mod tests {
     #[test]
     fn two_end_mills_over_several_heights_are_each_loaded_once() {
         let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-six", "t-endmill"])]);
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         let preview = preview(&p, "p", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
         let built = &preview.built;
@@ -16113,7 +16252,7 @@ pub(crate) mod tests {
         assert!(x0.abs() < 1e-6 && y0.abs() < 1e-6 && (y1 - 30.0).abs() < 1e-6, "{x0} {y0} {y1}");
         assert!(x1 < 51.0 + 1e-6, "{x1}");
         // Kept inside the part, nothing outside its outline is cut.
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         let inside = preview(&p, "p", Part::Pocket).unwrap();
         assert_eq!(inside.problems, []);
         let part = Region::new(area_of(&p, 13).outer.clone());
@@ -16164,17 +16303,17 @@ pub(crate) mod tests {
         };
         let built = build(&p, "p", Part::Pocket).unwrap();
         assert!(built.warnings.iter().any(|w| w.starts_with("The radius of \"Ø6 end mill\" is 3 mm, and shape 10")));
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         let built = build(&p, "p", Part::Pocket).unwrap();
         assert!(!built.warnings.iter().any(|w| w.contains("open edges")));
         // Without the part's outline there is nothing to keep it inside.
         p.design.as_mut().unwrap().regions.retain(|r| r.id != 13);
         assert_eq!(
             build(&p, "p", Part::Pocket).unwrap_err(),
-            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or let the tool pass the open edges."]
+            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or give the step a margin."]
         );
         // Let past them, it is cut to the stock's edge.
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Outside;
+        tie_of(&mut p, "p").margin = crate::project::FromModel::MARGIN;
         assert!(build(&p, "p", Part::Pocket).is_ok());
     }
 
@@ -16533,7 +16672,7 @@ pub(crate) mod tests {
         // The stock as thick as the part: its top has nothing above it.
         let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-endmill"])]);
         p.base.thickness = 6.0;
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         let built = build(&p, "p", Part::Pocket).unwrap();
         assert!(built
             .warnings
@@ -16547,7 +16686,7 @@ pub(crate) mod tests {
         // What is left above the floors leaves nothing of the part's top.
         let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11], &["t-endmill"])]);
         tie_of(&mut p, "p").leave = 2.5;
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         let preview = preview(&p, "p", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
         assert!(preview.built.warnings.iter().any(|w| w.starts_with("Leaving 2.5 mm above the floor leaves nothing of shape 10")));
@@ -16572,7 +16711,7 @@ pub(crate) mod tests {
             build(&p, "p", Part::Pocket).unwrap_err(),
             ["Nothing is left of shape 10 once it is kept within the stock and off the other parts, so it is not cut."]
         );
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         assert!(build(&p, "p", Part::Pocket).unwrap_err()[0].contains("within the stock and the part's outline"));
     }
 
@@ -16593,7 +16732,37 @@ pub(crate) mod tests {
             size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]],
             ..placed
         };
-        let found = crate::features::features(triangles, &placed, 6.5).unwrap();
+        let found = crate::features::features(triangles, &placed).unwrap();
+        (with_found(p, placed, &found), found)
+    }
+
+    /// As [`with_features`], with the part's shapes as an app before
+    /// version 8 wrote them, run into the waste by nothing: each of its
+    /// areas at flat heights a shape of its own, which the outline does not
+    /// keep.
+    fn with_every_shape(
+        triangles: &[crate::model::Triangle],
+        placed: crate::project::PlacedModel,
+        thickness: f64,
+    ) -> (Project, Vec<crate::features::Found>) {
+        let mut p = on_a_part(Vec::new());
+        p.base.thickness = thickness;
+        let (low, high) = crate::model::extent(triangles).unwrap();
+        let placed = crate::project::PlacedModel {
+            id: 1,
+            size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]],
+            ..placed
+        };
+        let found = crate::features::every_found(triangles, None, &placed);
+        (with_found(p, placed, &found), found)
+    }
+
+    /// `p` with the part `placed` and its shapes `found`, ids from 100.
+    fn with_found(
+        mut p: Project,
+        placed: crate::project::PlacedModel,
+        found: &[crate::features::Found],
+    ) -> Project {
         let design = p.design.as_mut().unwrap();
         design.models = vec![placed];
         design.regions.retain(|r| r.feature.is_none());
@@ -16609,7 +16778,7 @@ pub(crate) mod tests {
             });
         }
         p.validate().unwrap();
-        (p, found)
+        p
     }
 
     /// The id `with_features` gave the one shape of this kind and floor.
@@ -16646,29 +16815,32 @@ pub(crate) mod tests {
     fn the_shapes_features_finds_of_a_counterbored_plate_are_cut_safely() {
         use crate::model::fixtures::counterbore;
         let (mut p, found) = with_features(&counterbore(true), placing(0.0, [30.0, 30.0]), 12.0);
-        let top = found_id(&found, FeatureKind::Area, 10.0);
-        let disc = found_id(&found, FeatureKind::Area, 7.0);
         let hole = found_id(&found, FeatureKind::Area, 0.0);
         let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        // The areas at flat heights, as shapes of their own, to check by.
+        let (every, all_found) = with_every_shape(&counterbore(true), placing(0.0, [30.0, 30.0]), 12.0);
+        let top = area_of(&every, found_id(&all_found, FeatureKind::Area, 10.0));
+        let disc = area_of(&every, found_id(&all_found, FeatureKind::Area, 7.0));
         p.steps = vec![
-            tied_pocket("top", vec![top], &["t-six"]),
-            tied_pocket("bore", vec![disc, hole], &["t-six", "t-endmill"]),
+            tied_pocket("part", vec![outline], &["t-six"]),
+            tied_pocket("bore", vec![hole], &["t-six", "t-endmill"]),
             tied_contour("out", vec![outline], true),
         ];
-        let shapes = p.clone();
-        let area = |id: u32| area_of(&shapes, id);
+        tie_of(&mut p, "part").margin = 0.0;
+        let area = |id: u32| area_of(&p, id);
         // Each alone, against its floors: the top 2 down, the disc 5, the
         // hole through.
         let alone = preview(&p, "bore", Part::Pocket).unwrap();
         assert_eq!(alone.problems, []);
-        no_deeper_than(&alone, &[(area(disc), 5.0), (area(hole), f64::INFINITY)], 0.3);
+        no_deeper_than(&alone, &[(area(hole), f64::INFINITY)], 0.3);
         assert!(sampled(&alone, [50.0, 50.0]) <= -12.0);
-        let first = preview(&p, "top", Part::Pocket).unwrap();
+        let first = preview(&p, "part", Part::Pocket).unwrap();
         assert_eq!(first.problems, []);
         let stock = Region::new(square_ring(0.0, 0.0, 100.0, 100.0));
-        let within: Vec<Region> = intersection(&area(top), &[stock]);
+        let within: Vec<Region> = intersection(&top, &[stock]);
         assert_eq!(within.len(), 1);
-        no_deeper_than(&first, &[(within[0].clone(), 2.0)], 0.3);
+        no_deeper_than(&first, &[(within[0].clone(), 2.0), (disc.clone(), 5.0)], 0.3);
+        assert!((sampled(&first, [50.0, 50.0]) + 5.0).abs() < 1e-4);
         // In the list, one after another, nothing goes into wood that is
         // there.
         let list = crate::timeline::timeline(&p).unwrap();
@@ -16676,13 +16848,14 @@ pub(crate) mod tests {
             assert_eq!(step.errors, Vec::<String>::new(), "{}", step.step_id);
             assert_eq!(step.problems, [], "{}", step.step_id);
         }
-        // A pocket of all three at once is the same.
-        p.steps = vec![tied_pocket("all", vec![top, disc, hole], &["t-six", "t-endmill"])];
+        // A pocket of the outline and the hole at once is the same.
+        p.steps = vec![tied_pocket("all", vec![outline, hole], &["t-six", "t-endmill"])];
+        tie_of(&mut p, "all").margin = 0.0;
         let all = preview(&p, "all", Part::Pocket).unwrap();
         assert_eq!(all.problems, []);
         no_deeper_than(
             &all,
-            &[(within[0].clone(), 2.0), (area(disc), 5.0), (area(hole), f64::INFINITY)],
+            &[(within[0].clone(), 2.0), (disc, 5.0), (area_of(&p, hole), f64::INFINITY)],
             0.3,
         );
         assert!(all.built.before.iter().all(|b| !b.starts_with("Run this after")), "{:?}", all.built.before);
@@ -16724,16 +16897,11 @@ pub(crate) mod tests {
             let design = p.design.as_mut().unwrap();
             design.width = 160.0;
             design.height = 120.0;
-            let areas: Vec<u32> = found
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| f.feature.kind == FeatureKind::Area)
-                .map(|(i, _)| 100 + i as u32)
-                .collect();
-            assert_eq!(areas.len(), 4, "{at:?}");
-            p.steps = vec![tied_pocket("p", areas, &["t-endmill"])];
-            for edges in [crate::project::OpenEdges::Outside, crate::project::OpenEdges::Inside] {
-                tie_of(&mut p, "p").open_edges = edges;
+            let outline = found_id(&found, FeatureKind::Outline, 0.0);
+            assert_eq!(found[(outline - 100) as usize].feature.areas.len(), 4, "{at:?}");
+            p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+            for edges in [crate::project::FromModel::MARGIN, 0.0] {
+                tie_of(&mut p, "p").margin = edges;
                 let preview = preview(&p, "p", Part::Pocket).unwrap();
                 assert_eq!(preview.problems, [], "{at:?} {edges:?}");
                 let warnings = &preview.built.warnings;
@@ -16762,15 +16930,387 @@ pub(crate) mod tests {
     #[test]
     fn a_part_a_hair_below_the_surface_starts_at_it() {
         let (mut p, found) = with_features(&three_nested_pockets(), placing(0.0, [20.0, 20.0]), 12.001);
-        let ring = found_id(&found, FeatureKind::Area, 9.0);
-        p.steps = vec![tied_pocket("p", vec![ring], &["t-endmill"])];
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
         let built = build(&p, "p", Part::Pocket).unwrap();
         assert_eq!(built.before, Vec::<String>::new());
         assert_eq!(crate::heights::shape_cuts(&p, &p.steps[0]).unwrap()[0].start, 0.0);
-        // A hundredth and more is said.
+        // A hundredth and more above the part the outline's pocket clears
+        // itself, its top too.
         p.base.thickness = 12.02;
+        let preview = preview(&p, "p", Part::Pocket).unwrap();
+        assert_eq!(preview.built.before, Vec::<String>::new());
+        assert!((sampled(&preview, [22.0, 22.0]) + 0.02).abs() < 1e-3);
+        // A ring of the part as a shape of its own leaves it to be gone
+        // first, and says so.
+        let (mut p, found) = with_every_shape(&three_nested_pockets(), placing(0.0, [20.0, 20.0]), 12.02);
+        let ring = found_id(&found, FeatureKind::Area, 9.0);
+        p.steps = vec![tied_pocket("p", vec![ring], &["t-endmill"])];
         let built = build(&p, "p", Part::Pocket).unwrap();
         assert_eq!(built.before, ["Run this after the wood above 0.02 mm is gone: its shapes start at the part's top."]);
+    }
+
+    /// The triangles of a real part's file under tests/fixtures/faces.
+    fn real_part(json: &str) -> Vec<crate::model::Triangle> {
+        let file: serde_json::Value = serde_json::from_str(json).unwrap();
+        let numbers: Vec<f64> = file["triangles"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32 as f64).collect();
+        numbers
+            .as_chunks::<9>()
+            .0
+            .iter()
+            .map(|c| [[c[0], c[1], c[2]], [c[3], c[4], c[5]], [c[6], c[7], c[8]]])
+            .collect()
+    }
+
+    /// The parts the outline's pocket is checked on: made ones and real
+    /// ones, each with the thickness of the stock it stands in.
+    fn parts_to_pocket() -> Vec<(&'static str, Vec<crate::model::Triangle>, f64)> {
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down, counterbore, rebate};
+        let mut ell = Vec::new();
+        for [x0, y0, x1, y1] in [[0.0, 0.0, 30.0, 10.0], [0.0, 10.0, 10.0, 30.0]] {
+            ell.extend(cap(&rect(x0, y0, x1, y1), 10.0));
+            ell.extend(cap_down(&rect(x0, y0, x1, y1), 0.0));
+        }
+        ell.extend(cap(&rect(30.0, 0.0, 40.0, 10.0), 6.0));
+        ell.extend(cap_down(&rect(30.0, 0.0, 40.0, 10.0), 0.0));
+        let mut parts = vec![
+            ("counterbore", counterbore(true), 12.0),
+            ("three nested", three_nested_pockets(), 13.0),
+            ("stepped", stepped_pocket(), 10.0),
+            ("rebate", rebate(), 10.0),
+            ("ell", ell, 11.0),
+        ];
+        for (name, json) in [
+            ("real counterbore", include_str!("../tests/fixtures/faces/counterbore.json")),
+            ("real coaxial", include_str!("../tests/fixtures/faces/coaxial.json")),
+            ("real slotted", include_str!("../tests/fixtures/faces/slotted.json")),
+            ("real holecav", include_str!("../tests/fixtures/faces/holecav.json")),
+            ("real two halves", include_str!("../tests/fixtures/faces/two-halves.json")),
+            ("real two bodies", include_str!("../tests/fixtures/faces/two-bodies-small.json")),
+        ] {
+            let part = real_part(json);
+            let (_, high) = crate::model::extent(&part).unwrap();
+            parts.push((name, part, high[2] + 1.0));
+        }
+        parts
+    }
+
+    /// A pocket on each part's outline, with no margin, clears the wood
+    /// all its areas at flat heights cleared together as shapes of their
+    /// own, on made parts and on real ones. If this fails, a part pocketed
+    /// on its outline is cut otherwise than its areas were.
+    #[test]
+    fn a_pocket_on_the_outline_clears_what_its_areas_did_together() {
+        for (name, part, thickness) in parts_to_pocket() {
+            let place = || placing(0.0, [15.0, 40.0]);
+            let sized = |mut p: Project| {
+                let design = p.design.as_mut().unwrap();
+                design.width = 120.0;
+                design.height = 120.0;
+                p
+            };
+            let (p, found) = with_features(&part, place(), thickness);
+            let mut p = sized(p);
+            let outlines: Vec<u32> = (0..found.len())
+                .filter(|&i| found[i].feature.kind == FeatureKind::Outline)
+                .map(|i| 100 + i as u32)
+                .collect();
+            assert!(!outlines.is_empty(), "{name}");
+            p.steps = vec![tied_pocket("p", outlines, &["t-six", "t-endmill"])];
+            tie_of(&mut p, "p").margin = 0.0;
+            let (q, every) = with_every_shape(&part, place(), thickness);
+            let mut q = sized(q);
+            let areas: Vec<u32> = (0..every.len())
+                .filter(|&i| {
+                    let f = &every[i].feature;
+                    f.kind == FeatureKind::Area && f.hole.is_none() && f.floor > 1e-3
+                })
+                .map(|i| 100 + i as u32)
+                .collect();
+            assert!(!areas.is_empty(), "{name}");
+            q.steps = vec![tied_pocket("p", areas, &["t-six", "t-endmill"])];
+            tie_of(&mut q, "p").margin = 0.0;
+            let new = preview(&p, "p", Part::Pocket).unwrap();
+            let old = preview(&q, "p", Part::Pocket).unwrap();
+            assert_eq!(new.problems, [], "{name}");
+            assert_eq!(old.problems, [], "{name}");
+            let (a, b) = (&new.map, &old.map);
+            assert_eq!((a.nx, a.ny), (b.nx, b.ny), "{name}");
+            let mut cut = 0;
+            let mut differ = Vec::new();
+            for iy in 0..a.ny {
+                for ix in 0..a.nx {
+                    let (za, zb) = (a.at(ix, iy) as f64, b.at(ix, iy) as f64);
+                    if zb < -1e-3 {
+                        cut += 1;
+                    }
+                    if (za - zb).abs() > 0.01 {
+                        differ.push((a.centre(ix, iy), za, zb));
+                    }
+                }
+            }
+            assert!(cut > 100, "{name}: {cut}");
+            assert!(differ.is_empty(), "{name}: {} of {cut} differ: {:?}", differ.len(), &differ[..differ.len().min(8)]);
+        }
+    }
+
+    /// The outline's pocket with no margin cuts nothing outside the part's
+    /// outline; with one, the ring round a part open to the side is cut
+    /// down to its lowest open floor and no further out than the margin,
+    /// and a wider margin cuts a wider ring; and, checked against the
+    /// part's map, nothing is cut into the part. If this fails, the margin
+    /// cuts into the waste where it should not, or not where it should, or
+    /// the pocket cuts the part.
+    #[test]
+    fn the_margin_of_an_outline_pocket_is_the_ring_it_clears_round_the_part() {
+        use crate::against::{Grid, Maps, ModelMap};
+        let mut open_parts = 0;
+        for (name, part, thickness) in parts_to_pocket() {
+            let (mut p, found) = with_features(&part, placing(0.0, [15.0, 40.0]), thickness);
+            let design = p.design.as_mut().unwrap();
+            design.width = 120.0;
+            design.height = 120.0;
+            let outlines: Vec<u32> = (0..found.len())
+                .filter(|&i| found[i].feature.kind == FeatureKind::Outline)
+                .map(|i| 100 + i as u32)
+                .collect();
+            let own: Vec<Region> = outlines.iter().map(|id| Region::new(area_of(&p, *id).outer.clone())).collect();
+            let lowest_open = outlines
+                .iter()
+                .flat_map(|id| found[(id - 100) as usize].feature.areas.iter())
+                .filter(|a| a.open)
+                .map(|a| a.floor)
+                .fold(None, |low: Option<f64>, f| Some(low.map_or(f, |l| l.min(f))));
+            let ring_depth = lowest_open.map_or(0.0, |f| thickness - f);
+            let open = ring_depth > 0.1;
+            open_parts += open as usize;
+            p.steps = vec![tied_pocket("p", outlines.clone(), &["t-six", "t-endmill"])];
+            let mut maps = Maps::default();
+            let grid = Grid::of(&p).unwrap();
+            maps.keep(ModelMap::new(&part, &p.design.as_ref().unwrap().models[0], grid, thickness).unwrap()).unwrap();
+            let mut rings = Vec::new();
+            for margin in [0.0, 6.0, 10.0] {
+                tie_of(&mut p, "p").margin = margin;
+                let preview = preview(&p, "p", Part::Pocket).unwrap();
+                assert_eq!(preview.problems, [], "{name} {margin}");
+                let map = &preview.map;
+                let (mut ring, mut deepest) = (0, 0.0_f64);
+                for iy in 0..map.ny {
+                    for ix in 0..map.nx {
+                        let q = map.centre(ix, iy);
+                        let z = map.at(ix, iy) as f64;
+                        if z > -1e-3 || own.iter().any(|r| r.contains(q) || r.distance_to_boundary(q) < 0.3) {
+                            continue;
+                        }
+                        let out = own.iter().map(|r| r.distance_to_boundary(q)).fold(f64::INFINITY, f64::min);
+                        assert!(out <= margin + 0.3, "{name} {margin}: cut {out} mm out at {q:?}");
+                        assert!(-z <= ring_depth + 1e-3, "{name} {margin}: cut to {z} at {q:?}, below {ring_depth}");
+                        ring += 1;
+                        deepest = deepest.max(-z);
+                    }
+                }
+                if open && margin > 0.0 {
+                    assert!(ring > 0 && (deepest - ring_depth).abs() < 1e-3, "{name} {margin}: {ring} cells, to {deepest}");
+                } else {
+                    assert_eq!(ring, 0, "{name} {margin}");
+                }
+                rings.push(ring);
+                let t = crate::timeline::timeline_with(&p, &mut crate::timeline::Cache::default(), Some(&maps)).unwrap();
+                assert_eq!(t.models.len(), 1, "{name}");
+                assert_eq!(t.models[0].tied, None, "{name} {margin}: the pocket cuts into the part");
+            }
+            if open {
+                assert!(rings[2] > rings[1], "{name}: {rings:?}");
+            }
+        }
+        assert!(open_parts >= 3, "{open_parts}");
+    }
+
+    /// Where the ring meets an open area, along the part's outline, the
+    /// wood is gone to the open floor: no strip is left on the seam, on a
+    /// part as it is or turned. If this fails, a ridge of wood stands along
+    /// the part's open edges.
+    #[test]
+    fn the_ring_and_an_open_area_meet_with_no_wood_left_between() {
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down, rebate};
+        let mut ell = Vec::new();
+        for [x0, y0, x1, y1] in [[0.0, 0.0, 30.0, 10.0], [0.0, 10.0, 10.0, 30.0]] {
+            ell.extend(cap(&rect(x0, y0, x1, y1), 10.0));
+            ell.extend(cap_down(&rect(x0, y0, x1, y1), 0.0));
+        }
+        ell.extend(cap(&rect(30.0, 0.0, 40.0, 10.0), 6.0));
+        ell.extend(cap_down(&rect(30.0, 0.0, 40.0, 10.0), 0.0));
+        for (name, part, turn) in [("rebate", rebate(), 0.0), ("rebate", rebate(), 37.0), ("ell", ell.clone(), 0.0), ("ell", ell, 37.0)] {
+            let (mut p, found) = with_features(&part, placing(turn, [30.0, 30.0]), 10.0);
+            let id = found_id(&found, FeatureKind::Outline, 0.0);
+            p.steps = vec![tied_pocket("p", vec![id], &["t-endmill"])];
+            let design = p.design.as_ref().unwrap();
+            let outline = design.placed_regions(&[id]).remove(0);
+            let open = found[(id - 100) as usize].feature.areas.iter().find(|a| a.open && a.floor == 6.0).unwrap();
+            let open = design.placed_area(open).region();
+            let preview = preview(&p, "p", Part::Pocket).unwrap();
+            assert_eq!(preview.problems, [], "{name} {turn}");
+            let mut seen = 0;
+            // Along each edge of the outline that the open area runs out
+            // to, on both sides of it.
+            let ring = &outline.outer;
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let at = |t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                if open.distance_to_boundary(at(0.5)) > 1e-6 {
+                    continue;
+                }
+                let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                let normal = [(b[1] - a[1]) / length, (a[0] - b[0]) / length];
+                for t in [0.3, 0.4, 0.5, 0.6, 0.7] {
+                    for off in [-0.15, -0.05, 0.0, 0.05, 0.15] {
+                        let q = at(t);
+                        let q = [q[0] + normal[0] * off, q[1] + normal[1] * off];
+                        let z = sampled(&preview, q);
+                        assert!((z + 4.0).abs() < 1e-3, "{name} {turn}: {z} at {q:?}");
+                        seen += 1;
+                    }
+                }
+            }
+            assert!(seen >= 25, "{name} {turn}: {seen}");
+        }
+    }
+
+    /// A part freed by a contour and pocketed by nothing: the stock step by
+    /// step says what wood is left on it, at places on its floors that it
+    /// names by the outline, the shape whose areas they are. If this fails,
+    /// wood left on a part's levels is said of no shape.
+    #[test]
+    fn wood_left_on_a_parts_levels_is_named_by_its_outline() {
+        use crate::against::{Grid, Maps, ModelMap};
+        use crate::model::fixtures::rebate;
+        let (mut p, found) = with_features(&rebate(), placing(0.0, [30.0, 30.0]), 12.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        p.steps = vec![tied_contour("out", vec![outline], false)];
+        let mut maps = Maps::default();
+        maps.keep(ModelMap::new(&rebate(), &p.design.as_ref().unwrap().models[0], Grid::of(&p).unwrap(), 12.0).unwrap()).unwrap();
+        let t = crate::timeline::timeline_with(&p, &mut crate::timeline::Cache::default(), Some(&maps)).unwrap();
+        for went in &t.steps {
+            assert_eq!(went.errors, Vec::<String>::new());
+        }
+        let part = &t.models[0];
+        assert_eq!(part.tied, None);
+        let left = part.end.left.as_ref().expect("wood left on the part");
+        assert!((left.most - 6.0).abs() < 1e-3, "{left:?}");
+        // The top, 2 mm under wood, and the rebate, 6, are one place, the
+        // whole part, its middle on the top: the outline's.
+        let places = &part.places.largest;
+        assert_eq!(places.len(), 1, "{places:?}");
+        assert_eq!(places[0].shape, Some(outline), "{places:?}");
+        assert!((places[0].most - 6.0).abs() < 1e-3 && (places[0].area - 1200.0).abs() < 1.0, "{places:?}");
+    }
+
+    /// Two parts whose outlines overlap: a pocket on the one's outline
+    /// cuts none of the other's wood, its areas and its ring kept off it.
+    /// If this fails, pocketing one part cuts into the part beside it.
+    #[test]
+    fn a_pocket_on_an_outline_keeps_off_a_part_it_overlaps() {
+        use crate::against::{Grid, Maps, ModelMap};
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down, rebate};
+        // A block 20 by 30 by 10 over the rebate's far end.
+        let mut block = cap(&rect(0.0, 0.0, 20.0, 30.0), 10.0);
+        block.extend(cap_down(&rect(0.0, 0.0, 20.0, 30.0), 0.0));
+        let (mut p, found) = with_features(&rebate(), placing(0.0, [15.0, 40.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        let other = crate::project::PlacedModel {
+            id: 2,
+            size: [20.0, 30.0, 10.0],
+            ..placing(0.0, [50.0, 40.0])
+        };
+        let theirs = crate::features::features(&block, &other).unwrap();
+        let design = p.design.as_mut().unwrap();
+        design.models.push(other.clone());
+        for (i, shape) in theirs.iter().enumerate() {
+            design.regions.push(crate::project::DesignRegion {
+                id: 200 + i as u32,
+                color: None,
+                layer: 1,
+                outer: shape.region.outer.clone(),
+                holes: shape.region.holes.clone(),
+                open: false,
+                feature: Some(shape.feature.clone()),
+            });
+        }
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+        let grid = Grid::of(&p).unwrap();
+        let mut maps = Maps::default();
+        maps.keep(ModelMap::new(&rebate(), &p.design.as_ref().unwrap().models[0], grid, 10.0).unwrap()).unwrap();
+        maps.keep(ModelMap::new(&block, &other, grid, 10.0).unwrap()).unwrap();
+        for margin in [0.0, crate::project::FromModel::MARGIN] {
+            tie_of(&mut p, "p").margin = margin;
+            let preview = preview(&p, "p", Part::Pocket).unwrap();
+            assert_eq!(preview.problems, [], "{margin}");
+            // The rebate is cut where the block is not.
+            assert!((sampled(&preview, [47.0, 55.0]) + 4.0).abs() < 1e-3, "{margin}");
+            assert_eq!(sampled(&preview, [53.0, 55.0]), 0.0, "{margin}");
+            let t = crate::timeline::timeline_with(&p, &mut crate::timeline::Cache::default(), Some(&maps)).unwrap();
+            assert_eq!(t.models.len(), 2);
+            for model in &t.models {
+                assert_eq!(model.tied, None, "{margin}: the pocket cuts into a part");
+            }
+        }
+    }
+
+    /// A margin narrower than the tool's radius is said, for the outline,
+    /// and a wider one is not. If this fails, wood left on the part's open
+    /// edges goes unsaid, or a margin wide enough is warned of.
+    #[test]
+    fn a_margin_narrower_than_the_tool_is_said() {
+        use crate::model::fixtures::rebate;
+        let (mut p, found) = with_features(&rebate(), placing(0.0, [20.0, 20.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-six"])];
+        let said = |p: &Project| {
+            preview(p, "p", Part::Pocket)
+                .unwrap()
+                .built
+                .warnings
+                .into_iter()
+                .filter(|w| w.contains("the step's margin round shape"))
+                .collect::<Vec<_>>()
+        };
+        tie_of(&mut p, "p").margin = 2.0;
+        assert_eq!(
+            said(&p),
+            [format!(
+                "The radius of \"Ø6 end mill\" is 3 mm, and the step's margin round shape {outline}, the part's outline, only 2 mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool."
+            )]
+        );
+        // As wide as the radius, the tool's edge runs just past the part's:
+        // nothing is said, nor of a wider one.
+        for margin in [3.0, 4.0] {
+            tie_of(&mut p, "p").margin = margin;
+            assert_eq!(said(&p), Vec::<String>::new(), "{margin}");
+        }
+    }
+
+    /// The areas of a pocket on the outline lie on the base board as the
+    /// outline does, of a drawing mirrored too. If this fails, a mirrored
+    /// drawing's part is pocketed where it is not.
+    #[test]
+    fn an_outline_pockets_areas_are_placed_as_its_outline_is() {
+        let (mut p, found) = with_features(&stepped_pocket(), placing(0.0, [20.0, 20.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+        for mirror in [false, true] {
+            p.design.as_mut().unwrap().mirror = mirror;
+            let own = Region::new(area_of(&p, outline).outer.clone());
+            let feature = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == outline).unwrap().feature.clone().unwrap();
+            let areas = crate::heights::outline_areas(&p, &p.steps[0], outline, &feature, 0.0).unwrap();
+            assert_eq!(areas.len(), 2, "{mirror}");
+            for area in &areas {
+                let inside = total_area(&intersection(&area.region, &[own.clone()]));
+                assert!((inside - area.region.area()).abs() < 1e-6, "{mirror}: {inside} of {}", area.region.area());
+            }
+        }
     }
 
     /// A plate 40 by 30 by 10 whose pocket steps down: from its top to 6
@@ -16802,17 +17342,20 @@ pub(crate) mod tests {
     #[test]
     fn a_stepped_pocket_from_features_is_cut_safely() {
         let (mut p, found) = with_features(&stepped_pocket(), placing(0.0, [20.0, 20.0]), 10.0);
-        let upper = found_id(&found, FeatureKind::Area, 6.0);
-        let lower = found_id(&found, FeatureKind::Area, 3.0);
-        assert_eq!(found[(lower - 100) as usize].feature.top, Some(6.0));
-        p.steps = vec![tied_pocket("p", vec![upper, lower], &["t-six", "t-endmill"])];
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        let (every, all_found) = with_every_shape(&stepped_pocket(), placing(0.0, [20.0, 20.0]), 10.0);
+        let upper = area_of(&every, found_id(&all_found, FeatureKind::Area, 6.0));
+        let lower = found_id(&all_found, FeatureKind::Area, 3.0);
+        assert_eq!(all_found[(lower - 100) as usize].feature.top, Some(6.0));
+        let lower = area_of(&every, lower);
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-six", "t-endmill"])];
         for pattern in [Pattern::Offset, Pattern::Raster] {
             if let Task::Pocket { pattern: p_, .. } = &mut p.steps[0].task {
                 *p_ = pattern;
             }
             let preview = preview(&p, "p", Part::Pocket).unwrap();
             assert_eq!(preview.problems, [], "{pattern:?}");
-            no_deeper_than(&preview, &[(area_of(&p, upper), 4.0), (area_of(&p, lower), 7.0)], 0.3);
+            no_deeper_than(&preview, &[(upper.clone(), 4.0), (lower.clone(), 7.0)], 0.3);
             // The part lies from (20, 20): the upper half of the pocket from
             // x = 40, the lower one from 30.
             assert!((sampled(&preview, [45.0, 35.0]) + 4.0).abs() < 1e-4, "{pattern:?}");
@@ -16826,7 +17369,7 @@ pub(crate) mod tests {
     #[test]
     fn the_raster_pattern_clears_several_levels() {
         let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-six", "t-endmill"])]);
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         if let Task::Pocket { pattern, .. } = &mut p.steps[0].task {
             *pattern = Pattern::Raster;
         }
@@ -16849,7 +17392,7 @@ pub(crate) mod tests {
     #[test]
     fn end_mills_listed_small_before_large_load_the_small_one_alone() {
         let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-endmill", "t-six"])]);
-        tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "p").margin = 0.0;
         let preview = preview(&p, "p", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
         assert_eq!(tool_changes(&preview.built), [1]);
@@ -16875,16 +17418,16 @@ pub(crate) mod tests {
         ell.extend(cap_down(&rect(30.0, 0.0, 40.0, 10.0), 0.0));
         for (part, turn) in [(rebate(), 37.0), (ell.clone(), 0.0), (ell, 37.0)] {
             let (mut p, found) = with_features(&part, placing(turn, [20.0, 20.0]), 10.0);
-            let step = found_id(&found, FeatureKind::Area, 6.0);
-            assert!(found[(step - 100) as usize].feature.open.is_some());
-            let outline = Region::new(area_of(&p, found_id(&found, FeatureKind::Outline, 0.0)).outer.clone());
-            p.steps = vec![tied_pocket("p", vec![step], &["t-endmill"])];
-            tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Inside;
+            let id = found_id(&found, FeatureKind::Outline, 0.0);
+            assert!(found[(id - 100) as usize].feature.areas.iter().any(|a| a.open && a.floor == 6.0));
+            let outline = Region::new(area_of(&p, id).outer.clone());
+            p.steps = vec![tied_pocket("p", vec![id], &["t-endmill"])];
+            tie_of(&mut p, "p").margin = 0.0;
             let preview = preview(&p, "p", Part::Pocket).unwrap();
             assert_eq!(preview.problems, [], "{turn}");
             assert!(no_deeper_than(&preview, &[(outline, 4.0)], 0.3) > 1000, "{turn}");
             // Let past the edges, the cut runs out beyond the part.
-            tie_of(&mut p, "p").open_edges = crate::project::OpenEdges::Outside;
+            tie_of(&mut p, "p").margin = crate::project::FromModel::MARGIN;
             let past = build(&p, "p", Part::Pocket).unwrap();
             let part_box = Region::new(area_of(&p, found_id(&found, FeatureKind::Outline, 0.0)).outer.clone());
             assert!(cuts(&past).iter().any(|q| !part_box.contains([q[0], q[1]])), "{turn}");
@@ -17009,7 +17552,7 @@ pub(crate) mod tests {
             tied_pocket("top", vec![10], &["t-six"]),
             tied_pocket("bore", vec![11, 12], &["t-endmill"]),
         ]);
-        tie_of(&mut p, "top").open_edges = crate::project::OpenEdges::Inside;
+        tie_of(&mut p, "top").margin = 0.0;
         let ids = vec!["top".to_string(), "bore".to_string()];
         let joined = preview_combined(&p, &ids).unwrap();
         assert_eq!(joined.problems, []);

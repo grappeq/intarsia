@@ -61,9 +61,9 @@ export const CHECKS: NoteKind[] = [
   // Of a step tied to the model: a shape past the stock's edge, or of which nothing lies within it.
   { title: "Shapes outside the stock", says: /lie outside the stock|past the edge of the stock|lies (?:within|outside) the stock|kept within the stock/, glyph: G.outside },
   // Not the note of what changed since a step was last generated, which may say that a shape has nothing to cut now.
-  { title: "Nothing to cut", says: /^(?!Since it was last generated:).*(?:has nothing to cut|leaves nothing of shape)/, glyph: G.unused },
-  { title: "No tool fits a shape", says: /No end mill of the step fits in shape/, glyph: G.width },
-  { title: "Short of an open edge", says: /past the part's open edges/, glyph: G.corner },
+  { title: "Nothing to cut", says: /^(?!Since it was last generated:).*(?:has nothing to cut|leaves nothing of shape|lies wholly under another part)/, glyph: G.unused },
+  { title: "No tool fits a shape", says: /No end mill of the step fits in (?:an area of )?shape/, glyph: G.width },
+  { title: "Short of an open edge", says: /past the part's open edges|where its open edges meet its walls/, glyph: G.corner },
   { title: "Flute length unknown", says: /flute length of .* is unknown/, glyph: G.unknown },
   { title: "A tool is not used", says: /so it is not used/, glyph: G.unused },
   { title: "Not cut as drawn", says: /cannot follow the drawing exactly|of the shapes is not cut|is left on the shapes/, glyph: G.corner },

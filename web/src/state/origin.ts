@@ -69,3 +69,12 @@ export function originPoint(origin: Origin, width: number, height: number, thick
   const z = origin.z === "top" ? 0 : -thickness;
   return [x, y, z];
 }
+
+/**
+ * The sizes of the origin's marker in the drawing, in the drawing's units (mm),
+ * for `pixel` mm to a screen pixel: every one of them, the white edge round its
+ * labels too, is a fixed number of screen pixels whatever the board's size.
+ */
+export function markerSizes(pixel: number): { arrow: number; head: number; font: number; halo: number; dot: number } {
+  return { arrow: 28 * pixel, head: 7 * pixel, font: 11 * pixel, halo: 3 * pixel, dot: 6 * pixel };
+}

@@ -13,7 +13,6 @@ import type { Replacing } from "./replace";
 import type { Bringing } from "./bring";
 import { withGiven } from "./given";
 import { forgetUnreadable } from "./maps";
-import { featureMargin } from "./features";
 import { createFeatureNotes, withSetAside, type Found } from "./notes";
 import { createOutlines } from "./outlines";
 import { rewriteShapes, type Writing, type Written } from "./rewrite";
@@ -73,28 +72,27 @@ export const meshes = createOutlines<Float32Array>(
   (part, model) => withGiven((withPart) => core.call("modelMesh", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart))),
 );
 
-/** The core's shapes of a part and what it found that is no shape, placed as `model` says, with open areas `margin` mm into the waste. */
-async function featuresNoted(part: ReadPart, model: PlacedModel, margin: number): Promise<Found> {
-  const found = await withGiven((withPart) => core.call("modelFeaturesNoted", model.fingerprint, model, bodyRange(part, model.body), margin, sent(part, withPart)));
+/** The core's shapes of a part and what it found that is no shape, placed as `model` says. */
+async function featuresNoted(part: ReadPart, model: PlacedModel): Promise<Found> {
+  const found = await withGiven((withPart) => core.call("modelFeaturesNoted", model.fingerprint, model, bodyRange(part, model.body), sent(part, withPart)));
   return withSetAside(found, part);
 }
 
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
-export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model.fingerprint), model, featureMargin(host()?.state().tools ?? [])));
+export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model.fingerprint), model));
 
-/** The core's shapes of a part, placed as `model` says, with open areas running `margin` mm into the waste. What it found that is no shape is kept beside, for the part's card. */
-export async function featuresOf(part: ReadPart, model: PlacedModel, margin: number): Promise<FoundShape[]> {
-  const found = await featuresNoted(part, model, margin);
+/** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's card. */
+export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<FoundShape[]> {
+  const found = await featuresNoted(part, model);
   featureNotes.put(model, found);
   return found.shapes;
 }
 
-/** What `rewriteShapes` works with in the app: the reader, the core, the user's tool list for the margin, and the open project as `app` has it, changed as one step to undo. */
+/** What `rewriteShapes` works with in the app: the reader, the core, and the open project as `app` has it, changed as one step to undo. */
 export function writingTo(app: Host): Writing {
   return {
     project: () => app.state().project,
-    margin: () => featureMargin(app.state().tools),
-    find: async (model, margin) => featuresOf(await partOf(model.fingerprint), model, margin),
+    find: async (model) => featuresOf(await partOf(model.fingerprint), model),
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
   };
 }
@@ -125,7 +123,7 @@ export function replacingTo(app: Host): Replacing {
     }),
     // The triangles of the body placed, of the old file and of the new.
     refit: (placed, before, after, body) => core.call("modelRefitted", placed, rangeOf(before.triangles, bodyRange(before, placed.body)), rangeOf(after.triangles, bodyRange(after, body))),
-    features: (part, placed) => featuresNoted(part, placed, featureMargin(app.state().tools)).then((found) => (featureNotes.put(placed, found), found)),
+    features: (part, placed) => featuresNoted(part, placed).then((found) => (featureNotes.put(placed, found), found)),
     match: (old, found) => core.call("matchFeatures", old, found),
     project: () => app.state().project,
     change: bringing.change,
@@ -142,6 +140,6 @@ export function bringingTo(app: Host): Bringing {
     project: () => app.state().project,
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
     checks: (changed) => core.call("modelChecks", changed),
-    features: (part, placed) => featuresOf(part, placed, featureMargin(app.state().tools)),
+    features: (part, placed) => featuresOf(part, placed),
   };
 }

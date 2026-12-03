@@ -1,15 +1,16 @@
 // The cut of a step tied to the model, in its panel: where its heights come
 // from, a row to a shape with what the core cuts of it, what is left above
-// the floors, and where the tool may go at a part's open edges. In place of
+// the floors, and how far round the part a Pocket on its outline clears. In place of
 // the depth and start fields of a step cut to its own numbers.
 
 import { useEffect, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
 import { cutTable, cutsHeading, sayingsByShape, type CutsAnswer } from "../model/cuts";
-import { lostShapes, tieOf, withTie, withoutLost } from "../model/tie";
+import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
+import { MOST_MARGIN } from "../model/features";
 import { fmt } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { HelpTip } from "./HelpTip";
@@ -87,7 +88,7 @@ export function useChangedSteps(): ReadonlyMap<string, number> {
   return changed;
 }
 
-/** The leave field, the open edges' choice and the rows. `said`: what the last files of the step said, for a mark beside a row they name. */
+/** The leave field, the margin and the rows. `said`: what the last files of the step said, for a mark beside a row they name. */
 export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts; said: string[] }) {
   const { project, tools } = useApp();
   const dispatch = useDispatch();
@@ -98,7 +99,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     const next: FromModel = { ...tie, ...change };
     // What is at its usual value is left out, as the file leaves it out.
     if (!next.leave) delete next.leave;
-    if (next.openEdges !== "inside") delete next.openEdges;
+    if (next.margin === MARGIN) delete next.margin;
     dispatch({ type: "updateStep", id: step.id, update: (j) => withTie(j, next) });
   };
   // A chamfer's edges, held against the bits of the tool list and the step's own, as the core holds them when it builds the step.
@@ -112,9 +113,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const lost = lostShapes(step, design);
   // The tools' names, which a sentence gives in quotes and which may hold "shape 3" or an inch mark of their own.
   const marks = sayingsByShape(said, [...tools, ...project.tools].map((tool) => tool.name));
-  // What is left above the floors is for floors: a chamfer shapes its edge whole. The open edges are a pocket's and a contour's.
+  // What is left above the floors is for floors: a chamfer shapes its edge whole. The margin is a Pocket's on the outline.
   const leaves = step.task.type !== "chamfer";
-  const open = (step.task.type === "pocket" || step.task.type === "contour") && step.regionIds.some((id) => regions.get(id)?.feature?.open !== undefined);
+  const open = takesMargin(step, design);
 
   return (
     <>
@@ -177,15 +178,15 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
             />
           )}
           {open && (
-            <label className="field">
-              <span className="field-label">
-                At the part's open edges <HelpTip topic="openEdges" />
-              </span>
-              <select value={tie.openEdges ?? "outside"} onChange={(e) => setTie({ openEdges: e.target.value as "outside" | "inside" })}>
-                <option value="outside">Outside the part</option>
-                <option value="inside">Inside the part</option>
-              </select>
-            </label>
+            <NumberField
+              label="Margin"
+              unit="mm"
+              min={0}
+              max={MOST_MARGIN}
+              value={tie.margin ?? MARGIN}
+              help="margin"
+              onChange={(v) => v !== undefined && setTie({ margin: v })}
+            />
           )}
           {!(leaves && open) && <span />}
         </div>

@@ -418,9 +418,109 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
     }
 }
 
+/// One of the areas a pocket on a part's outline clears: see
+/// [`outline_areas`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaCut {
+    /// Where it lies, mm, as the outline's shapes lie.
+    pub region: crate::geom::Region,
+    /// How deep the cut starts and ends, mm below the stock's surface.
+    pub start: f64,
+    pub depth: f64,
+    /// It runs out to the outline, with no wall there.
+    pub open: bool,
+}
+
+/// What a pocket tied to the model clears of a part's outline, shape
+/// `shape`: each of the areas the outline keeps, from its top to its floor,
+/// less what is left above the floor, as a pocket on the area alone would.
+/// Those with nothing to cut are left out. Fails where an area begins above
+/// the stock's surface.
+pub fn outline_areas(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    outline: &Feature,
+    leave: f64,
+) -> Result<Vec<AreaCut>, String> {
+    let mut out = Vec::new();
+    for area in &outline.areas {
+        let feature = Feature {
+            kind: FeatureKind::Area,
+            top: area.top,
+            floor: area.floor,
+            open: None,
+            hole: None,
+            edge: None,
+            lost: false,
+            areas: Vec::new(),
+            ..outline.clone()
+        };
+        let above = left_above(project, step, &feature);
+        let cut = to_the_model(project, step, shape, &feature, leave, above)?;
+        if cut.nothing_to_cut.is_some() {
+            continue;
+        }
+        if let Some(depth) = cut.depth {
+            let placed = match project.design.as_ref() {
+                Some(design) => design.placed_area(area),
+                None => area.clone(),
+            };
+            out.push(AreaCut {
+                region: placed.region(),
+                start: cut.start,
+                depth,
+                open: area.open,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// A pocket on a part's outline: from where its shallowest area starts to
+/// where its deepest ends. See [`outline_areas`].
+fn outline_pocket(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    feature: &Feature,
+    leave: f64,
+) -> Result<ShapeCut, String> {
+    let areas = outline_areas(project, step, shape, feature, leave)?;
+    let start = areas.iter().map(|a| a.start).fold(f64::INFINITY, f64::min);
+    let depth = areas.iter().map(|a| a.depth).fold(f64::NEG_INFINITY, f64::max);
+    let nothing_to_cut = if feature.areas.is_empty() {
+        Some(format!(
+            "Shape {shape}, the part's outline, has no flat floor above the part's bottom to clear down to."
+        ))
+    } else if areas.is_empty() && leave > 0.0 {
+        Some(format!(
+            "Leaving {} mm above the floors leaves nothing of shape {shape}, the part's outline, to cut.",
+            millimetres(leave)
+        ))
+    } else if areas.is_empty() {
+        Some(format!(
+            "Shape {shape}, the part's outline, has nothing to cut: no floor of the part lies below its top."
+        ))
+    } else {
+        None
+    };
+    Ok(ShapeCut {
+        shape,
+        start: if areas.is_empty() { 0.0 } else { start },
+        depth: Some(if areas.is_empty() { 0.0 } else { depth }),
+        through: false,
+        side: Some(Side::Inside),
+        width: None,
+        nothing_to_cut,
+    })
+}
+
 /// A model's shape cut by a step tied to the model: from its top to its
 /// floor, less what is left above the floor. It starts `above` higher than
 /// its top, by the wood that may be left above the floor its top is on.
+/// A pocket on the part's outline clears the areas it keeps: see
+/// [`outline_areas`].
 fn to_the_model(
     project: &Project,
     step: &Step,
@@ -430,6 +530,9 @@ fn to_the_model(
     above: f64,
 ) -> Result<ShapeCut, String> {
     let thickness = project.base.thickness;
+    if feature.kind == FeatureKind::Outline && matches!(step.task, Task::Pocket { .. }) {
+        return outline_pocket(project, step, shape, feature, leave);
+    }
     let round = feature.kind == FeatureKind::Hole || feature.hole.is_some();
     let (what, side) = match feature.kind {
         FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. }) => {
@@ -446,9 +549,10 @@ fn to_the_model(
         }
     };
     // What each operation tied to the model cuts. A pocket clears what is
-    // inside a shape, which of the outline or an edge is the part itself; a
-    // drilling takes round holes, and would go down through the middle of
-    // anything else; a chamfer has nothing to shape but an edge.
+    // inside a shape, which of an edge is the part itself, and of the
+    // outline the areas it keeps (above); a drilling takes round holes, and
+    // would go down through the middle of anything else; a chamfer has
+    // nothing to shape but an edge.
     let (operation, cuts) = match step.task {
         Task::Pocket { .. } => (
             "pocket",
@@ -608,13 +712,22 @@ pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &
             .then_some(tie.leave)
     };
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    // A pocket on the outline holds the floors of the areas it keeps.
     let holds_the_floor = |s: &Step| {
+        let pocket = matches!(s.task, Task::Pocket { .. });
         s.region_ids.iter().any(|id| {
             regions
                 .iter()
                 .find(|r| r.id == *id)
                 .and_then(|r| r.feature.as_ref())
-                .is_some_and(|f| f.model == feature.model && (f.floor - top).abs() <= ON_THE_BOTTOM)
+                .is_some_and(|f| {
+                    let on = |floor: f64| (floor - top).abs() <= ON_THE_BOTTOM;
+                    f.model == feature.model
+                        && (on(f.floor)
+                            || (pocket
+                                && f.kind == FeatureKind::Outline
+                                && f.areas.iter().any(|a| on(a.floor))))
+                })
         })
     };
     let others = project
@@ -1051,10 +1164,6 @@ mod tests {
             refused(&p, step)
         };
         // A pocket would clear the part itself away.
-        assert_eq!(
-            with("m-pocket", vec![13]),
-            "Shape 13 is the part's outline, which a pocket with depths from the part does not cut."
-        );
         assert!(with("m-pocket", vec![15]).contains("Shape 15 is an edge, which a pocket"));
         // A drilling would go down through the middle of the part.
         assert!(with("m-drill", vec![13]).contains("which a drilling with depths from the part"));
@@ -1067,6 +1176,66 @@ mod tests {
         );
         // A contour goes round any of the others.
         assert_eq!(cuts_of(&p, "m-contour", vec![11, 14, 15, 22]).len(), 4);
+    }
+
+    /// A pocket on a part's outline clears the areas it keeps, as pockets
+    /// on each did: if this fails, the part is pocketed from the wrong
+    /// heights, or not at all.
+    #[test]
+    fn a_pocket_on_the_outline_clears_its_areas_from_their_tops_to_their_floors() {
+        use crate::project::tests::sample_with_outline_shapes;
+        let p = sample_with_outline_shapes();
+        // As the pockets on the areas of the fixture were last generated:
+        // the top from the surface to 11.5, the pocket in it from there to
+        // 14.5, 0.5 left above each floor; the way through from there.
+        assert_eq!(
+            cuts(&p, "m-pocket"),
+            [on(Side::Inside, cut(13, 0.0, 14.5)), on(Side::Inside, through(12, 14.5))]
+        );
+        let step = step_of(&p, "m-pocket");
+        let outline = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == 13).unwrap();
+        let areas = outline_areas(&p, step, 13, outline.feature.as_ref().unwrap(), 0.5).unwrap();
+        let heights: Vec<(f64, f64, bool)> = areas.iter().map(|a| (a.start, a.depth, a.open)).collect();
+        assert_eq!(heights, [(0.0, 11.5, true), (11.5, 14.5, false)]);
+        // Leaving more than the inner pocket's 3 mm leaves it nothing: the
+        // top alone is cut.
+        let mut deep = p.clone();
+        step_mut(&mut deep, "m-pocket").from_model.as_mut().unwrap().leave = 4.0;
+        step_mut(&mut deep, "m-pocket").region_ids = vec![13];
+        assert_eq!(cuts(&deep, "m-pocket"), [on(Side::Inside, cut(13, 0.0, 8.0))]);
+        // In a stock as thick as the part, leaving all of it leaves
+        // nothing, and says so; leaving nothing, the pocket in it alone.
+        let mut none = p.clone();
+        none.base.thickness = 6.0;
+        step_mut(&mut none, "m-pocket").from_model.as_mut().unwrap().leave = 4.0;
+        step_mut(&mut none, "m-pocket").region_ids = vec![13];
+        let said = cuts(&none, "m-pocket")[0].nothing_to_cut.clone().unwrap();
+        assert_eq!(said, "Leaving 4 mm above the floors leaves nothing of shape 13, the part's outline, to cut.");
+        step_mut(&mut none, "m-pocket").from_model.as_mut().unwrap().leave = 0.0;
+        assert_eq!(cuts(&none, "m-pocket"), [on(Side::Inside, cut(13, 0.0, 3.0))]);
+        // An outline that keeps no areas has nothing to clear.
+        let empty = cuts_of(&sample_with_model_shapes(), "m-pocket", vec![13]);
+        assert_eq!(
+            empty[0].nothing_to_cut.as_deref(),
+            Some("Shape 13, the part's outline, has no flat floor above the part's bottom to clear down to.")
+        );
+    }
+
+    /// The floor a pocket on the outline keeps wood on is one that a shape
+    /// of another step starts on: it starts that much higher. If this
+    /// fails, a drilling from a floor the outline's pocket left wood on is
+    /// fed straight down into that wood.
+    #[test]
+    fn a_shape_on_a_floor_an_outline_pocket_leaves_wood_on_starts_above_it() {
+        use crate::project::tests::sample_with_outline_shapes;
+        let mut p = sample_with_outline_shapes();
+        step_mut(&mut p, "m-drill").region_ids = vec![12];
+        let alone = cuts(&p, "m-drill");
+        // The way through starts on the floor at 3, 15 deep, where the
+        // pocket on the outline leaves 0.5.
+        assert_eq!(alone[0].start, 14.5);
+        step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().leave = 0.0;
+        assert_eq!(cuts(&p, "m-drill")[0].start, 15.0);
     }
 
     fn cuts_of(p: &Project, step: &str, shapes: Vec<u32>) -> Vec<ShapeCut> {

@@ -78,7 +78,7 @@ function app(steps: Step[] = []): Host & { now(): AppState } {
       { id: 10, layer: 1, outer: square(14, 24, 106, 96), holes: [], feature: feature("area@top", { floor: 12, open: 6 }) },
       { id: 11, layer: 1, outer: square(40, 40, 60, 60), holes: [], feature: feature("area@pocket", { top: 12 }) },
       { id: 12, layer: 1, outer: square(48, 48, 52, 52), holes: [], feature: feature("area@way", { floor: 0, top: 7, hole: { diameter: 4, end: "through" } }) },
-      { id: 13, layer: 1, outer: square(20, 30, 100, 90), holes: [], feature: feature("outline@0", { kind: "outline", floor: 0 }) },
+      { id: 13, layer: 1, outer: square(20, 30, 100, 90), holes: [], feature: feature("outline@0", { kind: "outline", floor: 0, areas: [{ outer: square(20, 30, 100, 90), floor: 12, open: true }, { outer: square(40, 40, 60, 60), top: 12, floor: 7 }] }) },
       { id: 14, layer: 1, outer: square(70, 40, 80, 50), holes: [], feature: feature("area@gone", { lost: true }) },
       { id: 16, layer: 1, outer: square(85, 40, 88, 43), holes: [], feature: feature("hole@pin", { kind: "hole", floor: 2, top: 12, hole: { diameter: 3, end: "point", angle: 118, tip: 1.4 } }) },
     ],
@@ -113,7 +113,9 @@ describe("an agent told of a part's shapes", () => {
     expect(of(10)).toMatchObject({ model: 1, kind: "area", from: 0, to: 6, openMargin: 6 });
     expect(of(11)).toMatchObject({ from: 6, to: 11 });
     expect(of(12)).toMatchObject({ from: 11, to: "through", hole: { diameter: 4, end: "through" } });
-    expect(of(13)).toMatchObject({ kind: "outline", from: 0, to: "through" });
+    expect(of(13)).toMatchObject({ kind: "outline", from: 0, to: "through", areas: 2 });
+    // The outline's areas are told by how many, not point by point.
+    expect(JSON.stringify(of(13))).not.toContain("outer");
     expect(of(14)).toMatchObject({ lost: true });
     // A hole ending in a point: to its point, 16.6 mm, with where its full width ends, 16 mm.
     expect(of(16)).toMatchObject({ kind: "hole", from: 6, to: 16.6, fullWidthTo: 16 });
@@ -122,6 +124,19 @@ describe("an agent told of a part's shapes", () => {
 });
 
 describe("an agent adding a step on a part's shapes", () => {
+  it("has a pocket on the outline take a margin, checked as step_update checks it", async () => {
+    const host = app();
+    const added = await run(host, "step_add", { type: "pocket", shapeIds: [13], task: { fromModel: { margin: 0 } } });
+    expect(added.step.task.fromModel).toEqual({ margin: 0 });
+    expect(added.became).toBe("tied to the model");
+    expect((await run(host, "step_add", { type: "pocket", shapeIds: [13], task: { fromModel: { margin: 2000 } } })).refused).toBe("task.fromModel.margin must be a number from 0 to 1000.");
+    // A contour on the outline has no margin; on an area open to the side from before version 8, it has.
+    expect((await run(host, "step_add", { type: "contour", shapeIds: [13], task: { fromModel: { margin: 0 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
+    expect((await run(host, "step_add", { type: "contour", shapeIds: [10], task: { fromModel: { margin: 0 } } })).step.task.fromModel).toEqual({ margin: 0 });
+    expect((await run(host, "step_add", { type: "contour", shapeIds: [13], task: { fromModel: { margin: 6 } } })).step.task.fromModel).toEqual({});
+    expect((await run(host, "step_add", { type: "drill", shapeIds: [12], task: { fromModel: { margin: 3 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
+  });
+
   it("has it tied to the model, and is told what it cuts of each shape", async () => {
     const host = app();
     const added = await run(host, "step_add", { type: "pocket", shapeIds: [11, 12, 10], task: { clearingToolIds: ["m"] } });
@@ -170,21 +185,29 @@ describe("an agent adding a step on a part's shapes", () => {
 describe("an agent changing a tied step", () => {
   const tied = (): Step => ({ ...newStep("pocket", [11], [], initial.project.setup), id: "p", task: { type: "pocket", depth: 2, pattern: "offset", clearingToolIds: ["m"], fromModel: { built: { "11": [6, 11] } } } });
 
-  it("sets what is left above the floors and where the tool may go at open edges, keeping what was built", async () => {
+  it("sets what is left above the floors and the margin round the part, keeping what was built", async () => {
     const host = app([tied()]);
-    const changed = await run(host, "step_update", { id: "p", task: { fromModel: { leave: 0.5, openEdges: "inside" } } });
-    expect(changed.step.task.fromModel).toEqual({ built: { "11": [6, 11] }, leave: 0.5, openEdges: "inside" });
-    const back = await run(host, "step_update", { id: "p", task: { fromModel: { leave: 0, openEdges: "outside" } } });
+    const changed = await run(host, "step_update", { id: "p", task: { fromModel: { leave: 0.5, margin: 0 } } });
+    expect(changed.step.task.fromModel).toEqual({ built: { "11": [6, 11] }, leave: 0.5, margin: 0 });
+    const wide = await run(host, "step_update", { id: "p", task: { fromModel: { margin: 12.5 } } });
+    expect(wide.step.task.fromModel).toEqual({ built: { "11": [6, 11] }, leave: 0.5, margin: 12.5 });
+    // At its usual values, each is left out, as the file leaves it out.
+    const back = await run(host, "step_update", { id: "p", task: { fromModel: { leave: 0, margin: 6 } } });
     expect(back.step.task.fromModel).toEqual({ built: { "11": [6, 11] } });
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin: 3 } } })).step.task.fromModel.margin).toBe(3);
+    expect("margin" in (await run(host, "step_update", { id: "p", task: { fromModel: { margin: null } } })).step.task.fromModel).toBe(false);
   });
 
   it("is refused a leave out of range, a setting it does not have, and a drawn shape", async () => {
     const host = app([tied()]);
     expect((await run(host, "step_update", { id: "p", task: { fromModel: { leave: 11 } } })).refused).toBe("task.fromModel.leave must be a number from 0 to 10.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "past" } } })).refused).toBe('task.fromModel.openEdges must be "outside" or "inside".');
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave and openEdges.");
+    for (const margin of [-1, 1000.5, NaN, "6"]) {
+      expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin } } })).refused).toBe("task.fromModel.margin must be a number from 0 to 1000.");
+    }
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave and margin.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave and margin.");
     expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, openEdges }, or null.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin }, or null.");
   });
 
   it("is refused an untie while it is on a model's shapes, and ties a step on drawn shapes to the model only on a model's shapes", async () => {
@@ -211,12 +234,13 @@ describe("an agent changing a tied step", () => {
     expect((await run(host, "step_update", { id: "p", task: { startDepth: -1 } })).refused).toBe("task.startDepth must be a number, 0 or more.");
   });
 
-  it("is refused what is left above floors on a chamfer, and the open edges on a drilling or a chamfer", async () => {
+  it("is refused what is left above floors on a chamfer, and a margin on a drilling or a chamfer", async () => {
     const chamfer: Step = { ...newStep("chamfer", [11], [], initial.project.setup), id: "c" };
     const drill: Step = { ...newStep("drill", [12], [], initial.project.setup), id: "h" };
     const host = app([{ ...chamfer, task: { ...chamfer.task, fromModel: {} } as Step["task"] }, { ...drill, task: { ...drill.task, fromModel: {} } as Step["task"] }]);
     expect((await run(host, "step_update", { id: "c", task: { fromModel: { leave: 1 } } })).refused).toBe("task.fromModel.leave is not for a chamfer: it shapes each edge whole, and leaves nothing above a floor.");
-    expect((await run(host, "step_update", { id: "h", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is for a pocket or a contour: a drilling or a chamfer does not run out past a part's open edges.");
+    expect((await run(host, "step_update", { id: "h", task: { fromModel: { margin: 0 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
+    expect((await run(host, "step_update", { id: "c", task: { fromModel: { margin: 8 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
     expect((await run(host, "step_update", { id: "h", task: { fromModel: { leave: 1 } } })).step.task.fromModel).toEqual({ leave: 1 });
   });
 
