@@ -8,19 +8,16 @@ import {
   centreSelection,
   flushWithTop,
   moveSelection,
-  partGreyed,
-  partTurnedInPlace,
-  partsIn,
   selectionBox,
   selectionTall,
   selectionZ,
   sitOnBottom,
-  turnSelection,
   withSelectionZ,
   type ZRef,
 } from "../state/arrangeParts";
-import { usePartFile } from "./partFile";
-import { inDrawing } from "../model/place";
+import { usePartTurns } from "./partTurns";
+import { ANCHORS } from "../state/anchors";
+import { turnLabel } from "../model/turnRings";
 import { PartFileMenu } from "./PartFileMenu";
 import { hasPart } from "../model/choices";
 import { DRAW_LIMITS, type DrawTool } from "../state/shapes";
@@ -32,23 +29,6 @@ import { MoveToLayerButton } from "./Layers";
 import { useShapeActions } from "./shapeActions";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
-
-/**
- * The points of the selection's box that X and Y can be read at, and that
- * stay put while it is resized: counted from its left and bottom, as they lie
- * in a 3 by 3 grid read from the top left.
- */
-const ANCHORS: { label: string; at: [number, number] }[] = [
-  { label: "the top-left corner", at: [0, 1] },
-  { label: "the middle of the top edge", at: [0.5, 1] },
-  { label: "the top-right corner", at: [1, 1] },
-  { label: "the middle of the left edge", at: [0, 0.5] },
-  { label: "the middle", at: [0.5, 0.5] },
-  { label: "the middle of the right edge", at: [1, 0.5] },
-  { label: "the bottom-left corner", at: [0, 0] },
-  { label: "the middle of the bottom edge", at: [0.5, 0] },
-  { label: "the bottom-right corner", at: [1, 0] },
-];
 
 /** The drawing tools, in the order of their buttons, with how each is used, in few words: the line must not wrap. */
 const DRAW_TOOLS: { tool: DrawTool; label: string; how: string }[] = [
@@ -108,39 +88,22 @@ const Z_REFS: { ref: ZRef; label: string }[] = [
  * clicked.
  */
 export function ArrangeBar({ design }: { design: Design }) {
-  const { project, selection, selectedParts, undo, redo, drawTool, drawOptions } = useApp();
+  const { project, selection, undo, redo, drawTool, drawOptions } = useApp();
   const dispatch = useDispatch();
   const [angle, setAngle] = useState(45);
   const [percent, setPercent] = useState(50);
-  const [anchor, setAnchor] = useState(6);
-  const [zRef, setZRef] = useState<ZRef>("top");
   // A Z typed that the part cannot take is put back to what holds: the field is made anew.
   const [zTyped, setZTyped] = useState(0);
   const [proportional, setProportional] = useState(true);
   // Where the bar is narrow, turning by an angle and scaling by a percentage wait behind a button.
   const [more, setMore] = useState(false);
 
-  // A change that changes nothing, such as a Z the part cannot go to, is no step to undo.
-  const edit = (update: (d: Design) => Design, tag?: string) => dispatch({ type: "editDrawing", tag, at: Date.now(), update: (p) => inDrawing(p, update) });
-
-  // The parts selected that are in the drawing, and what they grey of the bar.
-  const parts = partsIn(design, selectedParts).map((model) => model.id);
+  // What turns a part is shared with the rings in 3D; the reference point of the box and the point of the height are theirs too.
+  const { parts, alone, grey, anchor, zRef, setAnchor, setZRef, edit, turnAbout, turnZ } = usePartTurns(design);
   const withParts = hasPart(design);
-  const file = usePartFile(design);
-  // One part alone selected: what only a part has, its file, and turning it about X or Y.
-  const alone = parts.length === 1 && selection.length === 0 ? partsIn(design, parts)[0] : undefined;
-  const grey = partGreyed(selection.length, parts.length, { read: alone ? file.parts.has(alone.fingerprint) : false, writing: alone ? file.isWriting(alone) : false });
   const thickness = project.base.thickness;
   const nothing = selection.length === 0 && parts.length === 0;
   const holds = alignHolds(design, parts, thickness);
-  /** Turns the one part selected a quarter about X or Y, through the core: its shapes are written anew for the side then up. */
-  const turnAbout = (axis: "x" | "y", sign: 1 | -1) => {
-    if (!alone || grey.turnXY) return;
-    const [point, ref] = [ANCHORS[anchor].at, zRef];
-    file.rewrite(alone, "side", (m) => partTurnedInPlace(m, axis, sign, point, ref));
-  };
-  /** Turns the selection about Z, a part with what is drawn over it as one, the reference point of its box staying put. */
-  const turnZ = (degrees: number) => edit((d) => turnSelection(d, selection, parts, degrees, ANCHORS[anchor].at));
 
   const box = selectionBox(design, selection, parts);
   const at = ANCHORS[anchor].at;
@@ -255,16 +218,16 @@ export function ArrangeBar({ design }: { design: Design }) {
           {withParts && (
             <>
               <span className="axis-name" aria-hidden="true">X</span>
-              {tool("turnLeft", "Turn a quarter about X: the top goes to the front", () => turnAbout("x", 1), nothing, "", grey.turnXY)}
-              {tool("turnRight", "Turn a quarter about X: the top goes to the back", () => turnAbout("x", -1), nothing, "", grey.turnXY)}
+              {tool("turnLeft", turnLabel("x", 1), () => turnAbout("x", 1), nothing, "", grey.turnXY)}
+              {tool("turnRight", turnLabel("x", -1), () => turnAbout("x", -1), nothing, "", grey.turnXY)}
               <span className="axis-name" aria-hidden="true">Y</span>
-              {tool("turnLeft", "Turn a quarter about Y: the top goes to the right", () => turnAbout("y", 1), nothing, "", grey.turnXY)}
-              {tool("turnRight", "Turn a quarter about Y: the top goes to the left", () => turnAbout("y", -1), nothing, "", grey.turnXY)}
+              {tool("turnLeft", turnLabel("y", 1), () => turnAbout("y", 1), nothing, "", grey.turnXY)}
+              {tool("turnRight", turnLabel("y", -1), () => turnAbout("y", -1), nothing, "", grey.turnXY)}
               <span className="axis-name" aria-hidden="true">Z</span>
             </>
           )}
-          {tool("turnLeft", withParts ? "Turn a quarter about Z: anticlockwise seen from above" : "Turn left by 90°", () => turnZ(90), nothing)}
-          {tool("turnRight", withParts ? "Turn a quarter about Z: clockwise seen from above" : "Turn right by 90°", () => turnZ(-90), nothing)}
+          {tool("turnLeft", withParts ? turnLabel("z", 1) : "Turn left by 90°", () => turnZ(90), nothing)}
+          {tool("turnRight", withParts ? turnLabel("z", -1) : "Turn right by 90°", () => turnZ(-90), nothing)}
           <span className="tool-number">
             <NumberField label="Turn left by" unit="°" min={-360} max={360} value={angle} onChange={(v) => v !== undefined && setAngle(v)} />
             <button type="button" disabled={nothing || angle % 360 === 0} onClick={() => turnZ(angle)}>

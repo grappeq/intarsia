@@ -6457,3 +6457,19 @@ span.layer-count {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What a ring or an arrow of the 3D view says, by the pointer. */
+.parts-3d-tip {
+  position: absolute;
+  z-index: 2;
+  max-width: 260px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+}
+.parts-3d-tip[hidden] {
+  display: none;
+}

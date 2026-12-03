@@ -1,26 +1,63 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { PlacedModel } from "../core/types";
+import type { Design, PlacedModel } from "../core/types";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
+import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
 import { useShownParts } from "../model/useOutlines";
+import { partPickable } from "../state/arrangeParts";
+import { useApp, useDispatch, type Action } from "../state/store";
+import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
 /** The colour of a part: apart from every wood, as a thing that is not yet cut. */
 const PART = "#5b7ea3";
 
+/** The colours of the rings, as the drawing's origin marker has them: X red, Y green, Z blue. The page's own where it sets them. */
+const AXIS_COLOURS: Record<Axis, [string, string]> = { x: ["--axis-x", "#c0392b"], y: ["--axis-y", "#1d8a4c"], z: ["--axis-z", "#2f5fd0"] };
+
+/** What the scene reads of the page while it lives, set anew with each draw of the component. */
+interface Live {
+  editing: boolean;
+  pickable: (id: number) => boolean;
+  /** The part whose rings are drawn: one part alone selected while the drawing is edited. */
+  ringsFor: number | null;
+  /** The parts shown as selected. */
+  chosen: ReadonlySet<number>;
+  /** Why the X and Y rings are greyed, or null. */
+  greyXY: string | null;
+  dispatch: (action: Action) => void;
+  turnAbout: (axis: "x" | "y", sign: 1 | -1) => void;
+  turnZ: (degrees: number) => void;
+  /** The part as it is placed now, or undefined. */
+  model: (id: number) => PlacedModel | undefined;
+  /** The part as the real turn would leave it: the toolbar's functions, with the point it keeps in place. */
+  after: (id: number, axis: Axis, sign: 1 | -1) => PlacedModel | undefined;
+  /** Whether the part's shapes are being written. */
+  writing: (model: PlacedModel) => boolean;
+}
+
+/** What the component can ask of the scene it has made. */
+interface Scene {
+  sync: () => void;
+  /** Called when the part or its writing has changed: puts a swung part back if its turn came to nothing. */
+  settle: () => void;
+}
+
 interface Props {
+  /** The drawing: its parts can be clicked in the view, and turned by the rings round the selected one. */
+  design: Design;
   /** The stock's size along X and Y and its thickness, mm. */
   stock: [number, number, number];
   /** The colour of the wood, as #rrggbb. */
   color: string;
-  models: PlacedModel[];
   /** Filled in as the camera is moved, and read when the view is set up again. */
   keepCamera?: KeptCamera;
 }
 
 /** The stock as a block that can be seen through, with the parts of the 3D models where they lie in it. Z is up from the stock's bottom. */
-export function Parts3D({ stock, color, models, keepCamera }: Props) {
+export function Parts3D({ design, stock, color, keepCamera }: Props) {
+  const models = design.models ?? [];
   const host = useRef<HTMLDivElement>(null);
   const [broken, setBroken] = useState(false);
   const { parts, key, shown: showable, reading } = useShownParts(models);
@@ -28,6 +65,33 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
   const shown = useRef(parts);
   shown.current = parts;
   const [width, depth, thickness] = stock;
+
+  const { arranging } = useApp();
+  const dispatch = useDispatch();
+  const turns = usePartTurns(design);
+  const tip = useRef<HTMLDivElement>(null);
+  const view = useRef<Scene | null>(null);
+  const ringsFor = arranging && turns.alone ? turns.alone.id : null;
+  const live = useRef<Live>(null as unknown as Live);
+  live.current = {
+    editing: arranging,
+    pickable: (id) => partPickable(design, id),
+    ringsFor,
+    chosen: new Set(arranging ? turns.parts : []),
+    greyXY: turns.grey.turnXY,
+    dispatch,
+    turnAbout: turns.turnAbout,
+    turnZ: turns.turnZ,
+    model: (id) => models.find((one) => one.id === id),
+    after: (id, axis, sign) => partAfterTurn(design, id, axis, sign, turns.at, turns.zRef),
+    writing: turns.isWriting,
+  };
+  // A change of selection, or of why X and Y are greyed, is drawn without making the scene anew.
+  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}`;
+  useEffect(() => view.current?.sync(), [looks]);
+  // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
+  const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
+  useEffect(() => view.current?.settle(), [design.models, writingNow]);
 
   useEffect(() => {
     const el = host.current;
@@ -48,14 +112,19 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     scene.add(sun);
 
-    // The parts, solid.
+    // The parts, solid. Each is kept by its model's number, to be coloured as selected and to be told by a click.
+    const partMeshes = new Map<number, THREE.Mesh>();
+    // Read when it is used, so that a change of theme shows at the next change of look.
+    const selectColour = () => getComputedStyle(el).getPropertyValue("--select").trim() || "#2447b8";
+    const select = selectColour();
     for (const part of shown.current) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(part.triangles, 3));
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: PART, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, flatShading: true }));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: PART, emissive: select, emissiveIntensity: 0, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, flatShading: true }));
       mesh.position.set(...part.at);
       scene.add(mesh);
+      partMeshes.set(part.id, mesh);
     }
     // The stock, seen through, with its edges drawn. Last, so that the parts show through it.
     const block = new THREE.BoxGeometry(Math.max(width, 1e-3), Math.max(depth, 1e-3), Math.max(thickness, 1e-3));
@@ -84,13 +153,252 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
       userMoved = true;
     }
     const render = () => renderer.render(scene, camera);
+    // Set below: the arrows are put where the camera now sees them.
+    let onCamera: () => void = () => undefined;
     controls.addEventListener("change", () => {
+      onCamera();
       if (keepCamera && userMoved) {
         keepCamera.position = camera.position.toArray();
         keepCamera.target = controls.target.toArray();
       }
       render();
     });
+    // The rings round the part that is selected alone, to turn it by, and the arrows on them.
+    interface Handle {
+      mesh: THREE.Mesh;
+      axis: Axis;
+      sign: 1 | -1;
+      off: string | null;
+      material: THREE.MeshBasicMaterial;
+      base: THREE.Color;
+    }
+    const gizmo = new THREE.Group();
+    scene.add(gizmo);
+    let handles: Handle[] = [];
+    let hovered: Handle | null = null;
+    // A swing that is made and waits to land: the part it was of as it was placed, and when it was to be put back if nothing came of it.
+    let pending: { id: number; model: PlacedModel | undefined; rest: THREE.Vector3; mesh: THREE.Mesh; check: number } | null = null;
+    // A swing that is going on, and the turn it owes once it is over, made at once if the scene is made anew before.
+    let owed: (() => void) | null = null;
+    const boxes = new Map<number, ReturnType<typeof boxOfPart>>();
+    const boxOf = (id: number) => {
+      let box = boxes.get(id);
+      const part = shown.current.find((one) => one.id === id);
+      if (!box && part) boxes.set(id, (box = boxOfPart(part)));
+      return box;
+    };
+    const style = getComputedStyle(el);
+    const axisColour = (axis: Axis) => style.getPropertyValue(AXIS_COLOURS[axis][0]).trim() || AXIS_COLOURS[axis][1];
+    const clearGizmo = () => {
+      for (const child of [...gizmo.children]) {
+        gizmo.remove(child);
+        child.traverse((object) => {
+          const item = object as THREE.Mesh;
+          item.geometry?.dispose();
+          (item.material as THREE.Material | undefined)?.dispose();
+        });
+      }
+      handles = [];
+      hovered = null;
+    };
+    let turning = false;
+    let ringR = 1;
+    const sync = () => {
+      const now = live.current;
+      for (const [id, mesh] of partMeshes) {
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        const chosen = now.editing && now.chosen.has(id);
+        material.color.set(chosen ? selectColour() : PART);
+        material.emissive.set(selectColour());
+        material.emissiveIntensity = chosen ? 0.3 : 0;
+      }
+      clearGizmo();
+      const box = now.ringsFor !== null ? boxOf(now.ringsFor) : undefined;
+      if (box) {
+        const radius = ringRadius(box.half);
+        const tube = radius * 0.018;
+        gizmo.position.set(...box.centre);
+        ringR = radius;
+        for (const axis of AXES) {
+          const off = ringOff(axis, now.greyXY);
+          const colour = new THREE.Color(axisColour(axis));
+          const faded = off !== null;
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(radius, tube, 10, 96),
+            new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: faded ? 0.25 : 0.85, depthTest: false }),
+          );
+          // The torus lies about Z; the others are laid down to lie about X and Y.
+          if (axis === "x") ring.rotation.y = Math.PI / 2;
+          if (axis === "y") ring.rotation.x = Math.PI / 2;
+          ring.renderOrder = 3;
+          gizmo.add(ring);
+          for (const sign of [1, -1] as const) {
+            const material = new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: faded ? 0.25 : 1, depthTest: false });
+            const arrow = new THREE.Mesh(new THREE.ConeGeometry(tube * 3.6, tube * 10, 16), material);
+            arrow.renderOrder = 4;
+            gizmo.add(arrow);
+            handles.push({ mesh: arrow, axis, sign, off, material, base: colour });
+          }
+        }
+      }
+      gizmo.visible = !turning;
+      placeArrows();
+      render();
+    };
+    // Each arrow lies on its ring near the point that faces the camera as it is now, so that it is in reach from any side.
+    const placeArrows = () => {
+      if (handles.length === 0) return;
+      const to = camera.position.clone().sub(gizmo.position).normalize();
+      for (const axis of AXES) {
+        for (const spot of handleSpots(axis, [to.x, to.y, to.z])) {
+          const handle = handles.find((h) => h.axis === axis && h.sign === spot.sign);
+          if (!handle) continue;
+          handle.mesh.position.set(spot.point[0] * ringR, spot.point[1] * ringR, spot.point[2] * ringR);
+          handle.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...spot.tangent));
+        }
+      }
+    };
+    onCamera = placeArrows;
+
+    // What is under the pointer: an arrow first, since it is drawn over the part, then a part.
+    const raycaster = new THREE.Raycaster();
+    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null } => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return { handle: null, part: null };
+      raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
+      if (gizmo.visible) {
+        const hit = raycaster.intersectObjects(handles.map((h) => h.mesh), false)[0];
+        if (hit) return { handle: handles.find((h) => h.mesh === hit.object) ?? null, part: null };
+      }
+      const hit = raycaster.intersectObjects([...partMeshes.values()], false)[0];
+      const part = hit ? ([...partMeshes].find(([, mesh]) => mesh === hit.object)?.[0] ?? null) : null;
+      return { handle: null, part };
+    };
+
+    const hover = (e: PointerEvent) => {
+      const { handle, part } = turning ? { handle: null, part: null } : look(e);
+      const canvas = renderer.domElement;
+      canvas.style.cursor = handle ? (handle.off ? "not-allowed" : "pointer") : part !== null && live.current.editing && live.current.pickable(part) ? "pointer" : "";
+      const words = tip.current;
+      if (words) {
+        words.hidden = !handle;
+        if (handle) {
+          words.textContent = handle.off ?? turnLabel(handle.axis, handle.sign);
+          const rect = el.getBoundingClientRect();
+          words.style.left = `${e.clientX - rect.left + 14}px`;
+          words.style.top = `${e.clientY - rect.top + 14}px`;
+        }
+      }
+      if (handle !== hovered) {
+        // Brightened while the pointer is on it, unless it is greyed.
+        if (hovered) hovered.material.color.copy(hovered.base);
+        if (handle && !handle.off) handle.material.color.copy(handle.base).lerp(new THREE.Color("#ffffff"), 0.45);
+        hovered = handle;
+        render();
+      }
+    };
+    let moveFrame = 0;
+    const onMove = (e: PointerEvent) => {
+      // At most once a frame: a part is a great many triangles to ask about.
+      cancelAnimationFrame(moveFrame);
+      moveFrame = requestAnimationFrame(() => hover(e));
+    };
+    const onLeave = () => {
+      cancelAnimationFrame(moveFrame);
+      renderer.domElement.style.cursor = "";
+      if (tip.current) tip.current.hidden = true;
+      if (hovered) hovered.material.color.copy(hovered.base);
+      hovered = null;
+      render();
+    };
+
+    // A handle turns its part: the part is seen to swing a quarter, and then the turn is made, as the toolbar makes it. The swing ends
+    // where the real turn puts the part, so that it does not jump when the part is made anew.
+    let swing = 0;
+    const putBack = () => {
+      if (!pending) return;
+      window.clearTimeout(pending.check);
+      pending.mesh.quaternion.set(0, 0, 0, 1);
+      pending.mesh.position.copy(pending.rest);
+      pending = null;
+      turning = false;
+      sync();
+    };
+    // Whether a turn that is made has come to nothing: the part is as it was and is not being written. Until then the part stays as it
+    // swung; if the part is made anew, so does the scene, and nothing is put back.
+    const settle = () => {
+      if (!pending) return;
+      const now = live.current.model(pending.id);
+      if (now !== pending.model && JSON.stringify(now) !== JSON.stringify(pending.model)) return;
+      if (now && live.current.writing(now)) return;
+      putBack();
+    };
+    const turn = (handle: Handle) => {
+      const id = live.current.ringsFor;
+      const mesh = id === null ? undefined : partMeshes.get(id);
+      const { axis, sign } = handle;
+      const make = () => {
+        owed = null;
+        if (live.current.ringsFor !== id) return putBack();
+        if (axis === "z") live.current.turnZ(sign * 90);
+        else live.current.turnAbout(axis, sign);
+        // The change is seen to be made, or not, a moment after: the page is drawn again with the part and its writing.
+        if (pending) pending.check = window.setTimeout(settle, 50);
+      };
+      if (id === null || !mesh || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return make();
+      const from = live.current.model(id);
+      const end = live.current.after(id, axis, sign);
+      if (!from || !end) return make();
+      const [c0, c1] = [partBox3(from).centre, partBox3(end).centre];
+      turning = true;
+      gizmo.visible = false;
+      if (tip.current) tip.current.hidden = true;
+      const rest = mesh.position.clone();
+      const corner: V3 = [rest.x, rest.y, rest.z];
+      pending = { id, model: from, rest, mesh, check: 0 };
+      const place = (t: number) => {
+        const pose = swingPose(axis, sign, c0, c1, corner, t);
+        mesh.quaternion.set(...pose.quaternion);
+        mesh.position.set(...pose.position);
+        render();
+      };
+      const began = performance.now();
+      owed = make;
+      const step = (now: number) => {
+        const t = Math.min(1, (now - began) / TURN_MS);
+        place(t);
+        if (t < 1) swing = requestAnimationFrame(step);
+        else make();
+      };
+      swing = requestAnimationFrame(step);
+    };
+    view.current = { sync, settle };
+
+    const press = pressTracker();
+    const onDown = (e: PointerEvent) => press.down(e.pointerId, e.clientX, e.clientY, e.button);
+    const onCancel = (e: PointerEvent) => press.cancel(e.pointerId);
+    const onUp = (e: PointerEvent) => {
+      const ended = press.up(e.pointerId, e.clientX, e.clientY);
+      if (!ended || turning) return;
+      const { handle, part } = look(e);
+      if (handle) {
+        if (!ended.moved && !handle.off && live.current.editing) turn(handle);
+        return;
+      }
+      const action = pickAction({ moved: ended.moved, hit: part, add: e.shiftKey || e.ctrlKey || e.metaKey, editing: live.current.editing, pickable: live.current.pickable });
+      if (action) live.current.dispatch(action);
+    };
+    const canvas = renderer.domElement;
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerleave", onLeave);
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", onCancel);
+    // A change of the page's colours shows at once.
+    const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+    scheme?.addEventListener?.("change", sync);
+    sync();
+
     const frame = () => {
       camera.position.copy(centre).add(new THREE.Vector3(0, -0.77, 0.64).multiplyScalar(viewDistance(spans, camera.fov, camera.aspect)));
       controls.update();
@@ -109,6 +417,18 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
     resize();
 
     return () => {
+      view.current = null;
+      cancelAnimationFrame(moveFrame);
+      cancelAnimationFrame(swing);
+      // A swing the scene is made anew in the middle of is not dropped: the turn is made at once.
+      owed?.();
+      if (pending) window.clearTimeout(pending.check);
+      scheme?.removeEventListener?.("change", sync);
+      canvas.removeEventListener("pointercancel", onCancel);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerleave", onLeave);
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointerup", onUp);
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
@@ -131,6 +451,7 @@ export function Parts3D({ stock, color, models, keepCamera }: Props) {
   return (
     <div className="parts-3d" ref={host} role="img" aria-label="The stock in 3D, with the parts in it">
       {note && <p className="parts-3d-note">{note}</p>}
+      <div className="parts-3d-tip" ref={tip} hidden aria-hidden="true" />
     </div>
   );
 }

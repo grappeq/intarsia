@@ -834,6 +834,12 @@ selected.
   part's height too, but a part that stands on the stock's bottom stands on it after. A
   lifted part that a turn would put under the bottom is held on the bottom, and stays there
   after: four turns bring a part back to where it began only where none of them held it.
+- **In 3D**, under **Edit**, a click on a part selects it (Shift or Ctrl adds it, a click on
+  nothing clears the selection), and one part alone has three rings round it, red for X,
+  green for Y and blue for Z, each with two arrows on it. A click on an arrow turns the part a
+  quarter the way the arrow points, as the toolbar's button does, and the part is seen to swing
+  round first; hover on an arrow says which turn it is, or why it is greyed. The rings are for
+  the mouse: the toolbar is the way by keyboard.
 - **Flush with the stock's top** puts each part's top at Z 0; **Sit on the stock's
   bottom** stands it on the bottom. Each is greyed where it is so already. The centre
   buttons centre the whole selection.

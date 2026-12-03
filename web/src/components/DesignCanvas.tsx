@@ -867,7 +867,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
         )}
       </svg>
       {solid && hasModels && (
-        <Parts3D stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={wood} models={design.models ?? []} keepCamera={camera.current} />
+        <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={wood} keepCamera={camera.current} />
       )}
       <LayersPanel design={design} />
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}

@@ -89,20 +89,21 @@ describe("the parts that can be shown", () => {
   });
 
   it("make another scene when a part moves, is lifted, or has other triangles, and the same when nothing changed", () => {
-    const a = { triangles: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), at: [20, 30, 0] as [number, number, number] };
+    const a = { id: 1, triangles: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), at: [20, 30, 0] as [number, number, number] };
     const key = shownKey([a]);
     expect(shownKey([{ ...a, triangles: new Float32Array(a.triangles) }])).toBe(key);
     expect(shownKey([{ ...a, at: [21, 30, 0] }])).not.toBe(key);
     expect(shownKey([{ ...a, at: [20, 30, 1] }])).not.toBe(key);
     // Turned over, the same number of numbers, and others.
     expect(shownKey([{ ...a, triangles: new Float32Array([1, -2, -3, 4, -5, -6, 7, -8, -9]) }])).not.toBe(key);
+    expect(shownKey([{ ...a, id: 2 }])).not.toBe(key);
     expect(shownKey([a, a])).not.toBe(key);
     expect(shownKey([])).toBe("");
   });
 });
 
 describe("what a 3D view goes on showing", () => {
-  const a = { triangles: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), at: [20, 30, 0] as [number, number, number] };
+  const a = { id: 1, triangles: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), at: [20, 30, 0] as [number, number, number] };
   const moved = { ...a, at: [25, 30, 0] as [number, number, number] };
   const nothing = { parts: [], key: "" };
 
@@ -123,7 +124,7 @@ describe("what a 3D view goes on showing", () => {
     // The part was turned: its triangles are not there yet.
     expect(keptShown(first, [], 1)).toBe(first);
     // They are: the new ones are shown.
-    const turned = { triangles: new Float32Array([1, -2, -3, 4, -5, -6, 7, -8, -9]), at: a.at };
+    const turned = { id: 1, triangles: new Float32Array([1, -2, -3, 4, -5, -6, 7, -8, -9]), at: a.at };
     expect(keptShown(first, [turned], 0).parts).toEqual([turned]);
   });
 

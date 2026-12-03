@@ -3,6 +3,8 @@
 
 /** A part to be shown: its triangles as it stands, nine numbers each, with the part at the stock's corner on its bottom, and where it lies. */
 export interface Shown {
+  /** The placed model it is of, so that a click on it in 3D can name the part. */
+  id: number;
   triangles: Float32Array;
   /** Where the corner of its box lies, and how far it is lifted off the stock's bottom, mm. */
   at: [number, number, number];
@@ -23,21 +25,21 @@ export function shownOf(models: readonly { id: number; at: readonly [number, num
   for (const model of models) {
     const known = meshOf(model.id);
     if (!known) reading++;
-    else if ("outlines" in known) parts.push({ triangles: known.outlines, at: [model.at[0], model.at[1], model.lift ?? 0] });
+    else if ("outlines" in known) parts.push({ id: model.id, triangles: known.outlines, at: [model.at[0], model.at[1], model.lift ?? 0] });
   }
   return { parts, reading };
 }
 
 /** What a scene of parts is made of: it is made anew only when this changes. Triangles are told apart by how many they are and by their first and last numbers, which another side up or another turn changes. */
 export function shownKey(parts: readonly Shown[]): string {
-  return parts.map((part) => `${part.triangles.length}:${part.triangles[0]}:${part.triangles[part.triangles.length - 1]}:${part.at.join(",")}`).join("|");
+  return parts.map((part) => `${part.id}#${part.triangles.length}:${part.triangles[0]}:${part.triangles[part.triangles.length - 1]}:${part.at.join(",")}`).join("|");
 }
 
 /**
  * The box round the stock and every part shown, in the stock's millimetres with z up from the stock's bottom: its lowest and its
  * highest corner. A part that reaches out of the stock makes it larger, so that all of the part is in view.
  */
-export function partsBox(stock: readonly [number, number, number], parts: readonly Shown[]): [P3, P3] {
+export function partsBox(stock: readonly [number, number, number], parts: readonly Pick<Shown, "triangles" | "at">[]): [P3, P3] {
   const low: P3 = [0, 0, 0];
   const high: P3 = [stock[0], stock[1], stock[2]];
   for (const { triangles, at } of parts) {
