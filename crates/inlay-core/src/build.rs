@@ -3407,6 +3407,7 @@ impl<'a> Context<'a> {
                 let held = finish_walls(
                     path,
                     &level.walls,
+                    &level.wanted,
                     &ClearParams {
                         start: level.start,
                         ..clear_params(tool, cutting, level.depth, ramp)

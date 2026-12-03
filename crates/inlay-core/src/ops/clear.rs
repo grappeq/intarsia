@@ -8,7 +8,7 @@
 //! A second, smaller tool can follow a larger one: it then works only where
 //! its edge reaches wood the tools before it left (rest machining).
 
-use crate::geom::boolean::{difference, intersection};
+use crate::geom::boolean::{difference, intersection, union};
 use crate::geom::offset::{offset, open};
 use crate::geom::{distance, Point, Region, Ring};
 use crate::ops::{light_finish, pass_count};
@@ -120,6 +120,77 @@ pub fn clear_centres(path: &mut PathBuilder, centres: &[Region], p: &ClearParams
 
 /// A run shorter than this is not worth ramping along: the tool plunges, mm.
 const MIN_RAMP_RUN: f64 = 0.5;
+
+/// How far outside its area the edge of a finishing tool may stray going from
+/// one scrap of a track to the next at depth, and how closely that way is
+/// checked, mm.
+const TRACK_SLACK: f64 = 0.02;
+
+/// How finely [`straight_run`] first looks along each direction, mm.
+const RUN_SCAN: f64 = 0.1;
+
+/// The longest straight run up to `length` mm that ends at `end` and keeps
+/// the edge of a tool `radius` wide within `area` (see [`keeps_within`]),
+/// as a run for [`ramp_in`]: one of the directions every 5°, looked along
+/// first in `within`, the area so shrunk. Just `end` when none is
+/// [`MIN_RAMP_RUN`] long.
+fn straight_run(within: &[Region], area: &[Region], radius: f64, end: Point, length: f64) -> Vec<Point> {
+    let shortest = MIN_RAMP_RUN + 1e-6;
+    if length < shortest {
+        return vec![end];
+    }
+    let inside = |q: Point| within.iter().any(|r| r.contains(q));
+    let at = |d: Point, s: f64| [end[0] - d[0] * s, end[1] - d[1] * s];
+    // Roughly how far each direction goes, longest first.
+    let steps = (length / RUN_SCAN).ceil() as usize;
+    let mut found: Vec<(f64, Point)> = (0..72)
+        .map(|k| {
+            let a = (k as f64 * 5.0).to_radians();
+            let d = [a.cos(), a.sin()];
+            let reached = (1..=steps)
+                .map(|i| (i as f64 * RUN_SCAN).min(length))
+                .take_while(|s| inside(at(d, *s)))
+                .last()
+                .unwrap_or(0.0);
+            (reached, d)
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // Then closely, shortening it until it holds, and never so short that
+    // the rounding of its length leaves it under what is ramped along.
+    for (reached, d) in found {
+        let mut j = (reached / RUN_SCAN).round() as usize;
+        while j as f64 * RUN_SCAN >= shortest {
+            let s = (j as f64 * RUN_SCAN).min(length);
+            if keeps_within(area, radius, end, at(d, s)) {
+                return vec![at(d, s), end];
+            }
+            j -= 1;
+        }
+    }
+    vec![end]
+}
+
+/// True when the tool's centre can go straight from `a` to `b` with its edge
+/// no more than [`TRACK_SLACK`] outside `area`, checked every that much and
+/// against the area itself, which the offsets only come near.
+fn keeps_within(area: &[Region], radius: f64, a: Point, b: Point) -> bool {
+    let fits = |q: Point| {
+        area.iter()
+            .any(|r| r.contains(q) && r.distance_to_boundary(q) >= radius - TRACK_SLACK)
+    };
+    let n = (distance(a, b) / TRACK_SLACK).ceil().max(1.0) as usize;
+    (1..=n).all(|i| {
+        let t = i as f64 / n as f64;
+        fits([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+    })
+}
+
+/// The length of a closed ring, mm.
+fn perimeter(ring: &Ring) -> f64 {
+    let n = ring.len();
+    (0..n).map(|i| distance(ring[i], ring[(i + 1) % n])).sum()
+}
 
 /// Takes the tool from `top` down to `z` so that it arrives at the end of
 /// `run`, descending along the run instead of straight down: `slope` is the
@@ -234,10 +305,108 @@ pub(crate) fn ring_run(ring: &Ring, start: usize, length: f64) -> Vec<Point> {
 /// never deeper than the tool is wide. Returns the step it went down by
 /// where that took more passes than steps of the tool's width would have:
 /// where being held to the stepdown changed anything.
-pub fn finish_walls(path: &mut PathBuilder, tracks: &[Region], p: &ClearParams, allowance: f64) -> Option<f64> {
+pub fn finish_walls(
+    path: &mut PathBuilder,
+    tracks: &[Region],
+    area: &[Region],
+    p: &ClearParams,
+    allowance: f64,
+) -> Option<f64> {
     let step = finish_step(p.tool_diameter, p.stepdown, allowance);
     let passes = pass_count(p.cut(), step);
-    for ring in tracks.iter().flat_map(|r| r.rings()) {
+    let rings: Vec<&Ring> = tracks
+        .iter()
+        .flat_map(|r| r.rings())
+        .filter(|r| !r.is_empty())
+        .collect();
+    // Where an area is just the tool's width, its track is a line, which
+    // comes out of the offset as scraps, many too short to ramp down along,
+    // with gaps where the area is a hair narrower than the tool. The tool
+    // goes from one to the nearest next still down at their depth, its edge
+    // never more than the slack outside the area, instead of up and down.
+    // Only scraps are gone to so: rings smaller round than the tool.
+    let short = |ring: &Ring| perimeter(ring) < MIN_RAMP_RUN;
+    let scrap = |ring: &Ring| perimeter(ring) < std::f64::consts::PI * p.tool_diameter;
+    let within = if passes == 1 && rings.iter().any(|r| short(r)) {
+        // With the tracks themselves, which the rounding of the offsets can
+        // leave a hair outside the rest.
+        let mut within = offset(area, -(p.tool_diameter / 2.0 - TRACK_SLACK));
+        within.extend(offset(tracks, TRACK_SLACK / 2.0));
+        union(&within)
+    } else {
+        Vec::new()
+    };
+    let radius = p.tool_diameter / 2.0;
+    let floor = p.level(1, passes);
+    let needed = if p.ramp > 0.0 {
+        (p.level(0, passes) - floor) / p.ramp
+    } else {
+        0.0
+    };
+    // Whether a scrap has a straight way down into it, found once each.
+    let mut rampable: Vec<Option<bool>> = vec![None; rings.len()];
+    let mut can_ramp = |i: usize| -> bool {
+        *rampable[i].get_or_insert_with(|| straight_run(&within, area, radius, rings[i][0], needed).len() == 2)
+    };
+    let mut left: Vec<usize> = (0..rings.len()).collect();
+    while !left.is_empty() {
+        let down = path
+            .position()
+            .filter(|q| !within.is_empty() && (q[2] - floor).abs() < 1e-9);
+        let mut linked = None;
+        if let Some(q) = down {
+            let from = [q[0], q[1]];
+            // To a ring that can be ramped into, no further than going up and
+            // coming down again would take; to a scrap, as far as need be,
+            // for coming down into one may have no straight way to ramp.
+            let reach = (2.0 * p.tool_diameter).max(if p.plunge > 0.0 {
+                p.feed * path.clearance() / p.plunge
+            } else {
+                0.0
+            });
+            let mut near: Vec<(usize, usize, f64)> = left
+                .iter()
+                .enumerate()
+                .filter(|(_, &i)| scrap(rings[i]))
+                .map(|(k, &i)| {
+                    let v = nearest_vertex(rings[i], Some(from));
+                    (k, v, distance(from, rings[i][v]))
+                })
+                .collect();
+            near.sort_by(|a, b| a.2.total_cmp(&b.2));
+            // The nearest the way to which keeps within. A scrap too short to
+            // ramp along is come down into by a straight way there and back,
+            // which is three times the ramp's length: as far as that, or any
+            // distance to one with no straight way down into it.
+            linked = near
+                .into_iter()
+                .filter(|&(k, _, d)| {
+                    d <= reach
+                        || (short(rings[left[k]]) && (d <= 3.0 * needed || !can_ramp(left[k])))
+                })
+                .find(|&(k, v, _)| keeps_within(area, radius, from, rings[left[k]][v]))
+                .map(|(k, v, _)| (k, v));
+        }
+        if let Some((k, start)) = linked {
+            let ring = rings[left.remove(k)];
+            let first = ring[start];
+            path.feed_to([first[0], first[1], floor], p.feed);
+            for i in 1..=ring.len() {
+                let q = ring[(start + i) % ring.len()];
+                path.feed_to([q[0], q[1], floor], p.feed);
+            }
+            continue;
+        }
+        // Else the next that can be ramped into, and the scraps after it.
+        let k = if within.is_empty() {
+            0
+        } else {
+            left.iter()
+                .position(|&i| !short(rings[i]))
+                .or_else(|| left.iter().position(|&i| can_ramp(i)))
+                .unwrap_or(0)
+        };
+        let ring = rings[left.remove(k)];
         for pass in 1..=passes {
             let z = p.level(pass, passes);
             let above = p.level(pass - 1, passes);
@@ -246,8 +415,17 @@ pub fn finish_walls(path: &mut PathBuilder, tracks: &[Region], p: &ClearParams, 
             } else {
                 0.0
             };
-            let start = ramp_start(ring, path.position().map(|q| [q[0], q[1]]), needed);
-            let run = ring_run(ring, start, needed);
+            let from = path.position().map(|q| [q[0], q[1]]);
+            let (start, run) = if short(ring) && !within.is_empty() {
+                // A scrap too short to ramp along: down a straight line that
+                // keeps within the area instead, and so goes over nothing it
+                // may not cut, where there is one.
+                // From its first point, as `can_ramp` looked.
+                (0, straight_run(&within, area, radius, ring[0], needed))
+            } else {
+                let start = ramp_start(ring, from, needed);
+                (start, ring_run(ring, start, needed))
+            };
             ramp_in(
                 path,
                 &run,
@@ -258,6 +436,12 @@ pub fn finish_walls(path: &mut PathBuilder, tracks: &[Region], p: &ClearParams, 
                 p.feed,
                 p.plunge,
             );
+            if short(ring) && !within.is_empty() && run.len() == 2 {
+                // The way down is no track: along it again at the floor, so
+                // that it leaves no slope behind.
+                path.feed_to([run[0][0], run[0][1], z], p.feed);
+                path.feed_to([run[1][0], run[1][1], z], p.feed);
+            }
             for i in 1..=ring.len() {
                 let q = ring[(start + i) % ring.len()];
                 path.feed_to([q[0], q[1], z], p.feed);
@@ -793,7 +977,7 @@ mod tests {
         };
         let mut path = PathBuilder::new(5.0);
         path.start_tool(7, 12000);
-        finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p, 0.07);
+        finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &[], &p, 0.07);
         let got = depths(&path.finish());
         assert_eq!(got.len(), 3, "{got:?}");
         for (d, e) in got.iter().zip([0.7, 1.4, 2.1]) {
@@ -1612,7 +1796,7 @@ mod tests {
             };
             let mut path = PathBuilder::new(5.0);
             path.start_tool(7, 12000);
-            let step = finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p, allowance);
+            let step = finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &[], &p, allowance);
             let got = depths(&path.finish());
             assert_eq!(got.len(), expected.len(), "{tool} {allowance}: {got:?}");
             for (d, e) in got.iter().zip(&expected) {
@@ -1643,7 +1827,233 @@ mod tests {
             };
             let mut path = PathBuilder::new(5.0);
             path.start_tool(7, 12000);
-            assert_eq!(finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &p, allowance), None);
+            assert_eq!(finish_walls(&mut path, &[Region::new(rect(0.0, 0.0, 30.0, 20.0))], &[], &p, allowance), None);
+        }
+    }
+
+    /// A ring a hair wider than the tool: its track comes out of the offset
+    /// as a hundred scraps, half of them too short to ramp down along.
+    fn band_one_tool_wide() -> (Region, Vec<Region>) {
+        let mut inner = circle(0.0, 0.0, 10.0, 107);
+        inner.reverse();
+        let band = Region::with_holes(circle(0.0, 0.0, 14.001, 100), vec![inner]);
+        let tracks = offset(std::slice::from_ref(&band), -2.0);
+        (band, tracks)
+    }
+
+    fn finish_band(p: &ClearParams) -> (Region, Vec<Region>, Vec<Move>) {
+        let (band, tracks) = band_one_tool_wide();
+        let mut path = PathBuilder::new(5.0);
+        path.start_tool(7, 12000);
+        finish_walls(&mut path, &tracks, std::slice::from_ref(&band), p, 0.07);
+        (band, tracks, path.finish())
+    }
+
+    fn band_params(ramp: f64) -> ClearParams {
+        ClearParams {
+            depth: 1.0,
+            ramp,
+            ..params()
+        }
+    }
+
+    #[test]
+    fn a_track_broken_into_scraps_is_followed_at_depth_not_dabbed_into() {
+        let (_, tracks) = band_one_tool_wide();
+        let rings: Vec<&Ring> = tracks.iter().flat_map(|r| r.rings()).collect();
+        let scraps = rings.iter().filter(|r| perimeter(r) < MIN_RAMP_RUN).count();
+        assert!(rings.len() > 50 && scraps > 20, "{} rings, {scraps} too short to ramp along", rings.len());
+
+        let (band, _, moves) = finish_band(&band_params(0.0875));
+        let mut at: Option<[f64; 3]> = None;
+        let mut lifts = 0;
+        let mut steepest = 0.0_f64;
+        for m in &moves {
+            let to = match m {
+                Move::Feed { to, .. } | Move::Rapid { to } => *to,
+                _ => continue,
+            };
+            if let Some(a) = at {
+                let across = distance([a[0], a[1]], [to[0], to[1]]);
+                let down = a[2] - to[2];
+                if matches!(m, Move::Feed { .. }) && down > 1e-9 {
+                    // Straight down only to the surface it starts from.
+                    if across < 1e-9 {
+                        assert!(to[2] >= -1e-9, "a straight plunge of {down} mm to {to:?}");
+                    } else {
+                        steepest = steepest.max(down / across);
+                    }
+                }
+                if matches!(m, Move::Rapid { .. }) && to[2] > a[2] && a[2] < 0.0 {
+                    lifts += 1;
+                }
+                // Below the surface, the tool's edge strays no more than the
+                // slack outside the band, checked along every cut.
+                if to[2] < 0.0 && matches!(m, Move::Feed { .. }) {
+                    let n = (across / 0.005).ceil().max(1.0) as usize;
+                    for i in 0..=n {
+                        let t = i as f64 / n as f64;
+                        let q = [a[0] + (to[0] - a[0]) * t, a[1] + (to[1] - a[1]) * t];
+                        assert!(
+                            band.contains(q) && band.distance_to_boundary(q) > 2.0 - TRACK_SLACK - 1e-3,
+                            "the tool's centre at {q:?} is {} from the band's edge",
+                            band.distance_to_boundary(q)
+                        );
+                    }
+                }
+            }
+            at = Some(to);
+        }
+        assert!(steepest <= 0.0875 + 1e-6, "slope {steepest}");
+        // Once down, it stays down round the ring.
+        assert!(lifts <= 2, "lifted out {lifts} times");
+        // And every scrap of the track is gone round at the floor.
+        let floor: Vec<Point> = feeds(&moves)
+            .iter()
+            .filter(|q| (q[2] + 1.0).abs() < 1e-9)
+            .map(|q| [q[0], q[1]])
+            .collect();
+        for ring in &rings {
+            for v in ring.iter() {
+                assert!(floor.iter().any(|q| distance(*q, *v) < 1e-9), "{v:?} is never cut at the floor");
+            }
+        }
+    }
+
+    /// Without a ramp the scraps are still joined at depth: the tool goes
+    /// straight down once, where the row says to plunge.
+    #[test]
+    fn scraps_are_joined_at_depth_with_no_ramp_too() {
+        let (_, _, moves) = finish_band(&band_params(0.0));
+        let plunges = moves
+            .windows(2)
+            .filter(|w| match (&w[0], &w[1]) {
+                (Move::Rapid { to: a } | Move::Feed { to: a, .. }, Move::Feed { to: b, .. }) => {
+                    distance([a[0], a[1]], [b[0], b[1]]) < 1e-9 && b[2] < -1e-9 && b[2] < a[2]
+                }
+                _ => false,
+            })
+            .count();
+        assert!(plunges <= 2, "{plunges} plunges");
+    }
+
+    #[test]
+    fn a_straight_run_keeps_within_its_area_and_to_its_length() {
+        let within = vec![Region::new(rect(0.0, 0.0, 10.0, 0.2))];
+        // The area a 4 mm tool goes along with that much room.
+        let area = vec![Region::new(rect(-2.0, -2.0, 12.0, 2.2))];
+        let run = straight_run(&within, &area, 2.0, [9.0, 0.1], 5.0);
+        assert_eq!(run.len(), 2);
+        assert!((distance(run[0], run[1]) - 5.0).abs() < 1e-9, "{run:?}");
+        assert!(stays_inside(&within, run[0], run[1], 0.01) && within[0].contains(run[0]));
+        // Only 1 mm to go the other way, and 9 the way it goes.
+        let run = straight_run(&within, &area, 2.0, [1.0, 0.1], 20.0);
+        assert!((distance(run[0], run[1]) - 9.0).abs() < RUN_SCAN + 1e-9, "{run:?}");
+        // Nowhere long enough: just the end, to go straight down at.
+        let tiny = vec![Region::new(rect(0.0, 0.0, 0.3, 0.3))];
+        let tiny_area = vec![Region::new(rect(-2.0, -2.0, 2.3, 2.3))];
+        assert_eq!(straight_run(&tiny, &tiny_area, 2.0, [0.15, 0.15], 5.0), vec![[0.15, 0.15]]);
+        assert_eq!(straight_run(&within, &area, 2.0, [9.0, 0.1], 0.0), vec![[9.0, 0.1]]);
+    }
+
+    fn finish(tracks: &[Region], area: &[Region], p: &ClearParams) -> Vec<Move> {
+        let mut path = PathBuilder::new(5.0);
+        path.start_tool(7, 12000);
+        finish_walls(&mut path, tracks, area, p, 0.07);
+        path.finish()
+    }
+
+    /// A scrap in a strip a hair wider than the tool, entered down a straight
+    /// way along the strip: the way is gone along again at the floor, so no
+    /// slope is left of it.
+    #[test]
+    fn the_straight_way_down_into_a_scrap_is_left_flat() {
+        let area = vec![Region::new(rect(-2.0, -2.0, 12.0, 2.01))];
+        let tracks = vec![Region::new(rect(9.0, 0.0, 9.05, 0.01))];
+        let p = band_params(0.0875);
+        let moves = finish(&tracks, &area, &p);
+        let floor: Vec<[f64; 3]> = feeds(&moves).into_iter().filter(|q| (q[2] + 1.0).abs() < 1e-9).collect();
+        let reach = floor.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min);
+        assert!(reach < 1.0, "the floor is cut back only to x = {reach}");
+        let mut at: Option<[f64; 3]> = None;
+        for m in &moves {
+            let to = match m {
+                Move::Feed { to, .. } | Move::Rapid { to } => *to,
+                _ => continue,
+            };
+            if let (Some(a), Move::Feed { .. }) = (at, m) {
+                let across = distance([a[0], a[1]], [to[0], to[1]]);
+                if a[2] - to[2] > 1e-9 {
+                    assert!(across > 1e-9 || to[2] >= -1e-9, "straight down to {to:?}");
+                    assert!(across < 1e-9 || (a[2] - to[2]) / across <= 0.0875 + 1e-6);
+                }
+            }
+            at = Some(to);
+        }
+    }
+
+    /// Scraps far apart, each with a straight way down into it: the tool comes
+    /// up and goes down into the next rather than across at depth, which
+    /// would take longer.
+    #[test]
+    fn a_far_scrap_with_a_way_down_is_not_gone_to_at_depth() {
+        let area = vec![Region::new(rect(-2.0, -2.0, 42.0, 2.01))];
+        let tracks = vec![
+            Region::new(rect(5.0, 0.0, 5.05, 0.01)),
+            Region::new(rect(35.0, 0.0, 35.05, 0.01)),
+        ];
+        let p = ClearParams {
+            depth: 0.2,
+            ramp: 0.0875,
+            ..params()
+        };
+        let moves = finish(&tracks, &area, &p);
+        let long_at_depth = moves.windows(2).any(|w| match (&w[0], &w[1]) {
+            (Move::Feed { to: a, .. }, Move::Feed { to: b, .. }) => {
+                a[2] < -0.1 && b[2] < -0.1 && distance([a[0], a[1]], [b[0], b[1]]) > 20.0
+            }
+            _ => false,
+        });
+        assert!(!long_at_depth, "{moves:?}");
+        let lifts = moves.iter().filter(|m| matches!(m, Move::Rapid { to } if to[2] > 0.0)).count();
+        assert!(lifts >= 2, "{moves:?}");
+    }
+
+    /// A scrap beside a wide area changes nothing of how the area's walls
+    /// are finished: those moves come first, as they did without it.
+    #[test]
+    fn a_scrap_leaves_the_rest_of_the_finishing_as_it_was() {
+        let wide = Region::new(rect(0.0, 0.0, 30.0, 20.0));
+        let area = vec![offset(std::slice::from_ref(&wide), 2.0).remove(0)];
+        let p = band_params(0.0875);
+        let alone = finish(std::slice::from_ref(&wide), &area, &p);
+        let scrap = Region::new(rect(0.0, 0.0, 0.05, 0.05));
+        let with = finish(&[scrap, wide], &area, &p);
+        // All but the last lift out of the wide ring's moves.
+        let body = &alone[..alone.len() - 2];
+        assert_eq!(&with[..body.len()], body);
+    }
+
+    /// An empty ring among the tracks is passed over.
+    #[test]
+    fn an_empty_track_is_passed_over() {
+        let area = vec![Region::new(rect(-2.0, -2.0, 12.0, 2.01))];
+        let tracks = vec![Region::new(Vec::new()), Region::new(rect(9.0, 0.0, 9.05, 0.01))];
+        let moves = finish(&tracks, &area, &band_params(0.0875));
+        assert!(feeds(&moves).iter().any(|q| (q[2] + 1.0).abs() < 1e-9));
+    }
+
+    /// A straight way down is never so near half a millimetre that the
+    /// rounding of its length has the ramp go straight down instead.
+    #[test]
+    fn a_straight_way_down_is_clear_of_the_shortest_ramped_along() {
+        for long in [0.45, 0.5, 0.52, 0.55, 0.6, 0.65] {
+            let within = vec![Region::new(rect(0.0, 0.0, long, 0.04))];
+            let area = vec![Region::new(rect(-1.98, -1.98, long + 1.98, 2.02))];
+            let run = straight_run(&within, &area, 2.0, [long - 0.001, 0.02], 5.0);
+            if run.len() == 2 {
+                assert!(distance(run[0], run[1]) > MIN_RAMP_RUN, "{long}: {run:?}");
+            }
         }
     }
 }
