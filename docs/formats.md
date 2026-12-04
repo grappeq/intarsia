@@ -229,8 +229,9 @@ Exported from the header as `<project name>.inlay.json`.
 ```
 
 **Version 10** is the current one. A contour and a flat inlay may put tabs where they are
-wanted on their shapes' outlines (`tabsAt`) and keep stretches of outline free of tabs
-(`tabsFree`). Nothing in an older file changes: it is read as it is, and the version is
+wanted on their shapes' outlines (`tabsAt`), or keep stretches of outline free of the tabs
+worked out (`tabsFree`); `tabsBy` says which: `"spacing"`, the tabs worked out, which is
+left out of the file, or `"hand"`, only those placed. Nothing in an older file changes: it is read as it is, and the version is
 raised so that an older app refuses a file whose tabs it would put elsewhere, rather than
 drop the places and cut without them.
 
@@ -702,8 +703,9 @@ have their defaults.
 | `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The wood above it is taken to be gone over the plug's blank, or over loose inserts. With loose inserts, a rapid descent where the tool would reach past the drawing grown by half `allowance`, as into an inside corner rounded off for the insert, stops at `plungeClearance` above the stock's surface instead, and the tool is fed down from there. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
 | `allowance` | Gap between insert and pocket wall all round. 0 or more. Half is added to the pocket and half taken off the insert. |
 | `tabs` | Leave tabs that hold whatever is cut out of the insert board (the loose inserts, or the plug) to it. Default false. |
-| `tabsAt` | Loose inserts only, and only with `tabs`: tabs put where they are wanted, a list of `{ "shape", "at" }`. `shape` is the id of one of the step's shapes; `at` is a place on that shape's outer outline, as its stored points give it: the whole part is the edge, counted from 0, the fraction how far along it. Edge i runs from point i to point i + 1, the last edge back to point 0, so 3.25 is a quarter of the way along the fourth edge. 0 or more and less than the number of points. A placed tab always stands. Default none; not written when empty. The cut that frees a plug's blank, with a backer or a V-carve, is a rectangle and takes none. |
-| `tabsFree` | As `tabsAt`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "from", "to" }`, places as in `tabsAt`. A stretch runs from `from` forward, in the order of the stored points, to `to`, round past the last point when `to` is less than `from`; `from` equal to `to` is the whole outline. A tab placed by hand on a free stretch stands. Default none; not written when empty. |
+| `tabsBy` | Loose inserts only, and only with `tabs`: how the tabs are set. `"spacing"`: worked out along each outline from the setup's `tabSpacing`, kept off `tabsFree`; `tabsAt` is kept and not used. `"hand"`: only the tabs of `tabsAt`, none worked out, and an outline with none placed has none; `tabsFree` is kept and not used. Default `"spacing"`; not written then. Since version 10. |
+| `tabsAt` | Loose inserts only, and only with `tabs` and `tabsBy` `"hand"`: tabs put where they are wanted, a list of `{ "shape", "at" }`. `shape` is the id of one of the step's shapes; `at` is a place on that shape's outer outline, as its stored points give it: the whole part is the edge, counted from 0, the fraction how far along it. Edge i runs from point i to point i + 1, the last edge back to point 0, so 3.25 is a quarter of the way along the fourth edge. 0 or more and less than the number of points. Default none; not written when empty. The cut that frees a plug's blank, with a backer or a V-carve, is a rectangle and takes none. |
+| `tabsFree` | As `tabsAt`, with `tabsBy` `"spacing"`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "from", "to" }`, places as in `tabsAt`. A stretch runs from `from` forward, in the order of the stored points, to `to`, round past the last point when `to` is less than `from`; `from` equal to `to` is the whole outline. Default none; not written when empty. |
 | `insertStyle` | `loose` (default): each shape is cut right through the board as its own piece, the same way up as it goes in (mirrored, to go in face down, where an end mill wider than the smallest has to cut it out: see `clearingToolIds`). `backer`: the shapes are left standing on a shared backer as one plug, mirrored, to be glued in face down. |
 | `sawGap` | Backer plugs only: space between the base board's surface and the backer. 0 or more. Default 1.5. The plug is cut `pocketDepth` + `sawGap` deep. |
 | `cutOut` | Backer plugs only: cut the finished plug out of a larger board as one piece, as for a V-carve plug. Default false. Loose inserts are always cut out. |
@@ -752,8 +754,9 @@ half its diameter beyond it. The tool travels `safeHeight` above the standing wo
 | `depth` | How deep the cut goes, greater than 0 and less than the stock's thickness; or `null` (default) for right through the stock, `throughCut` past its bottom. |
 | `startDepth` | How deep the cut starts: the wood above it, where the tool runs, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth`, or than the stock's thickness in a cut right through. Default 0; may be missing, and is not written when it is 0. |
 | `tabs` | Leave tabs across the cut, on the outer outline of each region. Default false. Their size is in the step's `setup`; in a cut that is not through they are no thicker than half its depth. |
-| `tabsAt` | With `tabs`: tabs put where they are wanted, a list of `{ "shape", "at" }`, as for a flat inlay. The places are on the outer outline of a closed shape of the step. Default none; not written when empty. |
-| `tabsFree` | With `tabs`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "from", "to" }`, as for a flat inlay. Default none; not written when empty. |
+| `tabsBy` | With `tabs`: `"spacing"` or `"hand"`, as for a flat inlay. Default `"spacing"`; not written then. Since version 10. |
+| `tabsAt` | With `tabs` and `tabsBy` `"hand"`: tabs put where they are wanted, a list of `{ "shape", "at" }`, as for a flat inlay. The places are on the outer outline of a closed shape of the step. Default none; not written when empty. |
+| `tabsFree` | With `tabs` and `tabsBy` `"spacing"`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "from", "to" }`, as for a flat inlay. Default none; not written when empty. |
 | `toolId` | A flat end mill or a V-bit, or `null` when not chosen yet. |
 | `fromModel` | The contour takes its heights from the model: see "A step tied to the model" below. May be missing. |
 

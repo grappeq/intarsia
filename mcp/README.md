@@ -101,7 +101,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
 | `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
-| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits, and a contour's or flat inlay's tabs placed and edges kept free |
+| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
 | `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand; `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |

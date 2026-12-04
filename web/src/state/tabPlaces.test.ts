@@ -32,6 +32,7 @@ import {
   takesPlaces,
   tabsPlaceable,
   withPlaces,
+  withTabsWay,
 } from "./tabPlaces";
 
 const square: Ring = [[10, 10], [30, 10], [30, 30], [10, 30]];
@@ -316,8 +317,11 @@ describe("clicks on the drawing", () => {
 });
 
 describe("what is said and kept", () => {
-  it("says what is set in short", () => {
-    expect(placesWords(contour([0], { tabsAt: [{ shape: 0, at: 1 }, { shape: 0, at: 2 }], tabsFree: [{ shape: 0, from: 0, to: 1 }] }).task)).toBe("2 placed, 1 edge free");
+  it("says what is set in short, of what the tabs use as they are set", () => {
+    const both = contour([0], { tabsAt: [{ shape: 0, at: 1 }, { shape: 0, at: 2 }], tabsFree: [{ shape: 0, from: 0, to: 1 }] }).task;
+    expect(placesWords(both)).toBe("1 edge free");
+    expect(placesWords(withTabsWay(both, "hand"))).toBe("2 placed");
+    expect(placesWords(withTabsWay(both, "none"))).toBe("");
     expect(placesWords(contour([0]).task)).toBe("");
   });
 

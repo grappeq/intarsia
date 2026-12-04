@@ -9,7 +9,7 @@ import type { Design, DesignRegion, PlacedModel, Project, Ring, Step } from "../
 import { moveShapes, removeShapes } from "./arrange";
 import { DEFAULT_SETUP, newProject, newStep } from "./model";
 import { initial, reducer, type AppState } from "./store";
-import { mirrorProject, placesOf, withPlaces } from "./tabPlaces";
+import { mirrorProject, placesOf, withPlaces, withTabsWay } from "./tabPlaces";
 
 const square: Ring = [[10, 10], [30, 10], [30, 30], [10, 30]];
 const triangle: Ring = [[40, 10], [60, 10], [50, 30]];
@@ -127,9 +127,24 @@ describe("the mode of the drawing for tabs", () => {
   const withOpen = (): AppState => ({ ...drawn(), activeStepId: "c" });
 
   it("is set and ended, and a click on a shape then picks nothing", () => {
-    const on = reducer(withOpen(), { type: "setTabMode", mode: "place" });
+    const byHand = reducer(withOpen(), { type: "updateStep", id: "c", update: (s) => ({ ...s, task: withTabsWay(s.task, "hand") }) });
+    const on = reducer(byHand, { type: "setTabMode", mode: "place" });
     expect(on.tabMode).toBe("place");
     expect(reducer(on, { type: "setTabMode", mode: null }).tabMode).toBeNull();
+  });
+
+  it("is only the one its tabs use: placing by hand, keeping edges free evenly; another way ends it", () => {
+    // Evenly: no placing.
+    expect(reducer(withOpen(), { type: "setTabMode", mode: "place" }).tabMode).toBeNull();
+    const free = reducer(withOpen(), { type: "setTabMode", mode: "free" });
+    expect(free.tabMode).toBe("free");
+    // A tile: by hand ends keeping edges free, in one step to undo, with the places kept.
+    const hand = reducer(free, { type: "updateStep", id: "c", update: (s) => ({ ...s, task: withTabsWay(s.task, "hand") }) });
+    expect(hand.tabMode).toBeNull();
+    expect(placesOf(hand.project.steps[0].task)).toEqual(placesOf(free.project.steps[0].task));
+    const placing = reducer(hand, { type: "setTabMode", mode: "place" });
+    expect(placing.tabMode).toBe("place");
+    for (const way of ["evenly", "none"] as const) expect(reducer(placing, { type: "updateStep", id: "c", update: (s) => ({ ...s, task: withTabsWay(s.task, way) }) }).tabMode).toBeNull();
   });
 
   it("ends when the step is closed or another opened, the drawing is edited, or its tabs are turned off", () => {

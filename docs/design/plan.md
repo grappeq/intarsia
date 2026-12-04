@@ -3324,3 +3324,23 @@ loose inserts take tabs placed by hand and edges kept free of tabs.
   the start leaves a short ramp, as a worked-out tab already could.
 - **Left.** The cut that frees a plug's blank (V-carve inlays, flat inlays on a backer) is
   a rectangle worked out from a margin and keeps worked-out tabs only. The roadmap has it.
+- **Changed (2026-12-04): one way or the other.** The owner placed 3 tabs and got 5: the
+  placed ones were added to those worked out. The two ways are now one or the other.
+  - `tabsBy` on the task, beside `tabs`: `"spacing"` (the default, left out of the file)
+    works the tabs out and keeps them off `tabsFree`; `"hand"` leaves only the tabs of
+    `tabsAt`, and an outline with none placed has none, which the build says ("No tabs are
+    placed: nothing holds what the cut frees."). Each way keeps the other's list in the
+    file, unused, so switching loses nothing. No new version: version 10 is new on the
+    same branch, and the field joins it.
+  - The rule "a worked-out tab near a placed one gives way" could no longer happen, and is
+    gone with its tests. The G-code of every golden file is as it was.
+  - On the page, one Tabs section: three pictures, None, Evenly, By hand, with under them
+    only what the one chosen needs. The tab width, thickness and spacing moved there from
+    "Clearances and tabs", now "Clearances". By hand has "Start from the even ones": the
+    core builds the step evenly, and each tab it leaves is placed at the nearest point of an
+    outline. Where By hand cannot be (a plug's blank) the section has None and Evenly. A
+    contour tied to the model has all three: its shapes are shapes of the drawing, and the
+    places follow them when they are written anew. A contour cut with a V-bit, which leaves
+    no tabs, has None and Evenly only, with no fields, so that tabs left on can be turned off.
+  - Agent: `tabsBy` in `step_add`, `step_update`, `step_settings` and `project_get`; tabs
+    placed unless by hand, and edges kept free by hand, are refused, saying what to set.

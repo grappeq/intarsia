@@ -79,7 +79,8 @@ import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
 import { HelpTip } from "./HelpTip";
-import { TabPlaces } from "./TabPlaces";
+import { TabsSection } from "./TabPlaces";
+import { withTabsWay, type TabsWay } from "../state/tabPlaces";
 import type { HelpTopic } from "./help";
 import { OriginField } from "./OriginField";
 import { ProjectTools } from "./ProjectTools";
@@ -90,7 +91,7 @@ import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
 import { rampLine } from "../state/ramp";
-import { CutOutFields, EntryFields, HeightFields, TabFields } from "./SetupFields";
+import { CutOutFields, EntryFields, HeightFields } from "./SetupFields";
 import { ExportList } from "./Export";
 import { ProgressLine } from "./Progress";
 import { StepMenu, deleteQuestion, useAfterCut, useStepFiles } from "./StepMenu";
@@ -667,6 +668,7 @@ function OpEditor({ step }: { step: Step }) {
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: { ...stepSetup(j, project), ...change } }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp>) => update({ task: { ...step.task, ...change } as Task });
+  const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const inlay = step.task;
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
@@ -740,15 +742,8 @@ function OpEditor({ step }: { step: Step }) {
               {inlay.type === "pocket" && (
                 <PatternField value={inlay.pattern} walls onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
               )}
-              {inlay.type === "contour" && (
-                <div className="check-row">
-                  <label className="check">
-                    <input type="checkbox" checked={inlay.tabs} onChange={(e) => setInlay({ tabs: e.target.checked })} />
-                    Leave tabs across cuts right through
-                  </label>
-                  <HelpTip topic="tabs" />
-                </div>
-              )}
+              {/* A model's shapes are shapes of the drawing: tabs are placed on them as on drawn ones. */}
+              {inlay.type === "contour" && (!engraving || inlay.tabs) && <TabsSection step={step} setup={setup} onSetup={setSetup} onWay={setTabsWay} vbit={engraving} />}
               {inlay.type === "chamfer" && resolveTool(inlay.toolId, tools, project)?.kind === "v_bit" && (
                 <NumberField
                   label="Tip clearance"
@@ -833,7 +828,7 @@ function OpEditor({ step }: { step: Step }) {
         <section>
           <details className="more">
             <summary>
-              {inlay.type === "contour" && !engraving ? "Clearances and tabs" : "Clearances"}
+              Clearances
               {!sameSetup(setup, defaults) ? " (changed)" : ""}
             </summary>
             <p className="hint">
@@ -847,7 +842,6 @@ function OpEditor({ step }: { step: Step }) {
             {inlay.type !== "chamfer" && inlay.type !== "drill" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} ramps={rampLine(step, project, setup, lists)} />}
             {((inlay.type === "contour" && !engraving) || inlay.type === "drill") && (
               <>
-                {inlay.type === "contour" && <TabFields setup={setup} onChange={setSetup} />}
                 <div className="row setup-row">
                   <NumberField
                     label="Cut past the bottom"
@@ -1364,7 +1358,10 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
  */
 function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp; onChange: (change: Partial<ContourOp>) => void }) {
   const { project, tools } = useApp();
+  const dispatch = useDispatch();
   const setup = stepSetup(step, project);
+  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: { ...stepSetup(j, project), ...change } }) });
+  const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const chosen = resolveTool(inlay.toolId, tools, project);
   const bit = chosen?.kind === "v_bit" ? chosen : undefined;
   const thickness = project.base.thickness;
@@ -1453,17 +1450,15 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
       )}
       <StartDepthNote start={inlay.startDepth} end={inlay.depth ?? thickness} what="cut" />
       {(bit ? inlay.tabs : !onlyLines) && (
-        <div className="check-row">
-          <label className="check">
-            <input type="checkbox" checked={inlay.tabs} onChange={(e) => onChange({ tabs: e.target.checked })} />
-            Leave tabs across the cut
-          </label>
-          <HelpTip topic="tabs" />
-        </div>
+        <TabsSection
+          step={step}
+          setup={setup}
+          onSetup={setSetup}
+          onWay={setTabsWay}
+          vbit={bit !== undefined}
+          hint={!bit && through && !inlay.tabs ? "Without tabs, what the cut frees comes loose on the last pass: hold it down with tape." : undefined}
+        />
       )}
-      {!bit && !onlyLines && inlay.tabs && <TabPlaces step={step} />}
-      {bit && inlay.tabs && <p className="hint warn">A V-bit leaves no tabs.</p>}
-      {!bit && !onlyLines && through && !inlay.tabs && <p className="hint">Without tabs, what the cut frees comes loose on the last pass: hold it down with tape.</p>}
     </>
   );
 }
@@ -1588,6 +1583,7 @@ function StepEditor({ step }: { step: InlayStep }) {
   const mark = (which: InlayHot) => (focused: boolean) => setHot(focused ? which : null);
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<Task>) => update({ task: { ...step.task, ...change } as Task });
+  const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const back = () => dispatch({ type: "setActiveStep", id: null });
 
   const remove = () => {
@@ -1812,17 +1808,14 @@ function StepEditor({ step }: { step: InlayStep }) {
                     </label>
                   )}
                   {plug && inlay.cutOut && <CutOutTool step={step} onChange={(id) => update({ cutOutToolId: id })} />}
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={inlay.tabs}
-                      disabled={plug && !inlay.cutOut}
-                      onChange={(e) => setInlay({ tabs: e.target.checked })}
-                    />
-                    Hold the {piece} with tabs while cutting {plug ? "it" : "them"} out
-                  </label>
                   {/* Loose inserts are cut out round their own outlines; a plug's blank round a rectangle, whose tabs are worked out. */}
-                  {!plug && inlay.tabs && <TabPlaces step={step} />}
+                  <TabsSection
+                    step={step}
+                    setup={setup}
+                    onSetup={setSetup}
+                    onWay={setTabsWay}
+                    off={plug && !inlay.cutOut ? `Only for a ${piece} cut out of a larger board.` : undefined}
+                  />
                   <p className="hint">
                     {plug
                       ? inlay.cutOut
@@ -1841,7 +1834,7 @@ function StepEditor({ step }: { step: InlayStep }) {
 
         <section>
           <details className="more">
-            <summary>Clearances and tabs{ownSetup ? " (changed)" : ""}</summary>
+            <summary>Clearances{ownSetup ? " (changed)" : ""}</summary>
             <p className="hint">
               A new inlay starts with your defaults, set under{" "}
               <button type="button" className="link" onClick={() => dispatch({ type: "setView", view: "settings", page: "defaults" })}>
@@ -1851,7 +1844,6 @@ function StepEditor({ step }: { step: InlayStep }) {
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
             <EntryFields setup={setup} onChange={setSetup} finish={inlay.type === "flat"} ramps={rampLine(step, project, setup, lists)} />
-            <TabFields setup={setup} onChange={setSetup} />
             <CutOutFields setup={setup} onChange={setSetup} fitted={mirroredInserts} />
             {sharpTo !== null && inlay.type === "flat" && (
               <p className="derived">

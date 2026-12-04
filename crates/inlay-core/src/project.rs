@@ -2094,12 +2094,18 @@ pub enum Task {
         /// Width of board left around the shapes on the insert board, mm.
         #[serde(default = "default_plug_margin")]
         insert_margin: f64,
-        /// Tabs put where they are wanted on the shapes' outlines, beside
-        /// those worked out. Only with `tabs`.
+        /// How the tabs are set: worked out along each outline, or only
+        /// where they are put by hand. Only with `tabs`.
+        #[serde(default, skip_serializing_if = "TabsBy::is_spacing")]
+        tabs_by: TabsBy,
+        /// Tabs put where they are wanted on the shapes' outlines: the only
+        /// tabs, with `tabs` and `tabs_by` hand. Kept, and not used, while
+        /// they are worked out.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tabs_at: Vec<TabAt>,
-        /// Stretches of the shapes' outlines kept free of worked-out tabs.
-        /// Only with `tabs`.
+        /// Stretches of the shapes' outlines kept free of worked-out tabs,
+        /// with `tabs` and `tabs_by` spacing. Kept, and not used, while the
+        /// tabs are put by hand.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tabs_free: Vec<TabFree>,
     },
@@ -2185,12 +2191,18 @@ pub enum Task {
         tabs: bool,
         #[serde(default)]
         tool_id: Option<String>,
-        /// Tabs put where they are wanted on the shapes' outlines, beside
-        /// those worked out. Only with `tabs`.
+        /// How the tabs are set: worked out along each outline, or only
+        /// where they are put by hand. Only with `tabs`.
+        #[serde(default, skip_serializing_if = "TabsBy::is_spacing")]
+        tabs_by: TabsBy,
+        /// Tabs put where they are wanted on the shapes' outlines: the only
+        /// tabs, with `tabs` and `tabs_by` hand. Kept, and not used, while
+        /// they are worked out.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tabs_at: Vec<TabAt>,
-        /// Stretches of the shapes' outlines kept free of worked-out tabs.
-        /// Only with `tabs`.
+        /// Stretches of the shapes' outlines kept free of worked-out tabs,
+        /// with `tabs` and `tabs_by` spacing. Kept, and not used, while the
+        /// tabs are put by hand.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tabs_free: Vec<TabFree>,
     },
@@ -2526,24 +2538,62 @@ pub struct TabFree {
     pub to: f64,
 }
 
+/// How a contour's or a flat inlay's tabs are set, while it has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabsBy {
+    /// Worked out along each outline from the tab spacing, kept off the
+    /// stretches kept free (`tabsFree`).
+    #[default]
+    Spacing,
+    /// Only those put by hand (`tabsAt`): none worked out.
+    Hand,
+}
+
+impl TabsBy {
+    pub fn is_spacing(&self) -> bool {
+        *self == TabsBy::Spacing
+    }
+}
+
 impl Task {
-    /// The tabs put where they are wanted and the stretches kept free of
-    /// them, of a task that leaves tabs on its shapes' outlines and is asked
-    /// to: a contour or a flat inlay with tabs. Empty for any other.
+    /// How the tabs of a contour or a flat inlay with tabs are set; None for
+    /// any other task, and one without tabs.
+    pub fn tabs_by(&self) -> Option<TabsBy> {
+        match self {
+            Task::Contour {
+                tabs: true, tabs_by, ..
+            }
+            | Task::Flat {
+                tabs: true, tabs_by, ..
+            } => Some(*tabs_by),
+            _ => None,
+        }
+    }
+
+    /// What a task that leaves tabs on its shapes' outlines, and is asked
+    /// to, uses of its places: a contour or a flat inlay with tabs. Put by
+    /// hand, the tabs placed and no stretch kept free; worked out, the
+    /// stretches kept free and no tab placed. Empty for any other.
     pub fn placed_tabs(&self) -> (&[TabAt], &[TabFree]) {
         match self {
             Task::Contour {
                 tabs: true,
+                tabs_by,
                 tabs_at,
                 tabs_free,
                 ..
             }
             | Task::Flat {
                 tabs: true,
+                tabs_by,
                 tabs_at,
                 tabs_free,
                 ..
-            } => (tabs_at, tabs_free),
+            } => match tabs_by {
+                TabsBy::Hand => (tabs_at, &[]),
+                TabsBy::Spacing => (&[], tabs_free),
+            },
             _ => (&[], &[]),
         }
     }
@@ -2569,6 +2619,7 @@ impl Task {
         Task::Flat {
             tabs_at: Vec::new(),
             tabs_free: Vec::new(),
+            tabs_by: Default::default(),
             pocket_depth: 3.0,
             start_depth: 0.0,
             allowance: 0.1,
@@ -3283,6 +3334,7 @@ pub(crate) mod tests {
                     task: Task::Flat {
                         tabs_at: Vec::new(),
                         tabs_free: Vec::new(),
+                        tabs_by: Default::default(),
                         start_depth: 0.0,
                         pocket_depth: 2.5,
                         allowance: 0.1,
@@ -3455,6 +3507,7 @@ pub(crate) mod tests {
             Task::Contour {
                 tabs_at: Vec::new(),
                 tabs_free: Vec::new(),
+                tabs_by: Default::default(),
                 side: Side::Inside,
                 depth: None,
                 start_depth: 0.0,
@@ -3665,6 +3718,7 @@ pub(crate) mod tests {
         project.steps[1].task = Task::Flat {
             tabs_at: Vec::new(),
             tabs_free: Vec::new(),
+            tabs_by: Default::default(),
             start_depth: 0.0,
             pocket_depth: -1.0,
             allowance: 0.1,
@@ -4224,6 +4278,7 @@ pub(crate) mod tests {
                 Task::Contour {
                     tabs_at: Vec::new(),
                     tabs_free: Vec::new(),
+                    tabs_by: Default::default(),
                     side: Side::Outside,
                     depth: Some(3.0),
                     start_depth: 0.0,
@@ -4411,6 +4466,7 @@ pub(crate) mod tests {
                 Task::Contour {
                     tabs_at: Vec::new(),
                     tabs_free: Vec::new(),
+                    tabs_by: Default::default(),
                     side: Side::Outside,
                     depth: Some(3.0),
                     start_depth: 0.0,
@@ -5585,6 +5641,7 @@ pub(crate) mod tests {
             start_depth: 0.0,
             tabs: true,
             tool_id: Some("t-endmill".into()),
+            tabs_by: TabsBy::Hand,
             tabs_at: vec![TabAt { shape: 0, at: 0.5 }, TabAt { shape: 0, at: 2.0 }],
             tabs_free: vec![TabFree {
                 shape: 0,
@@ -5636,7 +5693,7 @@ pub(crate) mod tests {
             if let Some(v9) = v9 {
                 assert_eq!(as_version_10(v9).trim(), v10.trim());
                 assert_eq!(project_from_file_json(v9).unwrap(), sample);
-                assert!(!v10.contains("tabsAt") && !v10.contains("tabsFree"));
+                assert!(!v10.contains("tabsAt") && !v10.contains("tabsFree") && !v10.contains("tabsBy"));
             }
         }
         let text = include_str!("../tests/fixtures/project-v10-tabs.json");
@@ -5698,6 +5755,47 @@ pub(crate) mod tests {
             *tabs = false;
         }
         assert_eq!(off.steps[2].task.placed_tabs(), (&[][..], &[][..]));
+    }
+
+    /// How the tabs are set, `tabsBy`: "spacing" when it is left out of the
+    /// file, and so not written; "hand" written and read back. By hand the
+    /// build uses the tabs placed and not the stretches kept free; worked
+    /// out, the other way round; both lists are kept either way. If this
+    /// fails, an older file's tabs are put by hand and vanish, or switching
+    /// the way loses what was set.
+    #[test]
+    fn tabs_by_is_spacing_when_left_out_and_hand_is_kept() {
+        let project = sample_with_placed_tabs();
+        // The flat inlay has none: spacing.
+        let text = project_to_file_json(&project);
+        assert_eq!(text.matches("\"tabsBy\"").count(), 1, "{text}");
+        assert!(text.contains("\"tabsBy\": \"hand\""));
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+        match &project.steps[1].task {
+            Task::Flat { tabs_by, .. } => assert_eq!(*tabs_by, TabsBy::Spacing),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(project.steps[1].task.tabs_by(), Some(TabsBy::Spacing));
+        assert_eq!(project.steps[2].task.tabs_by(), Some(TabsBy::Hand));
+        // Spacing given in so many words reads as left out, and is not written.
+        let said = text.replace("\"tabsBy\": \"hand\"", "\"tabsBy\": \"spacing\"");
+        let read = project_from_file_json(&said).unwrap();
+        assert_eq!(read.steps[2].task.tabs_by(), Some(TabsBy::Spacing));
+        assert!(!project_to_file_json(&read).contains("tabsBy"));
+        // Anything else is refused.
+        assert!(project_from_file_json(&text.replace("\"tabsBy\": \"hand\"", "\"tabsBy\": \"even\"")).is_err());
+        // What each way uses, and keeps.
+        let (at, free) = project.steps[2].task.placed_tabs();
+        assert_eq!((at.len(), free.len()), (2, 0));
+        let (at, free) = project.steps[1].task.placed_tabs();
+        assert_eq!((at.len(), free.len()), (0, 1));
+        // No tabs: no way.
+        let mut off = project.clone();
+        if let Task::Contour { tabs, .. } = &mut off.steps[2].task {
+            *tabs = false;
+        }
+        assert_eq!(off.steps[2].task.tabs_by(), None);
+        assert!(project_to_file_json(&off).contains("\"tabsBy\": \"hand\""));
     }
 
     /// A place on a shape's stored outline, as the shape sits on the board:

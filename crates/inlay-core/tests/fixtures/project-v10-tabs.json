@@ -182,6 +182,7 @@
               "shape": 0
             }
           ],
+          "tabsBy": "hand",
           "tabsFree": [
             {
               "from": 3.0,

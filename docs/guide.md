@@ -296,7 +296,7 @@ The files are always written for the Carvera Community Firmware, whatever is set
 
 **New inlays** holds the clearances and tabs a new inlay starts with: travel height,
 plunge height, the ramp, the finishing pass, the tabs, and how parts are cut out. They are
-described under "Clearances and tabs" below. Each inlay keeps its own copy, so changing a
+described under "Tabs" and "Clearances" below. Each inlay keeps its own copy, so changing a
 value here does not alter inlays you have already made. A value of your own has "Put back
 the app's" beside it, and "Back to the app's values" puts them all back.
 
@@ -647,35 +647,53 @@ how large the board must be.
   inlay does not otherwise use, such as a longer one. The app shows how deep the cut is
   beside the tool's flute length, and refuses the file when the flutes are too short.
 
-### Clearances and tabs
+### Tabs
 
-"Clearances and tabs", at the bottom of an inlay's panel, holds how that inlay's two files
-are cut. A new inlay starts with your defaults from **Settings**, "New inlays"; "Back to your
+An inlay's panel, and a contour's, has one **Tabs** section: three pictures, of which one is
+chosen. Under them is only what that one needs.
+
+- **None**: no tabs. What the cut frees comes loose on the last pass: hold it down with tape.
+- **Evenly**: the app works the tabs out. **Width** (4 mm), **Thickness** (1 mm) and
+  **Spacing** (40 mm): an outline gets a tab about every spacing, and at least three, where
+  it is long enough. **Keep an edge free** turns a click on the drawing into that: click an
+  outline to keep the edge there free of tabs, click it again to take that away. An edge
+  runs from corner to corner, so a smooth curve is one edge. A tab that falls on a free edge
+  moves to just past its end, or is left out where it cannot stand.
+- **By hand**: only the tabs you place, none worked out. **Width** and **Thickness** as
+  above. **Place a tab** turns a click on the drawing into that: click an outline to put a
+  tab there, click a tab to take it off. **Start from the even ones** puts a tab wherever
+  Evenly would, in place of those placed, to move or take off from there. An outline with
+  no tab placed has none, and the file says that nothing holds what it frees.
+
+A line under the buttons says what is set ("3 placed", "1 edge free"), with **Clear** beside
+it. Escape ends the mode of the drawing. Placed tabs and free edges are both kept in the
+step, whichever is chosen, so going from one to the other loses nothing.
+
+A tab placed on a corner sits on the corner. Two tabs closer together than the tool is wide
+are one. The tool never comes in on a tab. A
+tab is never thicker than half the board. An open line takes no tabs. The drawing shows
+placed tabs and free edges as you set them, and after the files are made every tab in its
+true shape: the width is the narrowest, in the middle of the cut, and at the walls a tab is
+wider by the tool's diameter. The places follow a shape that you move, scale, stretch, turn
+or mirror. When a model's shapes are written anew they follow where the outline is the same
+one moved, and are dropped where it is not, and the page says so.
+
+By hand is in a contour, on drawn shapes or tied to a model's, and in a flat inlay of loose
+inserts. A tied contour leaves tabs only where it cuts right through; a tab placed on a shape
+it does not cut through does nothing, and the file says so. The cut that frees a plug's
+blank (a V-carve inlay, or a flat inlay on a backer) is round a rectangle: None and Evenly
+only. A contour cut with a V-bit leaves no tabs: None and Evenly only, to turn them off.
+
+### Clearances
+
+"Clearances", at the bottom of an inlay's panel, holds how that inlay's two files are cut.
+A new inlay starts with your defaults from **Settings**, "New inlays"; "Back to your
 defaults" returns to them. The app's own values are in brackets.
 
 - **Travel height** (5 mm): how high above the board the tool moves between cuts. Raise it
   to clear clamps.
 - **Plunge from** (1 mm): the tool drops fast to this height above wood already cut, then
   goes down at the plunge feed.
-- **Tab width** (4 mm), **spacing** (40 mm) and **thickness** (1 mm). An outline gets a
-  tab about every spacing, and at least three, where it is long enough. A tab is never
-  thicker than half the board.
-- **Tabs put where you want them.** In a contour, and in a flat inlay of loose inserts,
-  while **Tabs** is on, two buttons sit under it. **Place a tab** and **Keep an edge free**
-  each turn a click on the drawing into that: click an outline to set one, click it again
-  to take it away. Escape ends the mode. An edge runs from corner to corner, so a smooth
-  curve is one edge. A line under the buttons says what is set ("2 placed, 1 edge free"),
-  with **Clear** beside it.
-  A placed tab always stands. A tab the app works out gives way to it when it is nearer
-  than half the even gap, and moves to just past the end of a free edge, or is left out
-  where it cannot stand; the tool never comes in on a tab. Two tabs closer together than the tool
-  is wide are one. An open line takes no tabs. The drawing shows placed tabs and free edges as you set them, and after the files
-  are made every tab in its true shape: the tab width is the narrowest, in the middle of the
-  cut, and at the walls it is wider by the tool's diameter. The places follow a shape that
-  you move, scale, stretch, turn or mirror. When a model's shapes are written anew they
-  follow where the outline is the same one moved, and are dropped where it is not, and the
-  page says so. The cut that frees a plug's blank (a V-carve inlay, or a flat inlay on a
-  backer) takes no placed tabs: it keeps those the app works out.
 - **Cut past the bottom** (0.2 mm): how far into the spoilboard a part is cut out.
 - **Board around a cut-out plug** (5 mm): what is left of the board on every side, beyond
   the cut.

@@ -2892,6 +2892,7 @@ mod tests {
                 Task::Contour {
                     tabs_at: Vec::new(),
                     tabs_free: Vec::new(),
+                    tabs_by: Default::default(),
                     side,
                     depth: None,
                     start_depth: 0.0,
@@ -3787,6 +3788,7 @@ mod tests {
                 Task::Contour {
                     tabs_at: Vec::new(),
                     tabs_free: Vec::new(),
+                    tabs_by: Default::default(),
                     side: Side::Inside,
                     depth: None,
                     start_depth: 0.0,
@@ -4050,6 +4052,7 @@ mod tests {
                 Task::Contour {
                     tabs_at: Vec::new(),
                     tabs_free: Vec::new(),
+                    tabs_by: Default::default(),
                     side,
                     depth,
                     start_depth: 0.0,

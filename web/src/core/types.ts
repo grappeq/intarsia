@@ -423,11 +423,16 @@ export interface FlatInlay {
   insertThickness: number;
   /** Width of board left around the shapes on the insert board, mm. */
   insertMargin: number;
-  /** Loose inserts: tabs put where they are wanted. Left out while empty; nothing while `tabs` is false. A plug on a backer keeps worked-out tabs only. */
+  /** Loose inserts: how the tabs are set (`TabsBy`). Absent: "spacing". A plug on a backer keeps worked-out tabs only. */
+  tabsBy?: TabsBy;
+  /** Loose inserts: tabs put where they are wanted, the only tabs with `tabsBy` "hand". Left out while empty; kept, and not used, otherwise. */
   tabsAt?: TabAt[];
-  /** Loose inserts: stretches of outline kept free of worked-out tabs. Left out while empty. */
+  /** Loose inserts: stretches of outline kept free of worked-out tabs, with `tabsBy` "spacing". Left out while empty; kept, and not used, by hand. */
   tabsFree?: TabFree[];
 }
+
+/** How a contour's or a flat inlay's tabs are set while it has them: worked out along each outline from the tab spacing, or only those put by hand (`tabsAt`). */
+export type TabsBy = "spacing" | "hand";
 
 /**
  * A place on the outer outline of a shape, as its stored points give it: the whole part is the edge's index (edge i runs from point
@@ -551,9 +556,11 @@ export interface ContourOp {
   /** How deep the cut starts, where the wood above is gone already. Absent means at the surface. */
   startDepth?: number;
   tabs: boolean;
-  /** Tabs put where they are wanted. Left out while empty; nothing while `tabs` is false. */
+  /** How the tabs are set (`TabsBy`). Absent: "spacing". */
+  tabsBy?: TabsBy;
+  /** Tabs put where they are wanted, the only tabs with `tabsBy` "hand". Left out while empty; kept, and not used, otherwise. */
   tabsAt?: TabAt[];
-  /** Stretches of outline kept free of worked-out tabs. Left out while empty. */
+  /** Stretches of outline kept free of worked-out tabs, with `tabsBy` "spacing". Left out while empty; kept, and not used, by hand. */
   tabsFree?: TabFree[];
   toolId: string | null;
   /** Tied to the model: each shape cut round from its top to its floor, on the side the shape gives. Absent for a contour cut to its own numbers. */

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BuiltTab, Design, DesignRegion, Ring } from "../core/types";
-import { freeClicked, freeRun, onBoard, placesOf, placePoint as tabPoint, tabClicked, tabsPlaceable, takesPlaces } from "../state/tabPlaces";
+import { freeClicked, freeRun, modeOffered, onBoard, placesUsed, placePoint as tabPoint, tabClicked, takesPlaces } from "../state/tabPlaces";
 import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
 import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
 import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
@@ -177,7 +177,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const used = useMemo(() => new Set(active && !isInlay(active.task) ? active.regionIds : []), [active]);
   const wood = stockColor(project);
   // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.
-  const placing = tabMode !== null && !arranging && active !== undefined && tabsPlaceable(active.task) ? tabMode : null;
+  const placing = tabMode !== null && !arranging && active !== undefined && modeOffered(active.task, tabMode) ? tabMode : null;
   // Each layer's line colour on this wood.
   const edges = useMemo(() => new Map(layersOf(design).map((layer) => [layer.id, edgeOn(layerColor(layer), wood)])), [design, wood]);
 
@@ -789,7 +789,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             ))}
             {(() => {
               const regions = new Map(design.regions.map((r) => [r.id, r]));
-              const { tabsAt, tabsFree } = placesOf(active.task);
+              // Only what the tabs use as they are set: by hand those placed, evenly the edges kept free.
+              const { tabsAt, tabsFree } = placesUsed(active.task);
               const picture = (region: DesignRegion, q: [number, number]) => {
                 const [x, y] = onBoard(design, region, q);
                 return `${x.toFixed(3)} ${(height - y).toFixed(3)}`;

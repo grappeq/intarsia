@@ -2,6 +2,8 @@
 // what it does, with its name under it.
 
 import type { ReactNode } from "react";
+import type { HelpTopic } from "./help";
+import { HelpTip } from "./HelpTip";
 
 export interface PictureOption<T extends string> {
   value: T;
@@ -11,10 +13,13 @@ export interface PictureOption<T extends string> {
   off?: string;
 }
 
-export function PictureChoice<T extends string>(props: { label: string; value: T; options: PictureOption<T>[]; onChange: (value: T) => void; hint?: ReactNode }) {
+export function PictureChoice<T extends string>(props: { label: string; value: T; options: PictureOption<T>[]; onChange: (value: T) => void; hint?: ReactNode; help?: HelpTopic }) {
   return (
     <div className="field">
-      <span className="field-label">{props.label}</span>
+      <span className="field-label">
+        {props.label}
+        {props.help && <HelpTip topic={props.help} />}
+      </span>
       <div className="pictures" role="radiogroup" aria-label={props.label}>
         {props.options.map((option) => (
           <button
@@ -179,6 +184,36 @@ export const CONTOUR_PICTURES = {
       <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="14" y="9" width="28" height="22" rx="3" />
       <rect className="pic-line" x="14" y="9" width="28" height="22" rx="3" />
+    </Frame>
+  ),
+};
+
+/** The cut round a part seen from above, and the tabs left across it: none, four spaced evenly, or three put by hand where wanted. */
+export const TABS_PICTURES = {
+  none: (
+    <Frame>
+      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-slot" x="12" y="8" width="32" height="24" rx="4" />
+    </Frame>
+  ),
+  evenly: (
+    <Frame>
+      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-slot" x="12" y="8" width="32" height="24" rx="4" />
+      <rect className="pic-tab" x="26" y="5" width="4" height="6" />
+      <rect className="pic-tab" x="26" y="29" width="4" height="6" />
+      <rect className="pic-tab" x="9" y="18" width="6" height="4" />
+      <rect className="pic-tab" x="41" y="18" width="6" height="4" />
+    </Frame>
+  ),
+  hand: (
+    <Frame>
+      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-slot" x="12" y="8" width="32" height="24" rx="4" />
+      <rect className="pic-tab" x="17" y="5" width="4" height="6" />
+      <rect className="pic-tab" x="41" y="24" width="6" height="4" />
+      <rect className="pic-tab" x="33" y="29" width="4" height="6" />
+      <path className="pic-pointer" d="M37 9.5V19l2.6-2.4 1.9 4 1.6-.8-1.9-3.9h3.5z" />
     </Frame>
   ),
 };

@@ -6,7 +6,7 @@
 // the order, and a model's shapes are written anew: what follows them here.
 // Free of the window, so that it can be tested.
 
-import type { BuiltTab, Design, DesignRegion, Project, Ring, Step, TabAt, TabFree, Task } from "../core/types";
+import type { BuiltTab, Design, DesignRegion, Project, Ring, Step, TabAt, TabFree, TabsBy, Task } from "../core/types";
 import { carrying, sameStanding } from "../model/features";
 import { heldByPart, mirrorShapes } from "./arrange";
 
@@ -24,6 +24,81 @@ export function takesPlaces(task: Task): boolean {
 /** Whether a click on the drawing can place a step's tabs: it takes places, and its tabs are on. */
 export function tabsPlaceable(task: Task): boolean {
   return takesPlaces(task) && (task as { tabs?: boolean }).tabs === true;
+}
+
+/**
+ * The three ways a step's tabs are set, as the tiles of its Tabs section name them: none; evenly, worked out along each outline
+ * from the tab spacing and kept off the edges kept free; or by hand, only those placed.
+ */
+export type TabsWay = "none" | "evenly" | "hand";
+
+/**
+ * How a step's tabs are set while it has them, as it is cut: "hand" only for a step that takes places and is set so, else "spacing".
+ * A flat inlay set by hand and then made one plug on a backer keeps "hand" in its task, and is cut evenly.
+ */
+export function tabsByUsed(task: Task): TabsBy {
+  return (task as { tabsBy?: TabsBy }).tabsBy === "hand" && takesPlaces(task) ? "hand" : "spacing";
+}
+
+/** How a step's tabs are set. A plug's blank and a V-carve inlay's take theirs evenly; so does any step without `tabsBy` "hand". */
+export function tabsWay(task: Task): TabsWay {
+  if ((task as { tabs?: boolean }).tabs !== true) return "none";
+  return tabsByUsed(task) === "hand" ? "hand" : "evenly";
+}
+
+/** What a step's Tabs section shows: the tiles, the one chosen, and under them what that one needs. */
+export interface TabsShown {
+  ways: TabsWay[];
+  chosen: TabsWay;
+  /** The tabs' width and thickness. */
+  size: boolean;
+  /** Their spacing, beside the size. */
+  spacing: boolean;
+  /** What is set on the drawing: "Place a tab" or "Keep an edge free", what is set, Clear, and by hand "Start from the even ones". */
+  places: boolean;
+  /** "A V-bit leaves no tabs." */
+  vbit: boolean;
+}
+
+/**
+ * What a step's Tabs section shows. A step that takes places, a contour (tied to a model or not) or loose inserts, has the three
+ * tiles, and under the one chosen its size and what it sets on the drawing. A plug's blank has None and Evenly. A contour cut with a
+ * V-bit leaves no tabs: None and Evenly, so that tabs left on can be turned off, and the warning while they are on; nothing else.
+ */
+export function tabsShown(task: Task, vbit = false): TabsShown {
+  const way = tabsWay(task);
+  if (vbit) {
+    const chosen = way === "none" ? "none" : "evenly";
+    return { ways: ["none", "evenly"], chosen, size: false, spacing: false, places: false, vbit: chosen !== "none" };
+  }
+  const places = takesPlaces(task);
+  return {
+    ways: places ? ["none", "evenly", "hand"] : ["none", "evenly"],
+    chosen: way,
+    size: way !== "none",
+    spacing: way === "evenly",
+    places: places && way !== "none",
+    vbit: false,
+  };
+}
+
+/**
+ * The task with its tabs set as a tile says: None turns them off; Evenly and By hand turn them on, worked out or only those placed.
+ * What is placed and what is kept free stay in the task whichever is chosen, so that going back loses nothing. A task without tabs
+ * is given back as it is; one that cannot be placed on is never put by hand.
+ */
+export function withTabsWay(task: Task, way: TabsWay): Task {
+  if (!("tabs" in task)) return task;
+  if (way === "none") return { ...task, tabs: false } as Task;
+  if (task.type !== "contour" && task.type !== "flat") return { ...task, tabs: true } as Task;
+  const { tabsBy: _by, ...rest } = task;
+  return { ...rest, tabs: true, ...(way === "hand" && takesPlaces(task) ? { tabsBy: "hand" as const } : {}) } as Task;
+}
+
+/** Whether a mode of the drawing sets anything of the step's tabs as they are set: placing only by hand, keeping edges free only evenly. */
+export function modeOffered(task: Task, mode: "place" | "free"): boolean {
+  if (!tabsPlaceable(task)) return false;
+  return tabsWay(task) === (mode === "place" ? "hand" : "evenly");
 }
 
 /**
@@ -47,6 +122,20 @@ export function freeRun(region: Outline, free: Pick<TabFree, "from" | "to">): Pt
 export function placesOf(task: Task): { tabsAt: TabAt[]; tabsFree: TabFree[] } {
   if (task.type !== "contour" && task.type !== "flat") return { tabsAt: [], tabsFree: [] };
   return { tabsAt: task.tabsAt ?? [], tabsFree: task.tabsFree ?? [] };
+}
+
+/** What of a step's places its tabs use as they are set: by hand those placed, evenly the edges kept free, none without tabs. */
+export function placesUsed(task: Task): { tabsAt: TabAt[]; tabsFree: TabFree[] } {
+  const { tabsAt, tabsFree } = placesOf(task);
+  const way = tabsWay(task);
+  return { tabsAt: way === "hand" ? tabsAt : [], tabsFree: way === "evenly" ? tabsFree : [] };
+}
+
+/** The task without the places its tabs use as they are set (`placesUsed`): Clear. The others are kept. */
+export function withUsedCleared(task: Task): Task {
+  const { tabsAt, tabsFree } = placesOf(task);
+  const way = tabsWay(task);
+  return withPlaces(task, way === "hand" ? [] : tabsAt, way === "evenly" ? [] : tabsFree);
 }
 
 /** Whether a step has any places set. */
@@ -474,9 +563,9 @@ export function stepOutlines(design: Design, step: Pick<Step, "regionIds">): Des
   return design.regions.filter((r) => has.has(r.id) && !r.open && r.outer.length >= 2 && !r.feature?.lost);
 }
 
-/** What a step's places come to, as a short report: "2 placed, 1 edge free"; empty for none. */
+/** What a step's places come to as its tabs are set, as a short report: "2 placed" by hand, "1 edge free" evenly; empty for none. */
 export function placesWords(task: Task): string {
-  const { tabsAt, tabsFree } = placesOf(task);
+  const { tabsAt, tabsFree } = placesUsed(task);
   return [
     ...(tabsAt.length > 0 ? [`${tabsAt.length} placed`] : []),
     ...(tabsFree.length > 0 ? [`${tabsFree.length} edge${tabsFree.length === 1 ? "" : "s"} free`] : []),
@@ -490,4 +579,77 @@ export function placesWords(task: Task): string {
 export function escapeOnMode(key: string, target: Pick<Element, "closest"> | null): "end" | "share" | "pass" {
   if (key !== "Escape") return "pass";
   return target?.closest("input, select, textarea") ? "share" : "end";
+}
+
+/** The part of a step whose file cuts round its shapes' outlines with tabs: a contour's own file, a flat inlay's inserts. */
+export function tabbedPart(task: Task): "pocket" | "plug" {
+  return task.type === "flat" ? "plug" : "pocket";
+}
+
+/** The project with the step's tabs set evenly, as "Start from the even ones" builds it. */
+export function asEvenly(project: Project, stepId: string): Project {
+  return { ...project, steps: project.steps.map((step) => (step.id === stepId ? { ...step, task: withTabsWay(step.task, "evenly") } : step)) };
+}
+
+/**
+ * The places on a step's outlines of the tabs a file leaves: each at the point of an outline of the step's shapes nearest the
+ * tab's middle, as an agent's { x, y } is placed. A place that two tabs come to is one.
+ */
+export function placesOfTabs(design: Design, step: Pick<Step, "regionIds">, tabs: readonly Pick<BuiltTab, "at">[]): TabAt[] {
+  const outlines = stepOutlines(design, step);
+  const out: TabAt[] = [];
+  for (const tab of tabs) {
+    const near = nearestPlace(design, outlines, tab.at);
+    if (near && !out.some((t) => t.shape === near.shape && t.at === near.at)) out.push({ shape: near.shape, at: near.at });
+  }
+  return out;
+}
+
+/**
+ * The project with the places "Start from the even ones" came to put on a step, while the step is there and its tabs are still set
+ * by hand when they come; else the project as it is. What it keeps free stays.
+ */
+export function withEvenStart(project: Project, stepId: string, tabsAt: TabAt[]): Project {
+  const step = project.steps.find((j) => j.id === stepId);
+  if (!step || tabsWay(step.task) !== "hand") return project;
+  return { ...project, steps: project.steps.map((j) => (j.id === stepId ? { ...j, task: withPlaces(j.task, tabsAt, placesOf(j.task).tabsFree) } : j)) };
+}
+
+/** "Start from the even ones" as last pressed: on which step, its tabs set which way, whether it is still working, and why it failed. */
+export interface EvenPress {
+  stepId: string;
+  way: TabsWay;
+  busy: boolean;
+  failed?: string;
+}
+
+/** What of the last press of "Start from the even ones" shows on a step as its tabs are set now: nothing once either has changed. */
+export function evenShown(press: EvenPress | null, stepId: string, way: TabsWay): { busy: boolean; failed: string | null } {
+  if (!press || press.stepId !== stepId || press.way !== way) return { busy: false, failed: null };
+  return { busy: press.busy, failed: press.failed ?? null };
+}
+
+/** What "Start from the even ones" came to: the places to put, or why there are none, in a short line. */
+export type EvenStart = { tabsAt: TabAt[] } | { failed: string };
+
+/**
+ * "Start from the even ones": the tabs the step gets evenly, kept off its edges kept free, as places to put by hand. They are the
+ * core's: the step is built, by `build`, as it would be evenly, and each tab it leaves is put at the nearest point of an outline.
+ */
+export async function startFromEven(
+  project: Project,
+  step: Step,
+  build: (project: Project, stepId: string, part: "pocket" | "plug") => Promise<{ built: { tabs?: BuiltTab[] } }>,
+): Promise<EvenStart> {
+  if (!project.design || !takesPlaces(step.task)) return { failed: "No outlines to place on." };
+  let tabs: BuiltTab[];
+  try {
+    tabs = (await build(asEvenly(project, step.id), step.id, tabbedPart(step.task))).built.tabs ?? [];
+  } catch (e) {
+    // The core's first reason, such as a tool too short for the cut: what to mend is in it.
+    const reason = (e instanceof Error ? e.message : String(e ?? "")).split("\n")[0].trim();
+    return { failed: reason ? `Could not work them out: ${reason}` : "Could not work them out." };
+  }
+  const tabsAt = placesOfTabs(project.design, step, tabs);
+  return tabsAt.length > 0 ? { tabsAt } : { failed: "Evenly leaves no tabs." };
 }

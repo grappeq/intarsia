@@ -1,5 +1,5 @@
-// The clearances and tabs, as three groups of fields. Used for one inlay in
-// the design panel and for the defaults in the settings.
+// The clearances and the size of the tabs, as groups of fields, for a step in
+// the design panel.
 
 import type { Setup } from "../core/types";
 import { SETUP_LIMITS } from "../state/model";
@@ -39,12 +39,11 @@ export function HeightFields({ setup, onChange }: Props) {
   );
 }
 
-/** The tabs that hold a part to its board while it is cut out. */
-export function TabFields({ setup, onChange }: Props) {
+/** The size of the tabs that hold a part to its board while it is cut out, in a step's Tabs; with `spacing`, how often they come. */
+export function TabFields({ setup, onChange, spacing = true }: Props & { spacing?: boolean }) {
   const field = (key: "tabWidth" | "tabSpacing" | "tabThickness", label: string) => (
     <NumberField
       label={label}
-      help={key === "tabWidth" ? "tabs" : undefined}
       unit="mm"
       min={SETUP_LIMITS[key][0]}
       max={SETUP_LIMITS[key][1]}
@@ -54,9 +53,9 @@ export function TabFields({ setup, onChange }: Props) {
   );
   return (
     <div className="row setup-row">
-      {field("tabWidth", "Tab width")}
-      {field("tabSpacing", "Tab spacing")}
-      {field("tabThickness", "Tab thickness")}
+      {field("tabWidth", "Width")}
+      {field("tabThickness", "Thickness")}
+      {spacing && field("tabSpacing", "Spacing")}
     </div>
   );
 }

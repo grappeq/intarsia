@@ -44,13 +44,13 @@ type Described = { tabsAt?: { shape: number; at: number; x: number; y: number }[
 describe("step_add and step_update take tabs placed", () => {
   it("as a shape and a place on its outline, stored as given", async () => {
     const host = app();
-    const step = await contour(host, { tabsAt: [{ shape: 0, at: 0.5 }, { shape: 1, at: 2.25 }] });
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ shape: 0, at: 0.5 }, { shape: 1, at: 2.25 }] });
     expect(placesOf(step.task).tabsAt).toEqual([{ shape: 0, at: 0.5 }, { shape: 1, at: 2.25 }]);
   });
 
   it("as a point on the stock, put at the nearest point of an outline of the step's shapes", async () => {
     const host = app();
-    const step = await contour(host, { tabsAt: [{ x: 20, y: 8 }, { x: 31, y: 25 }] });
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ x: 20, y: 8 }, { x: 31, y: 25 }] });
     expect(placesOf(step.task).tabsAt).toEqual([{ shape: 0, at: 0.5 }, { shape: 0, at: 1.75 }]);
   });
 
@@ -77,7 +77,8 @@ describe("step_add and step_update take tabs placed", () => {
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0, 2], task: { tabsAt: [{ shape: 2, at: 0.5 }] } })).toBe("task.tabsAt[0].shape: shape 2 is an open line, which takes no tabs.");
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0, 2], task: { tabsFree: [{ shape: 2, from: 0, to: 1 }] } })).toBe("task.tabsFree[0].shape: shape 2 is an open line, which takes no tabs.");
     // On the line, 4 mm from the square: put on the square.
-    await runCommand("step_add", { type: "contour", shapeIds: [0, 2], task: { tabsAt: [{ x: 20, y: 34 }], tabsFree: [{ x: 20, y: 34 }] } }, host);
+    await runCommand("step_add", { type: "contour", shapeIds: [0, 2], task: { tabsBy: "hand", tabsAt: [{ x: 20, y: 34 }] } }, host);
+    await runCommand("step_update", { id: host.now().project.steps[0].id, task: { tabsBy: "spacing", tabsFree: [{ x: 20, y: 34 }] } }, host);
     expect(placesOf(host.now().project.steps[0].task)).toEqual({ tabsAt: [{ shape: 0, at: 2.5 }], tabsFree: [{ shape: 0, from: 2, to: 3 }] });
     // Beside the line, far from the square: refused.
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0, 2], task: { tabsAt: [{ x: 20, y: 37 }] } })).toMatch(/is 7 mm from the nearest outline of the step's shapes \(shape 0\)/);
@@ -96,7 +97,7 @@ describe("step_add and step_update take tabs placed", () => {
 
   it("on a flat inlay of loose inserts", async () => {
     const host = app();
-    await runCommand("step_add", { type: "flat", shapeIds: [1], task: { tabsAt: [{ x: 60, y: 9 }] } }, host);
+    await runCommand("step_add", { type: "flat", shapeIds: [1], task: { tabsBy: "hand", tabsAt: [{ x: 60, y: 9 }] } }, host);
     expect(placesOf(host.now().project.steps[0].task).tabsAt).toEqual([{ shape: 1, at: 0.5 }]);
   });
 
@@ -108,8 +109,9 @@ describe("step_add and step_update take tabs placed", () => {
 
   it("a list given replaces the one there; [] or null clears it, and the other list stays", async () => {
     const host = app();
-    const step = await contour(host, { tabsAt: [{ shape: 0, at: 1 }], tabsFree: [{ shape: 1, from: 0, to: 1 }] });
-    await runCommand("step_update", { id: step.id, task: { tabsAt: [{ shape: 1, at: 2 }] } }, host);
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ shape: 0, at: 1 }] });
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "spacing", tabsFree: [{ shape: 1, from: 0, to: 1 }] } }, host);
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "hand", tabsAt: [{ shape: 1, at: 2 }] } }, host);
     expect(placesOf(host.now().project.steps[0].task)).toEqual({ tabsAt: [{ shape: 1, at: 2 }], tabsFree: [{ shape: 1, from: 0, to: 1 }] });
     await runCommand("step_update", { id: step.id, task: { tabsAt: [] } }, host);
     expect("tabsAt" in host.now().project.steps[0].task).toBe(false);
@@ -120,13 +122,13 @@ describe("step_add and step_update take tabs placed", () => {
   it("are read against the shapes named in the same call", async () => {
     const host = app();
     const step = await contour(host);
-    await runCommand("step_update", { id: step.id, shapeIds: [1], task: { tabsAt: [{ x: 60, y: 8 }] } }, host);
+    await runCommand("step_update", { id: step.id, shapeIds: [1], task: { tabsBy: "hand", tabsAt: [{ x: 60, y: 8 }] } }, host);
     expect(placesOf(host.now().project.steps[0].task).tabsAt).toEqual([{ shape: 1, at: 0.5 }]);
   });
 
   it("go when their shape is taken out of the step", async () => {
     const host = app();
-    const step = await contour(host, { tabsAt: [{ shape: 0, at: 1 }, { shape: 1, at: 1 }] });
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ shape: 0, at: 1 }, { shape: 1, at: 1 }] });
     await runCommand("step_update", { id: step.id, shapeIds: [1] }, host);
     expect(placesOf(host.now().project.steps[0].task).tabsAt).toEqual([{ shape: 1, at: 1 }]);
   });
@@ -148,7 +150,8 @@ describe("step_add and step_update take edges kept free", () => {
 describe("project_get gives them back", () => {
   it("with the x, y of each tab and of both ends of each free stretch", async () => {
     const host = app();
-    await contour(host, { tabsAt: [{ shape: 0, at: 0.5 }], tabsFree: [{ shape: 1, from: 0, to: 1 }] });
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ shape: 0, at: 0.5 }] });
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "spacing", tabsFree: [{ shape: 1, from: 0, to: 1 }] } }, host);
     const got = (await runCommand("project_get", {}, host)) as { steps: Described[] };
     expect(got.steps[0].tabsAt).toEqual([{ shape: 0, at: 0.5, x: 20, y: 10 }]);
     expect(got.steps[0].tabsFree).toEqual([{ shape: 1, from: 0, to: 1, fromPoint: { x: 50, y: 10 }, toPoint: { x: 70, y: 10 } }]);
@@ -186,11 +189,17 @@ describe("step_settings names them", () => {
     const answer = (await runCommand("step_settings", {}, app())) as { types: { type: string; optional: string[]; settings: Record<string, string> }[] };
     for (const type of ["contour", "flat"]) {
       const one = answer.types.find((t) => t.type === type)!;
-      expect(one.optional).toEqual(expect.arrayContaining(["tabsAt", "tabsFree"]));
+      expect(one.optional).toEqual(expect.arrayContaining(["tabsBy", "tabsAt", "tabsFree"]));
       expect(one.settings.tabsAt).toMatch(/3\.25 is a quarter of the way along the fourth edge/);
       expect(one.settings.tabsAt).toMatch(/\{ x, y \}/);
-      expect(one.settings.tabsAt).toMatch(/always stands/);
+      expect(one.settings.tabsAt).toMatch(/the only tabs while tabsBy is "hand"/);
       expect(one.settings.tabsFree).toMatch(/moves off a free stretch/);
+      expect(one.settings.tabsBy).toMatch(/"spacing" \(default\)/);
+      expect(one.settings.tabsBy).toMatch(/"hand": only the tabs of tabsAt/);
+      // What is refused is what a call gives; what is kept stays.
+      expect(one.settings.tabsAt).toMatch(/A call that gives a list that is not empty is refused unless tabsBy is "hand" after that call; a list already kept is left as it is/);
+      expect(one.settings.tabsFree).toMatch(/A call that gives a list that is not empty is refused if tabsBy is "hand" after that call; a list already kept is left as it is/);
+      expect(one.settings.tabsBy).toMatch(/a call that gives it "hand" is refused, and "hand" kept from before it was put on a backer is left in the task, not used/);
     }
     expect(answer.types.find((t) => t.type === "pocket")!.optional).not.toContain("tabsAt");
   });
@@ -199,7 +208,8 @@ describe("step_settings names them", () => {
 describe("shapes_mirror", () => {
   it("rewrites the places on the shapes mirrored, and history_undo puts both back", async () => {
     const host = app();
-    await contour(host, { tabsAt: [{ shape: 0, at: 0.25 }, { shape: 1, at: 1 }], tabsFree: [{ shape: 0, from: 1, to: 2 }] });
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ shape: 0, at: 0.25 }, { shape: 1, at: 1 }] });
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "spacing", tabsFree: [{ shape: 0, from: 1, to: 2 }] } }, host);
     const before = host.now().project;
     await runCommand("shapes_mirror", { ids: [0], axis: "x" }, host);
     expect(placesOf(host.now().project.steps[0].task)).toEqual({ tabsAt: [{ shape: 0, at: 2.75 }, { shape: 1, at: 1 }], tabsFree: [{ shape: 0, from: 1, to: 2 }] });
@@ -217,7 +227,7 @@ describe("history_undo", () => {
     const host = app();
     const step = await contour(host);
     await runCommand("shapes_move", { ids: [0], dx: 5, dy: 0 }, host);
-    await runCommand("step_update", { id: step.id, task: { tabsAt: [{ shape: 0, at: 0.5 }] } }, host);
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "hand", tabsAt: [{ shape: 0, at: 0.5 }] } }, host);
     await runCommand("history_undo", {}, host);
     expect(host.now().project.design!.regions[0].outer[0]).toEqual([10, 10]);
     expect(placesOf(host.now().project.steps[0].task).tabsAt).toEqual([{ shape: 0, at: 0.5 }]);
@@ -225,10 +235,97 @@ describe("history_undo", () => {
 
   it("of a mirroring puts back the places it rewrote, and keeps those set since on another shape", async () => {
     const host = app();
-    const step = await contour(host, { tabsAt: [{ shape: 0, at: 0.25 }] });
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ shape: 0, at: 0.25 }] });
     await runCommand("shapes_mirror", { ids: [0], axis: "x" }, host);
     await runCommand("step_update", { id: step.id, task: { tabsAt: [{ shape: 0, at: 2.75 }, { shape: 1, at: 1 }] } }, host);
     await runCommand("history_undo", {}, host);
     expect(placesOf(host.now().project.steps[0].task).tabsAt).toEqual([{ shape: 0, at: 0.25 }, { shape: 1, at: 1 }]);
+  });
+});
+
+describe("tabsBy", () => {
+  it("is taken by step_add and step_update, \"spacing\" left out of the task as in the file, \"hand\" kept", async () => {
+    const host = app();
+    const step = await contour(host, { tabsBy: "hand" });
+    expect(step.task).toMatchObject({ tabs: true, tabsBy: "hand" });
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "spacing" } }, host);
+    expect("tabsBy" in host.now().project.steps[0].task).toBe(false);
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "hand" } }, host);
+    await runCommand("step_update", { id: step.id, task: { tabsBy: null } }, host);
+    expect("tabsBy" in host.now().project.steps[0].task).toBe(false);
+    await runCommand("step_add", { type: "flat", shapeIds: [1], task: { tabsBy: "hand" } }, host);
+    expect(host.now().project.steps.at(-1)!.task).toMatchObject({ tabsBy: "hand" });
+  });
+
+  it("refuses tabs placed unless by hand, and edges kept free by hand, saying what to set", async () => {
+    const host = app();
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: [{ shape: 0, at: 1 }] } })).toBe('task.tabsAt places tabs by hand: give task.tabsBy "hand" with it.');
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsBy: "hand", tabsFree: [{ shape: 0, from: 0, to: 1 }] } })).toBe(
+      'task.tabsFree keeps edges free of tabs worked out, and the tabs are put by hand: give task.tabsBy "spacing" with it.',
+    );
+    // By what the step has after the call: set by hand before, places are taken alone; set back, they are refused.
+    const step = await contour(host, { tabsBy: "hand" });
+    await runCommand("step_update", { id: step.id, task: { tabsAt: [{ shape: 0, at: 1 }] } }, host);
+    expect(placesOf(host.now().project.steps.at(-1)!.task).tabsAt).toEqual([{ shape: 0, at: 1 }]);
+    expect(await refused(host, "step_update", { id: step.id, task: { tabsBy: "spacing", tabsAt: [{ shape: 0, at: 2 }] } })).toMatch(/give task\.tabsBy "hand"/);
+    expect(await refused(host, "step_update", { id: step.id, task: { tabsFree: [{ shape: 0, from: 0, to: 1 }] } })).toMatch(/give task\.tabsBy "spacing"/);
+    // Empty lists clear, whichever way.
+    await runCommand("step_update", { id: step.id, task: { tabsFree: [] } }, host);
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "spacing", tabsAt: [] } }, host);
+    expect("tabsAt" in host.now().project.steps.at(-1)!.task).toBe(false);
+    // Switching the way keeps the places.
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "hand", tabsAt: [{ shape: 0, at: 1 }] } }, host);
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "spacing" } }, host);
+    expect(placesOf(host.now().project.steps.at(-1)!.task).tabsAt).toEqual([{ shape: 0, at: 1 }]);
+  });
+
+  it("refuses a value that is none of the two, and by hand on a plug on a backer", async () => {
+    const host = app();
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsBy: "even" } })).toBe('task.tabsBy must be "spacing" or "hand".');
+    expect(await refused(host, "step_add", { type: "flat", shapeIds: [0], task: { insertStyle: "backer", tabsBy: "hand" } })).toMatch(/^task\.tabsBy "hand" is for loose inserts/);
+    expect(await refused(host, "step_add", { type: "pocket", shapeIds: [0], task: { tabsBy: "hand" } })).toMatch(/^task\.tabsBy is not a setting of a pocket/);
+  });
+
+  it("is given by project_get for a contour and a flat inlay, \"spacing\" where the task leaves it out", async () => {
+    const host = app();
+    const step = await contour(host);
+    await runCommand("step_add", { type: "pocket", shapeIds: [1] }, host);
+    let got = (await runCommand("project_get", {}, host)) as { steps: { tabsBy?: string }[] };
+    expect(got.steps[0].tabsBy).toBe("spacing");
+    expect(got.steps[1]).not.toHaveProperty("tabsBy");
+    await runCommand("step_update", { id: step.id, task: { tabsBy: "hand" } }, host);
+    got = (await runCommand("project_get", {}, host)) as { steps: { tabsBy?: string }[] };
+    expect(got.steps[0].tabsBy).toBe("hand");
+  });
+
+  it("of a flat inlay set by hand and since made on a backer: given as spacing, and kept by later calls that do not give it", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "flat", shapeIds: [1], task: { tabsBy: "hand" } }, host);
+    const id = host.now().project.steps[0].id;
+    await runCommand("step_update", { id, task: { insertStyle: "backer" } }, host);
+    expect(host.now().project.steps[0].task).toMatchObject({ insertStyle: "backer", tabsBy: "hand" });
+    const got = (await runCommand("project_get", {}, host)) as { steps: { tabsBy?: string }[] };
+    // Cut evenly, as the page has it.
+    expect(got.steps[0].tabsBy).toBe("spacing");
+    // A call with a task that does not give tabsBy is not refused for the one kept.
+    await runCommand("step_update", { id, task: { pocketDepth: 2.5 } }, host);
+    expect(host.now().project.steps[0].task).toMatchObject({ pocketDepth: 2.5 });
+    // One that gives "hand" still is.
+    expect(await refused(host, "step_update", { id, task: { tabsBy: "hand" } })).toMatch(/^task\.tabsBy "hand" is for loose inserts/);
+    // Made loose again, it is by hand.
+    await runCommand("step_update", { id, task: { insertStyle: "loose" } }, host);
+    const again = (await runCommand("project_get", {}, host)) as { steps: { tabsBy?: string }[] };
+    expect(again.steps[0].tabsBy).toBe("hand");
+  });
+
+  it("by hand on a contour tied to a model's shapes is taken, as on drawn ones", async () => {
+    const host = app();
+    const design = host.now().project.design!;
+    const model = { id: 1, fingerprint: "a".repeat(64), name: "part.step", up: "+z" as const, at: [0, 40] as [number, number], size: [40, 40, 12] as [number, number, number] };
+    const tiedShape = { id: 7, outer: [[10, 50], [30, 50], [30, 70], [10, 70]] as [number, number][], holes: [], feature: { model: 1, key: "o", kind: "outline" as const, floor: 0 } };
+    await host.apply({ type: "updateProject", update: (p) => ({ ...p, design: { ...design, models: [model], regions: [...design.regions, tiedShape] } }) });
+    await runCommand("step_add", { type: "contour", shapeIds: [7], task: { tabsBy: "hand", tabsAt: [{ x: 20, y: 49 }] } }, host);
+    const step = host.now().project.steps.at(-1)!;
+    expect(step.task).toMatchObject({ tabsBy: "hand", tabsAt: [{ shape: 7, at: 0.5 }] });
   });
 });

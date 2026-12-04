@@ -78,8 +78,11 @@ pub struct ProfileReport {
     /// and those worked out was nowhere as wide as the tool.
     pub crowded: usize,
     /// Outlines left without tabs as stretches kept free took all those
-    /// worked out, and none were put on them.
+    /// worked out.
     pub kept_free: usize,
+    /// Outlines left without tabs as they are put by hand, and none was put
+    /// on them.
+    pub unplaced: usize,
     /// Of each part: it has no tabs, and only as its outlines are too short
     /// for them.
     pub short: Vec<bool>,
@@ -95,11 +98,15 @@ pub struct ProfileReport {
     pub gone: usize,
 }
 
-/// Tabs put where they are wanted, and stretches of the outlines kept free
+/// Tabs put where they are wanted, or stretches of the outlines kept free
 /// of those worked out, in the coordinates of the tracks: see
 /// [`follow_with`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Placed {
+    /// The tabs are put by hand: those of `at` are the only ones, and `free`
+    /// is not used. Else they are worked out, kept off `free`, and `at` is
+    /// not used.
+    pub by_hand: bool,
     /// Points on the parts' outlines where a tab is to stand.
     pub at: Vec<Point>,
     /// Runs of points along the parts' outlines, each from one end of a
@@ -108,8 +115,30 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// Tabs put by hand where they are wanted.
+    #[cfg(test)]
+    pub fn by_hand(at: Vec<Point>) -> Placed {
+        Placed {
+            by_hand: true,
+            at,
+            free: Vec::new(),
+        }
+    }
+
+    /// Tabs worked out, kept off these stretches.
+    #[cfg(test)]
+    pub fn kept_free(free: Vec<Vec<Point>>) -> Placed {
+        Placed {
+            by_hand: false,
+            at: Vec::new(),
+            free,
+        }
+    }
+
+    /// Nothing to change of the tabs worked out: not by hand, and nothing
+    /// kept free.
     pub fn is_empty(&self) -> bool {
-        self.at.is_empty() && self.free.is_empty()
+        !self.by_hand && self.free.is_empty()
     }
 }
 
@@ -187,20 +216,20 @@ pub fn follow(
     follow_with(path, parts, rough, p, &Placed::default())
 }
 
-/// [`follow`], with tabs put where they are wanted and stretches kept free
+/// [`follow`], with tabs put where they are wanted, or stretches kept free
 /// of those worked out, when tabs are asked for.
 ///
-/// Each point of `placed.at` goes to the one outline ring of the tracks
-/// nearest it, none further than the tool's diameter and a millimetre, and
-/// each run of `placed.free` to the one it lies along. An outline with
-/// neither is cut as by [`follow`]. On one with either, the tabs worked out
-/// as usual come first; one whose stretch touches a stretch kept free moves
-/// to just outside its nearer end, or goes where it cannot stand there; one
-/// nearer a placed tab than half the even gap between them goes, as the
-/// placed one stands in for it. The placed tabs always stand, two that
-/// overlap as one; any two with less than the tool's diameter between them
-/// are one too. Where that leaves the point the tool comes in at on a
-/// tab, it comes in at the next point of the ring clear of them with room
+/// By hand, each point of `placed.at` goes to the one outline ring of the
+/// tracks nearest it, none further than the tool's diameter and a
+/// millimetre, and those are the ring's only tabs: a ring with none put on
+/// it has none, also where it is too short for worked-out ones. Two that
+/// overlap are one. Worked out, each run of `placed.free` goes to the ring
+/// it lies along; a ring with none is cut as by [`follow`]. On one with
+/// any, a tab worked out as usual whose stretch touches a stretch kept free
+/// moves to just outside its nearer end, or goes where it cannot stand
+/// there. Either way, any two tabs with less than the tool's diameter
+/// between them are one. Where that leaves the point the tool comes in at on
+/// a tab, it comes in at the next point of the ring clear of them with room
 /// for its ramp behind, or else in the middle of the widest gap; where
 /// nothing between the tabs is as wide as the tool, the outline has none.
 pub fn follow_with(
@@ -214,7 +243,13 @@ pub fn follow_with(
     // What each outline ring takes of what was placed, by part and track.
     let mut mine: Vec<Vec<Placed>> = parts
         .iter()
-        .map(|part| vec![Placed::default(); part.len()])
+        .map(|part| {
+            let each = Placed {
+                by_hand: placed.by_hand,
+                ..Placed::default()
+            };
+            vec![each; part.len()]
+        })
         .collect();
     if p.tabs.is_some() && !placed.is_empty() {
         let reach = p.tool_diameter + PLACED_REACH;
@@ -229,13 +264,19 @@ pub fn follow_with(
                 .map(|(at, ring)| (*at, ring_distance(ring, q)))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
         };
-        for &q in &placed.at {
+        // By hand the tabs placed, else the stretches kept free.
+        let (at, free): (&[Point], &[Vec<Point>]) = if placed.by_hand {
+            (&placed.at, &[])
+        } else {
+            (&[], &placed.free)
+        };
+        for &q in at {
             match nearest(q) {
                 Some(((i, j), d)) if d <= reach => mine[i][j].at.push(q),
                 _ => report.placed_lost += 1,
             }
         }
-        for run in &placed.free {
+        for run in free {
             // The ring the run lies along on the whole; none if no point of
             // it comes within reach of it.
             let best = outlines
@@ -359,6 +400,7 @@ pub fn follow_with(
                         match plan.bare {
                             Some(Bare::Crowded) => report.crowded += 1,
                             Some(Bare::Free) => report.kept_free += 1,
+                            Some(Bare::Unplaced) => report.unplaced += 1,
                             _ => {}
                         }
                         if plan.bare != Some(Bare::Short) {
@@ -720,6 +762,70 @@ fn along_ring(stations: &[(Point, f64)], q: Point) -> (f64, f64) {
     best
 }
 
+/// How much nearer than the rest the nearest point of a ring may be to a
+/// place and the rest still be as near: the most a polyline that stands in
+/// for an arc comes inside it ([`crate::geom::offset::ARC_TOLERANCE`]), and
+/// a thousandth. mm.
+const EQUALLY_NEAR: f64 = crate::geom::offset::ARC_TOLERANCE + 0.001;
+
+/// Where along the ring, from its first station, a tab put at `q` stands:
+/// at the point of the ring nearest `q`, but where a stretch of the ring
+/// is all as near, within [`EQUALLY_NEAR`], in the middle of it. That is
+/// the arc a track goes round a corner of the outline with, `q` the corner,
+/// which would otherwise put the tab at one end of the arc or the other, as
+/// the polyline of the arc happens to fall. A place on a side is at the
+/// middle of a stretch as long on both sides of the nearest point: there.
+fn place_along(stations: &[(Point, f64)], q: Point) -> f64 {
+    let length = stations.last().map_or(0.0, |s| s.1);
+    let (best, d) = along_ring(stations, q);
+    if length <= 0.0 || !d.is_finite() {
+        return best;
+    }
+    let near = d + EQUALLY_NEAR;
+    // Of each piece of the ring, the stretch within `near` of q, in order
+    // along the ring, those that run on into one another joined.
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    for pair in stations.windows(2) {
+        let ((a, s0), (b, s1)) = (pair[0], pair[1]);
+        let len = s1 - s0;
+        if len <= 0.0 {
+            continue;
+        }
+        let (ux, uy) = ((b[0] - a[0]) / len, (b[1] - a[1]) / len);
+        // How far along the piece the foot of q is, and how far off it q.
+        let u = (q[0] - a[0]) * ux + (q[1] - a[1]) * uy;
+        let off = (q[0] - a[0]) * uy - (q[1] - a[1]) * ux;
+        let room = near * near - off * off;
+        if room < 0.0 {
+            continue;
+        }
+        let half = room.sqrt();
+        let (lo, hi) = ((u - half).max(0.0), (u + half).min(len));
+        if lo > hi {
+            continue;
+        }
+        let (lo, hi) = (s0 + lo, s0 + hi);
+        match runs.last_mut() {
+            Some(last) if lo <= last.1 + 1e-9 => last.1 = last.1.max(hi),
+            _ => runs.push((lo, hi)),
+        }
+    }
+    // One that runs on past the first station is one with the first.
+    if runs.len() > 1 && runs[0].0 <= 1e-9 && runs[runs.len() - 1].1 >= length - 1e-9 {
+        let first = runs.remove(0);
+        let last = runs.last_mut().expect("more than one");
+        last.1 = first.1 + length;
+    }
+    let mine = runs.iter().find(|r| {
+        (r.0 - 1e-9..=r.1 + 1e-9).contains(&best) || (r.0 - 1e-9..=r.1 + 1e-9).contains(&(best + length))
+    });
+    match mine {
+        // All the ring as near: a circle round q. Its nearest point.
+        Some(r) if r.1 - r.0 < length - 1e-6 => ((r.0 + r.1) / 2.0).rem_euclid(length),
+        _ => best,
+    }
+}
+
 /// The stretch of the ring a run of points lies along, as where it starts
 /// from the ring's first station and where it ends, further on by at most
 /// the ring's length: each point taken to the ring, and the short way round
@@ -769,19 +875,22 @@ fn apart(a: f64, b: f64, length: f64) -> f64 {
     d.min(length - d)
 }
 
-/// The tabs of an outline ring `length` long with tabs put by hand at the
-/// places `at` and stretches `free` kept free of those worked out, all along
-/// the ring from its first station: each tab from where it starts to where
-/// it ends, further on, the first in `0..length`, and whether it was put by
-/// hand. Not in order. True as well where the outline is left without tabs,
-/// as nothing between them was as wide as the tool.
-fn plan_tabs(
-    length: f64,
-    tool_diameter: f64,
-    tabs: Tabs,
-    at: &[f64],
-    free: &[(f64, f64)],
-) -> (Vec<(f64, f64, bool)>, bool) {
+/// What the tabs of an outline ring are planned from: see [`plan_tabs`].
+#[derive(Debug, Clone, Copy)]
+enum Ask<'a> {
+    /// Put by hand at these places along the ring: the only tabs.
+    Hand(&'a [f64]),
+    /// Worked out, kept off these stretches.
+    Even(&'a [(f64, f64)]),
+}
+
+/// The tabs of an outline ring `length` long, all along the ring from its
+/// first station: put by hand at places, or worked out and kept off
+/// stretches kept free ([`Ask`]). Each tab from where it starts to where it
+/// ends, further on, the first in `0..length`, and whether it was put by
+/// hand. In order. True as well where the outline is left without tabs, as
+/// nothing between them was as wide as the tool.
+fn plan_tabs(length: f64, tool_diameter: f64, tabs: Tabs, ask: Ask) -> (Vec<(f64, f64, bool)>, bool) {
     if length <= 0.0 {
         return (Vec::new(), false);
     }
@@ -790,61 +899,57 @@ fn plan_tabs(
         let a = (centre - stretch / 2.0).rem_euclid(length);
         (a, a + stretch)
     };
-    // Placed tabs, those that overlap as one.
-    let mut alone: Vec<(f64, f64)> = at.iter().map(|&s| from(s)).collect();
-    alone.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut placed: Vec<(f64, f64)> = Vec::new();
-    for tab in alone {
-        match placed.last_mut() {
-            Some(last) if tab.0 <= last.1 => last.1 = last.1.max(tab.1),
-            _ => placed.push(tab),
-        }
-    }
-    // The last may run round over the first.
-    while placed.len() > 1 && placed[placed.len() - 1].1 - length >= placed[0].0 {
-        let first = placed.remove(0);
-        let last = placed.last_mut().expect("more than one");
-        last.1 = last.1.max(first.1 + length);
-    }
-    if placed.iter().any(|t| t.1 - t.0 >= length - tool_diameter) {
-        return (Vec::new(), true);
-    }
-
-    // Those worked out, kept off the stretches kept free and away from
-    // those placed.
-    let worked = tab_stretches(length, tool_diameter, tabs);
-    let gap = length / worked.len().max(1) as f64;
-    let mut kept: Vec<(f64, f64)> = Vec::new();
-    for &(a, b) in &worked {
-        let mut tab = (a, b);
-        if let Some(&(f0, f1)) = free.iter().find(|f| overlap(tab, **f, length)) {
-            if f1 - f0 >= length - 1e-9 {
-                continue;
+    let mut all: Vec<(f64, f64, bool)> = match ask {
+        Ask::Hand(at) => {
+            // Those that overlap as one.
+            let mut alone: Vec<(f64, f64)> = at.iter().map(|&s| from(s)).collect();
+            alone.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut placed: Vec<(f64, f64)> = Vec::new();
+            for tab in alone {
+                match placed.last_mut() {
+                    Some(last) if tab.0 <= last.1 => last.1 = last.1.max(tab.1),
+                    _ => placed.push(tab),
+                }
             }
-            let centre = (a + b) / 2.0;
-            tab = if apart(centre, f0, length) <= apart(centre, f1, length) {
-                from(f0 - stretch / 2.0)
-            } else {
-                from(f1 + stretch / 2.0)
-            };
-            if free.iter().any(|f| overlap(tab, *f, length)) {
-                continue;
+            // The last may run round over the first.
+            while placed.len() > 1 && placed[placed.len() - 1].1 - length >= placed[0].0 {
+                let first = placed.remove(0);
+                let last = placed.last_mut().expect("more than one");
+                last.1 = last.1.max(first.1 + length);
             }
+            if placed.iter().any(|t| t.1 - t.0 >= length - tool_diameter) {
+                return (Vec::new(), true);
+            }
+            placed.into_iter().map(|(a, b)| (a, b, true)).collect()
         }
-        let centre = (tab.0 + tab.1) / 2.0;
-        if at.iter().any(|&s| apart(centre, s, length) < gap / 2.0)
-            || placed.iter().chain(&kept).any(|t| overlap(tab, *t, length))
-        {
-            continue;
+        Ask::Even(free) => {
+            // Each moved off the stretches kept free, to just outside the
+            // nearer end, or left out where it cannot stand there.
+            let mut kept: Vec<(f64, f64)> = Vec::new();
+            for (a, b) in tab_stretches(length, tool_diameter, tabs) {
+                let mut tab = (a, b);
+                if let Some(&(f0, f1)) = free.iter().find(|f| overlap(tab, **f, length)) {
+                    if f1 - f0 >= length - 1e-9 {
+                        continue;
+                    }
+                    let centre = (a + b) / 2.0;
+                    tab = if apart(centre, f0, length) <= apart(centre, f1, length) {
+                        from(f0 - stretch / 2.0)
+                    } else {
+                        from(f1 + stretch / 2.0)
+                    };
+                    if free.iter().any(|f| overlap(tab, *f, length)) {
+                        continue;
+                    }
+                }
+                if kept.iter().any(|t| overlap(tab, *t, length)) {
+                    continue;
+                }
+                kept.push(tab);
+            }
+            kept.into_iter().map(|(a, b)| (a, b, false)).collect()
         }
-        kept.push(tab);
-    }
-
-    let mut all: Vec<(f64, f64, bool)> = placed
-        .iter()
-        .map(|&(a, b)| (a, b, true))
-        .chain(kept.iter().map(|&(a, b)| (a, b, false)))
-        .collect();
+    };
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Two with less than the tool's width between them leave only a slot
     // it plunges into and out of: they are one tab.
@@ -881,10 +986,12 @@ fn plan_tabs(
 /// Why an outline is left without tabs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Bare {
-    /// Too short for worked-out tabs, and none put on it.
+    /// Too short for worked-out tabs.
     Short,
-    /// The worked-out ones all fall in stretches kept free, and none put on it.
+    /// The worked-out ones all fall in stretches kept free.
     Free,
+    /// Put by hand, and none was put on it.
+    Unplaced,
     /// Nothing between its tabs is as wide as the tool.
     Crowded,
 }
@@ -904,7 +1011,7 @@ struct RingPlan {
 }
 
 /// The tabs of an outline ring entered at its point `start` down a ramp
-/// `needed` mm long, with what was put by hand on it ([`plan_tabs`]), and
+/// `needed` mm long, with what was put on it ([`plan_tabs`]), and
 /// where it is entered: at `start` unless that is on a tab, else at the
 /// next point of the ring clear of them all with room for the ramp behind
 /// it, or else in the middle of the widest gap between them.
@@ -918,16 +1025,21 @@ fn plan_ring(
 ) -> RingPlan {
     let first = stations(ring, start);
     let length = first.last().map_or(0.0, |s| s.1);
-    let at: Vec<f64> = here.at.iter().map(|q| along_ring(&first, *q).0).collect();
-    let free: Vec<(f64, f64)> = here
-        .free
-        .iter()
-        .filter_map(|run| free_span(&first, run))
-        .collect();
-    let (planned, crowded) = plan_tabs(length, tool_diameter, tabs, &at, &free);
+    let (planned, crowded) = if here.by_hand {
+        let at: Vec<f64> = here.at.iter().map(|q| place_along(&first, *q)).collect();
+        plan_tabs(length, tool_diameter, tabs, Ask::Hand(&at))
+    } else {
+        let free: Vec<(f64, f64)> = here
+            .free
+            .iter()
+            .filter_map(|run| free_span(&first, run))
+            .collect();
+        plan_tabs(length, tool_diameter, tabs, Ask::Even(&free))
+    };
     let bare = match () {
         _ if crowded => Some(Bare::Crowded),
         _ if !planned.is_empty() => None,
+        _ if here.by_hand => Some(Bare::Unplaced),
         _ if tab_stretches(length, tool_diameter, tabs).is_empty() => Some(Bare::Short),
         _ => Some(Bare::Free),
     };
@@ -1400,6 +1512,7 @@ mod tests {
         let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
         for at in [[30.0, 0.0], [60.0, 13.0], [7.5, 40.0]] {
             let placed = Placed {
+                by_hand: true,
                 at: vec![at],
                 ..Placed::default()
             };
@@ -1425,6 +1538,37 @@ mod tests {
             assert!((length_of(&report.tabs_lifted[k]) - 7.0).abs() < 1e-6);
             assert_eq!((report.placed_lost, report.crowded), (0, 0));
         }
+    }
+
+    /// A tab put on an outside corner of the outline stands in the middle
+    /// of the arc the track goes round it with, every point of which is as
+    /// near the corner; one put a little way along a side from the corner
+    /// stands across from it, as before. If this fails, a tab put on a
+    /// corner lands at one end of the arc or the other, as the arc's
+    /// polyline falls, and a tab taken from the even ones moves round the
+    /// corner when it is put by hand.
+    #[test]
+    fn a_tab_put_on_a_corner_stands_in_the_middle_of_its_arc() {
+        let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
+        let r = 1.5;
+        let diagonal = r / 2f64.sqrt();
+        for (corner, middle) in [
+            ([60.0, 40.0], [60.0 + diagonal, 40.0 + diagonal]),
+            ([0.0, 0.0], [-diagonal, -diagonal]),
+            ([60.0, 0.0], [60.0 + diagonal, -diagonal]),
+            ([0.0, 40.0], [-diagonal, 40.0 + diagonal]),
+        ] {
+            let (moves, report) = run_placed(std::slice::from_ref(&part), &params(true), &Placed::by_hand(vec![corner]));
+            assert_eq!(report.tabs, [1], "{corner:?}");
+            let runs = lifted_runs(&moves, 3.2);
+            assert_eq!(runs.len(), 1, "{corner:?}: {runs:?}");
+            assert!(distance(middle_of(&runs[0]), middle) < 0.01, "{corner:?}: {:?}", middle_of(&runs[0]));
+            assert!(distance(middle_of(&report.tabs_lifted[0]), middle) < 0.01, "{corner:?}");
+        }
+        // Half a millimetre along the top from the corner: across from it.
+        let (moves, _) = run_placed(std::slice::from_ref(&part), &params(true), &Placed::by_hand(vec![[59.5, 40.0]]));
+        let runs = lifted_runs(&moves, 3.2);
+        assert!(distance(middle_of(&runs[0]), [59.5, 41.5]) < 1e-6, "{runs:?}");
     }
 
     /// A stretch kept free has nothing lifted over it, and the worked-out
@@ -1500,35 +1644,6 @@ mod tests {
         }
     }
 
-    /// A worked-out tab nearer a placed one than half the gap between them
-    /// goes: the placed one stands in for it. If this fails, two tabs stand
-    /// side by side where one was asked for.
-    #[test]
-    fn a_worked_out_tab_near_a_placed_one_is_dropped() {
-        let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
-        let (_, before) = run(std::slice::from_ref(&part), &params(true));
-        // Beside a worked-out tab on the bottom, 3 mm on.
-        let near = before
-            .tabs_lifted
-            .iter()
-            .map(|l| middle_of(l))
-            .find(|q| (q[1] + 1.5).abs() < 1e-6 && q[0] > 5.0 && q[0] < 55.0)
-            .unwrap();
-        let at = [near[0] + 3.0, 0.0];
-        let (moves, report) = run_placed(
-            std::slice::from_ref(&part),
-            &params(true),
-            &Placed {
-                at: vec![at],
-                ..Placed::default()
-            },
-        );
-        assert_eq!(report.tabs, before.tabs);
-        let runs = lifted_runs(&moves, 3.2);
-        assert!(runs.iter().all(|r| distance(middle_of(r), near) > 1e-3), "{runs:?}");
-        assert!(runs.iter().any(|r| distance(middle_of(r), [at[0], -1.5]) < 0.01));
-    }
-
     /// An outline too short for worked-out tabs keeps the one put on it, and
     /// two put on it overlapping are one wide tab. If this fails, a small
     /// part asked to be held is cut loose, or a tab is cut in two.
@@ -1541,6 +1656,7 @@ mod tests {
             std::slice::from_ref(&part),
             &params(true),
             &Placed {
+                by_hand: true,
                 at: vec![[2.0, 0.0]],
                 ..Placed::default()
             },
@@ -1554,6 +1670,7 @@ mod tests {
             std::slice::from_ref(&part),
             &params(true),
             &Placed {
+                by_hand: true,
                 at: vec![[1.5, 0.0], [2.5, 0.0]],
                 ..Placed::default()
             },
@@ -1602,6 +1719,7 @@ mod tests {
                 std::slice::from_ref(&part),
                 &p,
                 &Placed {
+                    by_hand: true,
                     at: vec![on_part],
                     ..Placed::default()
                 },
@@ -1640,10 +1758,11 @@ mod tests {
         }
     }
 
-    /// A tab put far from every outline of the cut is not left, and said;
-    /// tabs that leave the tool no room between them leave none on the
-    /// outline, and that is said too. If this fails, a tab is left where
-    /// nobody put it, or a part is held by wood the tool cannot cut round.
+    /// A tab put far from every outline of the cut is not left, and said,
+    /// as is a stretch kept free far from them; tabs that leave the tool no
+    /// room between them leave none on the outline, and that is said too.
+    /// If this fails, a tab is left where nobody put it, or a part is held
+    /// by wood the tool cannot cut round.
     #[test]
     fn a_placed_tab_far_from_the_cut_is_lost_and_crowded_tabs_are_none() {
         let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
@@ -1651,13 +1770,17 @@ mod tests {
         let (_, report) = run_placed(
             std::slice::from_ref(&part),
             &params(true),
-            &Placed {
-                at: vec![[30.0, 20.0], [30.0, -5.0]],
-                free: vec![line([200.0, 0.0], [260.0, 0.0])],
-            },
+            &Placed::by_hand(vec![[30.0, 20.0], [30.0, -5.0]]),
         );
-        assert_eq!(report.placed_lost, 1);
-        assert_eq!(report.free_lost, 1);
+        assert_eq!((report.placed_lost, report.free_lost), (1, 0));
+        assert_eq!(report.tabs, [1]);
+        assert_eq!(report.tabs_placed, [true]);
+        let (_, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed::kept_free(vec![line([200.0, 0.0], [260.0, 0.0])]),
+        );
+        assert_eq!((report.placed_lost, report.free_lost), (0, 1));
         assert_eq!(report.tabs, before.tabs);
         // A 10 mm square's track is about 49 mm round: tabs every 6 mm.
         let small = Region::new(rect(0.0, 0.0, 10.0, 10.0));
@@ -1670,10 +1793,7 @@ mod tests {
         let (moves, report) = run_placed(
             std::slice::from_ref(&small),
             &params(true),
-            &Placed {
-                at,
-                ..Placed::default()
-            },
+            &Placed::by_hand(at),
         );
         assert_eq!(report.tabs, [0]);
         assert_eq!(report.crowded, 1);
@@ -1692,6 +1812,7 @@ mod tests {
             &parts,
             &params(true),
             &Placed {
+                by_hand: true,
                 at: vec![[12.0, 4.0], [2.0, 0.0], [2.0, 4.0]],
                 ..Placed::default()
             },
@@ -1715,11 +1836,11 @@ mod tests {
             width: 4.0,
             spacing: 40.0,
         };
-        // Stretches 7 mm long on a ring 100 round kept free all round, so
-        // only those placed stand; the tool is 3 wide.
+        // Stretches 7 mm long on a ring 100 round, put by hand; the tool is
+        // 3 wide.
         for gap in [0.001, 2.99, 3.01] {
             let second = 30.0 + 7.0 + gap;
-            let (got, crowded) = plan_tabs(100.0, 3.0, tabs, &[30.0, second], &[(0.0, 100.0)]);
+            let (got, crowded) = plan_tabs(100.0, 3.0, tabs, Ask::Hand(&[30.0, second]));
             assert!(!crowded);
             if gap < 3.0 {
                 assert_eq!(got.len(), 1, "{gap}: {got:?}");
@@ -1730,7 +1851,7 @@ mod tests {
             }
         }
         // Across the ring's first station too.
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[2.0, 95.0 - 0.001], &[(0.0, 100.0)]);
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Hand(&[2.0, 95.0 - 0.001]));
         assert_eq!(got.len(), 1, "{got:?}");
         // On the part: one stretch, 14 mm and the gap long.
         let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
@@ -1739,6 +1860,7 @@ mod tests {
                 std::slice::from_ref(&part),
                 &params(true),
                 &Placed {
+                    by_hand: true,
                     at: vec![[20.0, 0.0], [27.0 + gap, 0.0]],
                     ..Placed::default()
                 },
@@ -1774,10 +1896,8 @@ mod tests {
         for apart in [1e-5, 0.2, 3.5] {
             let below = Region::new(rect(0.0, 0.0, 20.0, 10.0));
             let above = Region::new(rect(0.0, 10.0 + apart, 20.0, 20.0));
-            let placed = Placed {
-                at: vec![[10.0, 9.0]],
-                free: vec![line([0.0, 10.0 + apart], [20.0, 10.0 + apart])],
-            };
+            // By hand: the part above has none, the one below the one put.
+            let placed = Placed::by_hand(vec![[10.0, 9.0]]);
             let mut path = PathBuilder::new(5.0);
             path.start_tool(1, 12000);
             let report = follow_with(&mut path, &[vec![below], vec![above]], None, &params(true), &placed);
@@ -1814,17 +1934,16 @@ mod tests {
             std::slice::from_ref(&part),
             &params(true),
             &Placed {
+                by_hand: true,
                 at: vec![[30.0, 15.0]],
                 ..Placed::default()
             },
         );
         assert_eq!(report.placed_lost, 1);
-        assert!(report.tabs_placed.iter().all(|p| !p));
-        let in_hole = |q: Point| q[0] > 20.0 && q[0] < 40.0 && q[1] > 15.0 && q[1] < 25.0;
-        let runs = lifted_runs(&moves, 3.2);
-        assert!(!runs.is_empty());
-        assert!(runs.iter().all(|r| !in_hole(middle_of(r))), "{runs:?}");
-        assert!(report.tabs_lifted.iter().all(|l| !in_hole(middle_of(l))));
+        // By hand, and none put on the part's outline: none at all.
+        assert_eq!(report.unplaced, 1);
+        assert!(report.tabs_placed.is_empty());
+        assert!(lifted_runs(&moves, 3.2).is_empty());
     }
 
     /// Tabs put on the second track of a part, and on a part after it, go
@@ -1837,6 +1956,7 @@ mod tests {
         let mut path = PathBuilder::new(5.0);
         path.start_tool(1, 12000);
         let placed = Placed {
+            by_hand: true,
             at: vec![[22.0, 4.0], [12.0, 0.0]],
             ..Placed::default()
         };
@@ -1853,18 +1973,14 @@ mod tests {
 
     /// The rules of the plan on a ring 100 mm round, three worked-out tabs
     /// 7 mm long centred at 16.7, 50 and 83.3. If this fails, a tab moved
-    /// out of a stretch kept free lands on another, a placed one goes, or
-    /// one worked out stands beside it.
+    /// out of a stretch kept free lands on another, or tabs put by hand are
+    /// more or fewer than those put.
     #[test]
-    fn tabs_move_out_of_free_stretches_and_give_way_to_placed_ones() {
+    fn tabs_move_out_of_free_stretches_and_by_hand_are_only_those_put() {
         let tabs = Tabs {
             height: 1.0,
             width: 4.0,
             spacing: 40.0,
-        };
-        let sorted = |mut v: Vec<(f64, f64, bool)>| {
-            v.sort_by(|a, b| a.0.total_cmp(&b.0));
-            v
         };
         let close = |a: &[(f64, f64, bool)], b: &[(f64, f64, bool)]| {
             a.len() == b.len()
@@ -1873,30 +1989,89 @@ mod tests {
         let third = 100.0 / 6.0;
         let first = (third - 3.5, third + 3.5, false);
         let last = (5.0 * third - 3.5, 5.0 * third + 3.5, false);
+        // Nothing kept free: the three worked out.
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Even(&[]));
+        assert!(close(&got, &[first, (46.5, 53.5, false), last]), "{got:?}");
         // Moved to just outside the nearer end; the ends are as near, the start's taken.
-        let (got, crowded) = plan_tabs(100.0, 3.0, tabs, &[], &[(45.0, 55.0)]);
+        let (got, crowded) = plan_tabs(100.0, 3.0, tabs, Ask::Even(&[(45.0, 55.0)]));
         assert!(!crowded);
-        assert!(close(&sorted(got.clone()), &[first, (38.0, 45.0, false), last]), "{got:?}");
+        assert!(close(&got, &[first, (38.0, 45.0, false), last]), "{got:?}");
         // Nearer the far end.
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[], &[(48.0, 52.0)]);
-        assert!(close(&sorted(got.clone()), &[first, (41.0, 48.0, false), last]), "{got:?}");
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[], &[(30.0, 49.0)]);
-        assert!(close(&sorted(got.clone()), &[first, (49.0, 56.0, false), last]), "{got:?}");
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Even(&[(48.0, 52.0)]));
+        assert!(close(&got, &[first, (41.0, 48.0, false), last]), "{got:?}");
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Even(&[(30.0, 49.0)]));
+        assert!(close(&got, &[first, (49.0, 56.0, false), last]), "{got:?}");
         // Where it cannot stand, it goes.
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[], &[(40.0, 60.0), (30.0, 40.0)]);
-        assert!(close(&sorted(got.clone()), &[first, last]), "{got:?}");
-        // A placed one in a stretch kept free stands, and the worked-out one
-        // it is near goes.
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[52.0], &[(40.0, 60.0)]);
-        assert!(close(&sorted(got.clone()), &[first, (48.5, 55.5, true), last]), "{got:?}");
-        // A placed one across the ring's first station is one tab, starting
-        // before its end.
-        // The worked-out ones at 16.7 and 83.3 are nearer it than 16.7.
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[1.0, 99.0], &[]);
-        assert!(close(&sorted(got.clone()), &[(46.5, 53.5, false), (95.5, 104.5, true)]), "{got:?}");
-        // The whole ring kept free: only placed tabs.
-        let (got, _) = plan_tabs(100.0, 3.0, tabs, &[30.0], &[(0.0, 100.0)]);
-        assert!(close(&got, &[(26.5, 33.5, true)]), "{got:?}");
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Even(&[(40.0, 60.0), (30.0, 40.0)]));
+        assert!(close(&got, &[first, last]), "{got:?}");
+        // The whole ring kept free: none.
+        let (got, crowded) = plan_tabs(100.0, 3.0, tabs, Ask::Even(&[(0.0, 100.0)]));
+        assert!(got.is_empty() && !crowded);
+        // By hand, three put are three, where they were put, and no
+        // worked-out one beside them.
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Hand(&[10.0, 30.0, 75.0]));
+        assert!(close(&got, &[(6.5, 13.5, true), (26.5, 33.5, true), (71.5, 78.5, true)]), "{got:?}");
+        // One across the ring's first station is one tab, starting before
+        // its end.
+        let (got, _) = plan_tabs(100.0, 3.0, tabs, Ask::Hand(&[1.0, 99.0]));
+        assert!(close(&got, &[(95.5, 104.5, true)]), "{got:?}");
+        // None put: none, and not crowded.
+        let (got, crowded) = plan_tabs(100.0, 3.0, tabs, Ask::Hand(&[]));
+        assert!(got.is_empty() && !crowded);
+    }
+
+    /// By hand, a part takes exactly the tabs put on it, and a stretch kept
+    /// free is not used; worked out, a place put by hand is not used. If
+    /// this fails, a part gets more tabs than were placed on it (the
+    /// owner placed three and got five), or the two ways mix again.
+    #[test]
+    fn by_hand_the_tabs_put_are_all_and_worked_out_the_tabs_put_are_none() {
+        let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
+        let (moves, before) = run(std::slice::from_ref(&part), &params(true));
+        assert!(before.tabs[0] > 3, "{before:?}");
+        let three = vec![[10.0, 0.0], [60.0, 20.0], [20.0, 40.0]];
+        let all_round = line([0.0, 0.0], [60.0, 0.0]);
+        let (by_hand, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed {
+                by_hand: true,
+                at: three.clone(),
+                free: vec![all_round.clone()],
+            },
+        );
+        assert_eq!(report.tabs, [3]);
+        assert_eq!(report.tabs_placed, [true, true, true]);
+        let runs = lifted_runs(&by_hand, 3.2);
+        assert_eq!(runs.len(), 3, "{runs:?}");
+        for q in [[10.0, -1.5], [61.5, 20.0], [20.0, 41.5]] {
+            assert!(runs.iter().any(|r| distance(middle_of(r), q) < 0.01), "{q:?}: {runs:?}");
+        }
+        assert_eq!((report.placed_lost, report.free_lost, report.kept_free), (0, 0, 0));
+        // Worked out, the places put by hand do nothing: the file is as
+        // with nothing placed.
+        let (even, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed {
+                by_hand: false,
+                at: three,
+                free: Vec::new(),
+            },
+        );
+        assert_eq!(even, moves);
+        assert_eq!(report.tabs, before.tabs);
+        assert!(report.tabs_placed.iter().all(|p| !p));
+        // By hand with none put: no tabs, and said so, also on an outline
+        // too short for worked-out ones.
+        for size in [60.0, 4.0] {
+            let part = Region::new(rect(0.0, 0.0, size, size));
+            let (moves, report) = run_placed(std::slice::from_ref(&part), &params(true), &Placed::by_hand(Vec::new()));
+            assert_eq!(report.tabs, [0], "{size}");
+            assert_eq!(report.unplaced, 1, "{size}");
+            assert_eq!(report.short, [false], "{size}");
+            assert!(lifted_runs(&moves, 3.2).is_empty(), "{size}");
+        }
     }
 
     #[test]

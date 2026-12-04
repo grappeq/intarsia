@@ -71,7 +71,7 @@ import {
   withoutOrphans,
 } from "./model";
 import { rampSnapshots } from "./ramp";
-import { droppedWords, followPlaces, placesAfterUndo, placesNormalised, stepsWithPlacesKept, tabsPlaceable } from "./tabPlaces";
+import { droppedWords, followPlaces, modeOffered, placesAfterUndo, placesNormalised, stepsWithPlacesKept } from "./tabPlaces";
 
 /** What the page shows: the list of projects, the open one, or what all projects share. */
 export type View = "projects" | "design" | "settings";
@@ -409,12 +409,15 @@ export function reducer(state: AppState, action: Action): AppState {
     : next;
 }
 
-/** The mode of the drawing for tabs, ended where it has nothing to act on: another step opened, none open that takes places with its tabs on, or the drawing being edited. */
+/**
+ * The mode of the drawing for tabs, ended where it has nothing to act on: another step opened, none open that takes places with its
+ * tabs on, its tabs set another way (placing is by hand's, keeping edges free evenly's), or the drawing being edited.
+ */
 function withTabModeKept(before: AppState, state: AppState): AppState {
   if (state.tabMode === null) return state;
   if (state.activeStepId !== before.activeStepId) return { ...state, tabMode: null };
   const step = state.project.steps.find((j) => j.id === state.activeStepId);
-  return step && tabsPlaceable(step.task) && !state.arranging ? state : { ...state, tabMode: null };
+  return step && modeOffered(step.task, state.tabMode) && !state.arranging ? state : { ...state, tabMode: null };
 }
 
 /**
