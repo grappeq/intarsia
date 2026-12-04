@@ -11,7 +11,8 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
  * `margin` is null for a facing of the whole stock, which has none. `beyond`
- * is how far the tool cuts past the area: its radius. `start` is how deep
+ * is how far the tool cuts past the area, by where it stops (facingBeyond):
+ * 0 with the tool inside, null while not known. `start` is how deep
  * the first pass starts, where the wood above is gone already (dashed); it
  * goes with no wood above the surface.
  */

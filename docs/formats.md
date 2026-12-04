@@ -720,12 +720,20 @@ have their defaults.
 | `margin` | How far beyond the rectangle around the regions the area reaches. 0 or more. Default 0. Not used without regions. |
 | `pattern` | The shape of the tool's path, as for a pocket, but `raster` is the default and has no pass round the edge. |
 | `direction` | Which way `raster` passes run: `longer` (default; may be missing), along the longer side of the area; `x`, left and right; `y`, to and from the front. Rings take no direction. |
+| `stop` | Where the tool stops at the edge of the area. `inside`: its edge on the area's edge, its centre half its diameter inside; nothing beyond the area is cut, and the area's corners are left round to the tool's radius. A build is refused when the tool does not fit in the area. `edge` (default): its centre on the edge, so the area is flat to its corners and the tool cuts half its diameter beyond it. `past`: its centre `stopPast` beyond the edge. May be missing, and is not written when `edge`. |
+| `stopPast` | With `stop` `past`: how far past the edge of the area the tool's centre goes, greater than 0 and at most 50. It cuts that and half its diameter beyond the area. Not used with the other stops, where it is 0 or more. Default 0; may be missing, and is not written when it is 0. |
 | `toolId` | The flat end mill, or `null` when not chosen yet. |
 
 Without regions the area is the whole stock; with regions it is the upright rectangle
 around them, grown by `margin`. The tool's centre goes to the edge of the area, so it cuts
-half its diameter beyond it. The tool travels `safeHeight` above the standing wood, that is
-`safeHeight` + `above` over the surface.
+half its diameter beyond it, unless `stop` says otherwise. The tool travels `safeHeight`
+above the standing wood, that is `safeHeight` + `above` over the surface. Where the list
+asks what stands where a facing cuts (`aboveAuto`, and a later facing's), its area is the
+rectangle grown by `stopPast` with `stop` `past`, and the rectangle itself otherwise.
+
+`stop` and `stopPast` came in version 9 without raising it: a file without them is a
+facing on the edge, which is how every facing was cut before, and makes the same G-code.
+An older app reads a facing with them as one on the edge, and writes it back so.
 
 `task` for a contour: a cut along the outlines of the regions.
 

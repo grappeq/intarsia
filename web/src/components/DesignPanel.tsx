@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
-import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
+import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, trimBoard, unusedLines } from "../state/arrange";
 import {
   DEFAULT_STOCK_COLOR,
@@ -15,7 +15,9 @@ import {
   WOODS,
   cutOutDepth,
   cutsPlugOut,
+  DEFAULT_STOP_PAST,
   DEFAULT_TIP_CLEARANCE,
+  MAX_STOP_PAST,
   MAX_TIP_CLEARANCE,
   VCARVE_TUNING,
   describeTool,
@@ -65,7 +67,7 @@ import { FilletIcon, StepIcon } from "./icons";
 import { InlayDiagram, type InlayHot } from "./InlayDiagram";
 import { Grip, useSortable } from "./sortable";
 import { ArrangePanel } from "./ArrangePanel";
-import { byHandFacing, facingDepthMin } from "./facingNumbers";
+import { byHandFacing, facingBeyond, facingDepthMin, facingReachLine, facingStops } from "./facingNumbers";
 import { NumberField } from "./NumberField";
 import { ModelsSection } from "./ModelsPanel";
 import { INLAYS_FOR_DRAWN, inlaysGreyed, newJobHint, onlyPartShapes } from "../model/choices";
@@ -86,7 +88,7 @@ import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
 import { DrillDiagram, type DrillHot } from "./DrillDiagram";
 import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
-import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
+import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, FACING_STOP_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
 import { rampLine } from "../state/ramp";
 import { CutOutFields, EntryFields, HeightFields, TabFields } from "./SetupFields";
@@ -1133,10 +1135,16 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
   // The field being typed in, whose number the drawing marks out.
   const [hot, setHot] = useState<FacingHot>(null);
   const mark = (which: FacingHot) => (focused: boolean) => setHot(focused ? which : null);
+  // Where the tool stops at the edge of the area, and how far beyond it that cuts.
+  const radius = tool ? tool.diameter / 2 : null;
+  const stop = inlay.stop ?? "edge";
+  // Past the edge starts at 1 mm, or what it was before.
+  const setStop = (next: FacingStop) =>
+    onChange(next === "past" ? { stop: next, stopPast: (inlay.stopPast ?? 0) > 0 ? inlay.stopPast : DEFAULT_STOP_PAST } : { stop: next === "edge" ? undefined : next, stopPast: undefined });
 
   return (
     <>
-      <FacingDiagram above={start > 0 ? 0 : above} start={start} depth={inlay.depth} margin={whole ? null : margin} beyond={tool ? tool.diameter / 2 : null} hot={hot} />
+      <FacingDiagram above={start > 0 ? 0 : above} start={start} depth={inlay.depth} margin={whole ? null : margin} beyond={facingBeyond(inlay.stop, inlay.stopPast, radius)} hot={hot} />
       <label className="check">
         <input
           type="checkbox"
@@ -1180,6 +1188,24 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
           Take the margin from the inlay's plug
         </label>
       )}
+      <PictureChoice label="The tool stops" value={stop} onChange={setStop} options={facingStops(whole).map((option) => ({ ...option, picture: FACING_STOP_PICTURES[option.value] }))} />
+      {stop === "past" && (
+        <div className="row">
+          <NumberField
+            label="Past by"
+            unit="mm"
+            min={0.01}
+            max={MAX_STOP_PAST}
+            value={inlay.stopPast ?? 0}
+            onChange={(v) => v !== undefined && onChange({ stopPast: v })}
+            help="facingStopPast"
+          />
+          <span />
+        </div>
+      )}
+      <p className="hint" role="status">
+        {facingReachLine(stop, inlay.stopPast, radius, whole)}
+      </p>
       {listed && height !== null && (
         <p className={`status-line${height > 0 ? "" : " warn"}`} role="status">
           {height > 0

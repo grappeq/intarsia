@@ -51,6 +51,7 @@ import { offsetAreas, offsetDelta, offsetLayer } from "../state/offset";
 import { stepRamps } from "../state/ramp";
 import {
   DEFAULT_SETUP,
+  DEFAULT_STOP_PAST,
   SETUP_LIMITS,
   type SetupNumberKey,
   STEP_LABELS,
@@ -608,7 +609,7 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
   vcarve: ["startDepth", "floorRidge", "reliefKeep", "trimDepth"],
   flat: ["startDepth"],
   pocket: ["startDepth", "direction", "fromModel"],
-  facing: ["startDepth", "aboveAuto", "marginAuto", "direction"],
+  facing: ["startDepth", "aboveAuto", "marginAuto", "direction", "stop", "stopPast"],
   contour: ["startDepth", "fromModel"],
   chamfer: ["startDepth", "tipClearance", "fromModel"],
   drill: ["startDepth", "depthOf", "pause", "fromModel"],
@@ -657,6 +658,10 @@ const SETTING_NOTES: Record<string, string> = {
   aboveAuto: "Facing: take `above` from what was glued in before it.",
   margin: "Facing: how far beyond the box around its shapes the area reaches.",
   marginAuto: "Facing: take the margin from the inlays its shapes belong to.",
+  stop:
+    'Facing: where the tool stops at the edge of the area. "inside": its edge on the area\'s edge, so nothing beyond the area is cut and the corners are left round to its radius; an area it does not fit in is refused by the build. "edge" (default): its centre on the edge, so the area is flat to its corners and the tool cuts its radius beyond it. "past": its centre stopPast mm beyond the edge, cutting that and its radius beyond.',
+  stopPast:
+    'Facing with stop "past": how far past the edge of the area the tool\'s centre goes, mm, more than 0 and at most 50. 1 when stop is set to "past" without it. Not used with the other stops.',
   width:
     "Chamfer: width of the bevel seen from above. A corner-rounding bit cuts its own radius.",
   tipClearance:
@@ -739,6 +744,11 @@ function patchTask(task: Task, patch: Input): Task {
     if (value === null && optional.includes(key)) delete out[key];
     else if (key === "fromModel") out[key] = fromModelPatch(out[key], value, type);
     else out[key] = value;
+  }
+  // A facing's tool on the edge is said by leaving it out; past it starts at 1 mm, as on the page.
+  if (type === "facing") {
+    if (out.stop === "edge") delete out.stop;
+    if (out.stop === "past" && out.stopPast === undefined) out.stopPast = DEFAULT_STOP_PAST;
   }
   return out as Task;
 }

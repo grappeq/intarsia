@@ -104,6 +104,8 @@ export const NOTES: NoteKind[] = [
   { title: "Cut through", says: /cut right through as holes|cut right through the stock, as/, glyph: G.plunge },
   { title: "Above the surface", says: /above the stock's surface/, glyph: G.high },
   { title: "Past the area", says: /beyond it\.$/, glyph: G.outside },
+  // A facing whose tool stops inside its area, and what that leaves.
+  { title: "Inside the area", says: /^The tool stays (?:inside the area|on the stock):|is left in the corners of the area/, glyph: G.corner },
   { title: "Hole depth", says: /The depth is that of|is drilled to (?:its point|[\d.]+ mm above its point)/, glyph: G.depth },
   { title: "Pecking", says: / at a time, its depth per pass/, glyph: G.peck },
   // The walls' finishing pass, gone down by the tool's stepdown where what it takes off is more than a tenth of its width.

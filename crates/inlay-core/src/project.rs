@@ -2080,6 +2080,15 @@ pub enum Task {
         /// default. Rings take no direction.
         #[serde(default, skip_serializing_if = "PassDirection::is_longer")]
         direction: PassDirection,
+        /// Where the tool stops at the edge of the area: inside it, its
+        /// centre on the edge, or its centre past it by `stop_past`. On the
+        /// edge by default, as before there was a choice.
+        #[serde(default, skip_serializing_if = "FacingStop::is_edge")]
+        stop: FacingStop,
+        /// How far past the edge of the area the tool's centre goes, mm,
+        /// when it stops past it. Not used otherwise.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        stop_past: f64,
         #[serde(default)]
         tool_id: Option<String>,
     },
@@ -2274,6 +2283,9 @@ pub fn values_for_screens() -> serde_json::Value {
         "chamfer": {
             "tipClearance": { "default": DEFAULT_TIP_CLEARANCE, "max": MAX_TIP_CLEARANCE },
         },
+        "facing": {
+            "stopPast": { "default": FacingStop::PAST, "max": FacingStop::MOST_PAST },
+        },
         "check": {
             "smallest": { "default": Check::SMALLEST, "range": Check::SMALLEST_RANGE },
         },
@@ -2321,6 +2333,42 @@ pub enum PassDirection {
 impl PassDirection {
     fn is_longer(&self) -> bool {
         *self == PassDirection::Longer
+    }
+}
+
+/// Where a facing's tool stops at the edge of its area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FacingStop {
+    /// The tool stays inside the area, its edge on the area's edge: nothing
+    /// beyond it is cut, and its corners are left round.
+    Inside,
+    /// The tool's centre on the edge: the area is flat to its corners, and
+    /// the tool cuts its radius beyond it.
+    #[default]
+    Edge,
+    /// The tool's centre past the edge, by the facing's `stop_past`.
+    Past,
+}
+
+impl FacingStop {
+    /// The most a facing's tool may run past the edge of its area, mm.
+    pub const MOST_PAST: f64 = 50.0;
+    /// What a facing is given to run past the edge when it is first set to.
+    pub const PAST: f64 = 1.0;
+
+    fn is_edge(&self) -> bool {
+        *self == FacingStop::Edge
+    }
+
+    /// How far beyond the edge of the area the tool's centre goes, mm: less
+    /// than 0 inside it.
+    pub fn centre_beyond(self, past: f64, radius: f64) -> f64 {
+        match self {
+            FacingStop::Inside => -radius,
+            FacingStop::Edge => 0.0,
+            FacingStop::Past => past,
+        }
     }
 }
 
@@ -2616,8 +2664,21 @@ impl Task {
                 depth,
                 start_depth,
                 margin,
+                stop,
+                stop_past,
                 ..
             } => {
+                check(
+                    stop != FacingStop::Past
+                        || (stop_past.is_finite()
+                            && stop_past > 0.0
+                            && stop_past <= FacingStop::MOST_PAST),
+                    "how far the tool goes past the edge must be more than 0 and at most 50 mm",
+                )?;
+                check(
+                    stop_past.is_finite() && stop_past >= 0.0,
+                    "how far the tool goes past the edge must be 0 or more",
+                )?;
                 check(
                     above.is_finite() && above >= 0.0,
                     "the wood above the surface must be 0 or more",
@@ -3285,6 +3346,8 @@ pub(crate) mod tests {
                 depth: 0.0,
                 margin: 9.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             },
         );
@@ -3367,6 +3430,8 @@ pub(crate) mod tests {
             depth,
             margin: 9.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: None,
         };
         proud.steps[3].task = facing(6.0, -0.2);
@@ -4633,6 +4698,8 @@ pub(crate) mod tests {
                     start_depth: 0.0,
                     margin: 0.0,
                     margin_auto: false,
+                    stop: FacingStop::Edge,
+                    stop_past: 0.0,
                     pattern: Pattern::Raster,
                     direction: PassDirection::Longer,
                     tool_id: None,

@@ -3344,3 +3344,51 @@ From the job in brass: the agent worked a tool's path out outside the app, since
 - **Left.** Two servers (several agents sharing one page) each read and write the file when
   they need it; a write by one between another's read and write may be lost, which costs a
   folder given again. The page shows nothing of the folder.
+
+### Where a facing's tool stops (2026-12-04)
+
+From the job in brass: a facing's tool ran its centre to the edge of the area, so it cut a
+radius beyond it, and nothing could keep it in.
+
+- **Built.**
+  - The facing's task has `stop`, `inside`, `edge` or `past`, and `stopPast`, mm, used with
+    `past`. Inside, the tool's area is the area itself, its centre one radius in; on the
+    edge, the area grown by the radius, as before; past, the rectangle grown by `stopPast`
+    and then by the radius. Raster and rings alike: both clear the centres they are given.
+  - The notes follow it: on the edge as before; past, "goes 1 mm past the edge of the area,
+    so it cuts up to 4 mm beyond it"; inside, that nothing beyond is cut and the corners are
+    left round to the tool's radius. Of the whole stock, the clamps line gives how far the
+    tool runs out, and inside there is none, but a note that the stock's corners are left.
+    Over wood above the surface, inside says in one line that the blank is left in the
+    corners and wherever it reaches beyond the area. The page files these notes as "Inside
+    the area".
+  - `facing_start`'s rectangle, which the list reads for what stands where a facing cuts
+    (`aboveAuto`, and what an earlier facing took down), is grown by `stopPast` past the
+    edge. The simulation's wood taken as gone, for a facing that starts below the surface,
+    is the reach of the tool's centres plus its radius.
+  - The page: "The tool stops", three pictures seen from above (the area dashed, what is cut
+    pale, the tool at the end of a pass with its centre marked), each with a tooltip of what
+    it does and what it is for; `PictureOption` has a `tip` beside `off`, which wins while
+    an option is greyed. Past the edge brings **Past by**, 1 mm to start, with a "?". One
+    line under it says how far beyond the area it cuts, and the section above follows it.
+    The step's line in the list says the stop when it is not on the edge.
+  - The agent: `step_settings` names `stop` and `stopPast` with their values, unit, limits
+    and default; `step_add` and `step_update` take them in `task`, `past` without a distance
+    getting 1, `edge` left out; `project_get` shows them as the task has them.
+- **Decided.**
+  - The names are the task's, `stop` and `stopPast`, as the roadmap put them: `side` is a
+    contour's word for which side of an outline, and a facing's area has no outline.
+  - On the edge is the default, and neither field is written then: a file without them cuts
+    the same G-code, which the golden builds hold. No new version: the fields have defaults,
+    by the rule at the top of `file.rs`. An older app reads a facing with them as one on the
+    edge and writes it back so, which is how every facing was cut.
+  - `stopPast` is more than 0 and at most 50 mm with `past`; 50 is far more than a clean
+    edge needs and keeps a typo from sending the tool out over the machine. With the other
+    stops it is not used, and taken if 0 or more; the page drops it on leaving past, and an
+    agent's is kept until it gives null.
+  - Inside an area the tool does not fit in is an error of the build, naming the tool, its
+    width and the area's, and saying to let it stop on the edge or choose a smaller end mill.
+  - Inside over a glued-in plug's blank is allowed: the blank's wall is left, and said.
+- **Left.** Inside leaves the corners round; a pass round them with a smaller tool is not
+  offered. The section drawing is not to scale, so past and on the edge differ there only
+  in the number of the caption.

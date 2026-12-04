@@ -506,8 +506,15 @@ export interface FacingOp {
   pattern: Pattern;
   /** Which way side-to-side passes run. Absent: along the longer side of the area. */
   direction?: PassDirection;
+  /** Where the tool stops at the edge of the area: inside it, its centre on the edge, or its centre past it by `stopPast`. Absent: on the edge. */
+  stop?: FacingStop;
+  /** How far past the edge the tool's centre goes, mm, with `stop` past: more than 0, at most 50. Absent: 0. */
+  stopPast?: number;
   toolId: string | null;
 }
+
+/** Where a facing's tool stops at the edge of its area: its edge on the area's edge, its centre on it, or its centre past it. */
+export type FacingStop = "inside" | "edge" | "past";
 
 /** A cut along the outlines of the shapes. */
 export interface ContourOp {

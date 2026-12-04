@@ -14,6 +14,12 @@
       ]
     }
   },
+  "facing": {
+    "stopPast": {
+      "default": 1.0,
+      "max": 50.0
+    }
+  },
   "fromModel": {
     "margin": {
       "default": 6.0,

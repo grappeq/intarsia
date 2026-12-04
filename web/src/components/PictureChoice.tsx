@@ -9,6 +9,13 @@ export interface PictureOption<T extends string> {
   picture: ReactNode;
   /** Why it cannot be chosen as things stand: it is shown greyed out, with this as its tooltip. */
   off?: string;
+  /** What it does and what it is for, in a sentence: its tooltip while it can be chosen. */
+  tip?: string;
+}
+
+/** An option's tooltip: why it is greyed out, or else what it does. */
+export function pictureTitle(option: { off?: string; tip?: string }): string | undefined {
+  return option.off ?? option.tip;
 }
 
 export function PictureChoice<T extends string>(props: { label: string; value: T; options: PictureOption<T>[]; onChange: (value: T) => void; hint?: ReactNode }) {
@@ -24,7 +31,7 @@ export function PictureChoice<T extends string>(props: { label: string; value: T
             aria-checked={option.value === props.value}
             // Not `disabled`: a disabled button shows no tooltip everywhere, and the tooltip says why.
             aria-disabled={option.off !== undefined || undefined}
-            title={option.off}
+            title={pictureTitle(option)}
             className="picture"
             onClick={() => option.off === undefined && props.onChange(option.value)}
           >
@@ -181,6 +188,30 @@ export const CONTOUR_PICTURES = {
       <rect className="pic-line" x="14" y="9" width="28" height="22" rx="3" />
     </Frame>
   ),
+};
+
+/**
+ * Where a facing's tool stops, seen from above: the area is the dashed
+ * rectangle, what is cut the pale fill in the wood, and the tool the circle at
+ * the end of a pass, its centre marked. Its radius is 5; past the edge, its
+ * centre goes 3 beyond.
+ */
+function stopped(centreX: number, grow: number, round: number) {
+  return (
+    <Frame>
+      <rect className="pic-wood" x="1" y="1" width="54" height="38" rx="2" />
+      <rect className="pic-faced" x={14 - grow} y={10 - grow} width={28 + 2 * grow} height={20 + 2 * grow} rx={round} />
+      <rect className="pic-line" x="14" y="10" width="28" height="20" />
+      <circle className="pic-tool" cx={centreX} cy="20" r="5" />
+      <circle className="pic-axis fill" cx={centreX} cy="20" r="1" />
+    </Frame>
+  );
+}
+
+export const FACING_STOP_PICTURES = {
+  inside: stopped(37, 0, 5),
+  edge: stopped(42, 5, 5),
+  past: stopped(45, 8, 5),
 };
 
 /** Where Z0 is, seen from the side: the board's top face, or the bed under it. */

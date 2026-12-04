@@ -822,6 +822,17 @@ click adds a shape to it or takes it away.
   "The passes run" chooses along the longer side of the area (the fewest turns), left and
   right along X, or to and from the front along Y, which matters for the look of a faced
   surface in wood. "The tool's path" can make it go in rings instead.
+  "The tool stops" chooses, by pictures, where the tool stops at the edge of the area.
+  *On the edge*, as it always did, puts its centre on the edge: the area is flat to its
+  corners, and the tool cuts its radius beyond. *Inside* keeps its edge on the area's
+  edge: nothing beyond the area is touched, but the corners are left round to the tool's
+  radius, and over a glued-in plug the plug's blank is left standing there and wherever it
+  reaches beyond the area. An area the tool does not fit in is refused. Of the whole
+  stock, inside keeps the tool off the clamps, and leaves the stock's corners. *Past the
+  edge* takes the centre further out, by *Past by* (1 mm to start, up to 50), for a clean
+  edge all round: with a 6 mm tool and 1 mm it cuts 4 mm beyond the area. A line under the
+  choice says how far beyond the area it cuts, and the section drawn above follows it.
+  Hover a picture for what it is for.
 
 ### Cutting a part from its 3D model
 

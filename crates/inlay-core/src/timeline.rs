@@ -2054,6 +2054,8 @@ mod tests {
                     depth: 0.0,
                     margin,
                     margin_auto: false,
+                    stop: crate::project::FacingStop::Edge,
+                    stop_past: 0.0,
                     pattern: Pattern::Raster,
                     direction: PassDirection::Longer,
                     tool_id: Some("t-endmill".into()),

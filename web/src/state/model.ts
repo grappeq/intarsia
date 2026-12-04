@@ -3,7 +3,7 @@
 import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { linesOf, shapesFor } from "./arrange";
-import type { ContourOp, CutOverride, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 
@@ -170,6 +170,10 @@ export function defaultInlay(type: StepType): Task {
 /** How far a chamfering V-bit's tip is kept clear of the edge unless the chamfer says otherwise, mm, and the most it may be. */
 export const DEFAULT_TIP_CLEARANCE = coreValues.chamfer.tipClearance.default;
 export const MAX_TIP_CLEARANCE = coreValues.chamfer.tipClearance.max;
+
+/** How far past the edge a facing's tool goes when it is first set to stop past it, mm, and the most it may. */
+export const DEFAULT_STOP_PAST = coreValues.facing.stopPast.default;
+export const MAX_STOP_PAST = coreValues.facing.stopPast.max;
 
 /** What each kind of step is called. */
 export const STEP_LABELS: Record<StepType, string> = {
@@ -844,7 +848,7 @@ export function taskSettingsProblem(given: { type: string }, keys?: readonly str
       orMore("startDepth"); orMore("sawGap"); above("insertThickness"); above("insertMargin"); above("pocketDepth"); orMore("allowance");
       break;
     case "pocket": above("depth"); orMore("startDepth"); break;
-    case "facing": orMore("above"); orMore("startDepth"); orMore("margin"); break;
+    case "facing": orMore("above"); orMore("startDepth"); orMore("margin"); orMore("stopPast"); break;
     case "contour": case "drill": orMore("startDepth"); break;
     case "chamfer": above("width"); orMore("startDepth"); within("tipClearance", 0, 5); break;
     case "saw": orMore("leave"); break;
@@ -866,6 +870,14 @@ export function taskSettingsProblem(given: { type: string }, keys?: readonly str
     if (task.depth !== undefined && depth === null) return "depth must be a number.";
     if (depth !== null && task.aboveAuto !== true && depth < -(num("above") ?? 0))
       return "depth cannot be higher than the wood above the surface (above).";
+  }
+  // Where a facing's tool stops: one of three, and past the edge by more than 0.
+  if (task.type === "facing" && (!keys || keys.includes("stop") || keys.includes("stopPast"))) {
+    if (task.stop !== undefined && task.stop !== "inside" && task.stop !== "edge" && task.stop !== "past")
+      return 'stop must be "inside", "edge" or "past".';
+    const past = num("stopPast") ?? 0;
+    if (task.stop === "past" && !(past > 0 && past <= MAX_STOP_PAST))
+      return `stopPast must be a number above 0 and at most ${MAX_STOP_PAST} when stop is "past".`;
   }
   return null;
 }
@@ -1660,6 +1672,13 @@ export function partsOf(step: Step): Part[] {
   return isInlay(step.task) ? ["pocket", "plug"] : ["pocket"];
 }
 
+/** Where a facing's tool stops, for its line in the list: nothing while it stops on the edge, as it does unless told. */
+function facingStopSummary(task: FacingOp, whole: boolean): string {
+  if (task.stop === "inside") return whole ? ", inside the edges" : ", inside the area";
+  if (task.stop === "past") return `, ${fmt(task.stopPast ?? 0)} mm past the edge`;
+  return "";
+}
+
 /** A step in a line, for the list: what it is, how deep, and on how many shapes. */
 export function stepSummary(step: Step, design: Design | null = null): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
@@ -1677,7 +1696,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
     case "pocket":
       return `Pocket ${fmt(inlay.depth)} mm deep${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
     case "facing":
-      return `Facing${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length === 0 ? "the whole stock" : `over ${shapes}`}`;
+      return `Facing${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}${facingStopSummary(inlay, step.regionIds.length === 0)}, ${step.regionIds.length === 0 ? "the whole stock" : `over ${shapes}`}`;
     case "contour":
       // With an open line among its shapes a contour runs on the line, whatever side it keeps.
       return `Contour ${inlay.side === "on" || (design !== null && linesOf(design, step.regionIds).length > 0) ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;

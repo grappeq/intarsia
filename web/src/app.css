@@ -4577,6 +4577,19 @@ ul.plain {
 .picture[aria-checked="true"] .pic-line {
   stroke: var(--accent);
 }
+/* What a facing cuts, seen from above, and its tool at the end of a pass. */
+.pic-faced {
+  fill: var(--surface);
+  stroke: none;
+}
+.pic-tool {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+.picture[aria-checked="true"] .pic-tool {
+  stroke: var(--accent);
+}
 
 /* The project's tools: each bit drawn under the number it goes by */
 .bit-shank {

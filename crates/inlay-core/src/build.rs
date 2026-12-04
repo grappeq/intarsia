@@ -23,7 +23,7 @@ use crate::ops::vcarve::{
 use crate::post::carvera;
 use crate::progress::{self, Stage};
 use crate::project::{
-    DrillDepth, FeatureKind, InsertStyle, Machine, OriginX, OriginY, OriginZ, PassDirection,
+    DrillDepth, FacingStop, FeatureKind, InsertStyle, Machine, OriginX, OriginY, OriginZ, PassDirection,
     Pattern, Project, Setup, Side, Step, Task, VcarveTuning,
 };
 use crate::sim::{self, HeightMap, ToolProfile};
@@ -656,6 +656,8 @@ pub fn build_with(
             _,
             Task::Facing {
                 above_auto,
+                stop,
+                stop_past,
                 tool_id,
                 ..
             },
@@ -683,6 +685,7 @@ pub fn build_with(
                     design.placed_size(),
                     above,
                     facing_margin(project, step),
+                    (*stop, *stop_past),
                     tool_id.as_deref(),
                 )
             }
@@ -5357,6 +5360,25 @@ fn facing_rect(regions: &[Region], stock: (f64, f64), margin: f64) -> [f64; 4] {
     }
 }
 
+/// A rectangle grown by `by` on every side, or shrunk by less than 0.
+fn grown(rect: [f64; 4], by: f64) -> [f64; 4] {
+    [rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by]
+}
+
+/// How far past the edge of its area a facing's tool's centre goes, mm,
+/// when it stops past the edge; 0 when it stops on it or inside the area,
+/// and for any other step.
+fn facing_past(task: &Task) -> f64 {
+    match task {
+        Task::Facing {
+            stop: FacingStop::Past,
+            stop_past,
+            ..
+        } => *stop_past,
+        _ => 0.0,
+    }
+}
+
 /// How far beyond the rectangle around its shapes a facing reaches: its own
 /// margin, or, when it takes it from the inlays, the widest plug margin of
 /// the inlays its shapes belong to. 0 for any other step.
@@ -5397,7 +5419,8 @@ pub fn facing_margin(project: &Project, step: &Step) -> f64 {
 /// Where a facing cuts and where it starts: its rectangle on the stock, and
 /// how far above the surface its first pass begins. That height is the one
 /// the facing gives, or the one the list gives when it is to be taken from
-/// there. `None` for any other step.
+/// there. `None` for any other step. The rectangle is the area, grown by how
+/// far the tool's centre goes past its edge when it stops past it.
 pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)> {
     let design = project.design.as_ref()?;
     let index = project.steps.iter().position(|j| j.id == step_id)?;
@@ -5408,10 +5431,13 @@ pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)>
     else {
         return None;
     };
-    let rect = facing_rect(
-        &design.placed_regions(&step.region_ids),
-        design.placed_size(),
-        facing_margin(project, step),
+    let rect = grown(
+        facing_rect(
+            &design.placed_regions(&step.region_ids),
+            design.placed_size(),
+            facing_margin(project, step),
+        ),
+        facing_past(&step.task),
     );
     let above = if *above_auto {
         standing_in(project, index, rect)
@@ -5477,10 +5503,13 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
             Task::Facing {
                 depth, start_depth, ..
             } => {
-                let faced = facing_rect(
-                    &design.placed_regions(&step.region_ids),
-                    design.placed_size(),
-                    facing_margin(project, step),
+                let faced = grown(
+                    facing_rect(
+                        &design.placed_regions(&step.region_ids),
+                        design.placed_size(),
+                        facing_margin(project, step),
+                    ),
+                    facing_past(&step.task),
                 );
                 for (_, blank, height) in &mut standing {
                     // One that starts below the surface takes off nothing
@@ -5510,16 +5539,18 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
 
 /// Facing: an area milled flat with an end mill, from `above` the stock's
 /// surface down to the step's depth below it. Without shapes the area is the
-/// whole stock; with shapes, the rectangle around them grown by `margin`. The
-/// tool's centre
-/// goes right to the edge of the area, so no wall is left around it above the
-/// surface.
+/// whole stock; with shapes, the rectangle around them grown by `margin`.
+/// Where the tool stops is `stop`, with how far past the edge it goes: on the
+/// edge, its centre goes right to the edge of the area, so no wall is left
+/// around it above the surface; inside, its edge does, and its corners are
+/// left round; past it, its centre goes that far beyond.
 fn facing(
     ctx: &mut Context,
     regions: &[Region],
     stock: (f64, f64),
     above: f64,
     margin: f64,
+    (stop, past): (FacingStop, f64),
     tool_id: Option<&str>,
 ) -> Option<Cut> {
     let depth = ctx.depth;
@@ -5548,11 +5579,34 @@ fn facing(
     // With shapes, the rectangle around them: a plug's blank is one, whatever
     // the shapes on it.
     let whole = regions.is_empty();
-    let [x0, y0, x1, y1] = facing_rect(regions, stock, margin);
+    let rect = facing_rect(regions, stock, margin);
+    let [x0, y0, x1, y1] = rect;
     let wanted = vec![Region::new(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]])];
-    // Cleared as an area one radius larger, the tool's centre covers `wanted`.
-    let where_to = centres(&offset(&wanted, radius), &[], tool.diameter);
+    // How far beyond the area the tool's centre goes, and its edge.
+    let centre_beyond = stop.centre_beyond(past, radius);
+    let reach = centre_beyond + radius;
+    let where_to = match stop {
+        // The tool's edge stays in the area.
+        FacingStop::Inside => centres(&wanted, &[], tool.diameter),
+        // Cleared as an area one radius larger, the tool's centre covers
+        // `wanted`, or the rectangle that far past it.
+        FacingStop::Edge => centres(&offset(&wanted, radius), &[], tool.diameter),
+        FacingStop::Past => {
+            let [a, b, c, d] = grown(rect, past);
+            let beyond = vec![Region::new(vec![[a, b], [c, b], [c, d], [a, d]])];
+            centres(&offset(&beyond, radius), &[], tool.diameter)
+        }
+    };
     if where_to.is_empty() {
+        if stop == FacingStop::Inside {
+            ctx.errors.push(format!(
+                "\"{}\" ({} mm) is too wide to stay inside the area, {} by {} mm. Let the tool stop on the edge, or choose a smaller end mill.",
+                tool.name,
+                num(tool.diameter),
+                num(x1 - x0),
+                num(y1 - y0)
+            ));
+        }
         return None;
     }
 
@@ -5600,16 +5654,34 @@ fn facing(
             )
         });
     }
-    if whole {
-        ctx.before.push(format!(
-            "Keep clamps below the surface or out of the way: the tool runs {} mm out over every edge of the stock.",
+    match (stop, whole) {
+        (FacingStop::Inside, true) => ctx.notes.push(format!(
+            "The tool stays on the stock: it leaves the stock's corners uncut, round to {} mm.",
             num(radius)
-        ));
-    } else {
-        ctx.notes.push(format!(
+        )),
+        (FacingStop::Inside, false) => ctx.notes.push(format!(
+            "The tool stays inside the area: nothing beyond it is cut, and its corners are left round to {} mm.",
+            num(radius)
+        )),
+        (_, true) => ctx.before.push(format!(
+            "Keep clamps below the surface or out of the way: the tool runs {} mm out over every edge of the stock.",
+            num(reach)
+        )),
+        (FacingStop::Edge, false) => ctx.notes.push(format!(
             "The tool's centre goes to the edge of the area, so it cuts up to {} mm beyond it.",
             num(radius)
-        ));
+        )),
+        (FacingStop::Past, false) => ctx.notes.push(format!(
+            "The tool's centre goes {} mm past the edge of the area, so it cuts up to {} mm beyond it.",
+            num(past),
+            num(reach)
+        )),
+    }
+    if stop == FacingStop::Inside && above > 0.0 {
+        ctx.notes.push(
+            "The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."
+                .into(),
+        );
     }
     Some(Cut {
         tools: vec![ProgramTool {
@@ -5619,7 +5691,19 @@ fn facing(
         moves,
         // Over the area and as far as the tool reaches beyond it, and a
         // little over for the grid the simulation runs on.
-        gone: (start > 0.0).then(|| Gone::over(&offset(&wanted, radius + 0.2), start)),
+        gone: (start > 0.0).then(|| {
+            let reached = if stop == FacingStop::Edge {
+                offset(&wanted, radius + 0.2)
+            } else {
+                // Round the rectangle the tool's centre covers.
+                let [a, b, c, d] = grown(rect, centre_beyond);
+                offset(
+                    &[Region::new(vec![[a, b], [c, b], [c, d], [a, d]])],
+                    radius + 0.2,
+                )
+            };
+            Gone::over(&reached, start)
+        }),
         pocket: wanted,
         ..Cut::default()
     })
@@ -9260,6 +9344,8 @@ pub(crate) mod tests {
                 depth: 0.5,
                 margin: 0.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             },
             from_model: None,
@@ -10003,6 +10089,8 @@ pub(crate) mod tests {
             depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         p.steps[0].region_ids = vec![];
@@ -10040,6 +10128,8 @@ pub(crate) mod tests {
             depth: 0.0,
             margin: 2.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         let built = build(&p, "j", Part::Pocket).unwrap();
@@ -10069,6 +10159,8 @@ pub(crate) mod tests {
             depth: -0.4,
             margin: 2.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         };
         let built = build(&proud, "j", Part::Pocket).unwrap();
@@ -10093,6 +10185,8 @@ pub(crate) mod tests {
             depth: 0.0,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         };
         assert!(build(&none, "j", Part::Pocket).unwrap_err()[0].contains("nothing to face"));
@@ -10562,6 +10656,8 @@ pub(crate) mod tests {
                     depth: 0.5,
                     margin: 0.0,
                     margin_auto: false,
+                    stop: FacingStop::Edge,
+                    stop_past: 0.0,
                     tool_id: Some("t-endmill".into()),
                 }),
                 vec![[8.0, 15.0], [32.0, 15.0]],
@@ -10719,6 +10815,8 @@ pub(crate) mod tests {
                 depth: 4.0,
                 margin: 2.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             });
             p.base.thickness = 10.0;
@@ -11705,6 +11803,8 @@ pub(crate) mod tests {
             depth: 0.0,
             margin: 3.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         };
         let ids = vec!["j".to_string(), "v".to_string()];
@@ -11977,6 +12077,8 @@ pub(crate) mod tests {
                 depth: 0.5,
                 margin: 0.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             });
             p.steps[0].region_ids = vec![];
@@ -12017,6 +12119,8 @@ pub(crate) mod tests {
             depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         let text = crate::project::project_to_file_json(&p);
@@ -12040,6 +12144,8 @@ pub(crate) mod tests {
                 depth: 0.5,
                 margin: 0.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             });
             p.steps[0].region_ids = vec![];
@@ -12076,6 +12182,190 @@ pub(crate) mod tests {
             .filter(|s| !s.rapid && s.from[2] > 0.0 && s.to[2] < s.from[2])
             .count();
         assert_eq!(entries, 1);
+    }
+
+    /// A facing of the test rectangle with a 2 mm margin, 0.5 mm deep, its
+    /// tool stopping as asked.
+    fn stopping(stop: FacingStop, stop_past: f64, pattern: Pattern, above: f64) -> Project {
+        op_project(Task::Facing {
+            start_depth: 0.0,
+            pattern,
+            direction: PassDirection::Longer,
+            above,
+            above_auto: false,
+            depth: 0.5,
+            margin: 2.0,
+            margin_auto: false,
+            stop,
+            stop_past,
+            tool_id: Some("t-endmill".into()),
+        })
+    }
+
+    /// The lowest and highest X and Y the tool's centre cuts at.
+    fn centre_extent(built: &Built) -> [f64; 4] {
+        let mut e = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for q in cuts(built) {
+            e = [e[0].min(q[0]), e[1].min(q[1]), e[2].max(q[0]), e[3].max(q[1])];
+        }
+        e
+    }
+
+    fn near_rect(got: [f64; 4], wanted: [f64; 4]) -> bool {
+        got.iter().zip(wanted).all(|(g, w)| (g - w).abs() < 0.02)
+    }
+
+    #[test]
+    fn a_facings_tool_stops_inside_the_area_on_its_edge_or_past_it() {
+        // The area is 3..37 by 3..27; the end mill's radius is 1.5875.
+        let r = 3.175 / 2.0;
+        for pattern in [Pattern::Raster, Pattern::Offset] {
+            let built = |stop, past| build(&stopping(stop, past, pattern, 0.0), "j", Part::Pocket).unwrap();
+            let edge = built(FacingStop::Edge, 0.0);
+            let e = centre_extent(&edge);
+            assert!(near_rect(e, [3.0, 3.0, 37.0, 27.0]), "{pattern:?} on the edge: {e:?}");
+            assert!(edge.notes.iter().any(|n| n == "The tool's centre goes to the edge of the area, so it cuts up to 1.588 mm beyond it."));
+
+            let inside = built(FacingStop::Inside, 0.0);
+            let e = centre_extent(&inside);
+            assert!(near_rect(e, [3.0 + r, 3.0 + r, 37.0 - r, 27.0 - r]), "{pattern:?} inside: {e:?}");
+            assert!(inside.notes.iter().any(|n| n == "The tool stays inside the area: nothing beyond it is cut, and its corners are left round to 1.588 mm."));
+            assert!(!inside.notes.iter().any(|n| n.contains("beyond it.")), "{:?}", inside.notes);
+            // How far past the edge is only used past it.
+            assert_eq!(built(FacingStop::Inside, 4.0).gcode, inside.gcode);
+            assert_eq!(built(FacingStop::Edge, 4.0).gcode, edge.gcode);
+
+            let past = built(FacingStop::Past, 1.5);
+            let e = centre_extent(&past);
+            assert!(near_rect(e, [1.5, 1.5, 38.5, 28.5]), "{pattern:?} past: {e:?}");
+            assert!(past.notes.iter().any(|n| n == "The tool's centre goes 1.5 mm past the edge of the area, so it cuts up to 3.088 mm beyond it."));
+            for b in [&edge, &inside, &past] {
+                assert!(b.before.iter().all(|line| !line.contains("clamps")), "{:?}", b.before);
+            }
+        }
+        // In the floor of another, the wood above is taken as gone as far as
+        // the tool reaches, wherever it stops: the simulation finds the floor flat.
+        for (stop, past) in [(FacingStop::Inside, 0.0), (FacingStop::Edge, 0.0), (FacingStop::Past, 1.0)] {
+            let mut p = stopping(stop, past, Pattern::Offset, 0.0);
+            if let Task::Facing { start_depth, .. } = &mut p.steps[0].task {
+                *start_depth = 0.25;
+            }
+            let preview = preview(&p, "j", Part::Pocket).unwrap();
+            assert_eq!(preview.problems, [], "{stop:?}");
+            let low = preview.map.sample(20.0, 15.0).unwrap() as f64;
+            assert!((low + 0.5).abs() < 1e-3, "{stop:?} left at {low}");
+        }
+    }
+
+    #[test]
+    fn a_facing_of_the_whole_stock_says_how_far_its_tool_runs_out() {
+        let r = 3.175 / 2.0;
+        let whole = |stop, past| {
+            let mut p = stopping(stop, past, Pattern::Raster, 0.0);
+            p.steps[0].region_ids = vec![];
+            preview(&p, "j", Part::Pocket).unwrap()
+        };
+        let edge = whole(FacingStop::Edge, 0.0);
+        assert!(edge.built.before.iter().any(|l| l.contains("the tool runs 1.588 mm out over every edge")));
+        let past = whole(FacingStop::Past, 2.0);
+        assert!(near_rect(centre_extent(&past.built), [-2.0, -2.0, 62.0, 42.0]));
+        assert!(past.built.before.iter().any(|l| l.contains("the tool runs 3.588 mm out over every edge")));
+        // Inside, the tool stays on the stock: no clamp is in its way, and
+        // only the stock's corners are left.
+        let inside = whole(FacingStop::Inside, 0.0);
+        assert!(near_rect(centre_extent(&inside.built), [r, r, 60.0 - r, 40.0 - r]));
+        assert!(inside.built.before.iter().all(|l| !l.contains("clamps")), "{:?}", inside.built.before);
+        assert!(inside.built.notes.iter().any(|n| n == "The tool stays on the stock: it leaves the stock's corners uncut, round to 1.588 mm."));
+        let at = |x: f64, y: f64| inside.map.sample(x, y).unwrap() as f64;
+        assert!(at(0.2, 0.2).abs() < 1e-4, "the corner is cut: {}", at(0.2, 0.2));
+        for (x, y) in [(30.0, 0.2), (0.2, 20.0), (30.0, 20.0), (59.8, 39.8 - r)] {
+            assert!((at(x, y) + 0.5).abs() < 1e-3, "left at {} at {x}, {y}", at(x, y));
+        }
+        for p in [&edge, &inside, &past] {
+            assert_eq!(p.problems, []);
+        }
+    }
+
+    #[test]
+    fn a_facing_inside_an_area_its_tool_does_not_fit_in_is_refused() {
+        // The rectangle alone, 30 by 20 mm, and a 22 mm end mill.
+        let mut p = stopping(FacingStop::Inside, 0.0, Pattern::Raster, 0.0);
+        if let Task::Facing { margin, .. } = &mut p.steps[0].task {
+            *margin = 0.0;
+        }
+        let tool = p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap();
+        tool.diameter = 22.0;
+        let refused = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(
+            refused.contains("(22 mm) is too wide to stay inside the area, 30 by 20 mm. Let the tool stop on the edge, or choose a smaller end mill."),
+            "{refused}"
+        );
+        // On the edge it cuts.
+        if let Task::Facing { stop, .. } = &mut p.steps[0].task {
+            *stop = FacingStop::Edge;
+        }
+        assert!(build(&p, "j", Part::Pocket).is_ok());
+    }
+
+    #[test]
+    fn a_facing_inside_over_wood_standing_above_says_what_it_leaves() {
+        let built = build(&stopping(FacingStop::Inside, 0.0, Pattern::Raster, 3.0), "j", Part::Pocket).unwrap();
+        assert!(built.notes.iter().any(|n| n == "The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."), "{:?}", built.notes);
+        for stop in [FacingStop::Edge, FacingStop::Past] {
+            let built = build(&stopping(stop, 1.0, Pattern::Raster, 3.0), "j", Part::Pocket).unwrap();
+            assert!(!built.notes.iter().any(|n| n.contains("is left in the corners")));
+        }
+        // The rectangle the list and the timeline read grows with the tool
+        // past the edge, and is the area otherwise.
+        let rect = |stop, past| facing_start(&stopping(stop, past, Pattern::Raster, 3.0), "j").unwrap().0;
+        assert_eq!(rect(FacingStop::Edge, 0.0), [3.0, 3.0, 37.0, 27.0]);
+        assert_eq!(rect(FacingStop::Inside, 0.0), [3.0, 3.0, 37.0, 27.0]);
+        assert_eq!(rect(FacingStop::Past, 1.5), [1.5, 1.5, 38.5, 28.5]);
+    }
+
+    #[test]
+    fn where_a_facing_stops_is_kept_in_the_file_only_when_it_is_not_on_the_edge() {
+        use crate::project::{project_from_file_json, project_to_file_json};
+        let edge = stopping(FacingStop::Edge, 0.0, Pattern::Raster, 0.0);
+        let text = project_to_file_json(&edge);
+        assert!(!text.contains("\"stop") && !text.contains("stopPast"), "{text}");
+        // An older file, with neither, cuts as it did: on the edge.
+        let read = project_from_file_json(&text).unwrap();
+        assert_eq!(read, edge);
+        for (stop, past, said) in [
+            (FacingStop::Inside, 0.0, "\"stop\": \"inside\""),
+            (FacingStop::Past, 2.5, "\"stopPast\": 2.5"),
+        ] {
+            let p = stopping(stop, past, Pattern::Raster, 0.0);
+            let text = project_to_file_json(&p);
+            assert!(text.contains(said), "{text}");
+            assert_eq!(project_from_file_json(&text).unwrap(), p);
+        }
+        // Said as the default, it builds the same file as said not at all.
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let task = value["project"]["steps"][0]["task"].as_object_mut().unwrap();
+        task.insert("stop".into(), "edge".into());
+        task.remove("stopPast");
+        let said = project_from_file_json(&value.to_string()).unwrap();
+        assert_eq!(
+            build(&said, "j", Part::Pocket).unwrap().gcode,
+            build(&edge, "j", Part::Pocket).unwrap().gcode
+        );
+    }
+
+    #[test]
+    fn how_far_a_facing_goes_past_the_edge_is_more_than_0_and_at_most_50_mm() {
+        let valid = |stop, past| stopping(stop, past, Pattern::Raster, 0.0).validate();
+        assert!(valid(FacingStop::Past, 0.01).is_ok());
+        assert!(valid(FacingStop::Past, 50.0).is_ok());
+        for past in [0.0, -1.0, 50.5, f64::NAN] {
+            let refused = valid(FacingStop::Past, past).unwrap_err();
+            assert!(refused.contains("past the edge must be more than 0 and at most 50 mm"), "{refused}");
+        }
+        // Kept while the tool stops elsewhere, but never below 0.
+        assert!(valid(FacingStop::Inside, 3.0).is_ok());
+        assert!(valid(FacingStop::Edge, 0.0).is_ok());
+        assert!(valid(FacingStop::Edge, -1.0).is_err());
     }
 
     #[test]
@@ -13095,6 +13385,8 @@ pub(crate) mod tests {
             start_depth,
             margin,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             pattern,
             direction,
             tool_id: Some("t-endmill".into()),
@@ -13172,6 +13464,8 @@ pub(crate) mod tests {
                 start_depth: 0.0,
                 margin: 2.0,
                 margin_auto: true,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 pattern: Pattern::Raster,
                 direction: PassDirection::Longer,
                 tool_id: Some("t-endmill".into()),
@@ -16392,6 +16686,8 @@ pub(crate) mod tests {
                 start_depth: 0.0,
                 margin: 3.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 pattern: Pattern::Raster,
                 direction: PassDirection::Longer,
                 tool_id: Some("t-six".into()),
@@ -18917,6 +19213,8 @@ pub(crate) mod tests {
             depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         facing.steps[0].region_ids = vec![];

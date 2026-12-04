@@ -1466,6 +1466,8 @@ mod tests {
             start_depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: crate::project::FacingStop::Edge,
+            stop_past: 0.0,
             pattern: crate::project::Pattern::Raster,
             direction: crate::project::PassDirection::Longer,
             tool_id: None,

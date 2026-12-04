@@ -231,16 +231,14 @@ ones first.
 Done of it on 2026-12-04: a file says its origin in its header, and Z0 on the bed is told
 before a run; an agent sees and sets a step's own setup; the build says when `leave` does
 nothing; an agent corrects an entry of a row's log; a shape is offset by a distance, in the
-page and by an agent; a folder an agent gives for its files is kept for the project.
+page and by an agent; a folder an agent gives for its files is kept for the project; a
+facing's tool stops inside the area, on its edge or past it by an amount.
 
 - **The server corrects an entry of a row's log.** The page and an agent can; the
   server's route only adds one.
 - **An agent and the app's defaults.** An agent sets a step's own setup. The defaults a
   new step starts from are the browser's, and the project's setup, which only steps of
   old files fall back on, has no command.
-- **Where facing stops.** The tool's centre runs to the edge of the area, so it cuts a
-  radius past it. To do: a choice of the tool inside, its centre on the edge, or past it
-  by an amount.
 - **A tab put where it is wanted.** How many tabs and where is worked out: three or
   more where the outline has room, evenly along it from where the tool comes in. One came on an edge that
   a slider runs on. To do: a tab placed on an edge, or an edge kept free; and the tab
