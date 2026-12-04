@@ -3111,6 +3111,12 @@ impl<'a> Context<'a> {
         Setup::of(self.project, self.step)
     }
 
+    /// Depth gained per mm of travel as an end mill ramps down into what
+    /// this file cuts: the stock, or the wood of the plug or insert.
+    fn ramp_slope(&self) -> f64 {
+        self.setup().ramp_slope_for(self.project, self.material)
+    }
+
     /// An empty path that travels and plunges at the inlay's heights.
     fn path(&self) -> PathBuilder {
         let setup = self.setup();
@@ -3311,7 +3317,7 @@ impl<'a> Context<'a> {
         vbit_follows: bool,
     ) -> (Vec<Vec<Region>>, Vec<ProgramTool>) {
         let setup = self.setup();
-        let ramp = setup.ramp_slope();
+        let ramp = self.ramp_slope();
         // The smallest end mill reaches every wall the others do, so it is
         // the one that finishes them. A V-bit that follows cuts the walls itself.
         let finisher = end_mills
@@ -4046,7 +4052,7 @@ fn flat_insert<'a>(
             width: setup.tab_width,
             spacing: setup.tab_spacing,
         }),
-        ramp: setup.ramp_slope(),
+        ramp: ctx.ramp_slope(),
         finish: setup.finish_allowance,
     };
     let too_close = |ctx: &mut Context| {
@@ -4612,7 +4618,7 @@ fn cut_piece_out(
                 width: setup.tab_width,
                 spacing: setup.tab_spacing,
             }),
-            ramp: setup.ramp_slope(),
+            ramp: ctx.ramp_slope(),
             finish: 0.0,
         },
     )
@@ -5559,7 +5565,7 @@ fn facing(
     // surface, and are lifted below.
     let params = ClearParams {
         start,
-        ..clear_params(tool, &cutting, total, ctx.setup().ramp_slope())
+        ..clear_params(tool, &cutting, total, ctx.ramp_slope())
     };
     match ctx.pattern {
         Pattern::Offset => clear_centres(&mut path, &where_to, &params),
@@ -6089,7 +6095,7 @@ fn contour(
                     width: setup.tab_width,
                     spacing: setup.tab_spacing,
                 }),
-                ramp: setup.ramp_slope(),
+                ramp: ctx.ramp_slope(),
                 finish: allowance,
         };
         let report = follow(&mut path, its, further.as_deref(), &params);
@@ -7533,6 +7539,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            ramp_angles: Default::default(),
             check: Default::default(),
         }
     }
@@ -9148,6 +9155,161 @@ pub(crate) mod tests {
         let built = build(&p, "j", Part::Plug).unwrap();
         assert!(built.warnings.iter().all(|w| !w.contains("tabs")));
         assert!(built.before.iter().any(|w| w.contains("without tabs")));
+    }
+
+    /// The steepest a G-code file goes down while it travels: the most
+    /// depth gained per mm along a straight cut, of those that go down.
+    fn steepest_ramp(gcode: &str) -> f64 {
+        let (mut at, mut steepest) = ([0.0_f64; 3], 0.0_f64);
+        for line in gcode.lines() {
+            let word = |c: char| {
+                line.split(' ')
+                    .find_map(|w| w.strip_prefix(c))
+                    .and_then(|v| v.parse::<f64>().ok())
+            };
+            let to = [
+                word('X').unwrap_or(at[0]),
+                word('Y').unwrap_or(at[1]),
+                word('Z').unwrap_or(at[2]),
+            ];
+            let along = distance([at[0], at[1]], [to[0], to[1]]);
+            if line.starts_with("G1 ") && to[2] < at[2] && along > 0.05 {
+                steepest = steepest.max((at[2] - to[2]) / along);
+            }
+            if line.starts_with('G') {
+                at = to;
+            }
+        }
+        steepest
+    }
+
+    /// A flat inlay with a brass insert in a hardwood stock, the end mill
+    /// with a row for each.
+    fn brass_in_hardwood() -> Project {
+        let mut p = project();
+        let brass = Material::new("brass");
+        p.steps[0].material = brass.clone();
+        let tool = p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap();
+        let mut row = tool.cutting[0].clone();
+        row.material = brass;
+        tool.cutting.push(row);
+        p.ramp_angles = [("brass".to_string(), 2.0), ("hardwood".to_string(), 10.0)].into();
+        p
+    }
+
+    #[test]
+    fn the_pocket_and_the_insert_ramp_at_the_angles_of_their_own_materials() {
+        let slope = |degrees: f64| degrees.to_radians().tan();
+        let steepest = |p: &Project, part: Part| steepest_ramp(&build(p, "j", part).unwrap().gcode);
+        let near = |found: f64, degrees: f64| (found - slope(degrees)).abs() < slope(degrees) * 0.02;
+        let p = brass_in_hardwood();
+        assert!(p.setup.ramp_by_material);
+        // The pocket is in the stock's hardwood, the insert in brass.
+        let (pocket, insert) = (steepest(&p, Part::Pocket), steepest(&p, Part::Plug));
+        assert!(near(pocket, 10.0), "{} degrees", pocket.atan().to_degrees());
+        assert!(near(insert, 2.0), "{} degrees", insert.atan().to_degrees());
+
+        // A material without an angle ramps at the setup's.
+        let mut p = brass_in_hardwood();
+        p.ramp_angles.remove("brass");
+        let insert = steepest(&p, Part::Plug);
+        assert!(near(insert, 5.0), "{} degrees", insert.atan().to_degrees());
+        assert!(near(steepest(&p, Part::Pocket), 10.0));
+
+        // Not by material: the setup's angle everywhere, the map passed over.
+        let mut p = brass_in_hardwood();
+        p.setup.ramp_by_material = false;
+        p.setup.ramp_angle = 4.0;
+        for part in [Part::Pocket, Part::Plug] {
+            let found = steepest(&p, part);
+            assert!(near(found, 4.0), "{part:?}: {} degrees", found.atan().to_degrees());
+        }
+        // A step's own setup is the one that says.
+        let mut p = brass_in_hardwood();
+        p.steps[0].setup = Some(Setup {
+            ramp_by_material: false,
+            ramp_angle: 3.0,
+            ..Setup::default()
+        });
+        assert!(near(steepest(&p, Part::Plug), 3.0));
+        assert!(near(steepest(&p, Part::Pocket), 3.0));
+    }
+
+    /// A facing that trims a glued-in plug ramps at the plug's angle, as it
+    /// cuts with the plug's rows.
+    #[test]
+    fn a_facing_over_a_plug_ramps_at_the_plugs_angle() {
+        let p = brass_in_hardwood();
+        let facing = |above: f64| Step {
+            id: "f".into(),
+            name: "Facing".into(),
+            material: Material::HARDWOOD,
+            region_ids: vec![0],
+            setup: None,
+            color: None,
+            cut_out_tool_id: None,
+            row_profiles: Default::default(),
+            cut_overrides: Default::default(),
+            suppressed: false,
+            task: Task::Facing {
+                start_depth: 0.0,
+                pattern: Pattern::Offset,
+                direction: PassDirection::Longer,
+                above,
+                above_auto: false,
+                depth: 0.5,
+                margin: 0.0,
+                margin_auto: false,
+                tool_id: Some("t-endmill".into()),
+            },
+            from_model: None,
+        };
+        let mut trims = p.clone();
+        trims.steps.push(facing(1.0));
+        assert_eq!(trims.cut_material(&trims.steps[1], false).key(), "brass");
+        let mut plain = p.clone();
+        plain.steps.push(facing(0.0));
+        assert_eq!(plain.cut_material(&plain.steps[1], false).key(), "hardwood");
+        let ramps = |p: &Project| {
+            let built = build(p, "f", Part::Pocket).unwrap();
+            steepest_ramp(&built.gcode).atan().to_degrees()
+        };
+        let (trimmed, faced) = (ramps(&trims), ramps(&plain));
+        assert!((trimmed - 2.0).abs() < 0.05, "{trimmed} degrees");
+        assert!((faced - 10.0).abs() < 0.2, "{faced} degrees");
+    }
+
+    /// A version 8 project ramps at its setup's angle everywhere, as it did,
+    /// whatever angles its materials are given; said to ramp by material, it
+    /// takes them.
+    #[test]
+    fn a_version_8_project_builds_as_it_did() {
+        let mut old = crate::project::project_from_file_json(include_str!("../tests/fixtures/project-v8.json")).unwrap();
+        assert!(!old.setup.ramp_by_material);
+        // Rows for every wood each tool cuts, so that every file is made.
+        for tool in &mut old.tools {
+            for wood in [Material::HARDWOOD, Material::SOFTWOOD] {
+                if tool.cutting_for(&wood).is_none() {
+                    tool.cutting.push(CuttingSettings::new(wood, 12000, 600.0, 90.0, 1.27, 0.62));
+                }
+            }
+        }
+        let all = |p: &Project| -> Vec<Option<String>> {
+            p.steps
+                .iter()
+                .flat_map(|s| [Part::Pocket, Part::Plug].map(|part| build(p, &s.id, part).ok().map(|b| b.gcode)))
+                .collect()
+        };
+        let before = all(&old);
+        assert_eq!(before.iter().filter(|g| g.is_some()).count(), 4);
+        old.ramp_angles = [("hardwood".to_string(), 20.0), ("softwood".to_string(), 1.0)].into();
+        assert_eq!(all(&old), before);
+        // With the usual setup the angles are taken; without them, the file is
+        // the same as before.
+        old.setup.ramp_by_material = true;
+        assert_ne!(all(&old), before);
+        old.ramp_angles.clear();
+        assert_eq!(all(&old), before);
     }
 
     #[test]

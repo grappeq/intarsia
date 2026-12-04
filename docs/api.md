@@ -247,7 +247,7 @@ for a Carvera Air's spindle; the machine set in a browser is not known to the se
 ### Materials, profiles and groups
 
 ```json
-{"token": "9f2c…", "material": {"key": "walnut", "label": "Walnut", "feedsAs": "hardwood"}}
+{"token": "9f2c…", "material": {"key": "walnut", "label": "Walnut", "feedsAs": "hardwood", "rampAngle": 6}}
 ```
 
 The three lists of the tool file besides the tools, one at a time, in the file's words:
@@ -262,11 +262,15 @@ backup, as a tool's does.
   A material needs no entry for hardwood or softwood; one can be added, for its label or
   its records for the Makera apps. A profile needs a `label`. Refused with `422 invalid`:
   a material key with `@` in it, which a row's name could not tell from a profile; a
-  `feedsAs` that is the material itself or one the feeds model does not know; and a group
+  `feedsAs` that is the material itself or one the feeds model does not know; a
+  `rampAngle`, the angle an end mill ramps down into the material at, that is not a number
+  from 0 to 45 degrees; and a group
   path with a part between slashes that is empty, has spaces around it, holds a control
   character, or is `.` or `..`.
 - `PATCH /api/<list>/<key>` takes `{token, patch}`, a merge patch as for a tool. The key
-  cannot be changed, and what is patched is checked as when it is added.
+  cannot be changed, and what is patched is checked as when it is added. A material's
+  `rampAngle` or `feedsAs` patched to `null` is taken off it: a material without a ramp
+  angle ramps at a project's own.
 - `DELETE /api/<list>/<key>` answers `deleted`, the entry as it was. A material that a
   tool names, by a row, as one it is for or in a wear entry, and a profile a row is on,
   are not deleted: `422 invalid` names the tools, with their `ids`. Hardwood, softwood

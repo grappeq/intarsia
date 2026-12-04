@@ -70,6 +70,7 @@ import {
   toolSnapshots,
   withoutOrphans,
 } from "./model";
+import { rampSnapshots } from "./ramp";
 
 /** What the page shows: the list of projects, the open one, or what all projects share. */
 export type View = "projects" | "design" | "settings";
@@ -336,7 +337,7 @@ export const initial: AppState = {
 };
 
 /** Keeps the project's copies of the tools and the machine in step with its steps, the tool list and the machine. */
-function withSnapshots(state: AppState): AppState {
+function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
   // A glue-up goes with its inlay, however the inlay went: deleted, or taken along by a shape or an undo.
   const steps = withoutOrphans(state.project.steps);
   if (steps !== state.project.steps)
@@ -352,9 +353,11 @@ function withSnapshots(state: AppState): AppState {
     state.tools,
   );
   const profiles = profileSnapshots(state.project, state.lists);
+  const rampAngles = rampSnapshots(state.project, state.lists, listsBefore);
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b);
   if (
+    rampAngles === state.project.rampAngles &&
     numbers === state.project.toolNumbers &&
     same(tools, state.project.tools) &&
     same(profiles, state.project.profiles ?? []) &&
@@ -367,6 +370,7 @@ function withSnapshots(state: AppState): AppState {
       ...state.project,
       tools,
       toolNumbers: numbers,
+      rampAngles,
       profiles: profiles.length > 0 ? profiles : undefined,
       machine: state.machine,
     },
@@ -458,7 +462,7 @@ function step(state: AppState, action: Action): AppState {
         tools: action.tools,
         lists: action.lists ?? state.lists,
         project: relinkTools(state.project, action.tools),
-      });
+      }, state.lists);
     case "setMachine":
       return withSnapshots({ ...state, machine: action.machine });
     case "setDefaults":

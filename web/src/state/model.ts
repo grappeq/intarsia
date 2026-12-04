@@ -24,10 +24,15 @@ export const MAX_TOOL_CHANGE_SECONDS = coreValues.machine.maxToolChangeSeconds;
 /** The app's own clearances and tabs: the values the core gives a project file that has none. */
 export const DEFAULT_SETUP: Setup = coreValues.setup.defaults;
 
+/** The clearances that are numbers: each has a range. */
+export type SetupNumberKey = Exclude<keyof Setup, "rampByMaterial">;
+
 /** The range each clearance may take, as the core checks them. The plunge height is also capped by the travel height. */
 export const SETUP_LIMITS = Object.fromEntries(
-  (Object.keys(coreValues.setup.defaults) as (keyof Setup)[]).map((key) => [key, [coreValues.setup.lowest[key], coreValues.setup.highest[key]]]),
-) as Record<keyof Setup, [number, number]>;
+  (Object.keys(coreValues.setup.defaults) as SetupNumberKey[])
+    .filter((key) => (key as string) !== "rampByMaterial")
+    .map((key) => [key, [coreValues.setup.lowest[key], coreValues.setup.highest[key]]]),
+) as Record<SetupNumberKey, [number, number]>;
 
 /** A V-carve inlay's finer points: the value each has unless the inlay says otherwise, and the range it may take. */
 export const VCARVE_TUNING = coreValues.vcarve as Record<"floorRidge" | "reliefKeep" | "trimDepth", { default: number; range: [number, number] }>;
@@ -42,7 +47,8 @@ export function readSetup(text: string | undefined): Setup {
     // Not JSON: the app's values.
   }
   const out = { ...DEFAULT_SETUP };
-  for (const key of Object.keys(SETUP_LIMITS) as (keyof Setup)[]) {
+  if (typeof stored.rampByMaterial === "boolean") out.rampByMaterial = stored.rampByMaterial;
+  for (const key of Object.keys(SETUP_LIMITS) as SetupNumberKey[]) {
     const v = stored[key];
     const [low, high] = SETUP_LIMITS[key];
     if (typeof v === "number" && Number.isFinite(v) && v >= low && v <= high) out[key] = v;
@@ -52,7 +58,7 @@ export function readSetup(text: string | undefined): Setup {
 }
 
 export function sameSetup(a: Setup, b: Setup): boolean {
-  return (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).every((key) => a[key] === b[key]);
+  return a.rampByMaterial === b.rampByMaterial && (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).every((key) => a[key] === b[key]);
 }
 
 /**

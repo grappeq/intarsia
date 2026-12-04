@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 8;
+pub const PROJECT_FORMAT_VERSION: u32 = 9;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -25,7 +25,39 @@ const MIGRATIONS: &[Migration] = &[
     model_shapes,
     work_origin,
     outline_pockets,
+    ramp_by_material,
 ];
+
+/// Version 8 to 9. A setup may ramp each file at the angle of the material
+/// it cuts (`rampByMaterial`, on unless said otherwise), from the project's
+/// `rampAngles`. An older file ramped everything at its `rampAngle`: its
+/// setup, and each step's own, is given `rampByMaterial` false, so that it
+/// cuts as it did. The version is raised so that an older app refuses a file
+/// whose files ramp at angles it would not use.
+fn ramp_by_material(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{Map, Value};
+    file["formatVersion"] = 9.into();
+    let Some(project) = file.get_mut("project").and_then(Value::as_object_mut) else {
+        return Err("the file has no project".into());
+    };
+    let off = |setup: &mut Value| {
+        if let Some(setup) = setup.as_object_mut() {
+            setup.insert("rampByMaterial".into(), false.into());
+        }
+    };
+    // A file without a setup has the usual one, which now ramps by material.
+    off(project
+        .entry("setup")
+        .or_insert_with(|| Value::Object(Map::new())));
+    if let Some(steps) = project.get_mut("steps").and_then(Value::as_array_mut) {
+        for step in steps {
+            if let Some(setup) = step.get_mut("setup") {
+                off(setup);
+            }
+        }
+    }
+    Ok(file)
+}
 
 /// Version 7 to 8. A part's areas at its flat heights are no longer shapes
 /// of the drawing: its outline keeps them (`feature.areas`), within it, and
@@ -406,6 +438,14 @@ pub struct Project {
     /// file written before each inlay had them.
     #[serde(default)]
     pub setup: Setup,
+    /// The angle an end mill ramps down into each material at, in degrees
+    /// from level, by the material's key: copies of the tool library's, for
+    /// the materials the project cuts, so that it is cut the same wherever it
+    /// is opened. Used where a setup ramps by material
+    /// ([`Setup::ramp_by_material`]); a material without one ramps at the
+    /// setup's `ramp_angle`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ramp_angles: BTreeMap<String, f64>,
     /// How the stock is checked against the project's 3D models. Left out
     /// of the file while it is as usual.
     #[serde(default, skip_serializing_if = "Check::is_usual")]
@@ -560,7 +600,12 @@ pub struct Setup {
     pub cut_out_border: f64,
     /// How steeply an end mill goes down into wood, in degrees from level:
     /// it descends along its path instead of plunging. 0 plunges straight.
+    /// Where the setup ramps by material, that of a material without an
+    /// angle of its own.
     pub ramp_angle: f64,
+    /// Each file ramps at the angle of the material it cuts, from the
+    /// project's `ramp_angles`, instead of at `ramp_angle` everywhere.
+    pub ramp_by_material: bool,
     /// Wood left on walls by the passes that clear or cut out, and taken off
     /// in one light pass at the end. 0 leaves none.
     pub finish_allowance: f64,
@@ -581,6 +626,7 @@ impl Default for Setup {
             tab_thickness: 1.0,
             cut_out_border: 5.0,
             ramp_angle: 5.0,
+            ramp_by_material: true,
             finish_allowance: 0.1,
             insert_fit_extra: 0.5,
         }
@@ -599,6 +645,7 @@ impl Setup {
         tab_thickness: 0.1,
         cut_out_border: 0.0,
         ramp_angle: 0.0,
+        ramp_by_material: false,
         finish_allowance: 0.0,
         insert_fit_extra: 0.0,
     };
@@ -611,6 +658,7 @@ impl Setup {
         tab_thickness: 20.0,
         cut_out_border: 100.0,
         ramp_angle: 45.0,
+        ramp_by_material: true,
         finish_allowance: 1.0,
         insert_fit_extra: 10.0,
     };
@@ -620,10 +668,24 @@ impl Setup {
         step.setup.unwrap_or(project.setup)
     }
 
-    /// Depth gained per mm of travel while an end mill ramps into wood, or 0
-    /// when it plunges straight down.
-    pub fn ramp_slope(&self) -> f64 {
-        self.ramp_angle.to_radians().tan()
+    /// The angle an end mill ramps down into `material` at, in degrees from
+    /// level: the project's for that material where the setup ramps by
+    /// material and the project has one, else `ramp_angle`.
+    pub fn ramp_angle_for(&self, project: &Project, material: &Material) -> f64 {
+        if !self.ramp_by_material {
+            return self.ramp_angle;
+        }
+        project
+            .ramp_angles
+            .get(material.key())
+            .copied()
+            .unwrap_or(self.ramp_angle)
+    }
+
+    /// Depth gained per mm of travel while an end mill ramps into
+    /// `material`, or 0 when it plunges straight down.
+    pub fn ramp_slope_for(&self, project: &Project, material: &Material) -> f64 {
+        self.ramp_angle_for(project, material).to_radians().tan()
     }
 
     /// The thickness of the tabs on a board this thick.
@@ -2720,6 +2782,17 @@ impl Project {
         }
         self.machine.validate()?;
         self.setup.validate()?;
+        for (key, angle) in &self.ramp_angles {
+            if key.trim().is_empty() {
+                return Err("a ramp angle is given for a material without a key".into());
+            }
+            let (low, high) = (Setup::LOWEST.ramp_angle, Setup::HIGHEST.ramp_angle);
+            if !(angle.is_finite() && *angle >= low && *angle <= high) {
+                return Err(format!(
+                    "the ramp angle of \"{key}\" must be from 0 to 45 degrees"
+                ));
+            }
+        }
         self.check.validate()?;
         if !(self.base.thickness.is_finite() && self.base.thickness > 0.0) {
             return Err("base board thickness must be greater than 0".into());
@@ -3068,6 +3141,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            ramp_angles: Default::default(),
             check: Default::default(),
         }
     }
@@ -3401,6 +3475,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            ramp_angles: Default::default(),
             check: Default::default(),
         };
         assert_eq!(
@@ -3448,13 +3523,45 @@ pub(crate) mod tests {
         assert_eq!(project.steps[1].task.tool_ids(), vec!["t-endmill"]);
     }
 
+    /// A project as a file from before version 9 reads: its setup, and each
+    /// step's own, ramps at its own angle everywhere, as it did.
+    fn before_9(mut project: Project) -> Project {
+        project.setup.ramp_by_material = false;
+        for setup in project.steps.iter_mut().filter_map(|s| s.setup.as_mut()) {
+            setup.ramp_by_material = false;
+        }
+        project
+    }
+
+    /// The text of an older file whose fields all have their usual values, as
+    /// this version writes it again: its version raised, and every setup in it
+    /// said to ramp at its own angle.
+    fn as_written_now(text: &str, version: u32) -> String {
+        let text = text.replace(
+            &format!("\"formatVersion\": {version}"),
+            &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"),
+        );
+        let mut out = String::new();
+        for line in text.lines() {
+            out.push_str(line);
+            out.push('\n');
+            // The keys are written in order, and `rampAngle` is never a
+            // setup's last.
+            if line.trim_start().starts_with("\"rampAngle\":") {
+                let indent = &line[..line.len() - line.trim_start().len()];
+                out.push_str(&format!("{indent}\"rampByMaterial\": false,\n"));
+            }
+        }
+        out
+    }
+
     /// Files from every released format version must keep loading, and
     /// mean what they meant.
     #[test]
     fn version_1_fixture_loads() {
         let project =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
     }
 
     /// Version 2 names the list `steps` and what a step does its `task`.
@@ -3464,12 +3571,12 @@ pub(crate) mod tests {
         assert!(text.contains("\"steps\"") && text.contains("\"task\""));
         assert!(!text.contains("\"jobs\"") && !text.contains("\"inlay\""));
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
         // A version 1 file comes out the same, and is written back as version 2.
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
-        assert!(project_to_file_json(&old).contains("\"formatVersion\": 8"));
+        assert!(project_to_file_json(&old).contains(&format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")));
     }
 
     /// Version 3 says what the stock is made of, once.
@@ -3477,7 +3584,7 @@ pub(crate) mod tests {
     fn version_3_fixture_loads_and_is_what_version_2_becomes() {
         let text = include_str!("../tests/fixtures/project-v3.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v2.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
@@ -3489,7 +3596,7 @@ pub(crate) mod tests {
     fn version_4_fixture_loads_and_is_what_version_3_becomes() {
         let text = include_str!("../tests/fixtures/project-v4.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v3.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
@@ -3504,7 +3611,7 @@ pub(crate) mod tests {
     fn version_5_fixture_loads_and_is_what_version_4_becomes() {
         let text = include_str!("../tests/fixtures/project-v5.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v4.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
@@ -3706,11 +3813,12 @@ pub(crate) mod tests {
     fn version_5_fixture_with_a_model_loads_and_is_written_back_as_it_was() {
         let text = include_str!("../tests/fixtures/project-v5-model.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample_with_model());
-        // Written back as the current version, the same but for the version.
+        assert_eq!(project, before_9(sample_with_model()));
+        // Written back as the current version, the same but for the version
+        // and the setup's ramping at its own angle.
         assert_eq!(
             project_to_file_json(&project).trim(),
-            include_str!("../tests/fixtures/project-v8-model.json").trim()
+            as_written_now(include_str!("../tests/fixtures/project-v8-model.json"), 8).trim()
         );
         assert!(text.contains("\"models\"") && text.contains("\"up\": \"-y\""));
         // Neither part is refused; of the second it is said that it is lifted.
@@ -4187,7 +4295,7 @@ pub(crate) mod tests {
     fn version_6_fixture_loads_and_is_what_version_5_becomes() {
         let text = include_str!("../tests/fixtures/project-v6.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v5.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
@@ -4208,11 +4316,7 @@ pub(crate) mod tests {
         ] {
             let project = project_from_file_json(v5).unwrap();
             let written = project_to_file_json(&project);
-            assert_eq!(
-                written.trim(),
-                v5.replace("\"formatVersion\": 5", "\"formatVersion\": 8")
-                    .trim()
-            );
+            assert_eq!(written.trim(), as_written_now(v5, 5).trim());
         }
         // The same holds for steps, layers and shapes that use none of them.
         let mut plain = sample_with_model();
@@ -4229,11 +4333,11 @@ pub(crate) mod tests {
     fn version_6_fixture_with_model_shapes_loads_and_is_written_back_as_it_was() {
         let text = include_str!("../tests/fixtures/project-v6-model-shapes.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample_with_outline_shapes());
+        assert_eq!(project, before_9(sample_with_outline_shapes()));
         // Written back as the current version, its areas kept by the outline.
         assert_eq!(
             project_to_file_json(&project).trim(),
-            include_str!("../tests/fixtures/project-v8-model-shapes.json").trim()
+            as_written_now(include_str!("../tests/fixtures/project-v8-model-shapes.json"), 8).trim()
         );
         // Each part's shapes on its own layer, and their heights as written.
         let design = project.design.as_ref().unwrap();
@@ -4908,7 +5012,7 @@ pub(crate) mod tests {
     fn version_7_fixture_loads_and_is_what_version_6_becomes() {
         let text = include_str!("../tests/fixtures/project-v7.json");
         let project = project_from_file_json(text).unwrap();
-        assert_eq!(project, sample());
+        assert_eq!(project, before_9(sample()));
         assert!(text.contains("\"formatVersion\": 7"));
         assert!(!text.contains("\"origin\""));
         for (v6, v7) in [
@@ -4960,15 +5064,15 @@ pub(crate) mod tests {
         ] {
             assert!(v8.contains("\"formatVersion\": 8"));
             let project = project_from_file_json(v8).unwrap();
-            assert_eq!(project, sample);
-            assert_eq!(project_to_file_json(&project).trim(), v8.trim());
+            assert_eq!(project, before_9(sample));
+            assert_eq!(project_to_file_json(&project).trim(), as_written_now(v8, 8).trim());
             if let Some(v7) = v7 {
                 assert_eq!(v7.replace("\"formatVersion\": 7", "\"formatVersion\": 8").trim(), v8.trim());
             }
         }
         // A version 7 file with a part's areas: see the next test.
         let v7 = project_from_file_json(include_str!("../tests/fixtures/project-v7-model-shapes.json")).unwrap();
-        assert_eq!(v7, sample_with_outline_shapes());
+        assert_eq!(v7, before_9(sample_with_outline_shapes()));
         let text = include_str!("../tests/fixtures/project-v8-model-shapes.json");
         assert!(text.contains("\"areas\"") && !text.contains("openEdges"));
     }
@@ -5217,16 +5321,149 @@ pub(crate) mod tests {
         assert_eq!(middle.offset(100.0005, 33.3334, 6.0), [50.0, 16.667, 0.0]);
     }
 
+    /// A project whose materials ramp at angles of their own, and a step
+    /// whose own setup ramps at its own angle everywhere.
+    fn sample_with_ramp_angles() -> Project {
+        let mut project = sample();
+        project.ramp_angles = BTreeMap::from([("hardwood".into(), 7.5), ("brass".into(), 1.5)]);
+        project.steps[1].setup = Some(Setup {
+            ramp_angle: 3.0,
+            ramp_by_material: false,
+            ..Setup::default()
+        });
+        project
+    }
+
+    /// Version 9 lets each file ramp at the angle of the material it cuts.
+    /// The fixtures load as the samples and are written back as they were; a
+    /// version 8 file ramps at its own angle everywhere, as it did.
+    #[test]
+    fn version_9_fixtures_load_and_are_what_version_8_becomes() {
+        for (v9, sample, v8) in [
+            (
+                include_str!("../tests/fixtures/project-v9.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v8.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v9-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v8-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v9-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v8-model-shapes.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v9-ramps.json"),
+                sample_with_ramp_angles(),
+                None,
+            ),
+        ] {
+            assert!(v9.contains("\"formatVersion\": 9"));
+            let project = project_from_file_json(v9).unwrap();
+            assert_eq!(project, sample);
+            assert!(project.setup.ramp_by_material);
+            assert_eq!(project_to_file_json(&project).trim(), v9.trim());
+            if let Some(v8) = v8 {
+                let old = project_from_file_json(v8).unwrap();
+                assert!(!old.setup.ramp_by_material);
+                assert_eq!(old, before_9(sample));
+                // Said to ramp by material again, it is the new file.
+                let mut again = old;
+                again.setup.ramp_by_material = true;
+                assert_eq!(project_to_file_json(&again).trim(), v9.trim());
+            }
+        }
+        let text = include_str!("../tests/fixtures/project-v9-ramps.json");
+        assert!(text.contains("\"rampAngles\": {\n      \"brass\": 1.5,\n      \"hardwood\": 7.5\n    }"), "{text}");
+        // Without angles, the file does not name them.
+        assert!(!include_str!("../tests/fixtures/project-v9.json").contains("rampAngles"));
+    }
+
+    /// Of a version 8 file, the project's setup and every step's own are
+    /// made to ramp at their own angle, a setup the file left out included;
+    /// a step without one of its own keeps following the project's.
+    #[test]
+    fn a_version_8_file_ramps_at_its_own_angle_everywhere() {
+        use serde_json::Value;
+        let mut file: Value = serde_json::from_str(include_str!("../tests/fixtures/project-v8.json")).unwrap();
+        file["project"]["steps"][0]["setup"] = serde_json::json!({ "rampAngle": 2.0 });
+        file["project"]["steps"][1]["setup"] = Value::Null;
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        let own = read.steps[0].setup.unwrap();
+        assert_eq!((own.ramp_angle, own.ramp_by_material), (2.0, false));
+        assert_eq!(read.steps[1].setup, None);
+        assert!(!read.setup.ramp_by_material);
+
+        file["project"].as_object_mut().unwrap().remove("setup");
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        assert_eq!(read.setup, Setup { ramp_by_material: false, ..Setup::default() });
+
+        // A version 9 file without the flag ramps by material.
+        let mut file: Value = serde_json::from_str(include_str!("../tests/fixtures/project-v9.json")).unwrap();
+        file["project"]["setup"].as_object_mut().unwrap().remove("rampByMaterial");
+        assert!(project_from_file_json(&file.to_string()).unwrap().setup.ramp_by_material);
+    }
+
+    /// Each material's angle where the setup ramps by material, and the
+    /// setup's own for a material without one; the setup's own everywhere
+    /// where it does not.
+    #[test]
+    fn a_setup_ramps_at_the_angle_of_the_material_cut() {
+        let project = sample_with_ramp_angles();
+        let by = project.setup;
+        assert!(by.ramp_by_material && by.ramp_angle == 5.0);
+        assert_eq!(by.ramp_angle_for(&project, &Material::HARDWOOD), 7.5);
+        assert_eq!(by.ramp_angle_for(&project, &Material::new("brass")), 1.5);
+        // No angle of its own: the setup's.
+        assert_eq!(by.ramp_angle_for(&project, &Material::SOFTWOOD), 5.0);
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(close(by.ramp_slope_for(&project, &Material::HARDWOOD), 7.5f64.to_radians().tan()));
+        // Not by material: the map is not looked at.
+        let own = Setup::of(&project, &project.steps[1]);
+        for material in [Material::HARDWOOD, Material::new("brass"), Material::SOFTWOOD] {
+            assert_eq!(own.ramp_angle_for(&project, &material), 3.0);
+        }
+        let flat = Setup { ramp_angle: 0.0, ramp_by_material: false, ..by };
+        assert_eq!(flat.ramp_slope_for(&project, &Material::HARDWOOD), 0.0);
+    }
+
+    #[test]
+    fn a_materials_ramp_angle_out_of_range_is_refused() {
+        let mut project = sample_with_ramp_angles();
+        for (angle, ok) in [(0.0, true), (45.0, true), (45.01, false), (-0.5, false), (f64::NAN, false), (f64::INFINITY, false)] {
+            project.ramp_angles.insert("brass".into(), angle);
+            assert_eq!(project.validate().is_ok(), ok, "{angle}");
+        }
+        project.ramp_angles.insert("brass".into(), 50.0);
+        assert_eq!(
+            project.validate().unwrap_err(),
+            "the ramp angle of \"brass\" must be from 0 to 45 degrees"
+        );
+        project.ramp_angles.clear();
+        project.ramp_angles.insert(" ".into(), 2.0);
+        assert!(project.validate().unwrap_err().contains("without a key"));
+        // In a file, too.
+        let mut bad = sample_with_ramp_angles();
+        bad.ramp_angles.insert("brass".into(), 60.0);
+        assert!(matches!(
+            project_from_file_json(&project_to_file_json(&bad)),
+            Err(FileError::Invalid(e)) if e.contains("ramp angle")
+        ));
+    }
+
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v8.json")
-            .replace("\"formatVersion\": 8", "\"formatVersion\": 9");
+        let text = include_str!("../tests/fixtures/project-v9.json")
+            .replace("\"formatVersion\": 9", "\"formatVersion\": 10");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 9,
-                supported: 8
+                found: 10,
+                supported: 9
             })
         ));
     }
@@ -5325,6 +5562,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-model-shapes.json"),
             project_to_file_json(&sample_with_outline_shapes()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-ramps.json"),
+            project_to_file_json(&sample_with_ramp_angles()),
         )
         .unwrap();
         std::fs::write(

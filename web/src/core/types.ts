@@ -97,6 +97,8 @@ export interface MaterialInfo {
   label?: string;
   /** The material whose suggested feeds and speeds this one takes, when the feeds model does not know it by its own key. */
   feedsAs?: Material;
+  /** How steeply an end mill goes down into this material, degrees from level, 0 to 45. Absent: none, and a setup's own ramp angle is used. */
+  rampAngle?: number;
   cam?: { id: string; name: string };
   studio?: { id: string; categoryId: string; name: string; builtin?: boolean; modified?: string }[];
 }
@@ -642,6 +644,8 @@ export interface Setup {
   cutOutBorder: number;
   /** How steeply an end mill goes down into wood along its path, in degrees from level. 0 plunges straight down. */
   rampAngle: number;
+  /** Each file ramps at the angle of the material it cuts (the project's `rampAngles`); a material with none ramps at `rampAngle`. False: `rampAngle` everywhere. */
+  rampByMaterial: boolean;
   /** Wood left on walls while clearing or cutting out, and taken off in one light pass at the end. 0 leaves none. */
   finishAllowance: number;
   /** Loose inserts cut out by a longer end mill than the pocket's smallest: how much further than the pocket is deep the smaller ones cut the end that goes into it. */
@@ -657,6 +661,8 @@ export interface Project {
   tools: Tool[];
   /** By tool id: the number the tool goes by in every file of the project. */
   toolNumbers?: Record<string, number>;
+  /** By material: copies of the tool library's ramp angles for the materials the project cuts, so it opens the same anywhere. */
+  rampAngles?: Record<Material, number>;
   /** Copies of the toolpath profiles the steps' row choices name. */
   profiles?: Profile[];
   /** The stock: the board the pockets and other operations are cut into. Its outline is the design's page. */

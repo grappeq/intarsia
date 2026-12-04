@@ -1333,6 +1333,38 @@ fn a_material_is_added_changed_and_deleted_one_at_a_time() {
 }
 
 #[test]
+fn a_materials_ramp_angle_is_set_and_checked() {
+    let served = served();
+    let (status, changed) = served.write(
+        "PATCH",
+        "/api/materials/aluminum",
+        json!({"token": served.token(), "patch": {"rampAngle": 2.5}}),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(changed["material"]["rampAngle"], 2.5);
+    let library = served.library();
+    let aluminum = library.materials.iter().find(|m| m.key.key() == "aluminum").unwrap();
+    assert_eq!(aluminum.ramp_angle, Some(2.5));
+    for angle in [json!(46), json!(-1)] {
+        let (status, answer) = served.write(
+            "PATCH",
+            "/api/materials/aluminum",
+            json!({"token": served.token(), "patch": {"rampAngle": angle}}),
+        );
+        assert_eq!((status, code(&answer)), (422, "invalid"), "{answer}");
+        assert!(answer["error"]["message"].as_str().unwrap().contains("0 to 45"), "{answer}");
+    }
+    // Taken off again, it is not written.
+    let (status, changed) = served.write(
+        "PATCH",
+        "/api/materials/aluminum",
+        json!({"token": served.token(), "patch": {"rampAngle": null}}),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert!(changed["material"].get("rampAngle").is_none(), "{changed}");
+}
+
+#[test]
 fn a_profile_is_checked_as_the_app_checks_one() {
     let served = served();
     let (status, added) = served.write(

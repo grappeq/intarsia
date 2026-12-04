@@ -11,11 +11,20 @@ use crate::file::{self, FileError, Migration};
 /// Current version of the tool-library file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written. Fields added with
 /// a default keep the version (see `file.rs`).
-pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 1;
+pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 2;
 pub const TOOL_LIBRARY_KIND: &str = "tool-library";
 
 /// Migrations for tool-library files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[ramp_angles];
+
+/// Version 1 to 2. A material may say the angle an end mill ramps down
+/// into it at (`rampAngle`). Nothing in a version 1 file changes: the version
+/// is raised so that an older app, which would read the library without the
+/// angles and write it back so, refuses it instead.
+fn ramp_angles(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 2.into();
+    Ok(file)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -742,7 +751,7 @@ pub struct StudioMaterial {
 
 /// A material that cutting settings can be given for, and the records the
 /// Makera apps hold for it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialInfo {
     pub key: Material,
@@ -754,6 +763,11 @@ pub struct MaterialInfo {
     /// material the feeds model does not know by its own key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feeds_as: Option<Material>,
+    /// How steeply an end mill goes down into it, in degrees from level, 0
+    /// to 45: a project that ramps by material takes a copy. Without one, a
+    /// project's own ramp angle is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ramp_angle: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cam: Option<CamMaterial>,
     /// Makera Studio splits some materials into several.
@@ -865,6 +879,15 @@ impl ToolLibrary {
             }
             if self.materials[..i].iter().any(|o| o.key == material.key) {
                 return Err(format!("the material \"{key}\" is listed twice"));
+            }
+            if let Some(angle) = material.ramp_angle {
+                use crate::project::Setup;
+                let range = Setup::LOWEST.ramp_angle..=Setup::HIGHEST.ramp_angle;
+                if !(angle.is_finite() && range.contains(&angle)) {
+                    return Err(format!(
+                        "the ramp angle of the material \"{key}\" must be from 0 to 45 degrees"
+                    ));
+                }
             }
         }
         for (i, profile) in self.profiles.iter().enumerate() {
@@ -1202,6 +1225,7 @@ pub(crate) mod fixtures {
                 key: aluminum,
                 label: None,
                 feeds_as: None,
+                ramp_angle: None,
                 cam: Some(CamMaterial {
                     id: "{00000000-0000-4000-8000-0000000000b1}".into(),
                     name: "Aluminum".into(),
@@ -1488,6 +1512,26 @@ mod tests {
     }
 
     #[test]
+    fn a_materials_ramp_angle_is_kept_and_checked() {
+        let mut library = full_library();
+        // Without one, nothing is written.
+        assert!(!library_to_file_json(&library).contains("rampAngle"));
+        library.materials[0].ramp_angle = Some(1.5);
+        let text = library_to_file_json(&library);
+        assert!(text.contains("\"rampAngle\": 1.5"), "{text}");
+        assert_eq!(library_from_file_json(&text).unwrap(), library);
+        for (angle, ok) in [(0.0, true), (45.0, true), (45.5, false), (-1.0, false), (f64::NAN, false)] {
+            library.materials[0].ramp_angle = Some(angle);
+            assert_eq!(library.validate().is_ok(), ok, "{angle}");
+        }
+        library.materials[0].ramp_angle = Some(90.0);
+        assert_eq!(
+            library.validate().unwrap_err(),
+            "the ramp angle of the material \"aluminum\" must be from 0 to 45 degrees"
+        );
+    }
+
+    #[test]
     fn a_profile_called_adaptive_is_adaptive_unless_it_says_otherwise() {
         let mut profile = full_library().profiles.remove(0);
         profile.adaptive = None;
@@ -1594,15 +1638,52 @@ mod tests {
     }
 
     /// Tools that use none of the fields added later are written exactly as
-    /// they were before those fields existed.
+    /// they were before those fields existed, but for the version.
     #[test]
     fn plain_tools_are_written_as_before() {
-        let text = include_str!("../tests/fixtures/tool-library-v1.json");
+        let text = include_str!("../tests/fixtures/tool-library-v1.json")
+            .replace("\"formatVersion\": 1", "\"formatVersion\": 2");
         let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
         assert_eq!(
             lines(&tools_to_file_json(&[end_mill(), v_bit()])),
-            lines(text)
+            lines(&text)
         );
+        assert_eq!(
+            lines(include_str!("../tests/fixtures/tool-library-v2.json")),
+            lines(&text)
+        );
+    }
+
+    /// The full library as version 2 holds it: a material with a ramp angle.
+    fn full_library_v2() -> ToolLibrary {
+        let mut library = full_library();
+        library.materials[0].ramp_angle = Some(2.0);
+        library
+    }
+
+    /// Version 2 lets a material say its ramp angle. A version 1 file means
+    /// what it meant, and is written back as version 2; the fixture loads
+    /// and is written back as it was.
+    #[test]
+    fn version_2_fixture_loads_and_is_what_version_1_becomes() {
+        let text = include_str!("../tests/fixtures/tool-library-v2-full.json");
+        assert!(text.contains("\"formatVersion\": 2") && text.contains("\"rampAngle\": 2.0"));
+        let library = library_from_file_json(text).unwrap();
+        assert_eq!(library, full_library_v2());
+        assert_eq!(library_to_file_json(&library), text);
+        let v1 = include_str!("../tests/fixtures/tool-library-v1-full.json");
+        let old = library_from_file_json(v1).unwrap();
+        assert_eq!(old, full_library());
+        assert_eq!(
+            library_to_file_json(&old),
+            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 2")
+        );
+        // A newer file is refused, not read without what it holds.
+        let newer = text.replace("\"formatVersion\": 2", "\"formatVersion\": 3");
+        assert!(matches!(
+            library_from_file_json(&newer),
+            Err(FileError::NewerVersion { found: 3, supported: 2 })
+        ));
     }
 
     /// A version 1 file from after materials, profiles, logs and the rest
@@ -1613,16 +1694,16 @@ mod tests {
         assert_eq!(library_from_file_json(text).unwrap(), full_library());
     }
 
-    /// Writes the full fixture from the sample. Run by hand, once, never to
-    /// "fix" a failing fixture test:
+    /// Writes the current version's full fixture from the sample. Run by
+    /// hand, once per format version, never to "fix" a failing fixture test:
     /// `cargo test -p inlay-core write_full_tool_fixture -- --ignored`
     #[test]
     #[ignore]
     fn write_full_tool_fixture() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
         std::fs::write(
-            format!("{dir}/tool-library-v1-full.json"),
-            library_to_file_json(&full_library()),
+            format!("{dir}/tool-library-v{TOOL_LIBRARY_FORMAT_VERSION}-full.json"),
+            library_to_file_json(&full_library_v2()),
         )
         .unwrap();
     }

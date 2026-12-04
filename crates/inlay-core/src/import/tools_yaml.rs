@@ -63,6 +63,7 @@ struct YIds {
 struct YMaterial {
     cam: Option<YCamMaterial>,
     studio: Option<OneOrMany<YStudioMaterial>>,
+    ramp_angle: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -259,6 +260,7 @@ pub fn import_tools_yaml(text: &str) -> Result<ToolsYamlImport, String> {
             key: Material::new(key),
             label: None,
             feeds_as: None,
+            ramp_angle: material.ramp_angle,
             cam: material.cam.map(|c| CamMaterial {
                 id: c.id,
                 name: c.name,
@@ -695,6 +697,7 @@ pub fn write_tools_yaml(library: &ToolLibrary) -> String {
         } else {
             m.list("studio", studio);
         }
+        m.number("ramp_angle", material.ramp_angle);
         // A material without a record in either app is still written:
         // its rows refer to it.
         materials.put(material.key.key(), m.node());
@@ -1075,6 +1078,7 @@ materials:
     cam: {id: "{00000000-0000-4000-8000-00000000001a}", name: Softwood}
   aluminum:
     cam: {id: "{00000000-0000-4000-8000-00000000002a}", name: Aluminum}
+    ramp_angle: 1.5
     studio:
       - {id: 00000000-0000-7000-8000-00000000002b, category_id: 00000000-0000-7000-8000-00000000002c, name: 6061 Aluminum}
       - {id: 00000000-0000-7000-8000-00000000002d, category_id: 00000000-0000-7000-8000-00000000002c, name: Hand-made, builtin: false, modified: "2026-01-02T03:04:05Z"}
@@ -1372,6 +1376,8 @@ tools:
         assert_eq!(keys, ["hardwood", "softwood", "aluminum"]);
         assert_eq!(library.materials[0].studio.len(), 1);
         assert_eq!(library.materials[1].studio.len(), 0);
+        let ramps: Vec<Option<f64>> = library.materials.iter().map(|m| m.ramp_angle).collect();
+        assert_eq!(ramps, [None, None, Some(1.5)]);
         let hand_made = &library.materials[2].studio[1];
         assert_eq!(
             (hand_made.name.as_str(), hand_made.builtin),
@@ -1465,6 +1471,15 @@ tools:
         assert!(e.contains("Two tools are called"), "{e}");
         let e = broken("format_version: 1", "format_version: 2");
         assert!(e.contains("format version 2"), "{e}");
+        // A ramp angle out of its range, or not a number.
+        let e = broken("ramp_angle: 1.5", "ramp_angle: 46");
+        assert!(e.contains("ramp angle of the material \"aluminum\"") && e.contains("0 to 45"), "{e}");
+        let e = broken("ramp_angle: 1.5", "ramp_angle: -1");
+        assert!(e.contains("0 to 45"), "{e}");
+        let e = broken("ramp_angle: 1.5", "ramp_angle: steep");
+        assert!(e.contains("materials.aluminum"), "{e}");
+        let e = broken("ramp_angle: 1.5", "ramp_angel: 1.5");
+        assert!(e.contains("ramp_angel"), "{e}");
     }
 
     /// The format wants a group for every tool, so one without comes back
@@ -1515,6 +1530,13 @@ tools:
         // One Studio record is a record, several are a list.
         at("    studio:\n      id: \"00000000-0000-7000-8000-00000000000b\"\n");
         at("    studio:\n      - id: \"00000000-0000-7000-8000-00000000002b\"\n");
+        // A material's ramp angle follows its records.
+        at("      - id: \"00000000-0000-7000-8000-00000000002d\"
+");
+        assert!(text.contains("        modified: \"2026-01-02T03:04:05Z\"
+    ramp_angle: 1.5
+"), "{text}");
+        assert_eq!(text.matches("ramp_angle").count(), 1, "{text}");
         // A percentage comes back as the percentage it was.
         at("stepover_pct: 33.333\n");
         at("        stepover_mm: 0.3\n");
@@ -1537,6 +1559,7 @@ tools:
             key: Material::new("oak"),
             label: Some("Oak, quarter-sawn".into()),
             feeds_as: Some(Material::HARDWOOD),
+            ramp_angle: None,
             cam: None,
             studio: Vec::new(),
         });

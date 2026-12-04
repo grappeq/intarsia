@@ -13,7 +13,8 @@ const LIBRARY_VERSION: i64 = 14;
 const PLACEHOLDER_FLUTE_FACTOR: f64 = 3.0;
 /// Overall length when unknown: the shoulder and this much, mm.
 const PLACEHOLDER_STICK_OUT: f64 = 20.0;
-/// Degrees. Required by the schema; Fusion's usual default.
+/// Degrees. Required by the schema; Fusion's usual default, for a material
+/// the library gives no ramp angle of its own.
 const RAMP_ANGLE: f64 = 2.0;
 
 /// A piece of JSON whose maps keep the order they are built in.
@@ -227,9 +228,13 @@ fn preset(spec: &Spec, entry: &Entry, row: &Row, dc: f64, flutes: i64, kind: &st
     }
     let per_rev = f64::from(row.feed) / n;
     let same = |_: ()| J::Int(i64::from(row.feed));
+    let ramp = spec
+        .material(row.material)
+        .and_then(|m| m.ramp_angle)
+        .unwrap_or(RAMP_ANGLE);
     map.extend([
         ("n_ramp", J::Int(i64::from(row.rpm))),
-        ("ramp-angle", J::Float(RAMP_ANGLE)),
+        ("ramp-angle", J::Float(ramp)),
         ("f_n", J::Float(round_to(per_rev, 4))),
         ("f_z", J::Float(round_to(per_rev / flutes as f64, 4))),
         ("v_f", feed),
@@ -488,6 +493,32 @@ mod tests {
         ] {
             assert_eq!(vendor(url), name, "{url}");
         }
+    }
+
+    /// Each preset ramps at its material's angle where the library gives
+    /// one, else at Fusion's usual 2 degrees.
+    #[test]
+    fn a_preset_ramps_at_its_materials_angle() {
+        let mut library = crate::tools::fixtures::full_library();
+        let ramps = |library: &ToolLibrary| -> Vec<(String, f64)> {
+            let written: serde_json::Value = serde_json::from_str(&build_fusion(library).library).unwrap();
+            written["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|tool| tool["start-values"]["presets"].as_array().unwrap().clone())
+                .filter_map(|p| Some((p["name"].as_str()?.to_string(), p.get("ramp-angle")?.as_f64()?)))
+                .collect()
+        };
+        let before = ramps(&library);
+        assert!(before.iter().all(|(_, angle)| *angle == 2.0), "{before:?}");
+        library.materials[0].ramp_angle = Some(1.5);
+        let after = ramps(&library);
+        let (aluminum, other): (Vec<_>, Vec<_>) = after.iter().partition(|(name, _)| name.starts_with("Aluminum"));
+        assert!(!aluminum.is_empty() && !other.is_empty(), "{after:?}");
+        assert!(aluminum.iter().all(|(_, angle)| *angle == 1.5), "{after:?}");
+        assert!(other.iter().all(|(_, angle)| *angle == 2.0), "{after:?}");
+        assert!(build_fusion(&library).library.contains("\"ramp-angle\": 1.5,"));
     }
 
     #[test]

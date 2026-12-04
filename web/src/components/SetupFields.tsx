@@ -3,6 +3,7 @@
 
 import type { Setup } from "../core/types";
 import { SETUP_LIMITS } from "../state/model";
+import { HelpTip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 
 interface Props {
@@ -61,30 +62,40 @@ export function TabFields({ setup, onChange }: Props) {
 }
 
 /** How an end mill goes into the wood, and what it leaves on walls for a last pass. `finish` shows the allowance too. */
-export function EntryFields({ setup, onChange, finish = true }: Props & { finish?: boolean }) {
+export function EntryFields({ setup, onChange, finish = true, ramps }: Props & { finish?: boolean; ramps?: string }) {
   return (
-    <div className="row setup-row">
-      <NumberField
-        label="Ramp angle"
-        unit="°"
-        min={SETUP_LIMITS.rampAngle[0]}
-        max={SETUP_LIMITS.rampAngle[1]}
-        value={setup.rampAngle}
-        onChange={(v) => v !== undefined && onChange({ rampAngle: v })}
-        help="rampAngle"
-      />
-      {finish && (
+    <>
+      <div className="row setup-row">
         <NumberField
-          label="Left for a finishing pass"
-          unit="mm"
-          min={SETUP_LIMITS.finishAllowance[0]}
-          max={SETUP_LIMITS.finishAllowance[1]}
-          value={setup.finishAllowance}
-          onChange={(v) => v !== undefined && onChange({ finishAllowance: v })}
-          help="finishAllowance"
+          label={setup.rampByMaterial ? "Ramp angle, others" : "Ramp angle"}
+          unit="°"
+          min={SETUP_LIMITS.rampAngle[0]}
+          max={SETUP_LIMITS.rampAngle[1]}
+          value={setup.rampAngle}
+          onChange={(v) => v !== undefined && onChange({ rampAngle: v })}
+          help="rampAngle"
         />
-      )}
-    </div>
+        {finish && (
+          <NumberField
+            label="Left for a finishing pass"
+            unit="mm"
+            min={SETUP_LIMITS.finishAllowance[0]}
+            max={SETUP_LIMITS.finishAllowance[1]}
+            value={setup.finishAllowance}
+            onChange={(v) => v !== undefined && onChange({ finishAllowance: v })}
+            help="finishAllowance"
+          />
+        )}
+      </div>
+      <div className="check-row">
+        <label className="check">
+          <input type="checkbox" checked={setup.rampByMaterial} onChange={(e) => onChange({ rampByMaterial: e.target.checked })} />
+          By material
+        </label>
+        <HelpTip topic="rampByMaterial" />
+      </div>
+      {setup.rampByMaterial && ramps && <p className="hint">{ramps}</p>}
+    </>
   );
 }
 

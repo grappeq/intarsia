@@ -31,7 +31,9 @@ Version 1 of both kinds is frozen: `tests/fixtures/project-v1.json` and
 `tool-library-v1.json` in `crates/inlay-core` are files written by the app, and the tests
 require every later version of the app to read them back unchanged.
 `project-v1-early.json` is a project written before the later fields existed, and
-`tool-library-v1-full.json` a tool library that uses every field added since.
+`tool-library-v1-full.json` a version 1 tool library that uses every field version 1
+came to hold. `tool-library-v2.json` and `tool-library-v2-full.json` are the same as
+version 2 writes them, the second with a material's `rampAngle`.
 
 ### Compatibility rule
 
@@ -63,9 +65,9 @@ also holds where each tool was bought, what it cost and what was logged about it
 {
   "app": "wooden-inlays",
   "kind": "tool-library",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "materials": [
-    { "key": "aluminum", "cam": { "id": "{71a0…}", "name": "Aluminum" } },
+    { "key": "aluminum", "rampAngle": 2.0, "cam": { "id": "{71a0…}", "name": "Aluminum" } },
     { "key": "oak", "label": "Oak, quarter-sawn" }
   ],
   "profiles": [
@@ -104,7 +106,13 @@ A file is refused when a tool refers to a material or a profile the file does no
 `hardwood` and `softwood` are always known and need no entry under `materials`.
 
 A file written before the fields below marked "later" existed lacks them and reads the same
-as ever; a tool that uses none of them is written exactly as it was then.
+as ever; a tool that uses none of them is written exactly as it was then, but for its
+`formatVersion`.
+
+**Version 2** is the current one. It lets a material say its `rampAngle`. Nothing in a
+version 1 file changes on reading, and it is written back as version 2. The version is
+raised so that an older app, which would read the library without its ramp angles and
+write it back so, refuses it instead.
 
 ### Tool
 
@@ -173,6 +181,7 @@ untested again.
 | `key` | How tools and steps refer to it. Unique. Never changes. |
 | `label` | What it is called. Missing: its name in Makera CAM or Makera Studio is shown, else the key. |
 | `feedsAs` | The key of the material whose suggested feeds and speeds this one takes, for a material the feeds model does not know by its own key. It changes nothing else. May be missing: no suggestions then. |
+| `rampAngle` | Version 2 on. How steeply an end mill goes down into it, in degrees from level, 0 to 45: brass and aluminium want 1 to 3, wood 5 to 10. A project that cuts the material keeps a copy (its `rampAngles`). The material's presets in a Fusion 360 library ramp at it. May be missing, and is not written then: a project's own ramp angle is used, and 2 in Fusion 360. Hardwood and softwood are given one by an entry of their own. |
 | `cam` | Its record in Makera CAM: `id`, `name`. |
 | `studio` | Its records in Makera Studio, which splits some materials into several: each `id`, `categoryId`, `name`, and optionally `builtin` and `modified`. |
 
@@ -207,7 +216,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 7,
+  "formatVersion": 9,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -219,7 +228,14 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 8** is the current one. A part's areas at flat heights are no longer shapes of
+**Version 9** is the current one. A setup may ramp each file at the angle of the material
+it cuts (`rampByMaterial`), from the project's `rampAngles`, and does unless it says
+otherwise. A version 8 file ramped everything at its setup's `rampAngle`: on reading, its
+setup and every step's own setup are given `rampByMaterial` `false`, a setup the file left
+out included, so that it cuts as it did. The version is raised so that an older app
+refuses a file whose files ramp at angles it would not use.
+
+Version 8 made a part's areas at flat heights no longer shapes of
 their own: its outline keeps them (a `feature`'s `areas`), and a pocket on the outline
 clears them all, with a ring of `fromModel.margin` mm round it, where `openEdges` was. A
 version 7 file is changed on reading:
@@ -273,7 +289,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 8, and a version of the app
+by renaming the two. Older files are written back as version 9, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -331,6 +347,7 @@ the top of the board. It is a thing to do, not a warning: a project meant to hav
 bed stays clean.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
+| `rampAngles` | An object from a material's key to the angle an end mill ramps down into it at, in degrees from level, each 0 to 45: copies of the tool library's material `rampAngle`s, for the materials the project cuts, so that it is cut the same wherever it is opened. While the project is open, a copy is replaced by the library's angle only while the library has one for that material; where it has none, the project's copy stays, so a file opened elsewhere cuts as it did. Clearing a material's angle in the Materials view drops it from the open project, and the copy of a material the project no longer cuts is dropped. Used by a setup with `rampByMaterial`; a material it does not name ramps at the setup's `rampAngle`. May be missing, and is not written while empty. |
 | `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
 
 ### Machine
@@ -359,7 +376,8 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 | `tabThickness` | 0.1 to 20, and never more than half the board. Default 1. |
 | `cutOutBorder` | Board left around a plug that is cut out of it, beyond the width of the cut. 0 to 100. Default 5. |
 | `insertFitExtra` | Loose inserts that a longer end mill than the pocket's smallest has to cut out: how much further than the pocket is deep the shorter end mills cut the end that goes into it. 0 to 10. Default 0.5. Held to what those end mills reach and, with tabs, to the board above the tabs; never less than the pocket's depth. |
-| `rampAngle` | How steeply an end mill goes down into wood along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. |
+| `rampAngle` | How steeply an end mill goes down into wood along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. With `rampByMaterial`, the angle of a material the project's `rampAngles` does not name. |
+| `rampByMaterial` | `true`: each file ramps at the angle of the material it cuts, from the project's `rampAngles`. That is the stock's material for a pocket and every operation on the stock, the step's own `material` for an inlay's plug or insert, and the plug's for a facing that trims a glued-in plug: the material whose cutting rows the file uses. `false`: `rampAngle` everywhere. Default `true`; a file from before version 9 is read as `false`. |
 | `finishAllowance` | Wood left on walls while a flat pocket is cleared or a part is cut out, and taken off in one pass at the end. 0 to 1; 0 leaves none. Default 0.1. |
 
 ### Design
@@ -960,7 +978,7 @@ The whole file is read: every tool, cutting row, material, toolpath profile and 
 
 | `tools.yaml` | Becomes | Notes |
 |---|---|---|
-| `materials.<key>` | a material with that `key` | `cam` and `studio` as they are. One `studio` record or a list of them. |
+| `materials.<key>` | a material with that `key` | `cam` and `studio` as they are. One `studio` record or a list of them. `ramp_angle` becomes `rampAngle`, 0 to 45; missing means none. |
 | `toolpaths.<key>` | a profile with that `key` | `label`, `note`, `level`, `ramping`, `adaptive`, `lubricated`, `slot`. |
 | `groups[]` | `groups` | `path`, `ids`. |
 | `tools[].name`, `group`, `number`, `coating`, `style`, `note`, `apps`, `ids`, `source`, `inventory`, `verify` | the fields of the same name | `recommended_for` becomes `recommendedFor`, `size_note` becomes `sizeNote`. |
@@ -998,6 +1016,8 @@ gives the same tools, rows, materials, profiles and groups.
 - A stepover entered in percent is written as `stepover_pct`, to three decimals.
 - A corner-rounding bit is written as a `v_bit`; its radius is not written. A radius that
   was changed in the app to something other than half of body minus tip does not survive.
+- A material's `rampAngle` is written as `ramp_angle`, after its records, and only when it
+  has one. The tooling library must know the key to read such a file.
 - A material's `label` and `feedsAs` are not written: the format has no key for them. A material without a
   record in either Makera app is written as `<key>: {}`, which the tooling library does
   not accept until the material is given a record there.
@@ -1042,7 +1062,8 @@ from one export of each app, are at the top of `export/makera.rs`.
 Autodesk's tool library schema, version 14. An end mill is a `flat end mill`, a ball end
 mill a `ball end mill`, a V-bit a `chamfer mill`, a corner-rounding bit a `radius mill`
 measured at its pilot, and so on. Every cutting row is a preset named after its material,
-with " – " and the profile for a row on one. Tools are ordered by top group, diameter,
+with " – " and the profile for a row on one. A preset ramps at its material's `rampAngle`,
+or at 2 degrees, Fusion's usual, where the material has none. Tools are ordered by top group, diameter,
 flute length and name. Guids are derived from names, so the same list gives the same file.
 
 ### Reading an app's export back

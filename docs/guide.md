@@ -667,6 +667,14 @@ defaults" returns to them. The app's own values are in brackets.
   it is about to cut, at this slope, and back and forth where the path is too short. Set 0
   to plunge straight down. V-bits, corner-rounding bits and drillings are not affected: they
   plunge, or start in the air.
+  **By material** (on by default) lets each file ramp at the angle of the material it cuts:
+  brass and aluminium want 1 to 3°, wood 5 to 10°. Set a material's angle under Settings,
+  Materials (blank for none). An inlay's pocket is cut in the stock's material and its plug or
+  insert in its own; a material with no angle of its own ramps at the number above. Each
+  project keeps a copy of the angles of the materials it cuts, so it opens the same anywhere:
+  your library's angle replaces the copy while it has one, a copy stays where the library has
+  none, and clearing a material's angle in Materials clears it from the open project.
+  Off, every file ramps at the number above.
 - **Left for a finishing pass** (0.1 mm): end mills clear a flat pocket, and cut an insert
   or a contour out, this far short of the walls. The smallest end mill then goes along
   every wall and takes the rest off, so that the walls are cut by one tool and show no step
