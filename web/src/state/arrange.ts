@@ -410,6 +410,52 @@ export function duplicateShapes(design: Design, ids: number[], gap: number): { d
   return { design: openHoles(added, tops(added, copied), copied), ids: [...copied] };
 }
 
+/** A piece of an offset, as the core gives it: an outline and its holes. */
+export interface OffsetPiece {
+  outer: Ring;
+  holes: Ring[];
+}
+
+/**
+ * Adds what an offset made as new shapes: `pieces` holds, for each shape of
+ * `from` in turn, the pieces the core made of it. Each piece is a drawn
+ * shape that belongs to no inlay, on `layer`, the layer drawn on, whatever
+ * layer its original is on; one from a model's shape does not follow the
+ * part. A part's layer takes nothing drawn: given one, nothing is added. The
+ * new shapes lie over what is there: no hole is cut for them and none in
+ * them, so the originals and every other shape stay as they were. Gives the
+ * design, each new shape with the one it came from, and the shapes of which
+ * nothing was left.
+ */
+export function addOffsets(
+  design: Design,
+  from: number[],
+  pieces: OffsetPiece[][],
+  layer: number,
+): { design: Design; made: { id: number; from: number }[]; vanished: number[] } {
+  if (partsLayer(design, layer)) return { design, made: [], vanished: [] };
+  let next = design.regions.reduce((max, r) => Math.max(max, r.id), -1) + 1;
+  const made: { id: number; from: number }[] = [];
+  const vanished: number[] = [];
+  const added: DesignRegion[] = [];
+  from.forEach((id, i) => {
+    const source = design.regions.find((r) => r.id === id);
+    const each = pieces[i] ?? [];
+    if (!source || each.length === 0) {
+      if (source) vanished.push(id);
+      return;
+    }
+    for (const piece of each) {
+      // Outlines run counter-clockwise, holes clockwise.
+      const outer = signedArea(piece.outer) < 0 ? [...piece.outer].reverse() : piece.outer;
+      const holes = piece.holes.map((h) => (signedArea(h) > 0 ? [...h].reverse() : h));
+      added.push({ id: next, ...(layer !== 0 ? { layer } : {}), outer, holes });
+      made.push({ id: next++, from: id });
+    }
+  });
+  return { design: added.length > 0 ? { ...design, regions: [...design.regions, ...added] } : design, made, vanished };
+}
+
 /**
  * Adds an outline drawn in the app as a new shape, and returns its id.
  *

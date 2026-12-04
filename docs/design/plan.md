@@ -3257,3 +3257,54 @@ is placed under Edit too, with the same tools, and the card only says what it is
 - **Left.** A copy has its original's name; a copy may land on another part, or at the
   furthest the core takes; a part on a hidden layer is still drawn; X and Y typed at that
   furthest keep the typed value.
+
+### A shape offset by a distance (2026-12-04)
+
+From the job in brass: the agent worked a tool's path out outside the app, since the core's
+`geom/offset.rs` offset shapes and nothing offered it. Now the page's Offset and an agent's
+`shapes_offset` do.
+
+- **Built.**
+  - The core's `offset_each`: each region offset on its own by `offset`, so that two
+    shapes that grow into each other, or touch, are not made one. The page reaches it
+    through `offsetShapes` of the wasm and the worker.
+  - `addOffsets` in `state/arrange.ts` adds the pieces as new shapes, outlines
+    counter-clockwise and holes clockwise, and names the shapes nothing was left of;
+    `state/offset.ts` holds what the page and the agent share: the areas asked for, the
+    distance in the drawing's millimetres, the layer, and the line said.
+  - The page: an Offset button under Edit, beside W and H, with an icon of a shape and a
+    dashed outline round it. It opens a small form: **Offset by** in mm, 2 to start, with a
+    "?" and a picture; **Outwards** or **Inwards**; and **Offset**. The new shapes are
+    selected after. Greyed with why for a selection holding an open line.
+  - `shapes_offset`: `ids` and `distance`, mm on the stock, positive outwards, negative
+    inwards. It answers the new shapes, each with `from`, and `vanished`. One undo step.
+- **Decided.**
+  - The originals stay, and the new shapes lie over what is there: no hole is cut for
+    them or in them. The drawing keeps its areas between outlines, so joining them as a
+    drawn outline joins would make a shape shrunk inwards a hole in its original, and a
+    step on the original would then cut only the ring left. Moved later, a new shape
+    joins the drawing as any moved shape does.
+  - A shape is offset as a filled area: outwards its outline grows and its holes shrink, a
+    hole that closes is gone; inwards the reverse. The holes are those the shape has, so a
+    plate's hole that a disc fills shrinks with the plate.
+  - Inwards, a shape that splits gives a shape for each piece; one of which nothing is left
+    gives none. The page says it in one line, "Nothing is left of the shape 2 mm in.";
+    the agent's answer names it in `vanished`. When nothing comes of any, nothing changes,
+    and the agent is refused. An open line is refused: it has no inside. A distance of 0
+    is refused.
+  - The new shapes go on the layer drawn on, the page's active layer, for the page and
+    the agent alike, whatever layer the original is on, by the owner's word. A hidden or
+    locked layer is refused in the words the drawing tools use.
+  - A model's shape may be offset by an agent: the original is not touched, and the new
+    shape is a drawn one that does not follow the part. Under Edit a part is selected as a
+    whole and its shapes are not, so the page offsets drawn shapes.
+  - Corners are round, as `offset.rs` makes them: where the outline moves away from a
+    corner, the corner of the new shape is an arc of the distance's radius, the outer
+    corners going outwards and the inner going inwards; the others stay sharp. An arc is
+    straight pieces within 0.005 mm of the true one.
+  - The distance is on the stock: a drawing scaled is offset by the distance over its scale.
+  - No new version of the project file: the new shapes are shapes like any other.
+- **Left.** The new shapes' ids, to select them, are worked out from the drawing as the
+  button was pressed: a change to the drawing in the few milliseconds the core takes may
+  select others. `docs/api.md` is the server's and names no command of the page: it
+  needed no change.

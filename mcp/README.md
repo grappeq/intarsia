@@ -97,6 +97,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `drawing_import` | An SVG or DXF drawing, text or binary, from disk onto the stock; `joinGap` joins wider gaps |
 | `shape_add` | A circle, rectangle, ellipse, polygon or outline |
 | `shapes_move`, `shapes_rotate`, `shapes_scale`, `shapes_mirror`, `shapes_duplicate`, `shapes_remove` | Shapes, by id |
+| `shapes_offset` | New shapes a distance outside or inside shapes, corners round, on the layer the page draws on; the originals stay |
 | `history_undo`, `history_redo` | The drawing's undo history |
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
 | `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |

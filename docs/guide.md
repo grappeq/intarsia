@@ -402,6 +402,17 @@ Changing the selection:
 - Turn it by 90° either way or by any angle, or mirror it.
 - Centre it on the stock, across or up and down.
 - Copy it (Ctrl+D): the copy lands to its right.
+- Offset it: the button beside W and H opens a small form, a distance (2 mm to start) and
+  **Outwards** or **Inwards**. **Offset** makes new shapes that far outside or inside each
+  selected shape, and selects them; the originals stay, and it is one step to undo. Each
+  shape is offset on its own, as a filled area: outwards its outline grows and its holes
+  shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow.
+  Inwards, a shape that splits gives a shape for each piece, and one too thin for the
+  distance gives none: a line says so. Corners the outline moves away from come out round,
+  to the distance's radius, made of straight pieces within 0.005 mm of the arc; the others
+  stay sharp. The new shapes belong to no inlay and go on the layer drawn on. They lie
+  over what is there where they fall: no hole is cut for them or in them, so an inlay on
+  the original cuts what it cut. An open line cannot be offset: it has no inside.
 - "Keep only" deletes every other shape and fits the stock to what is left: the way to
   put one part of a sketch on a stock of its own.
 - Delete it (Delete key). An inlay that loses all its shapes is removed; the app asks

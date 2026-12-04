@@ -208,6 +208,24 @@ const EDGE_START = (
   </Frame>
 );
 
+/** Seen from above, a square with a hole offset both ways: outwards its outline grows and its hole shrinks, inwards the other way. */
+const OFFSET = (
+  <Frame>
+    <path className="help-wood" fillRule="evenodd" d="M14 18h48v48H14zM30 34v16h16V34z" />
+    <rect className="help-path" x="8" y="12" width="60" height="60" rx="6" />
+    <rect className="help-path" x="36" y="40" width="4" height="4" />
+    <path className="help-wood" fillRule="evenodd" d="M98 18h48v48H98zM114 34v16h16V34z" />
+    <rect className="help-path" x="104" y="24" width="36" height="36" />
+    <rect className="help-path" x="108" y="28" width="28" height="28" rx="6" />
+    <text className="help-text" x="16" y="86">
+      outwards
+    </text>
+    <text className="help-text" x="102" y="86">
+      inwards
+    </text>
+  </Frame>
+);
+
 export const HELP = {
   // Clearances and tabs: keyed as the setup's own fields are.
   safeHeight: { title: "Travel height", text: "How high above the board the tool moves between cuts. Raise it to clear clamps.", picture: TRAVEL },
@@ -305,6 +323,11 @@ export const HELP = {
     text: "Which material the feeds model takes it for, so that a tool's sheet can suggest starting values and place its rows. It changes nothing else.",
   },
   
+  offset: {
+    title: "Offset",
+    text: "New shapes this far outside or inside the selected ones, on the layer drawn on. The originals stay. Outwards the outline grows and holes shrink; inwards the outline shrinks and holes grow. Corners it moves away from come out round. A shape too thin for the distance inwards leaves nothing.",
+    picture: OFFSET,
+  },
   profileStart: { title: "Suggestions start at", text: "The stop the suggestion on a tool's sheet begins at for this profile's rows. It changes no row and no file." },
   profileCut: { title: "Cut", text: "How this profile's rows are cut, which shapes what is suggested for them. It changes no row and no file." },
   

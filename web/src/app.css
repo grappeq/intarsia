@@ -5612,6 +5612,28 @@ button.layer-count.holds {
   left: 0;
   right: auto;
 }
+/* Offset's small form, under its button: the distance, which way, and the button that does it. */
+.offset-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(26 31 37 / 0.16);
+}
+.offset-pop .tabs button {
+  flex: 1;
+  padding: 3px 9px;
+}
+.arrange-tools .tool-row.numbers .offset-pop .unit {
+  display: inline;
+}
 .context-menu {
   position: fixed;
   right: auto;

@@ -36,6 +36,7 @@ import {
   linesRefused,
   modelBox,
   addShape,
+  addOffsets,
   duplicateShapes,
   emptiedSteps,
   mirrorOnBoard,
@@ -46,6 +47,7 @@ import {
   trimBoard,
 } from "../state/arrange";
 import { activeLayerOf } from "../state/layers";
+import { offsetAreas, offsetDelta, offsetLayer } from "../state/offset";
 import { stepRamps } from "../state/ramp";
 import {
   DEFAULT_SETUP,
@@ -1875,6 +1877,67 @@ export const COMMANDS: Command[] = [
         shapes: designOf(state)
           .regions.filter((r) => made.includes(r.id))
           .map((r) => describeShape(r, owners)),
+      };
+    },
+  },
+  {
+    name: "shapes_offset",
+    title: "Offset shapes",
+    description:
+      "Makes new shapes at a distance from shapes: distance in mm on the stock, positive outwards, negative inwards. Each shape is offset on its own as a filled area: outwards its outline grows and its holes shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow. Corners the outline moves away from come out round, to the distance's radius. The originals stay. The new shapes belong to no inlay, go on the layer the page draws on (its active layer; refused where that layer is hidden or locked), whatever layer their originals are on, and lie where they fall, over what is there: no hole is cut for them or in them. Answers them, each with from, the shape it came from. Inwards, a shape that splits gives a shape for each piece, and one of which nothing is left gives none: the answer names it in vanished. When nothing comes of any, it is refused and nothing changes. A model's shape may be offset: the new shape is a drawn one and does not move with the part. An open line is refused: it has no inside. One undo step.",
+    inputSchema: object(
+      {
+        ids: ids("The shapes' ids."),
+        distance: { type: "number", description: "mm on the stock: positive outwards, negative inwards. Not 0." },
+      },
+      ["ids", "distance"],
+    ),
+    run: async (input, host) => {
+      const distance: number = input.distance;
+      if (!Number.isFinite(distance) || distance === 0)
+        throw new CommandError("invalid_input", "distance must not be 0: positive offsets outwards, negative inwards.");
+      const before = host.state();
+      const picked = shapesOf(before, input.ids);
+      const design = designOf(before);
+      const { areas, lines } = offsetAreas(design, picked);
+      if (lines.length > 0)
+        throw new CommandError(
+          "invalid_input",
+          lines.length === 1
+            ? `Shape ${lines[0]} is an open line: it has no inside to offset.`
+            : `Shapes ${lines.join(", ")} are open lines: they have no inside to offset.`,
+        );
+      const onto = offsetLayer(design, before.activeLayer);
+      if ("refused" in onto) throw new CommandError("invalid_state", onto.refused);
+      let pieces: { outer: Ring; holes: Ring[] }[][];
+      try {
+        pieces = await core.call("offsetShapes", areas, offsetDelta(design, distance));
+      } catch (e) {
+        throw new CommandError("failed", `The shapes could not be offset: ${message(e)}`);
+      }
+      const how = `${r3(Math.abs(distance))} mm ${distance > 0 ? "outwards" : "inwards"}`;
+      if (pieces.every((each) => each.length === 0))
+        throw new CommandError(
+          "invalid_input",
+          `Nothing is left of ${picked.length === 1 ? `shape ${picked[0]}` : `shapes ${picked.join(", ")}`} at ${how}. Nothing was changed.`,
+        );
+      let made: { id: number; from: number }[] = [];
+      let vanished: number[] = [];
+      const state = await change(
+        host,
+        editDrawing((p) => {
+          if (!p.design) return p;
+          const out = addOffsets(p.design, picked, pieces, onto.layer);
+          made = out.made;
+          vanished = out.vanished;
+          return { ...p, design: out.design };
+        }),
+      );
+      const owners = regionOwners(state.project.steps);
+      const regions = new Map(designOf(state).regions.map((r) => [r.id, r]));
+      return {
+        shapes: made.map(({ id, from }) => ({ ...describeShape(regions.get(id)!, owners), from })),
+        ...(vanished.length > 0 ? { vanished } : {}),
       };
     },
   },

@@ -230,16 +230,14 @@ ones first.
 
 Done of it on 2026-12-04: a file says its origin in its header, and Z0 on the bed is told
 before a run; an agent sees and sets a step's own setup; the build says when `leave` does
-nothing; an agent corrects an entry of a row's log.
+nothing; an agent corrects an entry of a row's log; a shape is offset by a distance, in the
+page and by an agent.
 
 - **The server corrects an entry of a row's log.** The page and an agent can; the
   server's route only adds one.
 - **An agent and the app's defaults.** An agent sets a step's own setup. The defaults a
   new step starts from are the browser's, and the project's setup, which only steps of
   old files fall back on, has no command.
-- **A shape offset by a distance**, as a command of the page and of an agent. The core's
-  `geom/offset.rs` does it and nothing offers it; the agent worked a tool's path out
-  outside the app.
 - **Where an agent's files go, kept with the project.** They go to the folder the agent
   was started in, or `--out`, so a folder was given on every call.
 - **Where facing stops.** The tool's centre runs to the edge of the area, so it cuts a

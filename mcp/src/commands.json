@@ -644,6 +644,34 @@
   }
  },
  {
+  "name": "shapes_offset",
+  "title": "Offset shapes",
+  "description": "Makes new shapes at a distance from shapes: distance in mm on the stock, positive outwards, negative inwards. Each shape is offset on its own as a filled area: outwards its outline grows and its holes shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow. Corners the outline moves away from come out round, to the distance's radius. The originals stay. The new shapes belong to no inlay, go on the layer the page draws on (its active layer; refused where that layer is hidden or locked), whatever layer their originals are on, and lie where they fall, over what is there: no hole is cut for them or in them. Answers them, each with from, the shape it came from. Inwards, a shape that splits gives a shape for each piece, and one of which nothing is left gives none: the answer names it in vanished. When nothing comes of any, it is refused and nothing changes. A model's shape may be offset: the new shape is a drawn one and does not move with the part. An open line is refused: it has no inside. One undo step.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ids": {
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "minItems": 1,
+     "description": "The shapes' ids."
+    },
+    "distance": {
+     "type": "number",
+     "description": "mm on the stock: positive outwards, negative inwards. Not 0."
+    }
+   },
+   "required": [
+    "ids",
+    "distance"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "shapes_remove",
   "title": "Delete shapes",
   "description": "Deletes shapes from the drawing and from the steps that used them. A step left without shapes is removed too: the answer names them. Deleting every shape is refused; replace the drawing instead. One undo step, which also brings those steps back. A model's shape is refused: it moves with its part.",

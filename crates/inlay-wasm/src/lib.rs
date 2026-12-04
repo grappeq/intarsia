@@ -87,6 +87,45 @@ pub fn design_thumbnail(design_json: &str) -> Result<String, JsError> {
     Ok(to_json(&inlay_core::thumbnail::thumbnail(&design)))
 }
 
+/// An area of the drawing as the page gives it to be offset: an outline and
+/// its holes.
+#[derive(Debug, serde::Deserialize)]
+struct Area {
+    outer: Vec<[f64; 2]>,
+    #[serde(default)]
+    holes: Vec<Vec<[f64; 2]>>,
+}
+
+/// Each shape offset by `delta` mm on its own, as a filled area: positive
+/// outwards, negative inwards, with round corners. Takes `[{outer, holes}]`
+/// as JSON; returns, for each shape in turn, the pieces it gives,
+/// `[[{outer, holes}]]`: none for a shape of which nothing is left.
+#[wasm_bindgen(js_name = offsetShapes)]
+pub fn offset_shapes(shapes_json: &str, delta: f64) -> Result<String, JsError> {
+    offset_shapes_of(shapes_json, delta).map_err(|e| JsError::new(&e))
+}
+
+fn offset_shapes_of(shapes_json: &str, delta: f64) -> Result<String, String> {
+    let areas: Vec<Area> =
+        serde_json::from_str(shapes_json).map_err(|e| format!("Internal error: bad shapes data ({e})"))?;
+    let regions: Vec<inlay_core::geom::Region> = areas
+        .into_iter()
+        .map(|a| inlay_core::geom::Region::with_holes(a.outer, a.holes))
+        .collect();
+    let pieces: Vec<Vec<Outline>> = inlay_core::geom::offset::offset_each(&regions, delta)
+        .into_iter()
+        .map(|each| {
+            each.into_iter()
+                .map(|region| Outline {
+                    outer: region.outer,
+                    holes: region.holes,
+                })
+                .collect()
+        })
+        .collect();
+    Ok(to_json(&pieces))
+}
+
 /// The fingerprint of a model's file, which it is kept and named by: the
 /// SHA-256 of its bytes as 64 digits of 0 to 9 and a to f.
 #[wasm_bindgen(js_name = modelFingerprint)]
@@ -1168,6 +1207,21 @@ mod tests {
             quad(3.0, 3.0, 7.0, 7.0, 2.0),
         ]
         .concat()
+    }
+
+    #[test]
+    fn shapes_offset_reach_the_page_one_list_of_pieces_each() {
+        let square = |x: f64| format!("{{\"outer\":[[{x},0],[{},0],[{},10],[{x},10]]}}", x + 10.0, x + 10.0);
+        let json = format!("[{},{}]", square(0.0), square(10.0));
+        let grown: serde_json::Value = serde_json::from_str(&offset_shapes_of(&json, 1.0).unwrap()).unwrap();
+        // Two squares side by side grow each by itself.
+        assert_eq!(grown.as_array().unwrap().len(), 2);
+        assert_eq!(grown[0].as_array().unwrap().len(), 1);
+        assert_eq!(grown[1].as_array().unwrap().len(), 1);
+        assert!(grown[0][0]["holes"].as_array().unwrap().is_empty());
+        let shrunk: serde_json::Value = serde_json::from_str(&offset_shapes_of(&json, -6.0).unwrap()).unwrap();
+        assert!(shrunk[0].as_array().unwrap().is_empty());
+        assert!(offset_shapes_of("nope", 1.0).unwrap_err().contains("bad shapes data"));
     }
 
     #[test]

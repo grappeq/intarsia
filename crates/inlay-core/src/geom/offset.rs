@@ -71,6 +71,19 @@ pub fn offset(regions: &[Region], delta: f64) -> Vec<Region> {
         .collect()
 }
 
+/// Each region offset by `delta` mm on its own, as [`offset`] does one: the
+/// pieces each gives, in the order given. Two regions that grow into each
+/// other, or that touch, are not made one. Growing, the outline goes out and
+/// the holes close in, and a hole that closes is gone; shrinking, the outline
+/// comes in and the holes open out, a region that splits gives a piece for
+/// each part, and one of which nothing is left gives none.
+pub fn offset_each(regions: &[Region], delta: f64) -> Vec<Vec<Region>> {
+    regions
+        .iter()
+        .map(|region| offset(std::slice::from_ref(region), delta))
+        .collect()
+}
+
 /// How wide a reversal of a ring may be and still be a spike of no width:
 /// at the shorter of its two legs, the one lies within this of the other,
 /// far below the file's thousandth. mm.
@@ -608,6 +621,71 @@ mod tests {
                 assert!((a - b).abs() < 1e-4, "inset {delta}: {a} against {b}");
             }
         }
+    }
+
+    /// Each region by itself: two that grow into each other stay two, and
+    /// two that touch shrink each as it is, not as the shape they make.
+    #[test]
+    fn offset_each_keeps_regions_apart() {
+        let apart = [
+            Region::new(rect(0.0, 0.0, 10.0, 20.0)),
+            Region::new(rect(11.0, 0.0, 25.0, 20.0)),
+        ];
+        let grown = offset_each(&apart, 2.0);
+        assert_eq!(grown.len(), 2);
+        assert_eq!(grown[0].len(), 1);
+        assert_eq!(grown[1].len(), 1);
+        assert_area(&grown[0], 200.0 + 2.0 * 2.0 * 30.0 + PI * 4.0);
+        let bars = [
+            Region::new(rect(0.0, 0.0, 10.0, 1.0)),
+            Region::new(rect(0.0, 1.0, 10.0, 2.0)),
+        ];
+        let shrunk = offset_each(&bars, -0.6);
+        assert!(shrunk.iter().all(Vec::is_empty), "{shrunk:?}");
+    }
+
+    /// Growing, the outline goes out and its hole closes in, a hole that
+    /// closes is gone; shrinking, the outline comes in and its hole opens.
+    #[test]
+    fn offset_each_grows_and_shrinks_a_shape_with_a_hole() {
+        let frame = Region::with_holes(rect(0.0, 0.0, 30.0, 30.0), vec![rect_cw(10.0, 10.0, 20.0, 20.0)]);
+        let grown = offset_each(std::slice::from_ref(&frame), 1.0);
+        assert_eq!(grown[0].len(), 1);
+        assert_eq!(grown[0][0].holes.len(), 1);
+        assert_area(&grown[0], 30.0 * 30.0 + 4.0 * 30.0 + PI - 64.0);
+        let closed = offset_each(std::slice::from_ref(&frame), 5.0);
+        assert_eq!(closed[0].len(), 1);
+        assert!(closed[0][0].holes.is_empty());
+        let shrunk = offset_each(std::slice::from_ref(&frame), -1.0);
+        assert_eq!(shrunk[0][0].holes.len(), 1);
+        assert!(shrunk[0][0].area() < frame.area());
+    }
+
+    /// Shrinking, a shape that splits gives one piece for each part, and one
+    /// of which nothing is left gives none.
+    #[test]
+    fn offset_each_splits_a_shape_and_drops_one_that_vanishes() {
+        // Two 10 mm squares joined by a 2 mm wide neck.
+        let dumbbell = Region::new(vec![
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 4.0],
+            [14.0, 4.0],
+            [14.0, 0.0],
+            [24.0, 0.0],
+            [24.0, 10.0],
+            [14.0, 10.0],
+            [14.0, 6.0],
+            [10.0, 6.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+        ]);
+        let small = Region::new(rect(40.0, 0.0, 42.0, 2.0));
+        let out = offset_each(&[dumbbell, small], -1.5);
+        // Each square 7 by 7, and a little more where the neck left it.
+        assert_eq!(out[0].len(), 2);
+        assert!(out[0].iter().all(|piece| piece.area() > 49.0 && piece.area() < 50.0), "{:?}", out[0].iter().map(Region::area).collect::<Vec<_>>());
+        assert!(out[1].is_empty());
     }
 
     #[test]

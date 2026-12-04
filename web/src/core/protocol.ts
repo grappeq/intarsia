@@ -66,6 +66,11 @@ export interface CoreApi {
    * `modelFeaturesNoted` gave for the new file. Slice 3.7: the core's `matchFeatures`.
    */
   matchFeatures(old: { outer: Ring; holes: Ring[]; feature: Feature }[], found: FoundShape[]): (number | null)[];
+  /**
+   * Each shape offset by `delta` mm on its own, as a filled area: positive outwards, negative inwards, corners round. For each
+   * shape in turn, the pieces it gives: one as a rule, one for each part where it splits, none where nothing is left of it.
+   */
+  offsetShapes(shapes: { outer: Ring; holes: Ring[] }[], delta: number): { outer: Ring; holes: Ring[] }[][];
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */

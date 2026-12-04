@@ -184,6 +184,13 @@ const ARRANGE_ICONS = {
       <path d="M13 4.5V4a1.5 1.5 0 0 0-1.5-1.5h-7A1.5 1.5 0 0 0 3 4v7a1.5 1.5 0 0 0 1.5 1.5H5" />
     </>
   ),
+  // A shape, and a second outline the same distance all round it, its corners round.
+  offset: (
+    <>
+      <rect x="6.5" y="6.5" width="7" height="7" rx="1" fill="currentColor" fillOpacity="0.3" />
+      <rect x="2.5" y="2.5" width="15" height="15" rx="5" strokeDasharray="2.4 2" />
+    </>
+  ),
   keep: (
     <>
       <rect x="6" y="6" width="8" height="8" rx="1" fill="currentColor" fillOpacity="0.3" />

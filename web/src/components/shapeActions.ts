@@ -1,8 +1,10 @@
+import { core } from "../core/client";
 import type { Design, Project } from "../core/types";
-import { emptiedSteps, heldByPart, keepOnly, moveToLayer } from "../state/arrange";
+import { addOffsets, emptiedSteps, heldByPart, keepOnly, moveToLayer } from "../state/arrange";
 import { addLayer, layerOf, shapesOn } from "../state/layers";
 import { copySelection, deleteRefused, partsIn, planDelete, selectionWords } from "../state/arrangeParts";
-import { useApp, useDispatch } from "../state/store";
+import { nothingLeftLine, offsetAreas, offsetDelta, offsetLayer } from "../state/offset";
+import { message, useApp, useDispatch } from "../state/store";
 
 /** Board left around the shapes that are kept by "Keep only", mm. */
 const KEEP_MARGIN = 5;
@@ -13,7 +15,7 @@ const KEEP_MARGIN = 5;
  * menu a right click opens and from the list of layers.
  */
 export function useShapeActions(design: Design) {
-  const { project, selection, selectedParts, activeStepId } = useApp();
+  const { project, selection, selectedParts, activeStepId, activeLayer } = useApp();
   const dispatch = useDispatch();
 
   const editProject = (update: (p: Project) => Project, select?: number[], layer?: number, selectParts?: number[]) => dispatch({ type: "editDrawing", update, select, layer, selectParts });
@@ -61,6 +63,36 @@ export function useShapeActions(design: Design) {
     editProject((p) => keepOnly(p, selection, KEEP_MARGIN / design.scale));
   };
 
+  /** Why the selection cannot be offset, or null: an open line has no inside. */
+  const lines = offsetAreas(design, selection).lines;
+  const offsetRefused = none ? null : lines.length > 0 ? "An open line has no inside to offset" : null;
+
+  /**
+   * New shapes `distance` mm outside the selected ones, or inside them for less than 0, on the layer drawn on, then selected. The
+   * originals stay. One step to undo; where nothing is left of any, nothing changes and a line says so.
+   */
+  const offset = async (distance: number): Promise<void> => {
+    if (none || offsetRefused || distance === 0) return;
+    const onto = offsetLayer(design, activeLayer);
+    if ("refused" in onto) return say(onto.refused);
+    const { ids, areas } = offsetAreas(design, selection);
+    let pieces;
+    try {
+      pieces = await core.call("offsetShapes", areas, offsetDelta(design, distance));
+    } catch (e) {
+      return dispatch({ type: "notice", notice: { kind: "error", text: `The shapes could not be offset: ${message(e)}` } });
+    }
+    const made = addOffsets(design, ids, pieces, onto.layer);
+    const line = nothingLeftLine(ids.length, made.vanished.length, distance);
+    if (made.made.length > 0)
+      editProject(
+        (p) => (p.design ? { ...p, design: addOffsets(p.design, ids, pieces, onto.layer).design } : p),
+        made.made.map((m) => m.id),
+        onto.layer,
+      );
+    if (line) say(line);
+  };
+
   /** Puts the selected shapes on a layer, which becomes the one that is drawn on. */
   const moveTo = (layer: number) => {
     if (none) return;
@@ -90,5 +122,5 @@ export function useShapeActions(design: Design) {
   const chosen = new Set(selection);
   const selectedOn = new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf));
 
-  return { none, nothing, count, everything, refused, parts, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
+  return { none, nothing, count, everything, refused, parts, remove, duplicate, keep, offset, offsetRefused, moveTo, moveToNew, selectLayer, selectedOn };
 }
