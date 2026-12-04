@@ -112,7 +112,7 @@ fn offset_shapes_of(shapes_json: &str, delta: f64) -> Result<String, String> {
         .into_iter()
         .map(|a| inlay_core::geom::Region::with_holes(a.outer, a.holes))
         .collect();
-    let pieces: Vec<Vec<Outline>> = inlay_core::geom::offset::offset_each(&regions, delta)
+    let pieces: Vec<Vec<Outline>> = inlay_core::geom::offset::offset_each(&regions, delta)?
         .into_iter()
         .map(|each| {
             each.into_iter()
@@ -1222,6 +1222,8 @@ mod tests {
         let shrunk: serde_json::Value = serde_json::from_str(&offset_shapes_of(&json, -6.0).unwrap()).unwrap();
         assert!(shrunk[0].as_array().unwrap().is_empty());
         assert!(offset_shapes_of("nope", 1.0).unwrap_err().contains("bad shapes data"));
+        // A distance past what the offset holds is an error, not a trap.
+        assert!(offset_shapes_of(&json, 1e200).unwrap_err().contains("past the most there is"));
     }
 
     #[test]

@@ -26,7 +26,7 @@ import { ToolIcon, type ToolIconName } from "./icons";
 import { NumberField } from "./NumberField";
 import { useImportSvg } from "./DesignPanel";
 import { MoveToLayerButton, focusSoon, useDismiss } from "./Layers";
-import { OFFSET_DEFAULT } from "../state/offset";
+import { OFFSET_DEFAULT, OFFSET_MOST, OFFSET_WAY_DEFAULT, signedDistance, type OffsetWay } from "../state/offset";
 import { useShapeActions } from "./shapeActions";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
@@ -370,7 +370,8 @@ export function ArrangeBar({ design }: { design: Design }) {
 function OffsetButton({ offset, off, why }: { offset: (distance: number) => void; off: boolean; why: string | null }) {
   const [open, setOpen] = useState(false);
   const [distance, setDistance] = useState(OFFSET_DEFAULT);
-  const [inwards, setInwards] = useState(false);
+  const [way, setWay] = useState<OffsetWay>(OFFSET_WAY_DEFAULT);
+  const inwards = way === "inwards";
   const wrap = useRef<HTMLSpanElement>(null);
   const back = () => focusSoon(() => wrap.current?.querySelector("button"));
   useDismiss(wrap, open, (byKey) => {
@@ -394,12 +395,12 @@ function OffsetButton({ offset, off, why }: { offset: (distance: number) => void
       </button>
       {open && !shut && (
         <div className="offset-pop" role="dialog" aria-label="Offset">
-          <NumberField label="Offset by" unit="mm" min={0.001} value={distance} help="offset" onChange={(v) => v !== undefined && setDistance(v)} />
+          <NumberField label="Offset by" unit="mm" min={0.001} max={OFFSET_MOST} value={distance} help="offset" onChange={(v) => v !== undefined && setDistance(v)} />
           <div className="tabs" role="group" aria-label="Which way">
-            <button type="button" aria-pressed={!inwards} title="The outline grows, holes shrink" onClick={() => setInwards(false)}>
+            <button type="button" aria-pressed={!inwards} title="The outline grows, holes shrink" onClick={() => setWay("outwards")}>
               Outwards
             </button>
-            <button type="button" aria-pressed={inwards} title="The outline shrinks, holes grow" onClick={() => setInwards(true)}>
+            <button type="button" aria-pressed={inwards} title="The outline shrinks, holes grow" onClick={() => setWay("inwards")}>
               Inwards
             </button>
           </div>
@@ -410,7 +411,7 @@ function OffsetButton({ offset, off, why }: { offset: (distance: number) => void
             onClick={() => {
               setOpen(false);
               back();
-              offset(inwards ? -distance : distance);
+              offset(signedDistance(distance, way));
             }}
           >
             Offset

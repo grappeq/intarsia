@@ -77,12 +77,33 @@ pub fn offset(regions: &[Region], delta: f64) -> Vec<Region> {
 /// the holes close in, and a hole that closes is gone; shrinking, the outline
 /// comes in and the holes open out, a region that splits gives a piece for
 /// each part, and one of which nothing is left gives none.
-pub fn offset_each(regions: &[Region], delta: f64) -> Vec<Vec<Region>> {
-    regions
+///
+/// A distance past [`MOST_OFFSET`], or a number that is none, is refused in
+/// words: the offset proper cannot hold such coordinates and would panic.
+pub fn offset_each(regions: &[Region], delta: f64) -> Result<Vec<Vec<Region>>, String> {
+    if !(delta.abs() <= MOST_OFFSET) {
+        return Err(format!("An offset of {delta} mm is past the most there is, {MOST_OFFSET} mm."));
+    }
+    let far = regions
+        .iter()
+        .flat_map(Region::rings)
+        .flatten()
+        .any(|p| !(p[0].abs() <= MOST_COORDINATE && p[1].abs() <= MOST_COORDINATE));
+    if far {
+        return Err(format!("A shape to offset lies past {MOST_COORDINATE} mm from the origin, or has a point that is no number."));
+    }
+    Ok(regions
         .iter()
         .map(|region| offset(std::slice::from_ref(region), delta))
-        .collect()
+        .collect())
 }
+
+/// The largest distance [`offset_each`] takes, either way, mm: far more than
+/// a stock is wide, and far less than the offset proper fails at.
+pub const MOST_OFFSET: f64 = 100_000.0;
+
+/// How far from the origin a point of a shape to offset may lie, mm.
+const MOST_COORDINATE: f64 = 1_000_000.0;
 
 /// How wide a reversal of a ring may be and still be a spike of no width:
 /// at the shorter of its two legs, the one lies within this of the other,
@@ -631,7 +652,7 @@ mod tests {
             Region::new(rect(0.0, 0.0, 10.0, 20.0)),
             Region::new(rect(11.0, 0.0, 25.0, 20.0)),
         ];
-        let grown = offset_each(&apart, 2.0);
+        let grown = offset_each(&apart, 2.0).unwrap();
         assert_eq!(grown.len(), 2);
         assert_eq!(grown[0].len(), 1);
         assert_eq!(grown[1].len(), 1);
@@ -640,7 +661,7 @@ mod tests {
             Region::new(rect(0.0, 0.0, 10.0, 1.0)),
             Region::new(rect(0.0, 1.0, 10.0, 2.0)),
         ];
-        let shrunk = offset_each(&bars, -0.6);
+        let shrunk = offset_each(&bars, -0.6).unwrap();
         assert!(shrunk.iter().all(Vec::is_empty), "{shrunk:?}");
     }
 
@@ -649,14 +670,14 @@ mod tests {
     #[test]
     fn offset_each_grows_and_shrinks_a_shape_with_a_hole() {
         let frame = Region::with_holes(rect(0.0, 0.0, 30.0, 30.0), vec![rect_cw(10.0, 10.0, 20.0, 20.0)]);
-        let grown = offset_each(std::slice::from_ref(&frame), 1.0);
+        let grown = offset_each(std::slice::from_ref(&frame), 1.0).unwrap();
         assert_eq!(grown[0].len(), 1);
         assert_eq!(grown[0][0].holes.len(), 1);
         assert_area(&grown[0], 30.0 * 30.0 + 4.0 * 30.0 + PI - 64.0);
-        let closed = offset_each(std::slice::from_ref(&frame), 5.0);
+        let closed = offset_each(std::slice::from_ref(&frame), 5.0).unwrap();
         assert_eq!(closed[0].len(), 1);
         assert!(closed[0][0].holes.is_empty());
-        let shrunk = offset_each(std::slice::from_ref(&frame), -1.0);
+        let shrunk = offset_each(std::slice::from_ref(&frame), -1.0).unwrap();
         assert_eq!(shrunk[0][0].holes.len(), 1);
         assert!(shrunk[0][0].area() < frame.area());
     }
@@ -681,11 +702,25 @@ mod tests {
             [0.0, 10.0],
         ]);
         let small = Region::new(rect(40.0, 0.0, 42.0, 2.0));
-        let out = offset_each(&[dumbbell, small], -1.5);
+        let out = offset_each(&[dumbbell, small], -1.5).unwrap();
         // Each square 7 by 7, and a little more where the neck left it.
         assert_eq!(out[0].len(), 2);
         assert!(out[0].iter().all(|piece| piece.area() > 49.0 && piece.area() < 50.0), "{:?}", out[0].iter().map(Region::area).collect::<Vec<_>>());
         assert!(out[1].is_empty());
+    }
+
+    /// A distance or a point past what the offset proper holds is refused
+    /// in words, not left to panic; the most there is goes through.
+    #[test]
+    fn offset_each_refuses_numbers_past_what_it_holds() {
+        let square = [Region::new(rect(0.0, 0.0, 10.0, 10.0))];
+        for delta in [1e200, -1e200, f64::NAN, f64::INFINITY, MOST_OFFSET * 1.01] {
+            assert!(offset_each(&square, delta).is_err(), "{delta}");
+        }
+        assert_eq!(offset_each(&square, MOST_OFFSET).unwrap()[0].len(), 1);
+        assert!(offset_each(&square, -MOST_OFFSET).unwrap()[0].is_empty());
+        let far = [Region::new(rect(0.0, 0.0, 1e200, 10.0))];
+        assert!(offset_each(&far, 1.0).is_err());
     }
 
     #[test]

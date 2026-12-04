@@ -402,17 +402,22 @@ Changing the selection:
 - Turn it by 90° either way or by any angle, or mirror it.
 - Centre it on the stock, across or up and down.
 - Copy it (Ctrl+D): the copy lands to its right.
-- Offset it: the button beside W and H opens a small form, a distance (2 mm to start) and
-  **Outwards** or **Inwards**. **Offset** makes new shapes that far outside or inside each
+- Offset it: the button beside W and H opens a small form, a distance (2 mm to start, at
+  most 1000 mm) and **Outwards** or **Inwards**. **Offset** makes new shapes that far outside or inside each
   selected shape, and selects them; the originals stay, and it is one step to undo. Each
   shape is offset on its own, as a filled area: outwards its outline grows and its holes
   shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow.
   Inwards, a shape that splits gives a shape for each piece, and one too thin for the
-  distance gives none: a line says so. Corners the outline moves away from come out round,
+  distance gives none: a line says so, and goes with the next offset that comes to
+  something. A shape whose outline crosses itself, as a bowtie does, cannot be offset, and
+  a line says that instead. Corners the outline moves away from come out round,
   to the distance's radius, made of straight pieces within 0.005 mm of the arc; the others
   stay sharp. The new shapes belong to no inlay and go on the layer drawn on. They lie
   over what is there where they fall: no hole is cut for them or in them, so an inlay on
-  the original cuts what it cut. An open line cannot be offset: it has no inside.
+  the original cuts what it cut, and none is cut later while one is moved, turned,
+  resized or mirrored inside the other. Moved out and back in, it is cut as for any shape.
+  If a shape is moved or deleted while the offset is worked out, nothing changes and a
+  line says so. An open line cannot be offset: it has no inside.
 - "Keep only" deletes every other shape and fits the stock to what is left: the way to
   put one part of a sketch on a stock of its own.
 - Delete it (Delete key). An inlay that loses all its shapes is removed; the app asks
@@ -827,7 +832,8 @@ click adds a shape to it or takes it away.
   corners, and the tool cuts its radius beyond. *Inside* keeps its edge on the area's
   edge: nothing beyond the area is touched, but the corners are left round to the tool's
   radius, and over a glued-in plug the plug's blank is left standing there and wherever it
-  reaches beyond the area. An area the tool does not fit in is refused. Of the whole
+  reaches beyond the area. An area narrower than the tool is refused, and one as wide as
+  it gets one pass down the middle. Of the whole
   stock, inside keeps the tool off the clamps, and leaves the stock's corners. *Past the
   edge* takes the centre further out, by *Past by* (1 mm to start, up to 50), for a clean
   edge all round: with a 6 mm tool and 1 mm it cuts 4 mm beyond the area. A line under the

@@ -15,8 +15,8 @@ let nextPort = 47310;
 const open = [];
 after(() => open.forEach((link) => link.close()));
 
-async function relay({ port = nextPort++, remembered = [], out = null, config = mkdtempSync(join(tmpdir(), "inlay-mcp-config-")) } = {}) {
-  const link = new SharedLink({ port, token: TOKEN, origins: [APP], version: "9.9.9", retryMs: 100, goneMs: 300, pollMs: 200 });
+async function relay({ port = nextPort++, remembered = [], out = null, goneMs = 300, config = mkdtempSync(join(tmpdir(), "inlay-mcp-config-")) } = {}) {
+  const link = new SharedLink({ port, token: TOKEN, origins: [APP], version: "9.9.9", retryMs: 100, goneMs, pollMs: 200 });
   open.push(link);
   await link.start();
   const sent = [];
@@ -364,4 +364,98 @@ test("the kept folders are capped, oldest dropped", () => {
   writeFileSync(join(config, "output-folders.json"), "{ not json");
   assert.deepEqual(readFolders(config), {});
   assert.equal(keepFolder("a", "A", join(config, "a"), config).ok, true);
+});
+
+test("a busy page does not hold inlay_status or output_folder_set", async () => {
+  const { port, ask, dir, mcp, config } = await relay({ goneMs: 20000 });
+  mcp.lookupMs = 150;
+  let release;
+  let gate = new Promise((r) => (release = r));
+  let busy = false;
+  const state = { id: "p1", name: "First" };
+  const p = await page(port, async (call) => {
+    if (call.name === "projects_list") {
+      if (busy) await gate;
+      return { open: state.id, projects: [{ id: state.id, name: state.name }] };
+    }
+    return { files: [{ name: "pocket.nc", text: "G0\n" }], project: { ...state } };
+  });
+  // Nothing seen of the project yet: the fallback, and the note.
+  busy = true;
+  const began = Date.now();
+  const none = said(await ask("tools/call", { name: "inlay_status", arguments: {} }));
+  assert.ok(Date.now() - began < 2000);
+  assert.equal(none.outputFolder, dir);
+  assert.equal(none.outputFolderFrom, "start folder");
+  assert.match(none.outputFolderNote, /busy/);
+  const refused = await ask("tools/call", { name: "output_folder_set", arguments: { folder: "x" } });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /busy.*Try again/);
+  assert.deepEqual(readFolders(config), {});
+  release();
+  await new Promise((r) => setTimeout(r, 50));
+
+  // A project seen before (here in an export) is taken, and said to be.
+  busy = false;
+  await ask("tools/call", { name: "gcode_export", arguments: { folder: "kept" } });
+  busy = true;
+  gate = new Promise((r) => (release = r));
+  const stale = said(await ask("tools/call", { name: "inlay_status", arguments: {} }));
+  assert.equal(stale.outputFolder, join(dir, "kept"));
+  assert.equal(stale.outputFolderFrom, "project");
+  assert.match(stale.outputFolderNote, /last seen/);
+  release();
+  await p.stop();
+});
+
+test("a record that cannot be read is set aside, not written over", async () => {
+  const { port, ask, dir, config } = await relay();
+  const p = await filesPage(port);
+  writeFileSync(join(config, "output-folders.json"), "{ not json");
+  const answer = said(await ask("tools/call", { name: "gcode_export", arguments: { folder: "k" } }));
+  assert.equal(answer.outputFolderRemembered, true);
+  assert.match(answer.outputFolderNote, /set aside/);
+  assert.equal(readFileSync(join(config, "output-folders.json.bad"), "utf8"), "{ not json");
+  assert.equal(readFolders(config).p1.folder, join(dir, "k"));
+  // A readable record is not set aside.
+  const again = said(await ask("tools/call", { name: "gcode_export", arguments: { overwrite: true } }));
+  assert.equal(again.outputFolderNote, undefined);
+  writeFileSync(join(config, "output-folders.json"), "[1]");
+  const set = said(await ask("tools/call", { name: "output_folder_set", arguments: { folder: "z" } }));
+  assert.match(set.outputFolderNote, /set aside/);
+  await p.stop();
+});
+
+test("a folder of only spaces is none given, and clears in output_folder_set; names with spaces stay", async () => {
+  const { port, ask, dir, config } = await relay();
+  const p = await filesPage(port);
+  const blank = said(await ask("tools/call", { name: "gcode_export", arguments: { folder: "  " } }));
+  assert.equal(blank.saved[0].path, join(dir, "pocket.nc"));
+  assert.equal(blank.outputFolderRemembered, undefined);
+  await ask("tools/call", { name: "output_folder_set", arguments: { folder: "kept" } });
+  assert.ok(readFolders(config).p1);
+  const cleared = said(await ask("tools/call", { name: "output_folder_set", arguments: { folder: " \t" } }));
+  assert.equal(cleared.outputFolderFrom, "start folder");
+  assert.deepEqual(readFolders(config), {});
+  const spaced = said(await ask("tools/call", { name: "gcode_export", arguments: { folder: "my folder" } }));
+  assert.equal(spaced.saved[0].path, join(dir, "my folder", "pocket.nc"));
+  await p.stop();
+});
+
+test("a project with an empty name, a folder with .., an absolute path and a folder that is a file", async () => {
+  const { port, ask, dir, config } = await relay();
+  const state = { id: "fresh", name: "" };
+  const p = await filesPage(port, state);
+  const up = said(await ask("tools/call", { name: "gcode_export", arguments: { folder: join("sub", "..", "other") } }));
+  assert.equal(up.saved[0].path, join(dir, "other", "pocket.nc"));
+  assert.equal(readFolders(config).fresh.folder, join(dir, "other"));
+  assert.equal(said(await ask("tools/call", { name: "inlay_status", arguments: {} })).project.name, "");
+  const abs = join(dir, "abs");
+  assert.equal(said(await ask("tools/call", { name: "gcode_export", arguments: { folder: abs } })).saved[0].path, join(abs, "pocket.nc"));
+  writeFileSync(join(dir, "afile"), "x");
+  const onFile = await ask("tools/call", { name: "gcode_export", arguments: { folder: "afile" } });
+  assert.equal(onFile.isError, true);
+  // Nothing was saved there: the folder kept before stays.
+  assert.equal(readFolders(config).fresh.folder, abs);
+  await p.stop();
 });

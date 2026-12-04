@@ -646,7 +646,7 @@
  {
   "name": "shapes_offset",
   "title": "Offset shapes",
-  "description": "Makes new shapes at a distance from shapes: distance in mm on the stock, positive outwards, negative inwards. Each shape is offset on its own as a filled area: outwards its outline grows and its holes shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow. Corners the outline moves away from come out round, to the distance's radius. The originals stay. The new shapes belong to no inlay, go on the layer the page draws on (its active layer; refused where that layer is hidden or locked), whatever layer their originals are on, and lie where they fall, over what is there: no hole is cut for them or in them. Answers them, each with from, the shape it came from. Inwards, a shape that splits gives a shape for each piece, and one of which nothing is left gives none: the answer names it in vanished. When nothing comes of any, it is refused and nothing changes. A model's shape may be offset: the new shape is a drawn one and does not move with the part. An open line is refused: it has no inside. One undo step.",
+  "description": "Makes new shapes at a distance from shapes: distance in mm on the stock, positive outwards, negative inwards, at most 1000 either way. Each shape is offset on its own as a filled area: outwards its outline grows and its holes shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow. Corners the outline moves away from come out round, to the distance's radius. The originals stay. The new shapes belong to no inlay and go on the layer the page draws on: its active layer, or the first that can be drawn on where none is chosen; refused where that layer is hidden or locked. The answer names it in layer. They lie where they fall, over what is there: no hole is cut for them or in them, and none is cut later while one is moved about inside the other. Answers them, each with from, the shape it came from. Inwards, a shape that splits gives a shape for each piece, and one of which nothing is left gives none: the answer names it in vanished. A shape whose outline crosses itself, or of which nothing else came, is named in notOffset with why. When nothing comes of any, it is refused and nothing changes; so too when a shape changed while it was offset. A model's shape may be offset: the new shape is a drawn one and does not move with the part. An open line is refused: it has no inside. One undo step.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -661,7 +661,9 @@
     },
     "distance": {
      "type": "number",
-     "description": "mm on the stock: positive outwards, negative inwards. Not 0."
+     "minimum": -1000,
+     "maximum": 1000,
+     "description": "mm on the stock: positive outwards, negative inwards. Not 0; at most 1000 either way."
     }
    },
    "required": [

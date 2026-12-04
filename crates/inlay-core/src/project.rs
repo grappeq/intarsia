@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 9;
+pub const PROJECT_FORMAT_VERSION: u32 = 10;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -26,7 +26,18 @@ const MIGRATIONS: &[Migration] = &[
     work_origin,
     outline_pockets,
     ramp_by_material,
+    facing_stop,
 ];
+
+/// Version 9 to 10. A facing says where its tool stops (`stop`, `stopPast`).
+/// A version 9 file has no such field, and every facing in it stops on the
+/// edge, as the field's default does: nothing changes. The version is raised
+/// so that an older app refuses a facing that stops inside or past the edge,
+/// which it would cut on the edge, a radius beyond the area.
+fn facing_stop(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 10.into();
+    Ok(file)
+}
 
 /// Version 8 to 9. A setup may ramp each file at the angle of the material
 /// it cuts (`rampByMaterial`, on unless said otherwise), from the project's
@@ -5406,6 +5417,10 @@ pub(crate) mod tests {
     /// version 8 file ramps at its own angle everywhere, as it did.
     #[test]
     fn version_9_fixtures_load_and_are_what_version_8_becomes() {
+        // Written again, but for the version, as it was.
+        let v9_now = |text: &str| {
+            text.replace("\"formatVersion\": 9", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"))
+        };
         for (v9, sample, v8) in [
             (
                 include_str!("../tests/fixtures/project-v9.json"),
@@ -5432,7 +5447,7 @@ pub(crate) mod tests {
             let project = project_from_file_json(v9).unwrap();
             assert_eq!(project, sample);
             assert!(project.setup.ramp_by_material);
-            assert_eq!(project_to_file_json(&project).trim(), v9.trim());
+            assert_eq!(project_to_file_json(&project).trim(), v9_now(v9).trim());
             if let Some(v8) = v8 {
                 let old = project_from_file_json(v8).unwrap();
                 assert!(!old.setup.ramp_by_material);
@@ -5440,13 +5455,63 @@ pub(crate) mod tests {
                 // Said to ramp by material again, it is the new file.
                 let mut again = old;
                 again.setup.ramp_by_material = true;
-                assert_eq!(project_to_file_json(&again).trim(), v9.trim());
+                assert_eq!(project_to_file_json(&again).trim(), v9_now(v9).trim());
             }
         }
         let text = include_str!("../tests/fixtures/project-v9-ramps.json");
         assert!(text.contains("\"rampAngles\": {\n      \"brass\": 1.5,\n      \"hardwood\": 7.5\n    }"), "{text}");
         // Without angles, the file does not name them.
         assert!(!include_str!("../tests/fixtures/project-v9.json").contains("rampAngles"));
+    }
+
+    /// Version 10: a facing says where its tool stops. Its fixtures load as
+    /// the samples and are written back as they were, and are what a version
+    /// 9 file becomes; a version 9 facing, which has no stop, stops on the
+    /// edge. The one test of this version, with its migration and fixtures.
+    #[test]
+    fn version_10_fixtures_load_and_are_what_version_9_becomes() {
+        for (v10, sample, v9) in [
+            (
+                include_str!("../tests/fixtures/project-v10.json"),
+                sample(),
+                include_str!("../tests/fixtures/project-v9.json"),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-model.json"),
+                sample_with_model(),
+                include_str!("../tests/fixtures/project-v9-model.json"),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-model-shapes.json"),
+                sample_with_outline_shapes(),
+                include_str!("../tests/fixtures/project-v9-model-shapes.json"),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-ramps.json"),
+                sample_with_ramp_angles(),
+                include_str!("../tests/fixtures/project-v9-ramps.json"),
+            ),
+        ] {
+            assert!(v10.contains("\"formatVersion\": 10"));
+            let project = project_from_file_json(v10).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(project_to_file_json(&project).trim(), v10.trim());
+            assert_eq!(project_from_file_json(v9).unwrap(), sample);
+            assert_eq!(v9.replace("\"formatVersion\": 9", "\"formatVersion\": 10").trim(), v10.trim());
+        }
+        // A version 9 facing opens as stopping on the edge, and is written as 10.
+        let mut file: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/project-v9.json")).unwrap();
+        file["project"]["steps"][0]["task"] = serde_json::json!({
+            "type": "facing", "above": 0.0, "depth": 0.5, "margin": 2.0, "pattern": "raster", "toolId": null
+        });
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        assert!(matches!(
+            read.steps[0].task,
+            Task::Facing { stop: FacingStop::Edge, stop_past, .. } if stop_past == 0.0
+        ));
+        let text = project_to_file_json(&read);
+        assert!(text.contains("\"formatVersion\": 10") && !text.contains("\"stop"), "{text}");
     }
 
     /// Of a version 8 file, the project's setup and every step's own are
@@ -5524,14 +5589,13 @@ pub(crate) mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
+        let newer = PROJECT_FORMAT_VERSION + 1;
         let text = include_str!("../tests/fixtures/project-v9.json")
-            .replace("\"formatVersion\": 9", "\"formatVersion\": 10");
+            .replace("\"formatVersion\": 9", &format!("\"formatVersion\": {newer}"));
         assert!(matches!(
             project_from_file_json(&text),
-            Err(FileError::NewerVersion {
-                found: 10,
-                supported: 9
-            })
+            Err(FileError::NewerVersion { found, supported })
+                if found == newer && supported == PROJECT_FORMAT_VERSION
         ));
     }
 

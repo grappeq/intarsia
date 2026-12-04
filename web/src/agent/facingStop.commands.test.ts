@@ -60,7 +60,9 @@ describe("where a facing's tool stops, set by an agent", () => {
       [{ stop: "past", stopPast: 0 }, /task\.stopPast must be a number above 0 and at most 50/],
       [{ stop: "past", stopPast: 51 }, /task\.stopPast must be a number above 0 and at most 50/],
       [{ stop: "past", stopPast: "far" }, /task\.stopPast must be a number/],
-      [{ stopPast: -1 }, /task\.stopPast must be a number, 0 or more/],
+      [{ stopPast: -1 }, /task\.stopPast goes with stop "past" only/],
+      [{ stopPast: 2 }, /task\.stopPast goes with stop "past" only/],
+      [{ stop: "inside", stopPast: 3 }, /task\.stopPast goes with stop "past" only/],
     ];
     for (const [task, said] of cases) {
       expect(await refused(host, "step_update", { id: before.id, task }), JSON.stringify(task)).toMatch(said);
@@ -72,6 +74,31 @@ describe("where a facing's tool stops, set by an agent", () => {
     await runCommand("step_add", { type: "pocket", shapeIds: [0] }, host);
     const pocket = host.now().project.steps[1].id;
     expect(await refused(host, "step_update", { id: pocket, task: { stop: "inside" } })).toMatch(/task\.stop is not a setting of a pocket/);
+  });
+
+  it("goes past by 1 mm when told past after a distance of 0 was kept, as an older build kept it", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "facing", shapeIds: [0] }, host);
+    const step = host.now().project.steps[0];
+    // Stored by an earlier build of the agent: on the edge with a distance of 0.
+    const held: AppState = { ...host.now(), project: { ...host.now().project, steps: [{ ...step, task: { ...step.task, stopPast: 0 } as FacingOp }] } };
+    let state = held;
+    const h: Host & { now(): AppState } = { state: () => state, now: () => state, preview: (a: Action) => reducer(state, a), apply: async (a: Action) => (state = reducer(state, a)) };
+    expect(await refused(h, "step_update", { id: step.id, task: { stop: "past" } })).toBeNull();
+    expect(facing(h)).toMatchObject({ stop: "past", stopPast: 1 });
+  });
+
+  it("writes the task the page writes: a stop that is not past keeps no distance", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "facing", shapeIds: [0], task: { stop: "past", stopPast: 3 } }, host);
+    const id = host.now().project.steps[0].id;
+    await runCommand("step_update", { id, task: { stop: "inside" } }, host);
+    expect(facing(host).stop).toBe("inside");
+    expect("stopPast" in facing(host)).toBe(false);
+    await runCommand("step_update", { id, task: { stop: "past" } }, host);
+    expect(facing(host)).toMatchObject({ stop: "past", stopPast: 1 });
+    await runCommand("step_update", { id, task: { stop: null } }, host);
+    expect("stop" in facing(host) || "stopPast" in facing(host)).toBe(false);
   });
 
   it("is named by step_settings and shown by project_get", async () => {

@@ -216,7 +216,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 9,
+  "formatVersion": 10,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -228,11 +228,15 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 9** is the current one. A setup may ramp each file at the angle of the material
-it cuts (`rampByMaterial`), from the project's `rampAngles`, and does unless it says
-otherwise. A version 8 file ramped everything at its setup's `rampAngle`: on reading, its
+**Version 10** is the current one. A facing says where its tool stops (`stop`,
+`stopPast`). Nothing in a version 9 file changes on reading: every facing in it stops on
+the edge, the default. The version is raised so that an older app refuses a facing that
+stops inside or past the edge, which it would cut on the edge, a radius beyond the area.
+
+Version 9 let a setup ramp each file at the angle of the material it cuts
+(`rampByMaterial`), from the project's `rampAngles`, and it does unless it says otherwise. A version 8 file ramped everything at its setup's `rampAngle`: on reading, its
 setup and every step's own setup are given `rampByMaterial` `false`, a setup the file left
-out included, so that it cuts as it did. The version is raised so that an older app
+out included, so that it cuts as it did. The version was raised so that an older app
 refuses a file whose files ramp at angles it would not use.
 
 Version 8 made a part's areas at flat heights no longer shapes of
@@ -289,7 +293,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 9, and a version of the app
+by renaming the two. Older files are written back as the current version, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -720,7 +724,7 @@ have their defaults.
 | `margin` | How far beyond the rectangle around the regions the area reaches. 0 or more. Default 0. Not used without regions. |
 | `pattern` | The shape of the tool's path, as for a pocket, but `raster` is the default and has no pass round the edge. |
 | `direction` | Which way `raster` passes run: `longer` (default; may be missing), along the longer side of the area; `x`, left and right; `y`, to and from the front. Rings take no direction. |
-| `stop` | Where the tool stops at the edge of the area. `inside`: its edge on the area's edge, its centre half its diameter inside; nothing beyond the area is cut, and the area's corners are left round to the tool's radius. A build is refused when the tool does not fit in the area. `edge` (default): its centre on the edge, so the area is flat to its corners and the tool cuts half its diameter beyond it. `past`: its centre `stopPast` beyond the edge. May be missing, and is not written when `edge`. |
+| `stop` | Where the tool stops at the edge of the area. `inside`: its edge on the area's edge, its centre half its diameter inside; nothing beyond the area is cut, and the area's corners are left round to the tool's radius. A build is refused when the area is narrower than the tool; one as wide as it, to 0.001 mm, gets one pass down the middle. `edge` (default): its centre on the edge, so the area is flat to its corners and the tool cuts half its diameter beyond it. `past`: its centre `stopPast` beyond the edge. May be missing, and is not written when `edge`. |
 | `stopPast` | With `stop` `past`: how far past the edge of the area the tool's centre goes, greater than 0 and at most 50. It cuts that and half its diameter beyond the area. Not used with the other stops, where it is 0 or more. Default 0; may be missing, and is not written when it is 0. |
 | `toolId` | The flat end mill, or `null` when not chosen yet. |
 
@@ -729,11 +733,12 @@ around them, grown by `margin`. The tool's centre goes to the edge of the area, 
 half its diameter beyond it, unless `stop` says otherwise. The tool travels `safeHeight`
 above the standing wood, that is `safeHeight` + `above` over the surface. Where the list
 asks what stands where a facing cuts (`aboveAuto`, and a later facing's), its area is the
-rectangle grown by `stopPast` with `stop` `past`, and the rectangle itself otherwise.
+rectangle grown by `stopPast` with `stop` `past`, and the rectangle itself otherwise; a
+facing with `stop` `inside` leaves wood in its corners and beyond its area, and is taken
+there to take down nothing that stands, so that a later facing starts above that wood.
 
-`stop` and `stopPast` came in version 9 without raising it: a file without them is a
-facing on the edge, which is how every facing was cut before, and makes the same G-code.
-An older app reads a facing with them as one on the edge, and writes it back so.
+A file without `stop` and `stopPast` is a facing on the edge, which is how every facing was
+cut before they came, and makes the same G-code.
 
 `task` for a contour: a cut along the outlines of the regions.
 

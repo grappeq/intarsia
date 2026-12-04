@@ -22,6 +22,7 @@ vi.mock("../core/client", () => ({
 
 import type { Design, Project, Ring } from "../core/types";
 import { newStep } from "../state/model";
+import { moveShapes } from "../state/arrange";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -211,5 +212,46 @@ describe("an agent offsetting shapes", () => {
     const before = host.now().project;
     expect((await run(host, "shapes_offset", { ids: [1], distance: 1 })).refused).toBe('The layer "Kept" is locked. Choose another layer to draw on, or unlock it.');
     expect(host.now().project).toBe(before);
+  });
+
+  it("names the layer the new shapes went on: the first that can be drawn on when none is chosen, else the one chosen", async () => {
+    const host = app();
+    expect((await run(host, "shapes_offset", { ids: [1], distance: 1 })).layer).toEqual({ id: 0, name: "Layer 1" });
+    await host.apply({ type: "setActiveLayer", id: 2 });
+    expect((await run(host, "shapes_offset", { ids: [1], distance: 1 })).layer).toEqual({ id: 2, name: "Top" });
+  });
+
+  it("refuses a distance past 1000 mm either way, before the core is asked", async () => {
+    const host = app();
+    expect((await run(host, "shapes_offset", { ids: [1], distance: 1e200 })).refused).toContain("1000 or less");
+    expect((await run(host, "shapes_offset", { ids: [1], distance: -1001 })).refused).toContain("-1000 or more");
+    expect(asked.calls).toHaveLength(0);
+    expect((await run(host, "shapes_offset", { ids: [1], distance: 1000 })).shapes).toHaveLength(1);
+  });
+
+  it("does not say nothing is left of a shape grown outwards whose outline crosses itself", async () => {
+    const host = app();
+    const bowtie = await run(host, "shape_add", { shape: "outline", points: [[100, 70], [110, 80], [110, 70], [100, 80]] });
+    const id = bowtie.shape.id as number;
+    // The core gives nothing for it, as it does for a bowtie grown.
+    asked.offset = (shapes, delta) => boxes(shapes, delta).map((each, i) => (i === shapes.length - 1 ? [] : each));
+    expect((await run(host, "shapes_offset", { ids: [id], distance: 1 })).refused).toBe(`Shape ${id} could not be offset: its outline crosses itself. Nothing was changed.`);
+    const both = await run(host, "shapes_offset", { ids: [1, id], distance: 1 });
+    expect(both.shapes).toHaveLength(1);
+    expect(both.notOffset).toEqual([{ id, why: "its outline crosses itself" }]);
+    expect(both.vanished).toBeUndefined();
+  });
+
+  it("changes nothing and says so when a shape is moved while the core works", async () => {
+    const host = app();
+    asked.offset = (shapes, delta) => {
+      void host.apply({ type: "editDrawing", update: (p) => ({ ...p, design: moveShapes(p.design!, [1], 1, 0) }) });
+      return boxes(shapes, delta);
+    };
+    const undo = host.now().undo.length;
+    const got = await run(host, "shapes_offset", { ids: [1], distance: 1 });
+    expect(got.refused).toBe("Shape 1 was changed or taken away while being offset. Nothing was changed.");
+    expect(regions(host)).toHaveLength(4);
+    expect(host.now().undo.length).toBe(undo + 1);
   });
 });

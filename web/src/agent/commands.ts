@@ -36,7 +36,6 @@ import {
   linesRefused,
   modelBox,
   addShape,
-  addOffsets,
   duplicateShapes,
   emptiedSteps,
   mirrorOnBoard,
@@ -47,7 +46,7 @@ import {
   trimBoard,
 } from "../state/arrange";
 import { activeLayerOf } from "../state/layers";
-import { offsetAreas, offsetDelta, offsetLayer } from "../state/offset";
+import { OFFSET_MOST, offsetAreas, offsetDelta, offsetLayer, offsetOutcome, offsetRefusal } from "../state/offset";
 import { stepRamps } from "../state/ramp";
 import {
   DEFAULT_SETUP,
@@ -661,7 +660,7 @@ const SETTING_NOTES: Record<string, string> = {
   stop:
     'Facing: where the tool stops at the edge of the area. "inside": its edge on the area\'s edge, so nothing beyond the area is cut and the corners are left round to its radius; an area it does not fit in is refused by the build. "edge" (default): its centre on the edge, so the area is flat to its corners and the tool cuts its radius beyond it. "past": its centre stopPast mm beyond the edge, cutting that and its radius beyond.',
   stopPast:
-    'Facing with stop "past": how far past the edge of the area the tool\'s centre goes, mm, more than 0 and at most 50. 1 when stop is set to "past" without it. Not used with the other stops.',
+    'Facing with stop "past": how far past the edge of the area the tool\'s centre goes, mm, more than 0 and at most 50. 1 when stop is "past" without a distance above 0. With stop "past" only: given with another stop it is refused, and it is dropped when stop leaves "past".',
   width:
     "Chamfer: width of the bevel seen from above. A corner-rounding bit cuts its own radius.",
   tipClearance:
@@ -745,10 +744,18 @@ function patchTask(task: Task, patch: Input): Task {
     else if (key === "fromModel") out[key] = fromModelPatch(out[key], value, type);
     else out[key] = value;
   }
-  // A facing's tool on the edge is said by leaving it out; past it starts at 1 mm, as on the page.
+  // A facing's task as the page keeps it: on the edge said by leaving it out; past it without a distance above 0
+  // given, 1 mm; any other stop with no distance at all.
   if (type === "facing") {
     if (out.stop === "edge") delete out.stop;
-    if (out.stop === "past" && out.stopPast === undefined) out.stopPast = DEFAULT_STOP_PAST;
+    if (out.stop === "past") {
+      const past = out.stopPast;
+      if (!("stopPast" in patch) && !(typeof past === "number" && past > 0)) out.stopPast = DEFAULT_STOP_PAST;
+    } else {
+      if (patch.stopPast !== undefined && patch.stopPast !== null)
+        throw new CommandError("invalid_input", 'task.stopPast goes with stop "past" only: give stop "past" with it, or leave it out.');
+      delete out.stopPast;
+    }
   }
   return out as Task;
 }
@@ -1895,11 +1902,11 @@ export const COMMANDS: Command[] = [
     name: "shapes_offset",
     title: "Offset shapes",
     description:
-      "Makes new shapes at a distance from shapes: distance in mm on the stock, positive outwards, negative inwards. Each shape is offset on its own as a filled area: outwards its outline grows and its holes shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow. Corners the outline moves away from come out round, to the distance's radius. The originals stay. The new shapes belong to no inlay, go on the layer the page draws on (its active layer; refused where that layer is hidden or locked), whatever layer their originals are on, and lie where they fall, over what is there: no hole is cut for them or in them. Answers them, each with from, the shape it came from. Inwards, a shape that splits gives a shape for each piece, and one of which nothing is left gives none: the answer names it in vanished. When nothing comes of any, it is refused and nothing changes. A model's shape may be offset: the new shape is a drawn one and does not move with the part. An open line is refused: it has no inside. One undo step.",
+      `Makes new shapes at a distance from shapes: distance in mm on the stock, positive outwards, negative inwards, at most ${OFFSET_MOST} either way. Each shape is offset on its own as a filled area: outwards its outline grows and its holes shrink, and a hole that closes is gone; inwards its outline shrinks and its holes grow. Corners the outline moves away from come out round, to the distance's radius. The originals stay. The new shapes belong to no inlay and go on the layer the page draws on: its active layer, or the first that can be drawn on where none is chosen; refused where that layer is hidden or locked. The answer names it in layer. They lie where they fall, over what is there: no hole is cut for them or in them, and none is cut later while one is moved about inside the other. Answers them, each with from, the shape it came from. Inwards, a shape that splits gives a shape for each piece, and one of which nothing is left gives none: the answer names it in vanished. A shape whose outline crosses itself, or of which nothing else came, is named in notOffset with why. When nothing comes of any, it is refused and nothing changes; so too when a shape changed while it was offset. A model's shape may be offset: the new shape is a drawn one and does not move with the part. An open line is refused: it has no inside. One undo step.`,
     inputSchema: object(
       {
         ids: ids("The shapes' ids."),
-        distance: { type: "number", description: "mm on the stock: positive outwards, negative inwards. Not 0." },
+        distance: { type: "number", minimum: -OFFSET_MOST, maximum: OFFSET_MOST, description: `mm on the stock: positive outwards, negative inwards. Not 0; at most ${OFFSET_MOST} either way.` },
       },
       ["ids", "distance"],
     ),
@@ -1910,7 +1917,8 @@ export const COMMANDS: Command[] = [
       const before = host.state();
       const picked = shapesOf(before, input.ids);
       const design = designOf(before);
-      const { areas, lines } = offsetAreas(design, picked);
+      const asked = offsetAreas(design, picked);
+      const { lines } = asked;
       if (lines.length > 0)
         throw new CommandError(
           "invalid_input",
@@ -1922,33 +1930,45 @@ export const COMMANDS: Command[] = [
       if ("refused" in onto) throw new CommandError("invalid_state", onto.refused);
       let pieces: { outer: Ring; holes: Ring[] }[][];
       try {
-        pieces = await core.call("offsetShapes", areas, offsetDelta(design, distance));
+        pieces = await core.call("offsetShapes", asked.areas, offsetDelta(design, distance));
       } catch (e) {
         throw new CommandError("failed", `The shapes could not be offset: ${message(e)}`);
       }
-      const how = `${r3(Math.abs(distance))} mm ${distance > 0 ? "outwards" : "inwards"}`;
-      if (pieces.every((each) => each.length === 0))
-        throw new CommandError(
-          "invalid_input",
-          `Nothing is left of ${picked.length === 1 ? `shape ${picked[0]}` : `shapes ${picked.join(", ")}`} at ${how}. Nothing was changed.`,
-        );
-      let made: { id: number; from: number }[] = [];
-      let vanished: number[] = [];
+      const changedWhile = (ids: number[]) =>
+        new CommandError("failed", `${ids.length === 1 ? `Shape ${ids[0]} was` : `Shapes ${ids.join(", ")} were`} changed or taken away while being offset. Nothing was changed.`);
+      // Held against the drawing as it is now, which may have changed while the core worked.
+      const now = host.state().project.design;
+      const first = now ? offsetOutcome(now, asked, pieces, distance, onto.layer) : { changed: asked.ids };
+      if ("changed" in first) throw changedWhile(first.changed);
+      if (first.made.length === 0) throw new CommandError("invalid_input", offsetRefusal(first, distance));
+      let out = first;
+      let changed: number[] = [];
       const state = await change(
         host,
         editDrawing((p) => {
           if (!p.design) return p;
-          const out = addOffsets(p.design, picked, pieces, onto.layer);
-          made = out.made;
-          vanished = out.vanished;
-          return { ...p, design: out.design };
+          const again = offsetOutcome(p.design, asked, pieces, distance, onto.layer);
+          if ("changed" in again) {
+            changed = again.changed;
+            return p;
+          }
+          changed = [];
+          out = again;
+          return { ...p, design: again.design };
         }),
       );
+      if (changed.length > 0) throw changedWhile(changed);
       const owners = regionOwners(state.project.steps);
       const regions = new Map(designOf(state).regions.map((r) => [r.id, r]));
+      const notOffset = [
+        ...out.crossing.map((id) => ({ id, why: "its outline crosses itself" })),
+        ...out.none.map((id) => ({ id, why: "nothing came of it" })),
+      ];
       return {
-        shapes: made.map(({ id, from }) => ({ ...describeShape(regions.get(id)!, owners), from })),
-        ...(vanished.length > 0 ? { vanished } : {}),
+        shapes: out.made.map(({ id, from }) => ({ ...describeShape(regions.get(id)!, owners), from })),
+        layer: { id: onto.layer, name: onto.name },
+        ...(out.vanished.length > 0 ? { vanished: out.vanished } : {}),
+        ...(notOffset.length > 0 ? { notOffset } : {}),
       };
     },
   },

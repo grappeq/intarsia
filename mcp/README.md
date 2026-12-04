@@ -98,7 +98,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `drawing_import` | An SVG or DXF drawing, text or binary, from disk onto the stock; `joinGap` joins wider gaps |
 | `shape_add` | A circle, rectangle, ellipse, polygon or outline |
 | `shapes_move`, `shapes_rotate`, `shapes_scale`, `shapes_mirror`, `shapes_duplicate`, `shapes_remove` | Shapes, by id |
-| `shapes_offset` | New shapes a distance outside or inside shapes, corners round, on the layer the page draws on; the originals stay |
+| `shapes_offset` | New shapes a distance outside or inside shapes, at most 1000 mm, corners round, on the layer the page draws on, which the answer names; the originals stay |
 | `history_undo`, `history_redo` | The drawing's undo history |
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
 | `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |
@@ -154,6 +154,12 @@ clears it, with no folder or `null`.
   or none that answers, the folder is `--out` or the start folder.
 - **A kept folder that cannot be written to** fails the call, with `outputFolderProblem`
   naming it and saying to give another folder or clear it. It is not replaced by another.
+- **A page busy with a long build** answers the project lookup late: `inlay_status` waits
+  3 s, then says so in `outputFolderNote` and uses the project last seen, else `--out` or
+  the start folder; `output_folder_set` is refused until the build is done.
+- **A record that cannot be read** is set aside as `output-folders.json.bad` and a new one
+  begun, which the answer says. With several servers on one config folder, a folder may
+  have to be given again.
 - **Keeping the folder never fails a call.** If it cannot be kept, the files are written
   all the same and the answer says the folder was not remembered.
 

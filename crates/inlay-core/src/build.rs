@@ -157,7 +157,8 @@ pub struct Built {
     #[serde(skip)]
     pub interpreted: Interpreted,
     /// The part's outline in its own board's coordinates. For a flat pocket,
-    /// what the tool's edge can reach; for a V-carved pocket, the shapes; for
+    /// what the tool's edge can reach; for a facing, what of its area is cut,
+    /// which is all of it but where it stops inside; for a V-carved pocket, the shapes; for
     /// a plug, the mirrored shapes as they are at the engagement depth.
     #[serde(skip)]
     pub pocket: Vec<Region>,
@@ -5500,6 +5501,14 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
                     }
                 }
             }
+            // One whose tool stays inside its area leaves wood in its corners
+            // and beyond it: reasoned about without the stock, it is taken to
+            // lower nothing, so that a later cut starts in the air, not in
+            // what it left.
+            Task::Facing {
+                stop: FacingStop::Inside,
+                ..
+            } => {}
             Task::Facing {
                 depth, start_depth, ..
             } => {
@@ -5587,7 +5596,18 @@ fn facing(
     let reach = centre_beyond + radius;
     let where_to = match stop {
         // The tool's edge stays in the area.
-        FacingStop::Inside => centres(&wanted, &[], tool.diameter),
+        FacingStop::Inside => {
+            let inside = centres(&wanted, &[], tool.diameter);
+            // An area as wide as the tool, give or take a thousandth, leaves
+            // its centre no room but a line: it is given that thousandth, for
+            // one pass down the middle.
+            const EXACT: f64 = 0.001;
+            if inside.is_empty() && (x1 - x0).min(y1 - y0) >= tool.diameter - EXACT {
+                centres(&offset(&wanted, EXACT), &[], tool.diameter)
+            } else {
+                inside
+            }
+        }
         // Cleared as an area one radius larger, the tool's centre covers
         // `wanted`, or the rectangle that far past it.
         FacingStop::Edge => centres(&offset(&wanted, radius), &[], tool.diameter),
@@ -5704,7 +5724,13 @@ fn facing(
             };
             Gone::over(&reached, start)
         }),
-        pocket: wanted,
+        // What of the area is cut: all of it on the edge and past it, and
+        // inside it, all but its corners, left round to the tool's radius.
+        pocket: if stop == FacingStop::Inside {
+            offset(&where_to, radius)
+        } else {
+            wanted
+        },
         ..Cut::default()
     })
 }
@@ -12305,6 +12331,60 @@ pub(crate) mod tests {
             *stop = FacingStop::Edge;
         }
         assert!(build(&p, "j", Part::Pocket).is_ok());
+    }
+
+    #[test]
+    fn a_facing_inside_an_area_as_wide_as_its_tool_cuts_one_pass_down_the_middle() {
+        // The rectangle alone, 30 by 20 mm, and a 20 mm end mill.
+        let mut p = stopping(FacingStop::Inside, 0.0, Pattern::Raster, 0.0);
+        if let Task::Facing { margin, .. } = &mut p.steps[0].task {
+            *margin = 0.0;
+        }
+        p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap().diameter = 20.0;
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        // Its centre along the middle, 15 to 25 in X at Y 15: its edge on the area's.
+        let e = centre_extent(&preview.built);
+        assert!(near_rect(e, [15.0, 15.0, 25.0, 15.0]), "{e:?}");
+        assert!(preview.built.notes.iter().any(|n| n.contains("stays inside the area")));
+        // A hair wider than the area is still refused.
+        p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap().diameter = 20.01;
+        let refused = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(refused.contains("(20.01 mm) is too wide to stay inside the area, 30 by 20 mm"), "{refused}");
+    }
+
+    /// What a facing cuts of its area: all of it on the edge and past it,
+    /// all but the corners inside it. The simulation finds no problem in any,
+    /// with shapes or of the whole stock.
+    #[test]
+    fn what_a_facing_cuts_of_its_area_is_true_for_each_stop() {
+        let r = 3.175 / 2.0;
+        let corners = (4.0 - std::f64::consts::PI) * r * r;
+        for whole in [false, true] {
+            // The area: 3..37 by 3..27 with shapes, the 60 by 40 stock without.
+            let area = if whole { 60.0 * 40.0 } else { 34.0 * 24.0 };
+            for (stop, past, cut) in [
+                (FacingStop::Edge, 0.0, area),
+                (FacingStop::Past, 2.0, area),
+                (FacingStop::Inside, 0.0, area - corners),
+            ] {
+                for pattern in [Pattern::Raster, Pattern::Offset] {
+                    let mut p = stopping(stop, past, pattern, 0.0);
+                    if whole {
+                        p.steps[0].region_ids = vec![];
+                    }
+                    let preview = preview(&p, "j", Part::Pocket).unwrap();
+                    assert_eq!(preview.problems, [], "{stop:?} {pattern:?} whole {whole}");
+                    let got: f64 = preview.built.pocket.iter().map(|q| q.area()).sum();
+                    assert!((got - cut).abs() < 0.05, "{stop:?} whole {whole}: {got} for {cut}");
+                    // Everything said to be cut is cut to the depth.
+                    for (x, y) in [(3.2, 15.0), (20.0, 15.0)] {
+                        let z = preview.map.sample(x, y).unwrap() as f64;
+                        assert!((z + 0.5).abs() < 1e-3, "{stop:?} whole {whole} at {x}, {y}: {z}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

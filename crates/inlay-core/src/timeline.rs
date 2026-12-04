@@ -2606,6 +2606,149 @@ mod tests {
         );
     }
 
+    /// A facing as `trim`, its tool stopping as asked.
+    fn trim_stopping(above: f64, margin: f64, stop: crate::project::FacingStop, past: f64) -> Step {
+        let mut step = trim(above, margin);
+        if let Task::Facing { stop: s, stop_past, .. } = &mut step.task {
+            *s = stop;
+            *stop_past = past;
+        }
+        step
+    }
+
+    /// The tester's and reviewer's case: a facing inside its area over a
+    /// plug's blank leaves the blank in its corners and beyond it. Reasoned
+    /// about without the stock, a later facing that takes its height from the
+    /// list starts no lower than that wood; on the stock it starts on it.
+    #[test]
+    fn a_facing_inside_lowers_nothing_that_a_later_one_from_the_list_starts_below() {
+        use crate::project::FacingStop;
+        let mut p = backer_project();
+        p.steps.push(glue_up());
+        // The shapes' rectangle alone, 5..55 by 5..35: the blank reaches 8 mm beyond it.
+        p.steps.push(trim_stopping(2.0, 0.0, FacingStop::Inside, 0.0));
+        let mut after = listed_trim(8.0);
+        after.id = "after".into();
+        p.steps.push(after);
+        p.validate().unwrap();
+        let (_, listed) = build::facing_start(&p, "after").unwrap();
+        let t = timeline(&p).unwrap();
+        // What stands where the later facing cuts once the inside one is done.
+        let mut left = f32::NEG_INFINITY;
+        for (x, y) in [(2.0, 2.0), (5.15, 5.15), (30.0, 37.0), (58.0, 20.0)] {
+            left = left.max(at(&t, 3, x, y).0);
+        }
+        assert!((left - 2.0).abs() < 0.02, "{left}");
+        assert!(listed >= left as f64 - 0.02, "starts {listed} below the wood left, {left}");
+        // On the stock, it starts on that wood, and says nothing of starting in it.
+        let went = &t.steps[3];
+        assert!((went.starts_above.unwrap() - 2.0).abs() < 0.02, "{:?}", went.starts_above);
+        assert!(went.warnings.iter().all(|w| !w.contains("into the wood")), "{:?}", went.warnings);
+        assert!(went.errors.is_empty() && went.problems.is_empty(), "{went:?}");
+        // On the edge, the trim takes the blank down where it cuts, as before.
+        let mut edge = p.clone();
+        edge.steps[2] = trim_stopping(2.0, 0.0, FacingStop::Edge, 0.0);
+        assert_eq!(build::facing_start(&edge, "after").unwrap().1, 0.0);
+    }
+
+    /// Inside and past the edge go through the list: what stands after them,
+    /// a facing typed in too low after one inside, a facing that takes its
+    /// margin from the inlay, and a pocket in a faced floor.
+    #[test]
+    fn facings_that_stop_inside_and_past_the_edge_go_through_the_list() {
+        use crate::project::FacingStop;
+        let r = 3.175 / 2.0;
+        for (stop, past) in [(FacingStop::Inside, 0.0), (FacingStop::Past, 1.0)] {
+            let mut p = backer_project();
+            p.steps.push(glue_up());
+            p.steps.push(trim_stopping(2.0, 0.0, stop, past));
+            p.validate().unwrap();
+            let t = timeline(&p).unwrap();
+            for s in &t.steps {
+                assert!(s.errors.is_empty() && s.problems.is_empty(), "{stop:?}: {s:?}");
+            }
+            // Faced in the area, the blank standing beyond its reach.
+            assert!(at(&t, 3, 30.0, 20.0).0.abs() < 0.02);
+            assert!((at(&t, 3, 2.0, 20.0).0 - 2.0).abs() < 0.02, "{stop:?}");
+            let (edge_x, corner) = (at(&t, 3, 4.5, 20.0).0, at(&t, 3, 5.15, 5.15).0);
+            match stop {
+                // Nothing beyond the area, and the corners left.
+                FacingStop::Inside => {
+                    assert!((edge_x - 2.0).abs() < 0.02 && (corner - 2.0).abs() < 0.02, "{edge_x} {corner}")
+                }
+                // Up to 1 + r beyond it, the corners cut.
+                _ => {
+                    assert!(edge_x.abs() < 0.02 && corner.abs() < 0.02, "{edge_x} {corner}");
+                    assert!(at(&t, 3, 5.0 - 1.0 - r + 0.3, 20.0).0.abs() < 0.02);
+                }
+            }
+            // A facing typed in to start at the surface after it starts in
+            // the wood left: said, not hidden.
+            let mut low = p.clone();
+            let mut second = trim(0.0, 8.0);
+            second.id = "second".into();
+            if let Task::Facing { depth, .. } = &mut second.task {
+                *depth = 0.2;
+            }
+            low.steps.push(second);
+            let t = timeline(&low).unwrap();
+            assert!(
+                t.steps[3].warnings.iter().any(|w| w.contains("2 mm above the surface where this facing cuts")),
+                "{stop:?}: {:?}",
+                t.steps[3].warnings
+            );
+        }
+
+        // The margin taken from the inlay, 8 mm, with the tool past the
+        // edge: the list reads the blank grown by how far it goes past.
+        let mut p = backer_project();
+        p.steps.push(glue_up());
+        let mut follows = trim_stopping(2.0, 1.0, FacingStop::Past, 1.5);
+        if let Task::Facing { margin_auto, .. } = &mut follows.task {
+            *margin_auto = true;
+        }
+        p.steps.push(follows);
+        p.validate().unwrap();
+        assert_eq!(build::facing_start(&p, "trim").unwrap().0, [-4.5, -4.5, 64.5, 44.5]);
+        let t = timeline(&p).unwrap();
+        assert!(t.steps[2].errors.is_empty() && t.steps[2].problems.is_empty(), "{:?}", t.steps[2]);
+
+        // A pocket in the floor of a facing of the whole stock, 1 mm deep:
+        // the wood above it is gone where it cuts, inside or past.
+        for (stop, past) in [(FacingStop::Inside, 0.0), (FacingStop::Past, 2.0), (FacingStop::Edge, 0.0)] {
+            let mut p = project();
+            let mut face = trim_stopping(0.0, 0.0, stop, past);
+            face.region_ids = vec![];
+            if let Task::Facing { depth, .. } = &mut face.task {
+                *depth = 1.0;
+            }
+            let mut pocket = step(
+                "pocket",
+                Task::Pocket {
+                    depth: 2.0,
+                    start_depth: 1.0,
+                    pattern: Pattern::Offset,
+                    direction: PassDirection::Longer,
+                    clearing_tool_ids: vec!["t-endmill".into()],
+                },
+            );
+            pocket.region_ids = vec![0];
+            p.steps = vec![face, pocket];
+            let t = timeline(&p).unwrap();
+            for s in &t.steps {
+                assert!(s.errors.is_empty() && s.problems.is_empty(), "{stop:?}: {s:?}");
+            }
+            assert!((at(&t, 2, 20.0, 15.0).0 + 2.0).abs() < 0.02);
+            // Inside, the stock's corners stand; past and on the edge, they are faced.
+            let corner = at(&t, 2, 0.1, 0.1).0;
+            if stop == FacingStop::Inside {
+                assert!(corner.abs() < 0.02, "{corner}");
+            } else {
+                assert!((corner + 1.0).abs() < 0.02, "{stop:?}: {corner}");
+            }
+        }
+    }
+
     fn saw(leave: f64) -> Step {
         step(
             "saw",

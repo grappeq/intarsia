@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Project, Ring } from "../core/types";
 import {
   addOffsets,
+  addShape,
   boxOf,
   duplicateShapes,
   emptiedSteps,
@@ -236,6 +237,31 @@ describe("offsetting", () => {
     // Nothing is cut for them, and nothing in them: none fills a hole or holds another.
     expect(partOf(d, 4)).toEqual([4]);
     expect(partOf(d, 0)).toEqual(partOf(before, 0));
+  });
+
+  it("leaves an offset outwards whole when its original is moved inside it", () => {
+    const { design: d } = addOffsets(design(), [3], [[{ outer: square(78, 8, 122, 52), holes: [] }]], 0);
+    for (const moved of [moveShapes(d, [3], 1, 0), rotateShapes(d, [3], 10), scaleShapes(d, [3], 1.02, "left"), mirrorShapes(d, [3], "x")]) {
+      expect(shape(moved, 4).holes).toEqual([]);
+      expect(partOf(moved, 4)).toEqual([4]);
+    }
+  });
+
+  it("leaves the original whole when an offset inwards is moved inside it, and cuts the hole once it was out and comes back", () => {
+    const { design: d } = addOffsets(design(), [3], [[{ outer: square(82, 12, 118, 48), holes: [] }]], 0);
+    const nudged = moveShapes(d, [4], 1, 0);
+    expect(shape(nudged, 3).holes).toEqual([]);
+    const out = moveShapes(nudged, [4], 60, 0);
+    expect(shape(out, 3).holes).toEqual([]);
+    const back = moveShapes(out, [4], -60, 0);
+    expect(shape(back, 3).holes).toHaveLength(1);
+  });
+
+  it("still cuts a hole for a plain shape moved into another", () => {
+    const { design: d, id } = addShape(design(), square(125, 20, 128, 25));
+    expect(shape(d, 3).holes).toEqual([]);
+    const moved = moveShapes(d, [id], -30, 0);
+    expect(shape(moved, 3).holes).toHaveLength(1);
   });
 
   it("puts outlines counter-clockwise and holes clockwise, whichever way they came", () => {

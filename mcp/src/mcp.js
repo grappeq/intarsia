@@ -18,6 +18,7 @@ import { basename, join, resolve } from "node:path";
 import { configDir, keepFolder, pairingLink, readFolders } from "./config.js";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const SET_ASIDE = "The record of kept folders could not be read, so it was set aside as output-folders.json.bad and a new one begun: the other projects' folders have to be given again.";
 const FILE_MAX = 32 * 1024 ** 2;
 const OWN = new Set(["inlay_status", "inlay_open", "inlay_run", "output_folder_set"]);
 
@@ -68,10 +69,12 @@ export class Mcp {
    * @param {{ link: import("./link.js").SharedLink, options: { app: string, port: number, out: string | null },
    *   token: string, version: string, send: (message: object) => void, cwd?: string,
    *   open?: (url: string) => Promise<boolean>, remembered?: object[], remember?: (commands: object[]) => void,
-   *   config?: string }} given
+   *   config?: string, lookupMs?: number }} given
    */
-  constructor({ link, options, token, version, send, cwd = process.cwd(), open = async () => false, remembered = [], remember = () => {}, config = configDir() }) {
+  constructor({ link, options, token, version, send, cwd = process.cwd(), open = async () => false, remembered = [], remember = () => {}, config = configDir(), lookupMs = 3000 }) {
     this.config = config;
+    this.lookupMs = lookupMs;
+    this.lastProject = null;
     this.link = link;
     this.options = options;
     this.token = token;
@@ -98,17 +101,25 @@ export class Mcp {
     return this.options.out ?? this.cwd;
   }
 
-  /** The open project's id and name, from the page; null with no page, or when it does not answer. */
-  async openProject() {
-    if (!this.link.page) return null;
+  /**
+   * The open project's id and name, from the page, asked for briefly: the page runs one command at a time and may be
+   * in a long build. `{ project }` is null with no page or no answer; `busy` is true when the page did not answer in time.
+   */
+  async lookup() {
+    if (!this.link.page) return { project: null, busy: false };
     try {
-      const listed = await this.link.run("projects_list", {});
-      if (typeof listed?.open !== "string") return null;
+      const listed = await this.link.run("projects_list", {}, this.lookupMs);
+      if (typeof listed?.open !== "string") return { project: null, busy: false };
       const named = Array.isArray(listed.projects) ? listed.projects.find((p) => p?.id === listed.open) : null;
-      return { id: listed.open, name: typeof named?.name === "string" ? named.name : "" };
-    } catch {
-      return null;
+      this.lastProject = { id: listed.open, name: typeof named?.name === "string" ? named.name : "" };
+      return { project: this.lastProject, busy: false };
+    } catch (e) {
+      return { project: null, busy: e?.code === "timeout" };
     }
+  }
+
+  async openProject() {
+    return (await this.lookup()).project;
   }
 
   /** Where a call with no folder writes now, for a project, and where that comes from. */
@@ -163,7 +174,10 @@ export class Mcp {
 
   async status() {
     const page = this.link.page;
-    const project = await this.openProject();
+    const looked = await this.lookup();
+    // A page that is busy does not say which project is open: the one last seen is used, and said to be.
+    const stale = looked.busy && this.lastProject ? this.lastProject : null;
+    const project = looked.project ?? stale;
     const where = this.folderFor(project);
     return {
       server: { version: this.version, role: this.link.role, port: this.link.port, ...(this.link.error ? { error: this.link.error } : {}) },
@@ -173,7 +187,11 @@ export class Mcp {
       outputFolder: where.folder,
       outputFolderFrom: where.from,
       ...(project ? { project } : {}),
-      ...(page && !project ? { outputFolderNote: "The open project could not be read from the page, so a folder kept for it was not looked for." } : {}),
+      ...(looked.busy
+        ? { outputFolderNote: stale ? `The page is busy (a build, perhaps) and did not say which project is open, so the project last seen, ${stale.name || stale.id}, is taken to be: if another was opened since, the folder is not its.` : "The page is busy (a build, perhaps), so the project's folder could not be looked up; this is --out or the start folder." }
+        : page && !project
+          ? { outputFolderNote: "The open project could not be read from the page, so a folder kept for it was not looked for." }
+          : {}),
       ...(page ? {} : { next: "Call inlay_open, or have the user open pairingLink in the browser they use inlay-cam in." }),
     };
   }
@@ -196,12 +214,16 @@ export class Mcp {
   async setFolder(input) {
     const given = input.folder;
     if (given !== undefined && given !== null && typeof given !== "string") return failure("folder must be a string, or null to clear it.");
-    const project = await this.openProject();
+    const looked = await this.lookup();
+    const project = looked.project;
+    if (looked.busy) return failure("The page is busy (a build, perhaps) and did not say which project is open, so the folder was not set. Try again when it is done.");
     if (!project) return failure(this.link.page ? "The open project could not be read from the page, so its folder was not set. Call this again." : "No inlay-cam page is connected, so there is no open project to set a folder for. Call inlay_open, then this again.");
-    const clear = given === undefined || given === null || given === "";
+    const clear = given === undefined || given === null || given.trim() === "";
     const kept = keepFolder(project.id, project.name, clear ? null : resolve(this.outDir, given), this.config);
     if (!kept.ok) return failure(`The folder could not be kept: ${kept.why}`);
-    return { content: [text(await this.status())] };
+    const status = await this.status();
+    if (kept.setAside) status.outputFolderNote = [status.outputFolderNote, SET_ASIDE].filter(Boolean).join(" ");
+    return { content: [text(status)] };
   }
 
   /** Runs a command on the page: its file read here first, its files written here after. */
@@ -232,7 +254,7 @@ export class Mcp {
       }
       delete input.path;
     }
-    const named = typeof input.folder === "string" && input.folder !== "" ? input.folder : null;
+    const named = typeof input.folder === "string" && input.folder.trim() !== "" ? input.folder : null;
     const overwrite = input.overwrite === true;
     if (command.givesFiles) {
       delete input.folder;
@@ -255,6 +277,7 @@ export class Mcp {
     if (Array.isArray(files)) {
       // The project this call belongs to: the page's answer says it; an older page's is asked for.
       const project = typeof rest.project?.id === "string" ? { id: rest.project.id, name: String(rest.project.name ?? "") } : await this.openProject();
+      if (project) this.lastProject = project;
       const where = named !== null ? { folder: resolve(this.outDir, named), from: "call" } : this.folderFor(project);
       const dir = where.folder;
       const saved = [];
@@ -292,6 +315,7 @@ export class Mcp {
           const kept = keepFolder(project.id, project.name, dir, this.config);
           rest.outputFolderRemembered = kept.ok;
           if (!kept.ok) rest.outputFolderNote = `The folder was not remembered for the project: ${kept.why}`;
+          else if (kept.setAside) rest.outputFolderNote = SET_ASIDE;
         }
       }
       if (notSaved.length > 0) {
