@@ -68,11 +68,17 @@ export function sameSetup(a: Setup, b: Setup): boolean {
 export function withSetupChange(had: Setup, change: Partial<Record<keyof Setup, unknown>>): Setup {
   const out: Setup = { ...had };
   for (const [key, value] of Object.entries(change)) {
-    if (!Object.hasOwn(SETUP_LIMITS, key)) throw new Error(`setup.${key} is not a setting. It has: ${Object.keys(SETUP_LIMITS).join(", ")}.`);
-    const [low, high] = SETUP_LIMITS[key as keyof Setup];
+    if (key === "rampByMaterial") {
+      if (typeof value !== "boolean") throw new Error("setup.rampByMaterial must be true or false.");
+      out.rampByMaterial = value;
+      continue;
+    }
+    if (!Object.hasOwn(SETUP_LIMITS, key))
+      throw new Error(`setup.${key} is not a setting. It has: ${[...Object.keys(SETUP_LIMITS), "rampByMaterial"].join(", ")}.`);
+    const [low, high] = SETUP_LIMITS[key as SetupNumberKey];
     if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high)
       throw new Error(`setup.${key} must be a number from ${low} to ${high}.`);
-    out[key as keyof Setup] = value;
+    out[key as SetupNumberKey] = value;
   }
   if (out.plungeClearance > out.safeHeight)
     throw new Error(`setup.plungeClearance, ${out.plungeClearance}, cannot be above setup.safeHeight, ${out.safeHeight}: the tool cannot start its plunge higher than it travels.`);

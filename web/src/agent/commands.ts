@@ -20,7 +20,6 @@ import type {
   PocketPreview,
   Project,
   Ring,
-  Setup,
   Step,
   StepType,
   StockTimeline,
@@ -47,9 +46,11 @@ import {
   trimBoard,
 } from "../state/arrange";
 import { activeLayerOf } from "../state/layers";
+import { stepRamps } from "../state/ramp";
 import {
   DEFAULT_SETUP,
   SETUP_LIMITS,
+  type SetupNumberKey,
   STEP_LABELS,
   TOOL_KIND_LABELS,
   allMaterials,
@@ -448,6 +449,10 @@ function describeStep(step: Step, state: AppState) {
     task,
     // The clearances, tabs, ramp and finishing allowance its files are cut with: its own, or the project's where it has none.
     setup: rounded(stepSetup(step, project)),
+    // The angle each of its files ramps at, and in what material: what setup.rampByMaterial and the project's rampAngles come to.
+    ...(isByHand(task)
+      ? {}
+      : { ramps: stepRamps(step, project, stepSetup(step, project)).map((r) => ({ file: r.name, material: r.material, angle: r3(r.angle) })) }),
     ...(step.rowProfiles ? { rowProfiles: step.rowProfiles } : {}),
     ...(step.cutOverrides ? { cutOverrides: step.cutOverrides } : {}),
     ...(step.cutOutToolId ? { cutOutToolId: step.cutOutToolId } : {}),
@@ -665,7 +670,7 @@ const SETTING_NOTES: Record<string, string> = {
 };
 
 /** What each of a step's clearances and tabs is, its unit and what it does: the `setup` of a step, apart from its `task`. */
-const SETUP_NOTES: Record<keyof Setup, { unit: string; what: string }> = {
+const SETUP_NOTES: Record<SetupNumberKey, { unit: string; what: string }> = {
   safeHeight: { unit: "mm", what: "How high above the board the tool moves between cuts." },
   plungeClearance: { unit: "mm", what: "The tool drops fast to this height above wood already cut, then goes down at the plunge feed. Never above safeHeight." },
   throughCut: { unit: "mm", what: "How far into the spoilboard the tool goes where a cut goes right through." },
@@ -673,7 +678,7 @@ const SETUP_NOTES: Record<keyof Setup, { unit: string; what: string }> = {
   tabSpacing: { unit: "mm", what: "About how far apart tabs are along an outline: it gets the length over this, rounded up, and at least three, but no more than leave as much cut as tab between them. An outline with room for only two gets two, and one with room for fewer none, which the build warns of." },
   tabThickness: { unit: "mm", what: "Thickness of a tab: never more than half the board." },
   cutOutBorder: { unit: "mm", what: "Board left around a plug that is cut out of it, beyond the width of the cut." },
-  rampAngle: { unit: "degrees from level", what: "How steeply an end mill goes down into wood, along its path. 0 plunges straight down. V-bits and corner-rounding bits, and so a chamfer, go straight down whatever it says." },
+  rampAngle: { unit: "degrees from level", what: "How steeply an end mill goes down into wood, along its path. 0 plunges straight down. V-bits and corner-rounding bits, and so a chamfer, go straight down whatever it says. With rampByMaterial on, only for a material that has no angle of its own." },
   finishAllowance: { unit: "mm", what: "Wood left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. The first laps run this far off the finished wall, on the side of the wood to be removed (outside for an outside contour, inside for an inside one); a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room. 0 for none." },
   insertFitExtra: { unit: "mm", what: "Loose inserts cut out by an end mill wider than the pocket's smallest: how much further than the pocket is deep the smaller end mills cut the end that goes into it." },
 };
@@ -692,18 +697,25 @@ const SETUP_USES: Record<StepType, string> = {
   saw: "Nothing: it is done by hand.",
 };
 
+/** What `rampByMaterial` does, for the schema and step_settings. */
+const RAMP_BY_MATERIAL =
+  "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps.";
+
 /** The schema of a step's `setup` as a command takes it: any of the clearances, each within the core's limits. */
 const SETUP_SCHEMA: Schema = {
   type: "object",
   nullable: true,
   description:
-    "Clearances and tabs of this step's files (mm; rampAngle in degrees), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
-  properties: Object.fromEntries(
-    (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).map((key) => [
-      key,
-      { type: "number", minimum: SETUP_LIMITS[key][0], maximum: SETUP_LIMITS[key][1] } as Schema,
-    ]),
-  ),
+    "Clearances and tabs of this step's files (mm; rampAngle in degrees; rampByMaterial true or false), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
+  properties: {
+    ...Object.fromEntries(
+      (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).map((key) => [
+        key,
+        { type: "number", minimum: SETUP_LIMITS[key][0], maximum: SETUP_LIMITS[key][1] } as Schema,
+      ]),
+    ),
+    rampByMaterial: { type: "boolean", description: RAMP_BY_MATERIAL },
+  },
   additionalProperties: false,
 };
 
@@ -2334,12 +2346,15 @@ export const COMMANDS: Command[] = [
       ),
       setup: {
         note: "Each step has its own setup of clearances and tabs, set apart from `task`: step_add and step_update take `setup` for it, and project_get shows it as the step's `setup`. A new step starts with the user's own saved defaults (Settings, New inlays), given here as `default`; `appDefault` is the app's own, which they start from. Lengths are mm; rampAngle is degrees. Glue and saw have no setup.",
-        settings: Object.fromEntries(
-          (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).map((key) => [
-            key,
-            { ...SETUP_NOTES[key], default: host.state().defaults[key], appDefault: DEFAULT_SETUP[key], min: SETUP_LIMITS[key][0], max: SETUP_LIMITS[key][1] },
-          ]),
-        ),
+        settings: {
+          ...Object.fromEntries(
+            (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).map((key) => [
+              key,
+              { ...SETUP_NOTES[key], default: host.state().defaults[key], appDefault: DEFAULT_SETUP[key], min: SETUP_LIMITS[key][0], max: SETUP_LIMITS[key][1] },
+            ]),
+          ),
+          rampByMaterial: { unit: "true or false", what: RAMP_BY_MATERIAL, default: host.state().defaults.rampByMaterial, appDefault: DEFAULT_SETUP.rampByMaterial },
+        },
       },
       note: "Lengths are mm. Tools are named by id from tools_list; a step can be added without them and is then `missing` them.",
     }),
@@ -2498,7 +2513,7 @@ export const COMMANDS: Command[] = [
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },

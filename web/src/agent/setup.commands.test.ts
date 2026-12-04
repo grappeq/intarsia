@@ -111,6 +111,9 @@ describe("a step's setup through the commands", () => {
     ["a tab thickness over 20", { tabThickness: 30 }],
     ["text for a number", { rampAngle: "steep" }],
     ["a name that is no setting", { tipClearance: 0.2 }],
+    ["a word for the switch by material", { rampByMaterial: "yes" }],
+    ["a number for the switch by material", { rampByMaterial: 1 }],
+    ["null for the switch by material", { rampByMaterial: null }],
   ];
   for (const [what, setup] of bad) {
     it(`refuses ${what} and leaves the step as it was`, async () => {
@@ -138,5 +141,57 @@ describe("a step's setup through the commands", () => {
     const why = await refused(host, "step_add", { type: "contour", shapeIds: [0], setup: { safeHeight: 3, plungeClearance: 4 } });
     expect(why).toMatch(/plungeClearance.*safeHeight/);
     expect(host.now().project.steps.length).toBe(0);
+  });
+});
+
+describe("ramps by material through the commands", () => {
+  it("step_settings names the switch, on for a new step", async () => {
+    const answer = (await runCommand("step_settings", {}, app())) as { setup: { settings: Record<string, { default: unknown; appDefault: unknown; what: string }> } };
+    expect(answer.setup.settings.rampByMaterial).toMatchObject({ default: true, appDefault: true });
+    expect(answer.setup.settings.rampByMaterial.what).toMatch(/material it cuts/);
+    expect(answer.setup.settings.rampAngle.what).toMatch(/no angle of its own/);
+  });
+
+  it("step_update turns it off and on, and the rest stays", async () => {
+    const host = app();
+    const { step } = (await runCommand("step_add", { type: "contour", shapeIds: [0], setup: { rampAngle: 4 } }, host)) as { step: { id: string } };
+    await runCommand("step_update", { id: step.id, setup: { rampByMaterial: false } }, host);
+    expect(host.now().project.steps[0].setup).toMatchObject({ rampByMaterial: false, rampAngle: 4 });
+    await runCommand("step_update", { id: step.id, setup: { rampByMaterial: true } }, host);
+    expect(host.now().project.steps[0].setup).toMatchObject({ rampByMaterial: true, rampAngle: 4 });
+  });
+
+  it("project_get says what each file of a step ramps at, and in what", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "flat", shapeIds: [0], setup: { rampAngle: 4 } }, host);
+    const id = host.now().project.steps[0].id;
+    await host.apply({ type: "updateStep", id, update: (s) => ({ ...s, material: "brass" }) });
+    await host.apply({ type: "updateProject", update: (p: Project) => ({ ...p, rampAngles: { brass: 2, hardwood: 8 } }) });
+    type Got = { steps: { id: string; ramps: { file: string; material: string; angle: number }[] }[] };
+    const ramps = async () => ((await runCommand("project_get", {}, host)) as Got).steps.find((s) => s.id === id)!.ramps;
+    const on = await ramps();
+    expect(on.map((r) => [r.material, r.angle])).toEqual([["hardwood", 8], ["brass", 2]]);
+    await runCommand("step_update", { id, setup: { rampByMaterial: false } }, host);
+    expect((await ramps()).map((r) => r.angle)).toEqual([4, 4]);
+  });
+
+  it("step_add takes the switch off", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "pocket", shapeIds: [0], setup: { rampByMaterial: false } }, host);
+    expect(host.now().project.steps[0].setup).toMatchObject({ rampByMaterial: false });
+  });
+
+  it("project_get gives a facing over a plug the plug's angle, and a step done by hand no ramps", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "flat", shapeIds: [0] }, host);
+    const inlay = host.now().project.steps[0].id;
+    await host.apply({ type: "updateStep", id: inlay, update: (s) => ({ ...s, material: "brass" }) });
+    await host.apply({ type: "updateProject", update: (p: Project) => ({ ...p, rampAngles: { brass: 2, hardwood: 8 } }) });
+    await runCommand("step_add", { type: "facing", shapeIds: [0], task: { above: 2 } }, host);
+    await runCommand("step_add", { type: "glue", forInlay: inlay }, host);
+    type Got = { steps: { type: string; ramps?: { material: string; angle: number }[] }[] };
+    const steps = ((await runCommand("project_get", {}, host)) as Got).steps;
+    expect(steps.find((s) => s.type === "facing")!.ramps).toEqual([expect.objectContaining({ material: "brass", angle: 2 })]);
+    expect(steps.find((s) => s.type === "glue")!.ramps).toBeUndefined();
   });
 });
