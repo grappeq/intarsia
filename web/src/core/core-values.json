@@ -34,6 +34,22 @@
     },
     "maxToolChangeSeconds": 3600.0
   },
+  "rampAngles": {
+    "defaults": {
+      "aluminum": 2.0,
+      "bakelite": 4.0,
+      "brass": 2.0,
+      "carbon_fiber": 3.0,
+      "copper": 2.0,
+      "epoxy_tooling": 5.0,
+      "hardwood": 5.0,
+      "pcb": 3.0,
+      "plastic": 5.0,
+      "softwood": 5.0,
+      "synthetic_stone": 3.0,
+      "titanium": 1.0
+    }
+  },
   "setup": {
     "defaults": {
       "cutOutBorder": 5.0,

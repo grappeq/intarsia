@@ -181,7 +181,7 @@ untested again.
 | `key` | How tools and steps refer to it. Unique. Never changes. |
 | `label` | What it is called. Missing: its name in Makera CAM or Makera Studio is shown, else the key. |
 | `feedsAs` | The key of the material whose suggested feeds and speeds this one takes, for a material the feeds model does not know by its own key. It changes nothing else. May be missing: no suggestions then. |
-| `rampAngle` | Version 2 on. How steeply an end mill goes down into it, in degrees from level, 0 to 45: brass and aluminium want 1 to 3, wood 5 to 10. A project that cuts the material keeps a copy (its `rampAngles`). The material's presets in a Fusion 360 library ramp at it. May be missing, and is not written then: a project's own ramp angle is used, and 2 in Fusion 360. Hardwood and softwood are given one by an entry of their own. |
+| `rampAngle` | Version 2 on. How steeply an end mill goes down into it, in degrees from level, 0 to 45. Only what the user set is held here. A material the app knows by its key has a built-in angle where it has none (softwood, hardwood, epoxy_tooling and plastic 5; bakelite 4; pcb, carbon_fiber and synthetic_stone 3; aluminum, brass and copper 2; titanium 1), which is never written, so that the table can change. A project that cuts the material keeps a copy (its `rampAngles`). The material's presets in a Fusion 360 library ramp at it, else at the built-in angle, else at 2. May be missing, and is not written then: a project made with the built-in angles uses those, an older project and a material of the user's own with none use the project's own ramp angle. Hardwood and softwood are given one by an entry of their own. |
 | `cam` | Its record in Makera CAM: `id`, `name`. |
 | `studio` | Its records in Makera Studio, which splits some materials into several: each `id`, `categoryId`, `name`, and optionally `builtin` and `modified`. |
 
@@ -246,6 +246,13 @@ otherwise. A version 8 file ramped everything at its setup's `rampAngle`: on rea
 setup and every step's own setup are given `rampByMaterial` `false`, a setup the file left
 out included, so that it cuts as it did. The version is raised so that an older app
 refuses a file whose files ramp at angles it would not use.
+
+A project may also say `rampDefaults` `true`: it was made with the built-in ramp angles in
+force, and the page keeps in its `rampAngles` an angle for each material it cuts that has
+one, the library's own or else the built-in one. Without it, as in every file written before,
+a material the library gives no angle ramps at the setup's `rampAngle`, as it did. The core
+cuts from `rampAngles` alone, and a built-in table that changes later changes no project
+already made. The version stays 9: an older app reads such a file with the same angles.
 
 Version 8 made a part's areas at flat heights no longer shapes of
 their own: its outline keeps them (a `feature`'s `areas`), and a pocket on the outline
@@ -359,7 +366,8 @@ the top of the board. It is a thing to do, not a warning: a project meant to hav
 bed stays clean.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
-| `rampAngles` | An object from a material's key to the angle an end mill ramps down into it at, in degrees from level, each 0 to 45: copies of the tool library's material `rampAngle`s, for the materials the project cuts, so that it is cut the same wherever it is opened. While the project is open, a copy is replaced by the library's angle only while the library has one for that material; where it has none, the project's copy stays, so a file opened elsewhere cuts as it did. Clearing a material's angle in the Materials view drops it from the open project, and the copy of a material the project no longer cuts is dropped. Used by a setup with `rampByMaterial`; a material it does not name ramps at the setup's `rampAngle`. May be missing, and is not written while empty. |
+| `rampAngles` | An object from a material's key to the angle an end mill ramps down into it at, in degrees from level, each 0 to 45: copies of the tool library's material `rampAngle`s, for the materials the project cuts, so that it is cut the same wherever it is opened. While the project is open, a copy is replaced by the library's angle only while the library has one for that material; where it has none, the project's copy stays, so a file opened elsewhere cuts as it did. Clearing a material's angle in the Materials view drops it from the open project, and the copy of a material the project no longer cuts is dropped. Used by a setup with `rampByMaterial`; a material it does not name ramps at the setup's `rampAngle`. With `rampDefaults`, a material without an angle of the user's has its built-in one here, and clearing the user's angle puts that back. May be missing, and is not written while empty. |
+| `rampDefaults` | `true`: the built-in ramp angles are in force for this project, as above. New projects are made so. Missing means `false`, and `false` is not written. |
 | `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
 
 ### Machine
@@ -1076,7 +1084,7 @@ Autodesk's tool library schema, version 14. An end mill is a `flat end mill`, a 
 mill a `ball end mill`, a V-bit a `chamfer mill`, a corner-rounding bit a `radius mill`
 measured at its pilot, and so on. Every cutting row is a preset named after its material,
 with " – " and the profile for a row on one. A preset ramps at its material's `rampAngle`,
-or at 2 degrees, Fusion's usual, where the material has none. Tools are ordered by top group, diameter,
+or at its built-in angle, or at 2 degrees, Fusion's usual, where the material has neither. Tools are ordered by top group, diameter,
 flute length and name. Guids are derived from names, so the same list gives the same file.
 
 ### Reading an app's export back

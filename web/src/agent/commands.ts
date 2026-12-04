@@ -27,6 +27,7 @@ import type {
   Task,
   Tool,
   ToolKind,
+  ToolLists,
 } from "../core/types";
 import { buildBegins, builtByOutput, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
 import { changedCuts, changedSinceBuilt } from "../model/built";
@@ -46,7 +47,7 @@ import {
   trimBoard,
 } from "../state/arrange";
 import { activeLayerOf } from "../state/layers";
-import { stepRamps } from "../state/ramp";
+import { MOST_RAMP_ANGLE, cutMaterials, defaultRampAngle, libraryRampAngle, rampAngleChanged, rampAngleOf, stepRamps, withRampAngles } from "../state/ramp";
 import {
   DEFAULT_SETUP,
   SETUP_LIMITS,
@@ -64,6 +65,7 @@ import {
   contourAsSaid,
   feedMaterial,
   isAdaptive,
+  isBuiltInMaterial,
   materialLabel,
   today,
   displayName,
@@ -733,7 +735,7 @@ const SETUP_USES: Record<StepType, string> = {
 
 /** What `rampByMaterial` does, for the schema and step_settings. */
 const RAMP_BY_MATERIAL =
-  "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps.";
+  "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles of the materials in the tool list (the user's own, or a built-in one by the material's key in a project made with them; materials_list says which); a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps; materials_list gives the angles of the materials, and material_ramp_set sets them when the user asks.";
 
 /** The schema of a step's `setup` as a command takes it: any of the clearances, each within the core's limits. */
 const SETUP_SCHEMA: Schema = {
@@ -2029,7 +2031,7 @@ export const COMMANDS: Command[] = [
     name: "tools_list",
     title: "List the tools",
     description:
-      "The user's tools, each with its id, kind, sizes (mm) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys. `query` words must all appear in a tool's name, kind, group or coating.",
+      "The user's tools, each with its id, kind, sizes (mm) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
     inputSchema: object({
       query: { type: "string" },
       kind: { type: "string", enum: Object.keys(TOOL_KIND_LABELS) },
@@ -2407,6 +2409,159 @@ export const COMMANDS: Command[] = [
         row: rowAnswer(kept),
         check,
       };
+    },
+  },
+  {
+    name: "materials_list",
+    title: "List the materials with their ramp angles",
+    description:
+      "Every material the tool list knows, the two woods and the user's own: its `key` (as tools_list's `materials` and a step's material give it), `label`, `builtIn`, and `rampAngle` where it has one (degrees from level; left out where it has none, and a step then ramps at its own rampAngle). A material has the user's own angle, or else a built-in one by its key (softwood, hardwood, epoxy_tooling and plastic 5, bakelite 4, pcb, carbon_fiber and synthetic_stone 3, aluminum, brass and copper 2, titanium 1): `rampAngleIs` says `own` or `default`. The user's angle is the one the library holds; the built-in one is never held in it. `cutByProject` is true for the materials the open project cuts: the stock's and each inlay's own wood. `projectUsesDefaults` is false for a project made before the built-in angles: there a material with no angle of the user's ramps at the step's rampAngle, not at its built-in one (project_get's ramps say what each step does). Changes nothing. material_ramp_set changes the angles.",
+    inputSchema: object({}),
+    readOnly: true,
+    run: async (_input, host) => {
+      await host.freshTools?.();
+      const state = host.state();
+      const cut = cutMaterials(state.project);
+      const materials = allMaterials(state.lists).map((m) => {
+        const angle = rampAngleOf(state.lists, m.value);
+        return {
+          key: m.value,
+          label: m.label,
+          builtIn: isBuiltInMaterial(m.value),
+          ...(angle ? { rampAngle: angle.angle, rampAngleIs: angle.own ? "own" : "default" } : {}),
+          cutByProject: cut.includes(m.value),
+        };
+      });
+      return {
+        count: materials.length,
+        projectUsesDefaults: state.project.rampDefaults === true,
+        materials,
+      };
+    },
+  },
+  {
+    name: "material_ramp_set",
+    title: "Set the ramp angles of materials",
+    description:
+      "Sets the ramp angle of several materials at once, as the Ramp column of Settings, Materials does: `angles` maps a material key (from materials_list) to degrees from level, 0 to 45, or to null to take the user's angle away. 0 plunges straight down. A number makes the angle the user's own even where it equals the built-in one (it then stays whatever the built-in table says); null takes the user's own angle away, and a material with a built-in angle has that again. A number equal to the user's own angle already there, or null where there is none, changes nothing. These are the user's own numbers, so call it only when the user asks for them, and the page asks the user to allow the change before it is made, naming each one; the answer says when they did not. It only has effect on steps with setup.rampByMaterial on: a step ramps each file at the angle of the material it cuts, and at its own rampAngle where the material has none. In a project made before the built-in angles (materials_list's projectUsesDefaults false) a material with no angle of the user's ramps at the step's rampAngle, whatever built-in angle is shown for it. The open project's copies of the angles of the materials it cuts follow, as they do in the page. The page marks the files made before as out of date only where the project's copies of the angles change, that is, for a material the project cuts (materials_list's cutByProject); then build again. An angle for a material it does not cut is kept in the library and leaves its files as they are. The answer gives `before` and `after`, the materials that changed, each as {key, label, rampAngle, rampAngleIs} with rampAngle a number or null for none (materials_list leaves it out instead) and rampAngleIs `own` or `default` (left out for none); `unchanged` lists the keys that already had what was asked, and they are not shown to the user; `projectUsesDefaults` is as in materials_list. With nothing to change it answers `unchanged: true`, `materials` and `projectUsesDefaults`. With dryRun, answers what would change without asking or changing anything.",
+    inputSchema: object(
+      {
+        angles: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "Material key to degrees from level (0 to 45), or null for the built-in angle, or none (the user's own angle taken away). For example {\"oak\": 8, \"brass\": 2, \"zinc\": null}.",
+        },
+        dryRun: { type: "boolean" },
+      },
+      ["angles"],
+    ),
+    run: async (input, host) => {
+      await host.freshTools?.();
+      const state = host.state();
+      const asked = input.angles as Record<string, unknown>;
+      const keys = Object.keys(asked);
+      if (keys.length === 0)
+        throw new CommandError("invalid_input", "angles names nothing to change.");
+      const known = allMaterials(state.lists).map((m) => m.value);
+      const unknown = keys.filter((k) => !known.includes(k));
+      if (unknown.length > 0)
+        throw new CommandError(
+          "invalid_input",
+          `There is no material ${unknown.map((k) => `"${k}"`).join(", ")}. The materials are: ${known.join(", ")}.`,
+        );
+      const angles: Record<string, number | null> = {};
+      for (const key of keys) {
+        const v = asked[key];
+        if (v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > MOST_RAMP_ANGLE))
+          throw new CommandError(
+            "invalid_input",
+            `The ramp angle of "${key}" must be a number of degrees from 0 to ${MOST_RAMP_ANGLE}, or null for the built-in angle or none; got ${JSON.stringify(v)}.`,
+          );
+        angles[key] = v;
+      }
+      type Angle = { angle: number; own: boolean } | undefined;
+      const shows = (a: Angle, other?: Angle) =>
+        a === undefined
+          ? "none"
+          : `${a.angle}°${a.own ? (other?.angle === a.angle && !other.own ? " (your own)" : "") : " (default)"}`;
+      const entry = (lists: ToolLists, k: string, a: Angle) => ({
+        key: k,
+        label: materialLabel(k, lists),
+        rampAngle: a?.angle ?? null,
+        ...(a ? { rampAngleIs: a.own ? "own" : "default" } : {}),
+      });
+      const usesDefaults = state.project.rampDefaults === true;
+      const now = (lists: ToolLists, k: string) => entry(lists, k, rampAngleOf(lists, k));
+      // What a key comes to once the angle asked for is set: a number is the user's own, equal to the built-in one or not; null leaves the built-in one, or none.
+      const wanted = (k: string): Angle => {
+        const v = angles[k];
+        if (v === null) {
+          const built = defaultRampAngle(k);
+          return built === undefined ? undefined : { angle: built, own: false };
+        }
+        return { angle: v, own: true };
+      };
+      // As the Ramp column decides: against the user's own angle, not the one in force.
+      const differs = keys.filter((k) => rampAngleChanged(libraryRampAngle(state.lists, k), angles[k]));
+      if (differs.length === 0)
+        return { unchanged: true, materials: keys.map((k) => now(state.lists, k)), projectUsesDefaults: usesDefaults };
+      const already = keys.filter((k) => !differs.includes(k));
+      const before = differs.map((k) => now(state.lists, k));
+      const after = differs.map((k) => entry(state.lists, k, wanted(k)));
+      const unchanged = { projectUsesDefaults: usesDefaults, ...(already.length > 0 ? { unchanged: already } : {}) };
+      if (input.dryRun) return { dryRun: true, before, after, ...unchanged };
+      const change = differs
+        .map(
+          (k) =>
+            `${materialLabel(k, state.lists)}: ${shows(rampAngleOf(state.lists, k))} → ${shows(wanted(k), rampAngleOf(state.lists, k))}`,
+        )
+        .join("\n");
+      if (
+        !confirm(
+          `An AI agent asks to change the ramp angles of materials:\n\n${change}\n\nAllow it?`,
+        )
+      ) {
+        throw new CommandError(
+          "failed",
+          "The user did not allow the change. Nothing was changed.",
+        );
+      }
+      // The library may have been changed elsewhere while the user was asked: what they allowed was a change from `before`.
+      await host.freshTools?.();
+      const fresh = host.state();
+      if (
+        JSON.stringify(differs.map((k) => now(fresh.lists, k))) !==
+        JSON.stringify(before)
+      ) {
+        throw new CommandError(
+          "failed",
+          `Nothing was changed: the angles were changed somewhere else while the user was asked. They are now: ${JSON.stringify(differs.map((k) => now(fresh.lists, k)))}. Read them again with materials_list.`,
+        );
+      }
+      // The path of the Ramp column: the whole list is set, so the project's copies follow as they do there.
+      const set: Record<string, number | null> = {};
+      for (const k of differs) set[k] = angles[k];
+      await host.apply({
+        type: "setTools",
+        tools: fresh.tools,
+        lists: {
+          ...fresh.lists,
+          materials: withRampAngles(fresh.lists.materials ?? [], set),
+        },
+      });
+      await host.toolsSaved?.();
+      const kept = host.state().lists;
+      if (
+        JSON.stringify(differs.map((k) => now(kept, k))) !==
+        JSON.stringify(after)
+      ) {
+        throw new CommandError(
+          "failed",
+          `The change was not kept: the angles were changed somewhere else at the same moment, and the change made there was kept. They are now: ${JSON.stringify(differs.map((k) => now(kept, k)))}. Read them again with materials_list.`,
+        );
+      }
+      return { before, after: differs.map((k) => now(kept, k)), ...unchanged };
     },
   },
   {

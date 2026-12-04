@@ -7575,6 +7575,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         }
     }

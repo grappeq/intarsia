@@ -101,6 +101,8 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
 | `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
+| `materials_list` | The materials with their ramp angles, the user's own or the built-in ones, and which ones the open project cuts |
+| `material_ramp_set` | The ramp angles of several materials set, or taken away (a built-in material then has its built-in angle again), once the user allows it |
 | `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits |
 | `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand; `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
@@ -122,6 +124,12 @@ themselves are in `web/src/agent/commands.ts`.
   never takes an entry out. Both check the tool and the list as the
   tool sheet does, take a dry run, and are saved as the user's own changes are: on a
   server, through the same merge with changes made elsewhere.
+- **Ramp angles are the user's own too.** `materials_list` reads the materials' ramp angles;
+  `material_ramp_set` sets or takes away several at once, only when the user allows it in
+  the page, which names each change. They matter to steps that ramp by material, and files
+  made before are out of date where a material the project cuts changed. Materials have
+  built-in angles that the library never holds; a project made before them keeps its own
+  rule, which `materials_list` says.
 - **A file the simulation found problems in** is not written by `gcode_export` unless asked
   for, and is named in its answer.
 

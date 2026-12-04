@@ -257,6 +257,7 @@ fn project_of(import: &SvgImport, region_ids: &[u32], kind: Kind) -> Project {
         machine: Default::default(),
         setup: Default::default(),
         ramp_angles: Default::default(),
+            ramp_defaults: false,
         check: Default::default(),
     }
 }

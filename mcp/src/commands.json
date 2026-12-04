@@ -691,7 +691,7 @@
  {
   "name": "tools_list",
   "title": "List the tools",
-  "description": "The user's tools, each with its id, kind, sizes (mm) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys. `query` words must all appear in a tool's name, kind, group or coating.",
+  "description": "The user's tools, each with its id, kind, sizes (mm) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -905,6 +905,40 @@
   }
  },
  {
+  "name": "materials_list",
+  "title": "List the materials with their ramp angles",
+  "description": "Every material the tool list knows, the two woods and the user's own: its `key` (as tools_list's `materials` and a step's material give it), `label`, `builtIn`, and `rampAngle` where it has one (degrees from level; left out where it has none, and a step then ramps at its own rampAngle). A material has the user's own angle, or else a built-in one by its key (softwood, hardwood, epoxy_tooling and plastic 5, bakelite 4, pcb, carbon_fiber and synthetic_stone 3, aluminum, brass and copper 2, titanium 1): `rampAngleIs` says `own` or `default`. The user's angle is the one the library holds; the built-in one is never held in it. `cutByProject` is true for the materials the open project cuts: the stock's and each inlay's own wood. `projectUsesDefaults` is false for a project made before the built-in angles: there a material with no angle of the user's ramps at the step's rampAngle, not at its built-in one (project_get's ramps say what each step does). Changes nothing. material_ramp_set changes the angles.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "readOnly": true
+ },
+ {
+  "name": "material_ramp_set",
+  "title": "Set the ramp angles of materials",
+  "description": "Sets the ramp angle of several materials at once, as the Ramp column of Settings, Materials does: `angles` maps a material key (from materials_list) to degrees from level, 0 to 45, or to null to take the user's angle away. 0 plunges straight down. A number makes the angle the user's own even where it equals the built-in one (it then stays whatever the built-in table says); null takes the user's own angle away, and a material with a built-in angle has that again. A number equal to the user's own angle already there, or null where there is none, changes nothing. These are the user's own numbers, so call it only when the user asks for them, and the page asks the user to allow the change before it is made, naming each one; the answer says when they did not. It only has effect on steps with setup.rampByMaterial on: a step ramps each file at the angle of the material it cuts, and at its own rampAngle where the material has none. In a project made before the built-in angles (materials_list's projectUsesDefaults false) a material with no angle of the user's ramps at the step's rampAngle, whatever built-in angle is shown for it. The open project's copies of the angles of the materials it cuts follow, as they do in the page. The page marks the files made before as out of date only where the project's copies of the angles change, that is, for a material the project cuts (materials_list's cutByProject); then build again. An angle for a material it does not cut is kept in the library and leaves its files as they are. The answer gives `before` and `after`, the materials that changed, each as {key, label, rampAngle, rampAngleIs} with rampAngle a number or null for none (materials_list leaves it out instead) and rampAngleIs `own` or `default` (left out for none); `unchanged` lists the keys that already had what was asked, and they are not shown to the user; `projectUsesDefaults` is as in materials_list. With nothing to change it answers `unchanged: true`, `materials` and `projectUsesDefaults`. With dryRun, answers what would change without asking or changing anything.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "angles": {
+     "type": "object",
+     "additionalProperties": true,
+     "description": "Material key to degrees from level (0 to 45), or null for the built-in angle, or none (the user's own angle taken away). For example {\"oak\": 8, \"brass\": 2, \"zinc\": null}."
+    },
+    "dryRun": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "angles"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "step_settings",
   "title": "The settings of each type of step",
   "description": "For each type of step, or for one: what it is, its settings with their defaults (what `task` takes in step_add and step_update), the optional ones, and what each means. Also the setup every step has apart from its task, which step_add and step_update take as `setup`: tab width, spacing and thickness, ramp angle, finishing allowance, heights and more, each with its unit, default and limits, and for each type which of them it takes. Changes nothing.",
@@ -1040,7 +1074,7 @@
       },
       "rampByMaterial": {
        "type": "boolean",
-       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps."
+       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles of the materials in the tool list (the user's own, or a built-in one by the material's key in a project made with them; materials_list says which); a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps; materials_list gives the angles of the materials, and material_ramp_set sets them when the user asks."
       }
      },
      "additionalProperties": false
@@ -1147,7 +1181,7 @@
       },
       "rampByMaterial": {
        "type": "boolean",
-       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps."
+       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles of the materials in the tool list (the user's own, or a built-in one by the material's key in a project made with them; materials_list says which); a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps; materials_list gives the angles of the materials, and material_ramp_set sets them when the user asks."
       }
      },
      "additionalProperties": false

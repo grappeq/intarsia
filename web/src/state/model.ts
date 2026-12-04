@@ -128,7 +128,7 @@ export function smallestSaid(project: Pick<Project, "check">): number {
 }
 
 export function newProject(name = "Untitled inlay"): Project {
-  return { id: newId(), name, design: null, steps: [], tools: [], base: { thickness: 18, material: "hardwood" }, machine: DEFAULT_MACHINE, setup: DEFAULT_SETUP };
+  return { id: newId(), name, design: null, steps: [], tools: [], base: { thickness: 18, material: "hardwood" }, machine: DEFAULT_MACHINE, setup: DEFAULT_SETUP, rampDefaults: true };
 }
 
 /** The name a copy of a project gets: the first of "X copy", "X copy 2", … that no project in `taken` has. */

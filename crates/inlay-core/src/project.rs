@@ -9,7 +9,7 @@ use crate::geom::{Point, Region, Ring};
 use crate::toolpath::P3;
 use std::collections::BTreeMap;
 
-use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverUnit, Tool};
+use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Material, Profile, StepoverUnit, Tool};
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
@@ -461,6 +461,14 @@ pub struct Project {
     /// setup's `ramp_angle`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ramp_angles: BTreeMap<String, f64>,
+    /// The project was made with the built-in ramp angles in force
+    /// ([`crate::tools::DEFAULT_RAMP_ANGLES`]): the page keeps in
+    /// `ramp_angles` the angle of each material it cuts, the library's own or
+    /// else the built-in one. A file without it is from before them: a
+    /// material the library gives no angle ramps at the setup's, as it did.
+    /// The core cuts from `ramp_angles` alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ramp_defaults: bool,
     /// How the stock is checked against the project's 3D models. Left out
     /// of the file while it is as usual.
     #[serde(default, skip_serializing_if = "Check::is_usual")]
@@ -2349,6 +2357,9 @@ pub fn values_for_screens() -> serde_json::Value {
         "check": {
             "smallest": { "default": Check::SMALLEST, "range": Check::SMALLEST_RANGE },
         },
+        "rampAngles": {
+            "defaults": DEFAULT_RAMP_ANGLES.iter().copied().collect::<BTreeMap<_, _>>(),
+        },
         "fromModel": {
             "margin": { "default": FromModel::MARGIN, "max": FromModel::MOST_MARGIN },
         },
@@ -3214,6 +3225,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         }
     }
@@ -3548,6 +3560,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         };
         assert_eq!(
@@ -5601,6 +5614,27 @@ pub(crate) mod tests {
         let mut file: Value = serde_json::from_str(include_str!("../tests/fixtures/project-v9.json")).unwrap();
         file["project"]["setup"].as_object_mut().unwrap().remove("rampByMaterial");
         assert!(project_from_file_json(&file.to_string()).unwrap().setup.ramp_by_material);
+    }
+
+    /// Whether the built-in ramp angles are in force is the project's own
+    /// say: a file without it, such as every one from before, is not, and
+    /// the flag is written only where it is.
+    #[test]
+    fn the_ramp_defaults_flag_is_kept_only_where_it_is_set() {
+        let old = project_from_file_json(include_str!("../tests/fixtures/project-v9-ramps.json")).unwrap();
+        assert!(!old.ramp_defaults);
+        assert!(!project_to_file_json(&old).contains("rampDefaults"));
+        let mut made = old.clone();
+        made.ramp_defaults = true;
+        let text = project_to_file_json(&made);
+        assert!(text.contains("\"rampDefaults\": true"), "{text}");
+        assert_eq!(project_from_file_json(&text).unwrap(), made);
+        // The core cuts from the copies alone: the flag changes no angle.
+        let setup = made.setup;
+        assert_eq!(
+            setup.ramp_angle_for(&made, &Material::new("titanium")),
+            setup.ramp_angle_for(&old, &Material::new("titanium"))
+        );
     }
 
     /// Each material's angle where the setup ramps by material, and the

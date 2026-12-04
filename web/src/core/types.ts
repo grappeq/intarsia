@@ -670,6 +670,8 @@ export interface Project {
   toolNumbers?: Record<string, number>;
   /** By material: copies of the tool library's ramp angles for the materials the project cuts, so it opens the same anywhere. */
   rampAngles?: Record<Material, number>;
+  /** Made with the built-in ramp angles in force: `rampAngles` then holds an angle for each material the project cuts that has one. Older projects have not, and a material without an angle of the user's ramps at the setup's. */
+  rampDefaults?: boolean;
   /** Copies of the toolpath profiles the steps' row choices name. */
   profiles?: Profile[];
   /** The stock: the board the pockets and other operations are cut into. Its outline is the design's page. */
