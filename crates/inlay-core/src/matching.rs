@@ -759,7 +759,7 @@ mod tests {
         // old level had kept too; each once.
         let picked: Vec<String> = ["area@b", "area@a", "area@c", "area@x", "area@a"].map(String::from).into();
         assert_eq!(carried_levels(&picked, &was, &now), ["area@b2", "area@a", "area@c", "area@x"]);
-        // Levels written before version 9, with no keys, by floor and
+        // Levels written before version 10, with no keys, by floor and
         // overlap alone.
         let bare: Vec<FlatArea> = was.iter().map(|a| FlatArea { key: String::new(), ..a.clone() }).collect();
         assert_eq!(match_levels(&bare, &now), [Some(1), Some(0), None, None]);

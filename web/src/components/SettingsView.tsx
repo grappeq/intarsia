@@ -6,7 +6,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { DEFAULT_PORT, STATUS_TEXT, getLink, setPrefs, subscribeLink, validPort, validToken } from "../agent/link";
 import type { Machine, Setup } from "../core/types";
-import { DEFAULT_SETUP, FEED_MATERIALS, MACHINE_PRESETS, MAX_TOOL_CHANGE_SECONDS, SETUP_LIMITS, allMaterials, fmt, sameSetup } from "../state/model";
+import { DEFAULT_SETUP, FEED_MATERIALS, MACHINE_PRESETS, MAX_TOOL_CHANGE_SECONDS, SETUP_LIMITS, allMaterials, fmt, sameSetup, type SetupNumberKey } from "../state/model";
 import { useApp, useDispatch, type SettingsPage } from "../state/store";
 import { Num, PageHead } from "./Cells";
 import { HELP } from "./help";
@@ -25,7 +25,7 @@ export function SettingsView() {
   const materials = allMaterials(lists);
   const unknown = materials.filter((m) => !FEED_MATERIALS.some((f) => f.value === m.value) && !lists.materials?.find((i) => i.key === m.value)?.feedsAs).length;
   const profiles = lists.profiles ?? [];
-  const changed = (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).filter((key) => defaults[key] !== DEFAULT_SETUP[key]).length;
+  const changed = (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).filter((key) => defaults[key] !== DEFAULT_SETUP[key]).length + (defaults.rampByMaterial !== DEFAULT_SETUP.rampByMaterial ? 1 : 0);
   const pages: { id: SettingsPage; label: string; summary: string }[] = [
     { id: "materials", label: "Materials", summary: `${materials.length} materials${unknown > 0 ? `, ${unknown} without suggestions` : ""}` },
     { id: "profiles", label: "Profiles", summary: profiles.length === 0 ? "none: plain settings only" : profiles.map((p) => p.label).join(", ") },
@@ -256,7 +256,7 @@ function MachinePage() {
   );
 }
 
-const SETUP_ROWS: { title: string; rows: { key: keyof Setup; label: string; unit: string; what: string }[] }[] = [
+const SETUP_ROWS: { title: string; rows: { key: SetupNumberKey; label: string; unit: string; what: string }[] }[] = [
   // What a field is, is said once: here as it is beside the field in an inlay's panel.
   {
     title: "Heights",
@@ -296,7 +296,7 @@ function DefaultsPage() {
   const dispatch = useDispatch();
   const set = (change: Partial<Setup>) => dispatch({ type: "setDefaults", defaults: { ...defaults, ...change } });
   const own = !sameSetup(defaults, DEFAULT_SETUP);
-  const change = (key: keyof Setup, v: number) => set({ [key]: v });
+  const change = (key: SetupNumberKey, v: number) => set({ [key]: v });
   // The plunge can never start above the height the tool travels at: brought down once the travel height is typed, not at each digit of it.
   const settle = () => defaults.plungeClearance > defaults.safeHeight && set({ plungeClearance: defaults.safeHeight });
 
@@ -338,6 +338,11 @@ function DefaultsPage() {
               />
             </Row>
           ))}
+          {group.title === "Entry and finishing" && (
+            <Row label="By material" what={HELP.rampByMaterial.text}>
+              <input type="checkbox" aria-label="Ramp by material" checked={defaults.rampByMaterial} onChange={(e) => set({ rampByMaterial: e.target.checked })} />
+            </Row>
+          )}
         </Rows>
       ))}
     </>

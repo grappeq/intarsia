@@ -222,6 +222,62 @@ Z travel in stage 8; a finer simulation over a model, and no more of that item, 
 7; a tapered ball-nose bit in the tool list and the simulation, but no inlay that cuts
 with one, in stage 6.
 
+## From a job in brass, cut from both sides
+
+An agent machined small 3D parts in brass with the app, in two setups, and said what stood
+in its way. Each point was held against the code on 2026-12-04; none was cut again. Small
+ones first.
+
+Done of it on 2026-12-04: a file says its origin in its header, and Z0 on the bed is told
+before a run; an agent sees and sets a step's own setup; the build says when `leave` does
+nothing; an agent corrects an entry of a row's log.
+
+- **The server corrects an entry of a row's log.** The page and an agent can; the
+  server's route only adds one.
+- **An agent and the app's defaults.** An agent sets a step's own setup. The defaults a
+  new step starts from are the browser's, and the project's setup, which only steps of
+  old files fall back on, has no command.
+- **A shape offset by a distance**, as a command of the page and of an agent. The core's
+  `geom/offset.rs` does it and nothing offers it; the agent worked a tool's path out
+  outside the app.
+- **Where an agent's files go, kept with the project.** They go to the folder the agent
+  was started in, or `--out`, so a folder was given on every call.
+- **Where facing stops.** The tool's centre runs to the edge of the area, so it cuts a
+  radius past it. To do: a choice of the tool inside, its centre on the edge, or past it
+  by an amount.
+- **A tab put where it is wanted.** How many tabs and where is worked out: three or
+  more where the outline has room, evenly along it from where the tool comes in. One came on an edge that
+  a slider runs on. To do: a tab placed on an edge, or an edge kept free; and the tab
+  drawn as the tool leaves it, which with an end mill is wider at the face.
+- **How deep the ring round a part goes.** A pocket on a part's outline with a margin
+  takes the ring's depth from the part's open levels, there is no setting for it, and the
+  build does not say its floor. The agent saw it shallower at a plate's ends than along
+  its sides, which the reading of the code does not bear out: to cut again on that part
+  first. To do: a depth for the ring, fixed or right through, and its floor in the build.
+- **Clearing what an earlier step left.** A smaller tool goes only where a larger one of
+  the same step did not reach. A step of its own knows nothing of the steps before it: a
+  1 mm tool over a whole part took 468 minutes for some 10 mm² of slots, and 16 minutes
+  as a pocket on the slots alone. That this is the cause was not tried. To do: a step
+  that clears what the stock still holds at its place in the list, or a chosen area; and
+  a warning when the time is far out of proportion to the wood taken.
+- **A spring pass**, for contours and chamfers: the last pass run again at a feed of its
+  own. Today it is a second step with its stepdown changed so that it cuts nothing new.
+
+To decide:
+
+- **More than one setup**, which the 3D plan leaves for later by the owner's decision of
+  2026-11-29. Here each setup's check was clean, and together they left a web 0.36 mm
+  thick along both ends of a plate. A first part of it: the flip as a step done by hand,
+  the stock carried over it, and what still joins a part to the bar said after the last
+  step.
+- **A ramp angle for each material, and a helix into pockets and holes.** The angle is
+  one number of the project or the step, so brass and wood share it. There is no helix.
+- **A contour beside a ring one tool wide** is told "a rapid move goes through the
+  stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
+  Either the message says why, or the move between laps looks at the stock.
+- **Arcs in drawn lines**, which goes with "More drawing in the app" below. It was missed
+  for tabs made by hand, which a placed tab does away with.
+
 ## Further out
 
 From the original requirements' list of what version 1 would not do.

@@ -40,7 +40,7 @@ export interface Target {
 /**
  * The levels of a shape that can be picked one by one: the areas of a part's outline, the highest floor first. A level's area holds
  * the deeper levels inside it, so the deepest is drawn last, on top, and takes the clicks where it lies. None for any other shape, for a lost outline, for an outline of one level, which is the
- * whole part, and for an outline with an area that has no key yet, as one written before version 9 until its shapes are worked out
+ * whole part, and for an outline with an area that has no key yet, as one written before version 10 until its shapes are worked out
  * again: a level picked has to be named.
  */
 export function levelsOf(region: Pick<DesignRegion, "feature"> | undefined): FlatArea[] {
@@ -289,7 +289,7 @@ export function lostLevelsSaid(step: Step, design: Design | null | undefined): s
   return null;
 }
 
-/** True for a part whose outline has areas without keys: written before version 9, until its shapes are worked out again. */
+/** True for a part whose outline has areas without keys: written before version 10, until its shapes are worked out again. */
 export function lacksLevelKeys(design: Design | null | undefined, modelId: number): boolean {
   return (design?.regions ?? []).some((region) => region.feature?.model === modelId && region.feature.kind === "outline" && !region.feature.lost && (region.feature.areas ?? []).some((area) => !area.key));
 }
@@ -341,7 +341,7 @@ export function withLevelKeys(project: Project, asked: PlacedModel, found: reado
 }
 
 /**
- * What writes the keys of the levels of parts kept before version 9, given `find`, the core's shapes of a part placed so: for each
+ * What writes the keys of the levels of parts kept before version 10, given `find`, the core's shapes of a part placed so: for each
  * part of a drawing whose outline lacks them, its shapes are found once for each file, body and side up, and `apply` is given a
  * change that writes the keys from them (`withLevelKeys`), again each time the drawing lacks them, as after an undo. A part whose
  * file cannot be had, or that the core fails on, is asked about again the next time, as when its file is brought: until then its

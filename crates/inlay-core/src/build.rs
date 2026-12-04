@@ -968,6 +968,7 @@ pub fn build_with(
     };
     let mut program = Program {
         name: title.clone(),
+        origin: Some(project.base.origin.describe()),
         tools: cut.tools,
         safe_z: Setup::of(project, step).safe_height,
         moves: cut.moves,
@@ -976,6 +977,7 @@ pub fn build_with(
     let origin_at = project.base.origin.offset(width, height, thickness);
     let (gcode, interpreted, stats) = finish(&program, machine, name, origin_at)?;
     before.extend(origin_before(project, thickness));
+    before.extend(origin_probe_before(project));
     if size_given {
         before.extend(exact_board_before(project, width, height));
     }
@@ -1010,6 +1012,12 @@ pub fn build_with(
                 .and_then(|cuts| crate::heights::since_built(step, cuts, project.base.thickness))
             {
                 notes.push(changed);
+            }
+            if let Some(unused) = cuts
+                .as_ref()
+                .and_then(|cuts| crate::heights::leave_not_applied(project, step, cuts))
+            {
+                notes.push(unused);
             }
             notes
         },
@@ -1064,6 +1072,15 @@ fn origin_before(project: &Project, thickness: f64) -> Option<String> {
             "Check that the board is {} mm thick, as Z0 is on the bed under it and every depth counts on that thickness.",
             num(thickness)
         )
+    })
+}
+
+/// What to do before a file is run with Z0 on the bed: the Carvera's
+/// automatic Z probe sets Z0 on the top of the board, where the file does
+/// not count from.
+fn origin_probe_before(project: &Project) -> Option<String> {
+    (project.base.origin.z == OriginZ::Bed).then(|| {
+        "Set Z0 on the bed by hand, or turn the automatic Z probe off: the Carvera's probe sets Z0 on the top of the board, and every cut would be made the board's thickness too high.".to_string()
     })
 }
 
@@ -3129,6 +3146,12 @@ impl<'a> Context<'a> {
         Setup::of(self.project, self.step)
     }
 
+    /// Depth gained per mm of travel as an end mill ramps down into what
+    /// this file cuts: the stock, or the wood of the plug or insert.
+    fn ramp_slope(&self) -> f64 {
+        self.setup().ramp_slope_for(self.project, self.material)
+    }
+
     /// An empty path that travels and plunges at the inlay's heights.
     fn path(&self) -> PathBuilder {
         let setup = self.setup();
@@ -3329,7 +3352,7 @@ impl<'a> Context<'a> {
         vbit_follows: bool,
     ) -> (Vec<Vec<Region>>, Vec<ProgramTool>) {
         let setup = self.setup();
-        let ramp = setup.ramp_slope();
+        let ramp = self.ramp_slope();
         // The smallest end mill reaches every wall the others do, so it is
         // the one that finishes them. A V-bit that follows cuts the walls itself.
         let finisher = end_mills
@@ -4064,7 +4087,7 @@ fn flat_insert<'a>(
             width: setup.tab_width,
             spacing: setup.tab_spacing,
         }),
-        ramp: setup.ramp_slope(),
+        ramp: ctx.ramp_slope(),
         finish: setup.finish_allowance,
     };
     let too_close = |ctx: &mut Context| {
@@ -4630,7 +4653,7 @@ fn cut_piece_out(
                 width: setup.tab_width,
                 spacing: setup.tab_spacing,
             }),
-            ramp: setup.ramp_slope(),
+            ramp: ctx.ramp_slope(),
             finish: 0.0,
         },
     )
@@ -5577,7 +5600,7 @@ fn facing(
     // surface, and are lifted below.
     let params = ClearParams {
         start,
-        ..clear_params(tool, &cutting, total, ctx.setup().ramp_slope())
+        ..clear_params(tool, &cutting, total, ctx.ramp_slope())
     };
     match ctx.pattern {
         Pattern::Offset => clear_centres(&mut path, &where_to, &params),
@@ -6107,7 +6130,7 @@ fn contour(
                     width: setup.tab_width,
                     spacing: setup.tab_spacing,
                 }),
-                ramp: setup.ramp_slope(),
+                ramp: ctx.ramp_slope(),
                 finish: allowance,
         };
         let report = follow(&mut path, its, further.as_deref(), &params);
@@ -7077,6 +7100,7 @@ pub fn join(
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
+        origin: Some(project.base.origin.describe()),
         tools,
         safe_z: parts
             .iter()
@@ -7110,6 +7134,7 @@ pub fn join(
     // Said once for the whole file, not for each of its parts.
     let once: Vec<String> = origin_before(project, thickness)
         .into_iter()
+        .chain(origin_probe_before(project))
         .chain(exact_board_before(project, width, height))
         .collect();
     let mut said: Vec<String> = Vec::new();
@@ -7129,7 +7154,10 @@ pub fn join(
     // The thickness always, with Z0 on the bed; the size where a part asked for it.
     said.sort_by_key(|w| once.iter().position(|o| o == w));
     before.extend(said);
-    if let Some(item) = origin_before(project, thickness) {
+    for item in origin_before(project, thickness)
+        .into_iter()
+        .chain(origin_probe_before(project))
+    {
         if !before.contains(&item) {
             before.push(item);
         }
@@ -7546,6 +7574,7 @@ pub(crate) mod tests {
             base: BaseStock::default(),
             machine: Machine::default(),
             setup: Setup::default(),
+            ramp_angles: Default::default(),
             check: Default::default(),
         }
     }
@@ -7560,7 +7589,7 @@ pub(crate) mod tests {
     fn builds_a_file_that_obeys_the_firmware_rules_and_reads_back() {
         let built = build_pocket(&project(), "j").unwrap();
         assert_eq!(built.file_name, "Test-board-01-Flat-inlay-1-pocket.cnc");
-        assert!(built.gcode.starts_with("(Test board - Flat inlay 1 - pocket)\n(T1  D3.175x22 1F Downcut  D=3.175 CR=0 SD=3.175 FL=22 - flat end mill)\nG90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\n"));
+        assert!(built.gcode.starts_with("(Test board - Flat inlay 1 - pocket)\n(T1  D3.175x22 1F Downcut  D=3.175 CR=0 SD=3.175 FL=22 - flat end mill)\n(Z0 = top of the board, X0 Y0 = left bottom corner of the board)\nG90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\n"));
         assert!(built.gcode.ends_with("M5\nG28\nM30\n"));
         assert_eq!(carvera::lint(&built.gcode), Vec::<String>::new());
         assert_eq!(built.stats.tools, ["Ø3.175×22 1F Downcut"]);
@@ -9161,6 +9190,161 @@ pub(crate) mod tests {
         let built = build(&p, "j", Part::Plug).unwrap();
         assert!(built.warnings.iter().all(|w| !w.contains("tabs")));
         assert!(built.before.iter().any(|w| w.contains("without tabs")));
+    }
+
+    /// The steepest a G-code file goes down while it travels: the most
+    /// depth gained per mm along a straight cut, of those that go down.
+    fn steepest_ramp(gcode: &str) -> f64 {
+        let (mut at, mut steepest) = ([0.0_f64; 3], 0.0_f64);
+        for line in gcode.lines() {
+            let word = |c: char| {
+                line.split(' ')
+                    .find_map(|w| w.strip_prefix(c))
+                    .and_then(|v| v.parse::<f64>().ok())
+            };
+            let to = [
+                word('X').unwrap_or(at[0]),
+                word('Y').unwrap_or(at[1]),
+                word('Z').unwrap_or(at[2]),
+            ];
+            let along = distance([at[0], at[1]], [to[0], to[1]]);
+            if line.starts_with("G1 ") && to[2] < at[2] && along > 0.05 {
+                steepest = steepest.max((at[2] - to[2]) / along);
+            }
+            if line.starts_with('G') {
+                at = to;
+            }
+        }
+        steepest
+    }
+
+    /// A flat inlay with a brass insert in a hardwood stock, the end mill
+    /// with a row for each.
+    fn brass_in_hardwood() -> Project {
+        let mut p = project();
+        let brass = Material::new("brass");
+        p.steps[0].material = brass.clone();
+        let tool = p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap();
+        let mut row = tool.cutting[0].clone();
+        row.material = brass;
+        tool.cutting.push(row);
+        p.ramp_angles = [("brass".to_string(), 2.0), ("hardwood".to_string(), 10.0)].into();
+        p
+    }
+
+    #[test]
+    fn the_pocket_and_the_insert_ramp_at_the_angles_of_their_own_materials() {
+        let slope = |degrees: f64| degrees.to_radians().tan();
+        let steepest = |p: &Project, part: Part| steepest_ramp(&build(p, "j", part).unwrap().gcode);
+        let near = |found: f64, degrees: f64| (found - slope(degrees)).abs() < slope(degrees) * 0.02;
+        let p = brass_in_hardwood();
+        assert!(p.setup.ramp_by_material);
+        // The pocket is in the stock's hardwood, the insert in brass.
+        let (pocket, insert) = (steepest(&p, Part::Pocket), steepest(&p, Part::Plug));
+        assert!(near(pocket, 10.0), "{} degrees", pocket.atan().to_degrees());
+        assert!(near(insert, 2.0), "{} degrees", insert.atan().to_degrees());
+
+        // A material without an angle ramps at the setup's.
+        let mut p = brass_in_hardwood();
+        p.ramp_angles.remove("brass");
+        let insert = steepest(&p, Part::Plug);
+        assert!(near(insert, 5.0), "{} degrees", insert.atan().to_degrees());
+        assert!(near(steepest(&p, Part::Pocket), 10.0));
+
+        // Not by material: the setup's angle everywhere, the map passed over.
+        let mut p = brass_in_hardwood();
+        p.setup.ramp_by_material = false;
+        p.setup.ramp_angle = 4.0;
+        for part in [Part::Pocket, Part::Plug] {
+            let found = steepest(&p, part);
+            assert!(near(found, 4.0), "{part:?}: {} degrees", found.atan().to_degrees());
+        }
+        // A step's own setup is the one that says.
+        let mut p = brass_in_hardwood();
+        p.steps[0].setup = Some(Setup {
+            ramp_by_material: false,
+            ramp_angle: 3.0,
+            ..Setup::default()
+        });
+        assert!(near(steepest(&p, Part::Plug), 3.0));
+        assert!(near(steepest(&p, Part::Pocket), 3.0));
+    }
+
+    /// A facing that trims a glued-in plug ramps at the plug's angle, as it
+    /// cuts with the plug's rows.
+    #[test]
+    fn a_facing_over_a_plug_ramps_at_the_plugs_angle() {
+        let p = brass_in_hardwood();
+        let facing = |above: f64| Step {
+            id: "f".into(),
+            name: "Facing".into(),
+            material: Material::HARDWOOD,
+            region_ids: vec![0],
+            setup: None,
+            color: None,
+            cut_out_tool_id: None,
+            row_profiles: Default::default(),
+            cut_overrides: Default::default(),
+            suppressed: false,
+            task: Task::Facing {
+                start_depth: 0.0,
+                pattern: Pattern::Offset,
+                direction: PassDirection::Longer,
+                above,
+                above_auto: false,
+                depth: 0.5,
+                margin: 0.0,
+                margin_auto: false,
+                tool_id: Some("t-endmill".into()),
+            },
+            from_model: None,
+        };
+        let mut trims = p.clone();
+        trims.steps.push(facing(1.0));
+        assert_eq!(trims.cut_material(&trims.steps[1], false).key(), "brass");
+        let mut plain = p.clone();
+        plain.steps.push(facing(0.0));
+        assert_eq!(plain.cut_material(&plain.steps[1], false).key(), "hardwood");
+        let ramps = |p: &Project| {
+            let built = build(p, "f", Part::Pocket).unwrap();
+            steepest_ramp(&built.gcode).atan().to_degrees()
+        };
+        let (trimmed, faced) = (ramps(&trims), ramps(&plain));
+        assert!((trimmed - 2.0).abs() < 0.05, "{trimmed} degrees");
+        assert!((faced - 10.0).abs() < 0.2, "{faced} degrees");
+    }
+
+    /// A version 8 project ramps at its setup's angle everywhere, as it did,
+    /// whatever angles its materials are given; said to ramp by material, it
+    /// takes them.
+    #[test]
+    fn a_version_8_project_builds_as_it_did() {
+        let mut old = crate::project::project_from_file_json(include_str!("../tests/fixtures/project-v8.json")).unwrap();
+        assert!(!old.setup.ramp_by_material);
+        // Rows for every wood each tool cuts, so that every file is made.
+        for tool in &mut old.tools {
+            for wood in [Material::HARDWOOD, Material::SOFTWOOD] {
+                if tool.cutting_for(&wood).is_none() {
+                    tool.cutting.push(CuttingSettings::new(wood, 12000, 600.0, 90.0, 1.27, 0.62));
+                }
+            }
+        }
+        let all = |p: &Project| -> Vec<Option<String>> {
+            p.steps
+                .iter()
+                .flat_map(|s| [Part::Pocket, Part::Plug].map(|part| build(p, &s.id, part).ok().map(|b| b.gcode)))
+                .collect()
+        };
+        let before = all(&old);
+        assert_eq!(before.iter().filter(|g| g.is_some()).count(), 4);
+        old.ramp_angles = [("hardwood".to_string(), 20.0), ("softwood".to_string(), 1.0)].into();
+        assert_eq!(all(&old), before);
+        // With the usual setup the angles are taken; without them, the file is
+        // the same as before.
+        old.setup.ramp_by_material = true;
+        assert_ne!(all(&old), before);
+        old.ramp_angles.clear();
+        assert_eq!(all(&old), before);
     }
 
     #[test]
@@ -15667,6 +15851,85 @@ pub(crate) mod tests {
         assert!((cut_over(&built, [60.0, 30.0], 1e-6).0 + (6.5 + drill_point_3())).abs() < 1e-3);
     }
 
+    /// Wood left above the floors that is not left on a shape cut right
+    /// through, on a part's outline or down to its bottom is said once for the
+    /// step, naming those shapes. If this fails, a leave that does nothing is
+    /// not said, or is said for a step that has none, or once for each shape.
+    #[test]
+    fn a_leave_that_does_nothing_is_said_once_for_the_step() {
+        let said = |b: &Built| -> Vec<String> {
+            b.notes
+                .iter()
+                .filter(|n| n.contains("left above the floors was asked for"))
+                .cloned()
+                .collect()
+        };
+        // A contour round the lifted part's outline (20), and the first
+        // part's (13), cut to their parts' bottoms.
+        let mut p = with_holes_and_edges(vec![tied_contour("c", vec![20], false)]);
+        tie_of(&mut p, "c").leave = 0.5;
+        let notes = said(&build(&p, "c", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].starts_with("0.5 mm left above the floors was asked for, and none is left on shape 20:"), "{}", notes[0]);
+        assert!(notes[0].contains("draw a shape with its own depth"));
+        // Several shapes: still one note, naming each.
+        p.steps = vec![tied_contour("c", vec![13, 20], false)];
+        tie_of(&mut p, "c").leave = 0.5;
+        let notes = said(&build(&p, "c", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("shapes 13 and 20"), "{}", notes[0]);
+        // Nothing asked for, nothing said.
+        tie_of(&mut p, "c").leave = 0.0;
+        assert!(said(&build(&p, "c", Part::Pocket).unwrap()).is_empty());
+        // A pocket on floors that take it.
+        let mut p = with_holes_and_edges(vec![tied_pocket("p", vec![11], &["t-endmill"])]);
+        tie_of(&mut p, "p").leave = 0.5;
+        assert!(said(&build(&p, "p", Part::Pocket).unwrap()).is_empty());
+        // A pocket on the outline of a part lifted off the bottom, and one
+        // on the first part's outline: its areas take the leave, so none is said.
+        for outline in [13, 20] {
+            let mut p = with_holes_and_edges(vec![tied_pocket("p", vec![outline], &["t-endmill"])]);
+            tie_of(&mut p, "p").leave = 0.5;
+            if let Ok(built) = build(&p, "p", Part::Pocket) {
+                assert!(said(&built).is_empty(), "{outline}: {:?}", built.notes);
+            }
+        }
+        // A step mixing shapes that take the leave (11) with one that does
+        // not (12, right through): only the latter is named.
+        let mut p = with_holes_and_edges(vec![tied_pocket("p", vec![11, 12], &["t-endmill"])]);
+        tie_of(&mut p, "p").leave = 0.5;
+        let notes = said(&build(&p, "p", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("none is left on shape 12:"), "{}", notes[0]);
+        assert!(!notes[0].contains("11"), "{}", notes[0]);
+        // A drilling: a hole right through (12) is named, a blind one (14) is not.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12, 14], "t-drill")]);
+        tie_of(&mut p, "d").leave = 0.3;
+        let notes = said(&build(&p, "d", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("none is left on shape 12:"), "{}", notes[0]);
+        let mut blind = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        tie_of(&mut blind, "d").leave = 0.3;
+        assert!(said(&build(&blind, "d", Part::Pocket).unwrap()).is_empty());
+        // Leave 0 on a contour right through: nothing asked, nothing said.
+        let mut p = with_holes_and_edges(vec![tied_contour("c", vec![13], false)]);
+        tie_of(&mut p, "c").leave = 0.0;
+        assert!(said(&build(&p, "c", Part::Pocket).unwrap()).is_empty());
+        // A joined file carries the note once, with its part's name.
+        let mut p = with_holes_and_edges(vec![
+            tied_contour("c", vec![20], false),
+            tied_pocket("p", vec![11], &["t-endmill"]),
+        ]);
+        tie_of(&mut p, "c").leave = 0.5;
+        tie_of(&mut p, "p").leave = 0.5;
+        let ids = vec!["c".to_string(), "p".to_string()];
+        let joined = build_combined(&p, &ids).unwrap();
+        let notes = said(&joined);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains(": 0.5 mm left above the floors"), "{}", notes[0]);
+        assert!(notes[0].contains("none is left on shape 20:"), "{}", notes[0]);
+    }
+
     /// A pointed or flat hole whose bottom is the stock's bottom, and no
     /// hole right through: refused in words, as a drawn drilling to the
     /// bottom is. If this fails, the drill's tip ends on the spoilboard
@@ -17569,17 +17832,17 @@ pub(crate) mod tests {
 
     /// A pocket on a part's outline with no level picked is made as it was
     /// before levels could be picked, byte for byte, with no margin and
-    /// with one, of a file read as version 8 too. The hashes are of what
-    /// the app made then. If this fails, a project made before levels
-    /// could be picked is cut otherwise.
+    /// with one, of a file read as version 8 or 9 too. The hashes are of what
+    /// the app made then, at version 9. If this fails, a project made before
+    /// levels could be picked is cut otherwise.
     #[test]
     fn an_outline_pocket_with_no_level_picked_is_made_as_it_was() {
         let kept = [
-            ("counterbore", "4cdff7e7aad37c0c956bc72d0161bc6ed3cc9093bb972065a8aabcf8e225ee18", "4a134b7f549655577ee6b71f5457c7a7179e05a69a82d45688849c288332ecc3"),
-            ("three nested", "47cf21eee4ea63fd09a55a47a580d1d5a892e5d172a86c839e1526b70a054a9d", "b4db0593a488cec99f8e033367d1ce478e750d70713aa02acfaeaf51170a8b37"),
-            ("stepped", "7a2231a3a29cb361b760dbc288d16c8bbbaa27f8d7545f81888c191ccc8a0ad9", "7a2231a3a29cb361b760dbc288d16c8bbbaa27f8d7545f81888c191ccc8a0ad9"),
-            ("rebate", "5adfb4bcd2dfb3b41ff91487d9faa9a15a780756d91f5088827e85f5272d06c3", "c7d2ef067ac482968260724018cc0cdb89259713c4c9949e374367806e528a7a"),
-            ("ell", "a8ceee7af36f51a4331aa42e50f658ad7ca99671926e139534598e5cd9c37fc6", "893680fea4bddcac9147818cbba7ab246f9f753f18fd18e5bdf6f8861e5b697a"),
+            ("counterbore", "85abf81ea6d1640d65cc96f4dfc2a3975892ef5d1cd2ef233f8e57f060edd157", "469ce04e8c89656aa1ce6543f36d4e26599f38af8f296b0928aab1e29a665204"),
+            ("three nested", "67438bde09bc3a61ec5e14cf4b93e848a125e8cce7674ef7c490e0c3612c415b", "7184cc40a1069b4eb4455b3802a3a4e9aa8b309774ce112d6742cf75ff48e19a"),
+            ("stepped", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574"),
+            ("rebate", "5cc6b9864723dcf18c66cf48f5b0dace11dc5c9de8755f4932a40cccdca0891e", "ff63e43da28ee36e6894f7bcf1f0d6c375ccc897e58604de71edbbc796639e93"),
+            ("ell", "a60ef759ef6c32b2d4b90383ae24d5b07463628adb4367bb105350fe30c39c9a", "c70f1b01b4454548d3bc5bf576439ebc0128a2790afa61e6491a99eb0b19f6f0"),
         ];
         let mut made = Vec::new();
         for (name, part, thickness) in parts_to_pocket().into_iter().filter(|(name, ..)| !name.starts_with("real")) {
@@ -17592,28 +17855,35 @@ pub(crate) mod tests {
                 .map(|i| 100 + i as u32)
                 .collect();
             p.steps = vec![tied_pocket("p", outlines, &["t-six", "t-endmill"])];
-            // As a version 8 file has it, its areas without keys, and as the
-            // file of this version has it, each read: what is read of a file
-            // is cut, and its numbers may differ in their last bits from
+            // As a version 8 or 9 file has it, its areas without keys, and as
+            // the file of this version has it, each read: what is read of a
+            // file is cut, and its numbers may differ in their last bits from
             // those worked out.
             let text = crate::project::project_to_file_json(&p);
             let mut p = crate::project::project_from_file_json(&text).unwrap();
             assert!(text.contains("\"key\": \"area@"), "{name}");
-            let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
-            old["formatVersion"] = 8.into();
-            for r in old["project"]["design"]["regions"].as_array_mut().unwrap() {
-                let areas = r.get_mut("feature").and_then(|f| f.get_mut("areas")).and_then(|a| a.as_array_mut());
-                for a in areas.into_iter().flatten() {
-                    assert!(a.as_object_mut().unwrap().remove("key").is_some(), "{name}");
-                }
-            }
-            let mut old = crate::project::project_from_file_json(&old.to_string()).unwrap();
+            let mut olds: Vec<Project> = [8, 9]
+                .into_iter()
+                .map(|version| {
+                    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    old["formatVersion"] = version.into();
+                    for r in old["project"]["design"]["regions"].as_array_mut().unwrap() {
+                        let areas = r.get_mut("feature").and_then(|f| f.get_mut("areas")).and_then(|a| a.as_array_mut());
+                        for a in areas.into_iter().flatten() {
+                            assert!(a.as_object_mut().unwrap().remove("key").is_some(), "{name}");
+                        }
+                    }
+                    crate::project::project_from_file_json(&old.to_string()).unwrap()
+                })
+                .collect();
             let mut hashes = Vec::new();
             for margin in [0.0, 6.0] {
                 tie_of(&mut p, "p").margin = margin;
-                tie_of(&mut old, "p").margin = margin;
                 let text = golden_text(&preview(&p, "p", Part::Pocket));
-                assert_eq!(golden_text(&preview(&old, "p", Part::Pocket)), text, "{name} {margin}");
+                for old in &mut olds {
+                    tie_of(old, "p").margin = margin;
+                    assert_eq!(golden_text(&preview(old, "p", Part::Pocket)), text, "{name} {margin}");
+                }
                 hashes.push(sha256_hex(text.as_bytes()));
             }
             made.push((name, hashes));
@@ -18503,6 +18773,11 @@ pub(crate) mod tests {
         assert_eq!(carvera::lint(&b.gcode), Vec::<String>::new());
         let mut moves = 0;
         for (x, y) in a.gcode.lines().zip(b.gcode.lines()) {
+            // The header says where the file's zero is, which differs.
+            if x.starts_with("(Z0 = ") {
+                assert!(y.starts_with("(Z0 = "));
+                continue;
+            }
             if !["G0 ", "G1 ", "G2 ", "G3 "].iter().any(|g| x.starts_with(g)) {
                 assert_eq!(x, y);
                 continue;
@@ -18535,7 +18810,11 @@ pub(crate) mod tests {
         assert_eq!(a.notes, b.notes);
         assert_eq!(a.pocket, b.pocket);
         assert_eq!(a.shapes, b.shapes);
-        assert_eq!(a.program, b.program);
+        // The program is the same but for what its header says of the origin.
+        assert_eq!(
+            Program { origin: None, ..a.program.clone() },
+            Program { origin: None, ..b.program.clone() }
+        );
 
         // Simulated, the board comes out the same, with the same problems.
         assert_eq!(usual.problems, moved.problems);
@@ -18650,6 +18929,7 @@ pub(crate) mod tests {
             [
                 "Check that the board is 4 mm thick, as Z0 is on the bed under it and every depth counts on that thickness."
                     .to_string(),
+                origin_probe_before(&top_right_on_the_bed(project())).unwrap(),
                 format!(
                     "Cut the board to exactly {} × {} mm, as the work origin is its top right corner.",
                     num((s.width * 100.0).round() / 100.0),
@@ -18706,11 +18986,11 @@ pub(crate) mod tests {
         }
         let ids: Vec<String> = ["j", "c", "v"].iter().map(|s| s.to_string()).collect();
         let joined = build_combined(&p, &ids).unwrap();
-        assert_eq!(joined.before.iter().filter(|b| b.contains("Z0")).count(), 1);
+        assert_eq!(joined.before.iter().filter(|b| b.contains("Z0")).count(), 2);
         assert!(joined.before.contains(&item.to_string()));
         let usual = build_combined(&three_ops(), &ids).unwrap();
         assert!(!usual.before.iter().any(|b| b.contains("Z0")));
-        assert_eq!(usual.before.len() + 1, joined.before.len());
+        assert_eq!(usual.before.len() + 2, joined.before.len());
     }
 
     /// A list of steps cuts the stock the same, and finds the same, wherever
@@ -18871,6 +19151,64 @@ pub(crate) mod tests {
             exact_board_before(&p, 60.0, 40.0).unwrap(),
             "Cut the board to exactly 60 × 40 mm, as the work origin is the middle of its right edge."
         );
+    }
+
+    /// Every file says in its header where its Z0 and X0 Y0 are, and a Z0 on
+    /// the bed is said once among what to do before a run, since the Carvera's Z probe sets Z0 on the
+    /// board's top. If this fails, a file is run from a Z0 nobody told of, or
+    /// the note is lost, repeated for each part, or given for Z0 on top.
+    #[test]
+    fn the_header_says_where_the_origin_is_and_z0_on_the_bed_is_said_before_a_run() {
+        let probe = |w: &String| w.contains("automatic Z probe off");
+        let header = |b: &Built| {
+            b.gcode
+                .lines()
+                .find(|l| l.starts_with("(Z0 = "))
+                .map(str::to_string)
+        };
+        let mut p = project();
+        let b = build(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(
+            header(&b).as_deref(),
+            Some("(Z0 = top of the board, X0 Y0 = left bottom corner of the board)")
+        );
+        assert!(!b.before.iter().any(probe), "{:?}", b.before);
+
+        for (x, y, said) in [
+            (OriginX::Right, OriginY::Top, "right top corner"),
+            (OriginX::Middle, OriginY::Middle, "centre"),
+            (OriginX::Middle, OriginY::Bottom, "middle of the bottom edge"),
+            (OriginX::Left, OriginY::Middle, "middle of the left edge"),
+            (OriginX::Middle, OriginY::Top, "middle of the top edge"),
+            (OriginX::Right, OriginY::Middle, "middle of the right edge"),
+            (OriginX::Left, OriginY::Top, "left top corner"),
+            (OriginX::Right, OriginY::Bottom, "right bottom corner"),
+        ] {
+            p.base.origin = WorkOrigin { x, y, z: OriginZ::Bed };
+            let b = build(&p, "j", Part::Pocket).unwrap();
+            assert_eq!(
+                header(&b).unwrap(),
+                format!("(Z0 = bed under the board, X0 Y0 = {said} of the board)")
+            );
+            assert_eq!(b.before.iter().filter(|w| probe(w)).count(), 1);
+            assert!(!b.warnings.iter().any(probe));
+            // The thickness is still asked to be checked.
+            assert!(b.before.iter().any(|w| w.contains("mm thick")));
+            // The header holds nothing a comment may not.
+            assert_eq!(crate::post::carvera::lint(&b.gcode), Vec::<String>::new());
+        }
+
+        // A file of several parts says it once.
+        let mut p = top_right_on_the_bed(three_ops());
+        let ids: Vec<String> = ["j", "c", "v"].iter().map(|s| s.to_string()).collect();
+        let joined = build_combined(&p, &ids).unwrap();
+        assert_eq!(joined.before.iter().filter(|w| probe(w)).count(), 1);
+        assert!(!joined.warnings.iter().any(probe));
+        assert_eq!(joined.gcode.matches("(Z0 = bed").count(), 1);
+        p.base.origin.z = OriginZ::Top;
+        let joined = build_combined(&p, &ids).unwrap();
+        assert!(!joined.before.iter().any(probe));
+        assert_eq!(joined.gcode.matches("(Z0 = top").count(), 1);
     }
 
     /// Some of the points a file may be measured from, each moved off the

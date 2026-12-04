@@ -718,7 +718,7 @@
  {
   "name": "tool_get",
   "title": "Read one tool",
-  "description": "One tool in full, by its id, as the tool list holds it: its sizes and its cutting rows (rpm; feed and plunge in mm/min; stepdown in mm; stepover in mm whatever stepoverUnit says, which is only how it was typed) with their logs of real cuts. These are the numbers the user runs: quote them, and change them only with tool_row_set when the user asks for it. `number` is the tool's own in the list; the T number in a project's files is numberInFiles of a step's tools. Keys such as ids, apps, camFlag and camExtra are for other programs.",
+  "description": "One tool in full, by its id, as the tool list holds it: its sizes and its cutting rows (rpm; feed and plunge in mm/min; stepdown in mm; stepover in mm whatever stepoverUnit says, which is only how it was typed) with their logs of real cuts (a row's `log` is oldest first, and an entry's place in it, counted from 0, is what tool_log_cut's `entry` names to correct it). These are the numbers the user runs: quote them, and change them only with tool_row_set when the user asks for it. `number` is the tool's own in the list; the T number in a project's files is numberInFiles of a step's tools. Keys such as ids, apps, camFlag and camExtra are for other programs.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -736,7 +736,7 @@
  {
   "name": "tool_log_cut",
   "title": "Log a cut with a tool",
-  "description": "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
+  "description": "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. With `entry`, corrects an entry already there (outcome null makes it a plain remark again) instead, as the sheet's \"Correct\" does, in place: a provisional result that is confirmed becomes ok, and the row does not carry both. `entry` is the entry's place in the row's log as tool_get gives it, counted from 0 (the oldest first); what is named (outcome, text, date, at) replaces what the entry had, and the rest, its numbers (`at`) among them, stays as it was. An entry that is not there is refused, with the entries that are. An agent cannot take an entry out. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -749,7 +749,12 @@
     },
     "text": {
      "type": "string",
-     "description": "What happened, in the user's words."
+     "description": "What happened, in the user's words. Needed for a new entry; with entry, the entry's new text."
+    },
+    "entry": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Correct this entry of the row's log, counted from 0 as tool_get lists the log, instead of adding one. Give outcome, text, date or at, whichever is to change."
     },
     "outcome": {
      "type": "string",
@@ -757,11 +762,13 @@
       "ok",
       "provisional",
       "failed"
-     ]
+     ],
+     "nullable": true,
+     "description": "With entry, null makes the entry a plain remark again."
     },
     "date": {
      "type": "string",
-     "description": "YYYY-MM-DD. Default: today."
+     "description": "YYYY-MM-DD. Default: today; with entry, the entry's own."
     },
     "at": {
      "type": "object",
@@ -820,8 +827,7 @@
    },
    "required": [
     "toolId",
-    "row",
-    "text"
+    "row"
    ],
    "additionalProperties": false
   }
@@ -901,7 +907,7 @@
  {
   "name": "step_settings",
   "title": "The settings of each type of step",
-  "description": "For each type of step, or for one: what it is, its settings with their defaults (what `task` takes in step_add and step_update), the optional ones, and what each means. Changes nothing.",
+  "description": "For each type of step, or for one: what it is, its settings with their defaults (what `task` takes in step_add and step_update), the optional ones, and what each means. Also the setup every step has apart from its task, which step_add and step_update take as `setup`: tab width, spacing and thickness, ramp angle, finishing allowance, heights and more, each with its unit, default and limits, and for each type which of them it takes. Changes nothing.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -928,7 +934,7 @@
  {
   "name": "step_add",
   "title": "Add an inlay or operation",
-  "description": "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
+  "description": "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -977,6 +983,68 @@
      "type": "object",
      "description": "Pocket on a part's outline: by the outline's shape id, the keys of the levels it clears, as project_get lists them under the outline, as { \"13\": [\"area@…\"] }. An empty list, or all of them, clears the part whole."
     },
+    "setup": {
+     "type": "object",
+     "nullable": true,
+     "description": "Clearances and tabs of this step's files (mm; rampAngle in degrees; rampByMaterial true or false), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
+     "properties": {
+      "cutOutBorder": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      "finishAllowance": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      },
+      "insertFitExtra": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 10
+      },
+      "plungeClearance": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 50
+      },
+      "rampAngle": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 45
+      },
+      "safeHeight": {
+       "type": "number",
+       "minimum": 1,
+       "maximum": 50
+      },
+      "tabSpacing": {
+       "type": "number",
+       "minimum": 5,
+       "maximum": 1000
+      },
+      "tabThickness": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 20
+      },
+      "tabWidth": {
+       "type": "number",
+       "minimum": 0.5,
+       "maximum": 50
+      },
+      "throughCut": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 2
+      },
+      "rampByMaterial": {
+       "type": "boolean",
+       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps."
+      }
+     },
+     "additionalProperties": false
+    },
     "after": {
      "type": "string",
      "description": "The step id to put it after. Default: at the end, or for forInlay where it belongs."
@@ -991,7 +1059,7 @@
  {
   "name": "step_update",
   "title": "Change an inlay or operation",
-  "description": "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
+  "description": "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -1021,6 +1089,68 @@
      "type": "object",
      "nullable": true,
      "description": "Pocket on a part's outline: by the outline's shape id, the keys of the levels it clears, as project_get lists them under the outline, as { \"13\": [\"area@…\"] }. An empty list, or all of them, clears the part whole. An outline not named keeps the levels it has."
+    },
+    "setup": {
+     "type": "object",
+     "nullable": true,
+     "description": "Clearances and tabs of this step's files (mm; rampAngle in degrees; rampByMaterial true or false), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
+     "properties": {
+      "cutOutBorder": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      "finishAllowance": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      },
+      "insertFitExtra": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 10
+      },
+      "plungeClearance": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 50
+      },
+      "rampAngle": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 45
+      },
+      "safeHeight": {
+       "type": "number",
+       "minimum": 1,
+       "maximum": 50
+      },
+      "tabSpacing": {
+       "type": "number",
+       "minimum": 5,
+       "maximum": 1000
+      },
+      "tabThickness": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 20
+      },
+      "tabWidth": {
+       "type": "number",
+       "minimum": 0.5,
+       "maximum": 50
+      },
+      "throughCut": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 2
+      },
+      "rampByMaterial": {
+       "type": "boolean",
+       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps."
+      }
+     },
+     "additionalProperties": false
     },
     "rowProfiles": {
      "type": "object",

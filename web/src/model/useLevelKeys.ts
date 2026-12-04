@@ -1,4 +1,4 @@
-// The keys of the levels of a part kept before version 9, written as soon as
+// The keys of the levels of a part kept before version 10, written as soon as
 // the part's file is at hand, so that its levels can be picked without anyone
 // asking for it. Only keys are written: no shape moves, and nothing is undone.
 

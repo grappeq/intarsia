@@ -25,10 +25,15 @@ export const MAX_TOOL_CHANGE_SECONDS = coreValues.machine.maxToolChangeSeconds;
 /** The app's own clearances and tabs: the values the core gives a project file that has none. */
 export const DEFAULT_SETUP: Setup = coreValues.setup.defaults;
 
+/** The clearances that are numbers: each has a range. */
+export type SetupNumberKey = Exclude<keyof Setup, "rampByMaterial">;
+
 /** The range each clearance may take, as the core checks them. The plunge height is also capped by the travel height. */
 export const SETUP_LIMITS = Object.fromEntries(
-  (Object.keys(coreValues.setup.defaults) as (keyof Setup)[]).map((key) => [key, [coreValues.setup.lowest[key], coreValues.setup.highest[key]]]),
-) as Record<keyof Setup, [number, number]>;
+  (Object.keys(coreValues.setup.defaults) as SetupNumberKey[])
+    .filter((key) => (key as string) !== "rampByMaterial")
+    .map((key) => [key, [coreValues.setup.lowest[key], coreValues.setup.highest[key]]]),
+) as Record<SetupNumberKey, [number, number]>;
 
 /** A V-carve inlay's finer points: the value each has unless the inlay says otherwise, and the range it may take. */
 export const VCARVE_TUNING = coreValues.vcarve as Record<"floorRidge" | "reliefKeep" | "trimDepth", { default: number; range: [number, number] }>;
@@ -43,7 +48,8 @@ export function readSetup(text: string | undefined): Setup {
     // Not JSON: the app's values.
   }
   const out = { ...DEFAULT_SETUP };
-  for (const key of Object.keys(SETUP_LIMITS) as (keyof Setup)[]) {
+  if (typeof stored.rampByMaterial === "boolean") out.rampByMaterial = stored.rampByMaterial;
+  for (const key of Object.keys(SETUP_LIMITS) as SetupNumberKey[]) {
     const v = stored[key];
     const [low, high] = SETUP_LIMITS[key];
     if (typeof v === "number" && Number.isFinite(v) && v >= low && v <= high) out[key] = v;
@@ -53,7 +59,31 @@ export function readSetup(text: string | undefined): Setup {
 }
 
 export function sameSetup(a: Setup, b: Setup): boolean {
-  return (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).every((key) => a[key] === b[key]);
+  return a.rampByMaterial === b.rampByMaterial && (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).every((key) => a[key] === b[key]);
+}
+
+/**
+ * A step's clearances and tabs with a change made to some of them, as the fields of its panel make it: each number is checked against the
+ * core's limits, and the plunge height is kept within the travel height. Throws the sentence that says what is wrong.
+ */
+export function withSetupChange(had: Setup, change: Partial<Record<keyof Setup, unknown>>): Setup {
+  const out: Setup = { ...had };
+  for (const [key, value] of Object.entries(change)) {
+    if (key === "rampByMaterial") {
+      if (typeof value !== "boolean") throw new Error("setup.rampByMaterial must be true or false.");
+      out.rampByMaterial = value;
+      continue;
+    }
+    if (!Object.hasOwn(SETUP_LIMITS, key))
+      throw new Error(`setup.${key} is not a setting. It has: ${[...Object.keys(SETUP_LIMITS), "rampByMaterial"].join(", ")}.`);
+    const [low, high] = SETUP_LIMITS[key as SetupNumberKey];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high)
+      throw new Error(`setup.${key} must be a number from ${low} to ${high}.`);
+    out[key as SetupNumberKey] = value;
+  }
+  if (out.plungeClearance > out.safeHeight)
+    throw new Error(`setup.plungeClearance, ${out.plungeClearance}, cannot be above setup.safeHeight, ${out.safeHeight}: the tool cannot start its plunge higher than it travels.`);
+  return out;
 }
 
 /** The clearances and tabs an inlay's files are cut with. */
@@ -1480,6 +1510,14 @@ export function describeTool(tool: Tool): string {
 /** Up to 3 decimals, no trailing zeros. */
 export function fmt(value: number): string {
   return String(Math.round(value * 1000) / 1000);
+}
+
+/**
+ * A row's log with its entry `at` corrected in place: what `next` names replaces what the entry had (a key present with the value
+ * undefined takes it away), and the rest, the numbers it was cut at among them, stays. The log is the same where `at` is no entry.
+ */
+export function correctedLog(log: CutResult[], at: number, next: Partial<CutResult>): CutResult[] {
+  return log.map((entry, i) => (i === at ? { ...entry, ...next } : entry));
 }
 
 /**

@@ -214,9 +214,11 @@ export const HELP = {
   plungeClearance: { title: "Plunge from", text: "The tool drops fast to this height above wood already cut, then goes down at the plunge feed.", picture: PLUNGE },
   rampAngle: {
     title: "Ramp angle",
-    text: "An end mill goes down into wood along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected.",
+    text: "An end mill goes down into the material along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected. With By material on, this is the angle for a material that has none of its own.",
     picture: RAMP,
   },
+  rampByMaterial: { title: "By material", text: "Each file ramps at the angle set for the material it cuts, under Settings, Materials: brass and aluminium 1 to 3°, wood 5 to 10°. Off, every file ramps at the ramp angle." },
+  materialRampAngle: { title: "Ramp angle", text: "How steeply an end mill goes down into this material, in degrees from level, 0 to 45. Blank for none: the setup's own ramp angle is used. Brass and aluminium 1 to 3°, wood 5 to 10°." },
   finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },
   cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut." },

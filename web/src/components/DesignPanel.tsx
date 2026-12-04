@@ -88,6 +88,7 @@ import { DrillDiagram, type DrillHot } from "./DrillDiagram";
 import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
+import { rampLine } from "../state/ramp";
 import { CutOutFields, EntryFields, HeightFields, TabFields } from "./SetupFields";
 import { ExportList } from "./Export";
 import { ProgressLine } from "./Progress";
@@ -659,7 +660,7 @@ function SuppressedNote({ step }: { step: Step }) {
 }
 
 function OpEditor({ step }: { step: Step }) {
-  const { project, defaults, tools } = useApp();
+  const { project, defaults, tools, lists } = useApp();
   const dispatch = useDispatch();
   const output = useOutput(step);
   const setup = stepSetup(step, project);
@@ -843,7 +844,7 @@ function OpEditor({ step }: { step: Step }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            {inlay.type !== "chamfer" && inlay.type !== "drill" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} />}
+            {inlay.type !== "chamfer" && inlay.type !== "drill" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} ramps={rampLine(step, project, setup, lists)} />}
             {((inlay.type === "contour" && !engraving) || inlay.type === "drill") && (
               <>
                 {inlay.type === "contour" && <TabFields setup={setup} onChange={setSetup} />}
@@ -1575,7 +1576,7 @@ function FinerPoints({ inlay, onChange }: { inlay: VcarveInlay; onChange: (chang
 }
 
 function StepEditor({ step }: { step: InlayStep }) {
-  const { project, tools, defaults } = useApp();
+  const { project, tools, defaults, lists } = useApp();
   const dispatch = useDispatch();
   const output = useOutput(step);
   const setup = stepSetup(step, project);
@@ -1846,7 +1847,7 @@ function StepEditor({ step }: { step: InlayStep }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            <EntryFields setup={setup} onChange={setSetup} finish={inlay.type === "flat"} />
+            <EntryFields setup={setup} onChange={setSetup} finish={inlay.type === "flat"} ramps={rampLine(step, project, setup, lists)} />
             <TabFields setup={setup} onChange={setSetup} />
             <CutOutFields setup={setup} onChange={setSetup} fitted={mirroredInserts} />
             {sharpTo !== null && inlay.type === "flat" && (

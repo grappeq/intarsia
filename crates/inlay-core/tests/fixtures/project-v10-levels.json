@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 9,
+  "formatVersion": 10,
   "kind": "project",
   "project": {
     "base": {
@@ -443,6 +443,7 @@
       "insertFitExtra": 0.5,
       "plungeClearance": 1.0,
       "rampAngle": 5.0,
+      "rampByMaterial": true,
       "safeHeight": 5.0,
       "tabSpacing": 40.0,
       "tabThickness": 1.0,

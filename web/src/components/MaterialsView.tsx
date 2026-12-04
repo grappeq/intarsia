@@ -1,9 +1,39 @@
 import { useState } from "react";
 import type { MaterialInfo } from "../core/types";
 import { FEED_MATERIALS, allMaterials, isBuiltInMaterial, materialKey } from "../state/model";
+import { parseRampAngle, withRampAngle } from "../state/ramp";
 import { useApp, useDispatch } from "../state/store";
 import { NameField, PageHead } from "./Cells";
 import { HelpTip } from "./HelpTip";
+
+/** A material's ramp angle, degrees: blank for none. Taken when it is a plain number in range; marked until it is mended otherwise, and Escape puts the old one back. */
+function RampCell({ label, value, onChange }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void }) {
+  const shown = value === undefined ? "" : String(value);
+  const [text, setText] = useState(shown);
+  const [seen, setSeen] = useState(shown);
+  if (seen !== shown) (setSeen(shown), setText(shown));
+  const n = parseRampAngle(text);
+  const bad = n === "bad";
+  return (
+    <input
+      className="cell-in"
+      type="text"
+      inputMode="decimal"
+      size={4}
+      aria-label={`Ramp angle of ${label}`}
+      aria-invalid={bad}
+      title={bad ? "A number from 0 to 45, or blank for none" : undefined}
+      placeholder="none"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => !bad && (n ?? undefined) !== value && onChange(n ?? undefined)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setText(shown);
+      }}
+    />
+  );
+}
 
 /** The materials cutting settings can be given for: a page of the settings view. */
 export function MaterialsPage() {
@@ -63,6 +93,9 @@ export function MaterialsPage() {
                 <th>
                   Suggestions as <HelpTip topic="materialFeedsAs" />
                 </th>
+                <th className="num">
+                  Ramp <HelpTip topic="materialRampAngle" />
+                </th>
                 {makera && <th>Makera CAM</th>}
                 {makera && <th>Makera Studio</th>}
                 <th className="num">Rows</th>
@@ -99,6 +132,9 @@ export function MaterialsPage() {
                           ))}
                         </select>
                       )}
+                    </td>
+                    <td className="num">
+                      <RampCell label={label} value={info?.rampAngle} onChange={(v) => setMaterials(withRampAngle(own, key, v))} />
                     </td>
                     {makera && <td>{info?.cam?.name ?? <span className="muted">—</span>}</td>}
                     {makera && <td>{info?.studio?.length ? info.studio.map((s) => s.name).join(", ") : <span className="muted">—</span>}</td>}

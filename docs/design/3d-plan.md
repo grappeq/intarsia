@@ -1687,7 +1687,7 @@ of (a) to (g) are settled.
 Decided and built on 2026-12-04:
 
 - **Levels are picked one by one again.** Since version 8 a pocket on a part's outline
-  cleared every level. Now it may clear only some (`fromModel.levels`, version 9). The
+  cleared every level. Now it may clear only some (`fromModel.levels`, version 10). The
   levels stay inside the outline, as its `areas`, and are no shapes of their own.
 - **A level is known by its geometry.** Its key is a point in the axes of the model's
   file, as a shape's is. So it is known again after a move, a turn, a lift or a new

@@ -32,7 +32,7 @@ import {
   type CutValues,
   type Pick,
 } from "../state/feedsView";
-import { OUTCOMES, currentResult, feedMaterial, fmt, materialLabel, today } from "../state/model";
+import { OUTCOMES, correctedLog, currentResult, feedMaterial, fmt, materialLabel, today } from "../state/model";
 import { recall, remember } from "../storage/view";
 
 export { round6 } from "../state/feedsView";
@@ -464,7 +464,7 @@ export function LogList({ row, onChange }: { row: CuttingSettings; onChange?: (l
                   saves="now"
                   onCancel={() => setEditing(null)}
                   onAdd={(next) => {
-                    onChange(logged.map((e, i) => (i === at ? { ...e, ...next, outcome: next.outcome } : e)));
+                    onChange(correctedLog(logged, at, { ...next, outcome: next.outcome }));
                     setEditing(null);
                   }}
                 />

@@ -31,7 +31,9 @@ Version 1 of both kinds is frozen: `tests/fixtures/project-v1.json` and
 `tool-library-v1.json` in `crates/inlay-core` are files written by the app, and the tests
 require every later version of the app to read them back unchanged.
 `project-v1-early.json` is a project written before the later fields existed, and
-`tool-library-v1-full.json` a tool library that uses every field added since.
+`tool-library-v1-full.json` a version 1 tool library that uses every field version 1
+came to hold. `tool-library-v2.json` and `tool-library-v2-full.json` are the same as
+version 2 writes them, the second with a material's `rampAngle`.
 
 ### Compatibility rule
 
@@ -63,9 +65,9 @@ also holds where each tool was bought, what it cost and what was logged about it
 {
   "app": "wooden-inlays",
   "kind": "tool-library",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "materials": [
-    { "key": "aluminum", "cam": { "id": "{71a0…}", "name": "Aluminum" } },
+    { "key": "aluminum", "rampAngle": 2.0, "cam": { "id": "{71a0…}", "name": "Aluminum" } },
     { "key": "oak", "label": "Oak, quarter-sawn" }
   ],
   "profiles": [
@@ -104,7 +106,13 @@ A file is refused when a tool refers to a material or a profile the file does no
 `hardwood` and `softwood` are always known and need no entry under `materials`.
 
 A file written before the fields below marked "later" existed lacks them and reads the same
-as ever; a tool that uses none of them is written exactly as it was then.
+as ever; a tool that uses none of them is written exactly as it was then, but for its
+`formatVersion`.
+
+**Version 2** is the current one. It lets a material say its `rampAngle`. Nothing in a
+version 1 file changes on reading, and it is written back as version 2. The version is
+raised so that an older app, which would read the library without its ramp angles and
+write it back so, refuses it instead.
 
 ### Tool
 
@@ -173,6 +181,7 @@ untested again.
 | `key` | How tools and steps refer to it. Unique. Never changes. |
 | `label` | What it is called. Missing: its name in Makera CAM or Makera Studio is shown, else the key. |
 | `feedsAs` | The key of the material whose suggested feeds and speeds this one takes, for a material the feeds model does not know by its own key. It changes nothing else. May be missing: no suggestions then. |
+| `rampAngle` | Version 2 on. How steeply an end mill goes down into it, in degrees from level, 0 to 45: brass and aluminium want 1 to 3, wood 5 to 10. A project that cuts the material keeps a copy (its `rampAngles`). The material's presets in a Fusion 360 library ramp at it. May be missing, and is not written then: a project's own ramp angle is used, and 2 in Fusion 360. Hardwood and softwood are given one by an entry of their own. |
 | `cam` | Its record in Makera CAM: `id`, `name`. |
 | `studio` | Its records in Makera Studio, which splits some materials into several: each `id`, `categoryId`, `name`, and optionally `builtin` and `modified`. |
 
@@ -207,7 +216,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 7,
+  "formatVersion": 10,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -219,9 +228,9 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 9** is the current one. Each area an outline keeps has a `key`, which says which
+**Version 10** is the current one. Each area an outline keeps has a `key`, which says which
 level of the part it is as a shape's `key` says which feature it is, and a tied pocket on an
-outline may clear only some of its levels (`fromModel.levels`). Nothing in a version 8 file
+outline may clear only some of its levels (`fromModel.levels`). Nothing in a version 9 file
 changes on reading: its steps name no levels, and clear every level as they did. Its areas
 are left without keys, as a key is a point in the axes of the model's file, which the
 project file does not hold. The app gives them keys once it has read the part's STEP file
@@ -231,7 +240,14 @@ that matches none, and every area of a part whose file is not at hand, stays wit
 and no level of that outline can be picked until its shapes are worked out anew. The version is raised so that an older app
 refuses a pocket on some levels, which it would take for one on all of them.
 
-In version 8 a part's areas at flat heights were no longer shapes of
+Version 9 let a setup ramp each file at the angle of the material
+it cuts (`rampByMaterial`), from the project's `rampAngles`, which it does unless it says
+otherwise. A version 8 file ramped everything at its setup's `rampAngle`: on reading, its
+setup and every step's own setup are given `rampByMaterial` `false`, a setup the file left
+out included, so that it cuts as it did. The version is raised so that an older app
+refuses a file whose files ramp at angles it would not use.
+
+Version 8 made a part's areas at flat heights no longer shapes of
 their own: its outline keeps them (a `feature`'s `areas`), and a pocket on the outline
 clears them all, with a ring of `fromModel.margin` mm round it, where `openEdges` was. A
 version 7 file is changed on reading:
@@ -285,7 +301,7 @@ that does not start above the surface, or without one, of its first inlay.
 
 In version 1 the list was `jobs`, and what a step does was kept under `inlay`, from when
 the app made inlays only; everything else was as in version 2. A version 1 file is read
-by renaming the two. Older files are written back as version 9, and a version of the app
+by renaming the two. Older files are written back as version 10, and a version of the app
 from before a version refuses its files as written by a newer one.
 
 | Field | Meaning |
@@ -330,10 +346,20 @@ rounded where it would be with the origin at the corner, so that the file reads 
 the very same moves. Everything else stays measured from the board's bottom-left corner
 and its top face: the drawing, the steps' numbers, depths in messages, the pictures and
 toolpaths shown, and the simulation, which reads the file back into that frame. The file
-has no `G10` or `G92`, and no comment on the origin: the controller is zeroed on the
-point by hand, as always.
+has no `G10` or `G92`: the controller is zeroed on the point by hand, as always. The
+header says where that point is, in a comment of its own after the program name and the
+tool comments, such as `(Z0 = top of the board, X0 Y0 = left bottom corner of the board)`.
+Z0 is `top of the board` or `bed under the board`; X0 Y0 is one of `left bottom corner`,
+`middle of the bottom edge`, `right bottom corner`, `middle of the left edge`, `centre`,
+`middle of the right edge`, `left top corner`, `middle of the top edge` and `right top
+corner`, each followed by ` of the board`. With Z0 on the bed the build also says among
+what to do before a run, once for a file and beside the note on the board's thickness, to set
+Z0 on the bed by hand or turn the automatic Z probe off, since the Carvera's probe sets Z0 on
+the top of the board. It is a thing to do, not a warning: a project meant to have Z0 on the
+bed stays clean.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
+| `rampAngles` | An object from a material's key to the angle an end mill ramps down into it at, in degrees from level, each 0 to 45: copies of the tool library's material `rampAngle`s, for the materials the project cuts, so that it is cut the same wherever it is opened. While the project is open, a copy is replaced by the library's angle only while the library has one for that material; where it has none, the project's copy stays, so a file opened elsewhere cuts as it did. Clearing a material's angle in the Materials view drops it from the open project, and the copy of a material the project no longer cuts is dropped. Used by a setup with `rampByMaterial`; a material it does not name ramps at the setup's `rampAngle`. May be missing, and is not written while empty. |
 | `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
 
 ### Machine
@@ -362,7 +388,8 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 | `tabThickness` | 0.1 to 20, and never more than half the board. Default 1. |
 | `cutOutBorder` | Board left around a plug that is cut out of it, beyond the width of the cut. 0 to 100. Default 5. |
 | `insertFitExtra` | Loose inserts that a longer end mill than the pocket's smallest has to cut out: how much further than the pocket is deep the shorter end mills cut the end that goes into it. 0 to 10. Default 0.5. Held to what those end mills reach and, with tabs, to the board above the tabs; never less than the pocket's depth. |
-| `rampAngle` | How steeply an end mill goes down into wood along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. |
+| `rampAngle` | How steeply an end mill goes down into wood along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. With `rampByMaterial`, the angle of a material the project's `rampAngles` does not name. |
+| `rampByMaterial` | `true`: each file ramps at the angle of the material it cuts, from the project's `rampAngles`. That is the stock's material for a pocket and every operation on the stock, the step's own `material` for an inlay's plug or insert, and the plug's for a facing that trims a glued-in plug: the material whose cutting rows the file uses. `false`: `rampAngle` everywhere. Default `true`; a file from before version 9 is read as `false`. |
 | `finishAllowance` | Wood left on walls while a flat pocket is cleared or a part is cut out, and taken off in one pass at the end. 0 to 1; 0 leaves none. Default 0.1. |
 
 ### Design
@@ -614,7 +641,7 @@ thickness changes none of them. Each is from 0 to 100000.
 | `top` | no | Where its wood begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | no | Of an area written before version 8 only: open to the side, and how far it runs into the waste past the part, mm, more than 0. Such an area of a tied pocket or contour runs into the waste unless the step's `margin` is 0. |
-| `areas` | no | Of an outline only: the part's areas at flat heights that lie in it, at most 10000 with at most 1000000 points together, holes' too, which a pocket on the outline clears. Each is `{ "key", "outer", "holes", "top", "floor", "open" }`: `key` which level of the part it is, in the axes of the model's file as a shape's `key` is, so that a step's `levels` know it again after the part is moved, turned or lifted and its shapes are worked out anew, at most 255 characters, written by the app with no two alike in one outline (a key on two areas picks both), missing for an area written before version 9; `outer` and `holes` rings as a region's, `outer` of 3 points or more; `top` and `floor` heights as the shape's own, `top` no lower than `floor` and missing for the stock's surface; `open` `true` for an area that runs out to the side of the part, missing for false. Not written when empty. |
+| `areas` | no | Of an outline only: the part's areas at flat heights that lie in it, at most 10000 with at most 1000000 points together, holes' too, which a pocket on the outline clears. Each is `{ "key", "outer", "holes", "top", "floor", "open" }`: `key` which level of the part it is, in the axes of the model's file as a shape's `key` is, so that a step's `levels` know it again after the part is moved, turned or lifted and its shapes are worked out anew, at most 255 characters, written by the app with no two alike in one outline (a key on two areas picks both), missing for an area written before version 10; `outer` and `holes` rings as a region's, `outer` of 3 points or more; `top` and `floor` heights as the shape's own, `top` no lower than `floor` and missing for the stock's surface; `open` `true` for an area that runs out to the side of the part, missing for false. Not written when empty. |
 | `hole` | no | Of an area or a hole only: `{ "diameter", "end", "angle", "tip" }`. `diameter` more than 0. `end` is `through`, `flat` or `point`; a shape of kind `hole` has one, and it ends in a point. Of a point only, and each may be missing: `angle`, the point's angle in degrees, between 0 and 180; `tip`, the height of the point, from 0 up to `floor`. |
 | `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the wood is cut away. `width`: how wide it is seen from above, more than 0. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. |
 | `lost` | no | `true`: the feature is not in the model's present file. Such a shape is cut by nothing. Default `false`; not written when `false`. |
@@ -805,7 +832,7 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 
 | Field | Meaning |
 |---|---|
-| `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and a chamfer, which shapes its edge whole, does not use it. Default 0; not written when 0. |
+| `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and so do a part's outline and a way through it, which go to the part's bottom; a chamfer, which shapes its edge whole, does not use it. Where a step asks for `leave` and some of its shapes are cut so, the build carries one note for the step, naming how much was asked for and those shapes, since nothing is left on them: wood is left there by a drawn shape with a depth of its own. Default 0; not written when 0. |
 | `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. With `levels` picked on the outline, only beside the edges where the picked levels open to the side run out to the outline, down to the lowest of those levels, and none where no picked level is open. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `levels` | Of a pocket on a part's outline: the levels it clears, by the outline's shape id, each the `key` of an area the outline keeps, at most 10000 to an outline, none blank or longer than 255 characters: `{ "13": ["area@15.00,0.00,-7.00"] }`. An outline without an entry has all its levels cleared. An entry with no keys is read as none, and never written. A key that no area of the outline has is a level lost, as a shape not in the model's new file is: it is cut by nothing, and the step says so; where none of an outline's picked levels is left, the outline has nothing to cut. A level picked without the level its `top` is the floor of is cut from the stock's surface, unless a step before it in the list, tied to the model and not suppressed, clears down to that floor; then from its `top`, as with all levels picked. Entries for shapes the step does not hold mean nothing. Not written when empty. |
 | `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
@@ -964,7 +991,7 @@ The whole file is read: every tool, cutting row, material, toolpath profile and 
 
 | `tools.yaml` | Becomes | Notes |
 |---|---|---|
-| `materials.<key>` | a material with that `key` | `cam` and `studio` as they are. One `studio` record or a list of them. |
+| `materials.<key>` | a material with that `key` | `cam` and `studio` as they are. One `studio` record or a list of them. `ramp_angle` becomes `rampAngle`, 0 to 45; missing means none. |
 | `toolpaths.<key>` | a profile with that `key` | `label`, `note`, `level`, `ramping`, `adaptive`, `lubricated`, `slot`. |
 | `groups[]` | `groups` | `path`, `ids`. |
 | `tools[].name`, `group`, `number`, `coating`, `style`, `note`, `apps`, `ids`, `source`, `inventory`, `verify` | the fields of the same name | `recommended_for` becomes `recommendedFor`, `size_note` becomes `sizeNote`. |
@@ -1002,6 +1029,8 @@ gives the same tools, rows, materials, profiles and groups.
 - A stepover entered in percent is written as `stepover_pct`, to three decimals.
 - A corner-rounding bit is written as a `v_bit`; its radius is not written. A radius that
   was changed in the app to something other than half of body minus tip does not survive.
+- A material's `rampAngle` is written as `ramp_angle`, after its records, and only when it
+  has one. The tooling library must know the key to read such a file.
 - A material's `label` and `feedsAs` are not written: the format has no key for them. A material without a
   record in either Makera app is written as `<key>: {}`, which the tooling library does
   not accept until the material is given a record there.
@@ -1046,7 +1075,8 @@ from one export of each app, are at the top of `export/makera.rs`.
 Autodesk's tool library schema, version 14. An end mill is a `flat end mill`, a ball end
 mill a `ball end mill`, a V-bit a `chamfer mill`, a corner-rounding bit a `radius mill`
 measured at its pilot, and so on. Every cutting row is a preset named after its material,
-with " – " and the profile for a row on one. Tools are ordered by top group, diameter,
+with " – " and the profile for a row on one. A preset ramps at its material's `rampAngle`,
+or at 2 degrees, Fusion's usual, where the material has none. Tools are ordered by top group, diameter,
 flute length and name. Guids are derived from names, so the same list gives the same file.
 
 ### Reading an app's export back

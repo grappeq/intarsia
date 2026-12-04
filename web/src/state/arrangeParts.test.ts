@@ -471,7 +471,7 @@ function project(d = design()): Project {
     tools: [],
     base: { thickness: 12, material: "hardwood" },
     machine: { name: "Carvera Air", minRpm: 5000, maxRpm: 13000, rapidRate: 2000, travel: [300, 200], firstTool: 1 },
-    setup: { safeHeight: 5, plungeClearance: 1, throughCut: 0.2, tabWidth: 4, tabSpacing: 40, tabThickness: 1, cutOutBorder: 5, rampAngle: 5, finishAllowance: 0.1, insertFitExtra: 0.5 },
+    setup: { safeHeight: 5, plungeClearance: 1, throughCut: 0.2, tabWidth: 4, tabSpacing: 40, tabThickness: 1, cutOutBorder: 5, rampAngle: 5, rampByMaterial: true, finishAllowance: 0.1, insertFitExtra: 0.5 },
     steps: [
       { id: "a", name: "Both", material: "hardwood", regionIds: [1, 2], task: { type: "pocket" } as never },
       { id: "b", name: "Hole", material: "hardwood", regionIds: [3], task: { type: "pocket" } as never },

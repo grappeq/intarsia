@@ -43,7 +43,7 @@ const AREAS: FlatArea[] = [
 
 /**
  * A stock 18 mm thick with a drawn square (0), the bracket's pocket (11) and outline (13), and an outline (23) of a part kept before
- * version 9, whose areas have no keys yet.
+ * version 10, whose areas have no keys yet.
  */
 function app(steps: Step[] = []): Host & { now(): AppState } {
   const design: Design = {
