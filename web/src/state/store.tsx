@@ -42,7 +42,8 @@ import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
-import { chooseShape } from "../model/tie";
+import { chooseShape, tieOf } from "../model/tie";
+import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
 import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import {
   DEFAULT_DRAW_OPTIONS,
@@ -127,6 +128,16 @@ export interface AppState {
   stockAt: number | null;
   /** Regions picked for a new inlay; while the drawing is edited, the drawn shapes selected. */
   selection: number[];
+  /**
+   * Of the parts' outlines in `selection`, the levels picked when not all, by the outline's id: as a step's `levels`. An outline
+   * without an entry is picked whole. Empty while the drawing is edited.
+   */
+  selectedLevels: Levels;
+  /**
+   * A shape, or one level of a part's outline, pointed at outside the drawing, as at a row of a step's card: the drawing and the
+   * 3D view mark it. Not kept, and no step to undo.
+   */
+  hovered: Target | null;
   /**
    * While the drawing is edited, the parts selected beside the shapes, by their models' ids: a part is selected as a whole, and its
    * shapes are never in `selection` then. Empty while shapes are picked: there a click picks one of a part's shapes.
@@ -237,6 +248,20 @@ export type Action =
   | { type: "goTo"; route: Route; rebuild?: boolean }
   | { type: "restored" }
   | { type: "clickRegion"; id: number; add?: boolean }
+  /**
+   * A click on one level of a part's outline `shape`, outside the drawing's editing. With no step open the selection becomes that
+   * level; `add` (Shift) adds it, `take` (Ctrl) takes it out. With a Pocket open it goes into the step, or out when it is in;
+   * `add` only puts in and `take` only takes out. Any other step takes a part whole, and says so.
+   */
+  | { type: "clickLevel"; shape: number; key: string; add?: boolean; take?: boolean }
+  /**
+   * A click on a part whole, by its outline `shape`, as on the outline's line, outside the drawing's editing: in or out as a shape
+   * is, with the levels of a part picked in part made all of them; `add` only puts in, `take` only takes out. `sure` (a double
+   * click) makes it picked whole, whatever it was.
+   */
+  | { type: "clickWholePart"; shape: number; add?: boolean; take?: boolean; sure?: boolean }
+  /** Points at a shape or a level from outside the drawing, or at nothing: see `hovered`. */
+  | { type: "hoverTarget"; target: Target | null }
   /** A click on a part, its outline or its name, while the drawing is edited: it is selected as a whole; with `add`, added or taken away. */
   | { type: "clickPart"; id: number; add?: boolean }
   /**
@@ -309,6 +334,8 @@ export const initial: AppState = {
   restore: null,
   stockAt: null,
   selection: [],
+  selectedLevels: {},
+  hovered: null,
   selectedParts: [],
   activeStepId: null,
   importReport: null,
@@ -374,7 +401,7 @@ function withSnapshots(state: AppState): AppState {
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withBuiltKept(state, step(state, action), action);
+  const next = withPickedHeld(withBuiltKept(state, step(state, action), action));
   // What was said of one view is not said on another, however the view changed:
   // an Undo on it would act on a view that is gone. An error stays until it is dismissed.
   return next.view !== state.view &&
@@ -392,8 +419,18 @@ export function reducer(state: AppState, action: Action): AppState {
  */
 function withBuiltKept(before: AppState, next: AppState, action: Action): AppState {
   if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
-  const project = withBuiltPruned(next.project);
+  // And a step's levels to the shapes it holds, by the same reasoning.
+  const project = withLevelsPruned(withBuiltPruned(next.project));
   return project === next.project ? next : { ...next, project };
+}
+
+/**
+ * The levels selected held to the selection, however it changed: an entry for an outline no longer selected goes, and none is
+ * kept while the drawing is edited, where a part is selected whole.
+ */
+function withPickedHeld(state: AppState): AppState {
+  const levels = state.arranging ? {} : levelsHeld(state.selectedLevels, state.selection, state.project.design);
+  return levels === state.selectedLevels || (Object.keys(levels).length === 0 && Object.keys(state.selectedLevels).length === 0) ? state : { ...state, selectedLevels: levels };
 }
 
 function step(state: AppState, action: Action): AppState {
@@ -507,12 +544,19 @@ function step(state: AppState, action: Action): AppState {
       return clickRegion(state, action.id, action.add ?? false);
     case "clickPart":
       return clickPart(state, action.id, action.add ?? false);
+    case "clickLevel":
+      return clickLevel(state, action.shape, action.key, action.add ?? false, action.take ?? false);
+    case "clickWholePart":
+      return clickWholePart(state, action.shape, action.sure ? "add" : action.take ? "take" : action.add ? "add" : "toggle");
+    case "hoverTarget":
+      return sameTarget(state.hovered, action.target) ? state : { ...state, hovered: action.target };
     case "setSelection": {
       const design = state.project.design;
       // Shapes on a hidden layer are not picked, nor those on a locked one while the drawing is edited.
       const can = design ? pickable(design, state.arranging) : () => true;
       // While the drawing is edited a part's shapes stand for their part; while shapes are picked they are shapes like any other.
-      if (!state.arranging || !design) return { ...state, selection: action.ids.filter(can), selectedParts: [] };
+      // The shapes are selected whole: a part's outline with all its levels.
+      if (!state.arranging || !design) return { ...state, selection: action.ids.filter(can), selectedParts: [], selectedLevels: {} };
       const split = splitShapes(design, action.ids);
       return selected(state, split.shapes.filter(can), partsKept(design, [...(action.parts ?? []), ...split.parts]));
     }
@@ -752,7 +796,8 @@ function withCheckOf(project: Project, other: Project): Project {
 function stepsAfterUndo(now: Project["steps"], other: Project): Project["steps"] {
   const out = now.flatMap((step) => {
     const old = other.steps.find((j) => j.id === step.id);
-    if (old) return [{ ...step, regionIds: old.regionIds }];
+    // A step's levels go back with its shapes: they say which of them it cuts.
+    if (old) return [withLevels({ ...step, regionIds: old.regionIds }, tieOf(old)?.levels ?? {})];
     return step.regionIds.every((id) => other.design?.regions.some((r) => r.id === id)) ? [step] : [];
   });
   other.steps.forEach((old, i) => {
@@ -834,6 +879,46 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     ? state.selection.filter((r) => r !== id)
     : [...state.selection, id];
   return { ...state, selection };
+}
+
+/** The same shape or level pointed at, or nothing both times. */
+const sameTarget = (a: Target | null, b: Target | null) => a === b || (a !== null && b !== null && a.shape === b.shape && a.key === b.key);
+
+/** What a click on a level or on a part whole does to the step open: put into it or taken out, or why not, said. */
+function intoStep(state: AppState, active: Step, chosen: ReturnType<typeof chooseLevel>): AppState {
+  if ("refused" in chosen) return { ...state, notice: { kind: "info", text: chosen.refused } };
+  if (chosen.step === active) return state;
+  return reducer(state, { type: "updateStep", id: active.id, update: () => chosen.step });
+}
+
+/** A click on one level of a part's outline: see the action `clickLevel`. Not while the drawing is edited, nor on a level that cannot be picked. */
+function clickLevel(state: AppState, shape: number, key: string, add: boolean, take: boolean): AppState {
+  const design = state.project.design;
+  if (state.arranging || !design) return state;
+  const all = keysOf(design.regions.find((region) => region.id === shape));
+  if (!all.includes(key) && !take) return state;
+  if (!pickable(design, false)(shape)) return state;
+  const active = state.project.steps.find((j) => j.id === state.activeStepId);
+  if (active) {
+    if (isByHand(active.task)) return state;
+    return intoStep(state, active, chooseLevel(active, design, { shape, key }, take ? "take" : add ? "add" : "toggle"));
+  }
+  const how: How = take ? "take" : add ? "add" : "only";
+  const picked = pickedLevel({ ids: state.selection, levels: state.selectedLevels }, all, { shape, key }, how);
+  return { ...state, selection: [...picked.ids], selectedLevels: picked.levels };
+}
+
+/** A click on a part whole, by its outline: see the action `clickWholePart`. */
+function clickWholePart(state: AppState, shape: number, how: How): AppState {
+  const design = state.project.design;
+  if (state.arranging || !design || !pickable(design, false)(shape)) return state;
+  const active = state.project.steps.find((j) => j.id === state.activeStepId);
+  if (active) {
+    if (isByHand(active.task)) return state;
+    return intoStep(state, active, chooseWhole(active, design, shape, how));
+  }
+  const picked = pickedWhole({ ids: state.selection, levels: state.selectedLevels }, shape, how);
+  return { ...state, selection: [...picked.ids], selectedLevels: picked.levels };
 }
 
 /** A part clicked while the drawing is edited: selected alone, or with `add` added to the selection or taken out of it. Not a part on a hidden layer. */

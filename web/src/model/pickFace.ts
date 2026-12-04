@@ -1,0 +1,441 @@
+// What a face of a part in the 3D view stands for, to be picked by a click on
+// it: a level of the part, a hole or an edge, the part whole by its outer
+// wall, or nothing, with why. Worked out once for a part as it lies, from its
+// triangles as the view shows them and the shapes the drawing has of it, by
+// heights and by where each face lies in plan: never by a face's number. Free
+// of the window, the view and the core, so that it can be tested.
+
+import type { DesignRegion, FlatArea, Ring } from "../core/types";
+import { bodyRange } from "./bodies";
+import { shapeLabel } from "./features";
+import { isLevelPicked, isWhole, keysOf, levelLabel, type Picked, type Target } from "./levels";
+import type { PartFace, ReadPart } from "./reader";
+
+/** What a face is picked as: a target, or why it is none, in a short sentence. */
+export type Aim = { target: Target } | { reason: string };
+
+/** Why a face is no target. */
+export const REASONS = {
+  unreachable: "The tool cannot reach this face from above.",
+  underside: "This is the part's underside: the tool cannot reach it from above.",
+  nothingAbove: "Nothing above this face to clear: it is at the stock's surface.",
+  noLevel: "This flat face is on no level of the part.",
+  unnamed: "The part's levels are not named yet: they can be picked once its file is read.",
+  wall: "This wall stands on no level of the part.",
+  slope: "Nothing cuts a sloped face yet.",
+} as const;
+
+/** How far apart two heights may be to be one, mm. */
+const LEVEL = 0.02;
+/** How far a point may lie outside a shape in plan and still be on it, mm: a wall's triangles lie on the shape's edge. */
+const BESIDE = 0.1;
+/** Of a face's area, the share that looks down for the tool not to reach it. */
+const DOWN = 0.3;
+
+type P3 = [number, number, number];
+
+/** A part as the view shows it, with what it takes to tell what each of its faces is. */
+export interface PartPick {
+  /** Its triangles, nine numbers each, for the part at the stock's corner on its bottom: the view's own, in the same order. */
+  mesh: Float32Array;
+  /** Where the mesh's origin lies in the stock, mm: the part's corner and its lift. */
+  at: readonly [number, number, number];
+  /** Its faces, as runs of the mesh's triangles; missing where the reader gave none: each triangle is then a face of its own. */
+  faces?: readonly PartFace[];
+  /**
+   * The same triangles in the axes of the file, for the faces' own surfaces to say which way they look out, where their winding
+   * says otherwise. The mesh is the file's triangles stood, turned and moved, which changes no winding.
+   */
+  file?: Float32Array;
+  /** The part's shapes in the drawing. */
+  regions: readonly DesignRegion[];
+  /** The stock's thickness, mm. */
+  thickness: number;
+}
+
+/** What each triangle of a part's mesh is picked as: by triangle, which of `aims`. */
+export interface FaceTable {
+  of: Uint32Array;
+  aims: Aim[];
+}
+
+/**
+ * The faces of a part that a mesh of it has: those of the body placed, their runs counted from the body's first triangle, as the
+ * core's mesh of a body is of its triangles alone, in their order; and the body's triangles in the file's axes. No faces where the
+ * reader gave none, or set them aside.
+ */
+export function facesOfMesh(part: Pick<ReadPart, "triangles" | "starts" | "faces">, body: number | undefined): { faces?: PartFace[]; file: Float32Array } {
+  const range = bodyRange(part, body) ?? [0, part.triangles.length / 9];
+  const file = part.triangles.subarray(range[0] * 9, range[1] * 9);
+  if (!part.faces) return { file };
+  const faces = part.faces.filter((face) => face.first >= range[0] && face.first + face.count <= range[1]).map((face) => ({ ...face, first: face.first - range[0] }));
+  return { faces, file };
+}
+
+/** The face a triangle of the mesh is of, by its place among the faces' runs: the face's place in `faces`, or -1. */
+export function faceAt(faces: readonly Pick<PartFace, "first" | "count">[], triangle: number): number {
+  let [low, high] = [0, faces.length - 1];
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const face = faces[mid];
+    if (triangle < face.first) high = mid - 1;
+    else if (triangle >= face.first + face.count) low = mid + 1;
+    else return mid;
+  }
+  return -1;
+}
+
+const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const corner = (t: Float32Array, i: number, k: number): P3 => [t[i * 9 + k * 3], t[i * 9 + k * 3 + 1], t[i * 9 + k * 3 + 2]];
+
+/** A triangle's normal by its winding, its length twice its area. */
+function wound(t: Float32Array, i: number): P3 {
+  const a = corner(t, i, 0);
+  return cross(sub(corner(t, i, 1), a), sub(corner(t, i, 2), a));
+}
+
+/** The way a face's own surface looks out of the part at a point, in the file's axes, or null where its kind says nothing: as the reader tells `reversed`. */
+function surfaceOut(face: PartFace, p: P3): P3 | null {
+  const sign = face.reversed ? -1 : 1;
+  if (face.kind === "plane" && face.normal) return face.normal.map((v) => v * sign) as P3;
+  if (!face.at) return null;
+  const d = sub(p, face.at);
+  if (face.kind === "sphere") return d.map((v) => v * sign) as P3;
+  if (!face.axis) return null;
+  const along = dot(d, face.axis);
+  const radial: P3 = [d[0] - along * face.axis[0], d[1] - along * face.axis[1], d[2] - along * face.axis[2]];
+  if (face.kind === "cylinder" || face.kind === "cone") return radial.map((v) => v * sign) as P3;
+  return null;
+}
+
+/** Whether a face's triangles are wound against the way its surface looks out: their normals are then turned round. */
+function woundAgainst(face: PartFace, file: Float32Array): boolean {
+  let sum = 0;
+  for (let i = face.first; i < face.first + face.count; i++) {
+    const n = wound(file, i);
+    const c = centroid(file, i);
+    const out = surfaceOut(face, c);
+    if (out) sum += dot(n, out);
+  }
+  return sum < 0;
+}
+
+function centroid(t: Float32Array, i: number): P3 {
+  const o = i * 9;
+  return [(t[o] + t[o + 3] + t[o + 6]) / 3, (t[o + 1] + t[o + 4] + t[o + 7]) / 3, (t[o + 2] + t[o + 5] + t[o + 8]) / 3];
+}
+
+/** Whether a point lies inside a ring, by the crossings of a line from it. */
+function inside(ring: Ring, x: number, y: number): boolean {
+  let within = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) within = !within;
+  }
+  return within;
+}
+
+/** How far a point lies from a ring's edge, mm. */
+function fromRing(ring: Ring, x: number, y: number): number {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[j];
+    const [bx, by] = ring[i];
+    const [dx, dy] = [bx - ax, by - ay];
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return best;
+}
+
+/** How far a point lies outside a shape in plan, its outer ring less its holes, mm: 0 inside it. */
+function outside(shape: { outer: Ring; holes?: Ring[] }, x: number, y: number): number {
+  const holes = shape.holes ?? [];
+  if (inside(shape.outer, x, y) && !holes.some((hole) => inside(hole, x, y))) return 0;
+  return Math.min(fromRing(shape.outer, x, y), ...holes.map((hole) => fromRing(hole, x, y)));
+}
+
+/** A face as the table works with it: its run of the mesh's triangles, and which way they look out, by its surface where known. */
+interface Run {
+  first: number;
+  count: number;
+  plane: boolean;
+  flip: boolean;
+}
+
+/**
+ * What each triangle of a part is picked as, worked out once for the part as it lies and the shapes it has:
+ * - a flat face looking up, on a level's floor: that level, decided triangle by triangle, so that one face that two levels share
+ *   is each where it lies; on the floor of a hole or another shape of its own, that shape; at the stock's surface, nothing;
+ * - a face that looks down, or mostly so, as the part's underside or an undercut: nothing;
+ * - a bevel or rounding that an edge shape covers: that edge;
+ * - a wall or bottom of a hole, or of a way through, or any face within another shape of its own between its heights: that shape;
+ * - the part's outer wall: the outline, the part whole;
+ * - an inner wall, or a slope or fillet rising from a level's floor: the level at its foot;
+ * - any other: nothing, with why.
+ */
+export function faceTable(part: PartPick): FaceTable {
+  const count = part.mesh.length / 9;
+  const aims: Aim[] = [];
+  const named = new Map<string, number>();
+  const aimOf = (aim: Aim): number => {
+    const name = "reason" in aim ? `!${aim.reason}` : `${aim.target.shape}:${aim.target.key ?? ""}`;
+    let n = named.get(name);
+    if (n === undefined) named.set(name, (n = aims.push(aim) - 1));
+    return n;
+  };
+  const of = new Uint32Array(count);
+  const outline = part.regions.find((region) => region.feature?.kind === "outline" && !region.feature.lost);
+  const others = part.regions.filter((region) => region !== outline && !region.feature?.lost && region.feature?.kind !== "outline");
+  const edges = others.filter((region) => region.feature?.kind === "edge");
+  const shapes = others.filter((region) => region.feature?.kind === "area" || region.feature?.kind === "hole");
+  const areas: FlatArea[] = outline?.feature?.areas ?? [];
+  const named9 = keysOf(outline).length > 0;
+  const bottom = outline?.feature?.floor ?? part.at[2];
+  const [dx, dy, dz] = part.at;
+  const runs: Run[] = part.faces?.length
+    ? part.faces.map((face) => ({ first: face.first, count: face.count, plane: face.kind === "plane", flip: part.file ? woundAgainst(face, part.file) : false }))
+    : Array.from({ length: count }, (_, i) => ({ first: i, count: 1, plane: false, flip: false }));
+
+  /** The level, or the part whole, or why not, of what lies at height `z` at (x, y) on an area's floor, within `beside` of it. */
+  const levelAt = (x: number, y: number, z: number, beside: number): Aim | null => {
+    let best: FlatArea | null = null;
+    let near = Infinity;
+    for (const area of areas) {
+      if (Math.abs(area.floor - z) > LEVEL) continue;
+      const off = outside(area, x, y);
+      if (off <= beside && off < near) [best, near] = [area, off];
+    }
+    if (!best || !outline) return null;
+    if (best.floor >= part.thickness - LEVEL) return { reason: REASONS.nothingAbove };
+    if (areas.length === 1) return { target: { shape: outline.id } };
+    if (!named9 || !best.key) return { reason: REASONS.unnamed };
+    return { target: { shape: outline.id, key: best.key } };
+  };
+  /** The shape of its own, other than an edge, that a point lies on, between its heights. */
+  const shapeAt = (list: readonly DesignRegion[], x: number, y: number, z: number): DesignRegion | undefined =>
+    list.find((region) => {
+      const f = region.feature!;
+      const top = f.top ?? Math.max(part.thickness, f.floor);
+      const low = f.hole?.end === "point" && f.hole.tip !== undefined ? Math.min(f.floor, f.hole.tip) : f.floor;
+      return z >= low - LEVEL && z <= top + LEVEL && outside(region, x, y) <= BESIDE;
+    });
+
+  // By run: its lowest height, and whether it rises from below and is yet on no level, for the faces it meets to say.
+  const lows: number[] = [];
+  const rising: boolean[] = [];
+  for (const run of runs) {
+    // The run's triangles in the stock, which way each looks out, and how much of it looks which way.
+    let [total, down, up, upright] = [0, 0, 0, 0];
+    let [zLow, zHigh] = [Infinity, -Infinity];
+    let [xLow, xHigh, yLow, yHigh] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = run.first; i < run.first + run.count; i++) {
+      const n = wound(part.mesh, i);
+      const length = Math.hypot(...n);
+      const area = length / 2;
+      const nz = length === 0 ? 0 : ((run.flip ? -1 : 1) * n[2]) / length;
+      total += area;
+      if (nz < -0.1) down += area;
+      if (nz > 0.98) up += area;
+      if (Math.abs(nz) < 0.05) upright += area;
+      for (let k = 0; k < 3; k++) {
+        const [x, y, z] = corner(part.mesh, i, k);
+        zLow = Math.min(zLow, z + dz);
+        zHigh = Math.max(zHigh, z + dz);
+        [xLow, xHigh, yLow, yHigh] = [Math.min(xLow, x + dx), Math.max(xHigh, x + dx), Math.min(yLow, y + dy), Math.max(yHigh, y + dy)];
+      }
+    }
+    const fill = (aim: Aim) => of.fill(aimOf(aim), run.first, run.first + run.count);
+    lows.push(zLow);
+    rising.push(false);
+    if (total === 0) {
+      fill({ reason: REASONS.slope });
+      continue;
+    }
+    if (down / total > DOWN) {
+      fill({ reason: zHigh <= bottom + LEVEL ? REASONS.underside : REASONS.unreachable });
+      continue;
+    }
+    // A flat face looking up: each triangle where it lies, for a face may lie on two levels.
+    if (up / total > 0.9 && (run.plane || run.count === 1 || !part.faces?.length)) {
+      for (let i = run.first; i < run.first + run.count; i++) {
+        const [x, y, z] = centroid(part.mesh, i);
+        const [px, py, pz] = [x + dx, y + dy, z + dz];
+        const own = shapes.find((region) => Math.abs(region.feature!.floor - pz) <= LEVEL && outside(region, px, py) <= BESIDE);
+        const aim: Aim = own ? { target: { shape: own.id } } : (levelAt(px, py, pz, BESIDE) ?? { reason: pz >= part.thickness - LEVEL ? REASONS.nothingAbove : REASONS.noLevel });
+        of[i] = aimOf(aim);
+      }
+      continue;
+    }
+    // Any other face, by the most of its area: a few of its triangles, spread along it, say where it lies.
+    const wall = upright / total > 0.9;
+    const reach = wall ? BESIDE : BESIDE + Math.min(xHigh - xLow, yHigh - yLow);
+    const votes = new Map<number, number>();
+    const step = Math.max(1, Math.floor(run.count / 32));
+    for (let i = run.first; i < run.first + run.count; i += step) {
+      const [x, y, z] = centroid(part.mesh, i);
+      const [px, py, pz] = [x + dx, y + dy, z + dz];
+      const edge = wall ? undefined : shapeAt(edges, px, py, pz);
+      const own = edge ?? shapeAt(shapes, px, py, pz);
+      let aim: Aim | null = own ? { target: { shape: own.id } } : null;
+      // On the outline's outer edge: the part's outer wall.
+      if (!aim && outline && fromRing(outline.outer, px, py) <= BESIDE) aim = { target: { shape: outline.id } };
+      aim ??= levelAt(px, py, zLow, reach);
+      aim ??= { reason: wall ? REASONS.wall : REASONS.slope };
+      const n = aimOf(aim);
+      votes.set(n, (votes.get(n) ?? 0) + Math.hypot(...wound(part.mesh, i)));
+    }
+    let [chosen, most] = [0, -1];
+    for (const [n, weight] of votes) if (weight > most) [chosen, most] = [n, weight];
+    of.fill(chosen, run.first, run.first + run.count);
+    const said = aims[chosen];
+    rising[rising.length - 1] = "reason" in said && (said.reason === REASONS.wall || said.reason === REASONS.slope);
+  }
+  // A wall or a slope on no level that meets one at or below its foot, as a wall over a fillet at a floor's edge, is of the highest
+  // such level: what it stands on. Through a few faces, each taking it from the one below it.
+  const floorOf = new Map(areas.map((area) => [area.key, area.floor]));
+  for (let pass = 0; pass < 3 && part.faces?.length; pass++) {
+    let changed = false;
+    runs.forEach((run, r) => {
+      if (!rising[r]) return;
+      let best: { n: number; floor: number } | null = null;
+      for (const other of part.faces![r].meets ?? []) {
+        const aim = aims[of[runs[other]?.first ?? -1] ?? -1];
+        if (!aim || !("target" in aim) || aim.target.key === undefined) continue;
+        const floor = floorOf.get(aim.target.key);
+        if (floor !== undefined && floor <= lows[r] + LEVEL && (!best || floor > best.floor)) best = { n: of[runs[other].first], floor };
+      }
+      if (!best) return;
+      of.fill(best.n, run.first, run.first + run.count);
+      rising[r] = false;
+      changed = true;
+    });
+    if (!changed) break;
+  }
+  return { of, aims };
+}
+
+/** What a triangle of the mesh is picked as, or null for one the table has not. */
+export function aimAt(table: FaceTable, triangle: number): Aim | null {
+  return triangle >= 0 && triangle < table.of.length ? table.aims[table.of[triangle]] : null;
+}
+
+/** The same target. */
+export const sameTarget = (a: Target | null | undefined, b: Target | null | undefined): boolean => (a ?? null) === (b ?? null) || (!!a && !!b && a.shape === b.shape && a.key === b.key);
+
+/** The triangles that stand for a target, to be lit: of every face picked as it. */
+export function trianglesOf(table: FaceTable, target: Target): number[] {
+  const wanted = new Set(table.aims.flatMap((aim, n) => ("target" in aim && sameTarget(aim.target, target) ? [n] : [])));
+  const out: number[] = [];
+  table.of.forEach((n, i) => wanted.has(n) && out.push(i));
+  return out;
+}
+
+/**
+ * The aim as it is offered: a level where levels can be picked, with no step open or a Pocket; otherwise a level stands for the part
+ * whole, as a click inside the part does in the drawing then.
+ */
+export function offered(aim: Aim, levels: boolean): Aim {
+  return "target" in aim && aim.target.key !== undefined && !levels ? { target: { shape: aim.target.shape } } : aim;
+}
+
+/** Whether a target is picked: a level picked, or with its part whole; the part whole by its outline; another shape picked. */
+export function targetPicked(target: Target, picked: Picked, outline: number | undefined): boolean {
+  if (target.key !== undefined) return isLevelPicked(picked, { shape: target.shape, key: target.key });
+  return target.shape === outline ? isWhole(picked, target.shape) : picked.ids.includes(target.shape);
+}
+
+/** What is said of an aim where the pointer is: a target as the drawing names it, or the reason it is none. */
+export function aimWords(aim: Aim, regions: readonly DesignRegion[], partName: string | undefined, thickness: number, picked: boolean): string {
+  if ("reason" in aim) return aim.reason;
+  const region = regions.find((one) => one.id === aim.target.shape);
+  if (!region) return `Shape ${aim.target.shape}`;
+  if (aim.target.key !== undefined) {
+    const area = region.feature?.areas?.find((one) => one.key === aim.target.key);
+    if (area) return levelLabel({ area, shape: region.id, partName, thickness, picked });
+  }
+  const label = shapeLabel({ id: region.id, open: false, feature: region.feature, partName, locked: false, selected: picked, thickness });
+  return region.feature?.kind === "outline" ? `The whole part: ${label}` : label;
+}
+
+/** What a click in the view of the parts does. */
+export type PickedBy =
+  | { type: "clickLevel"; shape: number; key: string; add?: boolean; take?: boolean }
+  | { type: "clickRegion"; id: number; add?: boolean }
+  | { type: "clickWholePart"; shape: number; add?: boolean; take?: boolean }
+  | { type: "setSelection"; ids: number[] };
+
+/**
+ * What a click on nothing does while shapes are picked, in the 3D view and on the drawing alike: it clears the selection, unless a
+ * key is held, which may be the start of picking more, or a step is open, whose shapes a stray click must not take away.
+ */
+export function nothingClicked(click: { add: boolean; take: boolean; stepOpen: boolean }): { type: "setSelection"; ids: [] } | null {
+  return click.add || click.take || click.stepOpen ? null : { type: "setSelection", ids: [] };
+}
+
+/**
+ * What a click on a face does while shapes are picked, or null for nothing: a level is clicked as in the drawing; the part's outer
+ * wall, its `outline`, as the outline's line is in the drawing, which takes the part whole; another target is a shape's click, which
+ * Shift only puts in and Ctrl only takes out; a face that is no target does nothing; a click on nothing clears the selection, with
+ * nothing open and no key held.
+ */
+export function faceAction(click: { aim: Aim | null; onPart: boolean; add: boolean; take: boolean; picked: boolean; stepOpen: boolean; outline?: number }): PickedBy | null {
+  if (!click.onPart) return nothingClicked(click);
+  if (!click.aim || "reason" in click.aim) return null;
+  const { shape, key } = click.aim.target;
+  const keys = { ...(click.add ? { add: true } : {}), ...(click.take ? { take: true } : {}) };
+  if (key !== undefined) return { type: "clickLevel", shape, key, ...keys };
+  if (shape === click.outline) return { type: "clickWholePart", shape, ...keys };
+  if (click.take) return click.picked ? { type: "clickRegion", id: shape } : null;
+  if (click.add) return click.picked ? null : { type: "clickRegion", id: shape, add: true };
+  return { type: "clickRegion", id: shape };
+}
+
+/** What the table of a part's faces was worked out from: when none of it is another, the table holds. */
+export interface TableSource {
+  /** The drawing's shapes, all of them. */
+  all: readonly DesignRegion[];
+  /** The part's file as read, if it is, and its body. */
+  file: object | undefined;
+  body: number | undefined;
+  thickness: number;
+  /** The view's triangles of the part. */
+  mesh: Float32Array;
+}
+
+/** A part's table of faces, with the shapes of the part and its outline it was worked out with. */
+export interface PickTable {
+  regions: DesignRegion[];
+  outline: number | undefined;
+  table: FaceTable;
+}
+
+/**
+ * A keeper of each part's table, made by `make` when first asked for and again only when what it was made from is another: so that
+ * pointing at a part asks for nothing over all its faces or the drawing's shapes.
+ */
+export function tableCache(make: (id: number) => PickTable | undefined): (id: number, source: TableSource) => PickTable | undefined {
+  const kept = new Map<number, { source: TableSource; made: PickTable }>();
+  const same = (a: TableSource, b: TableSource) => a.all === b.all && a.file === b.file && a.body === b.body && a.thickness === b.thickness && a.mesh === b.mesh;
+  return (id, source) => {
+    const had = kept.get(id);
+    if (had && same(had.source, source)) return had.made;
+    const made = make(id);
+    if (made) kept.set(id, { source, made });
+    else kept.delete(id);
+    return made;
+  };
+}
+
+/** The outline of a part, by its shapes: what takes the part whole. Undefined for a part without one, or whose outline is lost. */
+export const partOutline = (regions: readonly DesignRegion[]): DesignRegion | undefined => regions.find((region) => region.feature?.kind === "outline" && !region.feature.lost);
+
+/** What a double click on a part does while shapes are picked: the part whole, by its outline. Null for a part without one. */
+export function wholeAction(regions: readonly DesignRegion[]): { type: "clickWholePart"; shape: number; sure: true } | null {
+  const outline = partOutline(regions);
+  return outline ? { type: "clickWholePart", shape: outline.id, sure: true } : null;
+}

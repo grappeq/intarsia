@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 8;
+pub const PROJECT_FORMAT_VERSION: u32 = 9;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -25,7 +25,22 @@ const MIGRATIONS: &[Migration] = &[
     model_shapes,
     work_origin,
     outline_pockets,
+    level_keys,
 ];
+
+/// Version 8 to 9. Each area an outline keeps has a key (`key`), and a pocket
+/// on an outline may clear only some of its levels (`fromModel.levels`).
+/// Nothing in an older file changes: an older step clears every level, as it
+/// did. Its areas are left without keys: a key is a point in the axes of the
+/// model's file, which the file does not hold, as it holds neither the
+/// model's triangles nor where their box lies in those axes. They are keyed
+/// when the part's shapes are worked out anew. The version is raised so that
+/// an older app refuses a pocket on some levels, which it would take for one
+/// on all of them.
+fn level_keys(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 9.into();
+    Ok(file)
+}
 
 /// Version 7 to 8. A part's areas at its flat heights are no longer shapes
 /// of the drawing: its outline keeps them (`feature.areas`), within it, and
@@ -1274,6 +1289,15 @@ pub struct Feature {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FlatArea {
+    /// Which level of the part it is, as a shape's key says which feature
+    /// it is: in the axes of the model's file, so that a step's picked
+    /// levels ([`FromModel::levels`]) are known again after the part is
+    /// moved, turned or lifted and its shapes are worked out anew. No two
+    /// areas of one outline have the same. Empty for an area written before
+    /// version 9, which the file alone cannot key: no step picks it until
+    /// the part's shapes are worked out anew.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     /// Outer boundary, counter-clockwise, mm, as the shapes' are.
     pub outer: Ring,
     /// Holes, clockwise: what rises above the floor inside the area.
@@ -1435,6 +1459,9 @@ impl Feature {
             return Err(format!("the areas its outline keeps have more than {} points", Self::MOST_AREA_POINTS));
         }
         for area in &self.areas {
+            if area.key.chars().count() > Self::MOST_KEY {
+                return Err(format!("an area of the outline has a key longer than {} characters", Self::MOST_KEY));
+            }
             if !within(area.floor, 0.0, most) {
                 return Err("an area's floor must be from 0 to 100000 mm above the stock's bottom".into());
             }
@@ -1679,11 +1706,27 @@ pub struct FromModel {
     /// Of a pocket on a part's outline: how wide a ring of the waste round
     /// the outline it clears as well, mm, down to the part's lowest area
     /// open to the waste, so that the tool runs out past the part's open
-    /// edges. 0 keeps the tool within the outline. Of a pocket on an area
+    /// edges. Where only some levels are cleared ([`FromModel::levels`]),
+    /// only beside those of them open to the waste, down to the lowest of
+    /// them, and none where none is. 0 keeps the tool within the outline.
+    /// Of a pocket on an area
     /// written open by an older app: 0 keeps the tool within the part, any
     /// other lets it run as far as the area was written.
     #[serde(default = "FromModel::default_margin", skip_serializing_if = "FromModel::is_default_margin")]
     pub margin: f64,
+    /// Of a pocket on a part's outline: the levels it clears, by the
+    /// outline's shape id, each the [`FlatArea::key`] of an area the outline
+    /// keeps. An outline without an entry has all its levels cleared, as a
+    /// pocket on it did before levels were picked. An entry without keys is
+    /// none: it is dropped as the file is read, and never written. A key no
+    /// area of the outline has is a level lost, as a shape is, and cuts
+    /// nothing. Entries for shapes the step does not hold mean nothing.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "FromModel::levels_named"
+    )]
+    pub levels: BTreeMap<u32, Vec<String>>,
     /// What each shape was cut as when the step was last generated, by the
     /// shape's id: where its cut started and where it ended, mm below the
     /// surface, the stock's thickness for a cut right through. Entries for
@@ -1718,6 +1761,7 @@ impl Default for FromModel {
         FromModel {
             leave: 0.0,
             margin: Self::MARGIN,
+            levels: BTreeMap::new(),
             built: BTreeMap::new(),
             built_stock: None,
         }
@@ -1743,6 +1787,23 @@ impl FromModel {
         *margin == Self::MARGIN
     }
 
+    /// The levels as the file names them, an entry without keys left out:
+    /// it would say neither that all levels are cleared nor which.
+    fn levels_named<'de, D>(reader: D) -> Result<BTreeMap<u32, Vec<String>>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut levels = BTreeMap::<u32, Vec<String>>::deserialize(reader)?;
+        levels.retain(|_, keys| !keys.is_empty());
+        Ok(levels)
+    }
+
+    /// The levels picked on the outline `shape`, or None where all of them
+    /// are cleared: see [`FromModel::levels`].
+    pub fn levels_of(&self, shape: u32) -> Option<&[String]> {
+        self.levels.get(&shape).map(Vec::as_slice).filter(|keys| !keys.is_empty())
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         if !(self.leave.is_finite() && (0.0..=Self::MOST_LEAVE).contains(&self.leave)) {
             return Err("the wood left above the floors must be from 0 to 10 mm".into());
@@ -1752,6 +1813,17 @@ impl FromModel {
                 "the margin round the part's outline must be from 0 to {} mm",
                 Self::MOST_MARGIN
             ));
+        }
+        for (shape, keys) in &self.levels {
+            if keys.len() > Feature::MOST_AREAS {
+                return Err(format!("more than {} levels are picked on shape {shape}", Feature::MOST_AREAS));
+            }
+            if keys.iter().any(|key| key.trim().is_empty() || key.chars().count() > Feature::MOST_KEY) {
+                return Err(format!(
+                    "a level picked on shape {shape} has a key that is missing or longer than {} characters",
+                    Feature::MOST_KEY
+                ));
+            }
         }
         let most = PlacedModel::MOST_LENGTH;
         if self.built_stock.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
@@ -3442,7 +3514,7 @@ pub(crate) mod tests {
         let old =
             project_from_file_json(include_str!("../tests/fixtures/project-v1.json")).unwrap();
         assert_eq!(project_to_file_json(&old), project_to_file_json(&project));
-        assert!(project_to_file_json(&old).contains("\"formatVersion\": 8"));
+        assert!(project_to_file_json(&old).contains("\"formatVersion\": 9"));
     }
 
     /// Version 3 says what the stock is made of, once.
@@ -3683,7 +3755,7 @@ pub(crate) mod tests {
         // Written back as the current version, the same but for the version.
         assert_eq!(
             project_to_file_json(&project).trim(),
-            include_str!("../tests/fixtures/project-v8-model.json").trim()
+            include_str!("../tests/fixtures/project-v9-model.json").trim()
         );
         assert!(text.contains("\"models\"") && text.contains("\"up\": \"-y\""));
         // Neither part is refused; of the second it is said that it is lifted.
@@ -3913,6 +3985,7 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     margin: 0.0,
+                    levels: BTreeMap::new(),
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
                     built_stock: None,
                 },
@@ -3991,6 +4064,7 @@ pub(crate) mod tests {
             intersection(&region, std::slice::from_ref(&outline_13))
                 .into_iter()
                 .map(|piece| FlatArea {
+                    key: String::new(),
                     outer: piece.outer,
                     holes: piece.holes,
                     top,
@@ -4098,6 +4172,7 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     margin: 0.0,
+                    levels: BTreeMap::new(),
                     built: [(12, [14.5, 18.0]), (13, [0.0, 14.5])].into(),
                     built_stock: None,
                 },
@@ -4153,6 +4228,30 @@ pub(crate) mod tests {
         project
     }
 
+    /// [`sample_with_outline_shapes`] as the app writes it from version 9:
+    /// the areas the outline keeps with their keys, and a pocket on the
+    /// outline that clears the pocket's level alone. The version 9 fixture
+    /// of levels.
+    pub(crate) fn sample_with_levels() -> Project {
+        let mut project = sample_with_outline_shapes();
+        let design = project.design.as_mut().unwrap();
+        let outline = design.regions.iter_mut().find(|r| r.id == 13).unwrap();
+        let areas = &mut outline.feature.as_mut().unwrap().areas;
+        areas[0].key = "area@20.00,0.00,-4.00".into();
+        areas[1].key = "area@15.00,0.00,-7.00".into();
+        let pocket = project.steps.iter().find(|s| s.id == "m-lost").unwrap().clone();
+        project.steps.push(Step {
+            id: "m-levels".into(),
+            name: "The pocket's level".into(),
+            from_model: Some(FromModel {
+                levels: [(13, vec!["area@15.00,0.00,-7.00".into()])].into(),
+                ..FromModel::default()
+            }),
+            ..pocket
+        });
+        project
+    }
+
     /// Version 6 lets a drawing hold a model's shapes, and a step take its
     /// heights from the model. A version 5 file means what it meant, and is
     /// written back as version 6.
@@ -4183,7 +4282,7 @@ pub(crate) mod tests {
             let written = project_to_file_json(&project);
             assert_eq!(
                 written.trim(),
-                v5.replace("\"formatVersion\": 5", "\"formatVersion\": 8")
+                v5.replace("\"formatVersion\": 5", "\"formatVersion\": 9")
                     .trim()
             );
         }
@@ -4206,7 +4305,7 @@ pub(crate) mod tests {
         // Written back as the current version, its areas kept by the outline.
         assert_eq!(
             project_to_file_json(&project).trim(),
-            include_str!("../tests/fixtures/project-v8-model-shapes.json").trim()
+            include_str!("../tests/fixtures/project-v9-model-shapes.json").trim()
         );
         // Each part's shapes on its own layer, and their heights as written.
         let design = project.design.as_ref().unwrap();
@@ -4934,7 +5033,8 @@ pub(crate) mod tests {
             assert!(v8.contains("\"formatVersion\": 8"));
             let project = project_from_file_json(v8).unwrap();
             assert_eq!(project, sample);
-            assert_eq!(project_to_file_json(&project).trim(), v8.trim());
+            let now = v8.replace("\"formatVersion\": 8", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+            assert_eq!(project_to_file_json(&project).trim(), now.trim());
             if let Some(v7) = v7 {
                 assert_eq!(v7.replace("\"formatVersion\": 7", "\"formatVersion\": 8").trim(), v8.trim());
             }
@@ -4944,6 +5044,102 @@ pub(crate) mod tests {
         assert_eq!(v7, sample_with_outline_shapes());
         let text = include_str!("../tests/fixtures/project-v8-model-shapes.json");
         assert!(text.contains("\"areas\"") && !text.contains("openEdges"));
+    }
+
+    /// Version 9 keys the areas an outline keeps, and lets a pocket on the
+    /// outline pick its levels. A version 8 file is the same but for its
+    /// version, its areas without keys and its steps on every level; the
+    /// fixtures load as the samples and are written back as they were. If
+    /// this fails, an old project opens otherwise, or one with levels
+    /// picked loses them.
+    #[test]
+    fn version_9_fixtures_load_and_are_what_version_8_becomes() {
+        for (v9, sample, v8) in [
+            (
+                include_str!("../tests/fixtures/project-v9.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v8.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v9-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v8-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v9-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v8-model-shapes.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v9-levels.json"), sample_with_levels(), None),
+        ] {
+            assert!(v9.contains("\"formatVersion\": 9"));
+            let project = project_from_file_json(v9).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(project_to_file_json(&project).trim(), v9.trim());
+            if let Some(v8) = v8 {
+                assert_eq!(v8.replace("\"formatVersion\": 8", "\"formatVersion\": 9").trim(), v9.trim());
+                assert_eq!(project_from_file_json(v8).unwrap(), sample);
+            }
+        }
+        // A version 8 file's areas have no key, and its steps no levels.
+        let v8 = project_from_file_json(include_str!("../tests/fixtures/project-v8-model-shapes.json")).unwrap();
+        let outline = v8.design.as_ref().unwrap().regions.iter().find(|r| r.id == 13).unwrap();
+        assert!(outline.feature.as_ref().unwrap().areas.iter().all(|a| a.key.is_empty()));
+        assert!(v8.steps.iter().filter_map(|s| s.from_model.as_ref()).all(|t| t.levels.is_empty()));
+        // The levels of the version 9 fixture, as written.
+        let text = include_str!("../tests/fixtures/project-v9-levels.json");
+        assert!(text.contains("\"key\": \"area@15.00,0.00,-7.00\""));
+        assert!(text.contains("\"levels\": {"));
+    }
+
+    /// A step's levels: an entry with no keys is none, dropped as the file
+    /// is read and never written; a key that is blank or too long is
+    /// refused, as an area's key that is too long is. If this fails, a step
+    /// with its last level taken off clears nothing or everything by
+    /// chance, or a file holds a level no area can have.
+    #[test]
+    fn a_steps_levels_are_read_written_and_checked() {
+        use serde_json::{json, Value};
+        let p = sample_with_levels();
+        let text = project_to_file_json(&p);
+        let mut file: Value = serde_json::from_str(&text).unwrap();
+        let tie = |file: &Value| file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "m-levels").unwrap()["task"]["fromModel"].clone();
+        assert_eq!(tie(&file)["levels"], json!({ "13": ["area@15.00,0.00,-7.00"] }));
+        let at = file["project"]["steps"].as_array().unwrap().iter().position(|s| s["id"] == "m-levels").unwrap();
+        file["project"]["steps"][at]["task"]["fromModel"]["levels"] = json!({ "13": [], "20": ["area@x"] });
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        let levels = &read.steps[at].from_model.as_ref().unwrap().levels;
+        assert_eq!(*levels, [(20, vec!["area@x".to_string()])].into());
+        assert_eq!(read.steps[at].from_model.as_ref().unwrap().levels_of(13), None);
+        file["project"]["steps"][at]["task"]["fromModel"]["levels"] = json!({ "13": [] });
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        assert!(read.steps[at].from_model.as_ref().unwrap().levels.is_empty());
+        assert!(!project_to_file_json(&read).contains("\"levels\""));
+        // Made by the core with no keys, it is none too.
+        let mut empty = p.clone();
+        empty.steps[at].from_model.as_mut().unwrap().levels = [(13, Vec::new())].into();
+        assert_eq!(empty.steps[at].from_model.as_ref().unwrap().levels_of(13), None);
+        // Keys blank or too long, and too many.
+        for (keys, ok) in [
+            (vec![" ".to_string()], false),
+            (vec!["k".repeat(256)], false),
+            (vec!["k".repeat(255)], true),
+            (vec!["k".to_string(); Feature::MOST_AREAS + 1], false),
+        ] {
+            let mut q = p.clone();
+            q.steps[at].from_model.as_mut().unwrap().levels = [(13, keys)].into();
+            assert_eq!(q.validate().is_ok(), ok);
+        }
+        let mut q = p.clone();
+        let outline = q.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 13).unwrap();
+        outline.feature.as_mut().unwrap().areas[0].key = "k".repeat(256);
+        assert!(q.validate().unwrap_err().contains("key longer than 255"));
+        // The step cuts the pocket's level alone, to its floor, 3 up, in a
+        // stock 18 thick: from its top, 6 up, and 0.5 higher, which
+        // m-pocket leaves on the floor its top is on.
+        let step = p.steps.iter().find(|s| s.id == "m-levels").unwrap();
+        let cuts = crate::heights::shape_cuts(&p, step).unwrap();
+        assert_eq!((cuts[0].start, cuts[0].depth), (11.5, Some(15.0)));
     }
 
     /// A version 7 file's areas at flat heights, as its steps held them: if
@@ -5193,13 +5389,13 @@ pub(crate) mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v8.json")
-            .replace("\"formatVersion\": 8", "\"formatVersion\": 9");
+        let text = include_str!("../tests/fixtures/project-v9.json")
+            .replace("\"formatVersion\": 9", "\"formatVersion\": 10");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 9,
-                supported: 8
+                found: 10,
+                supported: 9
             })
         ));
     }
@@ -5298,6 +5494,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-model-shapes.json"),
             project_to_file_json(&sample_with_outline_shapes()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-levels.json"),
+            project_to_file_json(&sample_with_levels()),
         )
         .unwrap();
         std::fs::write(

@@ -730,6 +730,25 @@ input[aria-invalid="true"] {
   stroke: var(--focus);
   stroke-width: 3;
 }
+/* A level of a part's outline, while shapes are picked: its own area over the outline's, to be picked by itself for a Pocket. */
+.region.level {
+  fill-opacity: 0.1;
+  stroke-width: 0.75;
+  stroke-dasharray: 3 2;
+}
+.region.level:hover {
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+/* The outline's own line over its levels: not seen, wide enough to be clicked for the part whole. */
+.level-edge {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 10;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
 .region.owned {
   fill-opacity: 0.92;
 }
@@ -3076,6 +3095,19 @@ button.tl-row[aria-current="true"] {
   color: var(--muted);
   font-size: 12px;
 }
+/* A level picked of a part's outline, under its row: short, with its button to take it out. */
+.cut-table .level-row td {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 13px;
+}
+.cut-table .level-span {
+  color: var(--muted);
+}
+.cut-table .level-row .tool {
+  margin-left: 6px;
+  vertical-align: middle;
+}
 .cut-table tbody th {
   background: none;
   font-size: inherit;
@@ -5413,6 +5445,18 @@ button.export-show:focus-visible {
 .region.locked {
   pointer-events: none;
   stroke-dasharray: 2 3;
+}
+/* The outline's line over its levels, when the part whole is pointed at from outside the drawing. */
+.level-edge.hovered {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+/* A shape or a level pointed at outside the drawing, as at a row of a step's card. */
+.region.hovered,
+.region.layered.hovered {
+  stroke: var(--focus);
+  stroke-width: 3;
+  stroke-dasharray: none;
 }
 /* A model's shape that is not in the part as it stands now: kept for the step that uses it, and cut by nothing. */
 .region.lost {

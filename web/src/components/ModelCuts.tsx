@@ -3,7 +3,7 @@
 // the floors, and how far round the part a Pocket on its outline clears. In place of
 // the depth and start fields of a step cut to its own numbers.
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
 import { cutTable, cutsHeading, sayingsByShape, type CutsAnswer } from "../model/cuts";
@@ -11,6 +11,8 @@ import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "..
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
+import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, type Target } from "../model/levels";
+import { ToolIcon } from "./icons";
 import { fmt } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { HelpTip } from "./HelpTip";
@@ -92,6 +94,8 @@ export function useChangedSteps(): ReadonlyMap<string, number> {
 export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts; said: string[] }) {
   const { project, tools } = useApp();
   const dispatch = useDispatch();
+  // What a row pointed at last stays marked no longer than the card is shown.
+  useEffect(() => () => dispatch({ type: "hoverTarget", target: null }), [dispatch]);
   const tie = tieOf(step);
   if (!tie) return null;
   const design = project.design;
@@ -116,6 +120,19 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // What is left above the floors is for floors: a chamfer shapes its edge whole. The margin is a Pocket's on the outline.
   const leaves = step.task.type !== "chamfer";
   const open = takesMargin(step, design);
+  // A row pointed at marks its shape, or its level, in the drawing and the 3D view.
+  const point = (target: Target | null) => dispatch({ type: "hoverTarget", target });
+  const takeLevel = (shape: number, key: string) => {
+    point(null);
+    dispatch({
+      type: "updateStep",
+      id: step.id,
+      update: (j) => {
+        const chosen = design ? chooseLevel(j, design, { shape, key }, "take") : null;
+        return chosen && "step" in chosen ? chosen.step : j;
+      },
+    });
+  };
 
   return (
     <>
@@ -135,7 +152,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
             {table.rows.map((row) => {
               const notes = marks.get(row.shape) ?? [];
               return (
-                <tr key={row.shape} className={[row.nothing || row.lost ? "off" : "", row.changed ? "changed" : "", row.unfit ? "warn" : ""].filter(Boolean).join(" ") || undefined}>
+                <Fragment key={row.shape}>
+                <tr className={[row.nothing || row.lost ? "off" : "", row.changed ? "changed" : "", row.unfit ? "warn" : ""].filter(Boolean).join(" ") || undefined} {...pointingAt(point, { shape: row.shape })}>
                   <td>{row.shape}</td>
                   <td title={row.title}>
                     {row.text}
@@ -146,6 +164,23 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
                     )}
                   </td>
                 </tr>
+                {/* The levels picked of a part's outline, one short row each. */}
+                {levelRows(step, design, row.shape).map(({ key, area }) => {
+                  const words = area ? levelWords(area, project.base.thickness) : "Level lost";
+                  return (
+                    <tr key={key} className={`level-row${area ? "" : " off"}`} {...pointingAt(point, { shape: row.shape, key })}>
+                      <td />
+                      <td title={area ? undefined : LEVEL_LOST}>
+                        {words}
+                        {area && <span className="level-span"> · {levelSpan(area, project.base.thickness)}</span>}
+                        <button type="button" className="tool quiet" onClick={() => takeLevel(row.shape, key)} aria-label={`Take ${words.toLowerCase()} out`} title="Take this level out">
+                          <ToolIcon name="remove" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                </Fragment>
               );
             })}
           </tbody>

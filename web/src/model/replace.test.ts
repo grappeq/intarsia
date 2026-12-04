@@ -44,9 +44,9 @@ function opened(models: PlacedModel[] = [part()]): Project {
 /** A made-up world: a store, a reader, a core whose refitting moves the part by (−5, 0) and whose matching goes by key. */
 function world(
   start: Project,
-  options: { readFails?: string; part?: ReadPart; meanwhile?: (p: Project) => Project; noOld?: boolean; oldFails?: string; refit?: (placed: PlacedModel) => PlacedModel; matches?: unknown } = {},
+  options: { readFails?: string; part?: ReadPart; meanwhile?: (p: Project) => Project; noOld?: boolean; oldFails?: string; refit?: (placed: PlacedModel) => PlacedModel; matches?: unknown; shapes?: () => FoundShape[] } = {},
 ) {
-  const state = { open: start, kept: [] as string[], looked: [] as string[], changes: 0 };
+  const state = { open: start, kept: [] as string[], looked: [] as string[], changes: 0, carried: [] as string[][] };
   const to: Replacing = {
     fingerprintOf: async (bytes) => String.fromCharCode(bytes[0]).repeat(64),
     read: async () => {
@@ -62,12 +62,17 @@ function world(
     refit: async (placed) => (options.refit ? options.refit(placed) : { ...placed, at: [placed.at[0] - 5, placed.at[1]] }),
     features: async (_part, placed) => {
       if (options.meanwhile) state.open = options.meanwhile(state.open);
-      return { shapes: newShapes().map((s) => ({ ...s, feature: { ...s.feature, model: placed.id } })), notes: ["A round hole 5 mm wide at (87.5, 72.5) lies closed inside the part: it is not reached."], unreached: 12 };
+      return { shapes: (options.shapes ?? newShapes)().map((s) => ({ ...s, feature: { ...s.feature, model: placed.id } })), notes: ["A round hole 5 mm wide at (87.5, 72.5) lies closed inside the part: it is not reached."], unreached: 12 };
     },
     match: async (old, found) => (options.matches as (number | null)[]) ?? old.map((o) => {
       const j = found.findIndex((f) => f.feature.key === o.feature.key);
       return j < 0 ? null : j;
     }),
+    // As the core: by key, else the new area at the same floor.
+    carryLevels: async (picked, old, found) => {
+      state.carried.push(picked);
+      return picked.map((key) => (found.some((a) => a.key === key) ? key : (found.find((a) => a.floor === old.find((o) => o.key === key)?.floor)?.key ?? key)));
+    },
     project: () => state.open,
     change: async (update) => {
       const next = update(state.open);
@@ -219,6 +224,55 @@ describe("a new version of a part's file", () => {
     const results = await Promise.all([a, b]);
     expect(results.map((r) => r.how).sort()).toEqual(["dropped", "replaced"]);
     expect(one.state.changes).toBe(1);
+  });
+});
+
+describe("the levels a step picks of the part's outline, through a new version of the file", () => {
+  const area = (key: string, floor: number, outer: Ring) => ({ key, outer, floor, top: 12 });
+  const withAreas = (shapes: FoundShape[], areas: ReturnType<typeof area>[]): FoundShape[] =>
+    shapes.map((s) => (s.feature.kind === "outline" ? { ...s, feature: { ...s.feature, areas } } : s));
+  /** The project with the outline's two levels, and a pocket on the outline that picks the lower one. */
+  function levelled(): Project {
+    const start = opened();
+    const design = withFeatures(start.design!, 1, withAreas(oldShapes(), [area("area@high", 9, square(20, 30, 60, 90)), area("area@low", 5, square(60, 30, 100, 90))]), start.steps);
+    const blank = newStep("pocket", [], [], start.setup);
+    const onOutline = { ...blank, id: "levels", regionIds: [1], task: { ...blank.task, fromModel: { levels: { "1": ["area@low"] } } } } as Step;
+    return { ...start, design, steps: [...start.steps, onOutline] };
+  }
+  const levelsOf = (project: Project) => (project.steps.find((j) => j.id === "levels")!.task as { fromModel?: { levels?: unknown } }).fromModel?.levels;
+
+  it("keeps a level the new file has by its key", async () => {
+    const { to, state } = world(levelled(), { shapes: () => withAreas(newShapes(), [area("area@high", 9, square(20, 30, 60, 90)), area("area@low", 5, square(60, 30, 100, 90))]) });
+    expect((await replaceModel(file(), 1, to)).how).toBe("replaced");
+    expect(levelsOf(state.open)).toEqual({ "1": ["area@low"] });
+  });
+
+  it("carries a level to the new key the core matches it to, and keeps one it does not find, lost", async () => {
+    const { to, state } = world(levelled(), { shapes: () => withAreas(newShapes(), [area("area@high", 9, square(20, 30, 60, 90)), area("area@low2", 5, square(60, 30, 100, 90))]) });
+    await replaceModel(file(), 1, to);
+    expect(state.carried).toEqual([["area@high"], ["area@low"]]);
+    expect(levelsOf(state.open)).toEqual({ "1": ["area@low2"] });
+
+    const { to: again, state: there } = world(levelled(), { shapes: () => withAreas(newShapes(), [area("area@high", 9, square(20, 30, 60, 90)), area("area@deep", 3, square(60, 30, 100, 90))]) });
+    await replaceModel(file(), 1, again);
+    expect(levelsOf(there.open)).toEqual({ "1": ["area@low"] });
+  });
+
+  it("carries the levels picked when the change is made, not those picked when the file was brought", async () => {
+    // While the file is read, the pocket is changed to pick the higher level instead.
+    const meanwhile = (p: Project): Project => ({
+      ...p,
+      steps: p.steps.map((j) => (j.id === "levels" ? ({ ...j, task: { ...j.task, fromModel: { levels: { "1": ["area@high"] } } } } as Step) : j)),
+    });
+    const { to, state } = world(levelled(), { meanwhile, shapes: () => withAreas(newShapes(), [area("area@high2", 9, square(20, 30, 60, 90)), area("area@low2", 5, square(60, 30, 100, 90))]) });
+    expect((await replaceModel(file(), 1, to)).how).toBe("replaced");
+    expect(levelsOf(state.open)).toEqual({ "1": ["area@high2"] });
+  });
+
+  it("asks nothing of the core for a part without levels", async () => {
+    const { to, state } = world(opened());
+    await replaceModel(file(), 1, to);
+    expect(state.carried).toEqual([]);
   });
 });
 

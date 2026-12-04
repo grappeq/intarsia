@@ -474,6 +474,8 @@ in its colour.
 - The number on a layer's line is how many shapes it holds, and is blue when some of the
   selection is on it. Click it to select them all: the quick way to make an inlay or an
   operation from a whole layer.
+- A double click on a layer's line does the same; on a part's line it selects the part
+  whole, with all its levels, or while the drawing is edited, the part alone.
 - The eye hides a layer. A hidden layer's shapes cannot be picked, but the inlays and
   operations that use them cut them all the same, and say how many of their shapes are
   hidden.
@@ -483,7 +485,8 @@ in its colour.
 The rest is there while the drawing is edited:
 
 - **+** adds a layer above the one that is drawn on. Click a layer's name to draw on it:
-  new shapes go there. Double-click the name, or press F2 on it, to rename it.
+  new shapes go there. Press F2 on the name, or the button beside it with the text
+  cursor, to rename it.
 - Drag a layer by its grip, or press the up or down arrow on the grip, to put it higher
   or lower.
 - The lock keeps a layer's shapes from being selected, moved or deleted while editing.
@@ -679,7 +682,8 @@ then choose the operation. They are listed with the inlays, and each has a panel
 A shape is one wood, so it belongs to one inlay at most. Operations are not bound by that:
 they use any shapes, also those of an inlay or of another operation. Clicking a shape that
 has an inlay opens the inlay; Shift-click selects it instead. With an operation open, any
-click adds a shape to it or takes it away.
+click adds a shape to it or takes it away. With none open, a click on empty stock clears
+what is picked, and a drag moves the view.
 
 - **Pocket**: clears the shapes to a flat floor, at the depth given, with one end mill or
   several in order. Inside corners are rounded to the smallest; what is really cut is drawn
@@ -807,7 +811,8 @@ on the window, or choose it where drawings are added. It is stood on its thinnes
 the middle of the stock, on the bottom. The part brings its **shapes**, worked out from
 the model, on a layer of its own named after it: the outline, each way right through and
 each round hole as a shape of its own, and its bevelled or rounded edges. The outline
-keeps the part's areas at flat heights: they are not shapes of their own. The shapes go
+keeps the part's areas at flat heights, its **levels**: they are not shapes of their own,
+but a pocket can take them one by one. The shapes go
 with the part and cannot be changed one by one. **Add a part…**, at the head of **3D models**, brings another STEP file.
 
 #### Placing a part
@@ -857,13 +862,37 @@ how many shapes it has, its marks and what the stock came to for it. In **Layers
 part's row is the part: hide or show it there, and in Edit a click on its name selects it,
 showing it first where it is hidden.
 
-Click a part's shapes into a pocket, a contour, a chamfer or a drilling, or select them
+#### Picking what to cut
+
+Under **Pick shapes** the drawing opens in 3D while it holds a part. Point at a surface of
+the part: it lights, and a line beside it says what a click takes.
+
+- A flat floor, or a wall or a rounding that rises from it: that **level** of the part.
+- The outside wall: the whole part, by its outline.
+- A hole's wall, floor or point: the hole. A bevelled or rounded edge: the edge.
+- The top at the stock's surface, the underside, a face that looks down, or a slope that no
+  step cuts: nothing. The line says why.
+
+Shift adds to what is picked, Ctrl takes away, and a click on nothing clears it; a drag
+only moves the view. A double click on the part, or on its line in **Layers**, takes it
+whole, with all its levels. The **3D** button switches to the flat drawing, and this
+browser keeps it so until you switch back. In the drawing the levels lie over the
+outline, each deeper one on top of the one round it: click one to pick it, or the outline's line for the whole
+part. Pointing at a row of a step's card lights its shape or level in both.
+
+Only a pocket takes levels. With a contour, a chamfer or a drilling open, a level is the
+whole part.
+
+Click a part's surfaces into a pocket, a contour, a chamfer or a drilling, or pick them
 and choose the operation: the step then takes its **depths from the part**. Each shape
 is cut from its own top to its own floor, and there is no depth or start to type. The
 panel shows a row to a shape, from where to where it is cut, in mm below the surface:
 
 - for a pocket on the outline, from the top of its highest level to its deepest floor:
-  it clears all the wood above the part, level by level, and never below its surface;
+  it clears all the wood above the part, level by level, and never below its surface.
+  With some levels picked, it clears those alone, each listed under the outline, and leaves
+  the others standing. A level picked without the level round it is cleared from the
+  stock's surface, unless a step before it clears that level;
 - "6 to 11 mm"; the outline of a contour and the ways through go down to the part's bottom, which is
   "through" where the part stands on the stock's bottom, and a depth where it is lifted
   off it. A contour leaves its tabs on what it cuts right through;
@@ -896,7 +925,9 @@ later. Nothing is left on the outline or the ways through: they go to the part's
 A chamfer leaves nothing, and has no such field. A pocket on the outline has a
 **Margin**, 6 mm unless you change it: a ring that wide round the outline is cleared too,
 down to the part's lowest level open to the side, so that the tool runs on past the open
-edges into the waste. Make it at least the tool's radius, or the file says the tool
+edges into the waste. With some levels picked, the ring is cleared only within the
+margin of where a picked level runs out to the outline, down to the deepest such level;
+there is none where no picked level runs out to it. Make it at least the tool's radius, or the file says the tool
 leaves wood where the open edges meet the walls. 0 keeps the tool within the outline, as
 where another part or a clamp lies beside it. The pocket keeps off the other parts, and the ring
 within the stock. A contour's tool list offers to show only
@@ -905,7 +936,7 @@ an end mill: a V-bit does not cut through, and the panel says so.
 
 A shape inside another starts on that one's floor. Cut the one round it first, in the same
 step or one before it: the file says what has to be gone before it runs. Choose the
-outline for a pocket, which clears the part's levels, and the outline and the ways through
+outline for a pocket, which clears the part's levels, or only the levels to be cleared, and the outline and the ways through
 for a contour right through, with tabs, which frees the part. Round holes are for a
 drilling.
 
@@ -914,6 +945,13 @@ the whole outline. A pocket that held only some levels, say only a counterbore, 
 clears every level above the part, and a second such pocket on the same part, after it,
 finds nothing left to cut. Its margin is as far as its own open areas ran into the waste,
 or 0 where it held none open.
+
+A project from before levels could be picked takes them as the whole part until the
+part's STEP file is read, which needs the file at hand, as the 3D view does: the levels
+are then named, with nothing else changed, and can be picked one by one. A pocket keeps the levels it picked
+when the part is moved, turned or lifted, and when it gets a new version of its file. A
+level the new file has not is **lost**: its row says "Level lost", it is cut by nothing,
+and the file says so. Take it out with the button on its row, or pick another.
 
 What is refused, with a line at the top:
 

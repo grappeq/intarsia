@@ -283,7 +283,7 @@ export const HELP = {
   },
   fromModel: {
     title: "Depths from the part",
-    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A Pocket on the outline clears all the wood above the part, level by level, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
+    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A Pocket on the outline clears all the wood above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
   },
   leaveAbove: {
     title: "Leave above the floors",
@@ -291,7 +291,7 @@ export const HELP = {
   },
   margin: {
     title: "Margin",
-    text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
+    text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, or with some levels picked, beside those of them open to the side, down to the lowest, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
   },
   facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the wood proud." },
   byHand: { title: "A step done by hand", text: "Its place in the list is what counts: the steps below it find the stock as this one leaves it. Drag it in the list to move it." },

@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Feature, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -66,6 +66,11 @@ export interface CoreApi {
    * `modelFeaturesNoted` gave for the new file. Slice 3.7: the core's `matchFeatures`.
    */
   matchFeatures(old: { outer: Ring; holes: Ring[]; feature: Feature }[], found: FoundShape[]): (number | null)[];
+  /**
+   * The keys of an outline's new areas, `found`, that the levels `picked` of its old areas, `old`, are: by key, else by the same
+   * floor and enough of the same place; a key no new area is stays, lost. The core's `carriedLevels`.
+   */
+  carriedLevels(picked: string[], old: FlatArea[], found: FlatArea[]): string[];
   /** The tools, materials and profiles the app can start a tool list with. */
   starterLibrary(): ToolLibrary;
   /** Reads a tool-library file of any supported format version. */
