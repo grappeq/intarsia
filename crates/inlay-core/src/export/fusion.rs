@@ -14,7 +14,7 @@ const PLACEHOLDER_FLUTE_FACTOR: f64 = 3.0;
 /// Overall length when unknown: the shoulder and this much, mm.
 const PLACEHOLDER_STICK_OUT: f64 = 20.0;
 /// Degrees. Required by the schema; Fusion's usual default, for a material
-/// the library gives no ramp angle of its own.
+/// that has no ramp angle in the library and no built-in one.
 const RAMP_ANGLE: f64 = 2.0;
 
 /// A piece of JSON whose maps keep the order they are built in.
@@ -231,6 +231,7 @@ fn preset(spec: &Spec, entry: &Entry, row: &Row, dc: f64, flutes: i64, kind: &st
     let ramp = spec
         .material(row.material)
         .and_then(|m| m.ramp_angle)
+        .or_else(|| crate::tools::default_ramp_angle(row.material))
         .unwrap_or(RAMP_ANGLE);
     map.extend([
         ("n_ramp", J::Int(i64::from(row.rpm))),
@@ -496,7 +497,8 @@ mod tests {
     }
 
     /// Each preset ramps at its material's angle where the library gives
-    /// one, else at Fusion's usual 2 degrees.
+    /// one, else at the built-in angle of the material, else at Fusion's
+    /// usual 2 degrees.
     #[test]
     fn a_preset_ramps_at_its_materials_angle() {
         let mut library = crate::tools::fixtures::full_library();
@@ -510,15 +512,51 @@ mod tests {
                 .filter_map(|p| Some((p["name"].as_str()?.to_string(), p.get("ramp-angle")?.as_f64()?)))
                 .collect()
         };
+        let angle = |ramps: &[(String, f64)], name: &str| -> Vec<f64> {
+            ramps.iter().filter(|(n, _)| n.starts_with(name)).map(|(_, a)| *a).collect()
+        };
+        // No angle in the library: the built-in one of each material.
         let before = ramps(&library);
-        assert!(before.iter().all(|(_, angle)| *angle == 2.0), "{before:?}");
-        library.materials[0].ramp_angle = Some(1.5);
+        assert_eq!(angle(&before, "Hardwood"), [5.0], "{before:?}");
+        assert_eq!(angle(&before, "Aluminum"), [2.0], "{before:?}");
+        // The library's own angle wins.
+        let aluminum = library.materials.iter().position(|m| m.key.key() == "aluminum").unwrap();
+        library.materials[aluminum].ramp_angle = Some(1.5);
         let after = ramps(&library);
-        let (aluminum, other): (Vec<_>, Vec<_>) = after.iter().partition(|(name, _)| name.starts_with("Aluminum"));
-        assert!(!aluminum.is_empty() && !other.is_empty(), "{after:?}");
-        assert!(aluminum.iter().all(|(_, angle)| *angle == 1.5), "{after:?}");
-        assert!(other.iter().all(|(_, angle)| *angle == 2.0), "{after:?}");
+        assert_eq!(angle(&after, "Aluminum"), [1.5], "{after:?}");
+        assert_eq!(angle(&after, "Hardwood"), [5.0], "{after:?}");
         assert!(build_fusion(&library).library.contains("\"ramp-angle\": 1.5,"));
+        // A material of the user's own that has an entry and no angle ramps at
+        // 2 too.
+        let mut made = library.clone();
+        made.materials.push(crate::tools::MaterialInfo {
+            key: crate::tools::Material::new("oak"),
+            label: Some("Oak".into()),
+            feeds_as: Some(crate::tools::Material::HARDWOOD),
+            ramp_angle: None,
+            cam: None,
+            studio: Vec::new(),
+        });
+        for tool in &mut made.tools {
+            for row in &mut tool.cutting {
+                if row.material.key() == "hardwood" {
+                    row.material = crate::tools::Material::new("oak");
+                }
+            }
+        }
+        let oak = ramps(&made);
+        assert_eq!(angle(&oak, "Oak"), [2.0], "{oak:?}");
+        // A material with neither ramps at Fusion's 2 degrees.
+        for tool in &mut library.tools {
+            for row in &mut tool.cutting {
+                if row.material.key() == "hardwood" {
+                    row.material = crate::tools::Material::new("oak");
+                }
+            }
+        }
+        let oak = ramps(&library);
+        assert!(oak.iter().any(|(_, a)| *a == 2.0), "{oak:?}");
+        assert!(!oak.iter().any(|(_, a)| *a == 5.0), "{oak:?}");
     }
 
     #[test]

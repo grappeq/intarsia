@@ -2,6 +2,7 @@
 
 import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
+import { withLevels, type Levels } from "../model/levels";
 import { linesOf, shapesFor } from "./arrange";
 import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
@@ -127,7 +128,7 @@ export function smallestSaid(project: Pick<Project, "check">): number {
 }
 
 export function newProject(name = "Untitled inlay"): Project {
-  return { id: newId(), name, design: null, steps: [], tools: [], base: { thickness: 18, material: "hardwood" }, machine: DEFAULT_MACHINE, setup: DEFAULT_SETUP };
+  return { id: newId(), name, design: null, steps: [], tools: [], base: { thickness: 18, material: "hardwood" }, machine: DEFAULT_MACHINE, setup: DEFAULT_SETUP, rampDefaults: true };
 }
 
 /** The name a copy of a project gets: the first of "X copy", "X copy 2", … that no project in `taken` has. */
@@ -1712,8 +1713,10 @@ export function stepSummary(step: Step, design: Design | null = null): string {
 
 /**
  * A new step of a type on the shapes selected, as the panel makes it before its tools are chosen: open lines go into a contour
- * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused.
+ * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused. A Pocket takes the
+ * levels selected of a part's outline, `levels`; any other step takes the part whole.
  */
-export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup): Chosen {
-  return withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup), design);
+export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, levels: Levels = {}): Chosen {
+  const chosen = withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup), design);
+  return "step" in chosen && chosen.step.task.type === "pocket" ? { step: withLevels(chosen.step, levels) } : chosen;
 }

@@ -27,6 +27,7 @@ import type {
   Task,
   Tool,
   ToolKind,
+  ToolLists,
 } from "../core/types";
 import { buildBegins, builtByOutput, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
 import { changedCuts, changedSinceBuilt } from "../model/built";
@@ -47,7 +48,7 @@ import {
 } from "../state/arrange";
 import { activeLayerOf } from "../state/layers";
 import { OFFSET_MOST, offsetAreas, offsetDelta, offsetLayer, offsetOutcome, offsetRefusal } from "../state/offset";
-import { stepRamps } from "../state/ramp";
+import { MOST_RAMP_ANGLE, cutMaterials, defaultRampAngle, libraryRampAngle, rampAngleChanged, rampAngleOf, stepRamps, withRampAngles } from "../state/ramp";
 import {
   DEFAULT_SETUP,
   DEFAULT_STOP_PAST,
@@ -66,6 +67,7 @@ import {
   contourAsSaid,
   feedMaterial,
   isAdaptive,
+  isBuiltInMaterial,
   materialLabel,
   today,
   displayName,
@@ -120,6 +122,7 @@ import { replaceModel } from "../model/replace";
 import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel, stoodOn, turnedTo, withModel } from "../model/place";
 import { rewriteShapes } from "../model/rewrite";
 import { canTie, isTied, MARGIN, shapeKinds, takesMargin, tieOf, vbitProblem, withShapesChosen } from "../model/tie";
+import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf } from "../model/levels";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
@@ -269,6 +272,28 @@ function shapeDepths(feature: NonNullable<DesignRegion["feature"]>, thickness: n
   };
 }
 
+/**
+ * The levels of a part's outline that a Pocket can pick one by one, the highest floor first: each by its key, from and to as a
+ * shape's, open to the side or not, and in a few words. Of an outline whose levels have no keys yet, why they cannot be picked.
+ */
+function outlineLevels(r: DesignRegion, thickness: number) {
+  const feature = r.feature;
+  if (!feature || feature.kind !== "outline" || feature.lost) return {};
+  if ((feature.areas ?? []).some((area) => !area.key))
+    return { levelsNote: "Its levels cannot be picked one by one until the part's STEP file is read again: ask the user to open the project with the file at hand." };
+  const levels = levelsOf(r);
+  if (levels.length === 0) return {};
+  return {
+    levels: levels.map((area) => ({
+      key: area.key!,
+      from: r3(Math.max(0, thickness - (area.top ?? thickness))),
+      to: area.floor <= 1e-6 ? ("through" as const) : r3(thickness - area.floor),
+      open: area.open === true,
+      label: `${levelWords(area, thickness)}${area.open ? ", open to the side" : ""}`,
+    })),
+  };
+}
+
 function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: number) {
   const [x0, y0, x1, y1] = boxOf(r.outer);
   return {
@@ -288,6 +313,7 @@ function describeShape(r: DesignRegion, owners: Map<number, Step>, thickness?: n
           ...(r.feature.open !== undefined ? { openMargin: r3(r.feature.open) } : {}),
           // The outline's areas at flat heights, which a Pocket on it clears: how many, not their points.
           ...(r.feature.areas?.length ? { areas: r.feature.areas.length } : {}),
+          ...(thickness !== undefined ? outlineLevels(r, thickness) : {}),
           ...(r.feature.hole ? { hole: rounded(r.feature.hole) } : {}),
           // The file's numbers, a bevel's angle off upright among them, with the included angle of the V-bit that cuts it beside.
           ...(r.feature.edge ? { edge: { ...rounded(r.feature.edge), ...(bitAngle(r.feature.edge) !== undefined ? { vBitAngle: r3(bitAngle(r.feature.edge)!) } : {}) } } : {}),
@@ -448,13 +474,15 @@ function describeStep(step: Step, state: AppState) {
     ...(isInlay(task)
       ? { material: step.material, color: stepColor(step, project.steps) }
       : {}),
-    task,
+    task: taskSaid(task),
     // The clearances, tabs, ramp and finishing allowance its files are cut with: its own, or the project's where it has none.
     setup: rounded(stepSetup(step, project)),
     // The angle each of its files ramps at, and in what material: what setup.rampByMaterial and the project's rampAngles come to.
     ...(isByHand(task)
       ? {}
       : { ramps: stepRamps(step, project, stepSetup(step, project)).map((r) => ({ file: r.name, material: r.material, angle: r3(r.angle) })) }),
+    // Of a pocket on a part's outline, the levels it clears, by outline: an outline not named is cleared whole.
+    ...(tieOf(step)?.levels ? { levels: tieOf(step)!.levels } : {}),
     ...(step.rowProfiles ? { rowProfiles: step.rowProfiles } : {}),
     ...(step.cutOverrides ? { cutOverrides: step.cutOverrides } : {}),
     ...(step.cutOutToolId ? { cutOutToolId: step.cutOutToolId } : {}),
@@ -473,8 +501,16 @@ function describeStep(step: Step, state: AppState) {
     /** What has to be chosen before its files can be made, or null. */
     missing:
       missingFor(step, project.design, (id) => resolveTool(id, state.tools, project)) ??
+      lostLevelsSaid(step, project.design) ??
       missingSettings(step, everyTool(state), state.lists, project),
   };
+}
+
+/** A step's settings as an agent is told them: the levels a pocket picks are said beside, as `levels`, and set so. */
+function taskSaid(task: Task): Task {
+  if (!canTie(task) || !task.fromModel?.levels) return task;
+  const { levels: _beside, ...fromModel } = task.fromModel;
+  return { ...task, fromModel } as Task;
 }
 
 const SHAPES_MOST = 400;
@@ -672,7 +708,7 @@ const SETTING_NOTES: Record<string, string> = {
   inlayId: "The inlay this step is done for. Set by forInlay.",
   leave: "How far above the surface the saw leaves the plug standing.",
   fromModel:
-    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of wood left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8 }. A pocket on the part\'s outline clears all the wood above the part, level by level, never below its surface. Set by choosing a model\'s shapes; null unties the step.',
+    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of wood left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8 }. A pocket on the part\'s outline clears all the wood above the part, level by level, never below its surface, or only the levels step_add\'s or step_update\'s levels names. Set by choosing a model\'s shapes; null unties the step.',
 };
 
 /** What each of a step's clearances and tabs is, its unit and what it does: the `setup` of a step, apart from its `task`. */
@@ -705,7 +741,7 @@ const SETUP_USES: Record<StepType, string> = {
 
 /** What `rampByMaterial` does, for the schema and step_settings. */
 const RAMP_BY_MATERIAL =
-  "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles the user set on materials in the tool list; a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps.";
+  "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles of the materials in the tool list (the user's own, or a built-in one by the material's key in a project made with them; materials_list says which); a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps; materials_list gives the angles of the materials, and material_ramp_set sets them when the user asks.";
 
 /** The schema of a step's `setup` as a command takes it: any of the clearances, each within the core's limits. */
 const SETUP_SCHEMA: Schema = {
@@ -760,6 +796,59 @@ function patchTask(task: Task, patch: Input): Task {
   return out as Task;
 }
 
+/** What step_add and step_update say of the levels they take. */
+const LEVELS_INPUT =
+  'Pocket on a part\'s outline: by the outline\'s shape id, the keys of the levels it clears, as project_get lists them under the outline, as { "13": ["area@…"] }. An empty list, or all of them, clears the part whole.';
+
+/**
+ * A step with the levels an agent named, `asked`, set on it, by outline: an empty list or all the outline's levels make it whole,
+ * and null makes every outline whole. Refused, with what to do instead, for any step but a pocket, for a shape not a part's outline
+ * among the step's, and for a key the outline has not.
+ */
+function withLevelsAsked(step: Step, asked: unknown, design: Project["design"]): Step {
+  const had = tieOf(step)?.levels ?? {};
+  if (asked === null) return withLevels(step, {});
+  if (step.task.type !== "pocket" && Object.keys(asked as Input).length > 0)
+    throw new CommandError("invalid_input", `levels are for a pocket on a part's outline: a ${STEP_LABELS[step.task.type].toLowerCase()} takes each shape whole. Leave levels out.`);
+  const levels: Record<string, string[]> = { ...had };
+  for (const [id, keys] of Object.entries(asked as Input)) {
+    const shape = Number(id);
+    const region = design?.regions.find((r) => r.id === shape);
+    if (!Number.isInteger(shape) || !region)
+      throw new CommandError("not_found", `levels names shape ${id}, which the drawing has not. project_get lists the shapes.`);
+    if (!Array.isArray(keys) || keys.some((key) => typeof key !== "string"))
+      throw new CommandError("invalid_input", `levels.${id} must be a list of level keys.`);
+    if (region.feature?.kind !== "outline" || region.feature.lost) {
+      const outline = design ? wholePartOf(design, shape) : null;
+      throw new CommandError(
+        "invalid_input",
+        outline === null
+          ? `Shape ${id} is not a part's outline: levels are picked on a part's outline only.`
+          : `Shape ${id} is not a part's outline: levels are picked on the outline, shape ${outline}, by the keys project_get lists under it.`,
+      );
+    }
+    if (!step.regionIds.includes(shape))
+      throw new CommandError("invalid_input", `Shape ${id} is not among the step's shapes: name it in shapeIds too.`);
+    if (!tieOf(step))
+      throw new CommandError("invalid_input", "This pocket is cut to its own numbers, and a level to the part's: tie it to the part first, with task.fromModel.");
+    const all = keysOf(region);
+    const named = [...new Set(keys as string[])];
+    if (all.length === 0 && named.length > 0)
+      throw new CommandError(
+        "invalid_input",
+        (region.feature.areas ?? []).some((area) => !area.key)
+          ? `Shape ${id}'s levels cannot be picked until the part's STEP file is read again: ask the user to open the project with the file at hand, or leave levels out to clear the part whole.`
+          : `Shape ${id} is a part of one level: leave levels out to clear it whole.`,
+      );
+    const unknown = named.filter((key) => !all.includes(key));
+    if (unknown.length > 0)
+      throw new CommandError("not_found", `Shape ${id} has no level ${unknown.map((key) => `"${key}"`).join(", ")}. Its levels: ${all.map((key) => `"${key}"`).join(", ")}.`);
+    if (named.length === 0 || named.length === all.length) delete levels[id];
+    else levels[id] = named;
+  }
+  return withLevels(step, levels);
+}
+
 /** What is said of a margin given to a step that clears nothing round a part. */
 const MARGIN_IS_A_POCKETS = "task.fromModel.margin is for a pocket on a part's outline.";
 
@@ -781,7 +870,8 @@ function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
       if (v === null || v === MARGIN) delete out.margin;
       else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MOST_MARGIN) out.margin = v;
       else throw new CommandError("invalid_input", `task.fromModel.margin must be a number from 0 to ${MOST_MARGIN}.`);
-    } else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave and margin.`);
+    } else if (key === "levels") throw new CommandError("invalid_input", "A pocket's levels are not a setting of task.fromModel: give them as levels, beside shapeIds.");
+    else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave and margin.`);
   }
   // Written before version 8 and read by the core no more.
   delete out.openEdges;
@@ -1008,7 +1098,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), its tools, `missing`: what must still be chosen before its files can be made, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -2035,7 +2125,7 @@ export const COMMANDS: Command[] = [
     name: "tools_list",
     title: "List the tools",
     description:
-      "The user's tools, each with its id, kind, sizes (mm) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys. `query` words must all appear in a tool's name, kind, group or coating.",
+      "The user's tools, each with its id, kind, sizes (mm) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
     inputSchema: object({
       query: { type: "string" },
       kind: { type: "string", enum: Object.keys(TOOL_KIND_LABELS) },
@@ -2416,6 +2506,159 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "materials_list",
+    title: "List the materials with their ramp angles",
+    description:
+      "Every material the tool list knows, the two woods and the user's own: its `key` (as tools_list's `materials` and a step's material give it), `label`, `builtIn`, and `rampAngle` where it has one (degrees from level; left out where it has none, and a step then ramps at its own rampAngle). A material has the user's own angle, or else a built-in one by its key (softwood, hardwood, epoxy_tooling and plastic 5, bakelite 4, pcb, carbon_fiber and synthetic_stone 3, aluminum, brass and copper 2, titanium 1): `rampAngleIs` says `own` or `default`. The user's angle is the one the library holds; the built-in one is never held in it. `cutByProject` is true for the materials the open project cuts: the stock's and each inlay's own wood. `projectUsesDefaults` is false for a project made before the built-in angles: there a material with no angle of the user's ramps at the step's rampAngle, not at its built-in one (project_get's ramps say what each step does). Changes nothing. material_ramp_set changes the angles.",
+    inputSchema: object({}),
+    readOnly: true,
+    run: async (_input, host) => {
+      await host.freshTools?.();
+      const state = host.state();
+      const cut = cutMaterials(state.project);
+      const materials = allMaterials(state.lists).map((m) => {
+        const angle = rampAngleOf(state.lists, m.value);
+        return {
+          key: m.value,
+          label: m.label,
+          builtIn: isBuiltInMaterial(m.value),
+          ...(angle ? { rampAngle: angle.angle, rampAngleIs: angle.own ? "own" : "default" } : {}),
+          cutByProject: cut.includes(m.value),
+        };
+      });
+      return {
+        count: materials.length,
+        projectUsesDefaults: state.project.rampDefaults === true,
+        materials,
+      };
+    },
+  },
+  {
+    name: "material_ramp_set",
+    title: "Set the ramp angles of materials",
+    description:
+      "Sets the ramp angle of several materials at once, as the Ramp column of Settings, Materials does: `angles` maps a material key (from materials_list) to degrees from level, 0 to 45, or to null to take the user's angle away. 0 plunges straight down. A number makes the angle the user's own even where it equals the built-in one (it then stays whatever the built-in table says); null takes the user's own angle away, and a material with a built-in angle has that again. A number equal to the user's own angle already there, or null where there is none, changes nothing. These are the user's own numbers, so call it only when the user asks for them, and the page asks the user to allow the change before it is made, naming each one; the answer says when they did not. It only has effect on steps with setup.rampByMaterial on: a step ramps each file at the angle of the material it cuts, and at its own rampAngle where the material has none. In a project made before the built-in angles (materials_list's projectUsesDefaults false) a material with no angle of the user's ramps at the step's rampAngle, whatever built-in angle is shown for it. The open project's copies of the angles of the materials it cuts follow, as they do in the page. The page marks the files made before as out of date only where the project's copies of the angles change, that is, for a material the project cuts (materials_list's cutByProject); then build again. An angle for a material it does not cut is kept in the library and leaves its files as they are. The answer gives `before` and `after`, the materials that changed, each as {key, label, rampAngle, rampAngleIs} with rampAngle a number or null for none (materials_list leaves it out instead) and rampAngleIs `own` or `default` (left out for none); `unchanged` lists the keys that already had what was asked, and they are not shown to the user; `projectUsesDefaults` is as in materials_list. With nothing to change it answers `unchanged: true`, `materials` and `projectUsesDefaults`. With dryRun, answers what would change without asking or changing anything.",
+    inputSchema: object(
+      {
+        angles: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "Material key to degrees from level (0 to 45), or null for the built-in angle, or none (the user's own angle taken away). For example {\"oak\": 8, \"brass\": 2, \"zinc\": null}.",
+        },
+        dryRun: { type: "boolean" },
+      },
+      ["angles"],
+    ),
+    run: async (input, host) => {
+      await host.freshTools?.();
+      const state = host.state();
+      const asked = input.angles as Record<string, unknown>;
+      const keys = Object.keys(asked);
+      if (keys.length === 0)
+        throw new CommandError("invalid_input", "angles names nothing to change.");
+      const known = allMaterials(state.lists).map((m) => m.value);
+      const unknown = keys.filter((k) => !known.includes(k));
+      if (unknown.length > 0)
+        throw new CommandError(
+          "invalid_input",
+          `There is no material ${unknown.map((k) => `"${k}"`).join(", ")}. The materials are: ${known.join(", ")}.`,
+        );
+      const angles: Record<string, number | null> = {};
+      for (const key of keys) {
+        const v = asked[key];
+        if (v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > MOST_RAMP_ANGLE))
+          throw new CommandError(
+            "invalid_input",
+            `The ramp angle of "${key}" must be a number of degrees from 0 to ${MOST_RAMP_ANGLE}, or null for the built-in angle or none; got ${JSON.stringify(v)}.`,
+          );
+        angles[key] = v;
+      }
+      type Angle = { angle: number; own: boolean } | undefined;
+      const shows = (a: Angle, other?: Angle) =>
+        a === undefined
+          ? "none"
+          : `${a.angle}°${a.own ? (other?.angle === a.angle && !other.own ? " (your own)" : "") : " (default)"}`;
+      const entry = (lists: ToolLists, k: string, a: Angle) => ({
+        key: k,
+        label: materialLabel(k, lists),
+        rampAngle: a?.angle ?? null,
+        ...(a ? { rampAngleIs: a.own ? "own" : "default" } : {}),
+      });
+      const usesDefaults = state.project.rampDefaults === true;
+      const now = (lists: ToolLists, k: string) => entry(lists, k, rampAngleOf(lists, k));
+      // What a key comes to once the angle asked for is set: a number is the user's own, equal to the built-in one or not; null leaves the built-in one, or none.
+      const wanted = (k: string): Angle => {
+        const v = angles[k];
+        if (v === null) {
+          const built = defaultRampAngle(k);
+          return built === undefined ? undefined : { angle: built, own: false };
+        }
+        return { angle: v, own: true };
+      };
+      // As the Ramp column decides: against the user's own angle, not the one in force.
+      const differs = keys.filter((k) => rampAngleChanged(libraryRampAngle(state.lists, k), angles[k]));
+      if (differs.length === 0)
+        return { unchanged: true, materials: keys.map((k) => now(state.lists, k)), projectUsesDefaults: usesDefaults };
+      const already = keys.filter((k) => !differs.includes(k));
+      const before = differs.map((k) => now(state.lists, k));
+      const after = differs.map((k) => entry(state.lists, k, wanted(k)));
+      const unchanged = { projectUsesDefaults: usesDefaults, ...(already.length > 0 ? { unchanged: already } : {}) };
+      if (input.dryRun) return { dryRun: true, before, after, ...unchanged };
+      const change = differs
+        .map(
+          (k) =>
+            `${materialLabel(k, state.lists)}: ${shows(rampAngleOf(state.lists, k))} → ${shows(wanted(k), rampAngleOf(state.lists, k))}`,
+        )
+        .join("\n");
+      if (
+        !confirm(
+          `An AI agent asks to change the ramp angles of materials:\n\n${change}\n\nAllow it?`,
+        )
+      ) {
+        throw new CommandError(
+          "failed",
+          "The user did not allow the change. Nothing was changed.",
+        );
+      }
+      // The library may have been changed elsewhere while the user was asked: what they allowed was a change from `before`.
+      await host.freshTools?.();
+      const fresh = host.state();
+      if (
+        JSON.stringify(differs.map((k) => now(fresh.lists, k))) !==
+        JSON.stringify(before)
+      ) {
+        throw new CommandError(
+          "failed",
+          `Nothing was changed: the angles were changed somewhere else while the user was asked. They are now: ${JSON.stringify(differs.map((k) => now(fresh.lists, k)))}. Read them again with materials_list.`,
+        );
+      }
+      // The path of the Ramp column: the whole list is set, so the project's copies follow as they do there.
+      const set: Record<string, number | null> = {};
+      for (const k of differs) set[k] = angles[k];
+      await host.apply({
+        type: "setTools",
+        tools: fresh.tools,
+        lists: {
+          ...fresh.lists,
+          materials: withRampAngles(fresh.lists.materials ?? [], set),
+        },
+      });
+      await host.toolsSaved?.();
+      const kept = host.state().lists;
+      if (
+        JSON.stringify(differs.map((k) => now(kept, k))) !==
+        JSON.stringify(after)
+      ) {
+        throw new CommandError(
+          "failed",
+          `The change was not kept: the angles were changed somewhere else at the same moment, and the change made there was kept. They are now: ${JSON.stringify(differs.map((k) => now(kept, k)))}. Read them again with materials_list.`,
+        );
+      }
+      return { before, after: differs.map((k) => now(kept, k)), ...unchanged };
+    },
+  },
+  {
     name: "step_settings",
     title: "The settings of each type of step",
     description:
@@ -2457,7 +2700,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -2484,6 +2727,10 @@ export const COMMANDS: Command[] = [
         task: {
           type: "object",
           description: "Settings to set over the defaults.",
+        },
+        levels: {
+          type: "object",
+          description: LEVELS_INPUT,
         },
         setup: SETUP_SCHEMA,
         after: {
@@ -2607,7 +2854,7 @@ export const COMMANDS: Command[] = [
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -2616,6 +2863,11 @@ export const COMMANDS: Command[] = [
         material: { type: "string" },
         color: { type: "string" },
         task: { type: "object" },
+        levels: {
+          type: "object",
+          nullable: true,
+          description: `${LEVELS_INPUT} An outline not named keeps the levels it has.`,
+        },
         setup: SETUP_SCHEMA,
         rowProfiles: { type: "object", nullable: true },
         cutOverrides: { type: "object", nullable: true },
@@ -3138,7 +3390,8 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     // By the rule of a click: a step made before steps were tied, on a part's shapes and untied, stays untied.
     const chosen = withShapesChosen(out, state.project.design, added ? undefined : step);
     if ("refused" in chosen) throw new CommandError("invalid_input", chosen.refused);
-    out = chosen.step;
+    // The levels of an outline taken out go with it.
+    out = withLevels(chosen.step, tieOf(chosen.step)?.levels ?? {});
   }
   if (input.material !== undefined) {
     if (!allMaterials(state.lists).some((m) => m.value === input.material)) {
@@ -3190,6 +3443,7 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
         state.project.base.thickness,
       );
   }
+  if (input.levels !== undefined) out = withLevelsAsked(out, input.levels, state.project.design);
   // A V-bit does not cut right through, and a tied contour has no depth to give it.
   if (out.task.type === "contour") {
     const vbit = vbitProblem(out, state.project.design, typeof out.task.toolId === "string" ? resolveTool(out.task.toolId, state.tools, state.project) : undefined);

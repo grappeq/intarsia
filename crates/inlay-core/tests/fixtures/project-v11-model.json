@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 10,
+  "formatVersion": 11,
   "kind": "project",
   "project": {
     "base": {
@@ -10,6 +10,41 @@
     "design": {
       "height": 100.0,
       "mirror": false,
+      "models": [
+        {
+          "at": [
+            5.0,
+            4.0
+          ],
+          "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "id": 1,
+          "name": "bracket.step",
+          "size": [
+            40.0,
+            20.0,
+            6.0
+          ],
+          "up": "-y"
+        },
+        {
+          "at": [
+            50.0,
+            4.0
+          ],
+          "body": 1,
+          "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "id": 2,
+          "lift": 1.5,
+          "name": "bracket \"B\".step",
+          "size": [
+            40.0,
+            20.0,
+            6.0
+          ],
+          "turn": 90.0,
+          "up": "+x"
+        }
+      ],
       "regions": [
         {
           "color": "#000000",
@@ -89,10 +124,6 @@
       ]
     },
     "name": "Coaster",
-    "rampAngles": {
-      "brass": 1.5,
-      "hardwood": 7.5
-    },
     "setup": {
       "cutOutBorder": 5.0,
       "finishAllowance": 0.1,
@@ -137,19 +168,6 @@
         "regionIds": [
           1
         ],
-        "setup": {
-          "cutOutBorder": 5.0,
-          "finishAllowance": 0.1,
-          "insertFitExtra": 0.5,
-          "plungeClearance": 1.0,
-          "rampAngle": 3.0,
-          "rampByMaterial": false,
-          "safeHeight": 5.0,
-          "tabSpacing": 40.0,
-          "tabThickness": 1.0,
-          "tabWidth": 4.0,
-          "throughCut": 0.2
-        },
         "task": {
           "allowance": 0.1,
           "clearingToolIds": [

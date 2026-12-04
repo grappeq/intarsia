@@ -3423,7 +3423,7 @@ radius beyond it, and nothing could keep it in.
   - The names are the task's, `stop` and `stopPast`, as the roadmap put them: `side` is a
     contour's word for which side of an outline, and a facing's area has no outline.
   - On the edge is the default, and neither field is written then: a file without them cuts
-    the same G-code, which the golden builds hold. The project file is version 10 (see
+    the same G-code, which the golden builds hold. The project file is version 11 (see
     below).
   - `stopPast` is more than 0 and at most 50 mm with `past`; 50 is far more than a clean
     edge needs and keeps a typo from sending the tool out over the machine. With the other
@@ -3433,7 +3433,7 @@ radius beyond it, and nothing could keep it in.
     width and the area's, and saying to let it stop on the edge or choose a smaller end mill.
   - Inside over a glued-in plug's blank is allowed: the blank's wall is left, and said.
 - **What a tester and a reviewer found**, mended:
-  - The project file is version 10 after all, by the rule in `formats.md`: an older app
+  - The project file is version 11 after all (main took 10 for the levels of an outline before this was merged), by the rule in `formats.md`: an older app
     would read a facing inside or past the edge without the fields and cut it on the edge, a
     radius beyond the area. The migration from 9 changes nothing; the raise is the constant,
     one migration, the four `project-v10*.json` fixtures, one paragraph of `formats.md` and

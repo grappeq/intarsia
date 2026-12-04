@@ -215,6 +215,13 @@ const ARRANGE_ICONS = {
       <path d="M11.6 5.2l3.2 3.2" />
     </>
   ),
+  // A name being typed: a field, and the text cursor in it.
+  rename: (
+    <>
+      <path d="M9.5 6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h5.5M15.5 6h.5a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 16 14h-.5" />
+      <path d="M12.5 3.5v13M10.5 3.5h4M10.5 16.5h4" />
+    </>
+  ),
   rectangle: <rect x="2.5" y="5" width="15" height="10" rx="1.5" fill="currentColor" fillOpacity="0.16" />,
   ellipse: <ellipse cx="10" cy="10" rx="7.5" ry="5.5" fill="currentColor" fillOpacity="0.16" />,
   polygon: <path d="M10 2.5l6.5 3.75v7.5L10 17.5l-6.5-3.75v-7.5z" fill="currentColor" fillOpacity="0.16" />,

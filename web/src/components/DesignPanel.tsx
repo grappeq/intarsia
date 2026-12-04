@@ -366,7 +366,7 @@ function woodOf(step: Step, steps: Step[]): string | undefined {
 }
 
 function StepsSection({ design }: { design: Design }) {
-  const { project, selection, tools, defaults } = useApp();
+  const { project, selection, selectedLevels, tools, defaults } = useApp();
   const dispatch = useDispatch();
   const owners = regionOwners(project.steps);
   // Those that can be picked: not the ones on a hidden layer.
@@ -380,7 +380,8 @@ function StepsSection({ design }: { design: Design }) {
   const create = (type: StepType) => {
     // Open lines go into a contour only.
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
-    const made = newStepOn(type, selection, design, project.steps, defaults);
+    // A Pocket takes the levels of a part that are selected.
+    const made = newStepOn(type, selection, design, project.steps, defaults, selectedLevels);
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     const step = made.step;
     // Where the tool list leaves no choice, make it.

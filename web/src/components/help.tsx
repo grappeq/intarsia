@@ -232,11 +232,11 @@ export const HELP = {
   plungeClearance: { title: "Plunge from", text: "The tool drops fast to this height above wood already cut, then goes down at the plunge feed.", picture: PLUNGE },
   rampAngle: {
     title: "Ramp angle",
-    text: "An end mill goes down into the material along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected. With By material on, this is the angle for a material that has none of its own.",
+    text: "An end mill goes down into the material along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected. With By material on, this is the angle for a material that has none of its own: in a project made before the built-in angles, that includes a built-in material with none of yours.",
     picture: RAMP,
   },
-  rampByMaterial: { title: "By material", text: "Each file ramps at the angle set for the material it cuts, under Settings, Materials: brass and aluminium 1 to 3°, wood 5 to 10°. Off, every file ramps at the ramp angle." },
-  materialRampAngle: { title: "Ramp angle", text: "How steeply an end mill goes down into this material, in degrees from level, 0 to 45. Blank for none: the setup's own ramp angle is used. Brass and aluminium 1 to 3°, wood 5 to 10°." },
+  rampByMaterial: { title: "By material", text: "Each file ramps at the angle set for the material it cuts, under Settings, Materials. Each material has a built-in angle until you give it one: wood 5°, aluminium, brass and copper 2°, titanium 1°. Off, every file ramps at the ramp angle." },
+  materialRampAngle: { title: "Ramp angle", text: "How steeply an end mill goes down into this material, in degrees from level, 0 to 45. The grey number is the built-in angle: a number you type replaces it, and blank brings it back. A material of your own has none until you give it one, and then the setup's own ramp angle is used. Projects made before the built-in angles keep ramping at the setup's angle." },
   finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },
   cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut." },
@@ -303,7 +303,7 @@ export const HELP = {
   },
   fromModel: {
     title: "Depths from the part",
-    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A Pocket on the outline clears all the wood above the part, level by level, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
+    text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A Pocket on the outline clears all the wood above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
   },
   leaveAbove: {
     title: "Leave above the floors",
@@ -311,7 +311,7 @@ export const HELP = {
   },
   margin: {
     title: "Margin",
-    text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
+    text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, or with some levels picked, beside those of them open to the side, down to the lowest, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
   },
   facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the wood proud." },
   facingStopPast: {

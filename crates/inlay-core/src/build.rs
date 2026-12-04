@@ -1498,7 +1498,7 @@ fn tied_bands(
             // The other parts stand where they stand: neither the areas nor
             // the ring go into them.
             let others = other_outlines(design, cut.shape);
-            let ring: Vec<Region> = if margin > 0.0 && areas.iter().any(|a| a.open) {
+            let mut ring: Vec<Region> = if margin > 0.0 && areas.iter().any(|a| a.open) {
                 offset(&own, margin)
                     .iter()
                     .flat_map(|r| difference(r, &own))
@@ -1507,6 +1507,16 @@ fn tied_bands(
             } else {
                 Vec::new()
             };
+            // Of some levels picked, the ring beside those open alone; the
+            // levels not picked are left as they stand, and the wood round
+            // them with them.
+            if tie.levels_of(cut.shape).is_some() && !ring.is_empty() {
+                ring = beside_open_edges(&ring, &own, &areas, margin);
+            }
+            let lost = crate::heights::lost_levels(step, cut.shape, feature);
+            if !lost.is_empty() {
+                warnings.push(crate::heights::lost_levels_said(cut.shape, lost.len()));
+            }
             let mut past = false;
             let mut left_out = false;
             let mut under_others = false;
@@ -1713,6 +1723,31 @@ fn add_to_bands(
             open: open_run.into_iter().collect(),
         }),
     }
+}
+
+/// How far past the outline an open area's edge is looked for, mm: more than
+/// the thinning of the area and of the outline, each written apart, leaves
+/// between them, and less than any wall the tool is to keep off.
+const OPEN_EDGE: f64 = 0.02;
+
+/// Of the ring of waste round a part's outline `own`, what lies beside the
+/// edges of the open `areas`, where they run out to the outline: within
+/// `margin` of where each crosses it. The ring beside a wall stays, as the
+/// wood above a level not cleared does.
+fn beside_open_edges(ring: &[Region], own: &[Region], areas: &[crate::heights::AreaCut], margin: f64) -> Vec<Region> {
+    let open: Vec<Region> = areas.iter().filter(|a| a.open).map(|a| a.region.clone()).collect();
+    let edges: Vec<Region> = offset(&open, OPEN_EDGE)
+        .iter()
+        .flat_map(|r| difference(r, own))
+        .collect();
+    if edges.is_empty() {
+        return Vec::new();
+    }
+    let near = offset(&edges, margin);
+    ring.iter()
+        .flat_map(|r| intersection(r, &near))
+        .filter(|r| r.area() > SLIVER_AREA)
+        .collect()
 }
 
 /// The outer edges of the outlines of every part in the drawing but the
@@ -7650,6 +7685,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         }
     }
@@ -17930,6 +17966,308 @@ pub(crate) mod tests {
             tie_of(&mut p, "p").margin = margin;
             assert_eq!(said(&p), Vec::<String>::new(), "{margin}");
         }
+    }
+
+    /// A plate 40 by 30 by 10 with a rebate from x = 30 on, its floor at 6,
+    /// open to three sides, and a closed pocket over 8 to 18 by 8 to 22,
+    /// its floor at 4. Of caps alone.
+    fn rebated_with_pocket() -> Vec<crate::model::Triangle> {
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down};
+        let mut part = Vec::new();
+        for [x0, y0, x1, y1] in [[0.0, 0.0, 30.0, 8.0], [0.0, 22.0, 30.0, 30.0], [0.0, 8.0, 8.0, 22.0], [18.0, 8.0, 30.0, 22.0]] {
+            part.extend(cap(&rect(x0, y0, x1, y1), 10.0));
+        }
+        part.extend(cap(&rect(8.0, 8.0, 18.0, 22.0), 4.0));
+        part.extend(cap(&rect(30.0, 0.0, 40.0, 30.0), 6.0));
+        part.extend(cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        part
+    }
+
+    /// [`rebated_with_pocket`] at (30, 30) in a stock as thick as it is
+    /// high, with a pocket on its outline and the part's map to check the
+    /// stock against: the project, the outline's id, the keys of the
+    /// rebate's level and the pocket's, and the maps.
+    fn rebated_pocketed() -> (Project, u32, String, String, crate::against::Maps) {
+        use crate::against::{Grid, Maps, ModelMap};
+        let part = rebated_with_pocket();
+        let (mut p, found) = with_features(&part, placing(0.0, [30.0, 30.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        let areas = &found[(outline - 100) as usize].feature.areas;
+        assert_eq!(areas.len(), 3, "{areas:#?}");
+        let key_at = |floor: f64| areas.iter().find(|a| (a.floor - floor).abs() < 1e-6).unwrap().key.clone();
+        let (rebate, pocket) = (key_at(6.0), key_at(4.0));
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+        let mut maps = Maps::default();
+        maps.keep(ModelMap::new(&part, &p.design.as_ref().unwrap().models[0], Grid::of(&p).unwrap(), 10.0).unwrap()).unwrap();
+        (p, outline, rebate, pocket, maps)
+    }
+
+    /// The step's levels picked on `outline`, with `margin`, built and
+    /// simulated, and checked against the part: nothing cut into it.
+    fn picked_preview(p: &mut Project, outline: u32, keys: &[&str], margin: f64, maps: &crate::against::Maps) -> Preview {
+        let tie = tie_of(p, "p");
+        tie.margin = margin;
+        tie.levels = if keys.is_empty() {
+            std::collections::BTreeMap::new()
+        } else {
+            [(outline, keys.iter().map(|k| k.to_string()).collect())].into()
+        };
+        p.validate().unwrap();
+        let preview = preview(p, "p", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, [], "{keys:?} {margin}");
+        let t = crate::timeline::timeline_with(p, &mut crate::timeline::Cache::default(), Some(maps)).unwrap();
+        assert_eq!(t.models[0].tied, None, "{keys:?} {margin}: the pocket cuts into the part");
+        preview
+    }
+
+    /// A pocket on the outline with one level picked clears that level
+    /// alone, down to its floor and no deeper; a closed level, with no ring
+    /// round the part whatever the margin. If this fails, a pocket picked
+    /// for one level clears the others, or the waste round the part.
+    #[test]
+    fn a_pocket_on_one_picked_level_clears_it_alone_to_its_floor() {
+        let (mut p, outline, rebate, pocket, maps) = rebated_pocketed();
+        let pocket_region = Region::new(square_ring(38.0, 38.0, 48.0, 52.0));
+        let rebate_region = Region::new(square_ring(60.0, 30.0, 70.0, 60.0));
+        for margin in [0.0, 6.0] {
+            let preview = picked_preview(&mut p, outline, &[&pocket], margin, &maps);
+            let inside = no_deeper_than(&preview, &[(pocket_region.clone(), 6.0)], 0.3);
+            assert!(inside > 50, "{inside}");
+            assert!((sampled(&preview, [43.0, 45.0]) + 6.0).abs() < 1e-3);
+            let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+            assert_eq!((cuts[0].start, cuts[0].depth), (0.0, Some(6.0)));
+        }
+        // The rebate alone, with no margin: it alone, to its floor 4 down.
+        let preview = picked_preview(&mut p, outline, &[&rebate], 0.0, &maps);
+        no_deeper_than(&preview, &[(rebate_region.clone(), 4.0)], 0.3);
+        assert!((sampled(&preview, [65.0, 45.0]) + 4.0).abs() < 1e-3);
+        let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+        assert_eq!((cuts[0].start, cuts[0].depth), (0.0, Some(4.0)));
+    }
+
+    /// The ring round the part, with some levels picked: beside the open
+    /// picked levels alone, down to the lowest of them, and none where no
+    /// picked level is open; with none picked, round the whole part as it
+    /// was. If this fails, a pocket on a rebate clears the waste on the far
+    /// side of the part, or not beside the rebate.
+    #[test]
+    fn the_ring_is_cleared_beside_the_open_picked_levels_alone() {
+        let (mut p, outline, rebate, pocket, maps) = rebated_pocketed();
+        let rebate_region = Region::new(square_ring(60.0, 30.0, 70.0, 60.0));
+        let own = Region::new(square_ring(30.0, 30.0, 70.0, 60.0));
+        for keys in [vec![rebate.as_str()], vec![rebate.as_str(), pocket.as_str()]] {
+            let preview = picked_preview(&mut p, outline, &keys, 6.0, &maps);
+            // Beside the rebate, on its three open sides, to its floor.
+            for q in [[73.0, 45.0], [65.0, 27.0], [65.0, 63.0], [58.0, 27.0]] {
+                assert!((sampled(&preview, q) + 4.0).abs() < 1e-3, "{keys:?} {q:?}: {}", sampled(&preview, q));
+            }
+            // Not beside the part's top, which is not picked.
+            for q in [[27.0, 45.0], [45.0, 27.0], [40.0, 63.0]] {
+                assert_eq!(sampled(&preview, q), 0.0, "{keys:?} {q:?}");
+            }
+            // Nothing outside the part further than the margin from the
+            // rebate, nor deeper than its floor.
+            let map = &preview.map;
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let q = map.centre(ix, iy);
+                    let z = map.at(ix, iy) as f64;
+                    if z > -1e-3 || own.contains(q) || own.distance_to_boundary(q) < 0.3 {
+                        continue;
+                    }
+                    assert!(-z <= 4.0 + 1e-3, "{keys:?}: cut to {z} at {q:?}");
+                    assert!(rebate_region.distance_to_boundary(q) <= 6.0 + 0.3, "{keys:?}: cut at {q:?}");
+                }
+            }
+        }
+        // The pocket alone is closed: no ring.
+        let preview = picked_preview(&mut p, outline, &[&pocket], 6.0, &maps);
+        for q in [[73.0, 45.0], [65.0, 27.0], [27.0, 45.0]] {
+            assert_eq!(sampled(&preview, q), 0.0, "{q:?}");
+        }
+        // None picked: the ring all round, down to the rebate's floor.
+        let preview = picked_preview(&mut p, outline, &[], 6.0, &maps);
+        for q in [[73.0, 45.0], [27.0, 45.0], [45.0, 27.0], [40.0, 63.0]] {
+            assert!((sampled(&preview, q) + 4.0).abs() < 1e-3, "{q:?}: {}", sampled(&preview, q));
+        }
+    }
+
+    /// A level picked that the outline no longer has is said, as a shape
+    /// lost is, and the others are cut; with none left, the step is
+    /// refused. If this fails, a step whose level went with a new file
+    /// cuts on without a word, or cuts what was not picked.
+    #[test]
+    fn a_level_picked_and_lost_is_said_and_the_rest_cut() {
+        let (mut p, outline, _, pocket, _) = rebated_pocketed();
+        let lost = "area@99.00,99.00,6.00".to_string();
+        tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()])].into();
+        let built = build(&p, "p", Part::Pocket).unwrap();
+        let said = format!("1 of the levels picked on shape {outline}, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+        assert!(built.warnings.contains(&said), "{:?}", built.warnings);
+        assert_eq!(crate::heights::lost_levels(&p.steps[0], outline, area_feature(&p, outline)), [lost.clone()]);
+        let preview = preview(&p, "p", Part::Pocket).unwrap();
+        assert!((sampled(&preview, [43.0, 45.0]) + 6.0).abs() < 1e-3);
+        assert_eq!(sampled(&preview, [65.0, 45.0]), 0.0);
+        // All of them lost: nothing to cut, and nothing else in the step.
+        tie_of(&mut p, "p").levels = [(outline, vec![lost, "area@1.00,1.00,1.00".into()])].into();
+        let refused = build(&p, "p", Part::Pocket).unwrap_err();
+        assert!(
+            refused.iter().any(|r| r.contains(&format!("2 of the levels picked on shape {outline}, the part's outline, are not in the part's new STEP file: take them out, or choose others."))),
+            "{refused:?}"
+        );
+        // The same step with the outline's levels unpicked cuts them all.
+        tie_of(&mut p, "p").levels = std::collections::BTreeMap::new();
+        assert!(build(&p, "p", Part::Pocket).is_ok());
+    }
+
+    /// A pocket on two parts' outlines, with levels of each lost, says each
+    /// outline's lost levels once: if this fails, a warning is said twice,
+    /// or not at all for one of them.
+    #[test]
+    fn a_lost_level_is_said_once_for_each_outline() {
+        let (mut p, outline, rebate, pocket, _) = rebated_pocketed();
+        let lost = "area@99.00,99.00,6.00".to_string();
+        let said = |shape: u32| format!("1 of the levels picked on shape {shape}, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+        let count = |texts: &[String], text: &str| texts.iter().filter(|t| t.contains(text)).count();
+        // Some left: a warning, once.
+        tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()])].into();
+        let built = build(&p, "p", Part::Pocket).unwrap();
+        assert_eq!(count(&built.warnings, &said(outline)), 1, "{:?}", built.warnings);
+        assert_eq!(count(&built.notes, &said(outline)), 0, "{:?}", built.notes);
+        // A second part's outline in the same pocket, with all its picked
+        // levels lost: said for it once, as what it has nothing to cut,
+        // and for the first once, as before.
+        let design = p.design.as_mut().unwrap();
+        let mut second = design.regions.iter().find(|r| r.id == outline).unwrap().clone();
+        let model = design.models[0].clone();
+        let other = crate::project::PlacedModel { id: model.id + 1, at: [model.at[0] + 0.0, model.at[1] + 45.0], ..model };
+        second.id = outline + 1000;
+        second.feature.as_mut().unwrap().model = other.id;
+        let shift = |ring: &mut Vec<[f64; 2]>| ring.iter_mut().for_each(|q| q[1] += 45.0);
+        shift(&mut second.outer);
+        second.holes.iter_mut().for_each(shift);
+        for area in &mut second.feature.as_mut().unwrap().areas {
+            shift(&mut area.outer);
+            area.holes.iter_mut().for_each(shift);
+        }
+        design.models.push(other);
+        design.regions.push(second);
+        p.steps[0].region_ids.push(outline + 1000);
+        tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()]), (outline + 1000, vec![lost.clone()])].into();
+        let _ = rebate;
+        let built = build(&p, "p", Part::Pocket).unwrap();
+        let all: Vec<String> = built.warnings.iter().chain(built.notes.iter()).cloned().collect();
+        assert_eq!(count(&all, &said(outline)), 1, "{all:?}");
+        assert_eq!(count(&all, &said(outline + 1000)), 1, "{all:?}");
+    }
+
+    /// A counterbore at 4 in the floor of a rebate at 6, in a part 10 high
+    /// and stock as thick, picked alone, is cleared from the stock's
+    /// surface; with the rebate's level, from the rebate's floor, as before.
+    /// Either way nothing is cut into the part. If this fails, the wood above
+    /// a level picked alone is never cleared, and the tool is fed into it.
+    #[test]
+    fn a_nested_level_picked_alone_is_cleared_from_the_surface() {
+        use crate::against::{Grid, Maps, ModelMap};
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down};
+        let mut part = Vec::new();
+        part.extend(cap(&rect(0.0, 0.0, 20.0, 30.0), 10.0));
+        for [x0, y0, x1, y1] in [[20.0, 0.0, 40.0, 10.0], [20.0, 20.0, 40.0, 30.0], [20.0, 10.0, 25.0, 20.0], [32.0, 10.0, 40.0, 20.0]] {
+            part.extend(cap(&rect(x0, y0, x1, y1), 6.0));
+        }
+        part.extend(cap(&rect(25.0, 10.0, 32.0, 20.0), 4.0));
+        part.extend(cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        let (mut p, found) = with_features(&part, placing(0.0, [30.0, 30.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        let areas = &found[(outline - 100) as usize].feature.areas;
+        let at = |floor: f64| areas.iter().find(|a| (a.floor - floor).abs() < 1e-6).unwrap();
+        assert_eq!(at(4.0).top, Some(6.0), "{areas:#?}");
+        let (rebate, bore) = (at(6.0).key.clone(), at(4.0).key.clone());
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+        let mut maps = Maps::default();
+        maps.keep(ModelMap::new(&part, &p.design.as_ref().unwrap().models[0], Grid::of(&p).unwrap(), 10.0).unwrap()).unwrap();
+        let starts = |p: &Project| -> Vec<(f64, f64)> {
+            let mut out: Vec<(f64, f64)> = crate::heights::outline_areas(p, &p.steps[0], outline, area_feature(p, outline), 0.0)
+                .unwrap()
+                .into_iter()
+                .map(|a| (a.start, a.depth))
+                .collect();
+            out.sort_by(|a, b| a.1.total_cmp(&b.1));
+            out
+        };
+        picked_preview(&mut p, outline, &[&bore], 0.0, &maps);
+        assert_eq!(starts(&p), [(0.0, 6.0)]);
+        picked_preview(&mut p, outline, &[&rebate, &bore], 0.0, &maps);
+        assert_eq!(starts(&p), [(0.0, 4.0), (4.0, 6.0)]);
+    }
+
+    fn area_feature(p: &Project, id: u32) -> &crate::project::Feature {
+        p.design.as_ref().unwrap().regions.iter().find(|r| r.id == id).unwrap().feature.as_ref().unwrap()
+    }
+
+    /// A pocket on a part's outline with no level picked is made as it was
+    /// before levels could be picked, byte for byte, with no margin and
+    /// with one, of a file read as version 8 or 9 too. The hashes are of what
+    /// the app made then, at version 9. If this fails, a project made before
+    /// levels could be picked is cut otherwise.
+    #[test]
+    fn an_outline_pocket_with_no_level_picked_is_made_as_it_was() {
+        let kept = [
+            ("counterbore", "85abf81ea6d1640d65cc96f4dfc2a3975892ef5d1cd2ef233f8e57f060edd157", "469ce04e8c89656aa1ce6543f36d4e26599f38af8f296b0928aab1e29a665204"),
+            ("three nested", "67438bde09bc3a61ec5e14cf4b93e848a125e8cce7674ef7c490e0c3612c415b", "7184cc40a1069b4eb4455b3802a3a4e9aa8b309774ce112d6742cf75ff48e19a"),
+            ("stepped", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574"),
+            ("rebate", "5cc6b9864723dcf18c66cf48f5b0dace11dc5c9de8755f4932a40cccdca0891e", "ff63e43da28ee36e6894f7bcf1f0d6c375ccc897e58604de71edbbc796639e93"),
+            ("ell", "a60ef759ef6c32b2d4b90383ae24d5b07463628adb4367bb105350fe30c39c9a", "c70f1b01b4454548d3bc5bf576439ebc0128a2790afa61e6491a99eb0b19f6f0"),
+        ];
+        let mut made = Vec::new();
+        for (name, part, thickness) in parts_to_pocket().into_iter().filter(|(name, ..)| !name.starts_with("real")) {
+            let (mut p, found) = with_features(&part, placing(0.0, [15.0, 40.0]), thickness);
+            let design = p.design.as_mut().unwrap();
+            design.width = 120.0;
+            design.height = 120.0;
+            let outlines: Vec<u32> = (0..found.len())
+                .filter(|&i| found[i].feature.kind == FeatureKind::Outline)
+                .map(|i| 100 + i as u32)
+                .collect();
+            p.steps = vec![tied_pocket("p", outlines, &["t-six", "t-endmill"])];
+            // As a version 8 or 9 file has it, its areas without keys, and as
+            // the file of this version has it, each read: what is read of a
+            // file is cut, and its numbers may differ in their last bits from
+            // those worked out.
+            let text = crate::project::project_to_file_json(&p);
+            let mut p = crate::project::project_from_file_json(&text).unwrap();
+            assert!(text.contains("\"key\": \"area@"), "{name}");
+            let mut olds: Vec<Project> = [8, 9]
+                .into_iter()
+                .map(|version| {
+                    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    old["formatVersion"] = version.into();
+                    for r in old["project"]["design"]["regions"].as_array_mut().unwrap() {
+                        let areas = r.get_mut("feature").and_then(|f| f.get_mut("areas")).and_then(|a| a.as_array_mut());
+                        for a in areas.into_iter().flatten() {
+                            assert!(a.as_object_mut().unwrap().remove("key").is_some(), "{name}");
+                        }
+                    }
+                    crate::project::project_from_file_json(&old.to_string()).unwrap()
+                })
+                .collect();
+            let mut hashes = Vec::new();
+            for margin in [0.0, 6.0] {
+                tie_of(&mut p, "p").margin = margin;
+                let text = golden_text(&preview(&p, "p", Part::Pocket));
+                for old in &mut olds {
+                    tie_of(old, "p").margin = margin;
+                    assert_eq!(golden_text(&preview(old, "p", Part::Pocket)), text, "{name} {margin}");
+                }
+                hashes.push(sha256_hex(text.as_bytes()));
+            }
+            made.push((name, hashes));
+        }
+        let made: Vec<String> = made.iter().map(|(name, h)| format!("{name} {} {}", h[0], h[1])).collect();
+        let kept: Vec<String> = kept.iter().map(|(name, a, b)| format!("{name} {a} {b}")).collect();
+        assert_eq!(made, kept);
     }
 
     /// The areas of a pocket on the outline lie on the base board as the

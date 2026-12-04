@@ -10,7 +10,7 @@ import { initial, reducer, type AppState } from "./store";
 
 const brassInlay: Step = { ...newStep("flat", [1], [], DEFAULT_SETUP), material: "brass" };
 const base = newProject("T");
-const proj = (rampAngles?: Record<string, number>): Project => ({ ...base, base: { ...base.base, material: "oak" }, steps: [brassInlay], rampAngles });
+const proj = (rampAngles?: Record<string, number>, rampDefaults = false): Project => ({ ...base, base: { ...base.base, material: "oak" }, steps: [brassInlay], rampAngles, rampDefaults });
 const lists = (...m: { key: string; rampAngle?: number }[]): ToolLists => ({ materials: m });
 const open = (project: Project, l: ToolLists = {}): AppState => ({ ...initial, project, lists: l });
 const edit = (state: AppState, l: ToolLists) => reducer(state, { type: "setTools", tools: state.tools, lists: l });
@@ -44,6 +44,32 @@ describe("a project's ramp angle copies", () => {
     const opened = reducer({ ...initial, lists: lists() }, { type: "openProject", project: file });
     expect(opened.project.rampAngles).toBe(file.rampAngles);
     expect(opened.undo).toEqual([]);
+  });
+});
+
+describe("a new project and the built-in ramp angles", () => {
+  it("a new project is made with them, and opened it holds the angle of each material it cuts", () => {
+    expect(newProject().rampDefaults).toBe(true);
+    const made = { ...newProject(), base: { thickness: 18, material: "hardwood" }, steps: [brassInlay] };
+    const opened = reducer({ ...initial, lists: {} }, { type: "openProject", project: made });
+    expect(opened.project.rampAngles).toEqual({ hardwood: 5, brass: 2 });
+  });
+
+  it("a project from before them opens and is cut as it was: no angle is added", () => {
+    const old = proj({ oak: 8 });
+    const opened = reducer({ ...initial, lists: {} }, { type: "openProject", project: old });
+    expect(opened.project.rampAngles).toBe(old.rampAngles);
+    expect(opened.project.rampDefaults).toBeFalsy();
+    const loaded = reducer(initial, { type: "loaded", tools: [], lists: {}, home: initial.home, machine: initial.machine, defaults: DEFAULT_SETUP, project: proj(), projects: [], folders: [] });
+    expect(loaded.project.rampAngles).toBeUndefined();
+  });
+
+  it("clearing the user's angle puts the built-in one back in a new project, and drops the copy in an old one", () => {
+    const set = lists({ key: "oak", rampAngle: 8 }, { key: "brass", rampAngle: 3 });
+    const made = edit(open(proj({ oak: 8, brass: 3 }, true), set), lists({ key: "oak" }, { key: "brass" }));
+    expect(made.project.rampAngles).toEqual({ brass: 2 });
+    const old = edit(open(proj({ oak: 8, brass: 3 }), set), lists({ key: "oak" }, { key: "brass" }));
+    expect(old.project.rampAngles).toBeUndefined();
   });
 });
 

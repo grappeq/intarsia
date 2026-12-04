@@ -60,6 +60,33 @@ impl ToolKind {
 #[serde(transparent)]
 pub struct Material(Cow<'static, str>);
 
+/// The ramp angle of a material the library gives none for, degrees from
+/// level, by the material's key. The screens read this table from
+/// `web/src/core/core-values.json`, which a test holds to it. Never written
+/// into a tool library: that holds only what the user set.
+pub const DEFAULT_RAMP_ANGLES: [(&str, f64); 12] = [
+    ("aluminum", 2.0),
+    ("bakelite", 4.0),
+    ("brass", 2.0),
+    ("carbon_fiber", 3.0),
+    ("copper", 2.0),
+    ("epoxy_tooling", 5.0),
+    ("hardwood", 5.0),
+    ("pcb", 3.0),
+    ("plastic", 5.0),
+    ("softwood", 5.0),
+    ("synthetic_stone", 3.0),
+    ("titanium", 1.0),
+];
+
+/// The built-in ramp angle of the material with this key, if it has one.
+pub fn default_ramp_angle(key: &str) -> Option<f64> {
+    DEFAULT_RAMP_ANGLES
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, angle)| *angle)
+}
+
 impl Material {
     pub const HARDWOOD: Material = Material(Cow::Borrowed("hardwood"));
     pub const SOFTWOOD: Material = Material(Cow::Borrowed("softwood"));
@@ -75,6 +102,13 @@ impl Material {
     /// Hardwood and softwood need no entry in a library's material list.
     pub fn is_built_in(&self) -> bool {
         *self == Self::HARDWOOD || *self == Self::SOFTWOOD
+    }
+
+    /// The angle an end mill ramps down into this material at where the
+    /// library gives none of its own, in degrees from level: only for the
+    /// materials of [`DEFAULT_RAMP_ANGLES`].
+    pub fn default_ramp_angle(&self) -> Option<f64> {
+        default_ramp_angle(self.key())
     }
 }
 
@@ -764,8 +798,9 @@ pub struct MaterialInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feeds_as: Option<Material>,
     /// How steeply an end mill goes down into it, in degrees from level, 0
-    /// to 45: a project that ramps by material takes a copy. Without one, a
-    /// project's own ramp angle is used.
+    /// to 45: a project that ramps by material takes a copy. Without one, the
+    /// material's built-in angle ([`DEFAULT_RAMP_ANGLES`]) where it has one,
+    /// which is never written here; else a project's own ramp angle is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ramp_angle: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1262,6 +1297,81 @@ pub(crate) mod fixtures {
 
 #[cfg(test)]
 mod tests {
+    /// The built-in ramp angles: the twelve materials, each within the range
+    /// a ramp angle may have; a material of the user's own has none.
+    #[test]
+    fn the_built_in_ramp_angles() {
+        let table: Vec<(&str, f64)> = DEFAULT_RAMP_ANGLES.to_vec();
+        assert_eq!(table.len(), 12);
+        for (key, angle) in &table {
+            assert!((0.0..=45.0).contains(angle), "{key}");
+            assert_eq!(default_ramp_angle(key), Some(*angle));
+            assert_eq!(Material::new(*key).default_ramp_angle(), Some(*angle));
+        }
+        let keys: std::collections::BTreeSet<_> = table.iter().map(|(k, _)| *k).collect();
+        assert_eq!(keys.len(), 12, "a key twice");
+        let get = |k: &str| default_ramp_angle(k).unwrap();
+        assert_eq!(
+            [get("softwood"), get("hardwood"), get("epoxy_tooling"), get("plastic"), get("bakelite"), get("pcb")],
+            [5.0, 5.0, 5.0, 5.0, 4.0, 3.0]
+        );
+        assert_eq!(
+            [get("carbon_fiber"), get("synthetic_stone"), get("aluminum"), get("brass"), get("copper"), get("titanium")],
+            [3.0, 3.0, 2.0, 2.0, 2.0, 1.0]
+        );
+        assert_eq!(Material::new("oak").default_ramp_angle(), None);
+    }
+
+    /// A library never holds the built-in angles: of materials with the
+    /// built-in kind, one with an angle of its own is written and read back
+    /// with it, an own angle that equals the built-in one stays the user's
+    /// own, and the rest come back with none.
+    #[test]
+    fn a_library_written_holds_only_the_ramp_angles_set() {
+        let mut library = fixtures::full_library();
+        let entry = |key: &str, angle: Option<f64>| MaterialInfo {
+            key: Material::new(key),
+            label: None,
+            feeds_as: None,
+            ramp_angle: angle,
+            cam: None,
+            studio: Vec::new(),
+        };
+        library.materials.retain(|m| m.key.key() != "aluminum");
+        library.materials.extend([
+            entry("aluminum", Some(1.5)),
+            entry("brass", None),
+            entry("copper", Some(2.0)),
+            entry("titanium", None),
+        ]);
+        let angles = |l: &ToolLibrary| -> Vec<(String, Option<f64>)> {
+            l.materials.iter().map(|m| (m.key.key().to_string(), m.ramp_angle)).collect()
+        };
+        let want = angles(&library);
+        let text = crate::import::tools_yaml::write_tools_yaml(&library);
+        assert_eq!(text.matches("ramp_angle").count(), 2, "{text}");
+        let read = crate::import::tools_yaml::import_tools_yaml(&text).unwrap().library;
+        let got = angles(&read);
+        for (key, angle) in &want {
+            assert_eq!(got.iter().find(|(k, _)| k == key).map(|(_, a)| *a), Some(*angle), "{key}");
+        }
+        let json = library_to_file_json(&library);
+        assert_eq!(json.matches("\"rampAngle\"").count(), 2, "{json}");
+        let back = library_from_file_json(&json).unwrap();
+        assert_eq!(angles(&back), want);
+        // The tool file holds none of them either.
+        assert!(!tools_to_file_json(&library.tools).contains("rampAngle"));
+    }
+
+    /// Each key of the table is one the feeds model knows, so a mistyped key
+    /// is caught: a material of no use is not given an angle.
+    #[test]
+    fn the_built_in_ramp_angles_are_for_materials_the_app_knows() {
+        for (key, _) in DEFAULT_RAMP_ANGLES {
+            assert!(crate::feeds::covers(key), "{key}");
+        }
+    }
+
     use super::fixtures::*;
     use super::*;
 

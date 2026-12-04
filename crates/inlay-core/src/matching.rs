@@ -35,11 +35,15 @@
 //!   drilling says the drill no longer fits when it is built.
 //! - Holes of a grid moved by one pitch: each is the hole found where it
 //!   lay, by its key; the first is lost and the last is new.
+//!
+//! The levels an outline keeps, which a step may pick, are matched to the
+//! new outline's by [`match_levels`], and a step's picked keys carried to
+//! the new ones by [`carried_levels`].
 
 use crate::features::Found;
 use crate::geom::boolean::intersection;
 use crate::geom::{distance, ring_area, Point, Region};
-use crate::project::{Feature, FeatureKind};
+use crate::project::{Feature, FeatureKind, FlatArea};
 
 /// The least share of the area two outlines cover between them that they
 /// must share to be one shape's.
@@ -149,6 +153,107 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
         }
     }
     found
+}
+
+/// For each of an outline's old areas, in the order given, the index of the
+/// new area it is, or none, one to one: the levels a step picked on the
+/// outline are those of its new areas, when the part's shapes are worked
+/// out anew or its file is replaced and the outline is found again.
+///
+/// - **By its key**, where one old area and one new have it. A key without
+///   its number (`#2`) is not trusted alone, as [`match_features`] does not
+///   trust a shape's.
+/// - **The rest by their floor and how much they overlap**: of the same
+///   floor, within [`SLACK`], and sharing at least [`SAME_OUTLINE`] of the
+///   area they cover between them, the most first. A level made deeper is
+///   another level: a step that picked it lacks it, and says so, where a
+///   shape made deeper is the same shape cut deeper. A step that picked one
+///   level of a few did not pick what it was cut to.
+///
+/// Areas written before version 9 have no key, and are matched by the
+/// rest alone.
+pub fn match_levels(old: &[FlatArea], new: &[FlatArea]) -> Vec<Option<usize>> {
+    let mut found: Vec<Option<usize>> = vec![None; old.len()];
+    let mut taken = vec![false; new.len()];
+    let once = |key: &str| {
+        !key.is_empty()
+            && old.iter().filter(|a| bare(&a.key) == key).count() == 1
+            && new.iter().filter(|a| bare(&a.key) == key).count() == 1
+    };
+    for (i, area) in old.iter().enumerate() {
+        let key = bare(&area.key);
+        if !once(key) {
+            continue;
+        }
+        if let Some(j) = (0..new.len()).find(|&j| !taken[j] && bare(&new[j].key) == key) {
+            found[i] = Some(j);
+            taken[j] = true;
+        }
+    }
+    let regions = |areas: &[FlatArea]| -> Vec<Region> { areas.iter().map(FlatArea::region).collect() };
+    let (was, now) = (regions(old), regions(new));
+    let olds: Vec<Measured> = was.iter().zip(old).map(|(r, a)| Measured::of(r, &level(a.floor))).collect();
+    let news: Vec<Measured> = now.iter().zip(new).map(|(r, a)| Measured::of(r, &level(a.floor))).collect();
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, o) in olds.iter().enumerate() {
+        if found[i].is_some() {
+            continue;
+        }
+        for (j, n) in news.iter().enumerate() {
+            if taken[j] || (o.floor - n.floor).abs() > SLACK {
+                continue;
+            }
+            if let Some(share) = overlap(o, n) {
+                pairs.push((share, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    for (_, i, j) in pairs {
+        if found[i].is_none() && !taken[j] {
+            found[i] = Some(j);
+            taken[j] = true;
+        }
+    }
+    found
+}
+
+/// The levels a step picked on an outline, `picked`, as keys of the
+/// outline's new areas: each picked key of an old area that
+/// [`match_levels`] finds again is the key of the new area it is. A key
+/// that no old area has, or of an old area not found again, stays as it
+/// is, lost, so that the step says it lacks it. Each once, in the order
+/// picked.
+pub fn carried_levels(picked: &[String], old: &[FlatArea], new: &[FlatArea]) -> Vec<String> {
+    let found = match_levels(old, new);
+    let mut out: Vec<String> = Vec::new();
+    for key in picked {
+        let now = old
+            .iter()
+            .position(|area| &area.key == key)
+            .and_then(|i| found[i])
+            .map_or_else(|| key.clone(), |j| new[j].key.clone());
+        if !now.is_empty() && !out.contains(&now) {
+            out.push(now);
+        }
+    }
+    out
+}
+
+/// What matching asks of a level, as a shape: an area at its floor.
+fn level(floor: f64) -> Feature {
+    Feature {
+        model: 0,
+        key: String::new(),
+        kind: FeatureKind::Area,
+        top: None,
+        floor,
+        open: None,
+        hole: None,
+        edge: None,
+        lost: false,
+        areas: Vec::new(),
+    }
 }
 
 /// What matching asks of a shape, worked out once.
@@ -616,6 +721,80 @@ mod tests {
         // One key alone on both sides, but of another sort: not by its key.
         let hole_now = [hole("area@20.00,20.00,6.00", [20.0, 20.0], 6.0)];
         assert_eq!(match_features(&old(&was[1..]), &hole_now), [None]);
+    }
+
+    fn level(key: &str, [x0, y0, x1, y1]: [f64; 4], floor: f64, open: bool) -> FlatArea {
+        FlatArea {
+            key: key.into(),
+            outer: rect(x0, y0, x1, y1),
+            holes: Vec::new(),
+            top: Some(10.0),
+            floor,
+            open,
+        }
+    }
+
+    /// An outline's levels: by key; the rest by floor and overlap, so that
+    /// a level a little moved is the same and one made deeper is not; and
+    /// one taken away is lost. If this fails, a step that picked a level
+    /// cuts another, or a level made deeper without a word.
+    #[test]
+    fn levels_are_matched_by_key_then_by_floor_and_overlap() {
+        let was = [
+            level("area@a", [0.0, 0.0, 20.0, 10.0], 6.0, false),
+            level("area@b", [30.0, 0.0, 50.0, 10.0], 4.0, true),
+            level("area@c", [60.0, 0.0, 70.0, 10.0], 2.0, false),
+            level("area@d", [80.0, 0.0, 90.0, 10.0], 2.0, false),
+        ];
+        let now = [
+            // b moved a millimetre: another key, the same floor.
+            level("area@b2", [31.0, 0.0, 51.0, 10.0], 4.0, true),
+            // a where it was.
+            level("area@a", [0.0, 0.0, 20.0, 10.0], 6.0, false),
+            // c made deeper: not c.
+            level("area@c2", [60.0, 0.0, 70.0, 10.0], 1.0, false),
+        ];
+        assert_eq!(match_levels(&was, &now), [Some(1), Some(0), None, None]);
+        // Carried: a and b by their new keys, c and d kept, lost; a key no
+        // old level had kept too; each once.
+        let picked: Vec<String> = ["area@b", "area@a", "area@c", "area@x", "area@a"].map(String::from).into();
+        assert_eq!(carried_levels(&picked, &was, &now), ["area@b2", "area@a", "area@c", "area@x"]);
+        // Levels written before version 10, with no keys, by floor and
+        // overlap alone.
+        let bare: Vec<FlatArea> = was.iter().map(|a| FlatArea { key: String::new(), ..a.clone() }).collect();
+        assert_eq!(match_levels(&bare, &now), [Some(1), Some(0), None, None]);
+        // A key twice on one side is not trusted: by place.
+        let twice = [level("area@k", [0.0, 0.0, 10.0, 10.0], 6.0, false), level("area@k#2", [20.0, 0.0, 30.0, 10.0], 6.0, false)];
+        let swapped = [level("area@k", [20.0, 0.0, 30.0, 10.0], 6.0, false), level("area@k#2", [0.0, 0.0, 10.0, 10.0], 6.0, false)];
+        assert_eq!(match_levels(&twice, &swapped), [Some(1), Some(0)]);
+    }
+
+    /// A part's file exported again with its pocket widened and a pocket
+    /// added: the levels picked are carried to the new outline's, through
+    /// the shapes `features` writes. If this fails, a step loses its levels
+    /// each time the part's file is replaced.
+    #[test]
+    fn the_levels_of_a_part_found_anew_are_carried() {
+        let outline_of = |part: &[Triangle]| {
+            features(part, &placed())
+                .unwrap()
+                .into_iter()
+                .find(|f| f.feature.kind == FeatureKind::Outline)
+                .unwrap()
+                .feature
+        };
+        let before = outline_of(&plate(PLATE, Some((POCKET, 6.0))));
+        let after = outline_of(&plate(PLATE, Some(([10.0, 8.0, 31.0, 22.0], 6.0))));
+        let key = |f: &Feature, floor: f64| f.areas.iter().find(|a| (a.floor - floor).abs() < 1e-6).unwrap().key.clone();
+        assert_ne!(key(&before, 6.0), key(&after, 6.0));
+        let picked = vec![key(&before, 6.0)];
+        assert_eq!(carried_levels(&picked, &before.areas, &after.areas), [key(&after, 6.0)]);
+        // The same file: the same keys.
+        assert_eq!(carried_levels(&picked, &before.areas, &before.areas), picked);
+        // Made deeper: lost, and kept as it was for the step to say so.
+        let deeper = outline_of(&plate(PLATE, Some((POCKET, 5.0))));
+        assert_eq!(carried_levels(&picked, &before.areas, &deeper.areas), picked);
+        assert!(!deeper.areas.iter().any(|a| a.key == picked[0]));
     }
 
     /// A hole 4 mm wide moved by exactly half its radius is the same, with

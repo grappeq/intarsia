@@ -1682,6 +1682,20 @@ of (a) to (g) are settled.
   cards with the area, and nothing is refused. Not proposed: the steps of parts that
   overlap are refused.
 
+### Picking surfaces, 2026-12-04
+
+Decided and built on 2026-12-04:
+
+- **Levels are picked one by one again.** Since version 8 a pocket on a part's outline
+  cleared every level. Now it may clear only some (`fromModel.levels`, version 10). The
+  levels stay inside the outline, as its `areas`, and are no shapes of their own.
+- **A level is known by its geometry.** Its key is a point in the axes of the model's
+  file, as a shape's is. So it is known again after a move, a turn, a lift or a new
+  version of the file. A key no area has is a level lost, as a lost shape is.
+- **Faces in 3D are mapped at view time.** Each face of the part is matched to a level, a
+  shape or the outline by its geometry when the view is drawn. No face numbers are
+  stored, in the project or anywhere else.
+
 ## In every stage
 
 Not repeated in each stage of the checklist beyond one line.

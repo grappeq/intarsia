@@ -626,7 +626,27 @@ mod tests {
         );
         same_warnings(&studio_warnings, &expected("studio"));
 
-        let fusion = fusion::build_fusion(&library);
+        // The tooling library's generator ramps every preset at Fusion's usual 2
+        // degrees: so does this, once each material is given that for its own.
+        let mut usual = library.clone();
+        for tool in &library.tools {
+            for row in &tool.cutting {
+                if !usual.materials.iter().any(|m| m.key == row.material) {
+                    usual.materials.push(crate::tools::MaterialInfo {
+                        key: row.material.clone(),
+                        label: None,
+                        feeds_as: None,
+                        ramp_angle: None,
+                        cam: None,
+                        studio: Vec::new(),
+                    });
+                }
+            }
+        }
+        for material in &mut usual.materials {
+            material.ramp_angle = Some(2.0);
+        }
+        let fusion = fusion::build_fusion(&usual);
         assert!(
             fusion.library == FUSION,
             "Fusion 360: {}",
