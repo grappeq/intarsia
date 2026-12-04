@@ -3308,3 +3308,39 @@ From the job in brass: the agent worked a tool's path out outside the app, since
   button was pressed: a change to the drawing in the few milliseconds the core takes may
   select others. `docs/api.md` is the server's and names no command of the page: it
   needed no change.
+
+### An agent's files go where it said before (2026-12-04)
+
+- **Done.** A folder an agent gives to `gcode_export` or `project_save` is kept for the open
+  project by the MCP server, and later calls with no folder write there.
+  - Order: the call's folder, the project's kept folder, `--out`, the folder the server was
+    started in. A folder is kept only when at least one file was saved into it.
+  - `inlay_status` answers `outputFolder` as before and `outputFolderFrom` (`project`,
+    `--out` or `start folder`), with the open project's id and name when a page is connected.
+  - `output_folder_set`, a tool of the server's own, sets the open project's folder (made on
+    the first write, not when it is set) or clears it with no folder or `null`, and answers
+    what `inlay_status` does.
+  - `gcode_export` and `project_save` answer `project: { id, name }`, so that the server knows
+    which project a call belongs to without a second question to the page. The page's
+    `projects_list` (its `open`) serves `inlay_status` and `output_folder_set`, and an older
+    page's export.
+- **Decided.**
+  - Kept by the server, in its config folder beside the pairing token, in
+    `output-folders.json`: a project's id and an absolute folder, with the project's name and
+    when it was last used. Not in the project file: that is shared between computers and
+    people, and the path of one computer is wrong on another; and the page runs in a browser,
+    which has no folders. So no change to the project file's format.
+  - A project copied or renamed keeps its id and so its folder; a new project has none.
+    Entries of projects that no longer exist are not removed; the file keeps 300, the ones
+    used longest ago dropped.
+  - A kept folder that cannot be written to fails the call, naming the folder and saying to
+    give another or clear it. It is not replaced by `--out`: files in another place than the
+    agent was told would be worse than a failure.
+  - Keeping the folder never fails a call: if it cannot be kept, or the project is not known
+    (no page answered), the files are written and the answer says the folder was not
+    remembered.
+  - With no page, `inlay_status` and a call with no folder fall back to `--out` or the start
+    folder; `output_folder_set` is refused, for lack of a project to set it for.
+- **Left.** Two servers (several agents sharing one page) each read and write the file when
+  they need it; a write by one between another's read and write may be lost, which costs a
+  folder given again. The page shows nothing of the folder.

@@ -2,7 +2,7 @@
 // pairing token and the page's last command list in.
 
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -132,5 +132,48 @@ export function rememberCommands(commands, dir = configDir()) {
     writeFileSync(join(dir, "commands.json"), JSON.stringify(commands));
   } catch {
     // Not kept: the next start lists them once a page has connected.
+  }
+}
+
+/** How many projects' folders are kept; the ones used longest ago are dropped past it. */
+export const FOLDERS_KEPT = 300;
+
+/** The folders kept for projects: `{ [projectId]: { folder, name, used } }`, empty when none are or the file cannot be read. */
+export function readFolders(dir = configDir()) {
+  try {
+    const kept = JSON.parse(readFileSync(join(dir, "output-folders.json"), "utf8"));
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) return {};
+    const out = {};
+    for (const [id, entry] of Object.entries(kept)) {
+      if (entry && typeof entry.folder === "string" && entry.folder !== "") out[id] = { folder: entry.folder, name: typeof entry.name === "string" ? entry.name : "", used: Number(entry.used) || 0 };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Keeps `folder` (an absolute path) for a project, or forgets the project's when `folder` is null. Answers
+ * `{ ok: true }`, or `{ ok: false, why }` when the record could not be written: it is the caller's to say so, never to fail on.
+ */
+export function keepFolder(id, name, folder, dir = configDir(), now = Date.now()) {
+  try {
+    const all = readFolders(dir);
+    if (folder === null) delete all[id];
+    else all[id] = { folder, name: name ?? "", used: now };
+    const ids = Object.keys(all);
+    if (ids.length > FOLDERS_KEPT) {
+      ids.sort((a, b) => all[b].used - all[a].used);
+      for (const old of ids.slice(FOLDERS_KEPT)) delete all[old];
+    }
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "output-folders.json");
+    const temp = `${file}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify(all, null, 1));
+    renameSync(temp, file);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, why: e?.message ?? String(e) };
   }
 }

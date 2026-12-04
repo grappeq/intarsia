@@ -288,8 +288,10 @@ describe("an agent changing a tied step", () => {
     // The stock step by step just worked out is of the project as it is now: not stale.
     expect(built.now().timeline?.project).toBe(built.now().project);
     const exported = await ready();
-    await run(exported, "gcode_export", {});
+    const files = await run(exported, "gcode_export", {});
     expect(recorded(exported)).toEqual({ "11": [6, 11], "12": [11, 18] });
+    // The server keeps a folder given for the project by its id: the export names it.
+    expect(files.project).toEqual({ id: exported.now().project.id, name: exported.now().project.name });
   });
 
   it("is told why a step cannot be cut as it is", async () => {

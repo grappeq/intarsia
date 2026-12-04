@@ -1150,6 +1150,7 @@ export const COMMANDS: Command[] = [
         );
         return {
           files: [{ name: `${fileStem(project.name)}.task.json`, text }],
+          project: { id: project.id, name: project.name },
           ...(lacking.length > 0 ? { modelsMissing: lacking } : {}),
         };
       } catch (e) {
@@ -2872,7 +2873,7 @@ export const COMMANDS: Command[] = [
         }
       }
       await recordBuilt(project, given, (action) => host.apply(action), begun);
-      return { files, made, notMade, withheld };
+      return { files, made, notMade, withheld, project: { id: project.id, name: project.name } };
     },
   },
   {
