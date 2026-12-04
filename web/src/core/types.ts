@@ -423,6 +423,39 @@ export interface FlatInlay {
   insertThickness: number;
   /** Width of board left around the shapes on the insert board, mm. */
   insertMargin: number;
+  /** Loose inserts: tabs put where they are wanted. Left out while empty; nothing while `tabs` is false. A plug on a backer keeps worked-out tabs only. */
+  tabsAt?: TabAt[];
+  /** Loose inserts: stretches of outline kept free of worked-out tabs. Left out while empty. */
+  tabsFree?: TabFree[];
+}
+
+/**
+ * A place on the outer outline of a shape, as its stored points give it: the whole part is the edge's index (edge i runs from point
+ * i to point i + 1, the last back to point 0), the fraction how far along that edge. 0 <= value < number of points.
+ */
+export type OutlinePlace = number;
+
+/** A tab put where it is wanted: on shape `shape` (an id of the step's `regionIds`), at a place of its outline. */
+export interface TabAt {
+  shape: number;
+  at: OutlinePlace;
+}
+
+/** A stretch of a shape's outline kept free of worked-out tabs: from `from` forward along the points to `to`, round past the last point when `to` < `from`; `from` == `to` is the whole outline. */
+export interface TabFree {
+  shape: number;
+  from: OutlinePlace;
+  to: OutlinePlace;
+}
+
+/** A tab as a file leaves it, in the drawing's board coordinates (mm, Y up). */
+export interface BuiltTab {
+  /** Its true shape seen from above: the strip of the cut over the tab's stretch, less the tool's round at both ends. */
+  outline: [number, number][];
+  /** Its middle. */
+  at: [number, number];
+  /** Put where it was wanted (`tabsAt`), not worked out. */
+  placed: boolean;
 }
 
 /** Which side of the shapes' outlines a tool runs on. */
@@ -518,6 +551,10 @@ export interface ContourOp {
   /** How deep the cut starts, where the wood above is gone already. Absent means at the surface. */
   startDepth?: number;
   tabs: boolean;
+  /** Tabs put where they are wanted. Left out while empty; nothing while `tabs` is false. */
+  tabsAt?: TabAt[];
+  /** Stretches of outline kept free of worked-out tabs. Left out while empty. */
+  tabsFree?: TabFree[];
   toolId: string | null;
   /** Tied to the model: each shape cut round from its top to its floor, on the side the shape gives. Absent for a contour cut to its own numbers. */
   fromModel?: FromModel;
@@ -765,6 +802,8 @@ export interface Built {
   shapes: [number, number, number, number] | null;
   /** Stretches of the design, as placed on the base board, too narrow for the plug to seat. */
   narrow: [[number, number], [number, number]][];
+  /** Each tab the file leaves, in the drawing's board coordinates, also for inserts cut on their own board. Missing from an older core: none. */
+  tabs?: BuiltTab[];
   fileName: string;
   gcode: string;
   stats: BuildStats;

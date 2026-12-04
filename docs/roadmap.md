@@ -245,10 +245,11 @@ nothing; an agent corrects an entry of a row's log.
 - **Where facing stops.** The tool's centre runs to the edge of the area, so it cuts a
   radius past it. To do: a choice of the tool inside, its centre on the edge, or past it
   by an amount.
-- **A tab put where it is wanted.** How many tabs and where is worked out: three or
-  more where the outline has room, evenly along it from where the tool comes in. One came on an edge that
-  a slider runs on. To do: a tab placed on an edge, or an edge kept free; and the tab
-  drawn as the tool leaves it, which with an end mill is wider at the face.
+- **A tab put where it is wanted, for the cut that frees a plug's blank.** A contour and a
+  flat inlay of loose inserts take tabs placed on an edge and edges kept free. The cut
+  that frees the blank of a V-carve plug, or of a flat inlay on a backer, is a rectangle
+  worked out from a margin, not a shape, and keeps worked-out tabs only. To do: places on
+  it, and a way to put them there.
 - **How deep the ring round a part goes.** A pocket on a part's outline with a margin
   takes the ring's depth from the part's open levels, there is no setting for it, and the
   build does not say its floor. The agent saw it shallower at a plate's ends than along

@@ -2890,6 +2890,8 @@ mod tests {
             ..step(
                 id,
                 Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side,
                     depth: None,
                     start_depth: 0.0,
@@ -3783,6 +3785,8 @@ mod tests {
             ..step(
                 "through",
                 Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side: Side::Inside,
                     depth: None,
                     start_depth: 0.0,
@@ -4044,6 +4048,8 @@ mod tests {
             ..step(
                 id,
                 Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side,
                     depth,
                     start_depth: 0.0,

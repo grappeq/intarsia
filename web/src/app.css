@@ -710,6 +710,36 @@ input[aria-invalid="true"] {
   pointer-events: none;
 }
 /* A shape without an inlay: a shade on the stock's wood, whatever its colour. */
+/* The open step's tabs: those its last files leave, as the tool leaves them, and those placed and the edges kept free, as set. */
+.built-tab {
+  stroke: var(--shape-edge);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.built-tab.placed {
+  fill: var(--accent);
+}
+.free-edge {
+  fill: none;
+  stroke: var(--check);
+  stroke-width: 5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+.tab-mark {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.canvas.placing-tabs,
+.canvas.placing-tabs .region,
+.canvas.placing-tabs .line-hits path {
+  cursor: crosshair;
+}
+
 .region {
   fill: var(--shape-edge);
   fill-opacity: 0.16;
@@ -949,6 +979,24 @@ input[aria-invalid="true"] {
 }
 .check-row > .check {
   margin-bottom: 0;
+}
+
+/* Under a step's tabs: what is placed and kept free, and the two modes of the drawing that set it. */
+.tab-places {
+  margin: 2px 0 8px;
+}
+.tab-places-set {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.tab-places-modes {
+  display: flex;
+  gap: 6px;
+}
+.tab-places-modes button {
+  flex: 1;
 }
 
 /* Help on demand: a "?" beside a label, and the card it opens. */

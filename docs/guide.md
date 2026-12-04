@@ -660,6 +660,22 @@ defaults" returns to them. The app's own values are in brackets.
 - **Tab width** (4 mm), **spacing** (40 mm) and **thickness** (1 mm). An outline gets a
   tab about every spacing, and at least three, where it is long enough. A tab is never
   thicker than half the board.
+- **Tabs put where you want them.** In a contour, and in a flat inlay of loose inserts,
+  while **Tabs** is on, two buttons sit under it. **Place a tab** and **Keep an edge free**
+  each turn a click on the drawing into that: click an outline to set one, click it again
+  to take it away. Escape ends the mode. An edge runs from corner to corner, so a smooth
+  curve is one edge. A line under the buttons says what is set ("2 placed, 1 edge free"),
+  with **Clear** beside it.
+  A placed tab always stands. A tab the app works out gives way to it when it is nearer
+  than half the even gap, and moves to just past the end of a free edge, or is left out
+  where it cannot stand; the tool never comes in on a tab. Two tabs closer together than the tool
+  is wide are one. An open line takes no tabs. The drawing shows placed tabs and free edges as you set them, and after the files
+  are made every tab in its true shape: the tab width is the narrowest, in the middle of the
+  cut, and at the walls it is wider by the tool's diameter. The places follow a shape that
+  you move, scale, stretch, turn or mirror. When a model's shapes are written anew they
+  follow where the outline is the same one moved, and are dropped where it is not, and the
+  page says so. The cut that frees a plug's blank (a V-carve inlay, or a flat inlay on a
+  backer) takes no placed tabs: it keeps those the app works out.
 - **Cut past the bottom** (0.2 mm): how far into the spoilboard a part is cut out.
 - **Board around a cut-out plug** (5 mm): what is left of the board on every side, beyond
   the cut.

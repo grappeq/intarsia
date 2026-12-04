@@ -3257,3 +3257,70 @@ is placed under Edit too, with the same tools, and the card only says what it is
 - **Left.** A copy has its original's name; a copy may land on another part, or at the
   furthest the core takes; a part on a hidden layer is still drawn; X and Y typed at that
   furthest keep the typed value.
+
+### A tab put where it is wanted (2026-12-04)
+
+Tabs were worked out: three or more where an outline has room, evenly along it from where
+the tool comes in. One could land on an edge a slider runs on, and a user could not put one
+where the part wanted holding, or keep an edge clear. Now a contour and a flat inlay of
+loose inserts take tabs placed by hand and edges kept free of tabs.
+
+- **Built.**
+  - `tabsAt` (`{shape, at}`) and `tabsFree` (`{shape, from, to}`) on the task of a contour
+    and of a flat inlay, beside `tabs`; both do nothing while `tabs` is false.
+  - The planner (`plan_tabs`, `plan_ring` in `ops/profile.rs`) takes them per outline ring;
+    `Built.tabs` gives each tab left, with its true shape, its middle and whether it was
+    placed. `project_get` and `step_build` give them to an agent.
+  - On the page, under the tabs checkbox: a report with Clear, and two modes of the
+    drawing, "Place a tab" and "Keep an edge free" (`TabPlaces.tsx`, `state/tabPlaces.ts`).
+  - Agent: `tabsAt` and `tabsFree` in `step_add` and `step_update`, as places or as
+    `{x, y}` in mm, snapped to the nearest outline within 5 mm; `project_get` gives `x, y`
+    and `tabsLeft` while the last build is current.
+- **Decided: how a place is stored.** As an edge and a fraction along it, on the shape's
+  stored outer outline: 3.25 is a quarter of the way along the fourth edge.
+  - Every move, scale, stretch or turn of a shape rewrites its points one by one and keeps
+    their order, so the place stays on the same spot of the same edge and nothing has to
+    be kept in step. A point in mm would have to be moved by every command that moves
+    shapes; a distance, or a fraction of the whole outline, shifts when the shape is
+    stretched one way.
+  - Mirroring reverses a ring's points (`state/arrange.ts`), so the page rewrites the places
+    of mirrored shapes (at becomes (n - 1 - at) mod n, and a stretch's ends swap).
+  - A model's shapes written anew keep their places where the new ring is the old one
+    moved, else the places are dropped and the page says so. A place is never kept on a
+    ring that changed under it.
+  - "An edge" for a click is corner to corner, so a smooth curve is one edge.
+- **Decided: how the planner treats them.**
+  - Nothing placed and nothing free: exactly as before; the G-code does not change.
+  - A placed tab always stands, on a free stretch too and on an outline too short for
+    worked-out tabs. Two tabs with less than the tool's diameter between them are one wide
+    tab: the tool would only plunge into the slot between them and out again. The one
+    exception: where the tabs of an outline leave the tool no room at all between them,
+    the outline gets none, and the build says so.
+  - An open line takes no tabs, and the page and the agent refuse a place on one.
+  - A tab that the cut beside it takes away, as round a sharp corner or between two parts
+    close together, is drawn as what is left of it; with less than half left the build
+    warns, and with nothing left it is not counted.
+  - A worked-out tab nearer a placed one than half the even gap gives way.
+  - A worked-out tab on a free stretch moves to just past its nearer end, or is left out
+    where it cannot stand.
+  - The tool never comes in on a tab: its start moves to the next point clear of every tab,
+    or to the middle of the widest gap.
+  - A place on no shape of the step, past the end of an outline, or too far from every
+    outline of the cut is left out and the build says so; a part held by one tab, and an
+    outline with no room for the tool between its tabs, are said too.
+  - The drawing shows each tab in its true shape: the tab width is the narrowest, in the
+    middle of the cut, and at the walls it is wider by the tool's diameter.
+- **Version.** The project file is version 10, an identity migration (`placed_tabs`): an
+  older file opens unchanged. The version was raised so that an older app refuses a file
+  rather than drop the places and cut without them.
+- **Found by the tester and the reviewer, and mended.** A tab could be put on an open
+  line, which the core then left out with words that were untrue. Undoing an earlier change
+  to the drawing emptied the places an agent had set since: undo now puts back only the
+  places the undone change itself rewrote. A tab beside a sharp corner was cut into by the
+  next pass without a word. Two tabs could stand closer than the tool is wide. An outline
+  kept free all round was said to be too short for tabs. One tab was "1 tabs". The drawing
+  showed the tabs of a build made before the step changed.
+- **Left as it is.** The tool's start moves only when it lies on a tab: a tab just behind
+  the start leaves a short ramp, as a worked-out tab already could.
+- **Left.** The cut that frees a plug's blank (V-carve inlays, flat inlays on a backer) is
+  a rectangle worked out from a margin and keeps worked-out tabs only. The roadmap has it.

@@ -229,7 +229,7 @@ export const HELP = {
   },
   tabs: {
     title: "Tabs",
-    text: "Bridges of wood that hold a part to its board until you cut it free. An outline gets one about every spacing, and at least three where it is long enough. A tab is never thicker than half the board.",
+    text: "Bridges of wood that hold a part to its board until you cut it free. An outline gets one about every spacing, at least three where there is room and two or none where there is less. A tab is never thicker than half the board. A placed tab always stands; a worked-out one near it gives way. On a free edge a worked-out tab moves to just past its end. The width is the narrowest, mid-cut: at the walls a tab is wider by the tool's diameter.",
     picture: TABS,
   },
 

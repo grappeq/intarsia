@@ -79,6 +79,7 @@ import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
 import { HelpTip } from "./HelpTip";
+import { TabPlaces } from "./TabPlaces";
 import type { HelpTopic } from "./help";
 import { OriginField } from "./OriginField";
 import { ProjectTools } from "./ProjectTools";
@@ -1460,6 +1461,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
           <HelpTip topic="tabs" />
         </div>
       )}
+      {!bit && !onlyLines && inlay.tabs && <TabPlaces step={step} />}
       {bit && inlay.tabs && <p className="hint warn">A V-bit leaves no tabs.</p>}
       {!bit && !onlyLines && through && !inlay.tabs && <p className="hint">Without tabs, what the cut frees comes loose on the last pass: hold it down with tape.</p>}
     </>
@@ -1819,6 +1821,8 @@ function StepEditor({ step }: { step: InlayStep }) {
                     />
                     Hold the {piece} with tabs while cutting {plug ? "it" : "them"} out
                   </label>
+                  {/* Loose inserts are cut out round their own outlines; a plug's blank round a rectangle, whose tabs are worked out. */}
+                  {!plug && inlay.tabs && <TabPlaces step={step} />}
                   <p className="hint">
                     {plug
                       ? inlay.cutOut

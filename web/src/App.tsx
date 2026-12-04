@@ -7,6 +7,7 @@ import {
 import { answerPairing, getLink, startLink, subscribeLink } from "./agent/link";
 import { ArrangeBar, StageBar } from "./components/ArrangeBar";
 import { DesignCanvas } from "./components/DesignCanvas";
+import { freshTabs } from "./state/tabPlaces";
 import { DesignPanel } from "./components/DesignPanel";
 import { FitView } from "./components/FitView";
 import { Header } from "./components/Header";
@@ -214,6 +215,8 @@ function DesignView() {
               design={project.design}
               narrow={marks?.built.narrow ?? []}
               cuttable={marks?.built.cuttable ?? []}
+              // Every tab the step's last files leave, a contour's in its file and loose inserts' in theirs: while they are of the project as it is.
+              tabs={(step && freshTabs(mine, step.id, project)?.map(({ tab }) => tab)) ?? []}
             />
           </>
         )}

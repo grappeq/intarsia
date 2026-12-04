@@ -71,6 +71,7 @@ import {
   withoutOrphans,
 } from "./model";
 import { rampSnapshots } from "./ramp";
+import { droppedWords, followPlaces, placesAfterUndo, placesNormalised, stepsWithPlacesKept, tabsPlaceable } from "./tabPlaces";
 
 /** What the page shows: the list of projects, the open one, or what all projects share. */
 export type View = "projects" | "design" | "settings";
@@ -167,6 +168,11 @@ export interface AppState {
   drawTool: DrawTool | null;
   /** What the drawing tools take besides the drag: corner radius, sides. */
   drawOptions: DrawOptions;
+  /**
+   * While a step that takes them is open with its tabs on, what a click on the drawing does: put a tab where it is wanted or take
+   * one away ("place"), or keep an edge free or let it go ("free"). Null for the usual: a click picks shapes.
+   */
+  tabMode: TabMode | null;
   /** The id of the layer that newly drawn shapes go on. Without one, or when it is gone, the top layer. */
   activeLayer: number | null;
   /** Projects as they were before each change to the drawing, oldest first. */
@@ -204,7 +210,11 @@ export interface Timeline {
   errors: string[];
 }
 
+/** What a click on the drawing does to the open step's tabs: see `AppState.tabMode`. */
+export type TabMode = "place" | "free";
+
 export type Action =
+  | { type: "setTabMode"; mode: TabMode | null }
   | {
       type: "loaded";
       tools: Tool[];
@@ -329,6 +339,7 @@ export const initial: AppState = {
   arranging: false,
   drawTool: null,
   drawOptions: DEFAULT_DRAW_OPTIONS,
+  tabMode: null,
   activeLayer: null,
   undo: [],
   redo: [],
@@ -377,8 +388,17 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
   };
 }
 
+/**
+ * By a project on the undo or redo list: the project it was changed into when it was put there, with the steps as that change left
+ * them. An undo puts back the places that change rewrote, and only those (`placesAfterUndo`).
+ */
+const leftFor = new WeakMap<Project, Project>();
+
 export function reducer(state: AppState, action: Action): AppState {
-  const next = withBuiltKept(state, step(state, action), action);
+  const next = withTabModeKept(state, withPlacesKept(state, withBuiltKept(state, step(state, action), action), action));
+  // What a project put on the undo or redo list was changed into, for the undo or redo that comes back to it.
+  if (next.project !== state.project && (next.undo.at(-1) === state.project || next.redo.at(-1) === state.project) && (next.undo !== state.undo || next.redo !== state.redo))
+    leftFor.set(state.project, next.project);
   // What was said of one view is not said on another, however the view changed:
   // an Undo on it would act on a view that is gone. An error stays until it is dismissed.
   return next.view !== state.view &&
@@ -387,6 +407,31 @@ export function reducer(state: AppState, action: Action): AppState {
     next.notice.kind === "info"
     ? { ...next, notice: null }
     : next;
+}
+
+/** The mode of the drawing for tabs, ended where it has nothing to act on: another step opened, none open that takes places with its tabs on, or the drawing being edited. */
+function withTabModeKept(before: AppState, state: AppState): AppState {
+  if (state.tabMode === null) return state;
+  if (state.activeStepId !== before.activeStepId) return { ...state, tabMode: null };
+  const step = state.project.steps.find((j) => j.id === state.activeStepId);
+  return step && tabsPlaceable(step.task) && !state.arranging ? state : { ...state, tabMode: null };
+}
+
+/**
+ * The one place a step's tabs put where they are wanted, and its edges kept free, are held to its shapes and the drawing, whatever
+ * changed them: on a model's shape written anew they follow its outline where it is the old one moved, and are dropped otherwise,
+ * which is said; on a shape the step no longer has, or that is gone, they go. An undo or redo puts back the places it had with the
+ * drawing (`stepsAfterUndo`), which are not followed again. Not on loading or opening a project, which is as its file has it.
+ */
+function withPlacesKept(before: AppState, next: AppState, action: Action): AppState {
+  if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
+  const undoing = action.type === "undoDrawing" || action.type === "redoDrawing";
+  const followed = undoing ? { project: next.project, dropped: { tabs: 0, free: 0 } } : followPlaces(before.project, next.project);
+  const steps = stepsWithPlacesKept(followed.project.steps, followed.project.design);
+  const project = steps === followed.project.steps ? followed.project : { ...followed.project, steps };
+  const said = droppedWords(followed.dropped);
+  if (project === next.project && !said) return next;
+  return { ...next, project, ...(said ? { notice: { kind: "info" as const, text: said, untilUndo: true } } : {}) };
 }
 
 /**
@@ -670,6 +715,8 @@ function step(state: AppState, action: Action): AppState {
       };
     case "setDrawOptions":
       return { ...state, drawOptions: action.options };
+    case "setTabMode":
+      return { ...state, tabMode: action.mode };
     case "editDrawing": {
       const project = action.update(state.project);
       if (project === state.project) return state;
@@ -720,7 +767,7 @@ function step(state: AppState, action: Action): AppState {
           {
             ...state.project,
             design: other.design,
-            steps: stepsAfterUndo(state.project.steps, other),
+            steps: stepsAfterUndo(state.project.steps, other, leftFor.get(other)),
           },
           other,
         ),
@@ -753,10 +800,11 @@ function withCheckOf(project: Project, other: Project): Project {
  * settings; one made since is kept where its shapes are still in the drawing; one `other` has and the list lost goes back
  * after the step that stood before it.
  */
-function stepsAfterUndo(now: Project["steps"], other: Project): Project["steps"] {
+function stepsAfterUndo(now: Project["steps"], other: Project, left: Project | undefined): Project["steps"] {
   const out = now.flatMap((step) => {
     const old = other.steps.find((j) => j.id === step.id);
-    if (old) return [{ ...step, regionIds: old.regionIds }];
+    // Its tabs placed and its free edges go back where the change taken back rewrote them, and only there.
+    if (old) return [{ ...step, regionIds: old.regionIds, task: placesAfterUndo(step.task, old.task, left?.steps.find((j) => j.id === step.id)?.task) }];
     return step.regionIds.every((id) => other.design?.regions.some((r) => r.id === id)) ? [step] : [];
   });
   other.steps.forEach((old, i) => {
@@ -775,7 +823,8 @@ function stepsAfterUndo(now: Project["steps"], other: Project): Project["steps"]
 function normalised(project: Project): Project {
   if (!project.design) return project;
   const design = normaliseDesign(project.design);
-  return design === project.design ? project : { ...project, design };
+  // A drawing mirrored as a whole has its outlines run the other way round once normalised: the places on them follow.
+  return design === project.design ? project : { ...project, design, steps: placesNormalised(project.steps, project.design) };
 }
 
 function clickRegion(state: AppState, id: number, add: boolean): AppState {

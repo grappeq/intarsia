@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Design, DesignRegion, Ring } from "../core/types";
+import type { BuiltTab, Design, DesignRegion, Ring } from "../core/types";
+import { freeClicked, freeRun, onBoard, placesOf, placePoint as tabPoint, tabClicked, tabsPlaceable, takesPlaces } from "../state/tabPlaces";
 import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
 import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
 import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
@@ -59,6 +60,8 @@ interface Props {
   narrow: [[number, number], [number, number]][];
   /** The outline a flat inlay will really be cut to, in board coordinates, from the last generated output. */
   cuttable: [number, number][][];
+  /** The tabs the open step's last generated files leave, in board coordinates. */
+  tabs?: BuiltTab[];
 }
 
 /** The part of the picture that is shown, in the picture's own units (board millimetres, Y down). */
@@ -78,7 +81,9 @@ type Press =
   | { kind: "handle"; x: number; y: number; hx: number; hy: number; box: Placed; moved: boolean }
   | { kind: "empty"; x: number; y: number; add: boolean; moved: boolean; from: [number, number] }
   /** A drawing tool, pressed at `from` in the design's own millimetres. */
-  | { kind: "draw"; x: number; y: number; moved: boolean; from: [number, number] };
+  | { kind: "draw"; x: number; y: number; moved: boolean; from: [number, number] }
+  /** A press while the open step's tabs are placed or edges kept free: a click acts on them, a drag pans. */
+  | { kind: "tabs"; x: number; y: number; moved: boolean; view: View };
 
 type Gesture =
   | { kind: "move"; dx: number; dy: number }
@@ -104,6 +109,10 @@ const SNAP = 8;
 /** The keys that change where a point of a line goes. */
 type Held = { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean };
 const NOTHING = snapIndex([]);
+/** How near an outline a click is to be on it, placing tabs or keeping edges free, on the screen, px. */
+const NEAR_OUTLINE = 10;
+/** How near a placed tab's mark a click is to be on it, on the screen, px. */
+const ON_TAB_MARK = 8;
 /** Side of a handle on the screen, px. */
 const HANDLE = 9;
 /** The smallest a selection can be dragged to, mm. */
@@ -122,8 +131,8 @@ function handleName(hx: number, hy: number): string {
 
 const mm = (v: number) => fmt(Math.round(v * 100) / 100);
 
-export function DesignCanvas({ design, narrow, cuttable }: Props) {
-  const { project, selection, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer } = useApp();
+export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
+  const { project, selection, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode } = useApp();
   const dispatch = useDispatch();
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
@@ -167,6 +176,8 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
   // A plain operation uses shapes without owning them; they are marked while it is open.
   const used = useMemo(() => new Set(active && !isInlay(active.task) ? active.regionIds : []), [active]);
   const wood = stockColor(project);
+  // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.
+  const placing = tabMode !== null && !arranging && active !== undefined && tabsPlaceable(active.task) ? tabMode : null;
   // Each layer's line colour on this wood.
   const edges = useMemo(() => new Map(layersOf(design).map((layer) => [layer.id, edgeOn(layerColor(layer), wood)])), [design, wood]);
 
@@ -365,7 +376,10 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     // While the drawing is edited a part is taken by its outline, its name or any of its shapes.
     const partHit = (e.target as Element).closest<SVGElement>("[data-part]");
     const handle = (e.target as Element).closest<SVGElement>("[data-handle]");
-    if (e.button === 1 || (e.button === 0 && !arranging && id === null)) {
+    if (placing && e.button === 0) {
+      press.current = { kind: "tabs", x: e.clientX, y: e.clientY, moved: false, view: viewNow.current };
+      e.preventDefault();
+    } else if (e.button === 1 || (e.button === 0 && !arranging && id === null)) {
       press.current = { kind: "pan", x: e.clientX, y: e.clientY, view: viewNow.current };
       e.preventDefault();
     } else if (arranging && e.button === 0 && drawTool) {
@@ -431,10 +445,12 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
       return;
     }
     if (!from || !matrix) return;
-    if (from.kind === "pan") {
+    if (from.kind === "pan" || (from.kind === "tabs" && (from.moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4))) {
+      if (from.kind === "tabs") from.moved = true;
       setZoomed({ ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d });
       return;
     }
+    if (from.kind === "tabs") return;
     if (!from.moved) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 4) return;
       from.moved = true;
@@ -489,6 +505,26 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     const done = gesture;
     setGesture(null);
     if (!from || from.kind === "pan") return;
+    if (from.kind === "tabs") {
+      const at = toPicture(e.clientX, e.clientY);
+      if (from.moved || !at || !active || !placing) return;
+      // On the board, Y up, in millimetres; how near is a few pixels of the screen, at any zoom.
+      const p: [number, number] = [at[0], height - at[1]];
+      const px = pixel > 0 ? pixel : 0.2;
+      const id = active.id;
+      const mode = placing;
+      dispatch({
+        type: "editDrawing",
+        update: (now) => {
+          if (!now.design) return now;
+          const step = now.steps.find((j) => j.id === id);
+          if (!step) return now;
+          const changed = mode === "place" ? tabClicked(now.design, step, p, NEAR_OUTLINE * px, ON_TAB_MARK * px) : freeClicked(now.design, step, p, NEAR_OUTLINE * px);
+          return changed === step ? now : { ...now, steps: now.steps.map((j) => (j.id === id ? changed : j)) };
+        },
+      });
+      return;
+    }
     if (from.kind === "draw") {
       const ring = done?.kind === "draw" ? done.ring : null;
       if (!from.moved || !ring) return;
@@ -592,11 +628,15 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
     <div className="canvas-wrap">
       <svg
         ref={svg}
-        className={`canvas${arranging ? " arranging" : ""}${drawTool ? " sketching" : ""}${moving || resizing ? " dragging" : ""}${zoomed ? " zoomed" : ""}`}
+        className={`canvas${arranging ? " arranging" : ""}${placing ? " placing-tabs" : ""}${drawTool ? " sketching" : ""}${moving || resizing ? " dragging" : ""}${zoomed ? " zoomed" : ""}`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         role="group"
         aria-label={
-          drawTool === "line"
+          placing === "place"
+            ? "Drawing. Click on an outline of the open step's shapes to place a tab, or on a placed tab to take it away."
+            : placing === "free"
+              ? "Drawing. Click on an outline of the open step's shapes to keep that edge free of tabs, or on a free edge to let it go."
+              : drawTool === "line"
             ? "Drawing. Click on the stock to put down the points of a line; Enter or a double click ends it."
             : drawTool
               ? `Drawing. Drag on the stock to draw ${drawTool === "ellipse" ? "an" : "a"} ${drawTool}.`
@@ -645,7 +685,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
                 data-region={id}
                 d={d}
                 transform={along(id, part)}
-                onClick={arranging ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
+                onClick={arranging || placing ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
               />
             ))}
         </g>
@@ -664,7 +704,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
                 className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked && !partsLayer(design, layer.id) ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
                 style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}) } as React.CSSProperties}
                 transform={along(id, part)}
-                onClick={arranging ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
+                onClick={arranging || placing ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
               />
             );
           })}
@@ -708,7 +748,7 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               aria-label={label}
               aria-pressed={selected || inActive}
               // While arranging, presses and releases on the drawing do the selecting.
-              onClick={arranging ? undefined : (e) => click(e.shiftKey)}
+              onClick={arranging || placing ? undefined : (e) => click(e.shiftKey)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -734,6 +774,43 @@ export function DesignCanvas({ design, narrow, cuttable }: Props) {
               // Board coordinates have Y up; the drawing has Y down.
               <line key={i} x1={a[0]} y1={height - a[1]} x2={b[0]} y2={height - b[1]} />
             ))}
+          </g>
+        )}
+        {active && takesPlaces(active.task) && (
+          // The open step's tabs: those its last files leave, as the tool leaves them, and those placed and the edges kept free, as set.
+          <g className="tab-marks" aria-hidden="true" pointerEvents="none">
+            {tabs.map((tab, i) => (
+              <path
+                key={`b${i}`}
+                className={`built-tab${tab.placed ? " placed" : ""}`}
+                d={tab.outline.map(([x, y], k) => `${k === 0 ? "M" : "L"}${x.toFixed(3)} ${(height - y).toFixed(3)}`).join("") + "Z"}
+                style={tab.placed ? undefined : { fill: isInlay(active.task) ? stepColor(active, project.steps) : wood }}
+              />
+            ))}
+            {(() => {
+              const regions = new Map(design.regions.map((r) => [r.id, r]));
+              const { tabsAt, tabsFree } = placesOf(active.task);
+              const picture = (region: DesignRegion, q: [number, number]) => {
+                const [x, y] = onBoard(design, region, q);
+                return `${x.toFixed(3)} ${(height - y).toFixed(3)}`;
+              };
+              return (
+                <>
+                  {tabsFree.map((free, i) => {
+                    const region = regions.get(free.shape);
+                    if (!region) return null;
+                    return <path key={`f${i}`} className="free-edge" d={freeRun(region, free).map((q, k) => `${k === 0 ? "M" : "L"}${picture(region, q)}`).join("")} />;
+                  })}
+                  {pixel > 0 &&
+                    tabsAt.map((tab, i) => {
+                      const region = regions.get(tab.shape);
+                      if (!region) return null;
+                      const [x, y] = tabPoint(design, region, tab.at);
+                      return <circle key={`t${i}`} className="tab-mark" cx={x} cy={height - y} r={4 * pixel} />;
+                    })}
+                </>
+              );
+            })()}
           </g>
         )}
         {(design.models ?? []).length > 0 && (

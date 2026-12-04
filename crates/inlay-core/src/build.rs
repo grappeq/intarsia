@@ -16,7 +16,10 @@ use crate::geom::{distance, point_segment_distance, Point, Region};
 use crate::ops::chamfer::{self, EdgeBit, EdgePlan, EdgeSpec};
 use crate::ops::pass_count;
 use crate::ops::clear::{centres, clear_centres, finish_walls, raster_centres, ClearParams};
-use crate::ops::profile::{follow, follow_depths, follow_line, profile, ProfileError, ProfileParams, Tabs};
+use crate::ops::profile::{
+    follow, follow_depths, follow_line, follow_with, profile, profile_with, Placed, ProfileError,
+    ProfileParams, ProfileReport, Tabs,
+};
 use crate::ops::vcarve::{
     narrow_parts, plug_relief, vcarve, vcarve_plug, VcarveError, VcarveParams,
 };
@@ -152,6 +155,10 @@ pub struct Built {
     /// The extent of the shapes on the part's board, as `[x0, y0, x1, y1]`:
     /// what is left around it is margin.
     pub shapes: Option<[f64; 4]>,
+    /// The tabs a contour or a flat inlay's inserts leave across the cut
+    /// round its shapes, as they sit on the base board. Not those that hold
+    /// a plug's blank in a larger board.
+    pub tabs: Vec<TabLeft>,
     #[serde(skip)]
     pub program: Program,
     #[serde(skip)]
@@ -164,6 +171,21 @@ pub struct Built {
     /// Wood the file expects to be gone before it runs.
     #[serde(skip)]
     pub gone: Option<Gone>,
+}
+
+/// A tab a file leaves across a cut.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabLeft {
+    /// Its shape seen from above, as a closed ring: the strip the tool cuts
+    /// over the stretch where it is lifted, less its round at both ends. As
+    /// wide as a tab in the middle of the cut, and by the tool's diameter
+    /// wider at the walls.
+    pub outline: Vec<Point>,
+    /// Its middle, on the tool's centre line.
+    pub at: Point,
+    /// It stands where one was put by hand.
+    pub placed: bool,
 }
 
 /// Wood a file expects to be gone before it runs: a strip beside the edges
@@ -935,6 +957,7 @@ pub fn build_with(
     let cut_width = cut.cut_width;
     let gone = cut.gone;
     let size_given = cut.size_given;
+    let tabs_left = cut.tabs;
     // The lines a contour ran along count with the areas.
     let shapes = extent(
         &pocket
@@ -998,6 +1021,7 @@ pub fn build_with(
         piece,
         cut_width,
         shapes,
+        tabs: tabs_left,
         file_name: project_file_name(project, place_of(project, &step.id), &cut_label(step, part)),
         stats,
         gcode,
@@ -1260,6 +1284,8 @@ struct Cut {
     /// The board's size is one to use at least, or to trim to afterwards:
     /// the board the user clamps may be larger than `board`.
     size_given: bool,
+    /// The tabs left across the cut round the shapes, on the base board.
+    tabs: Vec<TabLeft>,
 }
 
 /// The shapes of a pocket or a contour that are cut from one depth to
@@ -4004,18 +4030,24 @@ fn flat_insert<'a>(
     }
     let (width, height) = (x1 - x0 + 2.0 * insert.margin, y1 - y0 + 2.0 * insert.margin);
     // Mirrored left to right where the inserts go in face down.
-    let place = |ring: &Vec<Point>| -> Vec<Point> {
-        ring.iter()
-            .map(|q| {
-                let x = if staged {
-                    x1 + insert.margin - q[0]
-                } else {
-                    q[0] - (x0 - insert.margin)
-                };
-                [x, q[1] - (y0 - insert.margin)]
-            })
-            .collect()
+    let place_point = |q: Point| -> Point {
+        let x = if staged {
+            x1 + insert.margin - q[0]
+        } else {
+            q[0] - (x0 - insert.margin)
+        };
+        [x, q[1] - (y0 - insert.margin)]
     };
+    // And back to the base board.
+    let unplace_point = |q: Point| -> Point {
+        let x = if staged {
+            x1 + insert.margin - q[0]
+        } else {
+            q[0] + (x0 - insert.margin)
+        };
+        [x, q[1] + (y0 - insert.margin)]
+    };
+    let place = |ring: &Vec<Point>| -> Vec<Point> { ring.iter().map(|q| place_point(*q)).collect() };
     let placed =
         |r: &Region| Region::with_holes(place(&r.outer), r.holes.iter().map(place).collect());
     let parts: Vec<Region> = if staged {
@@ -4153,13 +4185,33 @@ fn flat_insert<'a>(
     if !tabbed {
         params.tabs = None;
     }
-    let report = match profile(&mut path, &parts, &params) {
+    // Tabs put where they are wanted, on the inserts' own board.
+    let places = Places::of(ctx.project, ctx.step, &ctx.step.region_ids);
+    let placed = if tabbed {
+        places.on(&ctx.step.region_ids, place_point)
+    } else {
+        Placed::default()
+    };
+    let report = match profile_with(&mut path, &parts, &params, &placed) {
         Ok(report) => report,
         Err(ProfileError::PartsTooClose) => {
             too_close(ctx);
             return None;
         }
     };
+    if tabbed {
+        let mut said = TabsSaid::of(&places);
+        said.add(&report);
+        said.say(&mut ctx.warnings);
+    } else if insert.tabs {
+        // No board is left under the tabs: those put by hand do nothing.
+        TabsSaid {
+            idle: places.at.len(),
+            ..TabsSaid::default()
+        }
+        .say(&mut ctx.warnings);
+    }
+    let left_tabs = tabs_left(&report, unplace_point);
     if let Some(step) = report.held {
         let note = held_finish(tool, setup.finish_allowance, step);
         if !ctx.notes.contains(&note) {
@@ -4186,24 +4238,29 @@ fn flat_insert<'a>(
     }
     let without = report.tabs.iter().filter(|n| **n == 0).count();
     if tabbed {
-        if without > 0 {
-            ctx.before.push(format!(
-                "Hold {} down with tape: {} too small for tabs and will come loose on the last pass.",
-                if without == 1 { "it" } else { "them" },
-                if parts.len() == 1 {
-                    "the insert is".to_string()
-                } else {
-                    format!("{without} of the {} inserts are", parts.len())
-                }
-            ));
+        // Those too small for tabs, and those left without them otherwise:
+        // kept free of them, or with no room between them.
+        let small = report.short.iter().filter(|s| **s).count();
+        for (count, why) in [(small, "too small for tabs"), (without - small, "left without tabs")] {
+            if count > 0 {
+                ctx.before.push(format!(
+                    "Hold {} down with tape: {} {why} and will come loose on the last pass.",
+                    if count == 1 { "it" } else { "them" },
+                    if parts.len() == 1 {
+                        "the insert is".to_string()
+                    } else {
+                        format!("{count} of the {} inserts are", parts.len())
+                    }
+                ));
+            }
         }
         if without < parts.len() {
-            ctx.notes.push(format!(
-                "{} tabs {} mm wide and {} mm thick hold the inserts to their board. Cut them and sand the edge flush before fitting.",
+            let (count, width, thick) = (
                 report.tabs.iter().sum::<usize>(),
                 num(setup.tab_width),
-                num(tabs_are)
-            ));
+                num(tabs_are),
+            );
+            ctx.notes.push(tabs_note(count, &width, &thick, INSERT_TABS));
         }
     } else {
         ctx.before.push(
@@ -4255,6 +4312,7 @@ fn flat_insert<'a>(
         flat_fit: Some(fit),
         cuttable: outlines(&shapes.cuttable),
         through: setup.through_cut,
+        tabs: left_tabs,
         ..Cut::default()
     })
 }
@@ -4424,6 +4482,25 @@ fn flat_backer(
 /// Wood thinner than twice this in the way of the cut that frees a plug is
 /// the rounding of curves, not wood, mm.
 const CUT_OUT_SLIVER: f64 = 0.02;
+
+/// What a file's tabs do, one way for one tab and another for more: what
+/// they do, and what is done with them after.
+type TabsSaying = ([&'static str; 2], &'static str);
+const CONTOUR_TABS: TabsSaying = (["is left across the cut", "are left across the cut"], "trim the edge afterwards");
+const INSERT_TABS: TabsSaying = (
+    ["holds the insert to its board", "hold the inserts to their board"],
+    "sand the edge flush before fitting",
+);
+const PLUG_TABS: TabsSaying = (["holds the plug to its board", "hold the plug to its board"], "trim the edge before use");
+
+/// The note of a file's tabs: how many, how wide and how thick.
+fn tabs_note(count: usize, width: &str, thick: &str, (does, then): TabsSaying) -> String {
+    if count == 1 {
+        format!("1 tab {width} mm wide and {thick} mm thick {}. Cut it and {then}.", does[0])
+    } else {
+        format!("{count} tabs {width} mm wide and {thick} mm thick {}. Cut them and {then}.", does[1])
+    }
+}
 
 /// Takes a finished plug, whose blank so far was the whole board, and cuts it
 /// out of a larger board as one piece: the board grows by a border all round,
@@ -4635,12 +4712,12 @@ fn cut_piece_out(
         tool.name
     ));
     if tabs {
-        ctx.notes.push(format!(
-            "{} tabs {} mm wide and {} mm thick hold the plug to its board. Cut them and trim the edge before use.",
+        let (count, width, thick) = (
             report.tabs.iter().sum::<usize>(),
             num(setup.tab_width),
-            num((tab_height * 100.0).round() / 100.0)
-        ));
+            num((tab_height * 100.0).round() / 100.0),
+        );
+        ctx.notes.push(tabs_note(count, &width, &thick, PLUG_TABS));
         let asked = setup.tab_thickness_on(thickness);
         if tab_height < asked - 1e-9 {
             ctx.before.push(format!(
@@ -5723,6 +5800,207 @@ fn inlay_blank(regions: &[Region], pocket: &[Region], task: &Task) -> (Vec<Regio
 /// it and the rounding of its places.
 const ROUNDING_ROOM: f64 = 2.0 * (ARC_FIT_TOLERANCE + THIN_TOLERANCE + 0.001);
 
+/// The tabs a step puts where they are wanted and the stretches it keeps
+/// free of those worked out, as they sit on the base board, each with the
+/// shape it is on.
+#[derive(Debug, Default)]
+struct Places {
+    at: Vec<(u32, Point)>,
+    free: Vec<(u32, Vec<Point>)>,
+    /// How many are on no shape the step cuts, or past the end of the
+    /// shape's outline: placed tabs, and stretches kept free.
+    gone_at: usize,
+    gone_free: usize,
+}
+
+impl Places {
+    /// Of a contour or a flat inlay with tabs, cutting the shapes `cut`.
+    fn of(project: &Project, step: &Step, cut: &[u32]) -> Places {
+        let mut out = Places::default();
+        let (at, free) = step.task.placed_tabs();
+        let design = project.design.as_ref();
+        for t in at {
+            match design
+                .filter(|_| cut.contains(&t.shape))
+                .and_then(|d| d.placed_point(t.shape, t.at))
+            {
+                Some(q) => out.at.push((t.shape, q)),
+                None => out.gone_at += 1,
+            }
+        }
+        for t in free {
+            match design
+                .filter(|_| cut.contains(&t.shape))
+                .and_then(|d| d.placed_stretch(t.shape, t.from, t.to))
+            {
+                Some(run) => out.free.push((t.shape, run)),
+                None => out.gone_free += 1,
+            }
+        }
+        out
+    }
+
+    /// Those on the shapes `ids`, in the coordinates `to` takes a point of
+    /// the base board to.
+    fn on(&self, ids: &[u32], to: impl Fn(Point) -> Point) -> Placed {
+        Placed {
+            at: self
+                .at
+                .iter()
+                .filter(|(id, _)| ids.contains(id))
+                .map(|(_, q)| to(*q))
+                .collect(),
+            free: self
+                .free
+                .iter()
+                .filter(|(id, _)| ids.contains(id))
+                .map(|(_, run)| run.iter().map(|q| to(*q)).collect())
+                .collect(),
+        }
+    }
+}
+
+/// What is to be said of tabs put where they are wanted, and of the parts
+/// they hold, counted over a file's cuts.
+#[derive(Debug, Default)]
+struct TabsSaid {
+    /// Placed tabs, and stretches kept free, on no shape the step cuts or
+    /// past the end of the shape's outline.
+    gone_at: usize,
+    gone_free: usize,
+    /// Those found on their shapes, but too far from every outline of the
+    /// cut to stand on one.
+    far_at: usize,
+    far_free: usize,
+    /// Outlines left without tabs for want of room between them.
+    crowded: usize,
+    /// Parts held by one tab.
+    single: usize,
+    /// Tabs of which less than half is left by the cut beside them.
+    cut_into: usize,
+    /// Placed tabs on a cut that leaves no tabs.
+    idle: usize,
+}
+
+impl TabsSaid {
+    fn of(places: &Places) -> TabsSaid {
+        TabsSaid {
+            gone_at: places.gone_at,
+            gone_free: places.gone_free,
+            ..TabsSaid::default()
+        }
+    }
+
+    fn add(&mut self, report: &ProfileReport) {
+        self.far_at += report.placed_lost;
+        self.far_free += report.free_lost;
+        self.crowded += report.crowded;
+        self.single += report.tabs.iter().filter(|n| **n == 1).count();
+        self.cut_into += report.cut_into;
+    }
+
+    /// One short line for each.
+    fn say(&self, warnings: &mut Vec<String>) {
+        let line = |n: usize, one: &str, many: String| -> Option<String> {
+            match n {
+                0 => None,
+                1 => Some(one.to_string()),
+                _ => Some(many),
+            }
+        };
+        let gone_at = self.gone_at;
+        let gone_free = self.gone_free;
+        let far_at = self.far_at;
+        let far_free = self.far_free;
+        let crowded = self.crowded;
+        let single = self.single;
+        let cut_into = self.cut_into;
+        let idle = self.idle;
+        warnings.extend(
+            [
+                line(
+                    gone_at,
+                    "A placed tab is on a shape this step no longer cuts, or past the end of its outline: place it again.",
+                    format!("{gone_at} placed tabs are on shapes this step no longer cuts, or past the ends of their outlines: place them again."),
+                ),
+                line(
+                    far_at,
+                    "A placed tab is too far from the cut to be left: place it again.",
+                    format!("{far_at} placed tabs are too far from the cut to be left: place them again."),
+                ),
+                line(
+                    gone_free,
+                    "A stretch kept free of tabs is on a shape this step no longer cuts, or past the end of its outline: set it again.",
+                    format!("{gone_free} stretches kept free of tabs are on shapes this step no longer cuts, or past the ends of their outlines: set them again."),
+                ),
+                line(
+                    far_free,
+                    "A stretch kept free of tabs is too far from the cut: set it again.",
+                    format!("{far_free} stretches kept free of tabs are too far from the cut: set them again."),
+                ),
+                line(
+                    crowded,
+                    "An outline has no room for the tool between its tabs, so none are left on it.",
+                    format!("{crowded} outlines have no room for the tool between their tabs, so none are left on them."),
+                ),
+                line(
+                    idle,
+                    "A placed tab is on a cut that leaves no tabs.",
+                    format!("{idle} placed tabs are on cuts that leave no tabs."),
+                ),
+                line(
+                    single,
+                    "A part is held by one tab only.",
+                    format!("{single} parts are held by one tab only."),
+                ),
+                line(
+                    cut_into,
+                    "A tab is cut into by the cut beside it.",
+                    format!("{cut_into} tabs are cut into by the cut beside them."),
+                ),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+    }
+}
+
+/// The tabs of a report, as [`TabLeft`]s, each point taken by `back` to the
+/// base board.
+fn tabs_left(report: &ProfileReport, back: impl Fn(Point) -> Point) -> Vec<TabLeft> {
+    report
+        .tabs_lifted
+        .iter()
+        .zip(&report.tabs_placed)
+        .zip(&report.tabs_outline)
+        .filter(|((line, _), _)| line.len() >= 2)
+        .map(|((line, &placed), outline)| {
+            let line: Vec<Point> = line.iter().map(|q| back(*q)).collect();
+            TabLeft {
+                outline: outline.iter().map(|q| back(*q)).collect(),
+                at: halfway(&line),
+                placed,
+            }
+        })
+        .collect()
+}
+
+/// The point halfway along a line.
+fn halfway(line: &[Point]) -> Point {
+    let total: f64 = line.windows(2).map(|w| distance(w[0], w[1])).sum();
+    let mut left = total / 2.0;
+    for w in line.windows(2) {
+        let d = distance(w[0], w[1]);
+        if d >= left && d > 0.0 {
+            let t = left / d;
+            return [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t];
+        }
+        left -= d;
+    }
+    line.last().copied().unwrap_or([0.0, 0.0])
+}
+
+
 /// A contour: an end mill or a V-bit taken along the outlines of the shapes, outside
 /// them, inside them or on them, down to the step's depth or right through
 /// the stock. Band by band, each from its start, where the wood above is
@@ -6048,6 +6326,18 @@ fn contour(
     // Tabs hold what a cut frees. On a part, only what is cut right
     // through is freed: nothing is left standing in a groove round an area.
     let tabbed = |band: &Band| tabs && (!tied || band.through);
+    // Tabs put where they are wanted, on the shapes the bands cut.
+    let cut_ids: Vec<u32> = bands.iter().flat_map(|b| b.shapes.iter().copied()).collect();
+    let places = Places::of(ctx.project, ctx.step, &cut_ids);
+    let mut said = TabsSaid::of(&places);
+    // Those on shapes of a cut that leaves no tabs do nothing.
+    said.idle = places
+        .at
+        .iter()
+        .filter(|(id, _)| !bands.iter().any(|b| tabbed(b) && b.shapes.contains(id)))
+        .count();
+    let (mut short, mut kept_free) = (false, 0);
+    let mut left_tabs: Vec<TabLeft> = Vec::new();
     let mut left = 0;
     let mut tabs_at: Vec<Vec<Point>> = Vec::new();
     let mut thick: Vec<f64> = Vec::new();
@@ -6098,7 +6388,16 @@ fn contour(
                 ramp: ctx.ramp_slope(),
                 finish: allowance,
         };
-        let report = follow(&mut path, its, further.as_deref(), &params);
+        let placed = if tabbed(band) {
+            places.on(&band.shapes, |q| q)
+        } else {
+            Placed::default()
+        };
+        let report = follow_with(&mut path, its, further.as_deref(), &params, &placed);
+        said.add(&report);
+        short |= report.short.contains(&true);
+        kept_free += report.kept_free;
+        left_tabs.extend(tabs_left(&report, |q| q));
         if let Some(step) = report.held {
             let note = held_finish(tool, allowance, step);
             if !ctx.notes.contains(&note) {
@@ -6133,17 +6432,22 @@ fn contour(
         }
     }
     let held = bands.iter().any(|b| tabbed(b) && !b.regions.is_empty());
+    said.say(&mut ctx.warnings);
     if tabs && left > 0 {
         thick.sort_by(f64::total_cmp);
-        ctx.notes.push(format!(
-            "{} tabs {} mm wide and {} mm thick are left across the cut. Cut them and trim the edge afterwards.",
-            left,
+        let (width, thick) = (
             num(setup.tab_width),
-            thick.iter().map(|t| num(*t)).collect::<Vec<_>>().join(" to ")
-        ));
-    } else if held {
+            thick.iter().map(|t| num(*t)).collect::<Vec<_>>().join(" to "),
+        );
+        ctx.notes.push(tabs_note(left, &width, &thick, CONTOUR_TABS));
+    } else if held && (short || kept_free == 0 && said.crowded == 0 && said.cut_into == 0) {
         ctx.warnings
             .push("The outlines are too short for tabs, so none are left.".into());
+    } else if held && kept_free > 0 {
+        ctx.warnings
+            .push("No tabs are left: the outlines are kept free of them.".into());
+    } else if held {
+        // The warnings said why: no room between them, or cut into.
     } else if tabs && tied {
         ctx.notes
             .push("No tabs are left: they hold what is cut right through, and nothing is.".into());
@@ -6198,6 +6502,7 @@ fn contour(
         gone,
         lines: lines.to_vec(),
         cuttable,
+        tabs: left_tabs,
         ..Cut::default()
     })
 }
@@ -7147,6 +7452,7 @@ pub fn join(
         piece: None,
         cut_width: None,
         shapes: extent(&pocket),
+        tabs: parts.iter().flat_map(|(_, b)| b.tabs.clone()).collect(),
         file_name: project_file_name(project, first, what),
         stats,
         gcode,
@@ -7520,6 +7826,8 @@ pub(crate) mod tests {
                 cut_overrides: Default::default(),
                 suppressed: false,
                 task: Task::Flat {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     start_depth: 0.0,
                     pocket_depth: 2.0,
                     allowance: 0.1,
@@ -7823,6 +8131,8 @@ pub(crate) mod tests {
         let reasons = |p: &Project| build_pocket(p, "j").unwrap_err().join(" | ");
 
         let p = with_inlay(Task::Flat {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             start_depth: 0.0,
             pocket_depth: 2.0,
             allowance: 0.1,
@@ -7837,6 +8147,8 @@ pub(crate) mod tests {
         assert!(reasons(&p).contains("Choose an end mill"));
 
         let p = with_inlay(Task::Flat {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             start_depth: 0.0,
             pocket_depth: 2.0,
             allowance: 0.1,
@@ -7851,6 +8163,8 @@ pub(crate) mod tests {
         assert!(reasons(&p).contains("is not an end mill"));
 
         let p = with_inlay(Task::Flat {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             start_depth: 0.0,
             pocket_depth: 25.0,
             allowance: 0.1,
@@ -10107,6 +10421,8 @@ pub(crate) mod tests {
             (Side::On, true, 0.0),
         ] {
             let p = op_project(Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side,
                 depth: Some(3.0),
                 start_depth: 0.0,
@@ -10138,6 +10454,8 @@ pub(crate) mod tests {
     /// A contour 2 mm deep with the 60° V-bit, whose tip is 0.1 mm wide.
     fn engraving(side: Side, depth: Option<f64>, start_depth: f64, tabs: bool) -> Project {
         op_project(Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side,
             depth,
             start_depth,
@@ -10239,6 +10557,8 @@ pub(crate) mod tests {
             "The cut goes 3 mm deep, but the cutting edges of \"60° V-groove Ø12 S6\" only reach 2.51 mm up from its tip."
         );
         narrow.steps[0].task = Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side: Side::On,
             depth: Some(2.5),
             start_depth: 0.0,
@@ -10318,6 +10638,8 @@ pub(crate) mod tests {
     fn line_contour(depth: Option<f64>, start_depth: f64, tabs: bool, tool: &str) -> Project {
         with_line(
             op_project(Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side: Side::Outside,
                 depth,
                 start_depth,
@@ -10336,6 +10658,8 @@ pub(crate) mod tests {
                 for tabs in [false, true] {
                     for start_depth in [0.5, 1.0, 2.5] {
                         let p = op_project(Task::Contour {
+                            tabs_at: Vec::new(),
+                            tabs_free: Vec::new(),
                             side,
                             depth,
                             start_depth,
@@ -10362,6 +10686,8 @@ pub(crate) mod tests {
             for side in [Side::Outside, Side::Inside, Side::On] {
                 for start_depth in [1.5, 2.5] {
                     let mut p = op_project(Task::Contour {
+                        tabs_at: Vec::new(),
+                        tabs_free: Vec::new(),
                         side,
                         depth: None,
                         start_depth,
@@ -10622,6 +10948,8 @@ pub(crate) mod tests {
     fn a_contour_can_start_below_the_surface() {
         let contour = |start_depth: f64, depth: Option<f64>, tabs: bool| {
             let mut p = op_project(Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side: Side::Outside,
                 depth,
                 start_depth,
@@ -11080,6 +11408,8 @@ pub(crate) mod tests {
     #[test]
     fn a_contour_without_a_depth_goes_through_the_stock_and_can_leave_tabs() {
         let mut p = op_project(Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side: Side::Outside,
             depth: None,
             start_depth: 0.0,
@@ -11102,6 +11432,8 @@ pub(crate) mod tests {
 
         // A depth of the whole stock or more is not a through cut by accident.
         p.steps[0].task = Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side: Side::Outside,
             depth: Some(6.0),
             start_depth: 0.0,
@@ -11115,6 +11447,8 @@ pub(crate) mod tests {
     /// A through contour with tabs on the test board's rectangle, 6 mm stock.
     fn tabbed_through(side: Side) -> Project {
         let mut p = op_project(Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side,
             depth: None,
             start_depth: 0.0,
@@ -11197,6 +11531,432 @@ pub(crate) mod tests {
         assert_eq!(tape(&p), None);
     }
 
+    // Tabs put where they are wanted.
+
+    /// The contour right through the stock round the rectangle, with tabs
+    /// put at the places `at` of its outline and stretches `free` kept
+    /// free.
+    fn tabs_put(at: &[f64], free: &[(f64, f64)]) -> Project {
+        let mut p = tabbed_through(Side::Outside);
+        if let Task::Contour {
+            tabs_at, tabs_free, ..
+        } = &mut p.steps[0].task
+        {
+            *tabs_at = at.iter().map(|&at| crate::project::TabAt { shape: 0, at }).collect();
+            *tabs_free = free
+                .iter()
+                .map(|&(from, to)| crate::project::TabFree { shape: 0, from, to })
+                .collect();
+        }
+        p
+    }
+
+    /// The deepest the tool's centre goes where it passes within a hundredth
+    /// of `q`, in the file's board.
+    fn deepest_at(built: &Built, q: Point) -> f64 {
+        built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| !s.rapid)
+            .filter(|s| point_segment_distance(q, [s.from[0], s.from[1]], [s.to[0], s.to[1]]) < 0.01)
+            .map(|s| s.from[2].min(s.to[2]))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// How wide a ring is where the line Y = `y` crosses it.
+    fn span_across(ring: &[Point], y: f64) -> f64 {
+        let n = ring.len();
+        let xs: Vec<f64> = (0..n)
+            .filter_map(|k| {
+                let (a, b) = (ring[k], ring[(k + 1) % n]);
+                ((a[1] - y) * (b[1] - y) <= 0.0 && a[1] != b[1])
+                    .then(|| a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]))
+            })
+            .collect();
+        xs.iter().copied().fold(f64::NEG_INFINITY, f64::max) - xs.iter().copied().fold(f64::INFINITY, f64::min)
+    }
+
+    /// The inlay's inserts, cut out with tabs, and those put by hand on
+    /// them: `at` places and `free` stretches, each on its shape.
+    fn inserts_with_tabs(mut p: Project, at: &[(u32, f64)], free: &[(u32, f64, f64)]) -> Project {
+        if let Task::Flat {
+            tabs,
+            tabs_at,
+            tabs_free,
+            ..
+        } = &mut p.steps[0].task
+        {
+            *tabs = true;
+            *tabs_at = at.iter().map(|&(shape, at)| crate::project::TabAt { shape, at }).collect();
+            *tabs_free = free
+                .iter()
+                .map(|&(shape, from, to)| crate::project::TabFree { shape, from, to })
+                .collect();
+        }
+        p
+    }
+
+    /// An outline kept free of tabs all round is said to be so, not too
+    /// short for them, and what it frees is still to be held down with
+    /// tape; one truly too short is said to be. The inserts likewise. If
+    /// this fails, the file says the wrong reason for having no tabs, or
+    /// leaves a part loose without saying so.
+    #[test]
+    fn an_outline_kept_free_all_round_is_said_so_and_still_taped() {
+        let built = build(&tabs_put(&[], &[(0.0, 0.0)]), "j", Part::Pocket).unwrap();
+        assert!(built.tabs.is_empty());
+        assert!(
+            built.warnings.contains(&"No tabs are left: the outlines are kept free of them.".to_string()),
+            "{:?}",
+            built.warnings
+        );
+        assert!(!built.warnings.iter().any(|w| w.contains("too short")));
+        assert!(!built.notes.iter().any(|n| n.contains("mm wide")), "{:?}", built.notes);
+        assert!(built.before.iter().any(|b| b.starts_with("Hold what the cut frees down with tape")), "{:?}", built.before);
+        // Too short, with nothing kept free.
+        let mut p = tabs_put(&[], &[]);
+        p.design.as_mut().unwrap().regions[0].outer = vec![[5.0, 5.0], [9.0, 5.0], [9.0, 9.0], [5.0, 9.0]];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(built.warnings.contains(&"The outlines are too short for tabs, so none are left.".to_string()), "{:?}", built.warnings);
+        assert!(!built.warnings.iter().any(|w| w.contains("kept free")));
+        assert!(built.before.iter().any(|b| b.starts_with("Hold what the cut frees down with tape")));
+
+        // The insert kept free all round.
+        let mut p = inserts_with_tabs(project(), &[], &[(0, 0.0, 0.0)]);
+        p.steps[0].region_ids = vec![0];
+        let built = build(&p, "j", Part::Plug).unwrap();
+        assert!(built.tabs.is_empty());
+        assert!(
+            built.before.contains(&"Hold it down with tape: the insert is left without tabs and will come loose on the last pass.".to_string()),
+            "{:?}",
+            built.before
+        );
+        assert!(!built.before.iter().any(|b| b.contains("too small")));
+        // One of two kept free, the other held.
+        let built = build(&inserts_with_tabs(project(), &[], &[(0, 0.0, 0.0)]), "j", Part::Plug).unwrap();
+        assert!(!built.tabs.is_empty());
+        assert!(
+            built.before.contains(&"Hold it down with tape: 1 of the 2 inserts are left without tabs and will come loose on the last pass.".to_string()),
+            "{:?}",
+            built.before
+        );
+        assert!(!built.before.iter().any(|b| b.contains("too small")));
+    }
+
+    /// A tab put on inserts with no board left under their tabs does
+    /// nothing, and is said; with board left it stands, and nothing is
+    /// said of it. If this fails, a place put by hand is quietly dropped.
+    #[test]
+    fn a_tab_put_where_the_cut_leaves_no_tabs_is_said() {
+        let idle = "A placed tab is on a cut that leaves no tabs.".to_string();
+        let mut p = inserts_with_tabs(short_and_long(), &[(0, 0.5)], &[(1, 0.2, 0.4)]);
+        let built = build(&p, "j", Part::Plug).unwrap();
+        assert!(!built.warnings.contains(&idle), "{:?}", built.warnings);
+        assert_eq!(built.tabs.iter().filter(|t| t.placed).count(), 1);
+        // The pocket as deep as the inserts are thick: the end that goes
+        // into it is cut first, through all of them.
+        if let Task::Flat {
+            insert_thickness,
+            pocket_depth,
+            tabs_at,
+            ..
+        } = &mut p.steps[0].task
+        {
+            (*insert_thickness, *pocket_depth) = (3.0, 3.0);
+            tabs_at.push(crate::project::TabAt { shape: 1, at: 1.5 });
+        }
+        let built = build(&p, "j", Part::Plug).unwrap();
+        assert!(built.tabs.is_empty());
+        assert!(
+            built.warnings.contains(&"2 placed tabs are on cuts that leave no tabs.".to_string()),
+            "{:?}",
+            built.warnings
+        );
+        // A stretch kept free there needs no word.
+        assert!(!built.warnings.iter().any(|w| w.contains("kept free")));
+    }
+
+    /// One tab is said as one: "1 tab … is left", "holds"; more as before.
+    /// If this fails, the file speaks of "1 tabs".
+    #[test]
+    fn one_tab_is_said_as_one() {
+        assert_eq!(
+            tabs_note(1, "4", "1", CONTOUR_TABS),
+            "1 tab 4 mm wide and 1 mm thick is left across the cut. Cut it and trim the edge afterwards."
+        );
+        assert_eq!(
+            tabs_note(3, "4", "1", CONTOUR_TABS),
+            "3 tabs 4 mm wide and 1 mm thick are left across the cut. Cut them and trim the edge afterwards."
+        );
+        assert_eq!(
+            tabs_note(1, "4", "1.5", PLUG_TABS),
+            "1 tab 4 mm wide and 1.5 mm thick holds the plug to its board. Cut it and trim the edge before use."
+        );
+        assert_eq!(
+            tabs_note(4, "4", "1.5", PLUG_TABS),
+            "4 tabs 4 mm wide and 1.5 mm thick hold the plug to its board. Cut them and trim the edge before use."
+        );
+        assert_eq!(
+            tabs_note(6, "4", "1", INSERT_TABS),
+            "6 tabs 4 mm wide and 1 mm thick hold the inserts to their board. Cut them and sand the edge flush before fitting."
+        );
+        // An insert too small for tabs, held by the one put on it.
+        let mut p = inserts_with_tabs(project(), &[(0, 0.5)], &[]);
+        p.steps[0].region_ids = vec![0];
+        p.design.as_mut().unwrap().regions[0].outer = vec![[5.0, 5.0], [9.0, 5.0], [9.0, 9.0], [5.0, 9.0]];
+        let built = build(&p, "j", Part::Plug).unwrap();
+        assert_eq!(built.tabs.len(), 1, "{:?} {:?}", built.warnings, built.notes);
+        assert!(
+            built.notes.iter().any(|n| n.starts_with("1 tab ")
+                && n.ends_with(" mm thick holds the insert to its board. Cut it and sand the edge flush before fitting.")),
+            "{:?}",
+            built.notes
+        );
+        assert!(!built.before.iter().any(|b| b.contains("tape")), "{:?}", built.before);
+    }
+
+    /// The tabs of each file joined into one, in the list and as the
+    /// timeline joins them, are all given with the joined file. If this
+    /// fails, the page loses the tabs of a file once it is joined.
+    #[test]
+    fn the_tabs_are_given_with_the_joined_file() {
+        let mut p = tabs_put(&[0.5], &[]);
+        let mut second = p.steps[0].clone();
+        second.id = "k".into();
+        second.name = "Again".into();
+        if let Task::Contour { tabs_at, .. } = &mut second.task {
+            tabs_at[0].at = 2.5;
+        }
+        p.steps.push(second);
+        let (j, k) = (build(&p, "j", Part::Pocket).unwrap(), build(&p, "k", Part::Pocket).unwrap());
+        assert!(!j.tabs.is_empty() && !k.tabs.is_empty());
+        let both: Vec<TabLeft> = j.tabs.iter().chain(&k.tabs).cloned().collect();
+        let joined = build_combined(&p, &["j".to_string(), "k".to_string()]).unwrap();
+        assert_eq!(joined.tabs, both);
+        let t = crate::timeline::timeline(&p).unwrap();
+        let file = t
+            .files
+            .iter()
+            .find(|f| f.step_ids == ["j", "k"])
+            .unwrap_or_else(|| panic!("{:?}", t.files.iter().map(|f| &f.step_ids).collect::<Vec<_>>()));
+        let parts: Vec<TabLeft> = t
+            .steps
+            .iter()
+            .filter_map(|s| s.part.as_deref().and_then(|b| b.as_ref().ok()))
+            .flat_map(|b| b.tabs.clone())
+            .collect();
+        assert_eq!(parts.len(), both.len());
+        assert_eq!(file.built.as_ref().unwrap().tabs, parts);
+    }
+
+    /// The count of tabs the file's note says it leaves.
+    fn tabs_said(built: &Built) -> usize {
+        built
+            .notes
+            .iter()
+            .find_map(|n| n.split(' ').next().filter(|_| n.contains(" tab")).and_then(|n| n.parse().ok()))
+            .expect("the file says its tabs")
+    }
+
+    /// A tab put in the middle of the rectangle's bottom edge stands there:
+    /// the tool goes over it at the tab's top and through the board beside
+    /// it. The page is told it, placed, with its true shape: the tab's width
+    /// in the middle of the cut and nearly the tool's diameter more by the
+    /// walls, as the simulated stock has it too, to within its grid. If
+    /// this fails, a tab put by hand is left elsewhere, or drawn otherwise
+    /// than the tool leaves it.
+    #[test]
+    fn a_placed_tab_stands_where_it_was_put_and_the_page_is_given_its_shape() {
+        let p = tabs_put(&[0.5], &[]);
+        let made = preview(&p, "j", Part::Pocket).unwrap();
+        let built = &made.built;
+        let setup = Setup::of(&p, &p.steps[0]);
+        let (w, r, thickness) = (setup.tab_width, 3.175 / 2.0, p.base.thickness);
+        let centre = [20.0, 5.0 - r];
+        let placed: Vec<&TabLeft> = built.tabs.iter().filter(|t| t.placed).collect();
+        assert_eq!(placed.len(), 1, "{:?}", built.tabs);
+        assert!(distance(placed[0].at, centre) < 0.01, "{:?}", placed[0].at);
+        assert_eq!(tabs_said(built), built.tabs.len());
+        assert!(built.warnings.iter().all(|w| !w.contains("tab")), "{:?}", built.warnings);
+        // Over it at the tab's top, through the board beside it.
+        let top = deepest_at(built, centre);
+        assert!(top > -thickness + 0.1 && top < -thickness / 2.0, "{top}");
+        assert!(deepest_at(built, [20.0 - w / 2.0 - r - 1.0, centre[1]]) < -thickness);
+        // Its shape, by how far from the tool's centre line across the cut.
+        let width_at = |y: f64| {
+            let d = (y - centre[1]).abs().min(r);
+            w + 2.0 * (r - (r * r - d * d).sqrt())
+        };
+        let outline = &placed[0].outline;
+        let map = &made.map;
+        let mut widths = Vec::new();
+        for y in [centre[1], 5.0 - 0.06, 5.0 - 2.0 * r + 0.06] {
+            assert!((span_across(outline, y) - width_at(y)).abs() < 0.02, "{y}: {}", span_across(outline, y));
+            // The row of cells there: wood standing above the board's bottom.
+            let iy = (y / map.cell) as usize;
+            let yc = map.centre(0, iy)[1];
+            let ix = (20.0 / map.cell) as usize;
+            let stands = |ix: usize| map.at(ix, iy) as f64 > -thickness + 0.01;
+            assert!(stands(ix), "{y}");
+            let (mut lo, mut hi) = (ix, ix);
+            while stands(lo - 1) {
+                lo -= 1;
+            }
+            while stands(hi + 1) {
+                hi += 1;
+            }
+            let got = (hi - lo + 1) as f64 * map.cell;
+            assert!((got - width_at(yc)).abs() <= 2.5 * map.cell, "{y}: {got} for {}", width_at(yc));
+            widths.push(got);
+        }
+        // By the walls, wider by most of the tool's diameter: 0.06 mm in
+        // from them, by 2.3 mm of its 3.175, as its round leaves it there.
+        assert!(widths[1] - widths[0] > 2.0 && widths[2] - widths[0] > 2.0, "{widths:?}");
+        // And the worked-out tabs are drawn as well, not placed.
+        assert!(built.tabs.iter().filter(|t| !t.placed).all(|t| t.outline.len() > 3));
+    }
+
+    /// A contour without tabs, or with nothing put by hand, gives the page
+    /// its worked-out tabs or none; a file without tabs has none.
+    #[test]
+    fn the_worked_out_tabs_are_given_too_and_none_without_tabs() {
+        let built = build(&tabbed_through(Side::Outside), "j", Part::Pocket).unwrap();
+        assert!(!built.tabs.is_empty() && built.tabs.iter().all(|t| !t.placed));
+        assert_eq!(tabs_said(&built), built.tabs.len());
+        let mut p = tabs_put(&[0.5], &[]);
+        if let Task::Contour { tabs, .. } = &mut p.steps[0].task {
+            *tabs = false;
+        }
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(built.tabs.is_empty());
+        let json = serde_json::to_value(&built).unwrap();
+        assert_eq!(json["tabs"], serde_json::json!([]));
+        let built = build(&tabs_put(&[0.5], &[]), "j", Part::Pocket).unwrap();
+        let json = serde_json::to_value(&built).unwrap();
+        let first = &json["tabs"][0];
+        assert!(first["outline"].is_array() && first["at"].is_array() && first["placed"].is_boolean(), "{first}");
+    }
+
+    /// A place on a shape the step does not cut, or past the end of its
+    /// outline, is skipped and said, as is a stretch kept free; a part
+    /// held by one tab is said. If this fails, a stale place is quietly
+    /// lost, or a part held by one tab is not pointed out.
+    #[test]
+    fn a_place_the_build_cannot_find_is_said_and_so_is_a_part_on_one_tab() {
+        let mut p = tabs_put(&[0.5, 9.0], &[(4.5, 1.0)]);
+        if let Task::Contour { tabs_at, .. } = &mut p.steps[0].task {
+            tabs_at.push(crate::project::TabAt { shape: 1, at: 0.5 });
+        }
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert!(
+            built.warnings.contains(&"2 placed tabs are on shapes this step no longer cuts, or past the ends of their outlines: place them again.".to_string()),
+            "{:?}",
+            built.warnings
+        );
+        assert!(built.warnings.contains(&"A stretch kept free of tabs is on a shape this step no longer cuts, or past the end of its outline: set it again.".to_string()));
+        // The one that was found stands.
+        assert_eq!(built.tabs.iter().filter(|t| t.placed).count(), 1);
+        let built = build(&tabs_put(&[9.0], &[]), "j", Part::Pocket).unwrap();
+        assert!(built.warnings.contains(&"A placed tab is on a shape this step no longer cuts, or past the end of its outline: place it again.".to_string()));
+
+        // A small square too short for tabs, with one put on it.
+        let mut p = tabs_put(&[0.5], &[]);
+        p.design.as_mut().unwrap().regions[0].outer = vec![[5.0, 5.0], [9.0, 5.0], [9.0, 9.0], [5.0, 9.0]];
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(built.tabs.len(), 1);
+        assert!(built.warnings.contains(&"A part is held by one tab only.".to_string()), "{:?}", built.warnings);
+        assert!(built.notes.iter().any(|n| n.starts_with("1 tab 4 mm wide") && n.contains(" is left across the cut. Cut it and trim")), "{:?}", built.notes);
+        let made = preview(&p, "j", Part::Pocket).unwrap();
+        assert!(made.checks.is_empty(), "{:?}", made.checks);
+    }
+
+    /// A stretch kept free has no tab: the tool goes through the board all
+    /// along it. If this fails, a tab is left where the user asked for none.
+    #[test]
+    fn a_stretch_kept_free_is_cut_through_all_along() {
+        let r = 3.175 / 2.0;
+        let before = build(&tabs_put(&[], &[]), "j", Part::Pocket).unwrap();
+        // Of the whole outline but the top edge, from (35, 25) round to (5, 25).
+        let built = build(&tabs_put(&[], &[(3.0, 2.0)]), "j", Part::Pocket).unwrap();
+        let thickness = 6.0;
+        for k in 0..=60 {
+            for q in [[5.0 + k as f64 * 0.5, 5.0 - r], [5.0 - r, 5.0 + k as f64 / 3.0], [35.0 + r, 5.0 + k as f64 / 3.0]] {
+                assert!(deepest_at(&built, q) < -thickness, "{q:?}");
+            }
+        }
+        // The tabs that were there stand on the top edge, or go.
+        assert!(built.tabs.iter().all(|t| t.at[1] > 25.0), "{:?}", built.tabs);
+        assert!(!built.tabs.is_empty() && built.tabs.len() <= before.tabs.len());
+    }
+
+    /// A place is the same spot of the same edge of the shape's stored
+    /// outline wherever the shape is moved, however it is scaled, and as
+    /// the drawing is mirrored. If this fails, a tab moves off its spot
+    /// when its shape is moved, or a mirrored drawing has it on the far side.
+    #[test]
+    fn a_placed_tab_follows_its_shape_moved_scaled_and_mirrored() {
+        let r = 3.175 / 2.0;
+        let placed_at = |p: &Project| -> Point {
+            let built = build(p, "j", Part::Pocket).unwrap();
+            let placed: Vec<Point> = built.tabs.iter().filter(|t| t.placed).map(|t| t.at).collect();
+            assert_eq!(placed.len(), 1, "{:?} {:?}", built.tabs, built.warnings);
+            placed[0]
+        };
+        let mut p = tabs_put(&[0.25], &[]);
+        assert!(distance(placed_at(&p), [12.5, 5.0 - r]) < 0.01);
+        // Moved and stretched: a quarter of the way along the first edge still.
+        p.design.as_mut().unwrap().regions[0].outer = vec![[10.0, 8.0], [50.0, 8.0], [50.0, 30.0], [10.0, 30.0]];
+        assert!(distance(placed_at(&p), [20.0, 8.0 - r]) < 0.01);
+        // Scaled with the drawing.
+        p.design.as_mut().unwrap().scale = 0.5;
+        assert!(distance(placed_at(&p), [10.0, 4.0 - r]) < 0.01);
+        // Mirrored: the drawing turned over left to right before it is scaled.
+        let d = p.design.as_mut().unwrap();
+        d.scale = 1.0;
+        d.mirror = true;
+        assert!(distance(placed_at(&p), [60.0 - 20.0, 8.0 - r]) < 0.01);
+        // The fourth edge, from (10, 30) down to (10, 8), a quarter of the way.
+        if let Task::Contour { tabs_at, .. } = &mut p.steps[0].task {
+            tabs_at[0].at = 3.25;
+        }
+        assert!(distance(placed_at(&p), [50.0 + r, 30.0 - 5.5]) < 0.01);
+    }
+
+    /// The inserts of a flat inlay take their placed tabs on their own
+    /// board, mirrored where they are cut to go in face down, and the page
+    /// is told them where they sit on the base board. If this fails, an
+    /// insert cut mirrored has its tab on the wrong side.
+    #[test]
+    fn an_inserts_placed_tab_is_where_it_was_put_also_cut_mirrored() {
+        for (mut p, radius) in [(project(), 3.175 / 2.0), (short_and_long(), 2.25)] {
+            if let Task::Flat {
+                tabs, tabs_at, ..
+            } = &mut p.steps[0].task
+            {
+                *tabs = true;
+                *tabs_at = vec![crate::project::TabAt { shape: 0, at: 0.5 }];
+            }
+            let built = build(&p, "j", Part::Plug).unwrap();
+            // The insert is the drawing less half the allowance, 0.05.
+            let centre = [20.0, 5.05 - radius];
+            let placed: Vec<&TabLeft> = built.tabs.iter().filter(|t| t.placed).collect();
+            assert_eq!(placed.len(), 1, "{radius}: {:?}", built.tabs);
+            assert!(distance(placed[0].at, centre) < 0.01, "{radius}: {:?}", placed[0].at);
+            assert!(built.tabs.iter().all(|t| t.outline.len() > 3));
+            // On the insert board, the tool goes over it there.
+            let on_board = match (built.frame, built.origin) {
+                (Some(frame), None) => [frame.mirror_x - centre[0], centre[1] - frame.offset_y],
+                (None, Some(origin)) => [centre[0] - origin[0], centre[1] - origin[1]],
+                other => panic!("{other:?}"),
+            };
+            let top = deepest_at(&built, on_board);
+            assert!(top > -built.stock.thickness + 0.1, "{radius}: {top}");
+            assert!(deepest_at(&built, [on_board[0] + 8.0, on_board[1]]) < -built.stock.thickness);
+            assert_eq!(radius == 2.25, built.frame.is_some());
+        }
+    }
+
     #[test]
     fn a_contour_simulated_alone_says_what_it_cuts_free() {
         let mut p = tabbed_through(Side::Outside);
@@ -11262,6 +12022,8 @@ pub(crate) mod tests {
         let slot = |points: Vec<[f64; 2]>| {
             with_line(
                 op_project(Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side: Side::On,
                     depth: None,
                     start_depth: 0.0,
@@ -11305,6 +12067,8 @@ pub(crate) mod tests {
     fn a_contour_says_what_it_cannot_reach_of_the_outlines() {
         let contour = |side: Side| {
             op_project(Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side,
                 depth: Some(3.0),
                 start_depth: 0.0,
@@ -11575,6 +12339,8 @@ pub(crate) mod tests {
         outline.name = "Outline".into();
         outline.region_ids = vec![0, 1];
         outline.task = Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side: Side::Outside,
             depth: None,
             start_depth: 0.0,
@@ -13062,6 +13828,8 @@ pub(crate) mod tests {
         tool: &str,
     ) -> Task {
         Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             side,
             depth,
             start_depth,
@@ -16186,6 +16954,8 @@ pub(crate) mod tests {
             id,
             shapes,
             Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side: Side::Inside,
                 depth: Some(1.0),
                 start_depth: 0.0,
@@ -16557,6 +17327,8 @@ pub(crate) mod tests {
         // The same for a contour round the area.
         p.steps[0] = Step {
             task: Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side: Side::Inside,
                 depth: Some(1.0),
                 start_depth: 0.0,
@@ -16654,6 +17426,49 @@ pub(crate) mod tests {
             .contains(&"No tabs are left: they hold what is cut right through, and nothing is.".to_string()));
         // From the stock's surface: the outline has no top of its own.
         assert!(built.before.iter().all(|b| !b.starts_with("Run this after")));
+    }
+
+    /// A tab put on what a contour tied to the model does not cut right
+    /// through does nothing, and is said; one on the outline it cuts
+    /// through stands; a stretch kept free on either needs no word. If this
+    /// fails, a place put by hand is quietly dropped, or one is said to be
+    /// idle that holds the part.
+    #[test]
+    fn a_tab_put_on_a_tied_cut_that_leaves_none_is_said() {
+        let mut p = on_a_part(vec![tied_contour("c", vec![13, 11], true)]);
+        if let Task::Contour {
+            tabs_at, tabs_free, ..
+        } = &mut p.steps[0].task
+        {
+            *tabs_at = vec![
+                crate::project::TabAt { shape: 11, at: 0.5 },
+                crate::project::TabAt { shape: 13, at: 0.5 },
+            ];
+            *tabs_free = vec![crate::project::TabFree { shape: 11, from: 1.0, to: 2.0 }];
+        }
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        assert!(
+            built.warnings.contains(&"A placed tab is on a cut that leaves no tabs.".to_string()),
+            "{:?}",
+            built.warnings
+        );
+        assert_eq!(built.tabs.iter().filter(|t| t.placed).count(), 1, "{:?}", built.tabs);
+        assert!(!built.warnings.iter().any(|w| w.contains("kept free")));
+        // The outline of a lifted part is not cut through: both idle.
+        let mut p = on_a_part(vec![tied_contour("c", vec![20], true)]);
+        if let Task::Contour { tabs_at, .. } = &mut p.steps[0].task {
+            *tabs_at = vec![
+                crate::project::TabAt { shape: 20, at: 0.5 },
+                crate::project::TabAt { shape: 20, at: 1.5 },
+            ];
+        }
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        assert!(built.tabs.is_empty());
+        assert!(
+            built.warnings.contains(&"2 placed tabs are on cuts that leave no tabs.".to_string()),
+            "{:?}",
+            built.warnings
+        );
     }
 
     /// A contour clears no area, so each of its shapes that starts below
@@ -17962,6 +18777,8 @@ pub(crate) mod tests {
             p.steps[0].region_ids = vec![0];
             p.steps[0].task = match self.side {
                 Some(side) => Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side,
                     depth: self.depth,
                     start_depth: 0.0,

@@ -54,6 +54,13 @@ export function isCutFree(text: string): boolean {
   return CUT_FREE.test(bare(text));
 }
 
+/**
+ * What the core says of tabs as a check: one cut into by the cut beside it, "No tabs are left: the outlines are kept free of them.",
+ * a placed tab on a cut that leaves none or too far from any outline to stand ("… place it again."), a part held by one tab only, an
+ * outline with no room for the tool between its tabs; each also of many ("3 tabs are cut into …").
+ */
+const TABS_CHECK = /\btabs? (?:is|are) cut into\b|kept free of (?:them|tabs)|placed tabs? .*\bleaves? no tabs|place (?:it|them) again|held by (?:one|a single) tab\b|no room for the tool between/i;
+
 /** What may not come out as drawn or meant: shown openly. */
 export const CHECKS: NoteKind[] = [
   { title: "Open lines left out", says: /open lines? (?:is|are) left out/, glyph: G.line },
@@ -75,6 +82,8 @@ export const CHECKS: NoteKind[] = [
   { title: "Not drilled to its point", says: /ends in a point whose depth is not known|leaves a flat floor in shape|is blunter than that of shape/, glyph: G.depth },
   { title: "A point in a flat hole", says: /leaves a point in (?:it|them)/, glyph: G.depth },
   { title: "No tabs", says: /too short for tabs/, glyph: G.tabs },
+  // Tabs placed and edges kept free, and what of the tabs a cut leaves: matched by their gist, so that the core's wording may change.
+  { title: "Tabs", says: TABS_CHECK, glyph: G.tabs },
   { title: "Glued in before its pocket", says: /is cut later in the list/, glyph: G.order },
   { title: "Sits higher than designed", says: /higher than designed/, glyph: G.high },
   { title: "Nothing to saw off", says: /nothing to saw off/, glyph: G.saw },
@@ -97,7 +106,7 @@ export const NOTES: NoteKind[] = [
   { title: "Tool barely used", says: /removes only/, glyph: G.unused },
   { title: "Mirrored", says: /mirrored: glue/, glyph: G.flip },
   { title: "Inserts cut out", says: /cuts the inserts out/, glyph: G.corner },
-  { title: "Tabs", says: /\d+ tabs [\d.]+ mm wide|No tabs are left: they hold what is cut right through/, glyph: G.tabs },
+  { title: "Tabs", says: /\d+ tabs? [\d.]+ mm wide|No tabs are left: they hold what is cut right through/i, glyph: G.tabs },
   { title: "Passes", says: /takes passes .* apart/, glyph: G.passes },
   { title: "Slower floor", says: /flat floor on its own/, glyph: G.slow },
   { title: "Room for glue", says: /to leave room for glue/, glyph: G.narrow },

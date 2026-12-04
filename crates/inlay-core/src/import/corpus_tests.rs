@@ -216,6 +216,8 @@ fn project_of(import: &SvgImport, region_ids: &[u32], kind: Kind) -> Project {
             tuning: Default::default(),
         },
         Kind::Flat | Kind::FlatBacker => Task::Flat {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             start_depth: 0.0,
             pocket_depth: 2.0,
             allowance: 0.1,

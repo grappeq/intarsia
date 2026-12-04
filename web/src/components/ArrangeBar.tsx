@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Design } from "../core/types";
-import { mirrorOnBoard, stretchOnBoard } from "../state/arrange";
+import { stretchOnBoard } from "../state/arrange";
+import { mirrorProject } from "../state/tabPlaces";
 import {
   ALREADY,
   alignHolds,
@@ -236,8 +237,8 @@ export function ArrangeBar({ design }: { design: Design }) {
           </span>
         </span>
         <span className="tool-group" aria-label="Mirror">
-          {tool("mirrorX", "Mirror left to right", () => edit((d) => mirrorOnBoard(d, selection, "x")), none, "", grey.mirror)}
-          {tool("mirrorY", "Mirror top to bottom", () => edit((d) => mirrorOnBoard(d, selection, "y")), none, "", grey.mirror)}
+          {tool("mirrorX", "Mirror left to right", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "x") }), none, "", grey.mirror)}
+          {tool("mirrorY", "Mirror top to bottom", () => dispatch({ type: "editDrawing", update: (p) => mirrorProject(p, selection, "y") }), none, "", grey.mirror)}
         </span>
         <span className="tool-group" aria-label="Centre on the stock">
           {tool("centreX", "Centre across the stock", () => edit((d) => centreSelection(d, selection, parts, "x")), nothing)}

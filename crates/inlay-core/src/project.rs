@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverU
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 9;
+pub const PROJECT_FORMAT_VERSION: u32 = 10;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -26,7 +26,18 @@ const MIGRATIONS: &[Migration] = &[
     work_origin,
     outline_pockets,
     ramp_by_material,
+    placed_tabs,
 ];
+
+/// Version 9 to 10. A contour or a flat inlay may put tabs where they are
+/// wanted on its shapes' outlines (`tabsAt`) and keep stretches of them
+/// free of tabs (`tabsFree`). Nothing in an older file changes: the version
+/// is raised so that an older app refuses a file whose tabs it would put
+/// elsewhere.
+fn placed_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 10.into();
+    Ok(file)
+}
 
 /// Version 8 to 9. A setup may ramp each file at the angle of the material
 /// it cuts (`rampByMaterial`, on unless said otherwise), from the project's
@@ -1619,6 +1630,58 @@ impl Design {
         out
     }
 
+    /// The outer outline of the filled shape `id` as it is stored, when it
+    /// has one.
+    fn stored_outline(&self, id: u32) -> Option<&Ring> {
+        self.regions
+            .iter()
+            .find(|r| r.id == id && !r.open && r.outer.len() >= 3)
+            .map(|r| &r.outer)
+    }
+
+    /// The point at the place `at` on the outer outline of the shape `id`
+    /// ([`TabAt`]), as it sits on the base board: found on the outline as
+    /// it is stored, then placed as [`Design::placed_regions`] places it.
+    /// None for an open line, a shape not in the design, or a place past
+    /// the outline's last edge.
+    pub fn placed_point(&self, id: u32, at: f64) -> Option<Point> {
+        let ring = self.stored_outline(id)?;
+        stored_point(ring, at).map(|q| self.placed(&q))
+    }
+
+    /// The stretch of the outer outline of the shape `id` from the place
+    /// `from` forward to the place `to` ([`TabFree`]), as it sits on the
+    /// base board: both ends, the outline's points between, and points
+    /// between those so that none are more than half a millimetre apart.
+    /// The whole outline where `from` is `to`. None as for
+    /// [`Design::placed_point`].
+    pub fn placed_stretch(&self, id: u32, from: f64, to: f64) -> Option<Vec<Point>> {
+        let ring = self.stored_outline(id)?;
+        let n = ring.len() as f64;
+        stored_point(ring, from)?;
+        stored_point(ring, to)?;
+        let end = if to > from { to } else { to + n };
+        // The places of the ends and of every point of the outline between.
+        let mut places = vec![from];
+        let mut k = from.floor() + 1.0;
+        while k < end - 1e-12 {
+            places.push(k);
+            k += 1.0;
+        }
+        places.push(end);
+        let at = |v: f64| self.placed(&stored_point(ring, v.rem_euclid(n)).expect("on the outline"));
+        let mut out = vec![at(from)];
+        for w in places.windows(2) {
+            let (a, b) = (at(w[0]), at(w[1]));
+            let pieces = (crate::geom::distance(a, b) / 0.5).ceil().max(1.0) as usize;
+            for i in 1..=pieces {
+                let t = i as f64 / pieces as f64;
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        Some(out)
+    }
+
     /// The open lines with these ids as they sit on the base board, each
     /// from one end to the other.
     pub fn placed_lines(&self, ids: &[u32]) -> Vec<Vec<Point>> {
@@ -1628,6 +1691,19 @@ impl Design {
             .map(|r| r.outer.iter().map(|p| self.placed(p)).collect())
             .collect()
     }
+}
+
+/// The point at the place `at` on a closed ring as it is stored: edge
+/// `at.floor()`, that far along it. None past the last edge.
+fn stored_point(ring: &Ring, at: f64) -> Option<Point> {
+    let n = ring.len();
+    if n < 2 || !(at.is_finite() && at >= 0.0 && at < n as f64) {
+        return None;
+    }
+    let i = (at.floor() as usize).min(n - 1);
+    let t = at - i as f64;
+    let (a, b) = (ring[i], ring[(i + 1) % n]);
+    Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
 }
 
 impl DesignRegion {
@@ -2018,6 +2094,14 @@ pub enum Task {
         /// Width of board left around the shapes on the insert board, mm.
         #[serde(default = "default_plug_margin")]
         insert_margin: f64,
+        /// Tabs put where they are wanted on the shapes' outlines, beside
+        /// those worked out. Only with `tabs`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tabs_at: Vec<TabAt>,
+        /// Stretches of the shapes' outlines kept free of worked-out tabs.
+        /// Only with `tabs`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tabs_free: Vec<TabFree>,
     },
     /// A plain operation: the shapes cleared to a flat floor.
     #[serde(rename_all = "camelCase")]
@@ -2101,6 +2185,14 @@ pub enum Task {
         tabs: bool,
         #[serde(default)]
         tool_id: Option<String>,
+        /// Tabs put where they are wanted on the shapes' outlines, beside
+        /// those worked out. Only with `tabs`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tabs_at: Vec<TabAt>,
+        /// Stretches of the shapes' outlines kept free of worked-out tabs.
+        /// Only with `tabs`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tabs_free: Vec<TabFree>,
     },
     /// A plain operation: the top edge along the outlines of the shapes is
     /// bevelled with a V-bit, or rounded over with a corner-rounding bit.
@@ -2410,7 +2502,52 @@ fn default_plug_thickness() -> f64 {
     10.0
 }
 
+/// A tab put where it is wanted: on the outer outline of the shape `shape`,
+/// at `at`, a place on the outline as its stored points give it. The whole
+/// part of `at` is the edge, counted from 0 (edge i runs from point i to
+/// point i + 1, the last back to point 0), the fraction how far along it.
+/// Moving, scaling or turning the shape keeps the place on the same spot of
+/// the same edge.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TabAt {
+    pub shape: u32,
+    pub at: f64,
+}
+
+/// A stretch of the outer outline of the shape `shape` kept free of
+/// worked-out tabs: from the place `from` forward, in the order of the
+/// stored points, to the place `to`, round past the last point when `to` is
+/// less than `from`. `from` equal to `to` is the whole outline. Places as in
+/// [`TabAt`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TabFree {
+    pub shape: u32,
+    pub from: f64,
+    pub to: f64,
+}
+
 impl Task {
+    /// The tabs put where they are wanted and the stretches kept free of
+    /// them, of a task that leaves tabs on its shapes' outlines and is asked
+    /// to: a contour or a flat inlay with tabs. Empty for any other.
+    pub fn placed_tabs(&self) -> (&[TabAt], &[TabFree]) {
+        match self {
+            Task::Contour {
+                tabs: true,
+                tabs_at,
+                tabs_free,
+                ..
+            }
+            | Task::Flat {
+                tabs: true,
+                tabs_at,
+                tabs_free,
+                ..
+            } => (tabs_at, tabs_free),
+            _ => (&[], &[]),
+        }
+    }
+
     pub fn default_vcarve() -> Self {
         Task::Vcarve {
             engagement_depth: 3.0,
@@ -2430,6 +2567,8 @@ impl Task {
 
     pub fn default_flat() -> Self {
         Task::Flat {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             pocket_depth: 3.0,
             start_depth: 0.0,
             allowance: 0.1,
@@ -2518,6 +2657,27 @@ impl Task {
             } else {
                 Err(message.into())
             }
+        }
+        if let Task::Contour {
+            tabs_at, tabs_free, ..
+        }
+        | Task::Flat {
+            tabs_at, tabs_free, ..
+        } = self
+        {
+            // Whether a place is on a shape of the step, and on its
+            // outline, is seen when the file is made: a shape changed under
+            // a place leaves it to be placed again, not a file that cannot
+            // be opened.
+            let place = |v: f64| v.is_finite() && v >= 0.0;
+            check(
+                tabs_at.iter().all(|t| place(t.at)),
+                "the place of a tab must be a number, 0 or more",
+            )?;
+            check(
+                tabs_free.iter().all(|t| place(t.from) && place(t.to)),
+                "the ends of a stretch kept free of tabs must be numbers, 0 or more",
+            )?;
         }
         match *self {
             // What it refers to is checked with the rest of the project.
@@ -3121,6 +3281,8 @@ pub(crate) mod tests {
                     cut_overrides: Default::default(),
                     suppressed: false,
                     task: Task::Flat {
+                        tabs_at: Vec::new(),
+                        tabs_free: Vec::new(),
                         start_depth: 0.0,
                         pocket_depth: 2.5,
                         allowance: 0.1,
@@ -3291,6 +3453,8 @@ pub(crate) mod tests {
         op(
             "contour",
             Task::Contour {
+                tabs_at: Vec::new(),
+                tabs_free: Vec::new(),
                 side: Side::Inside,
                 depth: None,
                 start_depth: 0.0,
@@ -3499,6 +3663,8 @@ pub(crate) mod tests {
     fn negative_depths_are_rejected() {
         let mut project = sample();
         project.steps[1].task = Task::Flat {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
             start_depth: 0.0,
             pocket_depth: -1.0,
             allowance: 0.1,
@@ -4056,6 +4222,8 @@ pub(crate) mod tests {
                 "m-contour",
                 vec![13, 20],
                 Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side: Side::Outside,
                     depth: Some(3.0),
                     start_depth: 0.0,
@@ -4241,6 +4409,8 @@ pub(crate) mod tests {
                 "m-contour",
                 vec![13, 20],
                 Task::Contour {
+                    tabs_at: Vec::new(),
+                    tabs_free: Vec::new(),
                     side: Side::Outside,
                     depth: Some(3.0),
                     start_depth: 0.0,
@@ -5365,7 +5535,9 @@ pub(crate) mod tests {
             let project = project_from_file_json(v9).unwrap();
             assert_eq!(project, sample);
             assert!(project.setup.ramp_by_material);
-            assert_eq!(project_to_file_json(&project).trim(), v9.trim());
+            // Written back as the current version, the same but for that.
+            let now = as_version_10(v9);
+            assert_eq!(project_to_file_json(&project).trim(), now.trim());
             if let Some(v8) = v8 {
                 let old = project_from_file_json(v8).unwrap();
                 assert!(!old.setup.ramp_by_material);
@@ -5373,13 +5545,208 @@ pub(crate) mod tests {
                 // Said to ramp by material again, it is the new file.
                 let mut again = old;
                 again.setup.ramp_by_material = true;
-                assert_eq!(project_to_file_json(&again).trim(), v9.trim());
+                assert_eq!(project_to_file_json(&again).trim(), now.trim());
             }
         }
         let text = include_str!("../tests/fixtures/project-v9-ramps.json");
         assert!(text.contains("\"rampAngles\": {\n      \"brass\": 1.5,\n      \"hardwood\": 7.5\n    }"), "{text}");
         // Without angles, the file does not name them.
         assert!(!include_str!("../tests/fixtures/project-v9.json").contains("rampAngles"));
+    }
+
+    /// The text of a version 9 file as version 10 writes it again: the same
+    /// but for the version.
+    fn as_version_10(v9: &str) -> String {
+        v9.replace("\"formatVersion\": 9", "\"formatVersion\": 10")
+    }
+
+    /// A contour and a flat inlay with tabs put where they are wanted and
+    /// stretches kept free of them.
+    fn sample_with_placed_tabs() -> Project {
+        let mut project = sample();
+        if let Task::Flat {
+            tabs_at, tabs_free, ..
+        } = &mut project.steps[1].task
+        {
+            *tabs_at = vec![TabAt { shape: 1, at: 1.25 }];
+            *tabs_free = vec![TabFree {
+                shape: 1,
+                from: 2.5,
+                to: 0.5,
+            }];
+        }
+        let mut contour = project.steps[1].clone();
+        contour.id = "op1".into();
+        contour.name = "Cut out".into();
+        contour.region_ids = vec![0];
+        contour.task = Task::Contour {
+            side: Side::Outside,
+            depth: None,
+            start_depth: 0.0,
+            tabs: true,
+            tool_id: Some("t-endmill".into()),
+            tabs_at: vec![TabAt { shape: 0, at: 0.5 }, TabAt { shape: 0, at: 2.0 }],
+            tabs_free: vec![TabFree {
+                shape: 0,
+                from: 3.0,
+                to: 3.0,
+            }],
+        };
+        project.steps.push(contour);
+        project
+    }
+
+    /// Version 10 lets a contour and a flat inlay put tabs where they are
+    /// wanted and keep stretches free of them. The fixtures load as the
+    /// samples and are written back as they were; a version 9 file is
+    /// written back the same but for the version, and cuts as it did.
+    #[test]
+    fn version_10_fixtures_load_and_are_what_version_9_becomes() {
+        for (v10, sample, v9) in [
+            (
+                include_str!("../tests/fixtures/project-v10.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v9.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v9-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v9-model-shapes.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-ramps.json"),
+                sample_with_ramp_angles(),
+                Some(include_str!("../tests/fixtures/project-v9-ramps.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-tabs.json"),
+                sample_with_placed_tabs(),
+                None,
+            ),
+        ] {
+            assert!(v10.contains("\"formatVersion\": 10"));
+            let project = project_from_file_json(v10).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(project_to_file_json(&project).trim(), v10.trim());
+            if let Some(v9) = v9 {
+                assert_eq!(as_version_10(v9).trim(), v10.trim());
+                assert_eq!(project_from_file_json(v9).unwrap(), sample);
+                assert!(!v10.contains("tabsAt") && !v10.contains("tabsFree"));
+            }
+        }
+        let text = include_str!("../tests/fixtures/project-v10-tabs.json");
+        assert!(text.contains("\"tabsAt\": [\n            {\n              \"at\": 1.25,\n              \"shape\": 1\n            }\n          ]"), "{text}");
+        assert!(text.contains("\"tabsFree\": [\n            {\n              \"from\": 2.5,\n              \"shape\": 1,\n              \"to\": 0.5\n            }\n          ]"), "{text}");
+    }
+
+    /// The places are kept as they are given, and refused only where they
+    /// are not numbers or are less than 0: a place on a shape the step no
+    /// longer cuts, or past the end of its outline, is left for the build
+    /// to say. If this fails, a project with a place gone stale cannot be
+    /// opened, or one that is not a number is kept.
+    #[test]
+    fn placed_tabs_are_kept_and_only_places_that_are_no_numbers_refused() {
+        let mut project = sample_with_placed_tabs();
+        let text = project_to_file_json(&project);
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+        // On a shape not in the step, and past the end of the outline.
+        if let Task::Contour { tabs_at, .. } = &mut project.steps[2].task {
+            tabs_at.push(TabAt { shape: 1, at: 1.0 });
+            tabs_at.push(TabAt { shape: 0, at: 40.0 });
+        }
+        project.validate().unwrap();
+        for (bad, ok) in [(-0.5, false), (f64::NAN, false), (f64::INFINITY, false), (0.0, true)] {
+            let mut p = project.clone();
+            if let Task::Contour { tabs_at, .. } = &mut p.steps[2].task {
+                tabs_at[0].at = bad;
+            }
+            assert_eq!(p.validate().is_ok(), ok, "{bad}");
+            let mut p = project.clone();
+            if let Task::Flat { tabs_free, .. } = &mut p.steps[1].task {
+                tabs_free[0].to = bad;
+            }
+            assert_eq!(p.validate().is_ok(), ok, "{bad}");
+        }
+        let mut p = project.clone();
+        if let Task::Contour { tabs_at, .. } = &mut p.steps[2].task {
+            tabs_at[0].at = -1.0;
+        }
+        assert_eq!(
+            p.validate().unwrap_err(),
+            "operation \"Cut out\": the place of a tab must be a number, 0 or more"
+        );
+        let mut p = project.clone();
+        if let Task::Flat { tabs_free, .. } = &mut p.steps[1].task {
+            tabs_free[0].from = -1.0;
+        }
+        assert_eq!(
+            p.validate().unwrap_err(),
+            "inlay \"Maple triangle\": the ends of a stretch kept free of tabs must be numbers, 0 or more"
+        );
+        // Empty, they are not written.
+        let text = project_to_file_json(&sample());
+        assert!(!text.contains("tabsAt") && !text.contains("tabsFree"));
+        // Placed only while the step has tabs.
+        let mut off = sample_with_placed_tabs();
+        assert_eq!(off.steps[2].task.placed_tabs().0.len(), 2);
+        if let Task::Contour { tabs, .. } = &mut off.steps[2].task {
+            *tabs = false;
+        }
+        assert_eq!(off.steps[2].task.placed_tabs(), (&[][..], &[][..]));
+    }
+
+    /// A place on a shape's stored outline, as the shape sits on the board:
+    /// the same edge and fraction whatever the shape's points are moved to,
+    /// scaled and mirrored as the drawing is. A stretch runs from one place
+    /// forward to the other, round past the last point, with no two points
+    /// more than half a millimetre apart. If this fails, a tab moves off its
+    /// spot when its shape is moved, or lands on the wrong side of a
+    /// mirrored drawing.
+    #[test]
+    fn a_place_on_an_outline_is_found_on_the_board() {
+        let mut design = sample().design.unwrap();
+        let close = |a: Point, b: Point| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+        // The square from (10, 10) to (40, 40), its points counter-clockwise.
+        assert!(close(design.placed_point(0, 0.5).unwrap(), [25.0, 10.0]));
+        assert!(close(design.placed_point(0, 3.25).unwrap(), [10.0, 32.5]));
+        assert!(close(design.placed_point(0, 0.0).unwrap(), [10.0, 10.0]));
+        for gone in [4.0, -0.1, f64::NAN] {
+            assert_eq!(design.placed_point(0, gone), None, "{gone}");
+        }
+        assert_eq!(design.placed_point(7, 0.5), None);
+        // Moved and stretched, the same spot of the same edge.
+        design.regions[0].outer = vec![[20.0, 50.0], [80.0, 50.0], [80.0, 60.0], [20.0, 60.0]];
+        assert!(close(design.placed_point(0, 0.5).unwrap(), [50.0, 50.0]));
+        design.scale = 0.5;
+        assert!(close(design.placed_point(0, 0.5).unwrap(), [25.0, 25.0]));
+        // Mirrored: the drawing turned over left to right, then scaled.
+        design.mirror = true;
+        assert!(close(design.placed_point(0, 0.25).unwrap(), [(100.0 - 35.0) * 0.5, 25.0]));
+        // An open line has no outline.
+        design.regions[1].open = true;
+        assert_eq!(design.placed_point(1, 0.5), None);
+
+        let design = sample().design.unwrap();
+        // From the middle of the last edge round past the first point to
+        // the middle of the first: down the left edge from (10, 25) to
+        // (10, 10), then along the bottom to (25, 10).
+        let run = design.placed_stretch(0, 3.5, 0.5).unwrap();
+        assert!(close(run[0], [10.0, 25.0]) && close(*run.last().unwrap(), [25.0, 10.0]));
+        assert!(run.iter().any(|q| close(*q, [10.0, 10.0])));
+        assert!(run.windows(2).all(|w| crate::geom::distance(w[0], w[1]) <= 0.5 + 1e-9));
+        let length: f64 = run.windows(2).map(|w| crate::geom::distance(w[0], w[1])).sum();
+        assert!((length - 30.0).abs() < 1e-9, "{length}");
+        // From a place to itself: the whole outline.
+        let whole = design.placed_stretch(0, 1.0, 1.0).unwrap();
+        let length: f64 = whole.windows(2).map(|w| crate::geom::distance(w[0], w[1])).sum();
+        assert!((length - 120.0).abs() < 1e-9, "{length}");
+        assert!(close(whole[0], *whole.last().unwrap()));
+        assert_eq!(design.placed_stretch(0, 0.5, 4.5), None);
     }
 
     /// Of a version 8 file, the project's setup and every step's own are
@@ -5457,13 +5824,13 @@ pub(crate) mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v9.json")
-            .replace("\"formatVersion\": 9", "\"formatVersion\": 10");
+        let text = include_str!("../tests/fixtures/project-v10.json")
+            .replace("\"formatVersion\": 10", "\"formatVersion\": 11");
         assert!(matches!(
             project_from_file_json(&text),
             Err(FileError::NewerVersion {
-                found: 10,
-                supported: 9
+                found: 11,
+                supported: 10
             })
         ));
     }
@@ -5567,6 +5934,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-ramps.json"),
             project_to_file_json(&sample_with_ramp_angles()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-tabs.json"),
+            project_to_file_json(&sample_with_placed_tabs()),
         )
         .unwrap();
         std::fs::write(
