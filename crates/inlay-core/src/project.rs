@@ -740,6 +740,33 @@ impl WorkOrigin {
         *self == WorkOrigin::default()
     }
 
+    /// Where the file's zero is, in plain words, for the file's header:
+    /// `Z0 = top of the board, X0 Y0 = left bottom corner of the board`.
+    /// Only characters a comment may hold.
+    pub fn describe(&self) -> String {
+        let z = match self.z {
+            OriginZ::Top => "top of the board",
+            OriginZ::Bed => "bed under the board",
+        };
+        let point = match (self.x, self.y) {
+            (OriginX::Middle, OriginY::Middle) => "centre of the board".to_string(),
+            (OriginX::Middle, y) => format!(
+                "middle of the {} edge of the board",
+                if y == OriginY::Top { "top" } else { "bottom" }
+            ),
+            (x, OriginY::Middle) => format!(
+                "middle of the {} edge of the board",
+                if x == OriginX::Left { "left" } else { "right" }
+            ),
+            (x, y) => format!(
+                "{} {} corner of the board",
+                if x == OriginX::Left { "left" } else { "right" },
+                if y == OriginY::Top { "top" } else { "bottom" }
+            ),
+        };
+        format!("Z0 = {z}, X0 Y0 = {point}")
+    }
+
     /// Where the file's zero lies on a board `width` × `height` and
     /// `thickness` thick, in the board's own frame: X and Y from its
     /// bottom-left corner, Z from its top face. To the micrometre, as the

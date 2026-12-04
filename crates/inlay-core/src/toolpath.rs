@@ -63,6 +63,8 @@ pub struct ProgramTool {
 pub struct Program {
     /// Shown in the file's first comment.
     pub name: String,
+    /// Where the file's Z0 and X0 Y0 are, said in a comment of the header.
+    pub origin: Option<String>,
     pub tools: Vec<ProgramTool>,
     /// Height above the stock at which the tool may travel freely.
     pub safe_z: f64,

@@ -330,7 +330,11 @@ and Z0 on **the top of the board** or on **the bed, under the board**. The defau
 bottom-left corner, on the top face. X always grows to the right and Y up the board,
 whichever point you pick. Plug and insert boards use the same point on their own board.
 With Z0 on the bed the depths count on the thickness, so measure the board: the app says so
-before cutting. The choice is kept with the project.
+before cutting. The Carvera's automatic Z probe sets Z0 on the top of the board, so with Z0
+on the bed set it by hand or turn the probe off: the app says so
+before cutting too. Every file says where
+its zero is in a comment of its header, such as `(Z0 = top of the board, X0 Y0 = left
+bottom corner of the board)`. The choice is kept with the project.
 
 Under **Stock and drawings** you set the stock's width, height and thickness, its material, and the
 colour of its wood. Changing the size leaves the shapes where they are and as large as they
@@ -892,7 +896,9 @@ download it. Undo of the drawing leaves the record as it is: it says what the fi
 made cut. A shape taken out of the step, or deleted, leaves the record with it.
 
 **Leave above the floors** leaves that much wood on every floor, for a finishing step
-later. Nothing is left on the outline or the ways through: they go to the part's bottom.
+later. Nothing is left on the outline or the ways through: they go to the part's bottom,
+and the build says so in a note when a step asks for wood and has such shapes. To leave
+wood there, draw a shape with its own depth.
 A chamfer leaves nothing, and has no such field. A pocket on the outline has a
 **Margin**, 6 mm unless you change it: a ring that wide round the outline is cleared too,
 down to the part's lowest level open to the side, so that the tool runs on past the open

@@ -318,8 +318,17 @@ rounded where it would be with the origin at the corner, so that the file reads 
 the very same moves. Everything else stays measured from the board's bottom-left corner
 and its top face: the drawing, the steps' numbers, depths in messages, the pictures and
 toolpaths shown, and the simulation, which reads the file back into that frame. The file
-has no `G10` or `G92`, and no comment on the origin: the controller is zeroed on the
-point by hand, as always.
+has no `G10` or `G92`: the controller is zeroed on the point by hand, as always. The
+header says where that point is, in a comment of its own after the program name and the
+tool comments, such as `(Z0 = top of the board, X0 Y0 = left bottom corner of the board)`.
+Z0 is `top of the board` or `bed under the board`; X0 Y0 is one of `left bottom corner`,
+`middle of the bottom edge`, `right bottom corner`, `middle of the left edge`, `centre`,
+`middle of the right edge`, `left top corner`, `middle of the top edge` and `right top
+corner`, each followed by ` of the board`. With Z0 on the bed the build also says among
+what to do before a run, once for a file and beside the note on the board's thickness, to set
+Z0 on the bed by hand or turn the automatic Z probe off, since the Carvera's probe sets Z0 on
+the top of the board. It is a thing to do, not a warning: a project meant to have Z0 on the
+bed stays clean.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
 | `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
@@ -793,7 +802,7 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 
 | Field | Meaning |
 |---|---|
-| `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and a chamfer, which shapes its edge whole, does not use it. Default 0; not written when 0. |
+| `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and so do a part's outline and a way through it, which go to the part's bottom; a chamfer, which shapes its edge whole, does not use it. Where a step asks for `leave` and some of its shapes are cut so, the build carries one note for the step, naming how much was asked for and those shapes, since nothing is left on them: wood is left there by a drawn shape with a depth of its own. Default 0; not written when 0. |
 | `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
 | `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |

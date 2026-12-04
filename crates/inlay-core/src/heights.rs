@@ -516,6 +516,62 @@ fn outline_pocket(
     })
 }
 
+/// Whether a model's shape has its floor on its part's own bottom: that is
+/// the part's outline and a way right through it too. Such a shape goes down
+/// to that bottom, lifted or not.
+fn on_its_bottom(project: &Project, feature: &Feature) -> bool {
+    let lift = project
+        .design
+        .as_ref()
+        .and_then(|d| d.models.iter().find(|m| m.id == feature.model))
+        .map_or(0.0, |m| m.lift);
+    feature.kind != FeatureKind::Hole && (feature.floor - lift).abs() <= ON_THE_BOTTOM
+}
+
+/// What a build says of a step tied to the model whose `leave` is more than
+/// 0 where some of its shapes are cut with none of it: a cut right through
+/// the stock, and a shape whose floor is the part's own bottom, its outline
+/// or a way through it. One note for the step, naming them. None where
+/// `leave` is 0, where every shape takes it, or for a chamfer, which the
+/// agent's command refuses a `leave` for.
+pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> Option<String> {
+    let tied = step
+        .from_model
+        .as_ref()
+        .filter(|_| step.task.can_take_heights_from_the_model())?;
+    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. }) {
+        return None;
+    }
+    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    let ids: Vec<u32> = cuts
+        .iter()
+        .filter(|cut| cut.nothing_to_cut.is_none())
+        .filter(|cut| {
+            let feature = regions
+                .iter()
+                .find(|r| r.id == cut.shape)
+                .and_then(|r| r.feature.as_ref());
+            // A pocket on an outline takes the leave on each flat area it
+            // clears. None of those has its floor on the part's own bottom:
+            // the areas are found only above it, so the leave always applies.
+            let outline_pocket = feature.is_some_and(|f| f.kind == FeatureKind::Outline)
+                && matches!(step.task, Task::Pocket { .. });
+            !outline_pocket
+                && (cut.through || feature.is_some_and(|f| on_its_bottom(project, f)))
+        })
+        .map(|cut| cut.shape)
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} mm left above the floors was asked for, and none is left on {}: {} cut right through the stock or down to the part's own bottom. To leave wood there, draw a shape with its own depth.",
+        millimetres(tied.leave),
+        list_of_shapes(&ids),
+        if ids.len() == 1 { "it is" } else { "they are" },
+    ))
+}
+
 /// A model's shape cut by a step tied to the model: from its top to its
 /// floor, less what is left above the floor. It starts `above` higher than
 /// its top, by the wood that may be left above the floor its top is on.
@@ -571,16 +627,9 @@ fn to_the_model(
     // shape whose floor is the part's own bottom, its outline or a way
     // right through it, goes down to that bottom, lifted or not. Left
     // short of it, a hole would meet the bottom narrower than it is.
-    let lift = project
-        .design
-        .as_ref()
-        .and_then(|d| d.models.iter().find(|m| m.id == feature.model))
-        .map_or(0.0, |m| m.lift);
-    let on_its_bottom =
-        feature.kind != FeatureKind::Hole && (feature.floor - lift).abs() <= ON_THE_BOTTOM;
     let leave = match step.task {
         Task::Chamfer { .. } => 0.0,
-        _ if on_its_bottom => 0.0,
+        _ if on_its_bottom(project, feature) => 0.0,
         _ => leave,
     };
     if !cuts {

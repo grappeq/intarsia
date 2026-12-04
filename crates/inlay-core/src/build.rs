@@ -968,6 +968,7 @@ pub fn build_with(
     };
     let mut program = Program {
         name: title.clone(),
+        origin: Some(project.base.origin.describe()),
         tools: cut.tools,
         safe_z: Setup::of(project, step).safe_height,
         moves: cut.moves,
@@ -976,6 +977,7 @@ pub fn build_with(
     let origin_at = project.base.origin.offset(width, height, thickness);
     let (gcode, interpreted, stats) = finish(&program, machine, name, origin_at)?;
     before.extend(origin_before(project, thickness));
+    before.extend(origin_probe_before(project));
     if size_given {
         before.extend(exact_board_before(project, width, height));
     }
@@ -1010,6 +1012,12 @@ pub fn build_with(
                 .and_then(|cuts| crate::heights::since_built(step, cuts, project.base.thickness))
             {
                 notes.push(changed);
+            }
+            if let Some(unused) = cuts
+                .as_ref()
+                .and_then(|cuts| crate::heights::leave_not_applied(project, step, cuts))
+            {
+                notes.push(unused);
             }
             notes
         },
@@ -1064,6 +1072,15 @@ fn origin_before(project: &Project, thickness: f64) -> Option<String> {
             "Check that the board is {} mm thick, as Z0 is on the bed under it and every depth counts on that thickness.",
             num(thickness)
         )
+    })
+}
+
+/// What to do before a file is run with Z0 on the bed: the Carvera's
+/// automatic Z probe sets Z0 on the top of the board, where the file does
+/// not count from.
+fn origin_probe_before(project: &Project) -> Option<String> {
+    (project.base.origin.z == OriginZ::Bed).then(|| {
+        "Set Z0 on the bed by hand, or turn the automatic Z probe off: the Carvera's probe sets Z0 on the top of the board, and every cut would be made the board's thickness too high.".to_string()
     })
 }
 
@@ -7042,6 +7059,7 @@ pub fn join(
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
+        origin: Some(project.base.origin.describe()),
         tools,
         safe_z: parts
             .iter()
@@ -7075,6 +7093,7 @@ pub fn join(
     // Said once for the whole file, not for each of its parts.
     let once: Vec<String> = origin_before(project, thickness)
         .into_iter()
+        .chain(origin_probe_before(project))
         .chain(exact_board_before(project, width, height))
         .collect();
     let mut said: Vec<String> = Vec::new();
@@ -7094,7 +7113,10 @@ pub fn join(
     // The thickness always, with Z0 on the bed; the size where a part asked for it.
     said.sort_by_key(|w| once.iter().position(|o| o == w));
     before.extend(said);
-    if let Some(item) = origin_before(project, thickness) {
+    for item in origin_before(project, thickness)
+        .into_iter()
+        .chain(origin_probe_before(project))
+    {
         if !before.contains(&item) {
             before.push(item);
         }
@@ -7525,7 +7547,7 @@ pub(crate) mod tests {
     fn builds_a_file_that_obeys_the_firmware_rules_and_reads_back() {
         let built = build_pocket(&project(), "j").unwrap();
         assert_eq!(built.file_name, "Test-board-01-Flat-inlay-1-pocket.cnc");
-        assert!(built.gcode.starts_with("(Test board - Flat inlay 1 - pocket)\n(T1  D3.175x22 1F Downcut  D=3.175 CR=0 SD=3.175 FL=22 - flat end mill)\nG90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\n"));
+        assert!(built.gcode.starts_with("(Test board - Flat inlay 1 - pocket)\n(T1  D3.175x22 1F Downcut  D=3.175 CR=0 SD=3.175 FL=22 - flat end mill)\n(Z0 = top of the board, X0 Y0 = left bottom corner of the board)\nG90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\n"));
         assert!(built.gcode.ends_with("M5\nG28\nM30\n"));
         assert_eq!(carvera::lint(&built.gcode), Vec::<String>::new());
         assert_eq!(built.stats.tools, ["Ø3.175×22 1F Downcut"]);
@@ -15632,6 +15654,85 @@ pub(crate) mod tests {
         assert!((cut_over(&built, [60.0, 30.0], 1e-6).0 + (6.5 + drill_point_3())).abs() < 1e-3);
     }
 
+    /// Wood left above the floors that is not left on a shape cut right
+    /// through, on a part's outline or down to its bottom is said once for the
+    /// step, naming those shapes. If this fails, a leave that does nothing is
+    /// not said, or is said for a step that has none, or once for each shape.
+    #[test]
+    fn a_leave_that_does_nothing_is_said_once_for_the_step() {
+        let said = |b: &Built| -> Vec<String> {
+            b.notes
+                .iter()
+                .filter(|n| n.contains("left above the floors was asked for"))
+                .cloned()
+                .collect()
+        };
+        // A contour round the lifted part's outline (20), and the first
+        // part's (13), cut to their parts' bottoms.
+        let mut p = with_holes_and_edges(vec![tied_contour("c", vec![20], false)]);
+        tie_of(&mut p, "c").leave = 0.5;
+        let notes = said(&build(&p, "c", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].starts_with("0.5 mm left above the floors was asked for, and none is left on shape 20:"), "{}", notes[0]);
+        assert!(notes[0].contains("draw a shape with its own depth"));
+        // Several shapes: still one note, naming each.
+        p.steps = vec![tied_contour("c", vec![13, 20], false)];
+        tie_of(&mut p, "c").leave = 0.5;
+        let notes = said(&build(&p, "c", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("shapes 13 and 20"), "{}", notes[0]);
+        // Nothing asked for, nothing said.
+        tie_of(&mut p, "c").leave = 0.0;
+        assert!(said(&build(&p, "c", Part::Pocket).unwrap()).is_empty());
+        // A pocket on floors that take it.
+        let mut p = with_holes_and_edges(vec![tied_pocket("p", vec![11], &["t-endmill"])]);
+        tie_of(&mut p, "p").leave = 0.5;
+        assert!(said(&build(&p, "p", Part::Pocket).unwrap()).is_empty());
+        // A pocket on the outline of a part lifted off the bottom, and one
+        // on the first part's outline: its areas take the leave, so none is said.
+        for outline in [13, 20] {
+            let mut p = with_holes_and_edges(vec![tied_pocket("p", vec![outline], &["t-endmill"])]);
+            tie_of(&mut p, "p").leave = 0.5;
+            if let Ok(built) = build(&p, "p", Part::Pocket) {
+                assert!(said(&built).is_empty(), "{outline}: {:?}", built.notes);
+            }
+        }
+        // A step mixing shapes that take the leave (11) with one that does
+        // not (12, right through): only the latter is named.
+        let mut p = with_holes_and_edges(vec![tied_pocket("p", vec![11, 12], &["t-endmill"])]);
+        tie_of(&mut p, "p").leave = 0.5;
+        let notes = said(&build(&p, "p", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("none is left on shape 12:"), "{}", notes[0]);
+        assert!(!notes[0].contains("11"), "{}", notes[0]);
+        // A drilling: a hole right through (12) is named, a blind one (14) is not.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12, 14], "t-drill")]);
+        tie_of(&mut p, "d").leave = 0.3;
+        let notes = said(&build(&p, "d", Part::Pocket).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("none is left on shape 12:"), "{}", notes[0]);
+        let mut blind = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        tie_of(&mut blind, "d").leave = 0.3;
+        assert!(said(&build(&blind, "d", Part::Pocket).unwrap()).is_empty());
+        // Leave 0 on a contour right through: nothing asked, nothing said.
+        let mut p = with_holes_and_edges(vec![tied_contour("c", vec![13], false)]);
+        tie_of(&mut p, "c").leave = 0.0;
+        assert!(said(&build(&p, "c", Part::Pocket).unwrap()).is_empty());
+        // A joined file carries the note once, with its part's name.
+        let mut p = with_holes_and_edges(vec![
+            tied_contour("c", vec![20], false),
+            tied_pocket("p", vec![11], &["t-endmill"]),
+        ]);
+        tie_of(&mut p, "c").leave = 0.5;
+        tie_of(&mut p, "p").leave = 0.5;
+        let ids = vec!["c".to_string(), "p".to_string()];
+        let joined = build_combined(&p, &ids).unwrap();
+        let notes = said(&joined);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains(": 0.5 mm left above the floors"), "{}", notes[0]);
+        assert!(notes[0].contains("none is left on shape 20:"), "{}", notes[0]);
+    }
+
     /// A pointed or flat hole whose bottom is the stock's bottom, and no
     /// hole right through: refused in words, as a drawn drilling to the
     /// bottom is. If this fails, the drill's tip ends on the spoilboard
@@ -18173,6 +18274,11 @@ pub(crate) mod tests {
         assert_eq!(carvera::lint(&b.gcode), Vec::<String>::new());
         let mut moves = 0;
         for (x, y) in a.gcode.lines().zip(b.gcode.lines()) {
+            // The header says where the file's zero is, which differs.
+            if x.starts_with("(Z0 = ") {
+                assert!(y.starts_with("(Z0 = "));
+                continue;
+            }
             if !["G0 ", "G1 ", "G2 ", "G3 "].iter().any(|g| x.starts_with(g)) {
                 assert_eq!(x, y);
                 continue;
@@ -18205,7 +18311,11 @@ pub(crate) mod tests {
         assert_eq!(a.notes, b.notes);
         assert_eq!(a.pocket, b.pocket);
         assert_eq!(a.shapes, b.shapes);
-        assert_eq!(a.program, b.program);
+        // The program is the same but for what its header says of the origin.
+        assert_eq!(
+            Program { origin: None, ..a.program.clone() },
+            Program { origin: None, ..b.program.clone() }
+        );
 
         // Simulated, the board comes out the same, with the same problems.
         assert_eq!(usual.problems, moved.problems);
@@ -18320,6 +18430,7 @@ pub(crate) mod tests {
             [
                 "Check that the board is 4 mm thick, as Z0 is on the bed under it and every depth counts on that thickness."
                     .to_string(),
+                origin_probe_before(&top_right_on_the_bed(project())).unwrap(),
                 format!(
                     "Cut the board to exactly {} × {} mm, as the work origin is its top right corner.",
                     num((s.width * 100.0).round() / 100.0),
@@ -18376,11 +18487,11 @@ pub(crate) mod tests {
         }
         let ids: Vec<String> = ["j", "c", "v"].iter().map(|s| s.to_string()).collect();
         let joined = build_combined(&p, &ids).unwrap();
-        assert_eq!(joined.before.iter().filter(|b| b.contains("Z0")).count(), 1);
+        assert_eq!(joined.before.iter().filter(|b| b.contains("Z0")).count(), 2);
         assert!(joined.before.contains(&item.to_string()));
         let usual = build_combined(&three_ops(), &ids).unwrap();
         assert!(!usual.before.iter().any(|b| b.contains("Z0")));
-        assert_eq!(usual.before.len() + 1, joined.before.len());
+        assert_eq!(usual.before.len() + 2, joined.before.len());
     }
 
     /// A list of steps cuts the stock the same, and finds the same, wherever
@@ -18541,6 +18652,64 @@ pub(crate) mod tests {
             exact_board_before(&p, 60.0, 40.0).unwrap(),
             "Cut the board to exactly 60 × 40 mm, as the work origin is the middle of its right edge."
         );
+    }
+
+    /// Every file says in its header where its Z0 and X0 Y0 are, and a Z0 on
+    /// the bed is said once among what to do before a run, since the Carvera's Z probe sets Z0 on the
+    /// board's top. If this fails, a file is run from a Z0 nobody told of, or
+    /// the note is lost, repeated for each part, or given for Z0 on top.
+    #[test]
+    fn the_header_says_where_the_origin_is_and_z0_on_the_bed_is_said_before_a_run() {
+        let probe = |w: &String| w.contains("automatic Z probe off");
+        let header = |b: &Built| {
+            b.gcode
+                .lines()
+                .find(|l| l.starts_with("(Z0 = "))
+                .map(str::to_string)
+        };
+        let mut p = project();
+        let b = build(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(
+            header(&b).as_deref(),
+            Some("(Z0 = top of the board, X0 Y0 = left bottom corner of the board)")
+        );
+        assert!(!b.before.iter().any(probe), "{:?}", b.before);
+
+        for (x, y, said) in [
+            (OriginX::Right, OriginY::Top, "right top corner"),
+            (OriginX::Middle, OriginY::Middle, "centre"),
+            (OriginX::Middle, OriginY::Bottom, "middle of the bottom edge"),
+            (OriginX::Left, OriginY::Middle, "middle of the left edge"),
+            (OriginX::Middle, OriginY::Top, "middle of the top edge"),
+            (OriginX::Right, OriginY::Middle, "middle of the right edge"),
+            (OriginX::Left, OriginY::Top, "left top corner"),
+            (OriginX::Right, OriginY::Bottom, "right bottom corner"),
+        ] {
+            p.base.origin = WorkOrigin { x, y, z: OriginZ::Bed };
+            let b = build(&p, "j", Part::Pocket).unwrap();
+            assert_eq!(
+                header(&b).unwrap(),
+                format!("(Z0 = bed under the board, X0 Y0 = {said} of the board)")
+            );
+            assert_eq!(b.before.iter().filter(|w| probe(w)).count(), 1);
+            assert!(!b.warnings.iter().any(probe));
+            // The thickness is still asked to be checked.
+            assert!(b.before.iter().any(|w| w.contains("mm thick")));
+            // The header holds nothing a comment may not.
+            assert_eq!(crate::post::carvera::lint(&b.gcode), Vec::<String>::new());
+        }
+
+        // A file of several parts says it once.
+        let mut p = top_right_on_the_bed(three_ops());
+        let ids: Vec<String> = ["j", "c", "v"].iter().map(|s| s.to_string()).collect();
+        let joined = build_combined(&p, &ids).unwrap();
+        assert_eq!(joined.before.iter().filter(|w| probe(w)).count(), 1);
+        assert!(!joined.warnings.iter().any(probe));
+        assert_eq!(joined.gcode.matches("(Z0 = bed").count(), 1);
+        p.base.origin.z = OriginZ::Top;
+        let joined = build_combined(&p, &ids).unwrap();
+        assert!(!joined.before.iter().any(probe));
+        assert_eq!(joined.gcode.matches("(Z0 = top").count(), 1);
     }
 
     /// Some of the points a file may be measured from, each moved off the

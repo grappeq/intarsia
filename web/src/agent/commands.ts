@@ -20,6 +20,7 @@ import type {
   PocketPreview,
   Project,
   Ring,
+  Setup,
   Step,
   StepType,
   StockTimeline,
@@ -47,6 +48,8 @@ import {
 } from "../state/arrange";
 import { activeLayerOf } from "../state/layers";
 import {
+  DEFAULT_SETUP,
+  SETUP_LIMITS,
   STEP_LABELS,
   TOOL_KIND_LABELS,
   allMaterials,
@@ -56,6 +59,7 @@ import {
   drillSettingsProblem,
   taskSettingsProblem,
   contourSettingsProblem,
+  correctedLog,
   contourAsSaid,
   feedMaterial,
   isAdaptive,
@@ -83,9 +87,11 @@ import {
   sawOf,
   sawStep,
   stepColor,
+  stepSetup,
   stepToolIds,
   stockColor,
   trimFacing,
+  withSetupChange,
   withoutStep,
 } from "../state/model";
 import { SMALLEST_DRAWN, drawnLine, ellipseRing, polygonRing, rectangleRing } from "../state/shapes";
@@ -440,6 +446,8 @@ function describeStep(step: Step, state: AppState) {
       ? { material: step.material, color: stepColor(step, project.steps) }
       : {}),
     task,
+    // The clearances, tabs, ramp and finishing allowance its files are cut with: its own, or the project's where it has none.
+    setup: rounded(stepSetup(step, project)),
     ...(step.rowProfiles ? { rowProfiles: step.rowProfiles } : {}),
     ...(step.cutOverrides ? { cutOverrides: step.cutOverrides } : {}),
     ...(step.cutOutToolId ? { cutOutToolId: step.cutOutToolId } : {}),
@@ -613,7 +621,7 @@ const SETTING_NOTES: Record<string, string> = {
   toolId:
     "The tool that cuts. A tool id: a flat end mill, for a contour a flat end mill or a V-bit (which engraves a line as wide as its depth makes it, and takes a depth and no tabs: named without them, it gets a depth of 1 mm or what it reaches, and none), for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
   cutOut: "Cut the finished plug out of a larger board.",
-  tabs: "Hold the part to its board with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove.",
+  tabs: "Hold the part to its board with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove. Their width, spacing and thickness are not settings of task: they are the step's setup (tabWidth, tabSpacing, tabThickness).",
   plugMargin: "Width of blank left around the shapes on the plug.",
   plugThickness: "Thickness of the plug's blank.",
   relief:
@@ -654,6 +662,49 @@ const SETTING_NOTES: Record<string, string> = {
   leave: "How far above the surface the saw leaves the plug standing.",
   fromModel:
     'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of wood left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8 }. A pocket on the part\'s outline clears all the wood above the part, level by level, never below its surface. Set by choosing a model\'s shapes; null unties the step.',
+};
+
+/** What each of a step's clearances and tabs is, its unit and what it does: the `setup` of a step, apart from its `task`. */
+const SETUP_NOTES: Record<keyof Setup, { unit: string; what: string }> = {
+  safeHeight: { unit: "mm", what: "How high above the board the tool moves between cuts." },
+  plungeClearance: { unit: "mm", what: "The tool drops fast to this height above wood already cut, then goes down at the plunge feed. Never above safeHeight." },
+  throughCut: { unit: "mm", what: "How far into the spoilboard the tool goes where a cut goes right through." },
+  tabWidth: { unit: "mm", what: "Width of wood left in each tab of a cut that has tabs. The tool cuts half its width into both ends, so a tab takes this plus the tool's diameter along the outline." },
+  tabSpacing: { unit: "mm", what: "About how far apart tabs are along an outline: it gets the length over this, rounded up, and at least three, but no more than leave as much cut as tab between them. An outline with room for only two gets two, and one with room for fewer none, which the build warns of." },
+  tabThickness: { unit: "mm", what: "Thickness of a tab: never more than half the board." },
+  cutOutBorder: { unit: "mm", what: "Board left around a plug that is cut out of it, beyond the width of the cut." },
+  rampAngle: { unit: "degrees from level", what: "How steeply an end mill goes down into wood, along its path. 0 plunges straight down. V-bits and corner-rounding bits, and so a chamfer, go straight down whatever it says." },
+  finishAllowance: { unit: "mm", what: "Wood left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. The first laps run this far off the finished wall, on the side of the wood to be removed (outside for an outside contour, inside for an inside one); a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room. 0 for none." },
+  insertFitExtra: { unit: "mm", what: "Loose inserts cut out by an end mill wider than the pocket's smallest: how much further than the pocket is deep the smaller end mills cut the end that goes into it." },
+};
+
+/** Which of a step's setup each type of step takes, for step_settings. */
+const SETUP_USES: Record<StepType, string> = {
+  vcarve: "safeHeight, plungeClearance, rampAngle and finishAllowance for the end mills that clear; throughCut, cutOutBorder, tabWidth, tabSpacing and tabThickness where the plug is cut out of a board (tabs on).",
+  flat: "safeHeight, plungeClearance, rampAngle and finishAllowance for the end mills that clear; throughCut, cutOutBorder, insertFitExtra, tabWidth, tabSpacing and tabThickness where the inserts are cut out of their board.",
+  pocket: "safeHeight, plungeClearance, rampAngle (the end mill ramps down at it) and finishAllowance (left on the walls, taken off in a last pass).",
+  facing: "safeHeight, plungeClearance and rampAngle.",
+  contour:
+    "tabWidth, tabSpacing and tabThickness: the size and number of the tabs come from the step's setup, and only where task.tabs is true (they are not settings of task); on a contour tied to a model, only the parts of the cut that go right through get tabs. finishAllowance: the first laps run this far off the finished wall, on the side of the wood to be removed (outside for an outside contour, inside for an inside one), and a last lap takes it off; a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room (0 for none). rampAngle: an end mill ramps down along the cut at this angle (0 plunges); a V-bit goes straight down. Also safeHeight, plungeClearance and, for a cut right through, throughCut.",
+  chamfer: "safeHeight and plungeClearance. A chamfer goes straight down: rampAngle and finishAllowance do not touch it, and its tip clearance is task.tipClearance.",
+  drill: "safeHeight, plungeClearance and throughCut (a hole right through).",
+  glue: "Nothing: it is done by hand.",
+  saw: "Nothing: it is done by hand.",
+};
+
+/** The schema of a step's `setup` as a command takes it: any of the clearances, each within the core's limits. */
+const SETUP_SCHEMA: Schema = {
+  type: "object",
+  nullable: true,
+  description:
+    "Clearances and tabs of this step's files (mm; rampAngle in degrees), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
+  properties: Object.fromEntries(
+    (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).map((key) => [
+      key,
+      { type: "number", minimum: SETUP_LIMITS[key][0], maximum: SETUP_LIMITS[key][1] } as Schema,
+    ]),
+  ),
+  additionalProperties: false,
 };
 
 /** A step's settings with a patch made to them: a key named is set, an optional one given as null is taken away. */
@@ -1934,7 +1985,7 @@ export const COMMANDS: Command[] = [
     name: "tool_get",
     title: "Read one tool",
     description:
-      "One tool in full, by its id, as the tool list holds it: its sizes and its cutting rows (rpm; feed and plunge in mm/min; stepdown in mm; stepover in mm whatever stepoverUnit says, which is only how it was typed) with their logs of real cuts. These are the numbers the user runs: quote them, and change them only with tool_row_set when the user asks for it. `number` is the tool's own in the list; the T number in a project's files is numberInFiles of a step's tools. Keys such as ids, apps, camFlag and camExtra are for other programs.",
+      "One tool in full, by its id, as the tool list holds it: its sizes and its cutting rows (rpm; feed and plunge in mm/min; stepdown in mm; stepover in mm whatever stepoverUnit says, which is only how it was typed) with their logs of real cuts (a row's `log` is oldest first, and an entry's place in it, counted from 0, is what tool_log_cut's `entry` names to correct it). These are the numbers the user runs: quote them, and change them only with tool_row_set when the user asks for it. `number` is the tool's own in the list; the T number in a project's files is numberInFiles of a step's tools. Keys such as ids, apps, camFlag and camExtra are for other programs.",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     readOnly: true,
     run: async (input, host) => {
@@ -1951,17 +2002,22 @@ export const COMMANDS: Command[] = [
     name: "tool_log_cut",
     title: "Log a cut with a tool",
     description:
-      "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
+      "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. With `entry`, corrects an entry already there (outcome null makes it a plain remark again) instead, as the sheet's \"Correct\" does, in place: a provisional result that is confirmed becomes ok, and the row does not carry both. `entry` is the entry's place in the row's log as tool_get gives it, counted from 0 (the oldest first); what is named (outcome, text, date, at) replaces what the entry had, and the rest, its numbers (`at`) among them, stays as it was. An entry that is not there is refused, with the entries that are. An agent cannot take an entry out. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
     inputSchema: object(
       {
         toolId: { type: "string" },
         row: { type: "string", description: "material, or material@profile" },
         text: {
           type: "string",
-          description: "What happened, in the user's words.",
+          description: "What happened, in the user's words. Needed for a new entry; with entry, the entry's new text.",
         },
-        outcome: { type: "string", enum: ["ok", "provisional", "failed"] },
-        date: { type: "string", description: "YYYY-MM-DD. Default: today." },
+        entry: {
+          type: "integer",
+          minimum: 0,
+          description: "Correct this entry of the row's log, counted from 0 as tool_get lists the log, instead of adding one. Give outcome, text, date or at, whichever is to change.",
+        },
+        outcome: { type: "string", enum: ["ok", "provisional", "failed"], nullable: true, description: "With entry, null makes the entry a plain remark again." },
+        date: { type: "string", description: "YYYY-MM-DD. Default: today; with entry, the entry's own." },
         at: object(CUT_VALUES, [
           "rpm",
           "feed",
@@ -1971,33 +2027,92 @@ export const COMMANDS: Command[] = [
         ]),
         dryRun: { type: "boolean" },
       },
-      ["toolId", "row", "text"],
+      ["toolId", "row"],
     ),
     run: async (input, host) => {
       await host.freshTools?.();
       const state = host.state();
       const [tool, index] = ownRow(state, input.toolId, input.row);
+      const place: number | undefined = input.entry;
       if (input.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.date))
         throw new CommandError(
           "invalid_input",
           `"${input.date}" is not a date written as YYYY-MM-DD.`,
         );
-      if (String(input.text).trim() === "")
+      if (input.text !== undefined && String(input.text).trim() === "")
         throw new CommandError(
           "invalid_input",
           "text is needed: what came of the cut.",
         );
       const row = tool.cutting[index];
-      const entry: CutResult = {
-        date: input.date ?? today(),
-        ...(input.outcome ? { outcome: input.outcome } : {}),
-        at: input.at ?? rowValues(row),
-        text: String(input.text).trim(),
+      let entry: CutResult;
+      let was: CutResult | undefined;
+      if (place === undefined) {
+        if (input.text === undefined)
+          throw new CommandError(
+            "invalid_input",
+            "text is needed: what came of the cut.",
+          );
+        if (input.outcome === null)
+          throw new CommandError("invalid_input", "outcome null is for correcting an entry (entry): leave outcome out for a plain remark.");
+        entry = {
+          date: input.date ?? today(),
+          ...(input.outcome ? { outcome: input.outcome } : {}),
+          at: input.at ?? rowValues(row),
+          text: String(input.text).trim(),
+        };
+      } else {
+        const log = row.log ?? [];
+        was = log[place];
+        if (!was)
+          throw new CommandError(
+            "not_found",
+            `The ${input.row} row of "${shown(tool)}" has no log entry ${place}. ${
+              log.length === 0
+                ? "Its log is empty."
+                : `Its entries, counted from 0: ${log.map((e, i) => `${i}: ${e.date} ${e.outcome ?? "note"}, "${e.text}"`).join("; ")}.`
+            }`,
+          );
+        if (
+          input.text === undefined &&
+          input.outcome === undefined &&
+          input.date === undefined &&
+          input.at === undefined
+        )
+          throw new CommandError(
+            "invalid_input",
+            "Name what to correct: outcome, text, date or at.",
+          );
+        entry = correctedLog(log, place, {
+          ...(input.outcome ? { outcome: input.outcome } : {}),
+          ...(input.outcome === null ? { outcome: undefined } : {}),
+          ...(input.text !== undefined ? { text: String(input.text).trim() } : {}),
+          ...(input.date !== undefined ? { date: input.date } : {}),
+          ...(input.at !== undefined ? { at: input.at } : {}),
+        })[place];
+        if (input.outcome === null) delete entry.outcome;
+      }
+      // The entry is put in the place it was read from, and only if it is still there: a log that shifted meanwhile is read again.
+      const replaced = (now: CutResult[], at: number, read: CutResult, next: CutResult): CutResult[] => {
+        if (JSON.stringify(now[at]) !== JSON.stringify(read))
+          throw new CommandError(
+            "failed",
+            "The entry was not corrected: the row's log was changed somewhere else since it was read, and nothing was overwritten. Read the tool again with tool_get, then correct the entry again.",
+          );
+        return now.map((e, i) => (i === at ? next : e));
       };
       const logged = (t: Tool): Tool => ({
         ...t,
         cutting: t.cutting.map((c, i) =>
-          i === index ? { ...c, log: [...(c.log ?? []), entry] } : c,
+          i === index
+            ? {
+                ...c,
+                log:
+                  place === undefined
+                    ? [...(c.log ?? []), entry]
+                    : replaced(c.log ?? [], place, was!, entry),
+              }
+            : c,
         ),
       });
       const changed = logged(tool);
@@ -2006,6 +2121,7 @@ export const COMMANDS: Command[] = [
         return {
           dryRun: true,
           logged: entry,
+          ...(place !== undefined ? { entry: place, was } : {}),
           row: rowAnswer(changed.cutting[index]),
         };
       await host.apply({
@@ -2021,14 +2137,19 @@ export const COMMANDS: Command[] = [
         e.date === entry.date &&
         e.text === entry.text &&
         (e.outcome ?? null) === (entry.outcome ?? null);
-      if (!now?.log?.some(same)) {
+      const kept = place === undefined ? now?.log?.some(same) : now?.log?.[place] !== undefined && same(now.log[place]);
+      if (!now || !kept) {
         throw new CommandError(
           "failed",
-          "The cut was not logged: the tool list was changed somewhere else at the same moment, and the change made there was kept. Read the tool again with tool_get, then log the cut again.",
+          place === undefined
+            ? "The cut was not logged: the tool list was changed somewhere else at the same moment, and the change made there was kept. Read the tool again with tool_get, then log the cut again."
+            : "The entry was not corrected: the tool list was changed somewhere else at the same moment, and the change made there was kept. Read the tool again with tool_get, then correct the entry again.",
         );
       }
       return {
         logged: entry,
+        entry: place ?? (now.log ?? []).map(same).lastIndexOf(true),
+        ...(place !== undefined ? { was } : {}),
         tool: shown(host.state().tools.find((t) => t.id === tool.id)),
         row: rowAnswer(now),
       };
@@ -2192,10 +2313,10 @@ export const COMMANDS: Command[] = [
     name: "step_settings",
     title: "The settings of each type of step",
     description:
-      "For each type of step, or for one: what it is, its settings with their defaults (what `task` takes in step_add and step_update), the optional ones, and what each means. Changes nothing.",
+      "For each type of step, or for one: what it is, its settings with their defaults (what `task` takes in step_add and step_update), the optional ones, and what each means. Also the setup every step has apart from its task, which step_add and step_update take as `setup`: tab width, spacing and thickness, ramp angle, finishing allowance, heights and more, each with its unit, default and limits, and for each type which of them it takes. Changes nothing.",
     inputSchema: object({ type: { type: "string", enum: STEP_TYPES } }),
     readOnly: true,
-    run: async (input) => ({
+    run: async (input, host) => ({
       types: (input.type ? [input.type as StepType] : STEP_TYPES).map(
         (type) => ({
           type,
@@ -2207,8 +2328,19 @@ export const COMMANDS: Command[] = [
               .filter((key) => key !== "type" && SETTING_NOTES[key])
               .map((key) => [key, SETTING_NOTES[key]]),
           ),
+          // Not in `task`: the step's own `setup`, set apart from it.
+          setupUsed: SETUP_USES[type],
         }),
       ),
+      setup: {
+        note: "Each step has its own setup of clearances and tabs, set apart from `task`: step_add and step_update take `setup` for it, and project_get shows it as the step's `setup`. A new step starts with the user's own saved defaults (Settings, New inlays), given here as `default`; `appDefault` is the app's own, which they start from. Lengths are mm; rampAngle is degrees. Glue and saw have no setup.",
+        settings: Object.fromEntries(
+          (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).map((key) => [
+            key,
+            { ...SETUP_NOTES[key], default: host.state().defaults[key], appDefault: DEFAULT_SETUP[key], min: SETUP_LIMITS[key][0], max: SETUP_LIMITS[key][1] },
+          ]),
+        ),
+      },
       note: "Lengths are mm. Tools are named by id from tools_list; a step can be added without them and is then `missing` them.",
     }),
   },
@@ -2216,7 +2348,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -2244,6 +2376,7 @@ export const COMMANDS: Command[] = [
           type: "object",
           description: "Settings to set over the defaults.",
         },
+        setup: SETUP_SCHEMA,
         after: {
           type: "string",
           description:
@@ -2365,7 +2498,7 @@ export const COMMANDS: Command[] = [
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -2374,6 +2507,7 @@ export const COMMANDS: Command[] = [
         material: { type: "string" },
         color: { type: "string" },
         task: { type: "object" },
+        setup: SETUP_SCHEMA,
         rowProfiles: { type: "object", nullable: true },
         cutOverrides: { type: "object", nullable: true },
         cutOutToolId: {
@@ -2965,6 +3099,18 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
         "not_found",
         `There is no tool "${id}". tools_list gives the tools and their ids.`,
       );
+  }
+  if (input.setup !== undefined) {
+    if (SETUP_USES[out.task.type].startsWith("Nothing"))
+      throw new CommandError("invalid_input", `A ${STEP_LABELS[out.task.type].toLowerCase()} step has no setup settings: it is done by hand.`);
+    if (input.setup === null) out.setup = { ...state.defaults };
+    else {
+      try {
+        out.setup = withSetupChange(stepSetup(out, state.project), input.setup);
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+    }
   }
   if (input.suppressed !== undefined)
     out = withSuppressed([out], out.id, input.suppressed === true)[0];

@@ -99,10 +99,10 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `shapes_move`, `shapes_rotate`, `shapes_scale`, `shapes_mirror`, `shapes_duplicate`, `shapes_remove` | Shapes, by id |
 | `history_undo`, `history_redo` | The drawing's undo history |
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
-| `tool_log_cut` | What came of a real cut, logged with a cutting row |
+| `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
-| `step_settings` | The settings of each type of step, with their defaults and what they mean |
-| `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand |
+| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle, finishing allowance, heights) with its limits |
+| `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand; `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |
 | `gcode_export` | The G-code files written to disk |
@@ -117,8 +117,9 @@ themselves are in `web/src/agent/commands.ts`.
   file is when it is written. A key a command does not take is refused by name.
 - **Cutting numbers are the user's own.** `tool_row_set` changes a row only when the user
   allows it in the page, which shows the change and what the feeds model says of it. A
-  number over the machine's top speed is refused. `tool_log_cut` adds to a row's log
-  without asking, as the user would after a cut. Both check the tool and the list as the
+  number over the machine's top speed is refused. `tool_log_cut` adds to a row's log,
+  or corrects an entry of it in place, without asking, as the user would after a cut; it
+  never takes an entry out. Both check the tool and the list as the
   tool sheet does, take a dry run, and are saved as the user's own changes are: on a
   server, through the same merge with changes made elsewhere.
 - **A file the simulation found problems in** is not written by `gcode_export` unless asked

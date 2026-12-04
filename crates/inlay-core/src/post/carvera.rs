@@ -18,7 +18,8 @@
 //!
 //! The header has one comment line per tool, laid out as the Fusion 360 post for
 //! the Carvera writes it. The community controller reads those lines to draw each
-//! tool in its preview; see [`tool_comment`].
+//! tool in its preview; see [`tool_comment`]. After them one more comment says
+//! where Z0 and X0 Y0 are, since the file has nothing else to say it.
 
 use std::fmt::Write;
 
@@ -111,6 +112,10 @@ pub fn write(program: &Program) -> String {
     out.comment(&program.name);
     for t in &program.tools {
         out.line(&tool_comment(t));
+    }
+    // After the tool lines, which the controller reads from the top.
+    if let Some(origin) = &program.origin {
+        out.comment(origin);
     }
     out.line("G90 G94");
     out.line("G17");
@@ -327,6 +332,7 @@ mod tests {
     fn program(moves: Vec<Move>) -> Program {
         Program {
             name: "Coaster - Flat inlay 1 - pocket".into(),
+            origin: None,
             tools: vec![ProgramTool {
                 number: 7,
                 tool: end_mill(),

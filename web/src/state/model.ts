@@ -55,6 +55,24 @@ export function sameSetup(a: Setup, b: Setup): boolean {
   return (Object.keys(SETUP_LIMITS) as (keyof Setup)[]).every((key) => a[key] === b[key]);
 }
 
+/**
+ * A step's clearances and tabs with a change made to some of them, as the fields of its panel make it: each number is checked against the
+ * core's limits, and the plunge height is kept within the travel height. Throws the sentence that says what is wrong.
+ */
+export function withSetupChange(had: Setup, change: Partial<Record<keyof Setup, unknown>>): Setup {
+  const out: Setup = { ...had };
+  for (const [key, value] of Object.entries(change)) {
+    if (!Object.hasOwn(SETUP_LIMITS, key)) throw new Error(`setup.${key} is not a setting. It has: ${Object.keys(SETUP_LIMITS).join(", ")}.`);
+    const [low, high] = SETUP_LIMITS[key as keyof Setup];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high)
+      throw new Error(`setup.${key} must be a number from ${low} to ${high}.`);
+    out[key as keyof Setup] = value;
+  }
+  if (out.plungeClearance > out.safeHeight)
+    throw new Error(`setup.plungeClearance, ${out.plungeClearance}, cannot be above setup.safeHeight, ${out.safeHeight}: the tool cannot start its plunge higher than it travels.`);
+  return out;
+}
+
 /** The clearances and tabs an inlay's files are cut with. */
 export function stepSetup(step: Step, project: Project): Setup {
   return step.setup ?? project.setup;
@@ -1479,6 +1497,14 @@ export function describeTool(tool: Tool): string {
 /** Up to 3 decimals, no trailing zeros. */
 export function fmt(value: number): string {
   return String(Math.round(value * 1000) / 1000);
+}
+
+/**
+ * A row's log with its entry `at` corrected in place: what `next` names replaces what the entry had (a key present with the value
+ * undefined takes it away), and the rest, the numbers it was cut at among them, stays. The log is the same where `at` is no entry.
+ */
+export function correctedLog(log: CutResult[], at: number, next: Partial<CutResult>): CutResult[] {
+  return log.map((entry, i) => (i === at ? { ...entry, ...next } : entry));
 }
 
 /**
