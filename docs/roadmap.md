@@ -264,8 +264,8 @@ To decide:
   thick along both ends of a plate. A first part of it: the flip as a step done by hand,
   the stock carried over it, and what still joins a part to the bar said after the last
   step.
-- **A ramp angle for each material, and a helix into pockets and holes.** The angle is
-  one number of the project or the step, so brass and wood share it. There is no helix.
+- **A helix into pockets and holes.** The tool ramps in along a line, at an angle each
+  material may have of its own since 2026-12-04; there is no helix.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.
