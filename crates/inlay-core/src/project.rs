@@ -2490,6 +2490,9 @@ pub fn values_for_screens() -> serde_json::Value {
         "fromModel": {
             "margin": { "default": FromModel::MARGIN, "max": FromModel::MOST_MARGIN },
         },
+        "log": {
+            "minutes": { "max": crate::tools::CutResult::MOST_MINUTES },
+        },
         "vcarve": {
             "floorRidge": { "default": tuning.floor_ridge, "range": VcarveTuning::FLOOR_RIDGE },
             "reliefKeep": { "default": tuning.relief_keep, "range": VcarveTuning::RELIEF_KEEP },

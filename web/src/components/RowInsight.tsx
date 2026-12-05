@@ -33,6 +33,7 @@ import {
   type Pick,
 } from "../state/feedsView";
 import { OUTCOMES, correctedLog, currentResult, feedMaterial, fmt, materialLabel, today } from "../state/model";
+import { entryLine } from "../state/runLog";
 import { recall, remember } from "../storage/view";
 
 export { round6 } from "../state/feedsView";
@@ -482,7 +483,7 @@ export function LogList({ row, onChange }: { row: CuttingSettings; onChange?: (l
                 <span className="muted">noted</span>
               )}
               <span>
-                {entry.text}
+                {entryLine(entry)}
                 {!counts && <span className="hint">{entry.at ? `At feed ${fmt(entry.at.feed)}, ${fmt(entry.at.stepdown)} mm deep, ${entry.at.rpm} rpm: not the row's present numbers.` : "Numbers not recorded."}</span>}
               </span>
               {onChange && editing === null && (
@@ -534,7 +535,8 @@ export function LogResult(props: { onAdd: (entry: CutResult) => void; saves: "no
     props.onCancel?.();
   };
   const add = () => {
-    if (text.trim() === "" || date === "") return;
+    // Only a run, logged from a project's files, may go without a note.
+    if ((text.trim() === "" && !initial?.run) || date === "") return;
     props.onAdd({ date, outcome, text: text.trim(), ...(attachable && attach ? { at: props.present } : {}) });
     setText("");
     setOpen(false);

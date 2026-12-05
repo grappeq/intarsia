@@ -72,7 +72,9 @@ the diameter, but the stored number is still mm).
 When you answer about a tool, name it by its `displayName` and say which row the numbers
 come from (material, and the profile if any). Mention a row's result when its `outcome` is
 `failed` or `provisional`. A log entry whose `at` differs from the row's present numbers is
-history (it was cut at other numbers): say so when you cite it.
+history (it was cut at other numbers): say so when you cite it. An entry with `run` is a run
+of a project's files, logged by the app: `minutes` is how long the row ran (moves between cuts included), and `run`
+names the project, the step and the files. Its `text` may be empty. Leave `run` to the app.
 
 ## Recording a run in the log
 

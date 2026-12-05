@@ -302,6 +302,9 @@ pub struct Stats {
 pub struct ToolStats {
     /// The tool's number in the file.
     pub number: u32,
+    /// The id of the tool of the project it is, to tell which tool's rows
+    /// ran: of two that are the same bit under one number, the first used.
+    pub tool_id: String,
     pub name: String,
     /// Length of its cutting moves, mm.
     pub cutting_length: f64,
@@ -1215,6 +1218,7 @@ fn finish(
                 let mine = || interpreted.segments.iter().filter(|s| s.tool == t.number);
                 ToolStats {
                     number: t.number,
+                    tool_id: t.tool.id.clone(),
                     name: t.tool.name.clone(),
                     cutting_length: mine().filter(|s| !s.rapid).map(|s| s.length()).sum(),
                     minutes: mine()
@@ -9289,6 +9293,9 @@ pub(crate) mod tests {
         let per_tool = &both.built.stats.per_tool;
         assert_eq!(per_tool.len(), 2);
         assert_eq!((per_tool[0].number, per_tool[1].number), (1, 2));
+        // Each by the id of the tool it is, as a run is logged with.
+        assert_eq!((per_tool[0].tool_id.as_str(), per_tool[1].tool_id.as_str()), ("t-big", "t-endmill"));
+        assert_eq!(alone.built.stats.per_tool[0].tool_id, "t-endmill");
         let sum: f64 = per_tool.iter().map(|t| t.minutes).sum();
         assert!((sum - both.built.stats.minutes).abs() < 1e-6);
         // The small tool does the lesser share.
@@ -12755,6 +12762,9 @@ pub(crate) mod tests {
         let one = preview_combined(&twice, &ids(&["j", "c"])).unwrap();
         assert_eq!(one.problems, []);
         assert_eq!(one.built.program.tools.len(), 1);
+        // Its line is the first id's, which has the time of both.
+        assert_eq!(one.built.stats.per_tool.len(), 1);
+        assert_eq!(one.built.stats.per_tool[0].tool_id, "t-endmill");
         assert_eq!(one.built.interpreted.tool_changes, [1]);
         assert_eq!(one.built.gcode.matches("M6").count(), 1);
         assert_eq!(one.built.gcode.matches("flat end mill)").count(), 1);

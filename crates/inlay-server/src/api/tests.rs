@@ -446,6 +446,44 @@ fn a_cut_is_logged_at_the_rows_numbers() {
     assert_eq!((status, code(&answer)), (404, "not_found"));
 }
 
+/// A run logged from a project's files, as the page logs it, keeps its
+/// minutes and where it came from; only a run goes without a note.
+#[test]
+fn a_run_is_logged_with_its_minutes_and_source() {
+    let served = served();
+    let run = json!({ "project": "Chessboard", "step": "Rose", "files": ["Rose - pocket.nc"] });
+    let (status, answer) = served.write(
+        "POST",
+        "/api/tools/starter-04/rows/hardwood/log",
+        json!({ "token": served.token(), "entry": { "date": "2026-12-05", "minutes": 11.5, "run": run, "text": "" } }),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["logged"]["minutes"], 11.5);
+    assert_eq!(answer["logged"]["run"]["files"][0], "Rose - pocket.nc");
+    let entry = &served.library().tools[3].cutting[0].log[0];
+    assert_eq!((entry.minutes, entry.run.as_ref().unwrap().step.as_str()), (Some(11.5), "Rose"));
+
+    for entry in [
+        json!({ "date": "2026-12-05", "text": "" }),
+        json!({ "date": "2026-12-05", "minutes": 0, "text": "x" }),
+        json!({ "date": "2026-12-05", "run": { "project": "P", "step": "S", "files": [] }, "text": "x" }),
+    ] {
+        let (status, answer) = served.write(
+            "POST",
+            "/api/tools/starter-04/rows/hardwood/log",
+            json!({ "token": served.token(), "entry": entry }),
+        );
+        assert_eq!(status, 422, "{answer}");
+    }
+    // A key a run does not have is named.
+    let (status, answer) = served.write(
+        "POST",
+        "/api/tools/starter-04/rows/hardwood/log",
+        json!({ "token": served.token(), "entry": { "date": "2026-12-05", "run": { "project": "P", "step": "S", "files": ["f"], "id": 1 }, "text": "x" } }),
+    );
+    assert_eq!(status, 400, "{answer}");
+}
+
 #[test]
 fn a_tool_is_added_after_its_group_and_deleted() {
     let served = served();

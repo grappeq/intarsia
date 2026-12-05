@@ -193,9 +193,20 @@ test("before any page has connected, the commands shipped with the server are li
   const shipped = rememberedCommands(dir);
   assert.ok(shipped.some((c) => c.name === "project_get"), "commands.json ships with the server");
   assert.ok(shipped.some((c) => c.name === "tool_log_cut"));
+  assert.ok(shipped.some((c) => c.name === "step_log_run"));
   // Once a page has said its own, those are listed instead.
   rememberCommands([{ name: "only_this", description: "x", inputSchema: { type: "object" } }], dir);
   assert.deepEqual(rememberedCommands(dir).map((c) => c.name), ["only_this"]);
+});
+
+test("every command the server's instructions name is one the page has, or the server's own", async () => {
+  const { ask } = await relay();
+  const { instructions } = await ask("initialize", { protocolVersion: "2025-03-26" });
+  const shipped = new Set(rememberedCommands(mkdtempSync(join(tmpdir(), "inlay-mcp-config-"))).map((c) => c.name));
+  const own = ["inlay_status", "inlay_open", "inlay_run", "output_folder_set"];
+  const named = [...new Set(instructions.match(/\b[a-z]+(?:_[a-z]+)+\b/g))].filter((word) => !["work_origin"].includes(word));
+  assert.ok(named.includes("step_log_run") && named.includes("tool_log_cut"), named.join(", "));
+  for (const name of named) assert.ok(shipped.has(name) || own.includes(name), `${name} is named in the instructions`);
 });
 
 test("the commands last seen are listed before a page connects", async () => {

@@ -30,7 +30,8 @@ import type {
   ToolKind,
   ToolLists,
 } from "../core/types";
-import { buildBegins, builtByOutput, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
+import { buildBegins, builtByOutput, generateKey, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
+import { tasks } from "../state/tasks";
 import { changedCuts, changedSinceBuilt } from "../model/built";
 import {
   addLine,
@@ -112,6 +113,7 @@ import {
   type Timeline,
 } from "../state/store";
 import { hasUnsaved } from "../state/unsaved";
+import { MOST_RUN_MINUTES, entryMinutes, runFiles, runGroups, sameButLogs, sameEntry, withRun, type RunGroup } from "../state/runLog";
 import { fileChecks } from "../components/fileStatus";
 import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
@@ -1131,6 +1133,55 @@ const widthSchema: Schema = {
   maximum: 2000,
   description: "Width of the picture in pixels. Default 1000.",
 };
+
+/**
+ * Makes a step's files and simulates them, as the step's own Generate does, and shows them: the step is opened first, what was
+ * made last stays until the new is there, and what a tied step cuts is recorded. Refused while the step lacks a choice.
+ */
+async function buildStep(host: Host, step: Step): Promise<Output> {
+  const state = host.state();
+  const missing =
+    missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project)) ??
+    missingSettings(step, everyTool(state), state.lists, state.project);
+  if (missing) throw new CommandError("invalid_state", missing);
+  const project = state.project;
+  // The step is opened first, so that its panel shows the files being made.
+  await host.apply({ type: "setActiveStep", id: step.id });
+  // As from the step's own button: what was made last stays until the new is there, and comes back when the user calls this off.
+  const begun = buildBegins();
+  const out: Output = await remakeOutput(
+    project,
+    step,
+    () => host.state().output,
+    (output) => void host.apply({ type: "setOutput", output }),
+    "agent",
+  ).catch((e) => {
+    throw isCancelled(e) ? new CommandError("failed", CALLED_OFF) : e;
+  });
+  await host.apply({ type: "setOutput", output: out });
+  // Generated: what the step cuts is recorded, as the panel's Generate records it.
+  await recordBuilt(out.project, builtByOutput(out), (action) => host.apply(action), begun);
+  const stage: Stage = out.fit
+    ? "fit"
+    : out.parts.pocket
+      ? "pocket"
+      : out.parts.plug
+        ? "plug"
+        : "drawing";
+  await host.apply({ type: "setStage", stage });
+  return out;
+}
+
+/** A logged row as an agent is told of it. */
+const runAnswer = (group: RunGroup) => ({
+  toolId: group.toolId,
+  tool: group.tool,
+  row: group.row,
+  // Null where they are counted with another row of the tool: one that clears on a profile row and cuts the plug out on its plain row.
+  simulatedMinutes: group.minutes === null ? null : r3(group.minutes),
+  ...(group.changed.length > 0 ? { stepChanged: group.changed } : {}),
+  ...(group.cutOut ? { cutsPlugOut: true } : {}),
+});
 
 export const COMMANDS: Command[] = [
   {
@@ -2239,7 +2290,7 @@ export const COMMANDS: Command[] = [
     name: "tool_log_cut",
     title: "Log a cut with a tool",
     description:
-      "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. With `entry`, corrects an entry already there (outcome null makes it a plain remark again) instead, as the sheet's \"Correct\" does, in place: a provisional result that is confirmed becomes ok, and the row does not carry both. `entry` is the entry's place in the row's log as tool_get gives it, counted from 0 (the oldest first); what is named (outcome, text, date, at) replaces what the entry had, and the rest, its numbers (`at`) among them, stays as it was. An entry that is not there is refused, with the entries that are. An agent cannot take an entry out. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
+      "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. With `entry`, corrects an entry already there (outcome null makes it a plain remark again) instead, as the sheet's \"Correct\" does, in place: a provisional result that is confirmed becomes ok, and the row does not carry both. `entry` is the entry's place in the row's log as tool_get gives it, counted from 0 (the oldest first); what is named (outcome, text, date, at, minutes) replaces what the entry had, and the rest, its numbers (`at`) and a run's source (`run`, see step_log_run) among them, stays as it was; a run's entry may have its text emptied. An entry that is not there is refused, with the entries that are. An agent cannot take an entry out. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
     inputSchema: object(
       {
         toolId: { type: "string" },
@@ -2255,6 +2306,7 @@ export const COMMANDS: Command[] = [
         },
         outcome: { type: "string", enum: ["ok", "provisional", "failed"], nullable: true, description: "With entry, null makes the entry a plain remark again." },
         date: { type: "string", description: "YYYY-MM-DD. Default: today; with entry, the entry's own." },
+        minutes: { type: "number", exclusiveMinimum: 0, maximum: MOST_RUN_MINUTES, nullable: true, description: "Running time, minutes, kept to a tenth. With entry, null takes it away." },
         at: object(CUT_VALUES, [
           "rpm",
           "feed",
@@ -2276,12 +2328,13 @@ export const COMMANDS: Command[] = [
           "invalid_input",
           `"${input.date}" is not a date written as YYYY-MM-DD.`,
         );
-      if (input.text !== undefined && String(input.text).trim() === "")
+      const row = tool.cutting[index];
+      // Only a run, logged with step_log_run, may be left without a note.
+      if (input.text !== undefined && String(input.text).trim() === "" && !(place !== undefined && row.log?.[place]?.run))
         throw new CommandError(
           "invalid_input",
           "text is needed: what came of the cut.",
         );
-      const row = tool.cutting[index];
       let entry: CutResult;
       let was: CutResult | undefined;
       if (place === undefined) {
@@ -2292,10 +2345,13 @@ export const COMMANDS: Command[] = [
           );
         if (input.outcome === null)
           throw new CommandError("invalid_input", "outcome null is for correcting an entry (entry): leave outcome out for a plain remark.");
+        if (input.minutes === null)
+          throw new CommandError("invalid_input", "minutes null is for correcting an entry (entry): leave minutes out.");
         entry = {
           date: input.date ?? today(),
           ...(input.outcome ? { outcome: input.outcome } : {}),
           at: input.at ?? rowValues(row),
+          ...(input.minutes !== undefined ? { minutes: entryMinutes(input.minutes) } : {}),
           text: String(input.text).trim(),
         };
       } else {
@@ -2314,20 +2370,24 @@ export const COMMANDS: Command[] = [
           input.text === undefined &&
           input.outcome === undefined &&
           input.date === undefined &&
-          input.at === undefined
+          input.at === undefined &&
+          input.minutes === undefined
         )
           throw new CommandError(
             "invalid_input",
-            "Name what to correct: outcome, text, date or at.",
+            "Name what to correct: outcome, text, date, at or minutes.",
           );
+        // A run's source stays as it was: what ran is not corrected, only what came of it.
         entry = correctedLog(log, place, {
           ...(input.outcome ? { outcome: input.outcome } : {}),
           ...(input.outcome === null ? { outcome: undefined } : {}),
           ...(input.text !== undefined ? { text: String(input.text).trim() } : {}),
           ...(input.date !== undefined ? { date: input.date } : {}),
           ...(input.at !== undefined ? { at: input.at } : {}),
+          ...(typeof input.minutes === "number" ? { minutes: entryMinutes(input.minutes) } : {}),
         })[place];
         if (input.outcome === null) delete entry.outcome;
+        if (input.minutes === null) delete entry.minutes;
       }
       // The entry is put in the place it was read from, and only if it is still there: a log that shifted meanwhile is read again.
       const replaced = (now: CutResult[], at: number, read: CutResult, next: CutResult): CutResult[] => {
@@ -2373,7 +2433,8 @@ export const COMMANDS: Command[] = [
       const same = (e: CutResult) =>
         e.date === entry.date &&
         e.text === entry.text &&
-        (e.outcome ?? null) === (entry.outcome ?? null);
+        (e.outcome ?? null) === (entry.outcome ?? null) &&
+        (e.minutes ?? null) === (entry.minutes ?? null);
       const kept = place === undefined ? now?.log?.some(same) : now?.log?.[place] !== undefined && same(now.log[place]);
       if (!now || !kept) {
         throw new CommandError(
@@ -2999,42 +3060,13 @@ export const COMMANDS: Command[] = [
       "Makes the G-code of one step, cut on its own, and simulates it, without writing anything to disk; for an inlay both parts (pocket, and plug or insert), and for a V-carve inlay the plug is then fitted into the pocket. Shows the result on the page. Answers, per part: the file's name, running time, tools, what to do before running it (`before`), `warnings` (what may not come out as drawn or meant, and the pieces the simulation finds the file cuts free: loose, they can be thrown by the tool), `notes` (what the file does as asked), and `problems` the simulation found (a file with problems must not be run); `errors` say why a part could not be made; `fit` how the plug sits; `tabs` each tab a part's file leaves, x, y of its middle on the stock and whether it was placed. Takes seconds to a minute. For the files as they are run, in the order of the list, use timeline_build and gcode_export. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
     run: async (input, host) => {
-      const state = host.state();
-      const step = stepOf(state, input.id);
+      const step = stepOf(host.state(), input.id);
       if (isByHand(step.task))
         throw new CommandError(
           "invalid_input",
           `"${step.name}" is done by hand: it has no file.`,
         );
-      const missing =
-        missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project)) ??
-        missingSettings(step, everyTool(state), state.lists, state.project);
-      if (missing) throw new CommandError("invalid_state", missing);
-      const project = state.project;
-      // The step is opened first, so that its panel shows the files being made.
-      await host.apply({ type: "setActiveStep", id: step.id });
-      // As from the step's own button: what was made last stays until the new is there, and comes back when the user calls this off.
-      const begun = buildBegins();
-      const out: Output = await remakeOutput(
-        project,
-        step,
-        () => host.state().output,
-        (output) => void host.apply({ type: "setOutput", output }),
-        "agent",
-      ).catch((e) => {
-        throw isCancelled(e) ? new CommandError("failed", CALLED_OFF) : e;
-      });
-      await host.apply({ type: "setOutput", output: out });
-      // Generated: what the step cuts is recorded, as the panel's Generate records it.
-      await recordBuilt(out.project, builtByOutput(out), (action) => host.apply(action), begun);
-      const stage: Stage = out.fit
-        ? "fit"
-        : out.parts.pocket
-          ? "pocket"
-          : out.parts.plug
-            ? "plug"
-            : "drawing";
-      await host.apply({ type: "setStage", stage });
+      const out = await buildStep(host, step);
       const part = (preview: PocketPreview | undefined) =>
         preview
           ? {
@@ -3063,6 +3095,132 @@ export const COMMANDS: Command[] = [
           : {}),
         ...(out.fitErrors.length > 0 ? { fitErrors: out.fitErrors } : {}),
       };
+    },
+  },
+  {
+    name: "step_log_run",
+    title: "Log a run of a step's files",
+    description:
+      "Logs that one step's files were run on the machine, with each cutting row of the tool list that cut in them: one entry in the row's log (see tool_get) with the minutes it ran (moves between cuts included), the numbers it cut at, and `run`, the names of the project, the step and the files. The same row in both files of an inlay is one entry, its minutes summed. The minutes are the simulation's unless `minutes` gives the user's own for a row. The numbers are the row's with the step's changes (cutOverrides) worked in, so a run at numbers the step changed says nothing about the row as it is (`stepChanged` names them). Makes the step's files first, as step_build does, unless those shown are of the project as it is. A file that could not be made, or whose simulation found problems, is refused, unless `files` names only the other part. A row whose tool is only in the project, or that the tool list's tool lacks, is skipped and said in `skipped`. Answers each logged row with its tool, row, files, minutes as logged and as simulated, and `entry`, its place in the row's log, which tool_log_cut's `entry` names to correct it. Log only what the user tells you was run. With dryRun, answers the same and changes no log: it is how to see the rows first. It still makes the files when those shown are not of the project as it is, as step_build would. A run logged without an outcome does not hide an earlier failed or provisional result of the row: ask the user how it went.",
+    inputSchema: object(
+      {
+        id: { type: "string", description: "The step." },
+        files: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          description: "The parts that ran, named as step_build names them: pocket, plug or insert of an inlay, the operation's name for another step. Default: every part.",
+        },
+        minutes: {
+          type: "array",
+          items: object(
+            {
+              toolId: { type: "string" },
+              row: { type: "string", description: "material, or material@profile, as the answer gives it" },
+              minutes: { type: "number", exclusiveMinimum: 0, maximum: MOST_RUN_MINUTES },
+            },
+            ["toolId", "row", "minutes"],
+          ),
+          minItems: 1,
+          description: "Running time the user gives for a row, minutes, in place of the simulated. Kept to a tenth.",
+        },
+        outcome: { type: "string", enum: ["ok", "provisional", "failed"], description: "What came of the run, for every row it logs. Left out: the entries say only the run." },
+        text: { type: "string", description: "What happened, in the user's words, for every row it logs. May be left out." },
+        date: { type: "string", description: "YYYY-MM-DD. Default: today." },
+        dryRun: { type: "boolean" },
+      },
+      ["id"],
+    ),
+    run: async (input, host) => {
+      await host.freshTools?.();
+      const step = stepOf(host.state(), input.id);
+      if (isByHand(step.task))
+        throw new CommandError("invalid_input", `"${step.name}" is done by hand: no tool ran.`);
+      if (isSuppressed(step, host.state().project.steps))
+        throw new CommandError("invalid_state", `"${step.name}" is suppressed: there is no file for it.`);
+      if (input.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.date))
+        throw new CommandError("invalid_input", `"${input.date}" is not a date written as YYYY-MM-DD.`);
+      const names = partsOf(step).map((p) => partName(p, step));
+      const asked: string[] = input.files ?? names;
+      const unknown = asked.filter((name) => !names.includes(name));
+      if (unknown.length > 0)
+        throw new CommandError("invalid_input", `"${step.name}" has no part ${unknown.map((n) => `"${n}"`).join(", ")}. Its parts: ${names.join(", ")}.`);
+      // The files shown are taken when they are this step's, of the project as it is but for the logs its tools carry, and
+      // whole: not while they are being made, when the parts still to come are not there yet.
+      const shownOut = host.state().output;
+      const out =
+        shownOut && shownOut.stepId === step.id && sameButLogs(shownOut.project, host.state().project) && !tasks.find(generateKey(step.id))
+          ? shownOut
+          : await buildStep(host, step);
+      await host.freshTools?.();
+      const state = host.state();
+      const built = out.project.steps.find((s) => s.id === step.id) ?? step;
+      const files = runFiles(built, out, state.tools).filter((f) => asked.includes(f.name));
+      const refused = files.filter((f) => f.refused !== null);
+      if (refused.length > 0) {
+        // The parts asked for that could be logged on their own.
+        const others = asked.filter((n) => !refused.some((f) => f.name === n));
+        throw new CommandError(
+          "invalid_state",
+          `Nothing was logged. ${refused.map((f) => f.refused).join(" ")}${others.length > 0 ? ` To log a run of the ${others.join(" and ")} alone, name it in files.` : ""}`,
+        );
+      }
+      const { logged, skipped } = runGroups(files);
+      const skippedSaid = skipped.map((g) => ({ toolId: g.toolId, tool: g.tool, row: g.row, files: g.files, why: g.why }));
+      if (logged.length === 0)
+        throw new CommandError(
+          "invalid_state",
+          `Nothing was logged: no row of the tool list ran in ${files.map((f) => f.file).join(" and ")}. ${skippedSaid.map((g) => g.why).join(" ")}`.trim(),
+        );
+      for (const m of (input.minutes ?? []) as { toolId: string; row: string }[]) {
+        if (!logged.some((g) => g.toolId === m.toolId && g.row === m.row))
+          throw new CommandError(
+            "invalid_input",
+            `minutes names the ${m.row} row of "${m.toolId}", which is not logged in this run. The rows: ${logged.map((g) => `${g.toolId} ${g.row}`).join(", ")}.`,
+          );
+      }
+      const said = {
+        project: out.project.name,
+        step: built.name,
+        date: input.date ?? today(),
+        ...(input.outcome ? { outcome: input.outcome } : {}),
+        text: String(input.text ?? "").trim(),
+        ...(input.minutes ? { minutes: input.minutes } : {}),
+      };
+      const { tools: changed, entries } = withRun(state.tools, logged, said);
+      for (const tool of changed.filter((t) => !state.tools.includes(t))) {
+        const problem = await core.call("validateTool", tool);
+        if (problem) throw new CommandError("invalid_input", problem);
+      }
+      try {
+        await core.call("libraryToFile", { ...state.lists, tools: changed });
+      } catch (e) {
+        throw new CommandError("invalid_input", message(e));
+      }
+      const answer = (place: (e: (typeof entries)[number]) => number) => ({
+        step: { id: step.id, name: built.name },
+        files: files.map((f) => f.file),
+        logged: entries.map((e) => ({ ...runAnswer(e.group), ...(e.entry.minutes !== undefined ? { minutes: e.entry.minutes } : {}), entry: place(e), logged: e.entry })),
+        ...(skippedSaid.length > 0 ? { skipped: skippedSaid } : {}),
+      });
+      if (input.dryRun) return { dryRun: true, ...answer((e) => e.place) };
+      // Each run's entry goes on the end of its row's log as the list is now.
+      const now = host.state().tools;
+      await host.apply({ type: "setTools", tools: withRun(now, logged, said).tools });
+      await host.toolsSaved?.();
+      // Written, or merged with a change made elsewhere at the same moment: what the list holds now. An entry the same as one the
+      // row had before (the same run logged twice) is told by there being one more of them.
+      const kept = host.state();
+      const matches = (tools: Tool[], e: (typeof entries)[number]) =>
+        (rowNow({ ...kept, tools }, e.group.toolId, e.group.row)?.log ?? []).map((x) => sameEntry(x, e.entry));
+      const placeNow = (e: (typeof entries)[number]) => matches(kept.tools, e).lastIndexOf(true);
+      const count = (tools: Tool[], e: (typeof entries)[number]) => matches(tools, e).filter(Boolean).length;
+      if (entries.some((e) => count(kept.tools, e) <= count(now, e)))
+        throw new CommandError(
+          "failed",
+          "The run was not logged, or not with every row: the tool list was changed somewhere else at the same moment, and the change made there was kept. Read the tools again with tool_get, then log the run again with the rows that lack it.",
+        );
+      return answer(placeNow);
     },
   },
   {

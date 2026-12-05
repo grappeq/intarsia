@@ -102,6 +102,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `history_undo`, `history_redo` | The drawing's undo history |
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
 | `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |
+| `step_log_run` | A run of one step's files logged with every cutting row that cut in them: running minutes, the numbers, and the project, step and files it came from |
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
 | `materials_list` | The materials with their ramp angles, the user's own or the built-in ones, and which ones the open project cuts |
 | `material_ramp_set` | The ramp angles of several materials set, or taken away (a built-in material then has its built-in angle again), once the user allows it |
@@ -123,8 +124,10 @@ themselves are in `web/src/agent/commands.ts`.
   allows it in the page, which shows the change and what the feeds model says of it. A
   number over the machine's top speed is refused. `tool_log_cut` adds to a row's log,
   or corrects an entry of it in place, without asking, as the user would after a cut; it
-  never takes an entry out. Both check the tool and the list as the
-  tool sheet does, take a dry run, and are saved as the user's own changes are: on a
+  never takes an entry out. `step_log_run` adds one entry to each row that ran in a step's
+  files, at the numbers the step cut at, without asking either. All three
+  check the tool and the list as the tool sheet does, take a dry run (`step_log_run`'s still
+  makes the step's files when those shown are out of date), and are saved as the user's own changes are: on a
   server, through the same merge with changes made elsewhere.
 - **Ramp angles are the user's own too.** `materials_list` reads the materials' ramp angles;
   `material_ramp_set` sets or takes away several at once, only when the user allows it in

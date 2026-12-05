@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 
 use crate::tools::{
-    AppIds, CamMaterial, CutResult, CutValues, CuttingSettings, FusionType, Group, Inventory,
+    AppIds, CamMaterial, CutResult, CutRun, CutValues, CuttingSettings, FusionType, Group, Inventory,
     Level, MakeraApp, Material, MaterialInfo, Outcome, Profile, Source, StepoverUnit,
     StudioMaterial, Tool, ToolKind, ToolLibrary, VerifyItem, WearEntry, WearKind,
 };
@@ -216,7 +216,18 @@ struct YResult {
     date: String,
     outcome: Option<Outcome>,
     at: Option<YAt>,
+    minutes: Option<f64>,
+    run: Option<YRun>,
     text: String,
+}
+
+/// Where a run logged with a row came from.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct YRun {
+    project: String,
+    step: String,
+    files: Vec<String>,
 }
 
 /// A row's numbers as they were for one logged cut.
@@ -402,6 +413,12 @@ fn read_row(y: YRow, diameter: f64) -> Result<CuttingSettings, String> {
             date: entry.date,
             outcome: entry.outcome,
             at,
+            minutes: entry.minutes,
+            run: entry.run.map(|run| CutRun {
+                project: run.project,
+                step: run.step,
+                files: run.files,
+            }),
             text: entry.text,
         });
     }
@@ -930,6 +947,14 @@ fn tool_node(tool: &Tool) -> Node {
                                 put_values(&mut a, at, tool.diameter);
                                 e.map("at", a);
                             }
+                            e.number("minutes", entry.minutes);
+                            if let Some(run) = &entry.run {
+                                let mut r = Keys::default();
+                                r.put("project", Node::Text(run.project.clone()));
+                                r.put("step", Node::Text(run.step.clone()));
+                                r.put("files", Node::Flow(run.files.clone()));
+                                e.map("run", r);
+                            }
                             e.put("text", Node::Text(entry.text.clone()));
                             e.node()
                         })
@@ -1331,6 +1356,96 @@ tools:
             (current.outcome, current.text.as_str()),
             (Some(Outcome::Ok), "Clean.")
         );
+    }
+
+    /// A run logged from a project's files keeps its minutes and where it
+    /// came from through the file; an entry without them is written as it
+    /// was before they existed.
+    #[test]
+    fn a_runs_minutes_and_source_go_through_the_file() {
+        let mut library = import().library;
+        let plain = write_tools_yaml(&library);
+        assert!(!plain.contains("minutes") && !plain.contains("run:"), "{plain}");
+        assert!(plain.contains("        log:\n          - date: \"2026-03-01\"\n            outcome: failed\n            at:\n              rpm: 12000\n              feed: 900\n              plunge: 90\n              stepover_pct: 40\n              stepdown: 0.62\n            text: Chatter.\n"), "{plain}");
+
+        let mill = library.tools.iter_mut().find(|t| t.name == "Ø3.175×22 1F Downcut").unwrap();
+        let row = &mut mill.cutting[0];
+        let at = row.values();
+        row.log.push(CutResult {
+            date: "2026-04-01".into(),
+            outcome: Some(Outcome::Ok),
+            at: Some(at.clone()),
+            minutes: Some(11.5),
+            run: Some(CutRun {
+                project: "Chessboard".into(),
+                step: "Rose".into(),
+                files: vec!["Rose pocket.nc".into(), "Rose plug.nc".into()],
+            }),
+            text: "Clean edges.".into(),
+        });
+        // A run with no note of the user's.
+        row.log.push(CutResult {
+            date: "2026-04-02".into(),
+            outcome: None,
+            at: Some(at),
+            minutes: Some(3.0),
+            run: Some(CutRun {
+                project: "Chessboard".into(),
+                step: "Outline".into(),
+                files: vec!["Outline.nc".into()],
+            }),
+            text: String::new(),
+        });
+        mill.validate().unwrap();
+        let text = write_tools_yaml(&library);
+        assert!(text.contains("              stepdown: 0.62\n            minutes: 11.5\n            run:\n              project: Chessboard\n              step: Rose\n              files: [Rose pocket.nc, Rose plug.nc]\n            text: Clean edges.\n"), "{text}");
+        assert!(text.contains("            minutes: 3\n            run:\n              project: Chessboard\n              step: Outline\n              files: [Outline.nc]\n            text: \"\"\n"), "{text}");
+        let again = import_tools_yaml(&text).unwrap();
+        assert_eq!(again.library, filed(library.clone()));
+        assert_eq!(write_tools_yaml(&again.library), text);
+        // Taken out again, the file is what it was.
+        let mut back = again.library;
+        let mill = back.tools.iter_mut().find(|t| t.name == "Ø3.175×22 1F Downcut").unwrap();
+        mill.cutting[0].log.truncate(3);
+        assert_eq!(write_tools_yaml(&back), plain);
+
+        // A key a run does not have is refused, as everywhere in the file.
+        let odd = text.replace("              step: Rose\n", "              step: Rose\n              id: 7\n");
+        let e = import_tools_yaml(&odd).unwrap_err();
+        assert!(e.contains("unknown field `id`"), "{e}");
+
+        // What the file may not hold is refused as it is read: the tool is
+        // left out, with why.
+        let left_out = |text: &str| {
+            let import = import_tools_yaml(text).unwrap();
+            assert!(import.library.tools.iter().all(|t| t.name != "Ø3.175×22 1F Downcut"));
+            let skipped = import.skipped.iter().find(|s| s.name == "Ø3.175×22 1F Downcut").unwrap();
+            skipped.reason.clone()
+        };
+        for (from, to, says) in [
+            ("minutes: 11.5\n", "minutes: 0\n", "minutes must be greater than 0"),
+            ("minutes: 11.5\n", "minutes: 10000.5\n", "at most 10000"),
+            ("files: [Outline.nc]\n", "files: []\n", "names of its files"),
+            ("files: [Outline.nc]\n", "files: [\"  \"]\n", "names of its files"),
+        ] {
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            let e = left_out(&text.replace(from, to));
+            assert!(e.contains(says), "{to}: {e}");
+        }
+        // A note may be empty only on a run.
+        let bare = text.replace(
+            "            run:\n              project: Chessboard\n              step: Outline\n              files: [Outline.nc]\n",
+            "",
+        );
+        let e = left_out(&bare);
+        assert!(e.contains("needs a text"), "{e}");
+        // Minutes without a run go through as they are.
+        let timed = bare.replace("            text: \"\"\n", "            text: Timed by hand.\n");
+        let again = import_tools_yaml(&timed).unwrap();
+        let mill = again.library.tools.iter().find(|t| t.name == "Ø3.175×22 1F Downcut").unwrap();
+        let entry = mill.cutting[0].log.last().unwrap();
+        assert_eq!((entry.minutes, entry.run.as_ref(), entry.text.as_str()), (Some(3.0), None, "Timed by hand."));
+        assert_eq!(write_tools_yaml(&again.library), timed);
     }
 
     #[test]

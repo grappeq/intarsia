@@ -178,7 +178,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/api/tools/<tool>", "One tool with its cutting rows and their logs. <tool>: its id, name or shown name."),
     ("PATCH", "/api/tools/<tool>", "Change a tool. {token, patch, dryRun?, diff?}"),
     ("DELETE", "/api/tools/<tool>", "Delete a tool. {token, dryRun?, diff?}"),
-    ("POST", "/api/tools/<tool>/rows/<row>/log", "Log a cut with a row. {token, entry: {date, outcome?, text, at?}, dryRun?, diff?}. <row>: material or material@profile."),
+    ("POST", "/api/tools/<tool>/rows/<row>/log", "Log a cut with a row. {token, entry: {date, outcome?, text, at?, minutes?, run?}, dryRun?, diff?}. <row>: material or material@profile."),
     ("GET", "/api/tools/<tool>/suggestions", "The feeds model's numbers for a row. ?row=<row>, &all=1 for every combination."),
     ("GET", "/api/materials", "The materials, as the file holds them, and how many tools name each."),
     ("POST", "/api/materials", "Add a material. {token, material, dryRun?, diff?}"),

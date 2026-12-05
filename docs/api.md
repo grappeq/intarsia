@@ -212,8 +212,11 @@ Adds one entry to a row's log. `date` is `YYYY-MM-DD`; `outcome` is `ok`, `provi
 (it worked, still to confirm) or `failed`, and is left out for a plain remark; `text` is
 needed. `at` holds the numbers of that cut: `{"rpm", "feed", "plunge", "stepover",
 "stepdown"}`, with `stepoverUnit` and `passes` where the row has them. Left out, it is the
-row's present numbers, which is right for a cut made with the row as it is. The answer adds
-`logged`, the entry as kept, and the tool. With `"diff": true`:
+row's present numbers, which is right for a cut made with the row as it is. `minutes` (more
+than 0, at most 10000) and `run` (`{"project", "step", "files"}`, names) are taken too, as
+the page logs a run of a project's files ([formats.md](formats.md)): an agent of the server
+leaves them out for a cut it is told of. An entry needs a `text` unless it has a `run`. The
+answer adds `logged`, the entry as kept, and the tool. With `"diff": true`:
 
 ```json
 {"ok": true, "token": "…", "savedAt": "…", "unchanged": false, "backup": "tools-20261118-091203-000.json",

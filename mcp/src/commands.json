@@ -766,7 +766,7 @@
  {
   "name": "tool_log_cut",
   "title": "Log a cut with a tool",
-  "description": "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. With `entry`, corrects an entry already there (outcome null makes it a plain remark again) instead, as the sheet's \"Correct\" does, in place: a provisional result that is confirmed becomes ok, and the row does not carry both. `entry` is the entry's place in the row's log as tool_get gives it, counted from 0 (the oldest first); what is named (outcome, text, date, at) replaces what the entry had, and the rest, its numbers (`at`) among them, stays as it was. An entry that is not there is refused, with the entries that are. An agent cannot take an entry out. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
+  "description": "Adds one entry to a cutting row's log, as the tool sheet's \"Log a cut\" does: what came of a real cut with that row. With `entry`, corrects an entry already there (outcome null makes it a plain remark again) instead, as the sheet's \"Correct\" does, in place: a provisional result that is confirmed becomes ok, and the row does not carry both. `entry` is the entry's place in the row's log as tool_get gives it, counted from 0 (the oldest first); what is named (outcome, text, date, at, minutes) replaces what the entry had, and the rest, its numbers (`at`) and a run's source (`run`, see step_log_run) among them, stays as it was; a run's entry may have its text emptied. An entry that is not there is refused, with the entries that are. An agent cannot take an entry out. `row` is a material key, or material@profile, as tools_list gives a tool's rows. `outcome` is ok, provisional (it worked, still to confirm) or failed; leave it out for a plain remark. `at` holds the numbers the cut was made at, and is the row's present numbers when left out, which is right for a cut made with the row as it is. Log only what the user tells you came of a cut. With dryRun, answers the entry as it would be kept and changes nothing.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -799,6 +799,13 @@
     "date": {
      "type": "string",
      "description": "YYYY-MM-DD. Default: today; with entry, the entry's own."
+    },
+    "minutes": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 10000,
+     "nullable": true,
+     "description": "Running time, minutes, kept to a tenth. With entry, null takes it away."
     },
     "at": {
      "type": "object",
@@ -1288,6 +1295,80 @@
    "properties": {
     "id": {
      "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "step_log_run",
+  "title": "Log a run of a step's files",
+  "description": "Logs that one step's files were run on the machine, with each cutting row of the tool list that cut in them: one entry in the row's log (see tool_get) with the minutes it ran (moves between cuts included), the numbers it cut at, and `run`, the names of the project, the step and the files. The same row in both files of an inlay is one entry, its minutes summed. The minutes are the simulation's unless `minutes` gives the user's own for a row. The numbers are the row's with the step's changes (cutOverrides) worked in, so a run at numbers the step changed says nothing about the row as it is (`stepChanged` names them). Makes the step's files first, as step_build does, unless those shown are of the project as it is. A file that could not be made, or whose simulation found problems, is refused, unless `files` names only the other part. A row whose tool is only in the project, or that the tool list's tool lacks, is skipped and said in `skipped`. Answers each logged row with its tool, row, files, minutes as logged and as simulated, and `entry`, its place in the row's log, which tool_log_cut's `entry` names to correct it. Log only what the user tells you was run. With dryRun, answers the same and changes no log: it is how to see the rows first. It still makes the files when those shown are not of the project as it is, as step_build would. A run logged without an outcome does not hide an earlier failed or provisional result of the row: ask the user how it went.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "The step."
+    },
+    "files": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "description": "The parts that ran, named as step_build names them: pocket, plug or insert of an inlay, the operation's name for another step. Default: every part."
+    },
+    "minutes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "toolId": {
+        "type": "string"
+       },
+       "row": {
+        "type": "string",
+        "description": "material, or material@profile, as the answer gives it"
+       },
+       "minutes": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 10000
+       }
+      },
+      "required": [
+       "toolId",
+       "row",
+       "minutes"
+      ],
+      "additionalProperties": false
+     },
+     "minItems": 1,
+     "description": "Running time the user gives for a row, minutes, in place of the simulated. Kept to a tenth."
+    },
+    "outcome": {
+     "type": "string",
+     "enum": [
+      "ok",
+      "provisional",
+      "failed"
+     ],
+     "description": "What came of the run, for every row it logs. Left out: the entries say only the run."
+    },
+    "text": {
+     "type": "string",
+     "description": "What happened, in the user's words, for every row it logs. May be left out."
+    },
+    "date": {
+     "type": "string",
+     "description": "YYYY-MM-DD. Default: today."
+    },
+    "dryRun": {
+     "type": "boolean"
     }
    },
    "required": [

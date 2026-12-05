@@ -26,6 +26,11 @@
       "max": 1000.0
     }
   },
+  "log": {
+    "minutes": {
+      "max": 10000.0
+    }
+  },
   "machine": {
     "defaults": {
       "firstTool": 1,

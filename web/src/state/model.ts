@@ -1535,7 +1535,8 @@ export function correctedLog(log: CutResult[], at: number, next: Partial<CutResu
 /**
  * The result that counts for a cutting row: the newest log entry cut at the
  * row's present numbers (of one date, the one written last). Entries at other
- * numbers, or without numbers, say nothing about the row as it is now.
+ * numbers, or without numbers, say nothing about the row as it is now, and neither does a run logged without an outcome: it
+ * says the files ran, not how the numbers held, and must not hide a failure (the core's `current_result`).
  */
 export function currentResult(row: CuttingSettings): CutResult | undefined {
   let best: CutResult | undefined;
@@ -1543,6 +1544,7 @@ export function currentResult(row: CuttingSettings): CutResult | undefined {
     const at = entry.at;
     const same =
       at !== undefined &&
+      (entry.run === undefined || entry.outcome !== undefined) &&
       at.rpm === row.rpm &&
       at.feed === row.feed &&
       at.plunge === row.plunge &&

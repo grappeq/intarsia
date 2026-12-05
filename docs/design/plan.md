@@ -3549,3 +3549,60 @@ radius beyond it, and nothing could keep it in.
 - **Left.** Inside leaves the corners round; a pass round them with a smaller tool is not
   offered. The section drawing is not to scale, so past and on the edge differ there only
   in the number of the caption.
+
+### A run logged with the rows that cut it (2026-12-05)
+
+Once a step's files have run, each cutting row of the tool list that cut in them gets an
+entry in its field log: how long it ran, at what numbers, and which files it came from.
+
+- **Built.**
+  - A log entry (`CutResult`) may hold `minutes`, more than 0 and at most 10000, and `run`:
+    the project's, the step's and the files' names. A run's entry may have an empty note. An
+    entry without them is written as before, in the tool library file and in tools.yaml.
+  - `runLog.ts`, free of the window: from a step, its files as made and the tool list, the
+    rows that ran in each file, per tool, as the core picks them (the file's material, the
+    step's profile and its numbers worked in, the end mill that cuts a plug out on its plain
+    row), with simulated minutes, the numbers cut at and what the step changed; one entry
+    per row and numbers, the same row in both files of an inlay being one with its minutes
+    summed; the tool list with the entries added. `ToolStats` in the core has `toolId`, so
+    that a file's minutes are told by tool and not by a T number.
+  - `step_log_run`: `id`, `files`, `minutes` (the user's, per tool and row), `outcome`,
+    `text`, `date`, `dryRun`. It makes the files when those shown are missing or not of the
+    project as it is (a log alone does not count), refuses a part that could not be made or
+    whose simulation found problems unless only the other part is named, a step done by hand
+    and a suppressed one, and skips a tool only in the project or a row the list lacks, with
+    why; nothing left to log is refused. It answers each row with its tool, row, entry, the
+    minutes logged and simulated, and the numbers the step changed. `tool_log_cut` corrects
+    `minutes`; `run` stays.
+  - A row's log on the tool sheet shows a run as "11.5 min · Rose, Chessboard · note".
+- **Decided.**
+  - The tool library file is version 3: an older app reads it and would write the runs back
+    without minutes or where they came from. The migration from 2 changes nothing. tools.yaml
+    stays `format_version` 1: an older app refuses an entry with the new keys, as it refuses
+    any key it does not know. The project file is not raised: it carries no logs.
+  - The end mill that cuts a plug out runs its plain row as it is. Where the step clears with
+    it on another row or at other numbers, that is a second entry, without minutes: one T
+    number's time cannot be split between them.
+  - Minutes are kept to a tenth, never under a tenth. They are the simulated running time,
+    moves between cuts included.
+  - The files shown are taken when they are the step's, of the project as it is but for the
+    logs, and not being made; else they are made again, a dry run too.
+- **What a tester and a reviewer found**, mended:
+  - A run with no outcome, the default, became the row's result at its numbers and hid an
+    earlier failure. A run without an outcome no longer counts as the row's result, in the
+    core and on the page; a note without one counts as before.
+  - "Time in cut" was the running time, rapids included: it is called that everywhere.
+  - The same run logged twice on one day: a save elsewhere that kept the list without the
+    second was taken for done, the first entry being found. Now there must be one more.
+  - A dry run makes the files when needed: the description, the guide and the README say so.
+  - `COMMANDS` had lost its `export` in an edit: restored.
+  - Tests added: `toolId` in the core's stats, alone, with two end mills, and the same bit
+    under two ids (the first id's line has the time of both); tools.yaml refusing minutes 0
+    or over 10000, empty files and an empty note without a run, and minutes without a run;
+    awkward names of a run through both files; a facing that trims a plug.
+  - Left: an invalid date such as 2026-02-31 is refused by the core's check, which the
+    command tests stub. Two ids of the same bit in one step log only the first.
+- **Left.** The page's menu and form to log a run (the guide has a marked gap). A run of the
+  export tab's joined files is not covered. Hours run per row and wear build on these
+  entries later. `runLog.ts` mirrors the core's choice of rows by hand; a change there, such
+  as rest clearing, has to change it too.
