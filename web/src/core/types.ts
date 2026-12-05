@@ -31,7 +31,19 @@ export interface CutResult {
   date: string;
   outcome?: "ok" | "provisional" | "failed";
   at?: CutValues;
+  /** Of a run logged from a project's files: how long the row ran, minutes (moves between cuts included), above 0 and at most `log.minutes.max` of the core's values. */
+  minutes?: number;
+  /** Of a run logged from a project's files: where it came from. */
+  run?: CutRun;
+  /** What happened. Empty only for a run, which may have no note. */
   text: string;
+}
+
+/** Where a run logged with a row came from: the names, as they were then, of the project, the step and the files that ran (at least one). */
+export interface CutRun {
+  project: string;
+  step: string;
+  files: string[];
 }
 
 export interface CuttingSettings extends CutValues {
@@ -781,7 +793,8 @@ export interface BuildStats {
   /** What the tool changes add, minutes, by the machine's time for one. 0 when it gives none. */
   toolChangeMinutes: number;
   /** What each tool does, in the order they are loaded. */
-  perTool: { number: number; name: string; cuttingLength: number; minutes: number; profile: ToolProfile }[];
+  /** `toolId`: the id of the project's tool it is; of two that are the same bit under one number, the first used. */
+  perTool: { number: number; toolId: string; name: string; cuttingLength: number; minutes: number; profile: ToolProfile }[];
 }
 
 /**

@@ -22,8 +22,10 @@ the workbench's place ([server.md](server.md)).
 
 **Phase 5: what only the joined app can do**
 
-- Log a run from a project's files: which cutting rows ran, and for how long.
-- Hours in cut per row, and wear from simulated time.
+- A run of the export tab's files, which join several steps, is not logged: a run is
+  logged step by step, from each step's own files.
+- Hours run per row, and wear from simulated time. Not built: they are left out of
+  logging a run, and build on it, from the minutes each run's entry holds.
 - A calibration coupon per bit and material: one shape cut at several allowances, with
   the results kept.
 - A starter set of tools, so that a new user does not begin with an empty list. The list

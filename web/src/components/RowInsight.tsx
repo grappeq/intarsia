@@ -32,7 +32,9 @@ import {
   type CutValues,
   type Pick,
 } from "../state/feedsView";
-import { OUTCOMES, correctedLog, currentResult, feedMaterial, fmt, materialLabel, today } from "../state/model";
+import { OUTCOMES, atRowNumbers, correctedLog, currentResult, feedMaterial, fmt, materialLabel, today } from "../state/model";
+import { entryLine, entryMinutes } from "../state/runLog";
+import { minutesShown, minutesTyped, noOutcomeSaid } from "../state/runForm";
 import { recall, remember } from "../storage/view";
 
 export { round6 } from "../state/feedsView";
@@ -445,7 +447,6 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
  */
 export function LogList({ row, onChange }: { row: CuttingSettings; onChange?: (log: CutResult[]) => void }) {
   const logged = row.log ?? [];
-  const current = currentResult(row);
   const [editing, setEditing] = useState<number | null>(null);
   if (logged.length === 0) return null;
   return (
@@ -454,7 +455,8 @@ export function LogList({ row, onChange }: { row: CuttingSettings; onChange?: (l
         .map((entry, at) => ({ entry, at }))
         .sort((a, b) => b.entry.date.localeCompare(a.entry.date) || b.at - a.at)
         .map(({ entry, at }) => {
-          const counts = current !== undefined && entry.at !== undefined && JSON.stringify(entry.at) === JSON.stringify(current.at);
+          // Cut at the row's present numbers: a run without an outcome too, though it is not the row's result.
+          const counts = atRowNumbers(row, entry.at);
           if (editing === at && onChange) {
             return (
               <li key={at} className="editing">
@@ -482,7 +484,7 @@ export function LogList({ row, onChange }: { row: CuttingSettings; onChange?: (l
                 <span className="muted">noted</span>
               )}
               <span>
-                {entry.text}
+                {entryLine(entry)}
                 {!counts && <span className="hint">{entry.at ? `At feed ${fmt(entry.at.feed)}, ${fmt(entry.at.stepdown)} mm deep, ${entry.at.rpm} rpm: not the row's present numbers.` : "Numbers not recorded."}</span>}
               </span>
               {onChange && editing === null && (
@@ -522,6 +524,9 @@ export function LogResult(props: { onAdd: (entry: CutResult) => void; saves: "no
   const group = useId();
   const [text, setText] = useState(initial?.text ?? "");
   const [date, setDate] = useState(initial?.date ?? today());
+  // An entry with minutes, a run's, has them corrected too, as the run's form takes them.
+  const [minutes, setMinutes] = useState(initial?.minutes !== undefined ? minutesShown(initial.minutes) : null);
+  const minutesOk = minutes === null || minutesTyped(minutes) !== null;
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)}>
@@ -534,8 +539,10 @@ export function LogResult(props: { onAdd: (entry: CutResult) => void; saves: "no
     props.onCancel?.();
   };
   const add = () => {
-    if (text.trim() === "" || date === "") return;
-    props.onAdd({ date, outcome, text: text.trim(), ...(attachable && attach ? { at: props.present } : {}) });
+    // Only a run, logged from a project's files, may go without a note.
+    if ((text.trim() === "" && !initial?.run) || date === "" || !minutesOk) return;
+    const typed = minutes === null ? null : minutesTyped(minutes);
+    props.onAdd({ date, outcome, text: text.trim(), ...(attachable && attach ? { at: props.present } : {}), ...(typed !== null ? { minutes: entryMinutes(typed) } : {}) });
     setText("");
     setOpen(false);
   };
@@ -553,7 +560,7 @@ export function LogResult(props: { onAdd: (entry: CutResult) => void; saves: "no
         {initial && initial.outcome === undefined && (
           <label className="check">
             <input type="radio" name={group} checked={outcome === undefined} onChange={() => setOutcome(undefined)} />
-            <span className="muted">only a note</span>
+            <span className="muted">{noOutcomeSaid(initial)}</span>
           </label>
         )}
       </div>
@@ -578,6 +585,15 @@ export function LogResult(props: { onAdd: (entry: CutResult) => void; saves: "no
           <span className="field-label">Date</span>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
+        {minutes !== null && (
+          <label className="field">
+            <span className="field-label">Minutes</span>
+            <span className="num-in">
+              <input className="cell-in" type="text" inputMode="decimal" aria-invalid={!minutesOk} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+              <span className="unit">min</span>
+            </span>
+          </label>
+        )}
       </div>
       {attachable && props.present && (
         <div className="row">
@@ -590,7 +606,7 @@ export function LogResult(props: { onAdd: (entry: CutResult) => void; saves: "no
         </div>
       )}
       <div className="row">
-        <button type="button" className="primary" disabled={text.trim() === "" || date === ""} onClick={add}>
+        <button type="button" className="primary" disabled={(text.trim() === "" && !initial?.run) || date === "" || !minutesOk} onClick={add}>
           {initial ? "Keep the correction" : "Add to the log"}
         </button>
         <button type="button" onClick={close}>

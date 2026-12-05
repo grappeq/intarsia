@@ -32,7 +32,8 @@ require every later version of the app to read them back unchanged.
 `project-v1-early.json` is a project written before the later fields existed, and
 `tool-library-v1-full.json` a version 1 tool library that uses every field version 1
 came to hold. `tool-library-v2.json` and `tool-library-v2-full.json` are the same as
-version 2 writes them, the second with a material's `rampAngle`.
+version 2 writes them, the second with a material's `rampAngle`; `tool-library-v3.json`
+and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log.
 
 ### Compatibility rule
 
@@ -108,10 +109,16 @@ A file written before the fields below marked "later" existed lacks them and rea
 as ever; a tool that uses none of them is written exactly as it was then, but for its
 `formatVersion`.
 
-**Version 2** is the current one. It lets a material say its `rampAngle`. Nothing in a
-version 1 file changes on reading, and it is written back as version 2. The version is
-raised so that an older app, which would read the library without its ramp angles and
-write it back so, refuses it instead.
+**Version 2** lets a material say its `rampAngle`. Nothing in a version 1 file changes on
+reading, and it is written back as version 2. The version is raised so that an older app,
+which would read the library without its ramp angles and write it back so, refuses it
+instead.
+
+**Version 3** is the current one. It lets a log entry hold a run: its `minutes` and its
+`run` (see the log entry below). Nothing in a version 2 file changes on reading, and it is
+written back as version 3. The version is raised for the same reason: an older app would
+read the log without them and write it back so. A library without a run is written as
+before, but for its `formatVersion`.
 
 ### Tool
 
@@ -172,6 +179,19 @@ A **log entry** has a `date`, a `text`, optionally an `outcome` (`ok`, `provisio
 row only while `at` equals the row's present numbers; the newest such entry (of one date,
 the one written last) is the row's current result. Change the row's numbers and it is
 untested again.
+
+Version 3 on, an entry can be a **run**: a step's files run on the machine, logged with
+each row that cut in them. It then has two more fields:
+
+| Field | Meaning |
+|---|---|
+| `minutes` | How long the row ran, in minutes: more than 0 and at most 10000. The simulated running time of the row's tool in the files, moves between cuts included, or the time the user gave. Kept to a tenth, and never under a tenth, when the app logs it. May be on any entry. |
+| `run` | Where the run came from: `project`, the project's name, `step`, the step's name, and `files`, the names of the files that ran (at least one, none empty). Names, not ids, as they were when it was logged: they are read by people. |
+
+A run's `at` is the numbers the step really cut at: the row's, with the numbers the step
+changes for itself worked in. A run at changed numbers is history, like any entry at other
+numbers. A run may have an empty `text`, when the user had nothing to say; any other entry
+needs one. An entry without the two fields is written exactly as before.
 
 ### Material
 
@@ -353,7 +373,7 @@ from before a version refuses its files as written by a newer one.
 | `name` | Shown in the header; used for the export file name. |
 | `design` | The imported drawing, or `null`. |
 | `steps` | The inlays, the plain operations on the stock and the steps done by hand, in the order they are listed and done. The steps from one step done by hand to the next are cut by one file for the stock. |
-| `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. |
+| `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. So a run logged with a row (tool library version 3) never reaches a project file, which keeps its version. |
 | `toolNumbers` | An object from tool id to the number the tool goes by in every file made from the project: each from 1 to 999, no two the same. A tool listed here stays among `tools` while no step uses it. A tool a file uses that has no number takes the lowest one free, from the machine's `firstTool`. May be missing: the tools of a file are then numbered from `firstTool` in the order the file uses them. |
 | `profiles` | Copies of the profiles the steps' `rowProfiles` name, in the profile format above. May be missing. |
 | `base` | The stock, the board the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Outside those two the build warns that the app's toolpaths have only been proven in wood. Its outline is the design's page after scaling. Optional `color`: the colour of its wood in the app's pictures, as `#rrggbb`. Optional `origin`: the work origin, below. |

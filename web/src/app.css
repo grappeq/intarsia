@@ -4582,6 +4582,36 @@ ul.plain {
   padding: 0;
   list-style: none;
 }
+/* The rows of a file in the form that logs a run. */
+.run-rows {
+  margin: 4px 0 0 24px;
+}
+.run-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+/* On a narrow screen the date goes under what happened. */
+.log-run .row {
+  flex-wrap: wrap;
+}
+.log-run .row > .field:not(.grow) {
+  flex: 1 1 140px;
+}
+/* How it went: each choice kept on one line, the choices wrapping as a whole. */
+.log-run .row > .check {
+  white-space: nowrap;
+}
+.run-rows .num-in {
+  width: 7em;
+  margin-left: auto;
+}
+.dialog-foot > .muted {
+  margin-right: auto;
+  align-self: center;
+}
 
 /* A choice shown as small pictures of what each option does. */
 .pictures {

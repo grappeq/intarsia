@@ -46,7 +46,7 @@ describe("a file's board, time and tools in one line", () => {
     tools: ["Ø3 drill"],
     toolChanges: 1,
     toolChangeMinutes: 0,
-    perTool: [{ number: 1, name: "Ø3 drill", cuttingLength: 20, minutes: 0.4, profile: { radius: 1.5, tipRadius: 0, slope: 0, round: 0 } }],
+    perTool: [{ number: 1, toolId: "d", name: "Ø3 drill", cuttingLength: 20, minutes: 0.4, profile: { radius: 1.5, tipRadius: 0, slope: 0, round: 0 } }],
     ...over,
   });
   const board = { width: 80, height: 40, thickness: 5, through: 1.067 };
@@ -63,8 +63,8 @@ describe("a file's board, time and tools in one line", () => {
       toolChanges: 2,
       toolChangeMinutes: 1,
       perTool: [
-        { number: 1, name: "Ø6", cuttingLength: 1, minutes: 9, profile: { radius: 3, tipRadius: 3, slope: 0, round: 0 } },
-        { number: 4, name: "60°", cuttingLength: 1, minutes: 3, profile: { radius: 6, tipRadius: 0, slope: 1, round: 0 } },
+        { number: 1, toolId: "m", name: "Ø6", cuttingLength: 1, minutes: 9, profile: { radius: 3, tipRadius: 3, slope: 0, round: 0 } },
+        { number: 4, toolId: "v", name: "60°", cuttingLength: 1, minutes: 3, profile: { radius: 6, tipRadius: 0, slope: 1, round: 0 } },
       ],
     });
     expect(fileFacts({ width: 115.163, height: 83.06, thickness: 11, through: 0 }, two)).toBe(

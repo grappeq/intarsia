@@ -12,6 +12,8 @@ import { message, useApp, useDispatch, type Timeline } from "../state/store";
 import { downloadText } from "../util/files";
 import { fileChecks } from "./fileStatus";
 import { focusSoon, useDismiss, walkMenu } from "./Layers";
+import { useLogRun } from "./LogRunDialog";
+import { logRunItem } from "../state/runForm";
 
 /**
  * What is done with an inlay once it is cut, as the steps they are: the
@@ -156,7 +158,9 @@ export function useStepFiles() {
       dispatch({ type: "notice", notice: { kind: "info", text: [`Saved ${files.map((f) => f.fileName).join(" and ")}.`, ...notes].join(" ") } });
     }));
 
-  return { busy, working, showAfter, exportGcode };
+  const runs = useLogRun(mine);
+
+  return { busy, working, showAfter, exportGcode, ...runs };
 }
 
 type StepFiles = ReturnType<typeof useStepFiles>;
@@ -210,6 +214,7 @@ export function StepMenu({ step, x, y, files, close }: { step: Step; x: number; 
   const byHand = isByHand(step.task);
   const working = files.working;
   const suppressed = isSuppressed(step, project.steps);
+  const logRun = logRunItem(step, project.steps, working);
   // A step done by hand is left out with its inlay, and comes back with it.
   const inlay = byHand && !step.suppressed && suppressed ? project.steps.find((j) => isByHand(step.task) && j.id === step.task.inlayId) : undefined;
 
@@ -269,6 +274,9 @@ export function StepMenu({ step, x, y, files, close }: { step: Step; x: number; 
             onClick={then(() => void files.exportGcode(step))}
           >
             Export its G-code
+          </button>
+          <button type="button" role="menuitem" disabled={logRun.disabled} title={logRun.title} onClick={then(() => void files.logRun(step))}>
+            Log a run…
           </button>
         </>
       )}

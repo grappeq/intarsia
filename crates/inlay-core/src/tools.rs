@@ -11,11 +11,20 @@ use crate::file::{self, FileError, Migration};
 /// Current version of the tool-library file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written. Fields added with
 /// a default keep the version (see `file.rs`).
-pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 2;
+pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 3;
 pub const TOOL_LIBRARY_KIND: &str = "tool-library";
 
 /// Migrations for tool-library files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[ramp_angles];
+const MIGRATIONS: &[Migration] = &[ramp_angles, runs];
+
+/// Version 2 to 3. A log entry may hold a run logged from a project's files:
+/// its running `minutes` and where it came from (`run`). Nothing in a version
+/// 2 file changes: the version is raised so that an older app, which would
+/// read the log without them and write it back so, refuses it instead.
+fn runs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 3.into();
+    Ok(file)
+}
 
 /// Version 1 to 2. A material may say the angle an end mill ramps down
 /// into it at (`rampAngle`). Nothing in a version 1 file changes: the version
@@ -177,7 +186,33 @@ pub struct CutResult {
     /// entries recorded them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<CutValues>,
+    /// Of a run logged from a project's files: how long the row ran, in
+    /// minutes (rapids included), above 0 and at most [`CutResult::MOST_MINUTES`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<f64>,
+    /// Of a run logged from a project's files: where it came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<CutRun>,
+    /// What happened. Empty only for a run, which may have no note.
     pub text: String,
+}
+
+impl CutResult {
+    /// The longest running time an entry holds, minutes: a week of cutting,
+    /// far beyond any one file, to keep a typo out.
+    pub const MOST_MINUTES: f64 = 10_000.0;
+}
+
+/// Where a run logged with a row came from: the names of the project, of the
+/// step and of the files that ran, as they were then. Names, not ids: they
+/// are read by people, in the app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutRun {
+    pub project: String,
+    pub step: String,
+    /// At least one, none empty.
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -262,12 +297,15 @@ impl CuttingSettings {
 
     /// The newest log entry that was cut at the row's present numbers (of one
     /// date, the one written last). Entries at other numbers, or without
-    /// numbers, say nothing about the row as it is now.
+    /// numbers, say nothing about the row as it is now, and neither does a
+    /// run logged without an outcome: it says the files ran, not how the
+    /// numbers held, and must not hide a failure.
     pub fn current_result(&self) -> Option<&CutResult> {
         let now = self.values();
         self.log
             .iter()
             .filter(|entry| entry.at.as_ref() == Some(&now))
+            .filter(|entry| entry.run.is_none() || entry.outcome.is_some())
             .fold(None, |best: Option<&CutResult>, entry| match best {
                 Some(b) if b.date > entry.date => Some(b),
                 _ => Some(entry),
@@ -665,8 +703,21 @@ impl Tool {
             }
             for entry in &c.log {
                 real_date(&entry.date)?;
-                if entry.text.trim().is_empty() {
+                if entry.text.trim().is_empty() && entry.run.is_none() {
                     return Err("a log entry needs a text".into());
+                }
+                if let Some(minutes) = entry.minutes {
+                    if !(minutes.is_finite() && minutes > 0.0 && minutes <= CutResult::MOST_MINUTES) {
+                        return Err(format!(
+                            "a log entry's minutes must be greater than 0 and at most {}",
+                            CutResult::MOST_MINUTES
+                        ));
+                    }
+                }
+                if let Some(run) = &entry.run {
+                    if run.files.is_empty() || run.files.iter().any(|f| f.trim().is_empty()) {
+                        return Err("a logged run needs the names of its files".into());
+                    }
                 }
             }
         }
@@ -1189,18 +1240,24 @@ pub(crate) mod fixtures {
                     stepdown: 6.0,
                     ..adaptive.values()
                 }),
+                minutes: None,
+                run: None,
                 text: "Spindle alarm after a few minutes.".into(),
             },
             CutResult {
                 date: "2026-02-02".into(),
                 outcome: Some(Outcome::Provisional),
                 at: Some(adaptive.values()),
+                minutes: None,
+                run: None,
                 text: "Edges clean.".into(),
             },
             CutResult {
                 date: "2025-12-24".into(),
                 outcome: None,
                 at: None,
+                minutes: None,
+                run: None,
                 text: "From before entries recorded their numbers.".into(),
             },
         ];
@@ -1446,6 +1503,8 @@ mod tests {
             date: date.into(),
             outcome: Some(outcome),
             at,
+            minutes: None,
+            run: None,
             text: text.into(),
         };
         let faster = CutValues {
@@ -1466,6 +1525,52 @@ mod tests {
         assert_eq!(row.current_result().unwrap().text, "other numbers");
         row.stepover_unit = StepoverUnit::Percent;
         assert_eq!(row.current_result(), None);
+    }
+
+    #[test]
+    fn a_run_without_an_outcome_does_not_hide_a_failure() {
+        let mut row = end_mill().cutting.remove(0);
+        let run = Some(CutRun {
+            project: "Rose".into(),
+            step: "Chessboard".into(),
+            files: vec!["Rose-pocket.nc".into()],
+        });
+        let failed = CutResult {
+            date: "2026-03-02".into(),
+            outcome: Some(Outcome::Failed),
+            at: Some(row.values()),
+            minutes: None,
+            run: None,
+            text: "burnt".into(),
+        };
+        let ran = CutResult {
+            date: "2026-03-05".into(),
+            outcome: None,
+            minutes: Some(11.5),
+            run,
+            text: String::new(),
+            ..failed.clone()
+        };
+        row.log = vec![failed.clone(), ran.clone()];
+        assert_eq!(row.current_result(), Some(&failed));
+        let tool = Tool {
+            cutting: vec![row.clone()],
+            ..end_mill()
+        };
+        let attention = needs_attention(std::slice::from_ref(&tool));
+        assert!(attention.iter().any(|a| a.kind == AttentionKind::Failed));
+
+        // With an outcome it counts, as any entry does.
+        row.log[1].outcome = Some(Outcome::Ok);
+        assert_eq!(row.current_result(), Some(&row.log[1]));
+        // A note without an outcome that is not a run counts as before.
+        row.log[1] = CutResult {
+            outcome: None,
+            run: None,
+            text: "looked fine".into(),
+            ..ran
+        };
+        assert_eq!(row.current_result(), Some(&row.log[1]));
     }
 
     #[test]
@@ -1520,6 +1625,8 @@ mod tests {
             date: "2026-02-03".into(),
             outcome: Some(Outcome::Failed),
             at: Some(at.clone()),
+            minutes: None,
+            run: None,
             text: "Welded a flute.".into(),
         });
         let list = needs_attention(&tools);
@@ -1529,6 +1636,8 @@ mod tests {
             date: "2026-02-04".into(),
             outcome: Some(Outcome::Ok),
             at: Some(at),
+            minutes: None,
+            run: None,
             text: "Fine with lubricant.".into(),
         });
         assert_eq!(needs_attention(&tools)[0].kind, AttentionKind::Verify);
@@ -1561,6 +1670,8 @@ mod tests {
             date: "yesterday".into(),
             outcome: None,
             at: None,
+            minutes: None,
+            run: None,
             text: "Fine.".into(),
         });
         assert!(tool.validate().unwrap_err().contains("yesterday"));
@@ -1744,16 +1855,21 @@ mod tests {
     #[test]
     fn plain_tools_are_written_as_before() {
         let text = include_str!("../tests/fixtures/tool-library-v1.json")
-            .replace("\"formatVersion\": 1", "\"formatVersion\": 2");
+            .replace("\"formatVersion\": 1", "\"formatVersion\": 3");
         let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
         assert_eq!(
             lines(&tools_to_file_json(&[end_mill(), v_bit()])),
             lines(&text)
         );
-        assert_eq!(
-            lines(include_str!("../tests/fixtures/tool-library-v2.json")),
-            lines(&text)
-        );
+        for (version, kept) in [
+            (2, include_str!("../tests/fixtures/tool-library-v2.json")),
+            (3, include_str!("../tests/fixtures/tool-library-v3.json")),
+        ] {
+            assert_eq!(
+                lines(&kept.replace(&format!("\"formatVersion\": {version}"), "\"formatVersion\": 3")),
+                lines(&text)
+            );
+        }
     }
 
     /// The full library as version 2 holds it: a material with a ramp angle.
@@ -1772,20 +1888,93 @@ mod tests {
         assert!(text.contains("\"formatVersion\": 2") && text.contains("\"rampAngle\": 2.0"));
         let library = library_from_file_json(text).unwrap();
         assert_eq!(library, full_library_v2());
-        assert_eq!(library_to_file_json(&library), text);
+        assert_eq!(
+            library_to_file_json(&library),
+            text.replace("\"formatVersion\": 2", "\"formatVersion\": 3")
+        );
         let v1 = include_str!("../tests/fixtures/tool-library-v1-full.json");
         let old = library_from_file_json(v1).unwrap();
         assert_eq!(old, full_library());
         assert_eq!(
             library_to_file_json(&old),
-            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 2")
+            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 3")
         );
+    }
+
+    /// The full library as version 3 holds it: a run logged with a row, with
+    /// its running minutes and where it came from, and one without a note.
+    fn full_library_v3() -> ToolLibrary {
+        let mut library = full_library_v2();
+        let row = &mut library.tools[0].cutting[1];
+        let at = row.values();
+        row.log.push(CutResult {
+            date: "2026-02-03".into(),
+            outcome: Some(Outcome::Ok),
+            at: Some(at.clone()),
+            minutes: Some(11.5),
+            run: Some(CutRun {
+                project: "Chessboard".into(),
+                step: "Rose".into(),
+                files: vec!["Rose - pocket.nc".into(), "Rose - plug.nc".into()],
+            }),
+            text: "Clean edges.".into(),
+        });
+        row.log.push(CutResult {
+            date: "2026-02-04".into(),
+            outcome: None,
+            at: Some(at),
+            minutes: None,
+            run: Some(CutRun {
+                project: "Chessboard".into(),
+                step: "Rose".into(),
+                files: vec!["Rose - plug.nc".into()],
+            }),
+            text: String::new(),
+        });
+        library
+    }
+
+    /// Version 3 lets a log entry hold a run: its minutes and where it came
+    /// from. A version 2 file means what it meant, and is written back as
+    /// version 3; the fixture loads and is written back as it was.
+    #[test]
+    fn version_3_fixture_loads_and_is_what_version_2_becomes() {
+        let text = include_str!("../tests/fixtures/tool-library-v3-full.json");
+        assert!(text.contains("\"formatVersion\": 3") && text.contains("\"minutes\": 11.5") && text.contains("\"run\": {"));
+        let library = library_from_file_json(text).unwrap();
+        assert_eq!(library, full_library_v3());
+        assert_eq!(library_to_file_json(&library), text);
         // A newer file is refused, not read without what it holds.
-        let newer = text.replace("\"formatVersion\": 2", "\"formatVersion\": 3");
+        let newer = text.replace("\"formatVersion\": 3", "\"formatVersion\": 4");
         assert!(matches!(
             library_from_file_json(&newer),
-            Err(FileError::NewerVersion { found: 3, supported: 2 })
+            Err(FileError::NewerVersion { found: 4, supported: 3 })
         ));
+    }
+
+    /// A run's minutes are above 0 and at most a week's; its files are named;
+    /// only a run may go without a note.
+    #[test]
+    fn a_runs_entry_is_checked() {
+        let mut library = full_library_v3();
+        library.validate().unwrap();
+        fn entry(library: &mut ToolLibrary) -> &mut CutResult {
+            &mut library.tools[0].cutting[1].log[3]
+        }
+        for (minutes, ok) in [(0.0, false), (-1.0, false), (f64::NAN, false), (0.1, true), (10_000.0, true), (10_000.1, false)] {
+            entry(&mut library).minutes = Some(minutes);
+            assert_eq!(library.tools[0].validate().is_ok(), ok, "{minutes}");
+        }
+        entry(&mut library).minutes = Some(1.0);
+        entry(&mut library).run.as_mut().unwrap().files = vec![];
+        assert_eq!(library.tools[0].validate().unwrap_err(), "a logged run needs the names of its files");
+        entry(&mut library).run.as_mut().unwrap().files = vec![" ".into()];
+        assert!(library.tools[0].validate().is_err());
+        entry(&mut library).run = None;
+        entry(&mut library).text = " ".into();
+        assert_eq!(library.tools[0].validate().unwrap_err(), "a log entry needs a text");
+        entry(&mut library).text = "Fine.".into();
+        library.tools[0].validate().unwrap();
     }
 
     /// A version 1 file from after materials, profiles, logs and the rest
@@ -1805,7 +1994,7 @@ mod tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
         std::fs::write(
             format!("{dir}/tool-library-v{TOOL_LIBRARY_FORMAT_VERSION}-full.json"),
-            library_to_file_json(&full_library_v2()),
+            library_to_file_json(&full_library_v3()),
         )
         .unwrap();
     }

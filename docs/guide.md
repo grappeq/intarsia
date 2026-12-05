@@ -173,8 +173,10 @@ hold the pointer over one for the numbers. Clicking a line opens it:
 - where the row goes when the list is written for the Makera apps, once your materials
   are tied to theirs (those that come with the starter set are);
 - its **field log**: the latest result and the entries behind it. A result counts only for
-  the numbers it was cut at: change the row and it is untested again. "Correct" beside an
-  entry changes its result, words or date, and gives an entry recorded without numbers the
+  the numbers it was cut at: change the row and it is untested again. A run of a project's
+  files (see [Logging a run](#logging-a-run)) shows its minutes and where it came from in
+  the same line: "11.5 min · Rose, Chessboard · Clean edges.", the step before the project. "Correct" beside an
+  entry changes its result, words or date, and a run's minutes, and gives an entry recorded without numbers the
   row's present ones when you tick that it was cut at them; "Remove" takes it out;
 - **Log a result…**, for after a cut: ok, worked but still to confirm, or failed, with a
   line on what happened. It is recorded at the numbers the row has at that moment, and
@@ -1022,8 +1024,9 @@ panel shows a row to a shape, from where to where it is cut, in mm below the sur
 
 Each time you or an agent ask for a tied step's files, the project keeps what each of its
 shapes was cut from and to, and the stock's thickness: **Generate** in the step's panel,
-the G-code file of the step's menu, **Download** in the export tab, and an agent's
-`step_build`, `timeline_build` and `gcode_export`. The stock step by step and the export
+the G-code file of the step's menu, **Log a run…** when it makes the files, **Download**
+in the export tab, and an agent's `step_build`, `step_log_run`, `timeline_build` and
+`gcode_export`. The stock step by step and the export
 tab working the list out by themselves, to be looked at, keep nothing. The files asked for
 say once among their notes what was cut otherwise than the time before ("Since it was last
 generated: shape 13 is cut 6 mm deep, was 5"), and the "was" and "changed" are gone. The
@@ -1478,6 +1481,54 @@ your machine as it stands. It cannot see clamps, a wrong work origin, a tool tha
 from its entry in the tool list, or a board of another size. Run a new file once with Z0
 set well above the board, keep a hand near the stop button, and wear eye protection. The
 app comes with no warranty: what a file does on your machine is your responsibility.
+
+### Logging a run
+
+Once a step's files have run on the machine, the run can be logged with the cutting rows
+that cut in them. Each row gets one entry in its field log:
+
+- how long it ran, in minutes: the simulated running time of its tool in the files (moves
+  between cuts included), or the time you give, to a tenth;
+- the numbers it cut at: the row's, with the numbers the step changes for itself in their
+  place. A run at numbers the step changed is history for the row, like any cut at other
+  numbers;
+- where it came from: the project, the step and the files, by name;
+- how it went (ok, worked but still to confirm, or failed) and a note, when you give them.
+  A run may have neither. A run with no outcome says the files ran, not how the numbers
+  held: an earlier failed or provisional result of the row still counts, and still shows.
+
+The same row in both files of an inlay is one entry, its minutes added up. A file that
+could not be made, or whose simulation found problems, is not logged. A tool that is only
+in the project, not in your tool list, has no log here: it is left out, and said.
+
+**From the page:** right-click the step's line in the list of operations and choose **Log a
+run…**, under "Export its G-code". A step done by hand has none, and a suppressed step's is
+greyed. When the files on screen are not the step's as the project is now, the step opens
+and they are made first, as **Generate** makes them. A file that cannot be made, or that
+the simulation found problems in, is said in one line, and nothing is logged.
+
+Then a form, **Log a run of "Rose"**:
+
+- each file with a tick, its name and its simulated minutes. Under it, one line for each
+  tool that ran: its name, the material and profile of its row, and its minutes, which you
+  can change. "step's own numbers" marks a row the step changed numbers of. A row that
+  cannot be logged is greyed, with why in short. Untick a file to leave it out;
+- how it went: only the run, ok, worked but still to confirm, or failed;
+- what happened, if you want, and the date, today to start with.
+
+Beside **Log the run** is how many entries it writes: one per row and set of numbers, the
+same row in both files of an inlay being one, its minutes added up. It is off while no
+file is ticked, nothing can be logged, a minutes field is empty, under 0.1 or over 10000,
+a row's minutes over both files come to more than 10000, or the date is empty. The entries
+are saved to your tool list at once, and a line says how many there were. The form closes
+by itself when another project is opened, or the step or the project is changed meanwhile:
+open it again for the files as they are now. A tool or row taken from the tool list
+meanwhile logs nothing, and a line says which.
+
+**By an agent:** `step_log_run` logs a run of one step's files, when you tell it they ran.
+It makes the files first when those shown are out of date, a dry run too. A dry run shows
+the rows it would log, with their minutes, before any log is written. `tool_log_cut` corrects an
+entry afterwards, its minutes among what it can change; where a run came from stays.
 
 ## What the app does not do
 
