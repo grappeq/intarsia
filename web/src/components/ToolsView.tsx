@@ -34,6 +34,7 @@ import {
   type Row,
   type SortKey,
 } from "../state/toolFind";
+import { shiftIntoWindow } from "./inWindow";
 import { downloadBytes, downloadText, pickTextFile } from "../util/files";
 import { ExportReportDialog, type ExportReport } from "./LibraryDialogs";
 import { HelpTip } from "./HelpTip";
@@ -71,6 +72,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Something that opens under a button and closes when the pointer goes elsewhere. */
 function Popover(props: { label: ReactNode; title?: string; className?: string; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
+  // A menu lines up with an edge of its button, which can put it past the window's
+  // side: there it is moved in, as far as it has to. Again while it is open, when
+  // the window or the button changes width.
+  const place = () => {
+    const menu = ref.current?.open ? ref.current.querySelector<HTMLElement>(":scope > .menu-items") : null;
+    if (!menu) return;
+    menu.style.translate = "";
+    const box = menu.getBoundingClientRect();
+    const by = shiftIntoWindow(box.left, box.width, document.documentElement.clientWidth);
+    if (by !== 0) menu.style.translate = `${by}px 0`;
+  };
   useEffect(() => {
     const away = (e: MouseEvent) => {
       if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
@@ -80,16 +92,22 @@ function Popover(props: { label: ReactNode; title?: string; className?: string; 
     };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", escape);
+    // The page's width follows the window's; the menu's own box, its button's.
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    resized?.observe(document.documentElement);
+    if (ref.current) resized?.observe(ref.current);
     return () => {
       document.removeEventListener("mousedown", away);
       document.removeEventListener("keydown", escape);
+      resized?.disconnect();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const close = () => {
     if (ref.current) ref.current.open = false;
   };
   return (
-    <details className={props.up ? "menu up" : "menu"} ref={ref}>
+    <details className={props.up ? "menu up" : "menu"} ref={ref} onToggle={place}>
       <summary className={props.className} title={props.title} aria-disabled={props.disabled} onClick={(e) => props.disabled && e.preventDefault()}>
         {props.label}
       </summary>
