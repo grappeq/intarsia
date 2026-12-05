@@ -1,4 +1,4 @@
-/** Wood thinner than this, mm, is not there: a cut this near the bottom of the board has gone right through it. */
+/** Material thinner than this, mm, is not there: a cut this near the bottom of the board has gone right through it. */
 export const SLIVER = 1e-3;
 
 /** Whether a cell cut to `height` (0 at the top of the board, negative below) is cut right through a board `thickness` thick. */

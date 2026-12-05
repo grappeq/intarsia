@@ -31,7 +31,7 @@ pub const AT_THE_SURFACE: f64 = 0.01;
 pub struct ShapeCut {
     /// The shape's id.
     pub shape: u32,
-    /// How deep the cut starts: the wood above it is gone already.
+    /// How deep the cut starts: the material above it is gone already.
     pub start: f64,
     /// How deep it ends. None where it has no depth of its own: a cut right
     /// through the stock, and a chamfer on drawn shapes, which goes as deep
@@ -478,9 +478,9 @@ pub fn lost_levels_said(shape: u32, lost: usize) -> String {
 /// area alone would. Those with nothing to cut are left out. Fails where an
 /// area begins above the stock's surface.
 ///
-/// A level picked without the level round it starts where its wood really
+/// A level picked without the level round it starts where its material really
 /// begins: at the stock's surface, unless a step before it in the list
-/// clears down to the floor its top is on ([`wood_above_gone`]).
+/// clears down to the floor its top is on ([`material_above_gone`]).
 pub fn outline_areas(
     project: &Project,
     step: &Step,
@@ -496,7 +496,7 @@ pub fn outline_areas(
             Some(top)
                 if some
                     && !picked.iter().any(|a| (a.floor - top).abs() <= ON_THE_BOTTOM)
-                    && !wood_above_gone(project, step, outline.model, top) =>
+                    && !material_above_gone(project, step, outline.model, top) =>
             {
                 None
             }
@@ -634,7 +634,7 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
         return None;
     }
     Some(format!(
-        "{} mm left above the floors was asked for, and none is left on {}: {} cut right through the stock or down to the part's own bottom. To leave wood there, draw a shape with its own depth.",
+        "{} mm left above the floors was asked for, and none is left on {}: {} cut right through the stock or down to the part's own bottom. To leave material there, draw a shape with its own depth.",
         millimetres(tied.leave),
         list_of_shapes(&ids),
         if ids.len() == 1 { "it is" } else { "they are" },
@@ -643,7 +643,7 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
 
 /// A model's shape cut by a step tied to the model: from its top to its
 /// floor, less what is left above the floor. It starts `above` higher than
-/// its top, by the wood that may be left above the floor its top is on.
+/// its top, by the material that may be left above the floor its top is on.
 /// A pocket on the part's outline clears the areas it keeps: see
 /// [`outline_areas`].
 fn to_the_model(
@@ -715,11 +715,11 @@ fn to_the_model(
             millimetres(thickness)
         ));
     }
-    // Where the model has its wood begin, and where the cut begins: higher
+    // Where the model has its material begin, and where the cut begins: higher
     // by what may be left above the floor round it, never above the surface.
     let begins = (thickness - top).max(0.0);
     // Less than a hundredth below the surface is at it: no machine tells
-    // the two apart, and wood to be gone above that is none to speak of.
+    // the two apart, and material to be gone above that is none to speak of.
     let start = match (begins - above).max(0.0) {
         start if start < AT_THE_SURFACE => 0.0,
         start => start,
@@ -768,8 +768,8 @@ fn to_the_model(
         _ => feature.floor,
     };
     let depth = thickness - floor - leave;
-    // Judged from where the model has its wood begin: what lies above that
-    // is the wood left above the floor round it, not this shape's.
+    // Judged from where the model has its material begin: what lies above that
+    // is the material left above the floor round it, not this shape's.
     if depth <= begins {
         return Ok(nothing(
             Some(depth),
@@ -795,11 +795,11 @@ fn to_the_model(
     })
 }
 
-/// How much higher than its top a model's shape is to start: the most wood
+/// How much higher than its top a model's shape is to start: the most material
 /// that may be left above the floor its top is on, by this step or by any
 /// other step tied to the model that holds a shape of the same part with
 /// that floor, whichever cuts it. A cut begun too high only cuts air; one
-/// begun below wood that is there by less than the plunge clearance would
+/// begun below material that is there by less than the plunge clearance would
 /// be fed straight down into it. None for a shape with no top of its own,
 /// which begins at the stock's surface. A chamfer leaves nothing above a
 /// floor, and is no such step.
@@ -814,7 +814,7 @@ fn left_above(project: &Project, step: &Step, feature: &Feature) -> f64 {
     left_on_the_floor_under(project, step, feature)
 }
 
-/// The most wood that tied steps may leave on the floor a model's shape's
+/// The most material that tied steps may leave on the floor a model's shape's
 /// top is on: this step's own `leave`, but for a chamfer's, which leaves
 /// nothing, and that of every other step tied to the model that holds a
 /// shape of the same part with that floor. 0 for a shape with no top of its
@@ -862,11 +862,11 @@ fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool 
     })
 }
 
-/// Whether the wood of part `model` above the floor at height `floor` is
+/// Whether the material of part `model` above the floor at height `floor` is
 /// gone before `step` runs: a step before it in the list, tied to the model,
 /// left in the files and clearing floors, holds that floor
 /// ([`holds_the_floor`]).
-fn wood_above_gone(project: &Project, step: &Step, model: u32, floor: f64) -> bool {
+fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64) -> bool {
     project
         .steps
         .iter()
@@ -1040,7 +1040,7 @@ mod tests {
         // the stock's surface; the pocket in it from the part's top; the
         // hole in the pocket's floor right through. 0.5 mm is left above
         // each floor, and nothing at the stock's bottom; and each shape
-        // inside another starts that much higher, where the wood left on
+        // inside another starts that much higher, where the material left on
         // the floor round it begins.
         assert_eq!(
             cuts(&p, "m-pocket"),
@@ -1197,7 +1197,7 @@ mod tests {
     #[test]
     fn a_cut_that_what_is_left_leaves_nothing_of_is_marked_and_kept() {
         // Were it refused, the whole step would be, for one shape; were it
-        // not marked, a cut of nothing, or of the wood left above the floor
+        // not marked, a cut of nothing, or of the material left above the floor
         // round it, would be made.
         let mut p = sample_with_model_shapes();
         // The pocket in the part is 3 deep from its top to its floor.
@@ -1245,9 +1245,9 @@ mod tests {
         assert!(cuts(&p, "m-pocket")[1].nothing_to_cut.is_none());
     }
 
-    /// A shape starts higher than its top by the most wood that may be left
+    /// A shape starts higher than its top by the most material that may be left
     /// on the floor its top is on, by whichever step tied to the model cuts
-    /// that floor: a cut begun lower would be fed straight down into wood
+    /// that floor: a cut begun lower would be fed straight down into material
     /// that is there, unreported. If this fails, a drilling or a pocket
     /// inside a shape cut by another step plunges into what that step left.
     #[test]
@@ -1360,12 +1360,12 @@ mod tests {
         );
     }
 
-    /// The floor a pocket on the outline keeps wood on is one that a shape
+    /// The floor a pocket on the outline keeps material on is one that a shape
     /// of another step starts on: it starts that much higher. If this
-    /// fails, a drilling from a floor the outline's pocket left wood on is
-    /// fed straight down into that wood.
+    /// fails, a drilling from a floor the outline's pocket left material on is
+    /// fed straight down into that material.
     #[test]
-    fn a_shape_on_a_floor_an_outline_pocket_leaves_wood_on_starts_above_it() {
+    fn a_shape_on_a_floor_an_outline_pocket_leaves_material_on_starts_above_it() {
         use crate::project::tests::sample_with_outline_shapes;
         let mut p = sample_with_outline_shapes();
         step_mut(&mut p, "m-drill").region_ids = vec![12];
@@ -1391,10 +1391,10 @@ mod tests {
     }
 
     /// A level picked without the level round it starts at the stock's
-    /// surface: if this fails, the wood above it is never cleared, and the
+    /// surface: if this fails, the material above it is never cleared, and the
     /// tool is fed into it from where the part's next level up would be.
     #[test]
-    fn a_nested_level_picked_alone_starts_where_its_wood_begins() {
+    fn a_nested_level_picked_alone_starts_where_its_material_begins() {
         use crate::project::tests::sample_with_levels;
         const POCKET: &str = "area@15.00,0.00,-7.00";
         const TOP: &str = "area@20.00,0.00,-4.00";
@@ -1431,7 +1431,7 @@ mod tests {
         assert_eq!(levels_cut(&top_first, "m-levels"), vec![(12.0, 15.0)]);
     }
 
-    /// Wood a pocket on some levels leaves is on its picked levels' floors
+    /// Material a pocket on some levels leaves is on its picked levels' floors
     /// alone: if this fails, a shape on a floor it does not clear starts
     /// above it, cutting air, by what it leaves elsewhere.
     #[test]
@@ -1606,7 +1606,7 @@ mod tests {
             [
                 on(Side::Inside, cut(14, 12.0, 16.0)),
                 on(Side::Outside, cut(15, 12.0, 13.0)),
-                // The second part's rounding: its wood cut away inside.
+                // The second part's rounding: its material cut away inside.
                 on(Side::Inside, cut(22, 18.0 - 7.5, 18.0 - 5.5)),
             ]
         );

@@ -1,7 +1,8 @@
 /*
  * The look: a machine's enclosure in cool greys, with layout-fluid blue for
- * what can be acted on. Wood colours are kept for the wood itself (the board,
- * the plug, the 3D preview), so the work is the only warm thing on screen.
+ * what can be acted on. Colour is kept for the work itself (the stock, the
+ * plug, the 3D preview, in the colours of their materials), so the work is
+ * what stands out on screen.
  */
 :root {
   color-scheme: light dark;
@@ -26,8 +27,9 @@
   --page: #f3e7d0;
   --shape: #cbb48d;
   --shape-edge: #5f4b2c;
-  --maple: #dcbd8e;
-  --walnut: #6f4a26;
+  /* The stock in the help's pictures: the tan the app shows a stock in when nothing says otherwise (DEFAULT_STOCK_COLOR). */
+  --stock: #dcbd8e;
+  --plug: #6f4a26;
   --select: #2447b8;
   --focus: #e08a00;
   /* The work origin's axes in the drawing: X red, Y green, Z blue. */
@@ -709,7 +711,7 @@ input[aria-invalid="true"] {
   stroke-linecap: round;
   pointer-events: none;
 }
-/* A shape without an inlay: a shade on the stock's wood, whatever its colour. */
+/* A shape without an inlay: a shade on the stock, whatever its colour. */
 /* The open step's tabs: those its last files leave, as the tool leaves them, and those placed and the edges kept free, as set. */
 .built-tab {
   stroke: var(--shape-edge);
@@ -749,7 +751,7 @@ input[aria-invalid="true"] {
   cursor: pointer;
   outline: none;
 }
-/* Beside the stock a shape's line is told from the background, not from the wood. */
+/* Beside the stock a shape's line is told from the background, not from the stock. */
 .off-stock {
   --shape-edge: var(--text);
 }
@@ -1086,13 +1088,13 @@ input[aria-invalid="true"] {
   border: 1px solid var(--line);
   border-radius: 4px;
 }
-.help-wood {
-  fill: var(--maple);
+.help-stock {
+  fill: var(--stock);
   stroke: #8a6a3c;
   stroke-width: 1;
 }
 .help-plug {
-  fill: var(--walnut);
+  fill: var(--plug);
   stroke: #3d2812;
   stroke-width: 1;
 }
@@ -1130,7 +1132,7 @@ input[aria-invalid="true"] {
   stroke: var(--accent);
   stroke-width: 1;
 }
-.help-wood.rest {
+.help-stock.rest {
   fill-opacity: 0.45;
 }
 .help-cut {
@@ -1143,7 +1145,7 @@ input[aria-invalid="true"] {
 }
 .help-bridge {
   fill: none;
-  stroke: var(--maple);
+  stroke: var(--stock);
   stroke-width: 7;
 }
 .help-box {
@@ -1159,10 +1161,10 @@ input[aria-invalid="true"] {
 .help-cleared.strong {
   fill-opacity: 0.3;
 }
-/* On wood, which keeps its colour in the dark theme: the accent of the light one. */
-.help-dim.on-wood,
-.help-path.on-wood,
-.help-level.hot.on-wood {
+/* On the stock, which keeps its colour in the dark theme: the accent of the light one. */
+.help-dim.on-material,
+.help-path.on-material,
+.help-level.hot.on-material {
   stroke: #2447b8;
 }
 .help-floor {
@@ -1199,7 +1201,7 @@ input[aria-invalid="true"] {
   font-size: 10px;
   fill: var(--muted);
 }
-.help-text.on-wood {
+.help-text.on-material {
   fill: #2a1d0c;
 }
 .notes {
@@ -1350,13 +1352,13 @@ details.more[open] > summary {
   line-height: 1.4;
   margin-top: 6px;
 }
-.wood-base {
-  fill: var(--maple);
+.base-body {
+  fill: var(--stock);
   stroke: #8a6a3c;
   stroke-width: 1;
 }
-.wood-plug {
-  fill: var(--walnut);
+.plug-body {
+  fill: var(--plug);
   stroke: #3d2812;
   stroke-width: 1;
 }
@@ -1469,7 +1471,18 @@ details.more[open] > summary {
   left: 0;
   right: 0;
   top: calc(100% + 4px);
+  /* Brought into view when opened, with room under it for its shadow. */
+  scroll-margin-bottom: 12px;
   z-index: 20;
+}
+/* The room itself: the side panel scrolls as far as this reaches. */
+.colour-pop::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 1px;
+  height: 12px;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -2431,14 +2444,24 @@ button.pf-open:hover {
   color: var(--muted);
 }
 
-/* Woods to colour an inlay or the stock with */
-.woods {
+/* Colours for an inlay or the stock: a row of swatches for each group, its word before it */
+.colours {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.colour-row {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
   align-items: center;
 }
-.wood {
+.colour-group {
+  flex: 0 0 4.6em;
+  font-size: 12px;
+  color: var(--muted);
+}
+.colour {
   width: 26px;
   height: 26px;
   min-width: 0;
@@ -2446,11 +2469,59 @@ button.pf-open:hover {
   border: 1px solid var(--line-strong);
   border-radius: 5px;
 }
-.wood[aria-pressed="true"] {
+.colour[aria-pressed="true"] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.wood-other {
+/* The closed field: one line with the colour and its name; the swatches open under it, over what follows. */
+.colour-pick {
+  position: relative;
+}
+.colour-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 10px;
+  text-align: left;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.colour-button:hover {
+  border-color: var(--text);
+}
+.colour-chip {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+}
+.colour-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.colour-caret {
+  flex: none;
+  color: var(--muted);
+}
+.colour-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(26 31 37 / 0.16);
+}
+.colour-other {
   width: 34px;
   height: 28px;
   padding: 0 2px;
@@ -4337,9 +4408,6 @@ button.chip[aria-pressed="true"] {
   margin-top: 3px;
   cursor: help;
 }
-.set-foot {
-  margin: 0;
-}
 .row-x:disabled {
   opacity: 0.35;
   cursor: not-allowed;
@@ -4686,8 +4754,8 @@ ul.plain {
   font-weight: 600;
   fill: var(--muted);
 }
-/* Wood is filled; what was cut away is an empty, dashed outline; the bevel is the band along the edge. */
-.pic-wood {
+/* Material is filled; what was cut away is an empty, dashed outline; the bevel is the band along the edge. */
+.pic-stock {
   fill: #d9b98a;
   stroke: #9a7a4c;
   stroke-width: 1;
@@ -4713,7 +4781,7 @@ ul.plain {
   stroke: var(--accent);
   opacity: 1;
 }
-/* A cut through the wood, as wide as the tool, and the outline it is cut to. */
+/* A cut through the material, as wide as the tool, and the outline it is cut to. */
 .pic-slot {
   fill: none;
   stroke: var(--surface);
@@ -5361,7 +5429,7 @@ button.export-show:focus-visible {
   stroke: var(--warn);
   stroke-width: 2;
 }
-/* The wood one pass takes; the next one's band is lighter. */
+/* The material one pass takes; the next one's band is lighter. */
 .ch-pass {
   fill: var(--accent);
   fill-opacity: 0.36;
@@ -5393,15 +5461,15 @@ button.export-show:focus-visible {
   stroke-width: 3px;
   stroke-linejoin: round;
 }
-.ch-dim.on-wood text {
+.ch-dim.on-material text {
   fill: #2a1d0c;
-  stroke: var(--maple);
+  stroke: var(--stock);
 }
 .ch-dim.hot path {
   stroke: var(--accent);
   stroke-width: 2;
 }
-.ch-dim.hot:not(.on-wood) text {
+.ch-dim.hot:not(.on-material) text {
   fill: var(--accent);
   font-weight: 600;
 }
@@ -5561,7 +5629,7 @@ button.export-show:focus-visible {
 }
 
 /* Layers of the drawing */
-/* A layer's colour: on the stock the page works out the shade that stands out from the wood (--layer-edge on the shape); beside the stock it goes by the theme. */
+/* A layer's colour: on the stock the page works out the shade that stands out from the stock (--layer-edge on the shape); beside the stock it goes by the theme. */
 .region.layered {
   --layer-edge: color-mix(in srgb, var(--lc) 78%, #000);
   stroke: var(--layer-edge);

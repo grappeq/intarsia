@@ -1,7 +1,7 @@
 {
   "name": "inlay-cam-web",
   "private": true,
-  "description": "Web UI of inlay-cam: CNC toolpaths for wooden inlays",
+  "description": "Web UI of inlay-cam: CNC toolpaths for inlays and other milling",
   "license": "MIT",
   "repository": "github:grappeq/inlay-cam",
   "version": "0.1.0",

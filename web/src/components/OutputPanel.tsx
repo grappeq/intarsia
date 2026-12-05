@@ -304,7 +304,7 @@ function FitNumbers({ check }: { check: FitCheck }) {
   const rests = atDepth ? "at the designed depth" : r.proud > 0 ? `${mm(r.proud)} mm higher than designed` : `${mm(-r.proud)} mm lower than designed`;
   const verdict =
     seat === "pressed"
-      ? `The plug seats once pressed: up to ${mm(r.pressOverlap)} mm of wood has to give, over ${mm(r.pressOverlapArea)} mm² in all. Sharp corners do this when the V-bit's tip is not a true point: clamp the plug down firmly, or use a bit with a smaller tip flat.`
+      ? `The plug seats once pressed: up to ${mm(r.pressOverlap)} mm of material has to give, over ${mm(r.pressOverlapArea)} mm² in all. Sharp corners do this when the V-bit's tip is not a true point: clamp the plug down firmly, or use a bit with a smaller tip flat.`
       : seat === "no"
         ? "The plug does not seat as designed. Check the numbers below."
         : gaps === "none"
@@ -324,7 +324,7 @@ function FitNumbers({ check }: { check: FitCheck }) {
         <dd>
           {clear
             ? "nothing in the way"
-            : `wood must crush by up to ${mm(r.pressOverlap)} mm over ${mm(r.pressOverlapArea)} mm²`}
+            : `material must crush by up to ${mm(r.pressOverlap)} mm over ${mm(r.pressOverlapArea)} mm²`}
         </dd>
         <dt>Wall contact</dt>
         <dd>
@@ -351,7 +351,7 @@ function FlatFitNumbers({ fit, backer }: { fit: NonNullable<PocketPreview["built
       <dt>Gap at the wall</dt>
       <dd>
         {fit.interferes
-          ? `the insert overlaps the base board by ${mm(fit.interferenceArea)} mm²`
+          ? `the insert overlaps the stock by ${mm(fit.interferenceArea)} mm²`
           : even
             ? `${mm(fit.gapMin)} mm all round`
             : `${mm(fit.gapMin)} to ${mm(fit.gapMax)} mm`}

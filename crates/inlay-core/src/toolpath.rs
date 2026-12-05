@@ -1,7 +1,7 @@
 //! The move list: what a machine should do, independent of any controller's
 //! G-code dialect. Operations produce it, a post-processor writes it out.
 //!
-//! Coordinates are work coordinates in mm: X/Y from the base board's
+//! Coordinates are work coordinates in mm: X/Y from the stock's
 //! bottom-left corner, Z0 on the stock's top face, Z up.
 
 use crate::tools::Tool;

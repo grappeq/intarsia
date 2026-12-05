@@ -121,7 +121,7 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   is not told from material untouched, so it is cleared over its whole area.
 - **Numbers a step changes**, what is left:
   - The cut that frees a plug cannot be changed; it runs the plain row as it is.
-  - An inlay's pocket and plug take the same changes, though they may be in two woods.
+  - An inlay's pocket and plug take the same changes, though they may be in two materials.
   - Changes for a bit taken out of a step stay in the file.
   - A changed number is checked against the machine's top speed and the bit's width, and
     not by the feeds model.
@@ -133,7 +133,7 @@ Recorded as limits, and not planned:
 - **Holes.** An end mill plunged for a hole is not checked for cutting at its centre: the
   tool list does not say. No operation bores a hole wider than its tool but a pocket or
   an inside contour.
-- **Inserts packed to save wood.** They are not.
+- **Inserts packed to save material.** They are not.
 - **A finer simulation.** It uses one grid of about 2 million cells. Tiles, and a finer
   pass over a chosen region, were planned and not built.
 
@@ -223,7 +223,7 @@ Looked at, and left for the reason given. None is waiting to be built.
   - A hairline cut, at most some 0.06 mm², across a slit or a spike about a thousandth
     wide.
   - Minutes of work on an outline of thousands of long hairs.
-  - A middle line with stretches missing, which would leave wood uncut, is not seen by
+  - A middle line with stretches missing, which would leave material uncut, is not seen by
     the check.
   - Whether a very fine cluster is refused can go by its place on the grid.
 - **A step whose plug cannot be carved** gives its pocket's file and shows the plug's
@@ -271,4 +271,4 @@ From the original requirements' list of what version 1 would not do.
 - **Sequenced work in several colours.** An inlay into an inlay can be put in order and
   looked at: pocket, glue-up, trim, then the second pocket into the plug. Not built: a
   pocket or contour cut into a glued-in plug still takes the stock's material, and
-  boundaries shared by two inlay woods.
+  boundaries shared by two inlay materials.

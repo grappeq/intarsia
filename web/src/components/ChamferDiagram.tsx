@@ -1,6 +1,6 @@
 // A section through the edge a chamfer shapes, with the bit against it as the
 // numbers place it: drawn to scale, so that the width, the tip's clearance and
-// the bit show what they give instead of a sentence saying so. The wood each
+// the bit show what they give instead of a sentence saying so. The material each
 // pass takes is a band of its own, as the core plans them.
 
 import { useId } from "react";
@@ -34,8 +34,8 @@ function passesLine(bit: Tool, plan: EdgePlan): string {
 }
 
 /**
- * The wood is on the left and the outline is its wall; right of the wall the
- * wood is gone, as it must be before the bit runs there. Lengths are in mm
+ * The material is on the left and the outline is its wall; right of the wall the
+ * material is gone, as it must be before the bit runs there. Lengths are in mm
  * until `X` and `Y` place them.
  */
 export function ChamferDiagram({
@@ -52,7 +52,7 @@ export function ChamferDiagram({
   width: number;
   clearance: number;
   side: "inside" | "outside";
-  /** How deep the edge lies below the stock's surface, where the wood above it is gone already. */
+  /** How deep the edge lies below the stock's surface, where the material above it is gone already. */
   start?: number;
   hot: ChamferHot;
   /** The core's passes, once known. */
@@ -67,7 +67,7 @@ export function ChamferDiagram({
   const { aside, depth } = cut;
   const tip = bit.tipDiameter ?? 0;
   const tan = Math.tan((((bit.tipAngle ?? 90) / 2) * Math.PI) / 180);
-  // How far the shaped edge reaches into the wood, and how far down the wall.
+  // How far the shaped edge reaches into the material, and how far down the wall.
   const across = rounding ? depth : width;
   const down = rounding ? depth : width / tan;
   // The bit's half-width where it leaves the surface, and so the room it needs beside the edge.
@@ -84,7 +84,7 @@ export function ChamferDiagram({
   const H = Y(bottom) + 20;
   const r = across * s;
 
-  // The wood each pass takes: between the surface it leaves and the one before.
+  // The material each pass takes: between the surface it leaves and the one before.
   const bands = (plan?.surfaces ?? []).map((surface, k, all) => {
     const at = (depths: number[], i: number) => `${X(-(plan!.across * i) / plan!.columns)} ${Y(depths[i])}`;
     const before = k === 0 ? surface.map(() => 0) : all[k - 1];
@@ -93,7 +93,7 @@ export function ChamferDiagram({
     return `M${down.join("L")}L${up.join("L")}Z`;
   });
 
-  const wood = rounding
+  const solid = rounding
     ? `M${X(left)} ${Y(0)}H${X(-across)}A${r} ${r} 0 0 1 ${X(0)} ${Y(down)}V${Y(bottom)}H${X(left)}Z`
     : `M${X(left)} ${Y(0)}H${X(-across)}L${X(0)} ${Y(down)}V${Y(bottom)}H${X(left)}Z`;
   const edge = rounding ? `M${X(-across)} ${Y(0)}A${r} ${r} 0 0 1 ${X(0)} ${Y(down)}` : `M${X(-across)} ${Y(0)}L${X(0)} ${Y(down)}`;
@@ -112,7 +112,7 @@ export function ChamferDiagram({
   const across_ = (from: number, to: number, y: number) => `M${X(from)} ${y - 3}V${y + 3}M${X(from)} ${y}H${X(to)}M${X(to)} ${y - 3}V${y + 3}`;
   const upright = (x: number, from: number, to: number) => `M${x - 3} ${Y(from)}H${x + 3}M${x} ${Y(from)}V${Y(to)}M${x - 3} ${Y(to)}H${x + 3}`;
   const yTop = Y(0) - 22;
-  // An edge below the surface: the wood above it is gone on both sides (dashed), drawn short, not to scale.
+  // An edge below the surface: the material above it is gone on both sides (dashed), drawn short, not to scale.
   const lowered = start > 0 ? 14 : 0;
   const yEdge = Y(0) - lowered;
 
@@ -126,7 +126,7 @@ export function ChamferDiagram({
         </defs>
         <rect className="ch-gone" x={X(0)} y={Y(0)} width={X(right) - X(0)} height={Y(bottom) - Y(0)} />
         {lowered > 0 && <rect className="ch-gone" x={X(left)} y={yEdge} width={X(right) - X(left)} height={lowered} />}
-        <path className="wood-base" d={wood} />
+        <path className="base-body" d={solid} />
         <path className="ch-bit" clipPath={`url(#${clip})`} d={body} />
         {/* Over the bit, which stands where the last of them ends. */}
         {bands.map((d, k) => (
@@ -146,7 +146,7 @@ export function ChamferDiagram({
           </text>
         </g>
         {!rounding && (
-          <g className={mark("width", " on-wood")}>
+          <g className={mark("width", " on-material")}>
             <path d={upright(X(-across) - 10, 0, down)} />
             <text x={X(-across) - 16} y={(Y(0) + Y(down)) / 2 + 4} textAnchor="end">
               {fmt(round2(down))}
@@ -160,8 +160,8 @@ export function ChamferDiagram({
           </text>
         </g>
         {lowered > 0 && (
-          <g className={mark("start", " on-wood")}>
-            {/* On the wood, clear of the bit above it and of the bevel's height beside it. */}
+          <g className={mark("start", " on-material")}>
+            {/* On the material, clear of the bit above it and of the bevel's height beside it. */}
             <text x={X(left) + 4} y={Math.min(Y(down) + 14, Y(bottom) - 4)}>
               {fmt(start)} down
             </text>
@@ -178,7 +178,7 @@ export function ChamferDiagram({
       </svg>
       <figcaption>
         The bit's tip ends {fmt(round2(aside))} mm {side === "inside" ? "inside" : "outside"} the outline, {fmt(round2(depth))} mm{" "}
-        {start > 0 ? `below the edge, ${fmt(round2(start + depth))} mm below the surface; the edge lies ${fmt(start)} mm down, where the wood above is gone (dashed).` : "deep."}
+        {start > 0 ? `below the edge, ${fmt(round2(start + depth))} mm below the surface; the edge lies ${fmt(start)} mm down, where the material above is gone (dashed).` : "deep."}
         {plan && (
           <>
             {" "}

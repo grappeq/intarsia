@@ -23,13 +23,13 @@
 //!   hole's numbers, and each round hole ending in a point.
 //! - **Each edge** with a bevel or a rounding all round.
 //!
-//! Each starts where the wood above it is gone: at the floor of the smallest
+//! Each starts where the material above it is gone: at the floor of the smallest
 //! area found at a higher height that holds it, or, where none does, at the
 //! stock's surface, as the outline always does. Faces that slope or curve in
 //! height are not shapes here: a flat cut to their lowest point would cut
 //! into the part, and nothing cuts them yet. A floor that meets a fillet or
 //! a drafted wall ends at the slope's foot, and the area at the next flat
-//! height above takes in the slope: a pocket leaves the slope's wood
+//! height above takes in the slope: a pocket leaves the slope's material
 //! standing, which is safe, but is not the model.
 
 use crate::geom::boolean::{difference, intersection};
@@ -535,7 +535,7 @@ fn hundredths_said(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// Where the wood over `what` begins: the floor of the smallest of `shapes`
+/// Where the material over `what` begins: the floor of the smallest of `shapes`
 /// that holds most of it. None, the stock's surface, where none does.
 ///
 /// An area lies whole within one area of any height above it, so the one
@@ -884,7 +884,7 @@ mod tests {
     #[test]
     fn a_rebate_open_to_the_side_is_open_and_ends_at_the_part() {
         // Were it not open, the step's margin would not run past it, and a
-        // round tool would leave wood in its corners at the part's edge;
+        // round tool would leave material in its corners at the part's edge;
         // were it carried past the part, the cut would run into whatever
         // lies beside the part, whatever the step's margin.
         let shapes = found(&rebate(), &as_it_is());
@@ -1276,7 +1276,7 @@ mod tests {
     #[test]
     fn a_way_through_a_lifted_part_ends_at_its_bottom_and_not_the_stocks() {
         // Were its floor the stock's bottom, a drilling would be told to go
-        // through 3 mm of wood that the part does not have, under it.
+        // through 3 mm of material that the part does not have, under it.
         let placed = placing(Up::PlusZ, 0.0, [25.0, 25.0], 3.0);
         let shapes = found(&counterbore(true), &placed);
         let hole = at(&shapes, FeatureKind::Area, 3.0);
@@ -1434,7 +1434,7 @@ mod tests {
     #[test]
     fn a_pocket_tied_to_the_model_cuts_the_counterbore_as_decision_8_says() {
         // The stock is 12 thick, the part 10 high on its bottom. Were the
-        // heights wrong, the cuts would start in wood or go into the part.
+        // heights wrong, the cuts would start in material or go into the part.
         use crate::heights::{shape_cuts, ShapeCut};
         use crate::project::{FromModel, Side};
         let mut project = crate::project::tests::sample_with_model_shapes();
@@ -1486,7 +1486,7 @@ mod tests {
             width: None,
             nothing_to_cut: None,
         };
-        // On the outline, the wood above the part's top from the surface
+        // On the outline, the material above the part's top from the surface
         // and the counterbore from the part's top as a whole disc; the hole
         // from the counterbore's floor right through.
         assert_eq!(
@@ -1786,7 +1786,7 @@ mod tried {
             .collect()
     }
 
-    /// Were a shape of any of them to cut into its part, start below wood
+    /// Were a shape of any of them to cut into its part, start below material
     /// that is there, or be refused by the file, it would fail.
     #[test]
     fn fuzz_grids_are_safe() {
@@ -1934,7 +1934,7 @@ mod tried {
     /// An open area is carried into the waste at any turn, as at none.
     /// Turned by 43 degrees, the rebate's step stopped at the part's edge,
     /// still said to be open: the waste beside it, a hair away, was a piece
-    /// of its own with no floor, and a round tool would have left wood in
+    /// of its own with no floor, and a round tool would have left material in
     /// the corners at the edge.
     #[test]
     fn a_rebate_is_carried_into_the_waste_at_every_turn() {

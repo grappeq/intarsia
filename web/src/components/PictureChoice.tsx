@@ -138,7 +138,7 @@ export const DIRECTION_PICTURES = {
 function drilled(level: number) {
   return (
     <Frame>
-      <rect className="pic-wood" x="3" y="8" width="50" height="29" rx="1.5" />
+      <rect className="pic-stock" x="3" y="8" width="50" height="29" rx="1.5" />
       <path className="pic-cut solid" d="M19 8V23L25 30L31 23V8" />
       <path className="pic-line" d={`M${level === 30 ? 25 : 31} ${level}H40`} />
       <path className="pic-path" d={`M41 8H47M44 8V${level}M41 ${level}H47`} />
@@ -152,43 +152,43 @@ export const DRILL_DEPTH_PICTURES = {
   full_width: drilled(23),
 };
 
-/** Which edge a chamfer bevels, seen from above: wood is filled, what was cut away is not. */
+/** Which edge a chamfer bevels, seen from above: material is filled, what was cut away is not. */
 export const CHAMFER_PICTURES = {
   outside: (
     <Frame>
       <rect className="pic-cut" x="3" y="3" width="50" height="34" rx="2" />
-      <rect className="pic-wood" x="14" y="9" width="28" height="22" rx="3" />
+      <rect className="pic-stock" x="14" y="9" width="28" height="22" rx="3" />
       <rect className="pic-bevel" x="15.5" y="10.5" width="25" height="19" rx="2" />
     </Frame>
   ),
   inside: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-cut solid" x="14" y="9" width="28" height="22" rx="3" />
       <rect className="pic-bevel" x="12.5" y="7.5" width="31" height="25" rx="4" />
     </Frame>
   ),
 };
 
-/** Where a contour's tool runs, seen from above: the cut is the gap in the wood, the dashed line the shape's outline. */
+/** Where a contour's tool runs, seen from above: the cut is the gap in the material, the dashed line the shape's outline. */
 export const CONTOUR_PICTURES = {
   outside: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="12" y="7" width="32" height="26" rx="5" />
       <rect className="pic-line" x="14" y="9" width="28" height="22" rx="3" />
     </Frame>
   ),
   inside: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="16" y="11" width="24" height="18" rx="2" />
       <rect className="pic-line" x="14" y="9" width="28" height="22" rx="3" />
     </Frame>
   ),
   on: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="14" y="9" width="28" height="22" rx="3" />
       <rect className="pic-line" x="14" y="9" width="28" height="22" rx="3" />
     </Frame>
@@ -199,13 +199,13 @@ export const CONTOUR_PICTURES = {
 export const TABS_PICTURES = {
   none: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="12" y="8" width="32" height="24" rx="4" />
     </Frame>
   ),
   evenly: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="12" y="8" width="32" height="24" rx="4" />
       <rect className="pic-tab" x="26" y="5" width="4" height="6" />
       <rect className="pic-tab" x="26" y="29" width="4" height="6" />
@@ -215,7 +215,7 @@ export const TABS_PICTURES = {
   ),
   hand: (
     <Frame>
-      <rect className="pic-wood" x="3" y="3" width="50" height="34" rx="2" />
+      <rect className="pic-stock" x="3" y="3" width="50" height="34" rx="2" />
       <rect className="pic-slot" x="12" y="8" width="32" height="24" rx="4" />
       <rect className="pic-tab" x="17" y="5" width="4" height="6" />
       <rect className="pic-tab" x="41" y="24" width="6" height="4" />
@@ -227,14 +227,14 @@ export const TABS_PICTURES = {
 
 /**
  * Where a facing's tool stops, seen from above: the area is the dashed
- * rectangle, what is cut the pale fill in the wood, and the tool the circle at
+ * rectangle, what is cut the pale fill in the material, and the tool the circle at
  * the end of a pass, its centre marked. Its radius is 5; past the edge, its
  * centre goes 3 beyond.
  */
 function stopped(centreX: number, grow: number, round: number) {
   return (
     <Frame>
-      <rect className="pic-wood" x="1" y="1" width="54" height="38" rx="2" />
+      <rect className="pic-stock" x="1" y="1" width="54" height="38" rx="2" />
       <rect className="pic-faced" x={14 - grow} y={10 - grow} width={28 + 2 * grow} height={20 + 2 * grow} rx={round} />
       <rect className="pic-line" x="14" y="10" width="28" height="20" />
       <circle className="pic-tool" cx={centreX} cy="20" r="5" />
@@ -253,7 +253,7 @@ export const FACING_STOP_PICTURES = {
 export const ORIGIN_Z_PICTURES = {
   top: (
     <Frame>
-      <rect className="pic-wood" x="8" y="13" width="40" height="14" />
+      <rect className="pic-stock" x="8" y="13" width="40" height="14" />
       <rect className="pic-area" x="3" y="27" width="50" height="6" />
       <path className="pic-line" d="M3 13H53" />
       <text className="pic-text" x="28" y="9" textAnchor="middle">
@@ -263,7 +263,7 @@ export const ORIGIN_Z_PICTURES = {
   ),
   bed: (
     <Frame>
-      <rect className="pic-wood" x="8" y="9" width="40" height="14" />
+      <rect className="pic-stock" x="8" y="9" width="40" height="14" />
       <rect className="pic-area" x="3" y="23" width="50" height="6" />
       <path className="pic-line" d="M3 23H53" />
       <text className="pic-text" x="28" y="38" textAnchor="middle">

@@ -20,7 +20,7 @@ describe("what a tied step cuts of a shape, in a row", () => {
     expect(cutRow(cut({ start: 5, depth: 11 }), feature({ top: 12 }), "pocket", 18)).toEqual({
       shape: 13,
       text: "5 to 11 mm",
-      title: "Starts 1 mm above the part's wood: what may be left on the floor round it.",
+      title: "Starts 1 mm above the part's material: what may be left on the floor round it.",
     });
   });
 
@@ -43,7 +43,7 @@ describe("what a tied step cuts of a shape, in a row", () => {
 
   it("is a bevel's width and the V-bit that cuts it, or a rounding's radius, for a chamfer", () => {
     const bevel = feature({ kind: "edge", edge: { side: "outside", width: 1.5, angle: 45 } });
-    expect(cutRow(cut({ width: 1.5, depth: null, side: "outside" }), bevel, "chamfer", 18)).toEqual({ shape: 13, text: "1.5 mm, V-bit 90°", title: "The wood is cut away outside it. A bevel 45° off upright, as a V-bit of 90° cuts it." });
+    expect(cutRow(cut({ width: 1.5, depth: null, side: "outside" }), bevel, "chamfer", 18)).toEqual({ shape: 13, text: "1.5 mm, V-bit 90°", title: "The material is cut away outside it. A bevel 45° off upright, as a V-bit of 90° cuts it." });
     expect(cutRow(cut({ width: 2, depth: null }), feature({ kind: "edge", edge: { side: "outside", width: 2, angle: 30 } }), "chamfer", 18).text).toBe("2 mm, V-bit 60°");
     expect(cutRow(cut({ start: 2, width: 3, depth: null }), feature({ kind: "edge", top: 16, edge: { side: "inside", width: 3, radius: 3 } }), "chamfer", 18).text).toBe("r 3, 2 mm down");
   });
@@ -132,15 +132,15 @@ const NAMING: [string, number[]][] = [
   // The note of a tied step generated again: each "shape n" one shape, and none of the numbers after was, cut and starts.
   ["Since it was last generated: shape 10 is cut 11.5 mm deep, was 10.5; shape 11 starts 1 mm deeper.", [10, 11]],
   ["Since it was last generated: shape 12 starts 0.5 mm higher and now goes right through, was 16 mm deep; shape 4 no longer goes right through: it is cut 5 mm deep; shape 9 has nothing to cut now; and 3 more.", [12, 4, 9]],
-  ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of wood: a round bit does not reach into a corner.", [13]],
+  ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of material: a round bit does not reach into a corner.", [13]],
   ['Going round shape 41, "V" would come within 2.5 mm of its axis to what stands in or round shape 12, which is taken to stand to the stock\'s surface.', [41, 12]],
   ['Going round shape 15, "V" reaches 3 mm out from the edge, and another part lies within that: move the parts further apart.', [15]],
   ["Going round shape 15, the bit's tip would run 18.4 mm deep, but the stock is only 18 mm thick.", [15]],
   ['Shape 13 is a hole 6 mm wide, and "Ø8" is 8 mm: it would cut into the part round it. Choose one no wider than the hole.', [13]],
-  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls.', [10]],
+  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves material on the part where those edges meet its walls.', [10]],
   ['The radius of "Ø6" is 3 mm, and the stock\'s edge or another part leaves shape 10 less than that past the part\'s open edges.', [10]],
-  ["Run this after the wood above its shapes is gone: 6 mm over shapes 12 and 14, 11 mm over shape 13.", [12, 14, 13]],
-  ["Run this after the wood above 5 mm is gone over shape 12, where it starts.", [12]],
+  ["Run this after the material above its shapes is gone: 6 mm over shapes 12 and 14, 11 mm over shape 13.", [12, 14, 13]],
+  ["Run this after the material above 5 mm is gone over shape 12, where it starts.", [12]],
   ["Shape 11 begins 19 mm up, above the surface of the stock, which is 18 mm thick.", [11]],
   ["Leaving 3 mm above the floor leaves nothing of shape 11 to cut: it is 3 mm from its top to its floor.", [11]],
   ["Shapes 13 and 20 are the part's, in a drawing that is scaled or mirrored, and would be scaled with it.", [13, 20]],
@@ -151,7 +151,7 @@ const NAMING: [string, number[]][] = [
   ['Shape 13 is a bevel of 45° off upright, 1.5 mm wide, and "V" cuts one of 30°: choose a V-bit of 90°.', [13]],
   ['No end mill of the step fits in shape 13, so it is not cut: the smallest, "Ø8", is 8 mm wide.', [13]],
   [`No end mill of the step fits in an area of shape 13, the part's outline, 5 mm deep, so it is not cut: the smallest, "Ø8", is 8 mm wide.`, [13]],
-  [`The radius of "Ø6" is 3 mm, and Clear round the part is only 2 mm at shape 13, the part's outline: the tool leaves wood on the part where its open edges meet its walls.`, [13]],
+  [`The radius of "Ø6" is 3 mm, and Clear round the part is only 2 mm at shape 13, the part's outline: the tool leaves material on the part where its open edges meet its walls.`, [13]],
   ["Nothing is left of shape 10 once it is kept within the stock and the part's outline and off the other parts, so it is not cut.", [10]],
   ["Shape 16 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.", [16]],
   ["The cut goes 18.2 mm deep, but the cutting edges are only 12 mm long.", []],

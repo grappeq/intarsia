@@ -61,7 +61,7 @@ describe("the card before and after the stock is worked out", () => {
 
   it("is made of what an older core gives: no places, shapes, overlaps or why", () => {
     const old = result([part({ end: { left: found(5), leftSloped: null, cutInto: null } })]);
-    expect(texts(cardOf(worked(old), project, model))).toEqual(["Wood left: up to 5.0 mm"]);
+    expect(texts(cardOf(worked(old), project, model))).toEqual(["Material left: up to 5.0 mm"]);
     const bare = result([{ model: 1, name: "Block", unchecked: null, cells: 1, tied: null, drawn: null } as unknown as PartChecked]);
     expect(texts(cardOf(worked(bare), project, model))).toEqual(["The stock is as the part has it"]);
   });
@@ -100,26 +100,26 @@ describe("a part that is checked", () => {
 
   it("says wood left, the most and the places, with one place said in the singular", () => {
     const left = (count: number) => card({ end: { left: found(5), leftSloped: null, cutInto: null }, places: { largest: [], count, area: 20 } });
-    expect(texts(left(3))).toEqual(["Wood left: up to 5.0 mm in 3 places, 20.0 mm² in all"]);
-    expect(texts(left(1))).toEqual(["Wood left: up to 5.0 mm in 1 place, 20.0 mm² in all"]);
-    expect(texts(left(14))).toEqual(["Wood left: up to 5.0 mm in 14 places, 20.0 mm² in all"]);
+    expect(texts(left(3))).toEqual(["Material left: up to 5.0 mm in 3 places, 20.0 mm² in all"]);
+    expect(texts(left(1))).toEqual(["Material left: up to 5.0 mm in 1 place, 20.0 mm² in all"]);
+    expect(texts(left(14))).toEqual(["Material left: up to 5.0 mm in 14 places, 20.0 mm² in all"]);
     expect(lines(left(3))[0]).toMatchObject({ tone: "plain", go: { to: "stock", at: 3, colours: true } });
     expect(lines(left(3))[0].title).toContain("X 10.0 Y 20.0");
   });
 
   it("says how little the wood left is: the area of all the places, in the card's way, and under a tenth as that", () => {
     const left = (most: number, count: number, area: number) => texts(card({ end: { left: found(most), leftSloped: null, cutInto: null }, places: { largest: [], count, area } }))[0];
-    expect(left(19.8, 20, 8.14)).toBe("Wood left: up to 19.8 mm in 20 places, 8.1 mm² in all");
-    expect(left(0.4, 1, 0.4)).toBe("Wood left: up to 0.4 mm in 1 place, 0.4 mm² in all");
-    expect(left(1, 3, 0.04)).toBe("Wood left: up to 1.0 mm in 3 places, under 0.1 mm² in all");
-    expect(left(1, 3, 250.4)).toBe("Wood left: up to 1.0 mm in 3 places, 250 mm² in all");
-    expect(texts(card({ end: { left: found(5), leftSloped: null, cutInto: null } }))).toEqual(["Wood left: up to 5.0 mm"]);
-    expect(texts(card({ end: { left: found(5), leftSloped: null, cutInto: null }, places: { largest: [], count: 4 } as never }))).toEqual(["Wood left: up to 5.0 mm in 4 places"]);
+    expect(left(19.8, 20, 8.14)).toBe("Material left: up to 19.8 mm in 20 places, 8.1 mm² in all");
+    expect(left(0.4, 1, 0.4)).toBe("Material left: up to 0.4 mm in 1 place, 0.4 mm² in all");
+    expect(left(1, 3, 0.04)).toBe("Material left: up to 1.0 mm in 3 places, under 0.1 mm² in all");
+    expect(left(1, 3, 250.4)).toBe("Material left: up to 1.0 mm in 3 places, 250 mm² in all");
+    expect(texts(card({ end: { left: found(5), leftSloped: null, cutInto: null } }))).toEqual(["Material left: up to 5.0 mm"]);
+    expect(texts(card({ end: { left: found(5), leftSloped: null, cutInto: null }, places: { largest: [], count: 4 } as never }))).toEqual(["Material left: up to 5.0 mm in 4 places"]);
   });
 
   it("says wood on sloped or curved faces short, and that this version of the app does not cut them on hover", () => {
     const c = card({ end: { left: null, leftSloped: found(2), cutInto: null } });
-    expect(texts(c)).toEqual(["Wood left on slopes: up to 2.0 mm"]);
+    expect(texts(c)).toEqual(["Material left on slopes: up to 2.0 mm"]);
     expect(lines(c)[0].title).toContain("This version of the app does not cut sloped or curved faces.");
     expect(lines(c)[0].title).not.toContain("later");
     expect(lines(c)[0].go).toEqual({ to: "stock", at: 3, colours: true });
@@ -214,7 +214,7 @@ describe("a part that is checked", () => {
     expect(texts(card({ end: bad(NaN) }))).toEqual(["The stock is as the part has it"]);
     expect(texts(card({ end: bad(Infinity), tied: { ...found(NaN), stepId: "a" }, drawn: { ...found(undefined as never), stepId: "a" } }))).toEqual(["The stock is as the part has it"]);
     const noPlace = card({ end: { left: found(2, { at: undefined as never, area: undefined as never }), leftSloped: found(1, { at: [NaN, 1] }), cutInto: null } });
-    expect(texts(noPlace)).toEqual(["Wood left: up to 2.0 mm", "Wood left on slopes: up to 1.0 mm"]);
+    expect(texts(noPlace)).toEqual(["Material left: up to 2.0 mm", "Material left on slopes: up to 1.0 mm"]);
     expect(lines(noPlace)[0].title).not.toContain("NaN");
   });
 
@@ -225,7 +225,7 @@ describe("a part that is checked", () => {
     expect(depth(0.0996)).toBe("0.10");
     expect(depth(0.05)).toBe("0.05");
     expect(depth(0.012)).toBe("0.01");
-    expect(texts(card({ end: { left: found(0.07), leftSloped: null, cutInto: null } }))).toEqual(["Wood left: up to 0.07 mm"]);
+    expect(texts(card({ end: { left: found(0.07), leftSloped: null, cutInto: null } }))).toEqual(["Material left: up to 0.07 mm"]);
   });
 
   it("is in rows in this order: the faults, what is still to cut, then the plain facts", () => {
@@ -299,7 +299,7 @@ describe("what is still to cut, in one row", () => {
     const c = card([shape(1, "area", "notCut"), shape(2, "edge", "notCut"), shape(3, "hole", "inPart"), shape(4, "area", "cut")]);
     expect(texts(c)).toEqual(["To cut: 2 shapes, 1 partly cut"]);
     expect(lines(c)[0].go).toEqual({ to: "shapes", ids: [1, 2, 3] });
-    expect(lines(c)[0].title).toBe("Not cut: 1 area, 1 edge. Wood is left on three quarters of a shape or more, or beside a way through nowhere is it cut down. Partly cut: 1 hole.");
+    expect(lines(c)[0].title).toBe("Not cut: 1 area, 1 edge. Material is left on three quarters of a shape or more, or beside a way through nowhere is it cut down. Partly cut: 1 hole.");
   });
 
   it("says each alone, and the singular", () => {
@@ -438,7 +438,7 @@ describe("the one line of a part for the stock view and Export", () => {
   });
 
   it("is the first plain fact where nothing is to cut, and that nothing differs where there is none", () => {
-    expect(line([part({ end: { left: found(5), leftSloped: null, cutInto: null } })])[0].text).toBe("Wood left: up to 5.0 mm");
+    expect(line([part({ end: { left: found(5), leftSloped: null, cutInto: null } })])[0].text).toBe("Material left: up to 5.0 mm");
     expect(line([part()])[0]).toMatchObject({ tone: "quiet", text: "The stock is as the part has it" });
   });
 

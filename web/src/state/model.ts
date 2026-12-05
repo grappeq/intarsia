@@ -7,6 +7,9 @@ import { linesOf, shapesFor } from "./arrange";
 import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
+import { DEFAULT_STOCK_COLOR, newInlayColor, suggestedStockColor } from "./swatches";
+
+export { DEFAULT_STOCK_COLOR } from "./swatches";
 
 export function newId(): string {
   return crypto.randomUUID();
@@ -127,7 +130,7 @@ export function smallestSaid(project: Pick<Project, "check">): number {
   return typeof smallest === "number" && smallest >= lo && smallest <= hi ? smallest : SMALLEST_SAID;
 }
 
-export function newProject(name = "Untitled inlay"): Project {
+export function newProject(name = "Untitled"): Project {
   return { id: newId(), name, design: null, steps: [], tools: [], base: { thickness: 18, material: "hardwood" }, machine: DEFAULT_MACHINE, setup: DEFAULT_SETUP, rampDefaults: true };
 }
 
@@ -241,7 +244,7 @@ export function sawOf(owner: Step, steps: Step[]): Step | undefined {
 
 /**
  * The step that glues an inlay's plug or inserts into its pocket. From it
- * on, the stock has their wood on it for the steps below it in the list.
+ * on, the stock has them in it for the steps below it in the list.
  * Null for a plain operation.
  */
 export function glueStep(owner: Step, existing: Step[]): Step | null {
@@ -333,41 +336,41 @@ export function duplicateStep(step: Step, existing: Step[]): Step | null {
   return { ...copy, id: newId(), name: copyName(step.name, existing.map((j) => j.name)), regionIds: isInlay(step.task) ? [] : copy.regionIds };
 }
 
-/** Woods to colour an inlay or the stock with, light to dark. */
-export const WOODS: { name: string; color: string }[] = [
-  { name: "Maple", color: "#e3cfa4" },
-  { name: "Oak", color: "#c9a56b" },
-  { name: "Cherry", color: "#b06a3c" },
-  { name: "Padauk", color: "#a8432b" },
-  { name: "Walnut", color: "#5d3d24" },
-  { name: "Purpleheart", color: "#6d3a5c" },
-  { name: "Wenge", color: "#3b2a20" },
-  { name: "Ebony", color: "#26211e" },
-];
-/** The stock's colour when none is chosen. */
-export const DEFAULT_STOCK_COLOR = "#dcbd8e";
 /** Colours for inlays from before they had one of their own, by position in the list. */
 const OLD_STEP_COLORS = ["#c2552d", "#2f7f6f", "#8a5fbf", "#b8892b", "#3f78b5", "#b04a7a"];
-/** The woods new inlays are given in turn: ones that stand out from a light stock. */
-const NEW_INLAY_WOODS = ["#5d3d24", "#b06a3c", "#a8432b", "#3b2a20", "#6d3a5c", "#c9a56b"];
 
 /** The colour an inlay is drawn in. */
 export function stepColor(step: Step, steps: Step[]): string {
   return step.color ?? OLD_STEP_COLORS[Math.max(0, steps.indexOf(step)) % OLD_STEP_COLORS.length];
 }
 
-export function stockColor(project: Project): string {
-  return project.base.color ?? DEFAULT_STOCK_COLOR;
+/** The colour the stock's material suggests for it: by the material the feeds model knows it as (`feedMaterial`). */
+export function suggestedColorOf(material: Material, lists: ToolLists): string {
+  return suggestedStockColor(feedMaterial(material, lists));
 }
 
-export function newStep(type: StepType, regionIds: number[], existing: Step[], setup: Setup): Step {
+/** The colour the stock is shown in: the one picked by hand, else the one its material suggests. */
+export function stockColor(project: Project, lists: ToolLists): string {
+  return project.base.color ?? suggestedColorOf(project.base.material, lists);
+}
+
+/**
+ * What the stock's colour is kept as when `color` is picked: nothing, for the colour its material suggests (so that it goes on
+ * following the material, as before a colour is picked), else the colour.
+ */
+export function pickedStockColor(material: Material, lists: ToolLists, color: string): string | undefined {
+  const c = color.toLowerCase();
+  return c === suggestedColorOf(material, lists) ? undefined : c;
+}
+
+/** A new step; an inlay is given a colour that stands out from the stock's, `stock`, and that no other inlay has. */
+export function newStep(type: StepType, regionIds: number[], existing: Step[], setup: Setup, stock: string = DEFAULT_STOCK_COLOR): Step {
   const label = STEP_LABELS[type];
   let n = existing.filter((j) => j.task.type === type).length + 1;
   while (existing.some((j) => j.name === `${label} ${n}`)) n++;
   const step: Step = { id: newId(), name: `${label} ${n}`, material: "hardwood", regionIds, setup, task: defaultInlay(type) };
   if (isInlay(step.task)) {
-    const taken = new Set(existing.map((j) => j.color));
-    step.color = NEW_INLAY_WOODS.find((c) => !taken.has(c)) ?? NEW_INLAY_WOODS[existing.length % NEW_INLAY_WOODS.length];
+    step.color = newInlayColor(stock, existing.map((j) => j.color));
   }
   return step;
 }
@@ -467,7 +470,7 @@ export function flushTrim(part: { above: number; floor: number }): { above: numb
 /**
  * A facing that trims an inlay's glued-in plug flush with the stock: over
  * the plug's blank, from the top of its backer down to the surface. In the
- * plug's wood, since that is what it cuts. Null for an inlay without a plug
+ * plug's material, since that is what it cuts. Null for an inlay without a plug
  * on a backer (loose inserts, a plain operation) and for a plug that does
  * not stand above the surface.
  */
@@ -552,11 +555,11 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
   }
   switch (inlay.type) {
     case "vcarve":
-      return inlay.vbitToolId === null ? "Choose a V-bit first, under Wood and tools." : null;
+      return inlay.vbitToolId === null ? "Choose a V-bit first, under Material and tools." : null;
     case "chamfer":
       return inlay.toolId === null ? "Choose a V-bit or a corner-rounding bit first." : null;
     case "flat":
-      return inlay.clearingToolIds.length === 0 ? "Choose an end mill first, under Wood and tools." : null;
+      return inlay.clearingToolIds.length === 0 ? "Choose an end mill first, under Material and tools." : null;
     case "pocket":
       return inlay.clearingToolIds.length === 0 ? "Choose an end mill first." : null;
     case "facing":
@@ -595,7 +598,7 @@ export function missingSettings(step: Step, tools: Tool[], lists: ToolLists, pro
 /**
  * What a step cuts, which chooses the cutting settings of its tools, as the
  * core works it out: the stock's material, except for the plug or insert of
- * an inlay, which is in the inlay's own wood, and for a facing that starts
+ * an inlay, which is in the inlay's own material, and for a facing that starts
  * above the surface over an inlay's shapes, which trims that inlay's plug.
  */
 export function stepMaterial(step: Step, project: Project, part: "pocket" | "plug" = "pocket"): Material {
@@ -610,7 +613,7 @@ export function trimmedInlay(step: Step, project: Project): Step | undefined {
   return project.steps.find((other) => isInlay(other.task) && other.regionIds.some((id) => step.regionIds.includes(id)));
 }
 
-/** Every material a step's tools cut: the stock's, and for an inlay in another wood, that of its plug. */
+/** Every material a step's tools cut: the stock's, and for an inlay in another material, that of its plug. */
 export function stepMaterials(step: Step, project: Project): Material[] {
   const stock = stepMaterial(step, project);
   return isInlay(step.task) && step.material !== stock ? [stock, step.material] : [stock];
@@ -865,12 +868,12 @@ export function taskSettingsProblem(given: { type: string }, keys?: readonly str
     const v = num("depth");
     if (v === null || v <= 0) return "depth must be a number greater than 0.";
   }
-  // A facing ends no higher than the wood above the surface it starts on, unless that height comes from the list.
+  // A facing ends no higher than the material above the surface it starts on, unless that height comes from the list.
   if (task.type === "facing" && (!keys || keys.includes("depth") || keys.includes("above") || keys.includes("aboveAuto"))) {
     const depth = num("depth");
     if (task.depth !== undefined && depth === null) return "depth must be a number.";
     if (depth !== null && task.aboveAuto !== true && depth < -(num("above") ?? 0))
-      return "depth cannot be higher than the wood above the surface (above).";
+      return "depth cannot be higher than the material above the surface (above).";
   }
   // Where a facing's tool stops: one of three, and past the edge by more than 0.
   if (task.type === "facing" && (!keys || keys.includes("stop") || keys.includes("stopPast"))) {
@@ -1285,7 +1288,7 @@ export function toolMatches(tool: Tool, name: string, query: string): boolean {
 }
 
 /**
- * Which inlay, if any, each region belongs to. A shape is one wood, so it
+ * Which inlay, if any, each region belongs to. A shape is one material, so it
  * belongs to one inlay at most; plain operations use any shapes, also those
  * of an inlay or of each other, and own none.
  */
@@ -1445,7 +1448,7 @@ export function isBuiltInMaterial(material: Material): boolean {
   return MATERIALS.some((m) => m.value === material);
 }
 
-/** Every material there is to choose from: the two woods, then the tool library's own, in its order. */
+/** Every material there is to choose from: hardwood and softwood, which are always there, then the tool library's own, in its order. */
 export function allMaterials(lists: ToolLists): { value: Material; label: string }[] {
   const own = (lists.materials ?? []).filter((m) => !isBuiltInMaterial(m.key));
   return [...MATERIALS, ...own.map((m) => ({ value: m.key, label: materialLabel(m.key, lists) }))];
@@ -1732,9 +1735,9 @@ export function stepSummary(step: Step, design: Design | null = null): string {
 /**
  * A new step of a type on the shapes selected, as the panel makes it before its tools are chosen: open lines go into a contour
  * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused. A Pocket takes the
- * levels selected of a part's outline, `levels`; any other step takes the part whole.
+ * levels selected of a part's outline, `levels`; any other step takes the part whole. An inlay's colour stands out from `stock`.
  */
-export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, levels: Levels = {}): Chosen {
-  const chosen = withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup), design);
+export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR): Chosen {
+  const chosen = withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup, stock), design);
   return "step" in chosen && chosen.step.task.type === "pocket" ? { step: withLevels(chosen.step, levels) } : chosen;
 }

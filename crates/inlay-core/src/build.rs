@@ -41,7 +41,7 @@ use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
-    /// The recess in the base board.
+    /// The recess in the stock.
     Pocket,
     /// The piece that fills it: carved face down in its own blank, mirrored.
     Plug,
@@ -78,9 +78,9 @@ pub struct FlatFit {
     /// Smallest and largest gap between the insert's edge and the pocket's wall.
     pub gap_min: f64,
     pub gap_max: f64,
-    /// Area where the insert would overlap the base board.
+    /// Area where the insert would overlap the stock.
     pub interference_area: f64,
-    /// How far the insert stands above the base board's surface.
+    /// How far the insert stands above the stock's surface.
     pub proud: f64,
     /// Area of the drawing the tool cannot reproduce and leaves out, and
     /// area it has to add, both before the allowance.
@@ -89,7 +89,7 @@ pub struct FlatFit {
     /// The parts follow the drawing: what is left out and added is too
     /// little to say.
     pub as_drawn: bool,
-    /// The insert overlaps the base board by more than the rounding of
+    /// The insert overlaps the stock by more than the rounding of
     /// curves: it will not go in.
     pub interferes: bool,
 }
@@ -98,7 +98,7 @@ pub struct FlatFit {
 /// adds is no more than this share of the drawing's.
 const AS_DRAWN_SHARE: f64 = 0.002;
 
-/// Overlap of a flat insert and the base board under this, mm², is the
+/// Overlap of a flat insert and the stock under this, mm², is the
 /// rounding of curves.
 const INTERFERENCE_AREA: f64 = 0.01;
 
@@ -120,11 +120,11 @@ pub struct Stock {
 pub struct Built {
     pub part: Part,
     pub stock: Stock,
-    /// Stretches of the design, as it sits on the base board, too narrow for
+    /// Stretches of the design, as it sits on the stock, too narrow for
     /// the plug to seat. V-carve inlays only.
     pub narrow: Vec<[Point; 2]>,
     /// Flat inlays: the outline both parts are cut to before the allowance,
-    /// as it sits on the base board: the drawing with every corner the tool
+    /// as it sits on the stock: the drawing with every corner the tool
     /// cannot cut rounded off. One list of points per closed outline.
     pub cuttable: Vec<Vec<Point>>,
     /// Flat inlays: how insert and pocket go together.
@@ -141,11 +141,11 @@ pub struct Built {
     /// What the file does as it was asked to, worth knowing but asking for
     /// nothing: its passes, tabs, pecks and the like.
     pub notes: Vec<String>,
-    /// For a plug: where its blank lies on the base board once turned over.
+    /// For a plug: where its blank lies on the stock once turned over.
     #[serde(skip)]
     pub frame: Option<PlugFrame>,
     /// For loose inserts that go in the way up they were cut: where their
-    /// board's origin lies on the base board. Those cut mirrored, to go in
+    /// board's origin lies on the stock. Those cut mirrored, to go in
     /// face down, have a `frame` instead.
     #[serde(skip)]
     pub origin: Option<Point>,
@@ -158,7 +158,7 @@ pub struct Built {
     /// what is left around it is margin.
     pub shapes: Option<[f64; 4]>,
     /// The tabs a contour or a flat inlay's inserts leave across the cut
-    /// round its shapes, as they sit on the base board. Not those that hold
+    /// round its shapes, as they sit on the stock. Not those that hold
     /// a plug's blank in a larger board.
     pub tabs: Vec<TabLeft>,
     #[serde(skip)]
@@ -171,7 +171,7 @@ pub struct Built {
     /// a plug, the mirrored shapes as they are at the engagement depth.
     #[serde(skip)]
     pub pocket: Vec<Region>,
-    /// Wood the file expects to be gone before it runs.
+    /// Material the file expects to be gone before it runs.
     #[serde(skip)]
     pub gone: Option<Gone>,
 }
@@ -191,7 +191,7 @@ pub struct TabLeft {
     pub placed: bool,
 }
 
-/// Wood a file expects to be gone before it runs: a strip beside the edges
+/// Material a file expects to be gone before it runs: a strip beside the edges
 /// it shapes, which another file cut. A file simulated on its own is run on
 /// a board with that strip taken out; in a list of steps the board is as the
 /// steps before left it.
@@ -327,7 +327,7 @@ pub fn build(project: &Project, step_id: &str, part: Part) -> Result<Built, Vec<
     build_with(project, step_id, part, None)
 }
 
-/// As [`build`], for a facing that takes the wood above the surface from
+/// As [`build`], for a facing that takes the material above the surface from
 /// the list: with `standing`, that height is the one given, as measured on
 /// the stock, in place of the one the inlays' numbers come to.
 pub fn build_with(
@@ -571,7 +571,7 @@ pub fn build_on(
     }
     if lowered > 0.0 && lowered + depth >= thickness {
         errors.push(format!(
-            "The pocket starts {} mm deep and goes {} mm further, but the base board is only {} mm thick.",
+            "The pocket starts {} mm deep and goes {} mm further, but the stock is only {} mm thick.",
             num(lowered),
             num(depth),
             num(thickness)
@@ -604,7 +604,7 @@ pub fn build_on(
                 }
             ),
             Part::Pocket => format!(
-                "The pocket is {} mm deep but the base board is only {} mm thick.",
+                "The pocket is {} mm deep but the stock is only {} mm thick.",
                 num(depth),
                 num(thickness)
             ),
@@ -645,12 +645,6 @@ pub fn build_on(
         notes: Vec::new(),
         stock,
     };
-    if !ctx.material.is_built_in() {
-        ctx.before.push(format!(
-            "This is cut in {}: the app's toolpaths have only been proven in wood, so cut a test piece first.",
-            material_name(ctx.material)
-        ));
-    }
     // What is to be gone first: of a pocket's or a contour's bands; of a
     // drilling's holes and a chamfer's edges, each from where it starts. A
     // chamfer says too what is to be cut beside its edges first.
@@ -661,9 +655,9 @@ pub fn build_on(
                 .filter(|s| s.cut.start > 0.0)
                 .map(|s| (s.cut.start, vec![s.shape]))
                 .collect();
-            wood_above_shapes(project, &below, shapes.len())
+            material_above_shapes(project, &below, shapes.len())
         }
-        _ => wood_above(project, step, &bands),
+        _ => material_above(project, step, &bands),
     };
     if let (true, Some(said)) = (tied && plain, first) {
         ctx.before.push(said);
@@ -711,13 +705,13 @@ pub fn build_on(
                 .unwrap_or(0.0);
             if ctx.start > 0.0 && (*above_auto || above > 0.0) {
                 ctx.errors.push(
-                    "A facing starts below the surface or on wood above it, not both. Set the start depth to 0, or take no wood above the surface."
+                    "A facing starts below the surface or on material above it, not both. Set the start depth to 0, or take no material above the surface."
                         .into(),
                 );
                 None
             } else if *above_auto && above + depth <= 0.0 {
                 ctx.errors.push(
-                    "There is nothing to face: when the list gets to this facing, nothing glued in stands above the surface where it cuts. Put it below the glue-up, or give the wood above the surface by hand."
+                    "There is nothing to face: when the list gets to this facing, nothing glued in stands above the surface where it cuts. Put it below the glue-up, or give the material above the surface by hand."
                         .into(),
                 );
                 None
@@ -1015,7 +1009,7 @@ pub fn build_on(
     };
     let mut program = Program {
         name: title.clone(),
-        origin: Some(project.base.origin.describe()),
+        origin: Some(project.base.origin.describe(part == Part::Plug)),
         tools: cut.tools,
         safe_z: Setup::of(project, step).safe_height,
         moves: cut.moves,
@@ -1023,10 +1017,11 @@ pub fn build_on(
     project_numbers(project, &mut program);
     let origin_at = project.base.origin.offset(width, height, thickness);
     let (gcode, interpreted, stats) = finish(&program, machine, name, origin_at)?;
-    before.extend(origin_before(project, thickness));
-    before.extend(origin_probe_before(project));
+    let blank = part == Part::Plug;
+    before.extend(origin_before(project, thickness, blank));
+    before.extend(origin_probe_before(project, blank));
     if size_given {
-        before.extend(exact_board_before(project, width, height));
+        before.extend(exact_board_before(project, width, height, blank));
     }
 
     Ok(Built {
@@ -1111,32 +1106,47 @@ fn project_numbers(project: &Project, program: &mut Program) {
     program.tools.dedup_by_key(|t| t.number);
 }
 
-/// What to do before a file is run on a board `thickness` thick, for where
-/// the project's work origin is: with Z0 on the bed, every depth counts on
-/// the board being as thick as the project says.
-fn origin_before(project: &Project, thickness: f64) -> Option<String> {
+/// What a file is cut from, for what it asks to be done before it is run:
+/// the stock, or the blank of a plug or an insert, which is a board of its
+/// own.
+pub(crate) fn blank_word(blank: bool) -> &'static str {
+    if blank {
+        "board"
+    } else {
+        "stock"
+    }
+}
+
+/// What to do before a file is run on a stock (or, with `blank`, a plug's or
+/// insert's board) `thickness` thick, for where the project's work origin
+/// is: with Z0 on the bed, every depth counts on it being as thick as the
+/// project says.
+fn origin_before(project: &Project, thickness: f64, blank: bool) -> Option<String> {
     (project.base.origin.z == OriginZ::Bed).then(|| {
         format!(
-            "Check that the board is {} mm thick, as Z0 is on the bed under it and every depth counts on that thickness.",
+            "Check that the {} is {} mm thick, as Z0 is on the bed under it and every depth counts on that thickness.",
+            blank_word(blank),
             num(thickness)
         )
     })
 }
 
 /// What to do before a file is run with Z0 on the bed: the Carvera's
-/// automatic Z probe sets Z0 on the top of the board, where the file does
-/// not count from.
-fn origin_probe_before(project: &Project) -> Option<String> {
+/// automatic Z probe sets Z0 on the top of the stock (or the board of a
+/// plug or an insert, with `blank`), where the file does not count from.
+fn origin_probe_before(project: &Project, blank: bool) -> Option<String> {
     (project.base.origin.z == OriginZ::Bed).then(|| {
-        "Set Z0 on the bed by hand, or turn the automatic Z probe off: the Carvera's probe sets Z0 on the top of the board, and every cut would be made the board's thickness too high.".to_string()
+        let what = blank_word(blank);
+        format!("Set Z0 on the bed by hand, or turn the automatic Z probe off: the Carvera's probe sets Z0 on the top of the {what}, and every cut would be made the {what}'s thickness too high.")
     })
 }
 
-/// What to do before a file is run on a board `width` × `height` whose
+/// What to do before a file is run on a stock (or, with `blank`, a board)
+/// `width` × `height` whose
 /// size the file only gives as one to use at least, or to trim to after:
 /// with the work origin away from the bottom-left corner, the point the file
 /// is measured from is where the board ends, so the board must be that size.
-fn exact_board_before(project: &Project, width: f64, height: f64) -> Option<String> {
+fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -> Option<String> {
     let origin = project.base.origin;
     if origin.x == OriginX::Left && origin.y == OriginY::Bottom {
         return None;
@@ -1159,7 +1169,8 @@ fn exact_board_before(project: &Project, width: f64, height: f64) -> Option<Stri
     };
     let round = |v: f64| num((v * 100.0).round() / 100.0);
     Some(format!(
-        "Cut the board to exactly {} × {} mm, as the work origin is {point}.",
+        "Cut the {} to exactly {} × {} mm, as the work origin is {point}.",
+        blank_word(blank),
         round(width),
         round(height)
     ))
@@ -1255,12 +1266,12 @@ fn finish(
 struct Context<'a> {
     project: &'a Project,
     step: &'a Step,
-    /// What the part is cut in: the stock's material, or the wood of a plug.
+    /// What the part is cut in: the stock's material, or the material of a plug.
     material: &'a Material,
     machine: &'a Machine,
     /// Depth of the pocket floor, mm.
     depth: f64,
-    /// How deep an end mill starts clearing, where the wood above is gone
+    /// How deep an end mill starts clearing, where the material above is gone
     /// already, mm. 0 but in a pocket that starts below the surface.
     start: f64,
     /// The shape of the path an end mill clears an area along.
@@ -1285,11 +1296,11 @@ struct Cut {
     tools: Vec<ProgramTool>,
     moves: Vec<Move>,
     pocket: Vec<Region>,
-    /// Size of the board when it is not the base board.
+    /// Size of the board when it is not the stock.
     board: Option<(f64, f64)>,
-    /// For a plug: where its blank lies on the base board once turned over.
+    /// For a plug: where its blank lies on the stock once turned over.
     frame: Option<PlugFrame>,
-    /// For loose inserts: where their board's origin lies on the base board.
+    /// For loose inserts: where their board's origin lies on the stock.
     origin: Option<Point>,
     flat_fit: Option<FlatFit>,
     cuttable: Vec<Vec<Point>>,
@@ -1305,14 +1316,14 @@ struct Cut {
     /// For a plug with a flat floor round it: what the end mills cut down to
     /// that floor, in the blank's own place, and how deep the floor lies.
     floor: Option<(Vec<Region>, f64)>,
-    /// Wood the moves expect to be gone already.
+    /// Material the moves expect to be gone already.
     gone: Option<Gone>,
     /// Open lines the moves run along, beside the areas of `pocket`.
     lines: Vec<Vec<Point>>,
     /// The board's size is one to use at least, or to trim to afterwards:
     /// the board the user clamps may be larger than `board`.
     size_given: bool,
-    /// The tabs left across the cut round the shapes, on the base board.
+    /// The tabs left across the cut round the shapes, on the stock.
     tabs: Vec<TabLeft>,
 }
 
@@ -1327,7 +1338,7 @@ struct Band {
     /// Their areas as they sit on the stock: of drawn shapes, joined where
     /// they touch; of a model's, joined within the band only.
     regions: Vec<Region>,
-    /// How deep the cut starts, where the wood above is gone already, mm.
+    /// How deep the cut starts, where the material above is gone already, mm.
     start: f64,
     /// How deep it ends, mm: past the stock's bottom for a cut right
     /// through.
@@ -1419,7 +1430,7 @@ const SLIVER_WIDTH: f64 = 0.05;
 
 /// What of band `index`'s area the bands before it in the same step do not
 /// clear down to its start: where a pocket, cutting band by band, expects
-/// the wood above the band to be gone before it runs. All of it for a step
+/// the material above the band to be gone before it runs. All of it for a step
 /// that does not clear areas, as a contour does not.
 fn uncovered(bands: &[Band], index: usize, clears_areas: bool) -> Vec<Region> {
     let band = &bands[index];
@@ -1558,7 +1569,7 @@ fn tied_bands(
                 Vec::new()
             };
             // Of some levels picked, the ring beside those open alone; the
-            // levels not picked are left as they stand, and the wood round
+            // levels not picked are left as they stand, and the material round
             // them with them.
             if tie.levels_of(cut.shape).is_some() && !ring.is_empty() {
                 ring = beside_open_edges(&ring, &own, &areas, margin);
@@ -1783,7 +1794,7 @@ const OPEN_EDGE: f64 = 0.02;
 /// Of the ring of waste round a part's outline `own`, what lies beside the
 /// edges of the open `areas`, where they run out to the outline: within
 /// `margin` of where each crosses it. The ring beside a wall stays, as the
-/// wood above a level not cleared does.
+/// material above a level not cleared does.
 fn beside_open_edges(ring: &[Region], own: &[Region], areas: &[crate::heights::AreaCut], margin: f64) -> Vec<Region> {
     let open: Vec<Region> = areas.iter().filter(|a| a.open).map(|a| a.region.clone()).collect();
     let edges: Vec<Region> = offset(&open, OPEN_EDGE)
@@ -1816,9 +1827,9 @@ fn other_outlines(design: &crate::project::Design, shape: u32) -> Vec<Region> {
 }
 
 /// For a step tied to the model, what is to be gone before it runs: the
-/// wood above its shapes that start below the surface and that no band
+/// material above its shapes that start below the surface and that no band
 /// before them in the step clears. None when there is none.
-fn wood_above(project: &Project, step: &Step, bands: &[Band]) -> Option<String> {
+fn material_above(project: &Project, step: &Step, bands: &[Band]) -> Option<String> {
     let clears_areas = matches!(step.task, Task::Pocket { .. });
     let below: Vec<(f64, Vec<u32>)> = bands
         .iter()
@@ -1827,13 +1838,13 @@ fn wood_above(project: &Project, step: &Step, bands: &[Band]) -> Option<String> 
         .map(|(_, band)| (band.start, band.shapes.clone()))
         .collect();
     let all = bands.iter().map(|b| b.shapes.len()).sum();
-    wood_above_shapes(project, &below, all)
+    material_above_shapes(project, &below, all)
 }
 
-/// What is to be gone before a step tied to the model runs: the wood above
+/// What is to be gone before a step tied to the model runs: the material above
 /// `below`, each shape that starts below the surface with how deep, of `all`
 /// the shapes the step cuts. None when there are none.
-fn wood_above_shapes(project: &Project, below: &[(f64, Vec<u32>)], all: usize) -> Option<String> {
+fn material_above_shapes(project: &Project, below: &[(f64, Vec<u32>)], all: usize) -> Option<String> {
     use crate::heights::{list_of_shapes, shapes_named};
     // Each depth, with the shapes that start there.
     let mut starts: Vec<(f64, Vec<u32>)> = Vec::new();
@@ -1864,7 +1875,7 @@ fn wood_above_shapes(project: &Project, below: &[(f64, Vec<u32>)], all: usize) -
         [(start, shapes)] if shapes.iter().all(at_the_top) => {
             let all = all == shapes.len();
             Some(format!(
-                "Run this after the wood above {} mm is gone: {} at the part's top.",
+                "Run this after the material above {} mm is gone: {} at the part's top.",
                 num(*start),
                 if all {
                     "its shapes start".to_string()
@@ -1874,13 +1885,13 @@ fn wood_above_shapes(project: &Project, below: &[(f64, Vec<u32>)], all: usize) -
             ))
         }
         [(start, shapes)] => Some(format!(
-            "Run this after the wood above {} mm is gone over {}, where {}.",
+            "Run this after the material above {} mm is gone over {}, where {}.",
             num(*start),
             list_of_shapes(shapes),
             if shapes.len() == 1 { "it starts" } else { "they start" }
         )),
         several => Some(format!(
-            "Run this after the wood above its shapes is gone: {}.",
+            "Run this after the material above its shapes is gone: {}.",
             several
                 .iter()
                 .map(|(start, shapes)| format!("{} mm over {}", num(*start), list_of_shapes(shapes)))
@@ -1996,7 +2007,7 @@ struct ModelHole {
     at: Point,
     /// How wide the model has it.
     diameter: f64,
-    /// How deep it starts, where the wood above is gone already.
+    /// How deep it starts, where the material above is gone already.
     start: f64,
     /// How deep the tool's tip goes.
     bottom: f64,
@@ -2078,7 +2089,7 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
             HoleEnd::Flat => {
                 if s.cut.through || on_the_bottom(full) {
                     ctx.errors.push(format!(
-                        "Shape {n} has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."
+                        "Shape {n} has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
                     ));
                     continue;
                 }
@@ -2091,7 +2102,7 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
                 let tip = hole.tip.map(|tip| thickness - tip - leave);
                 if tip.is_some_and(on_the_bottom) || on_the_bottom(full) {
                     ctx.errors.push(format!(
-                        "Shape {n} ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."
+                        "Shape {n} ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
                     ));
                     continue;
                 }
@@ -2194,7 +2205,7 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
         };
         match holes.iter_mut().find(alike) {
             // Two shapes of one width on one centre are one hole, the
-            // deeper, drilled from where the higher starts: the wood of the
+            // deeper, drilled from where the higher starts: the material of the
             // one above the other is drilled on the way down. Of two widths
             // they are holes of their own.
             Some(other) => {
@@ -2278,7 +2289,7 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
         return None;
     }
     // Above its cutting edges a drill is as wide as its shank from the
-    // shoulder up: below the surface only the user knows how wide the wood
+    // shoulder up: below the surface only the user knows how wide the material
     // above a hole is gone.
     let neck = tool.shoulder_length.or(tool.flute_length);
     if let Some(neck) = neck.filter(|_| !mill && tool.shank_diameter > tool.diameter + 1e-9) {
@@ -2296,7 +2307,7 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
         let lowest = holes.iter().map(|h| h.bottom).fold(0.0, f64::max);
         if lowest > neck {
             ctx.before.push(format!(
-                "Make sure the wood above the start is gone at least {} mm wide over each hole: the shank of \"{}\", that wide, comes {} mm below the surface.",
+                "Make sure the material above the start is gone at least {} mm wide over each hole: the shank of \"{}\", that wide, comes {} mm below the surface.",
                 num(tool.shank_diameter),
                 tool.name,
                 cents(lowest - neck)
@@ -2540,8 +2551,8 @@ fn reaching(
 
 /// How much of an edge a round bit leaves standing in the corners it cannot
 /// reach into, run along `tracks` (each with its depths below the edge's
-/// top), seen from above, mm², and the most wood left there, mm: at each
-/// corner of the edge's outline that turns into the wood by more than ten
+/// top), seen from above, mm², and the most material left there, mm: at each
+/// corner of the edge's outline that turns into the material by more than ten
 /// degrees, the edge as the model has it held against the surface the bit
 /// leaves.
 fn left_in_corners(
@@ -2555,7 +2566,7 @@ fn left_in_corners(
     if w.is_nan() || w <= 0.0 {
         return (0.0, 0.0);
     }
-    // How deep below the edge's top the model has it, `d` into the wood
+    // How deep below the edge's top the model has it, `d` into the material
     // from where the corner was.
     let needed = |d: f64| match (edge.angle, edge.radius) {
         (Some(angle), _) => (w - d).max(0.0) / angle.to_radians().tan(),
@@ -2577,10 +2588,10 @@ fn left_in_corners(
         let cross = e1[0] * e2[1] - e1[1] * e2[0];
         let turn = cross.abs().atan2(e1[0] * e2[0] + e1[1] * e2[1]);
         let convex = (cross > 0.0) == ccw;
-        // The wood is outside an inside edge's outline, inside an outside
+        // The material is outside an inside edge's outline, inside an outside
         // one's: a corner the bit cannot follow turns into it.
-        let into_wood = if side == Side::Inside { convex } else { !convex };
-        if !into_wood || turn < 10f64.to_radians() {
+        let into_material = if side == Side::Inside { convex } else { !convex };
+        if !into_material || turn < 10f64.to_radians() {
             continue;
         }
         let half = (w / (turn / 2.0).cos()).min(3.0 * w) + step;
@@ -2592,11 +2603,11 @@ fn left_in_corners(
                     continue;
                 }
                 let p = [gx as f64 * step, gy as f64 * step];
-                let wood = (side == Side::Inside) != region.contains(p);
-                if !wood {
+                let solid = (side == Side::Inside) != region.contains(p);
+                if !solid {
                     continue;
                 }
-                // Into the wood from each of the corner's two sides, as their
+                // Into the material from each of the corner's two sides, as their
                 // lines go on: the model's edge meets itself at the corner's
                 // mitre, each face on its side of it, where it is further
                 // from its side than from the other.
@@ -2604,7 +2615,7 @@ fn left_in_corners(
                     let e = [to[0] - from[0], to[1] - from[1]];
                     let l = e[0].hypot(e[1]).max(1e-12);
                     let left = (e[0] * (p[1] - from[1]) - e[1] * (p[0] - from[0])) / l;
-                    // The wood is on the left of a ring that goes round
+                    // The material is on the left of a ring that goes round
                     // counter-clockwise for an outside edge, on its right
                     // for an inside one.
                     if ccw == (side == Side::Inside) {
@@ -2614,7 +2625,7 @@ fn left_in_corners(
                     }
                 };
                 // Within the edge where it is within its width of both
-                // sides it is in the wood of, as a mitred band is.
+                // sides it is in the material of, as a mitred band is.
                 let sides: Vec<f64> = [into(a, v), into(v, b)].into_iter().filter(|d| *d >= 0.0).collect();
                 if sides.is_empty() || sides.iter().any(|d| *d >= w) {
                     continue;
@@ -2668,7 +2679,7 @@ fn bit_lift(bit: &EdgeBit, rho: f64) -> Option<f64> {
 /// planned once for each width. Nothing is left above a floor: the edge is
 /// shaped whole.
 ///
-/// The bit's tip runs below the foot of the edge, beside it, where the wood
+/// The bit's tip runs below the foot of the edge, beside it, where the material
 /// is to be gone already: never below the floor of the shape beside the
 /// edge, nor so near another part that the bit's body reaches it.
 fn chamfer_tied(
@@ -2911,7 +2922,7 @@ fn chamfer_tied(
             firsts.push("the part's outline".into());
         }
         if firsts.is_empty() {
-            firsts.push(format!("the wood beside shape {n}"));
+            firsts.push(format!("the material beside shape {n}"));
         }
         // The bit's body against the part's own walls: round each area the
         // bit runs in, the part stands up to the floor of the area round it,
@@ -2953,7 +2964,7 @@ fn chamfer_tied(
         }
         // And against everything of the part within the bit's reach, round
         // every place along every track, whatever area holds the track or
-        // none: what stands higher than the edge's top on its wood side, an
+        // none: what stands higher than the edge's top on its material side, an
         // island of the area its top is the floor of or what lies beyond
         // it, as well as what is beside the edge. The edge's own band is
         // what the bit shapes.
@@ -2969,8 +2980,8 @@ fn chamfer_tied(
                 .collect();
             hit = reaching(&tracks, |q: Point| {
                 let d = s.region.distance_to_boundary(q);
-                let wood = (side == Side::Inside) != s.region.contains(q);
-                if wood && d <= plan_width(s) + 0.05 {
+                let solid = (side == Side::Inside) != s.region.contains(q);
+                if solid && d <= plan_width(s) + 0.05 {
                     return None;
                 }
                 if !on_the_part(q) {
@@ -3040,7 +3051,7 @@ fn chamfer_tied(
             let (area, most) = left_in_corners(&s.region, side, &edge, &tracks, |rho| bit_lift(&shape_of_bit, rho));
             if area > SLIVER_AREA {
                 ctx.warnings.push(format!(
-                    "{} mm² of the {} of shape {n} is left in its corners, up to {} mm of wood: a round bit does not reach into a corner.",
+                    "{} mm² of the {} of shape {n} is left in its corners, up to {} mm of material: a round bit does not reach into a corner.",
                     num((area * 10.0).round() / 10.0),
                     if edge.radius.is_some() { "rounding" } else { "bevel" },
                     mm(most)
@@ -3088,7 +3099,7 @@ fn chamfer_tied(
         let first = match firsts.as_slice() {
             [one] => format!("{one} has"),
             [rest @ .., last] => format!("{} and {last} have", rest.join(", ")),
-            [] => "the wood beside the edges has".into(),
+            [] => "the material beside the edges has".into(),
         };
         let where_to = format!(
             "{} mm {} the outline of shape {}, {} mm deep",
@@ -3103,12 +3114,12 @@ fn chamfer_tied(
         );
         ctx.before.push(if rounding {
             format!(
-                "Run this after {first} been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the wood to be gone already. In uncut wood it cuts a groove as wide as the bit instead.",
+                "Run this after {first} been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the material to be gone already. In uncut material it cuts a groove as wide as the bit instead.",
                 num(corner)
             )
         } else {
             format!(
-                "Run this after {first} been cut. The V-bit's tip runs {where_to}, where it expects the wood to be gone already; in uncut wood it leaves a V-groove instead."
+                "Run this after {first} been cut. The V-bit's tip runs {where_to}, where it expects the material to be gone already; in uncut material it leaves a V-groove instead."
             )
         });
     }
@@ -3128,8 +3139,8 @@ fn chamfer_tied(
         }
     }
     // Beside each edge, room for the whole bit on its last track, down to
-    // its tip; and over the shape, where its wood begins below the surface:
-    // on the wood's side as far as the bevel and the bit's body over it
+    // its tip; and over the shape, where its material begins below the surface:
+    // on the material's side as far as the bevel and the bit's body over it
     // reach, which the bit comes down over on its first layers.
     let gone = runs
         .iter()
@@ -3166,14 +3177,14 @@ fn plan_width(s: &TiedShape) -> f64 {
 }
 
 /// How far beyond the edge of a plug an end mill this wide may clear when the
-/// plug is cut out of a larger board. The wood there is waste, and the cut
+/// plug is cut out of a larger board. The material there is waste, and the cut
 /// that frees the plug goes through it anyway.
 ///
 /// Half the tool is always enough to take the blank's corners. More is needed
 /// where the strip between the shapes and the edge is narrower than the tool:
 /// then the tool hangs over the edge by what it lacks, so that it clears the
 /// strip instead of leaving it to a smaller tool or the V-bit, and no sliver
-/// of wood is left standing along the edge.
+/// of material is left standing along the edge.
 fn edge_overrun(diameter: f64, strip: f64) -> f64 {
     (diameter - strip + 0.25).clamp(diameter / 2.0, diameter)
 }
@@ -3201,7 +3212,7 @@ impl<'a> Context<'a> {
     }
 
     /// Depth gained per mm of travel as an end mill ramps down into what
-    /// this file cuts: the stock, or the wood of the plug or insert.
+    /// this file cuts: the stock, or the material of the plug or insert.
     fn ramp_slope(&self) -> f64 {
         self.setup().ramp_slope_for(self.project, self.material)
     }
@@ -3213,7 +3224,7 @@ impl<'a> Context<'a> {
     }
 
     /// Looks up a tool for the step and checks it can do the work: right kind,
-    /// cutting settings for the wood, speed within the machine's range and
+    /// cutting settings for the material, speed within the machine's range and
     /// cutting edges long enough for the depth.
     fn tool(
         &mut self,
@@ -3331,7 +3342,7 @@ impl<'a> Context<'a> {
     ///
     /// `matters` is the part of `area` whose edges are walls. The rest is
     /// waste the tools run out over, as round a plug's blank: its edge is not
-    /// followed for its own sake, neither by a smaller tool after the wood a
+    /// followed for its own sake, neither by a smaller tool after the material a
     /// larger one left in its corners nor by the pass that finishes the walls.
     #[allow(clippy::too_many_arguments)]
     fn clear_in_order(
@@ -3394,7 +3405,7 @@ impl<'a> Context<'a> {
     /// in their order, and the tools used.
     ///
     /// A level that lies inside another starts on that one's floor: it is to
-    /// come after it, so that every tool finds the wood above it gone where
+    /// come after it, so that every tool finds the material above it gone where
     /// it goes down, as far as that tool or one before it reached in the
     /// level round it.
     fn clear_levels(
@@ -3554,12 +3565,12 @@ struct Level<'r> {
     matters: Option<&'r [Region]>,
     /// What a tool in the spindle already cut of it by other means.
     already: Vec<Region>,
-    /// How deep it starts, where the wood above is gone already, mm.
+    /// How deep it starts, where the material above is gone already, mm.
     start: f64,
     /// How deep its floor is, mm.
     depth: f64,
     /// Where the walls are to be finished, for a pocket that clears only
-    /// what is left: near the wood left, where this step roughs. Elsewhere an
+    /// what is left: near the material left, where this step roughs. Elsewhere an
     /// earlier step finished them. None for all of them.
     finish_near: Option<Vec<Region>>,
 }
@@ -3568,7 +3579,7 @@ struct Level<'r> {
 /// walls, `allowance` short of them.
 ///
 /// A level that lies inside another, starting on its floor, is not roughed
-/// where that one leaves wood on its wall for the finisher: that wood stands
+/// where that one leaves material on its wall for the finisher: that material stands
 /// above the level's start until the finisher, which comes after all the
 /// roughing, takes it, and a tool going down into the level there would go
 /// down through it. One level is cleared as it always was.
@@ -3643,7 +3654,7 @@ impl<'r> Clearing<'r> {
             }
             None => tracks.clone(),
         };
-        // Only near the wood left, where that is said.
+        // Only near the material left, where that is said.
         let (walls, pieces) = match &level.finish_near {
             Some(near) => tracks_within(&walls, near),
             None => (walls, Vec::new()),
@@ -3688,7 +3699,7 @@ impl<'r> Clearing<'r> {
     }
 }
 
-/// How far beyond the reach of the widest tool from the wood left a pocket
+/// How far beyond the reach of the widest tool from the material left a pocket
 /// that clears only what is left still finishes its walls, mm.
 const FINISH_NEAR_MARGIN: f64 = 0.5;
 
@@ -3830,7 +3841,7 @@ fn flat_fit(
     };
     let removed_area = area_outside(regions, &shapes.cuttable);
     let added_area = area_outside(&shapes.cuttable, regions);
-    // Overlap thinner than a hundredth is the rounding of curves, not wood.
+    // Overlap thinner than a hundredth is the rounding of curves, not material.
     let interference_area = area_outside(&offset(&shapes.insert, -0.01), &shapes.pocket);
 
     // Walk the insert's edge and measure to the pocket's wall.
@@ -3913,7 +3924,7 @@ fn flat_fit(
     }
     if interferes {
         ctx.warnings.push(format!(
-            "The insert overlaps the base board by {} mm²: it will not go in without trimming.",
+            "The insert overlaps the stock by {} mm²: it will not go in without trimming.",
             num((interference_area * 100.0).round() / 100.0)
         ));
     }
@@ -4116,7 +4127,7 @@ fn flat_insert<'a>(
         };
         [x, q[1] - (y0 - insert.margin)]
     };
-    // And back to the base board.
+    // And back to the stock.
     let unplace_point = |q: Point| -> Point {
         let x = if staged {
             x1 + insert.margin - q[0]
@@ -4401,7 +4412,7 @@ fn flat_insert<'a>(
 /// The insert of a flat inlay as one plug: the shapes, less the allowance,
 /// left standing on a shared backer in a blank that is otherwise cut down to
 /// a flat floor. Mirrored, because it is glued in face down; the backer then
-/// ends up `saw_gap` above the base board and is sawn or planed off.
+/// ends up `saw_gap` above the stock and is sawn or planed off.
 fn flat_backer(
     ctx: &mut Context,
     regions: &[Region],
@@ -4509,7 +4520,7 @@ fn flat_backer(
         "the plug's floor",
         false,
     );
-    // Wood left standing between two inserts would keep the plug out.
+    // Material left standing between two inserts would keep the plug out.
     let left: f64 = open(
         &difference(&blank, &standing)
             .iter()
@@ -4522,7 +4533,7 @@ fn flat_backer(
     .sum();
     if left > 0.5 {
         ctx.errors.push(format!(
-            "Some of the shapes are closer together than \"{}\" is wide ({} mm), so the wood between their inserts cannot be removed. Put them in separate inlays or use a smaller end mill.",
+            "Some of the shapes are closer together than \"{}\" is wide ({} mm), so the material between their inserts cannot be removed. Put them in separate inlays or use a smaller end mill.",
             smallest.name,
             num(smallest.diameter)
         ));
@@ -4560,8 +4571,8 @@ fn flat_backer(
     })
 }
 
-/// Wood thinner than twice this in the way of the cut that frees a plug is
-/// the rounding of curves, not wood, mm.
+/// Material thinner than twice this in the way of the cut that frees a plug is
+/// the rounding of curves, not material, mm.
 const CUT_OUT_SLIVER: f64 = 0.02;
 
 /// What a file's tabs do, one way for one tab and another for more: what
@@ -4735,7 +4746,7 @@ fn cut_piece_out(
         [border, border + height],
     ]);
     // Where the end mills cut a floor round the plug that takes in the whole
-    // width of this cut, it starts on that floor: the wood above is gone.
+    // width of this cut, it starts on that floor: the material above is gone.
     let start = cut
         .floor
         .as_ref()
@@ -4755,7 +4766,7 @@ fn cut_piece_out(
             open(&standing, CUT_OUT_SLIVER).is_empty().then_some(*floor)
         })
         .unwrap_or(0.0);
-    // A tab is no thicker than the wood the floor left under it.
+    // A tab is no thicker than the material the floor left under it.
     let tab_height = setup
         .tab_thickness_on(thickness)
         .min((thickness - start).max(0.0));
@@ -5021,7 +5032,7 @@ struct PlugShape {
 /// The plug of a V-carve task: the shapes mirrored, left standing in a blank
 /// that is otherwise cut down to a flat floor. Turned over, the shapes go
 /// `engagement` deep into the pocket and the floor ends up `saw_gap` above
-/// the base board.
+/// the stock.
 fn vcarve_plug_cut(
     ctx: &mut Context,
     regions: &[Region],
@@ -5167,7 +5178,7 @@ fn vcarve_plug_cut(
 pub const REST_NOT_KNOWN: &str =
     "The stock as it stands at this step's place in the list is not known here, so the whole of its shapes is cleared.";
 
-/// What it says of the wood it does not see, where an earlier step cut: what
+/// What it says of the material it does not see, where an earlier step cut: what
 /// is thinner than two cells of the stock's grid of `cell` mm.
 pub fn rest_thin(cell: f64) -> String {
     format!(
@@ -5191,10 +5202,10 @@ pub fn rest_nothing_left(cell: f64) -> String {
 /// those right through the stock last.
 ///
 /// One that clears only what is left, given the stock as it stands at its
-/// place in the list, sends the tools only where wood stands above each
+/// place in the list, sends the tools only where material stands above each
 /// band's floor (see [`crate::ops::rest`]), as a smaller tool goes only where
 /// a larger one of the same pocket did not, and starts each band no higher
-/// than the highest wood over it. Where an earlier step cut some of it to
+/// than the highest material over it. Where an earlier step cut some of it to
 /// the floor, the walls are not finished: that step finished its own, and
 /// what is left is cleared to the walls.
 fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Option<Cut> {
@@ -5304,7 +5315,7 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
     open_edges_warning(ctx, bands, smallest, &vec![smallest.diameter / 2.0; bands.len()]);
 
     // Only what is left: of each band, what an earlier step cut down to its
-    // floor already, and from how deep wood stands.
+    // floor already, and from how deep material stands.
     let rest = matches!(ctx.step.task, Task::Pocket { rest: true, .. });
     let mut owned: Vec<Band> = bands.to_vec();
     let mut already: Vec<Vec<Region>> = vec![Vec::new(); bands.len()];
@@ -5318,7 +5329,7 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
                 let mut nothing_left = true;
                 // Where a tool of it roughs, it leaves the allowance on the
                 // walls, which the finishing pass then takes: within the
-                // widest tool's width of the wood left. Elsewhere an earlier
+                // widest tool's width of the material left. Elsewhere an earlier
                 // step cut the walls, and they are not gone over again.
                 let widest = end_mills.iter().map(|(t, _)| t.diameter).fold(0.0, f64::max);
                 for ((band, already), near) in owned.iter_mut().zip(&mut already).zip(&mut finish_near) {
@@ -5329,14 +5340,14 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
                         continue;
                     }
                     nothing_left = false;
-                    // The passes above the highest wood left would go
-                    // through air: it starts on that wood. Of the wood any
+                    // The passes above the highest material left would go
+                    // through air: it starts on that material. Of the material any
                     // tool of it can reach: the smallest reaches wherever
                     // the others do, and what stands in corners no tool
                     // reaches is never cut.
                     let reach = open(&band.regions, smallest.diameter / 2.0);
                     if !found.gone.is_empty() {
-                        // Of the wood left, what a tool of it reaches by more
+                        // Of the material left, what a tool of it reaches by more
                         // than the grid's rounding: not what stands in
                         // corners no tool of it gets into.
                         let reached: Vec<Region> = offset(&reach, -2.0 * stock.cell)
@@ -5420,7 +5431,7 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
         .filter(|(over, _)| !over.is_empty())
         .map(|(over, start)| Gone::over(&offset(&over, 0.2), start))
         // For a pocket that clears only what is left, started on the highest
-        // wood left: down to there where its tools go, and no further, so
+        // material left: down to there where its tools go, and no further, so
         // that what stands in corners they do not reach stands in its file
         // run by itself.
         .chain(raised.iter().map(|(reach, start)| Gone::over(reach, *start)))
@@ -5496,21 +5507,21 @@ fn open_edges_warning(ctx: &mut Context, bands: &[Band], tool: &Tool, radii: &[f
             let warning = match run.short_of(radius) {
                 None => continue,
                 Some(Short::Written) if run.margin => format!(
-                    "The radius of \"{}\" is {} mm, and Clear round the part is only {} mm at shape {}, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.",
+                    "The radius of \"{}\" is {} mm, and Clear round the part is only {} mm at shape {}, the part's outline: the tool leaves material on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.",
                     tool.name,
                     num(radius),
                     num(run.open),
                     run.shape
                 ),
                 Some(Short::Written) => format!(
-                    "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one.",
+                    "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves material on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one.",
                     tool.name,
                     num(radius),
                     run.shape,
                     num(run.open)
                 ),
                 Some(Short::CutShort) => format!(
-                    "The radius of \"{}\" is {} mm, and the stock's edge or another part leaves shape {} less than that past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.",
+                    "The radius of \"{}\" is {} mm, and the stock's edge or another part leaves shape {} less than that past the part's open edges: the tool leaves material on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.",
                     tool.name,
                     num(radius),
                     run.shape
@@ -5721,7 +5732,7 @@ pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)>
     Some((rect, above))
 }
 
-/// How far glued-in wood stands above the surface within `rect` when the
+/// How far glued-in material stands above the surface within `rect` when the
 /// list has got to entry `index`, by the inlays' own numbers: the highest of
 /// the plugs and inserts glued in before it whose blanks reach into the
 /// rectangle, each as an earlier facing over it has left it.
@@ -5774,7 +5785,7 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
                     }
                 }
             }
-            // One whose tool stays inside its area leaves wood in its corners
+            // One whose tool stays inside its area leaves material in its corners
             // and beyond it: reasoned about without the stock, it is taken to
             // lower nothing, so that a later cut starts in the air, not in
             // what it left.
@@ -5795,7 +5806,7 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
                 );
                 for (_, blank, height) in &mut standing {
                     // One that starts below the surface takes off nothing
-                    // that stands above it: it expects that wood gone.
+                    // that stands above it: it expects that material gone.
                     if overlap(blank, &faced) && *start_depth <= 0.0 {
                         *height = height.min((-depth).max(0.0));
                     }
@@ -5848,7 +5859,7 @@ fn facing(
     let total = above + depth;
     if total <= 0.0 {
         ctx.errors.push(
-            "There is nothing to face: give the wood above the surface, a depth below it, or both."
+            "There is nothing to face: give the material above the surface, a depth below it, or both."
                 .into(),
         );
         return None;
@@ -5919,7 +5930,7 @@ fn facing(
         Pattern::Raster => raster_centres(&mut path, &where_to, &params, false, ctx.direction),
     };
     let mut moves = path.finish();
-    // Worked out as if the top of the standing wood were the surface: lift it there.
+    // Worked out as if the top of the standing material were the surface: lift it there.
     if above > 0.0 {
         for m in &mut moves {
             match m {
@@ -5972,7 +5983,7 @@ fn facing(
     }
     if stop == FacingStop::Inside && above > 0.0 {
         ctx.notes.push(
-            "The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."
+            "The material standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."
                 .into(),
         );
     }
@@ -6010,9 +6021,9 @@ fn facing(
 
 /// The pocket of an inlay worked out at the surface, lowered by `start` into
 /// a surface below it: every move but those at the travel height, which
-/// stays where it is. Its file alone is simulated with the wood above that
+/// stays where it is. Its file alone is simulated with the material above that
 /// surface gone over `blank`. A rapid comes down into it only where all the
-/// tool that is below the stock's surface is over `cleared`, where that wood
+/// tool that is below the stock's surface is over `cleared`, where that material
 /// is surely gone, give or take how far the path may lie off its track;
 /// elsewhere it stops at the plunge height above the surface, and the
 /// plunge feed that follows takes the tool on down.
@@ -6064,9 +6075,9 @@ fn reach_at(tool: &ToolProfile, height: f64) -> f64 {
 
 /// What of an inlay rests on the surface its pocket is cut into: the plug's
 /// blank, the rectangle around the shapes grown by its margin, or loose
-/// inserts, inside their pockets. The wood above must be gone over it.
+/// inserts, inside their pockets. The material above must be gone over it.
 ///
-/// Gives where the file alone is simulated with that wood gone, a little
+/// Gives where the file alone is simulated with that material gone, a little
 /// over for the grid the simulation runs on: the blank, or the pockets the
 /// tools cut, `pocket`, rounded inside corners and all. And where it is
 /// surely gone, for the tools to come down fast into: the blank, or the
@@ -6100,14 +6111,14 @@ fn inlay_blank(regions: &[Region], pocket: &[Region], task: &Task) -> (Vec<Regio
     (blank.clone(), blank)
 }
 
-/// How much wider than the tool the wood counted as gone above a start
+/// How much wider than the tool the material counted as gone above a start
 /// depth is, mm: on each side, as far as the file's path may lie off the
 /// track it was made from, by the arcs fitted to it, the points left out of
 /// it and the rounding of its places.
 const ROUNDING_ROOM: f64 = 2.0 * (ARC_FIT_TOLERANCE + THIN_TOLERANCE + 0.001);
 
 /// The tabs a step puts where they are wanted, by hand, or the stretches it
-/// keeps free of those worked out, as they sit on the base board, each with
+/// keeps free of those worked out, as they sit on the stock, each with
 /// the shape it is on and whether it is on one of the shape's holes.
 #[derive(Debug, Default)]
 struct Places {
@@ -6153,7 +6164,7 @@ impl Places {
     }
 
     /// Those on the shapes `ids`, in the coordinates `to` takes a point of
-    /// the base board to.
+    /// the stock to.
     fn on(&self, ids: &[u32], to: impl Fn(Point) -> Point) -> Placed {
         let mut out = Placed {
             by_hand: self.by_hand,
@@ -6318,7 +6329,7 @@ impl TabsSaid {
 }
 
 /// The tabs of a report, as [`TabLeft`]s, each point taken by `back` to the
-/// base board.
+/// stock.
 fn tabs_left(report: &ProfileReport, back: impl Fn(Point) -> Point) -> Vec<TabLeft> {
     report
         .tabs_lifted
@@ -6355,7 +6366,7 @@ fn halfway(line: &[Point]) -> Point {
 
 /// A contour: an end mill or a V-bit taken along the outlines of the shapes, outside
 /// them, inside them or on them, down to the step's depth or right through
-/// the stock. Band by band, each from its start, where the wood above is
+/// the stock. Band by band, each from its start, where the material above is
 /// gone already, to its depth, on its side: the shallowest first, those
 /// right through the stock last, with one tool. The open lines go with the
 /// last band, which is the only one of a step on drawn shapes.
@@ -6639,7 +6650,7 @@ fn contour(
                 // The file alone is simulated with that much gone: said, since
                 // a pocket narrower than the cone would be cut into by it.
                 let said = format!(
-                    "Make sure the wood above the start is gone at least {} mm wide along the line: \"{}\" is that wide at the surface.",
+                    "Make sure the material above the start is gone at least {} mm wide along the line: \"{}\" is that wide at the surface.",
                     num((body * 100.0).ceil() / 100.0),
                     tool.name
                 );
@@ -6705,7 +6716,7 @@ fn contour(
         } else {
             setup.tab_thickness.min((depth - start) / 2.0)
         };
-        // Cutting down a little further from the wood that stays leaves its edge
+        // Cutting down a little further from the material that stays leaves its edge
         // for one clean pass. Not where that would close the way between two
         // shapes, or leave the tool no room inside one.
         let further: Option<Vec<Vec<Region>>> = match band.side {
@@ -6768,7 +6779,7 @@ fn contour(
         tabs_at.extend(report.tabs_at);
         // Where the tool runs, down to where it starts. A hair wider than
         // the tool: the file's places are rounded to a thousandth, and a
-        // cell on the very edge would else be wood under a rapid move.
+        // cell on the very edge would else be material under a rapid move.
         if start > 0.0 {
             let strips = Gone {
                 strips: its
@@ -6818,7 +6829,7 @@ fn contour(
             // With tabs, what is cut round without one all the same: the
             // waste in a hole, an island, a part too small for tabs. A line
             // frees nothing by itself, but one that crosses itself, another
-            // line or an outline closes round wood.
+            // line or an outline closes round material.
             let rings: Vec<Vec<Point>> = bands
                 .iter()
                 .zip(&tracks)
@@ -7011,7 +7022,7 @@ fn some_of(n: usize, all: usize, one: &str, many: &str) -> String {
 /// How a drilling's holes are made, beside its depth and its tool.
 #[derive(Debug, Clone, Copy)]
 struct Drilling {
-    /// How deep the holes start, where the wood above is gone already.
+    /// How deep the holes start, where the material above is gone already.
     start: f64,
     /// Right through the stock.
     through: bool,
@@ -7024,7 +7035,7 @@ struct Drilling {
 /// A drilling: a drill taken straight down at the centre of each shape, to
 /// the step's depth or right through the stock, in pecks of the cutting
 /// row's depth per pass with a lift out of the hole between them, and a
-/// wait there when asked for. The holes start `start` deep, where the wood
+/// wait there when asked for. The holes start `start` deep, where the material
 /// above is gone already. A flat end mill may stand in for the drill: it
 /// has no point, and leaves a flat floor.
 fn drill(
@@ -7061,14 +7072,14 @@ fn drill(
     } else {
         asked
     };
-    // What the cutting edges have to reach. A drill's only meet the wood it
+    // What the cutting edges have to reach. A drill's only meet the material it
     // drills. In holes that start below the surface that is taken from
     // where it starts to feed, the plunge height above the start, and not
-    // from the start itself: wood left standing higher than that is run
+    // from the start itself: material left standing higher than that is run
     // into at full speed, which the simulation of the stock reports, but
-    // wood standing lower is drilled without a word. The build's check is
+    // material standing lower is drilled without a word. The build's check is
     // the only one for it: the simulation sees a hole the drill's own pecks
-    // have opened, and no wood above its cutting edges. An end mill's are
+    // have opened, and no material above its cutting edges. An end mill's are
     // held to the whole depth, as in any other cut.
     let feeds_from = (start - setup.plunge_clearance).max(0.0);
     let reach = if mill { bottom } else { bottom - feeds_from };
@@ -7252,7 +7263,7 @@ fn drill(
     // Above its cutting edges a drill is as wide as its shank from the
     // shoulder up: in a hole that starts below the surface that part may
     // come below the surface too, where only the user knows how wide the
-    // wood is gone.
+    // material is gone.
     let neck = tool.shoulder_length.or(tool.flute_length);
     if let Some(neck) = neck.filter(|neck| !mill && bottom > *neck) {
         if tool.shank_diameter > tool.diameter + 1e-9 {
@@ -7269,7 +7280,7 @@ fn drill(
                 return None;
             }
             ctx.before.push(format!(
-                "Make sure the wood above the start is gone at least {} mm wide over each hole: the shank of \"{}\", that wide, comes {} mm below the surface.",
+                "Make sure the material above the start is gone at least {} mm wide over each hole: the shank of \"{}\", that wide, comes {} mm below the surface.",
                 num(tool.shank_diameter),
                 tool.name,
                 cents(bottom - neck)
@@ -7379,7 +7390,7 @@ pub fn chamfer_plan(project: &Project, step_id: &str) -> Option<Result<EdgePlan,
 }
 
 /// A V-bit of the list with the same angle that would cut a bevel this wide
-/// from one track, on its row for the step's wood.
+/// from one track, on its row for the step's material.
 fn one_track_bit<'a>(
     ctx: &Context<'a>,
     like: &Tool,
@@ -7398,10 +7409,10 @@ fn one_track_bit<'a>(
 }
 
 /// A chamfer or a rounded edge: a V-bit or a corner-rounding bit taken along
-/// the outlines of the shapes, on the side where the wood has been cut away,
+/// the outlines of the shapes, on the side where the material has been cut away,
 /// so that it shapes the top edge. The passes are planned in a section
 /// through the edge (`ops::chamfer`). The edge lies `start` deep, where the
-/// wood above it is gone already, as on the floor of a pocket.
+/// material above it is gone already, as on the floor of a pocket.
 fn chamfer(
     ctx: &mut Context,
     regions: &[Region],
@@ -7493,12 +7504,12 @@ fn chamfer(
     );
     ctx.before.push(if rounding {
         format!(
-            "Run this after the edge has been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the wood to be gone already. In uncut wood it cuts a groove as wide as the bit instead.",
+            "Run this after the edge has been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the material to be gone already. In uncut material it cuts a groove as wide as the bit instead.",
             num(depth)
         )
     } else {
         format!(
-            "Run this after the edge has been cut. The V-bit's tip runs {where_to}, where it expects the wood to be gone already; in uncut wood it leaves a V-groove instead."
+            "Run this after the edge has been cut. The V-bit's tip runs {where_to}, where it expects the material to be gone already; in uncut material it leaves a V-groove instead."
         )
     });
     if plan.layers > 1 {
@@ -7523,12 +7534,12 @@ fn chamfer(
         pocket: regions.to_vec(),
         // Room for the whole bit beside the edge on its last track, and a
         // little over for the grid the simulation runs on. Below the
-        // surface, the wood above the edge is gone on its other side too.
+        // surface, the material above the edge is gone on its other side too.
         gone: Some({
             let body = edge_bit(bit).map_or(bit.diameter / 2.0, |b| b.body_radius());
             let beside = Gone::beside(regions, side, last.aside + body + 0.2, bottom);
             // The shapes, and as far round them as the bit reaches: strips
-            // would leave the sharp inside corners of the wood that stays.
+            // would leave the sharp inside corners of the material that stays.
             if start > 0.0 {
                 let reach = if side == Side::Inside {
                     body + 0.2
@@ -7582,12 +7593,12 @@ pub fn build_combined(project: &Project, step_ids: &[String]) -> Result<Built, V
     let mut built = join(project, &borrowed, first, &what)?.built;
 
     let mut before: Vec<String> = Vec::new();
-    // Wood standing above the surface is only allowed for by the step that faces it off.
+    // Material standing above the surface is only allowed for by the step that faces it off.
     for (i, id) in step_ids.iter().enumerate().skip(1) {
         if let Some((_, above)) = facing_start(project, id) {
             if above > 0.0 {
                 before.push(format!(
-                    "Make sure nothing stands in the way of {2} before \"{0}\", or put the facing first: it faces off {1} mm of wood standing above the surface, but {2} {3} as if the surface were clear.",
+                    "Make sure nothing stands in the way of {2} before \"{0}\", or put the facing first: it faces off {1} mm of material standing above the surface, but {2} {3} as if the surface were clear.",
                     name_of(id),
                     num(above),
                     if i == 1 { "the step" } else { "the steps" },
@@ -7734,7 +7745,7 @@ pub fn join(
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
     let mut program = Program {
         name: format!("{} - {label} - {}", project.name, names.join(", ")),
-        origin: Some(project.base.origin.describe()),
+        origin: Some(project.base.origin.describe(false)),
         tools,
         safe_z: parts
             .iter()
@@ -7766,10 +7777,10 @@ pub fn join(
     let mut warnings: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     // Said once for the whole file, not for each of its parts.
-    let once: Vec<String> = origin_before(project, thickness)
+    let once: Vec<String> = origin_before(project, thickness, false)
         .into_iter()
-        .chain(origin_probe_before(project))
-        .chain(exact_board_before(project, width, height))
+        .chain(origin_probe_before(project, false))
+        .chain(exact_board_before(project, width, height, false))
         .collect();
     let mut said: Vec<String> = Vec::new();
     for (name, built) in parts {
@@ -7788,9 +7799,9 @@ pub fn join(
     // The thickness always, with Z0 on the bed; the size where a part asked for it.
     said.sort_by_key(|w| once.iter().position(|o| o == w));
     before.extend(said);
-    for item in origin_before(project, thickness)
+    for item in origin_before(project, thickness, false)
         .into_iter()
-        .chain(origin_probe_before(project))
+        .chain(origin_probe_before(project, false))
     {
         if !before.contains(&item) {
             before.push(item);
@@ -7870,7 +7881,7 @@ pub struct Preview {
     pub built: Built,
 }
 
-/// Builds a step's pocket file and simulates that file on the base board.
+/// Builds a step's pocket file and simulates that file on the stock.
 pub fn preview_pocket(project: &Project, step_id: &str) -> Result<Preview, Vec<String>> {
     preview(project, step_id, Part::Pocket)
 }
@@ -7923,14 +7934,14 @@ fn simulated(built: Built) -> Preview {
     if let Some(gone) = &built.gone {
         gone.clear(&mut map);
     }
-    // The wood before the file runs, where it goes down to the board's
+    // The material before the file runs, where it goes down to the board's
     // bottom: what it cuts free is looked for only then.
     let segments = &built.interpreted.segments;
-    let before = sim::reaches_bottom(segments, thickness).then(|| map.wood(thickness));
+    let before = sim::reaches_bottom(segments, thickness).then(|| map.material(thickness));
     // Simulate what the file says, read back from its text.
     let problems = sim::simulate_onto(&mut map, &built.interpreted, &tools, thickness + through);
     let checks = before
-        .map(|before| sim::cut_free(&before, &map.wood(thickness), map.nx, map.cell))
+        .map(|before| sim::cut_free(&before, &map.material(thickness), map.nx, map.cell))
         .and_then(|freed| sim::cut_free_check(&freed, built.part == Part::Plug))
         .into_iter()
         .collect();
@@ -8015,7 +8026,7 @@ pub fn fit_of(
         ..fit_settings(project, step_id)?
     };
     let frame = plug.built.frame.ok_or_else(|| {
-        vec!["Internal error: the plug has no position on the base board.".to_string()]
+        vec!["Internal error: the plug has no position on the stock.".to_string()]
     })?;
     // A plug cut out of a larger board is only what lies inside the cut: the
     // rest of that board is not there when the plug goes in.
@@ -8055,7 +8066,7 @@ pub fn fit_of(
         None => &plug.map,
     };
     analysis::fit(pocket_map, plug_map, frame, &settings)
-        .ok_or_else(|| vec!["The plug does not lie over the base board at all.".to_string()])
+        .ok_or_else(|| vec!["The plug does not lie over the stock at all.".to_string()])
 }
 
 fn num(v: f64) -> String {
@@ -8236,7 +8247,7 @@ pub(crate) mod tests {
     fn builds_a_file_that_obeys_the_firmware_rules_and_reads_back() {
         let built = build_pocket(&project(), "j").unwrap();
         assert_eq!(built.file_name, "Test-board-01-Flat-inlay-1-pocket.cnc");
-        assert!(built.gcode.starts_with("(Test board - Flat inlay 1 - pocket)\n(T1  D3.175x22 1F Downcut  D=3.175 CR=0 SD=3.175 FL=22 - flat end mill)\n(Z0 = top of the board, X0 Y0 = left bottom corner of the board)\nG90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\n"));
+        assert!(built.gcode.starts_with("(Test board - Flat inlay 1 - pocket)\n(T1  D3.175x22 1F Downcut  D=3.175 CR=0 SD=3.175 FL=22 - flat end mill)\n(Z0 = top of the stock, X0 Y0 = left bottom corner of the stock)\nG90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\n"));
         assert!(built.gcode.ends_with("M5\nG28\nM30\n"));
         assert_eq!(carvera::lint(&built.gcode), Vec::<String>::new());
         assert_eq!(built.stats.tools, ["Ø3.175×22 1F Downcut"]);
@@ -9158,7 +9169,7 @@ pub(crate) mod tests {
         let tabs = |b: &Built| b.gcode.matches("Z-2.500").count();
         assert!(tabs(built) > tabs(&usual), "closer tabs, more of them");
 
-        // The pocket: rapid descents stop 2 mm above the wood.
+        // The pocket: rapid descents stop 2 mm above the material.
         let pocket = preview(&p, "j", Part::Pocket).unwrap();
         assert_eq!(pocket.problems, vec![]);
         assert!(
@@ -9253,7 +9264,7 @@ pub(crate) mod tests {
         // strip along it is left to the V-bit.
         let plain = build(&narrow(false), "j", Part::Plug).unwrap();
         // Cut out of a larger board, the end mill takes the strip, hanging
-        // over the edge into wood that is waste.
+        // over the edge into material that is waste.
         let p = narrow(true);
         let cut = preview(&p, "j", Part::Plug).unwrap();
         assert_eq!(cut.problems, vec![]);
@@ -9389,7 +9400,7 @@ pub(crate) mod tests {
             1
         );
 
-        // It must be an end mill, in the project, with settings for the wood
+        // It must be an end mill, in the project, with settings for the material
         // and a speed the spindle reaches.
         p.steps[0].cut_out_tool_id = Some("t-vbit".into());
         assert!(reasons(&p).contains("is not an end mill to cut the plug out"));
@@ -9604,7 +9615,7 @@ pub(crate) mod tests {
         assert_eq!(insert.flat_fit, usual.flat_fit);
 
         // Simulated: the inserts stand untouched; all round them, the L's
-        // inward corner included, the wood is gone as deep as the end that
+        // inward corner included, the material is gone as deep as the end that
         // goes into the pocket; in that corner it is gone no deeper, as the
         // long tool does not fit there; and elsewhere it is cut through.
         let map = &cut.map;
@@ -9624,7 +9635,7 @@ pub(crate) mod tests {
                     kept += 1;
                 }
                 if !inside && edge > map.cell && edge < 1.0 {
-                    assert!(z < -2.5 + 1e-3, "wood left beside the insert at {q:?}: {z}");
+                    assert!(z < -2.5 + 1e-3, "material left beside the insert at {q:?}: {z}");
                     if (z + 2.5).abs() < 1e-3 {
                         fitted += 1;
                     }
@@ -9982,11 +9993,11 @@ pub(crate) mod tests {
     fn a_version_8_project_builds_as_it_did() {
         let mut old = crate::project::project_from_file_json(include_str!("../tests/fixtures/project-v8.json")).unwrap();
         assert!(!old.setup.ramp_by_material);
-        // Rows for every wood each tool cuts, so that every file is made.
+        // Rows for every material each tool cuts, so that every file is made.
         for tool in &mut old.tools {
-            for wood in [Material::HARDWOOD, Material::SOFTWOOD] {
-                if tool.cutting_for(&wood).is_none() {
-                    tool.cutting.push(CuttingSettings::new(wood, 12000, 600.0, 90.0, 1.27, 0.62));
+            for material in [Material::HARDWOOD, Material::SOFTWOOD] {
+                if tool.cutting_for(&material).is_none() {
+                    tool.cutting.push(CuttingSettings::new(material, 12000, 600.0, 90.0, 1.27, 0.62));
                 }
             }
         }
@@ -10283,7 +10294,7 @@ pub(crate) mod tests {
                 at(x, y)
             );
         }
-        // Standing wood is the insert, exactly: the same area as the loose inserts.
+        // Standing material is the insert, exactly: the same area as the loose inserts.
         let standing = map.z.iter().filter(|z| **z > -0.01).count() as f64 * map.cell * map.cell;
         let loose = build(&project(), "j", Part::Plug).unwrap();
         let wanted: f64 = loose.pocket.iter().map(|r| r.area()).sum();
@@ -10412,7 +10423,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_backer_plug_says_when_wood_would_be_left_between_shapes() {
+    fn a_backer_plug_says_when_material_would_be_left_between_shapes() {
         // Rectangle and L are 5 mm apart: no room for a 6 mm tool.
         let mut p = backer_project();
         p.tools[0].diameter = 6.0;
@@ -10420,7 +10431,7 @@ pub(crate) mod tests {
             *insert_margin = 10.0;
         }
         let reasons = build(&p, "j", Part::Plug).unwrap_err().join(" | ");
-        assert!(reasons.contains("wood between their inserts"), "{reasons}");
+        assert!(reasons.contains("material between their inserts"), "{reasons}");
 
         // A board too thin to leave a backer.
         let mut p = backer_project();
@@ -10566,7 +10577,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_step_in_another_material_uses_its_rows_and_says_it_is_unproven() {
+    fn a_step_in_another_material_uses_its_rows_and_builds_without_a_warning_of_it_being_unproven() {
         let mut p = op_project(Task::Pocket {
             start_depth: 0.0,
             pattern: Pattern::Offset,
@@ -10586,10 +10597,9 @@ pub(crate) mod tests {
         p.tools[0].cutting.push(row);
         let built = build(&p, "j", Part::Pocket).unwrap();
         assert!(built.gcode.contains("F180") && !built.gcode.contains("F600"));
-        assert!(built
-            .before
-            .iter()
-            .any(|w| w.contains("cut in aluminum") && w.contains("only been proven in wood")));
+        // Cut in a material other than the woods, it carries no warning that
+        // the toolpaths are unproven there.
+        assert!(!built.before.iter().chain(&built.warnings).any(|w| w.contains("proven") || w.contains("test piece")), "{:?} {:?}", built.before, built.warnings);
     }
 
     /// The stock's material is for what is cut in the stock; an inlay's own
@@ -10604,7 +10614,7 @@ pub(crate) mod tests {
             errors[0].contains("no cutting settings for softwood"),
             "{errors:?}"
         );
-        // An operation has no wood of its own.
+        // An operation has no material of its own.
         let mut op = op_project(Task::Pocket {
             pattern: Pattern::Offset,
             direction: PassDirection::Longer,
@@ -10719,7 +10729,7 @@ pub(crate) mod tests {
         let bottom = cuts.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
         assert!(top > 1.0, "nothing is cut above the surface: {top}");
         assert!((bottom + 0.5).abs() < 1e-9);
-        // Travel is above the wood that stands on the surface.
+        // Travel is above the material that stands on the surface.
         let travel = preview
             .built
             .interpreted
@@ -10782,7 +10792,7 @@ pub(crate) mod tests {
         let lowest = heights.iter().copied().fold(f64::INFINITY, f64::min);
         let highest = heights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         assert!((lowest - 0.4).abs() < 1e-9, "ends at {lowest}");
-        // The plunge begins its feed 1 mm above the wood.
+        // The plunge begins its feed 1 mm above the material.
         assert!(highest <= 4.0 + 1e-9, "starts at {highest}");
         assert!(built
             .notes
@@ -10832,7 +10842,7 @@ pub(crate) mod tests {
             for q in cuts {
                 let xy = [q[0], q[1]];
                 let edge = shape.distance_to_boundary(xy);
-                // On its track, or 0.1 mm further from the wood that stays
+                // On its track, or 0.1 mm further from the material that stays
                 // while cutting down, before the edge is finished.
                 assert!(
                     (edge - away).abs() < 0.01 || (away > 0.0 && (edge - away - 0.1).abs() < 0.01),
@@ -10990,11 +11000,11 @@ pub(crate) mod tests {
         let cuts = cuts(&preview.built);
         let lowest = cuts.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
         assert!((lowest + 3.0).abs() < 1e-9, "{lowest}");
-        // The file says how wide the wood above has to be gone: the cone
+        // The file says how wide the material above has to be gone: the cone
         // at the surface, 3 mm above its 0.1 mm tip at 30° a side.
         assert_eq!(
             preview.built.before,
-            ["Make sure the wood above the start is gone at least 3.57 mm wide along the line: \"60° V-groove Ø12 S6\" is that wide at the surface."]
+            ["Make sure the material above the start is gone at least 3.57 mm wide along the line: \"60° V-groove Ø12 S6\" is that wide at the surface."]
         );
         // No wider than the bit itself.
         let mut narrow = p.clone();
@@ -11150,7 +11160,7 @@ pub(crate) mod tests {
             .map(|s| (s.to[0].round() as i64, (s.to[2] * 1000.0).round() as i64))
             .collect();
         assert_eq!(ends, [(32, -600), (8, -1200), (32, -1800), (8, -2400), (32, -3000)]);
-        // The tool goes down along the line, not straight into the wood.
+        // The tool goes down along the line, not straight into the material.
         let descents: Vec<_> = preview
             .built
             .interpreted
@@ -11239,7 +11249,7 @@ pub(crate) mod tests {
         let alone = preview(&p, "j", Part::Pocket).unwrap();
         assert!(cuts_of(&alone).iter().all(|q| (rectangle().distance_to_boundary([q[0], q[1]]) - 1.5875).abs() < 0.11));
 
-        // Below the surface the file alone is simulated with the wood over
+        // Below the surface the file alone is simulated with the material over
         // the line gone, as over an outline.
         let mut lowered = line_contour(Some(5.0), 3.0, false, "t-endmill");
         lowered.base.thickness = 8.0;
@@ -11366,7 +11376,7 @@ pub(crate) mod tests {
         let length = |p: &Project| build(p, "j", Part::Pocket).unwrap().stats.cutting_length;
         for (depth, tabs, bottom) in [(Some(5.0), false, 5.0), (None, true, 8.2)] {
             let p = contour(3.0, depth, tabs);
-            // The file alone is simulated with the wood above the start gone
+            // The file alone is simulated with the material above the start gone
             // where the tool runs: it comes down there fast, and that is no fault.
             let preview = preview(&p, "j", Part::Pocket).unwrap();
             assert_eq!(preview.problems, [], "{depth:?}");
@@ -11415,7 +11425,7 @@ pub(crate) mod tests {
             p
         };
         let p = pocket(3.0);
-        // Its file alone is simulated with the wood above the start gone
+        // Its file alone is simulated with the material above the start gone
         // over the shapes.
         let preview = preview(&p, "j", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
@@ -11460,7 +11470,7 @@ pub(crate) mod tests {
             p
         };
         let p = facing(2.5, 0.0);
-        // Its file alone is simulated with the wood above the start gone
+        // Its file alone is simulated with the material above the start gone
         // over the area.
         let preview = preview(&p, "j", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
@@ -11478,7 +11488,7 @@ pub(crate) mod tests {
         let length = |p: &Project| build(p, "j", Part::Pocket).unwrap().stats.cutting_length;
         assert!(length(&p) < length(&facing(0.0, 0.0)));
 
-        // It has to start above where it ends, and not on wood above the surface too.
+        // It has to start above where it ends, and not on material above the surface too.
         let reasons = |p: &Project| build(p, "j", Part::Pocket).unwrap_err().join(" | ");
         assert!(reasons(&facing(4.0, 0.0)).contains("starts 4 mm deep"));
         assert!(reasons(&facing(1.0, 2.0)).contains("not both"));
@@ -11549,7 +11559,7 @@ pub(crate) mod tests {
             assert!((b - wanted).abs() < 1e-9, "{a} -> {b}");
         }
 
-        // Its file alone is simulated with the wood above gone over the
+        // Its file alone is simulated with the material above gone over the
         // plug's blank, and the plug fits it as it fits one at the surface.
         let check = check_fit(&lowered, "j").unwrap();
         assert_eq!(check.pocket.problems, []);
@@ -11638,11 +11648,11 @@ pub(crate) mod tests {
             p
         };
         assert_eq!(preview(&at(0.0), "j", Part::Pocket).unwrap().problems, []);
-        // Its file alone is simulated with the wood above gone over the
+        // Its file alone is simulated with the material above gone over the
         // pocket it cuts, rounded corners and all.
         let lowered = preview(&at(2.5), "j", Part::Pocket).unwrap();
         assert_eq!(lowered.problems, []);
-        // Were the wood above gone over the drawing only, as an earlier
+        // Were the material above gone over the drawing only, as an earlier
         // pocket with sharp inside corners leaves it, no rapid goes into
         // what stands.
         let mut built = lowered.built.clone();
@@ -11694,7 +11704,7 @@ pub(crate) mod tests {
         };
         for side in [Side::Outside, Side::Inside] {
             let p = chamfer(4.0, side);
-            // Its file alone is simulated with the wood above the edge gone
+            // Its file alone is simulated with the material above the edge gone
             // on both sides of it.
             let preview = preview(&p, "j", Part::Pocket).unwrap();
             assert_eq!(preview.problems, [], "{side:?}");
@@ -11896,7 +11906,7 @@ pub(crate) mod tests {
         assert_eq!(tape(&tabbed_through(Side::Outside)), None);
         // The waste in its hole, cut outside, and the island in it, cut
         // inside, are cut round without one: the waste wider than the tool
-        // twice over, the island narrow enough to leave the wood round it
+        // twice over, the island narrow enough to leave the material round it
         // whole, and held.
         for (side, width) in [(Side::Outside, 10.0), (Side::Inside, 4.0)] {
             let mut p = tabbed_through(side);
@@ -12040,7 +12050,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tab_put_on_a_hole_stands_on_the_cut_round_it() {
         // The hole's first edge is its left side, its middle (20 - w / 2,
-        // 15). Cut inside, a narrow hole, so that the wood round it stays
+        // 15). Cut inside, a narrow hole, so that the material round it stays
         // whole between the two cuts.
         let on_outline = |t: &TabLeft| (t.at[0] - 20.0).abs() < 0.5 && (t.at[1] - 5.0).abs() < 2.5;
         for (side, width) in [(Side::Outside, 10.0), (Side::Inside, 4.0)] {
@@ -12389,7 +12399,7 @@ pub(crate) mod tests {
         let mut widths = Vec::new();
         for y in [centre[1], 5.0 - 0.06, 5.0 - 2.0 * r + 0.06] {
             assert!((span_across(outline, y) - width_at(y)).abs() < 0.02, "{y}: {}", span_across(outline, y));
-            // The row of cells there: wood standing above the board's bottom.
+            // The row of cells there: material standing above the board's bottom.
             let iy = (y / map.cell) as usize;
             let yc = map.centre(0, iy)[1];
             let ix = (20.0 / map.cell) as usize;
@@ -12659,7 +12669,7 @@ pub(crate) mod tests {
 
     /// The inserts of a flat inlay take their placed tabs on their own
     /// board, mirrored where they are cut to go in face down, and the page
-    /// is told them where they sit on the base board. If this fails, an
+    /// is told them where they sit on the stock. If this fails, an
     /// insert cut mirrored has its tab on the wrong side.
     #[test]
     fn an_inserts_placed_tab_is_where_it_was_put_also_cut_mirrored() {
@@ -12954,9 +12964,9 @@ pub(crate) mod tests {
             p.base.thickness = p.base.thickness.max(15.0);
             let shape = if width > 3.0 {
                 // Flutes shorter than the tip goes: the layers keep the
-                // wood off the bit above them, and the simulation agrees.
+                // material off the bit above them, and the simulation agrees.
                 // The shape fills the stock, so that beside its edge the
-                // wood is gone, as a chamfer needs.
+                // material is gone, as a chamfer needs.
                 p.tools[1].flute_length = Some(5.0);
                 let design = p.design.as_mut().unwrap();
                 let whole = vec![[0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [0.0, 40.0]];
@@ -12980,7 +12990,7 @@ pub(crate) mod tests {
                     if !(q[0] > 12.0 && q[0] < 28.0) {
                         continue;
                     }
-                    // On the side of the outline where the wood stays.
+                    // On the side of the outline where the material stays.
                     if shape.contains(q) != (side == Side::Outside) {
                         continue;
                     }
@@ -13002,7 +13012,7 @@ pub(crate) mod tests {
     fn a_chamfers_own_file_is_simulated_with_the_edge_already_cut() {
         // A small 90° bit whose flank is 1.54 mm high bevels 2 mm in layers,
         // its tip 2.2 mm deep beside the edge. That is no fault where the
-        // wood beside the edge is gone, as the file expects.
+        // material beside the edge is gone, as the file expects.
         for side in [Side::Outside, Side::Inside] {
             let mut p = op_project(Task::Chamfer {
                 start_depth: 0.0,
@@ -13017,7 +13027,7 @@ pub(crate) mod tests {
             let preview = preview(&p, "j", Part::Pocket).unwrap();
             assert!(preview.built.notes.iter().any(|w| w.contains("layers")));
             assert_eq!(preview.problems, [], "{side:?}");
-            // The bevel is cut, and the wood beyond it is left alone.
+            // The bevel is cut, and the material beyond it is left alone.
             let shape = rectangle();
             let map = &preview.map;
             let mut checked = 0;
@@ -13040,7 +13050,7 @@ pub(crate) mod tests {
             }
             assert!(checked > 1000);
 
-            // In uncut wood the bit's body would run through it, and that is said.
+            // In uncut material the bit's body would run through it, and that is said.
             let built = &preview.built;
             let tools = built
                 .program
@@ -13232,7 +13242,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_file_warns_when_wood_above_the_surface_is_faced_after_other_steps() {
+    fn a_file_warns_when_material_above_the_surface_is_faced_after_other_steps() {
         let mut p = three_ops();
         p.steps[2].task = Task::Facing {
             start_depth: 0.0,
@@ -13250,7 +13260,7 @@ pub(crate) mod tests {
         let ids = vec!["j".to_string(), "v".to_string()];
         let built = build_combined(&p, &ids).unwrap();
         assert!(built.before[0].contains("standing above the surface"));
-        // The end mill stays in, and crosses to the facing above that wood.
+        // The end mill stays in, and crosses to the facing above that material.
         assert_eq!(built.interpreted.tool_changes, [1]);
         let reversed = build_combined(&p, &["v".to_string(), "j".to_string()]).unwrap();
         assert!(!reversed
@@ -13431,7 +13441,7 @@ pub(crate) mod tests {
         assert_eq!((x2, y2), (x, y));
         let (x, y, across) = pocket(PassDirection::Y);
         assert!(y > 2.0 * x, "along Y: {x} along X, {y} along Y");
-        // Either way the same wood is gone.
+        // Either way the same material is gone.
         let (worst, share) = compare(&longer, &across, 0.05);
         assert!(
             share < 0.002,
@@ -13486,7 +13496,7 @@ pub(crate) mod tests {
         };
         let (p, usual) = chamfer(DEFAULT_TIP_CLEARANCE);
         let (wide, far) = chamfer(1.0);
-        // The bevel on the wood that stays is the same.
+        // The bevel on the material that stays is the same.
         let shape = rectangle();
         for iy in 0..usual.ny {
             for ix in 0..usual.nx {
@@ -13686,7 +13696,7 @@ pub(crate) mod tests {
                 assert!(b.before.iter().all(|line| !line.contains("clamps")), "{:?}", b.before);
             }
         }
-        // In the floor of another, the wood above is taken as gone as far as
+        // In the floor of another, the material above is taken as gone as far as
         // the tool reaches, wherever it stops: the simulation finds the floor flat.
         for (stop, past) in [(FacingStop::Inside, 0.0), (FacingStop::Edge, 0.0), (FacingStop::Past, 1.0)] {
             let mut p = stopping(stop, past, Pattern::Offset, 0.0);
@@ -13805,9 +13815,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_facing_inside_over_wood_standing_above_says_what_it_leaves() {
+    fn a_facing_inside_over_material_standing_above_says_what_it_leaves() {
         let built = build(&stopping(FacingStop::Inside, 0.0, Pattern::Raster, 3.0), "j", Part::Pocket).unwrap();
-        assert!(built.notes.iter().any(|n| n == "The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."), "{:?}", built.notes);
+        assert!(built.notes.iter().any(|n| n == "The material standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."), "{:?}", built.notes);
         for stop in [FacingStop::Edge, FacingStop::Past] {
             let built = build(&stopping(stop, 1.0, Pattern::Raster, 3.0), "j", Part::Pocket).unwrap();
             assert!(!built.notes.iter().any(|n| n.contains("is left in the corners")));
@@ -14245,7 +14255,7 @@ pub(crate) mod tests {
     #[test]
     fn a_drilling_can_start_below_the_surface() {
         let p = drill_project(Some(6.0), 3.0);
-        // Its file alone is simulated with the wood above the start gone
+        // Its file alone is simulated with the material above the start gone
         // over each hole: the drill comes down there fast.
         let preview = preview(&p, "j", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
@@ -14651,7 +14661,7 @@ pub(crate) mod tests {
         };
         let p = deep(Some(9.0), 6.0, 5.0);
         let preview = preview(&p, "j", Part::Pocket).unwrap();
-        // Simulated with the wood above the start gone over each hole, the
+        // Simulated with the material above the start gone over each hole, the
         // part of the drill above its cutting edges meets none.
         assert_eq!(preview.problems, []);
         assert!(preview.built.before.is_empty(), "{:?}", preview.built.before);
@@ -14665,7 +14675,7 @@ pub(crate) mod tests {
             "The holes go 9 mm deep, but the cutting edges of \"Ø3 Drill\" are only 5 mm long."
         );
         // Measured from where the drill starts to feed, the plunge height
-        // (1 mm) above the start: wood left standing up to there would be
+        // (1 mm) above the start: material left standing up to there would be
         // drilled without the simulation saying a word.
         let reasons = build(&deep(Some(9.0), 4.5, 5.0), "j", Part::Pocket)
             .unwrap_err()
@@ -14676,7 +14686,7 @@ pub(crate) mod tests {
         );
         assert!(build(&deep(Some(9.0), 5.0, 5.0), "j", Part::Pocket).is_ok());
         // A start no deeper than the plunge height changes nothing: the
-        // drill feeds from the surface, as into uncut wood.
+        // drill feeds from the surface, as into uncut material.
         let mut shallow = drill_project(Some(4.0), 1.0);
         shallow.tools[2].flute_length = Some(3.0);
         let reasons = build(&shallow, "j", Part::Pocket).unwrap_err().join(" | ");
@@ -14693,7 +14703,7 @@ pub(crate) mod tests {
         assert!(build(&deep(None, 6.0, 8.0), "j", Part::Pocket).is_err());
 
         // A shank wider than the drill that comes below the surface: the
-        // wood has to be gone that wide, which is said before cutting.
+        // material has to be gone that wide, which is said before cutting.
         let mut wide = deep(Some(9.0), 6.0, 5.0);
         wide.tools[2].shank_diameter = 3.175;
         let before = build(&wide, "j", Part::Pocket).unwrap().before.join(" | ");
@@ -16207,7 +16217,7 @@ pub(crate) mod tests {
             fixture.clone(),
             second_file("j2"),
         ));
-        // With the rows its tools lack for its stock and its plug's wood.
+        // With the rows its tools lack for its stock and its plug's material.
         let mut fixture = fixture;
         for tool in &mut fixture.tools {
             let mut row = CuttingSettings::new(Material::HARDWOOD, 12000, 500.0, 150.0, 0.2, 1.0);
@@ -16299,7 +16309,7 @@ pub(crate) mod tests {
         "joined-with-a-step-refused",
         "joined-of-nothing",
         // The fixture as the app wrote it lacks rows for its V-bit and for
-        // its plug's wood; it is built with them below as well.
+        // its plug's material; it is built with them below as well.
         "fixture-v4-vcarve-pocket",
         "fixture-v4-vcarve-plug",
         "fixture-v4-flat-backer-plug",
@@ -16359,7 +16369,7 @@ pub(crate) mod tests {
     /// Everything a build gives, as text: the file's G-code as written, what
     /// it says before cutting, its warnings and notes, the problems its
     /// simulation finds, and the rest of what is built of it (its board, its
-    /// shapes as cut, the wood it expects gone), in that order; or the
+    /// shapes as cut, the material it expects gone), in that order; or the
     /// reasons it is refused. Its stats are left out, being worked out from
     /// the G-code.
     fn golden_text(made: &Result<Preview, Vec<String>>) -> String {
@@ -16895,9 +16905,9 @@ pub(crate) mod tests {
 
     /// A hole right through the counterbore's floor is drilled from that
     /// floor, right through and the drill's point past it; in the list
-    /// after the counterbore nothing goes into wood, and without it the
-    /// simulation finds the wood above. If this fails, the drill goes down
-    /// into standing wood, stops short of the stock's bottom, or starts a
+    /// after the counterbore nothing goes into material, and without it the
+    /// simulation finds the material above. If this fails, the drill goes down
+    /// into standing material, stops short of the stock's bottom, or starts a
     /// hole from the surface where the model has a counterbore.
     #[test]
     fn a_hole_right_through_a_counterbore_is_drilled_from_its_floor() {
@@ -16916,12 +16926,12 @@ pub(crate) mod tests {
         assert_eq!(
             built.before,
             [
-                "Run this after the wood above 5 mm is gone over shape 12, where it starts.",
+                "Run this after the material above 5 mm is gone over shape 12, where it starts.",
                 &format!("Put a spoilboard under the stock: the drill's point goes {} mm past its bottom.", num(((bottom - 8.0) * 100.0).round() / 100.0)),
             ]
         );
         // After the part's top and the counterbore, nothing in the way;
-        // alone in the list, the wood above the hole is found.
+        // alone in the list, the material above the hole is found.
         let mut list = with_holes_and_edges(vec![
             tied_pocket("top", vec![10], &["t-six"]),
             tied_pocket("bore", vec![11], &["t-endmill"]),
@@ -17092,10 +17102,10 @@ pub(crate) mod tests {
 
     /// A drilling's pecks lift out to just above where its hole starts and
     /// no higher than the stock's surface: in the list, after what is round
-    /// each hole is cut, no move of it goes into wood. If this fails, a peck
-    /// lifts into the wood above a hole and comes down through it.
+    /// each hole is cut, no move of it goes into material. If this fails, a peck
+    /// lifts into the material above a hole and comes down through it.
     #[test]
-    fn a_drillings_pecks_stay_in_the_wood_it_has_opened() {
+    fn a_drillings_pecks_stay_in_the_material_it_has_opened() {
         let mut p = with_holes_and_edges(vec![
             tied_pocket("top", vec![10], &["t-six"]),
             tied_pocket("bore", vec![11], &["t-endmill"]),
@@ -17115,7 +17125,7 @@ pub(crate) mod tests {
     /// round them: a round plate with a counterbore and a hole right
     /// through it, circles of 64 sides as the reader makes them. If this
     /// fails, a part's own round hole is drilled off its centre, at another
-    /// size, from the wrong height, or into wood.
+    /// size, from the wrong height, or into material.
     #[test]
     fn the_holes_features_finds_are_drilled_through_from_their_counterbore() {
         use crate::model::fixtures::counterbore;
@@ -17158,7 +17168,7 @@ pub(crate) mod tests {
         // part, cut away outside, from 0.5 down: 0.75 in, 1.25 deep.
         assert!((sampled(&preview, [9.75, 12.0]) + 2.25).abs() < 0.06, "{}", sampled(&preview, [9.75, 12.0]));
         assert!((sampled(&preview, [52.75, 24.0]) + 1.25).abs() < 0.06, "{}", sampled(&preview, [52.75, 24.0]));
-        // Untouched further from each edge, into the wood that stays.
+        // Untouched further from each edge, into the material that stays.
         assert!(sampled(&preview, [9.0, 12.0]) >= -2.0 - 1e-6);
         assert!(sampled(&preview, [54.0, 24.0]) >= -0.5 - 1e-6);
         // The rim's moves inside the counterbore, the block's outside it.
@@ -17235,11 +17245,11 @@ pub(crate) mod tests {
         assert!(said[0].starts_with("Going round shape 15, \"90° V Ø12\" reaches"), "{said:?}");
         assert!(said[0].ends_with("and another part lies within that: move the parts further apart."));
         // The narrow one goes round it, and says what is to be cut first:
-        // the wood above the edge, and beside it, the part's outline for the
+        // the material above the edge, and beside it, the part's outline for the
         // edge round the part, the counterbore for the edge round its rim.
         let p = with_holes_and_edges(vec![tied_chamfer("c", vec![15], "t-v90")]);
         let built = build(&p, "c", Part::Pocket).unwrap();
-        assert_eq!(built.before[0], "Run this after the wood above 2 mm is gone: its shapes start at the part's top.");
+        assert_eq!(built.before[0], "Run this after the material above 2 mm is gone: its shapes start at the part's top.");
         assert!(built.before[1].starts_with("Run this after the part's outline has been cut."), "{:?}", built.before);
         let p = with_holes_and_edges(vec![tied_chamfer("c", vec![31], "t-v90")]);
         let built = build(&p, "c", Part::Pocket).unwrap();
@@ -17278,7 +17288,7 @@ pub(crate) mod tests {
     /// part, its point on into the waste below it and not through the
     /// stock; and a hole starts higher by what a step round it leaves. If
     /// this fails, a drill goes through the stock under a part where nothing
-    /// asks it to, or comes down into wood another step left.
+    /// asks it to, or comes down into material another step left.
     #[test]
     fn a_hole_through_a_lifted_part_ends_in_the_waste_below_it() {
         let mut p = with_holes_and_edges(vec![]);
@@ -17534,9 +17544,9 @@ pub(crate) mod tests {
     /// A chamfer after a pocket that leaves 1.5 mm on the floor its edge's
     /// top is on, in the list: it comes down from above what was left, and
     /// its bevel is where the model has it once the rest is taken. If this
-    /// fails, the bit comes fast down into the wood that was left.
+    /// fails, the bit comes fast down into the material that was left.
     #[test]
-    fn a_chamfer_after_wood_left_on_its_floor_comes_down_above_it() {
+    fn a_chamfer_after_material_left_on_its_floor_comes_down_above_it() {
         let mut p = with_holes_and_edges(vec![
             tied_pocket("rough", vec![10], &["t-six"]),
             tied_pocket("bore", vec![11], &["t-endmill"]),
@@ -17562,12 +17572,12 @@ pub(crate) mod tests {
     }
 
     /// A wide inside bevel with a narrow V-bit: its first layers come down
-    /// over the wood beside the opening, which its own preview takes as
+    /// over the material beside the opening, which its own preview takes as
     /// gone to the edge's top as far as the bevel and the bit reach. If
-    /// this fails, the step's own preview says a rapid goes into wood the
+    /// this fails, the step's own preview says a rapid goes into material the
     /// list knows is gone.
     #[test]
-    fn a_wide_inside_bevels_own_preview_takes_the_wood_above_it_as_gone() {
+    fn a_wide_inside_bevels_own_preview_takes_the_material_above_it_as_gone() {
         let mut p = with_holes_and_edges(vec![]);
         {
             let f = region_mut(&mut p, 31).feature.as_mut().unwrap();
@@ -17612,7 +17622,7 @@ pub(crate) mod tests {
         assert!((cut_over(&built, [60.0, 30.0], 1e-6).0 + (6.5 + drill_point_3())).abs() < 1e-3);
     }
 
-    /// Wood left above the floors that is not left on a shape cut right
+    /// Material left above the floors that is not left on a shape cut right
     /// through, on a part's outline or down to its bottom is said once for the
     /// step, naming those shapes. If this fails, a leave that does nothing is
     /// not said, or is said for a step that has none, or once for each shape.
@@ -17701,22 +17711,22 @@ pub(crate) mod tests {
         region_mut(&mut p, 30).feature.as_mut().unwrap().floor = 0.0;
         assert_eq!(
             build(&p, "d", Part::Pocket).unwrap_err(),
-            ["Shape 30 has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."]
+            ["Shape 30 has its flat floor on the stock's bottom, and is no hole right through: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."]
         );
         let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
         region_mut(&mut p, 14).feature.as_mut().unwrap().hole.as_mut().unwrap().tip = Some(0.0);
         assert_eq!(
             build(&p, "d", Part::Pocket).unwrap_err(),
-            ["Shape 14 ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave wood above the floors, or make the stock thicker."]
+            ["Shape 14 ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."]
         );
-        // With wood left above, it is drilled short of the bottom.
+        // With material left above, it is drilled short of the bottom.
         tie_of(&mut p, "d").leave = 0.5;
         assert!(build(&p, "d", Part::Pocket).is_ok());
     }
 
     /// The words of a drilling, true in each case: a narrower drill with
     /// the hole's angle goes to the point; a hole whose point's depth is not
-    /// known; a flat floor with wood left above it; a drill to a point less
+    /// known; a flat floor with material left above it; a drill to a point less
     /// what is left. If this fails, the words say what the file does not.
     #[test]
     fn a_drillings_words_say_what_it_does() {
@@ -17764,7 +17774,7 @@ pub(crate) mod tests {
 
     /// A bevel wider than its bit cuts from one track: in layers, said once
     /// for its width; and one on a shape too narrow for it is refused. If
-    /// this fails, the bit's body runs through wood on a wide bevel, or a
+    /// this fails, the bit's body runs through material on a wide bevel, or a
     /// bevel is cut past the far side of a narrow shape.
     #[test]
     fn a_wide_bevel_is_cut_in_layers_and_a_narrow_shape_refused() {
@@ -17828,7 +17838,7 @@ pub(crate) mod tests {
 
     /// A drill as wide as its shank only up to its shoulder is refused for a
     /// hole its shank would go into. If this fails, the shank is driven into
-    /// the wood round the hole.
+    /// the material round the hole.
     #[test]
     fn a_drills_shank_is_held_to_its_shoulder() {
         let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12], "t-drill")]);
@@ -17844,7 +17854,7 @@ pub(crate) mod tests {
 
     /// A tied chamfer in one file with other steps, and in the list after
     /// what is beside its edge. If this fails, a file for the stock refuses
-    /// it, or the list finds it in wood.
+    /// it, or the list finds it in material.
     #[test]
     fn a_tied_chamfer_goes_into_one_file_and_into_the_list() {
         let mut p = with_holes_and_edges(vec![
@@ -17863,7 +17873,7 @@ pub(crate) mod tests {
     }
 
     /// A chamfer shapes its edge where the model has it, though a step
-    /// before leaves wood on the face round it: what is left there is not
+    /// before leaves material on the face round it: what is left there is not
     /// its own to start above. If this fails, a bevel is cut too high by
     /// what another step leaves.
     #[test]
@@ -18085,7 +18095,7 @@ pub(crate) mod tests {
         assert!((sampled(&preview, [11.5, 9.5]) + 5.0).abs() < 1e-4);
         let deepest = cuts(built).iter().map(|q| q[2]).fold(0.0, f64::min);
         assert!((deepest + 5.0).abs() < 1e-6, "{deepest}");
-        // And from 2 mm down, where the counterbore starts: the wood above
+        // And from 2 mm down, where the counterbore starts: the material above
         // is the part's top, which this step does not cut.
         let highest = ends(built).iter().map(|q| q[2]).fold(f64::MIN, f64::max);
         assert!((highest + 2.0).abs() < 1e-6, "{highest}");
@@ -18093,14 +18103,14 @@ pub(crate) mod tests {
         assert_eq!(built.stock.through, 0.0);
         assert_eq!(
             built.before,
-            ["Run this after the wood above 2 mm is gone: its shapes start at the part's top."]
+            ["Run this after the material above 2 mm is gone: its shapes start at the part's top."]
         );
         assert!(!built.notes.iter().any(|n| n.contains("right through")));
     }
 
     /// With the hole selected as well, it is cut right through, starting
     /// from the counterbore's floor, which the same step cut first. If this
-    /// fails, the tool goes down into the hole through wood the step has
+    /// fails, the tool goes down into the hole through material the step has
     /// not taken yet (a rapid move through the stock), the hole is not cut
     /// through, or the counterbore is cut deeper than its floor.
     #[test]
@@ -18132,11 +18142,11 @@ pub(crate) mod tests {
         assert!(built
             .before
             .contains(&"Put a spoilboard under the stock: the pocket goes 0.2 mm past its bottom.".to_string()));
-        // Only the counterbore expects wood gone above it: the step cuts
+        // Only the counterbore expects material gone above it: the step cuts
         // what is above the hole itself.
         assert_eq!(
             built.before[0],
-            "Run this after the wood above 2 mm is gone: shape 11 starts at the part's top."
+            "Run this after the material above 2 mm is gone: shape 11 starts at the part's top."
         );
         // The file's own simulation takes only that as gone.
         let gone = built.gone.as_ref().unwrap();
@@ -18145,10 +18155,10 @@ pub(crate) mod tests {
     }
 
     /// A shape inside another starts from that one's floor, which must be
-    /// cut first. Alone, its file is simulated with the wood above it gone,
+    /// cut first. Alone, its file is simulated with the material above it gone,
     /// and says so before it runs; in the list, where nothing cut it, the
-    /// simulation finds the wood there. If this fails, a step that plunges
-    /// into standing wood goes through the list unsaid, or one after the
+    /// simulation finds the material there. If this fails, a step that plunges
+    /// into standing material goes through the list unsaid, or one after the
     /// step that cleared the way is said to.
     #[test]
     fn an_inner_shape_without_the_one_round_it_is_found_in_the_list() {
@@ -18157,7 +18167,7 @@ pub(crate) mod tests {
         assert_eq!(preview.problems, []);
         assert_eq!(
             preview.built.before[0],
-            "Run this after the wood above 5 mm is gone over shape 12, where it starts."
+            "Run this after the material above 5 mm is gone over shape 12, where it starts."
         );
         let list = crate::timeline::timeline(&alone).unwrap();
         assert!(
@@ -18266,9 +18276,9 @@ pub(crate) mod tests {
 
     /// What is left above the floors is left above the floor of each
     /// shape, and a shape inside starts where the one round it ends, so
-    /// that its tool goes down onto wood that is there and no lower. If
+    /// that its tool goes down onto material that is there and no lower. If
     /// this fails, the floors are cut to the model's numbers less nothing,
-    /// or the hole is begun inside the wood that was left.
+    /// or the hole is begun inside the material that was left.
     #[test]
     fn what_is_left_above_the_floors_is_left_above_each() {
         let mut p = on_a_part(vec![tied_pocket("p", vec![11, 12], &["t-endmill"])]);
@@ -18287,7 +18297,7 @@ pub(crate) mod tests {
         // From 1.5 mm, the part's top less what is left above it.
         assert_eq!(
             built.before[0],
-            "Run this after the wood above 1.5 mm is gone: shape 11 starts at the part's top."
+            "Run this after the material above 1.5 mm is gone: shape 11 starts at the part's top."
         );
     }
 
@@ -18333,7 +18343,7 @@ pub(crate) mod tests {
     }
 
     /// A tool whose radius is more than an open area runs past the part's
-    /// edges leaves wood on the part there, and is said to; kept inside the
+    /// edges leaves material on the part there, and is said to; kept inside the
     /// part it is by choice. A part with no outline to keep the tool inside
     /// is refused. If this fails, a corner is left on a part unsaid, or a
     /// tool meant to stay inside a part is let past it.
@@ -18350,7 +18360,7 @@ pub(crate) mod tests {
                 .iter()
                 .filter(|w| w.contains("open edges"))
                 .collect::<Vec<_>>(),
-            ["The radius of \"Ø6 end mill\" is 3 mm, and shape 10 runs only 2 mm past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one."]
+            ["The radius of \"Ø6 end mill\" is 3 mm, and shape 10 runs only 2 mm past the part's open edges: the tool leaves material on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one."]
         );
         // The smallest of two takes the corners: of it alone it is not said.
         p.steps[0] = tied_pocket("p", vec![10], &["t-six", "t-endmill"]);
@@ -18435,14 +18445,14 @@ pub(crate) mod tests {
             .contains(&"Put a spoilboard under the stock: the cut goes 0.2 mm past its bottom.".to_string()));
         assert_eq!(
             built.before[0],
-            "Run this after the wood above 2 mm is gone: shape 11 starts at the part's top."
+            "Run this after the material above 2 mm is gone: shape 11 starts at the part's top."
         );
     }
 
     /// The outline of a part lifted off the stock's bottom ends at the
     /// part's bottom: it is not cut through, and leaves no tabs, which hold
     /// only what is cut free. If this fails, a contour cuts below a part
-    /// into the wood under it, or leaves tabs in a groove.
+    /// into the material under it, or leaves tabs in a groove.
     #[test]
     fn a_lifted_parts_outline_is_not_cut_through() {
         let p = on_a_part(vec![tied_contour("c", vec![20], true)]);
@@ -18510,9 +18520,9 @@ pub(crate) mod tests {
     }
 
     /// A contour clears no area, so each of its shapes that starts below
-    /// the surface needs the wood above it gone, said depth by depth; and a
+    /// the surface needs the material above it gone, said depth by depth; and a
     /// tool too wide for a shape is said of that shape. If this fails, a
-    /// contour round an inner shape runs with no word of the wood above
+    /// contour round an inner shape runs with no word of the material above
     /// it, or a refusal does not say which shape.
     #[test]
     fn a_tied_contour_says_what_is_to_be_gone_above_each_shape() {
@@ -18520,7 +18530,7 @@ pub(crate) mod tests {
         let built = build(&p, "c", Part::Pocket).unwrap();
         assert_eq!(
             built.before[0],
-            "Run this after the wood above its shapes is gone: 2 mm over shape 11, 5 mm over shape 12."
+            "Run this after the material above its shapes is gone: 2 mm over shape 11, 5 mm over shape 12."
         );
         // Its own simulation takes as gone a strip along each, to its start.
         let gone = built.gone.as_ref().unwrap();
@@ -18536,7 +18546,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// A tied contour's own simulation takes as gone the wood above its
+    /// A tied contour's own simulation takes as gone the material above its
     /// shapes; cut through a way through of the part that the tool takes out
     /// whole, it frees nothing. If this fails, what is taken as gone, or the
     /// hole, is said to be a piece cut free.
@@ -18624,7 +18634,7 @@ pub(crate) mod tests {
     /// radius is more than what is left of its run past the part's open
     /// edge, by another part or the stock's edge, is said. If this fails, a
     /// pocket cuts a strip off the part beside it, or leaves a corner of
-    /// wood on its own part with no word.
+    /// material on its own part with no word.
     #[test]
     fn an_open_area_is_kept_off_the_other_parts_and_a_short_run_is_said() {
         let p = on_a_part(vec![tied_pocket("p", vec![10], &["t-six"])]);
@@ -18642,7 +18652,7 @@ pub(crate) mod tests {
         region_mut(&mut near, 20).outer = square_ring(47.0, 4.0, 70.0, 44.0);
         assert_eq!(
             short(&build(&near, "p", Part::Pocket).unwrap()),
-            ["The radius of \"Ø6 end mill\" is 3 mm, and the stock's edge or another part leaves shape 10 less than that past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool."]
+            ["The radius of \"Ø6 end mill\" is 3 mm, and the stock's edge or another part leaves shape 10 less than that past the part's open edges: the tool leaves material on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool."]
         );
         // The stock's edge 2 mm from the part does the same.
         let mut edge = p.clone();
@@ -18671,11 +18681,11 @@ pub(crate) mod tests {
     }
 
     /// Point 5: a level inside another is not roughed where that one leaves
-    /// wood on its wall for the finisher, which stands above the inner
+    /// material on its wall for the finisher, which stands above the inner
     /// level's start until the finisher comes. One level is roughed as it
     /// was. If this fails, a tool goes down through that strip.
     #[test]
-    fn an_inner_level_is_not_roughed_where_the_outer_leaves_wood_on_its_wall() {
+    fn an_inner_level_is_not_roughed_where_the_outer_leaves_material_on_its_wall() {
         let finisher = end_mill();
         let outer = vec![Region::new(square_ring(10.0, 8.0, 20.0, 16.0))];
         // A slot only just wider than the tool, along the outer's wall.
@@ -18723,11 +18733,11 @@ pub(crate) mod tests {
     }
 
     /// Point 6: hairlines left between an outer and an inner shape that run
-    /// along one curved wall are not wood the step expects gone. If this
-    /// fails, the step says to clear wood above a shape that its own band
+    /// along one curved wall are not material the step expects gone. If this
+    /// fails, the step says to clear material above a shape that its own band
     /// round it clears, and its own simulation takes 0.2 mm off the wall.
     #[test]
-    fn hairlines_along_a_shared_curved_wall_are_no_wood_above_a_band() {
+    fn hairlines_along_a_shared_curved_wall_are_no_material_above_a_band() {
         use crate::geom::fixtures::circle;
         let band = |ring: Vec<Point>, start: f64, depth: f64| Band {
             shapes: vec![1],
@@ -18928,7 +18938,7 @@ pub(crate) mod tests {
     /// with a round counterbore and a round hole right through it, circles
     /// of 64 sides as the reader makes them, standing in a stock 12 thick.
     /// If this fails, a part's own shapes cut below a floor, plunge or
-    /// rapid into wood, or are not cut through where the part is.
+    /// rapid into material, or are not cut through where the part is.
     #[test]
     fn the_shapes_features_finds_of_a_counterbored_plate_are_cut_safely() {
         use crate::model::fixtures::counterbore;
@@ -18959,7 +18969,7 @@ pub(crate) mod tests {
         assert_eq!(within.len(), 1);
         no_deeper_than(&first, &[(within[0].clone(), 2.0), (disc.clone(), 5.0)], 0.3);
         assert!((sampled(&first, [50.0, 50.0]) + 5.0).abs() < 1e-4);
-        // In the list, one after another, nothing goes into wood that is
+        // In the list, one after another, nothing goes into material that is
         // there.
         let list = crate::timeline::timeline(&p).unwrap();
         for step in &list.steps {
@@ -19004,12 +19014,12 @@ pub(crate) mod tests {
     }
 
     /// A part that hangs over the stock's edge, its areas one inside
-    /// another, all in one tied pocket: no band's tool goes down into wood a
+    /// another, all in one tied pocket: no band's tool goes down into material a
     /// band round it in the same step left at the stock's edge; it is cut
-    /// with the warning it has today. If this fails, a rapid goes into wood
+    /// with the warning it has today. If this fails, a rapid goes into material
     /// along the stock's edge.
     #[test]
-    fn a_part_over_the_stocks_edge_is_cut_with_no_rapid_into_wood() {
+    fn a_part_over_the_stocks_edge_is_cut_with_no_rapid_into_material() {
         for at in [[135.0, 100.0], [135.0, 85.0], [120.0, 100.0], [110.0, 80.0], [-10.0, -10.0]] {
             let (mut p, found) = with_features(&three_nested_pockets(), placing(0.0, at), 16.0);
             let design = p.design.as_mut().unwrap();
@@ -19044,7 +19054,7 @@ pub(crate) mod tests {
 
     /// A part a thousandth below the stock's top: its shapes start at the
     /// surface, with nothing to be gone first. If this fails, a step asks
-    /// for wood to be gone that no machine can tell is there.
+    /// for material to be gone that no machine can tell is there.
     #[test]
     fn a_part_a_hair_below_the_surface_starts_at_it() {
         let (mut p, found) = with_features(&three_nested_pockets(), placing(0.0, [20.0, 20.0]), 12.001);
@@ -19065,7 +19075,7 @@ pub(crate) mod tests {
         let ring = found_id(&found, FeatureKind::Area, 9.0);
         p.steps = vec![tied_pocket("p", vec![ring], &["t-endmill"])];
         let built = build(&p, "p", Part::Pocket).unwrap();
-        assert_eq!(built.before, ["Run this after the wood above 0.02 mm is gone: its shapes start at the part's top."]);
+        assert_eq!(built.before, ["Run this after the material above 0.02 mm is gone: its shapes start at the part's top."]);
     }
 
     /// The triangles of a real part's file under tests/fixtures/faces.
@@ -19114,7 +19124,7 @@ pub(crate) mod tests {
         parts
     }
 
-    /// A pocket on each part's outline, with no margin, clears the wood
+    /// A pocket on each part's outline, with no margin, clears the material
     /// all its areas at flat heights cleared together as shapes of their
     /// own, on made parts and on real ones. If this fails, a part pocketed
     /// on its outline is cut otherwise than its areas were.
@@ -19246,11 +19256,11 @@ pub(crate) mod tests {
     }
 
     /// Where the ring meets an open area, along the part's outline, the
-    /// wood is gone to the open floor: no strip is left on the seam, on a
-    /// part as it is or turned. If this fails, a ridge of wood stands along
+    /// material is gone to the open floor: no strip is left on the seam, on a
+    /// part as it is or turned. If this fails, a ridge of material stands along
     /// the part's open edges.
     #[test]
-    fn the_ring_and_an_open_area_meet_with_no_wood_left_between() {
+    fn the_ring_and_an_open_area_meet_with_no_material_left_between() {
         use crate::geom::fixtures::rect;
         use crate::model::fixtures::{cap, cap_down, rebate};
         let mut ell = Vec::new();
@@ -19297,11 +19307,11 @@ pub(crate) mod tests {
     }
 
     /// A part freed by a contour and pocketed by nothing: the stock step by
-    /// step says what wood is left on it, at places on its floors that it
+    /// step says what material is left on it, at places on its floors that it
     /// names by the outline, the shape whose areas they are. If this fails,
-    /// wood left on a part's levels is said of no shape.
+    /// material left on a part's levels is said of no shape.
     #[test]
-    fn wood_left_on_a_parts_levels_is_named_by_its_outline() {
+    fn material_left_on_a_parts_levels_is_named_by_its_outline() {
         use crate::against::{Grid, Maps, ModelMap};
         use crate::model::fixtures::rebate;
         let (mut p, found) = with_features(&rebate(), placing(0.0, [30.0, 30.0]), 12.0);
@@ -19315,9 +19325,9 @@ pub(crate) mod tests {
         }
         let part = &t.models[0];
         assert_eq!(part.tied, None);
-        let left = part.end.left.as_ref().expect("wood left on the part");
+        let left = part.end.left.as_ref().expect("material left on the part");
         assert!((left.most - 6.0).abs() < 1e-3, "{left:?}");
-        // The top, 2 mm under wood, and the rebate, 6, are one place, the
+        // The top, 2 mm under material, and the rebate, 6, are one place, the
         // whole part, its middle on the top: the outline's.
         let places = &part.places.largest;
         assert_eq!(places.len(), 1, "{places:?}");
@@ -19326,7 +19336,7 @@ pub(crate) mod tests {
     }
 
     /// Two parts whose outlines overlap: a pocket on the one's outline
-    /// cuts none of the other's wood, its areas and its ring kept off it.
+    /// cuts none of the other's material, its areas and its ring kept off it.
     /// If this fails, pocketing one part cuts into the part beside it.
     #[test]
     fn a_pocket_on_an_outline_keeps_off_a_part_it_overlaps() {
@@ -19378,7 +19388,7 @@ pub(crate) mod tests {
     }
 
     /// A margin narrower than the tool's radius is said, for the outline,
-    /// and a wider one is not. If this fails, wood left on the part's open
+    /// and a wider one is not. If this fails, material left on the part's open
     /// edges goes unsaid, or a margin wide enough is warned of.
     #[test]
     fn a_margin_narrower_than_the_tool_is_said() {
@@ -19399,7 +19409,7 @@ pub(crate) mod tests {
         assert_eq!(
             said(&p),
             [format!(
-                "The radius of \"Ø6 end mill\" is 3 mm, and Clear round the part is only 2 mm at shape {outline}, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool."
+                "The radius of \"Ø6 end mill\" is 3 mm, and Clear round the part is only 2 mm at shape {outline}, the part's outline: the tool leaves material on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool."
             )]
         );
         // As wide as the radius, the tool's edge runs just past the part's:
@@ -19607,7 +19617,7 @@ pub(crate) mod tests {
     /// A counterbore at 4 in the floor of a rebate at 6, in a part 10 high
     /// and stock as thick, picked alone, is cleared from the stock's
     /// surface; with the rebate's level, from the rebate's floor, as before.
-    /// Either way nothing is cut into the part. If this fails, the wood above
+    /// Either way nothing is cut into the part. If this fails, the material above
     /// a level picked alone is never cleared, and the tool is fed into it.
     #[test]
     fn a_nested_level_picked_alone_is_cleared_from_the_surface() {
@@ -19657,11 +19667,11 @@ pub(crate) mod tests {
     #[test]
     fn an_outline_pocket_with_no_level_picked_is_made_as_it_was() {
         let kept = [
-            ("counterbore", "85abf81ea6d1640d65cc96f4dfc2a3975892ef5d1cd2ef233f8e57f060edd157", "469ce04e8c89656aa1ce6543f36d4e26599f38af8f296b0928aab1e29a665204"),
-            ("three nested", "67438bde09bc3a61ec5e14cf4b93e848a125e8cce7674ef7c490e0c3612c415b", "7184cc40a1069b4eb4455b3802a3a4e9aa8b309774ce112d6742cf75ff48e19a"),
-            ("stepped", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574"),
-            ("rebate", "5cc6b9864723dcf18c66cf48f5b0dace11dc5c9de8755f4932a40cccdca0891e", "ff63e43da28ee36e6894f7bcf1f0d6c375ccc897e58604de71edbbc796639e93"),
-            ("ell", "a60ef759ef6c32b2d4b90383ae24d5b07463628adb4367bb105350fe30c39c9a", "c70f1b01b4454548d3bc5bf576439ebc0128a2790afa61e6491a99eb0b19f6f0"),
+            ("counterbore", "9d48e399625e01bf5a88eb625625621401b9675ebe60a62f779c1600bbe68f5c", "1e6f9e1a2cf82f58a8f0798d2bc8283c7ebaf2c08010aeaafbce44505f6e0c31"),
+            ("three nested", "49d7ae5d0a805896c799d162759f22d43281d2c65c806c53c63c9c30934f3513", "9a818de9405b8218f6d97cbfdde1ea9ddccea0b2b786d7a73c5ceaa882c240e4"),
+            ("stepped", "1cbfda4acd1c538003a693948e6d7eb14fa882a5063c555ecdde932f2017759b", "1cbfda4acd1c538003a693948e6d7eb14fa882a5063c555ecdde932f2017759b"),
+            ("rebate", "b9e838e3c0753632ced8b94c85d55fc8c67fd46d082e438e9a54e396574a6966", "e415ad59777181e4000812be4595209e7504bfaa2df02601bf44abbd95f7372a"),
+            ("ell", "49dd146b9d0518978f786270cf1a744ab9ac4675f0653ab5165be7cb4ac9232e", "297ca0b735026fa90cdf8f6211e1e4b32a795f14f9cf3b0e5c11269b0e8c62ed"),
         ];
         let mut made = Vec::new();
         for (name, part, thickness) in parts_to_pocket().into_iter().filter(|(name, ..)| !name.starts_with("real")) {
@@ -19712,7 +19722,7 @@ pub(crate) mod tests {
         assert_eq!(made, kept);
     }
 
-    /// The areas of a pocket on the outline lie on the base board as the
+    /// The areas of a pocket on the outline lie on the stock as the
     /// outline does, of a drawing mirrored too. If this fails, a mirrored
     /// drawing's part is pocketed where it is not.
     #[test]
@@ -19757,7 +19767,7 @@ pub(crate) mod tests {
 
     /// A stepped pocket whose deeper half shares walls with the shallower,
     /// from `features()`, built and simulated. If this fails, the deeper
-    /// half's tool goes down through wood the shallower left on their
+    /// half's tool goes down through material the shallower left on their
     /// shared walls, or below a floor.
     #[test]
     fn a_stepped_pocket_from_features_is_cut_safely() {
@@ -19785,7 +19795,7 @@ pub(crate) mod tests {
     }
 
     /// The raster pattern over several levels, each tool loaded once. If
-    /// this fails, side-to-side passes cut below a floor or into wood.
+    /// this fails, side-to-side passes cut below a floor or into material.
     #[test]
     fn the_raster_pattern_clears_several_levels() {
         let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-six", "t-endmill"])]);
@@ -19856,7 +19866,7 @@ pub(crate) mod tests {
 
     /// A V-bit in a contour tied to the model: down from the shape's top
     /// to its floor, inside it. If this fails, a V-bit goes below a floor
-    /// or starts in wood unsaid.
+    /// or starts in material unsaid.
     #[test]
     fn a_v_bit_in_a_tied_contour_cuts_from_the_shapes_top_to_its_floor() {
         let mut p = on_a_part(vec![tied_contour("c", vec![11], false)]);
@@ -19872,12 +19882,12 @@ pub(crate) mod tests {
         assert!(ends.iter().all(|q| q[2] <= -2.0 + 1e-6));
         let area = area_of(&p, 11);
         assert!(ends.iter().all(|q| area.contains([q[0], q[1]])));
-        assert!(preview.built.before.iter().any(|b| b.starts_with("Make sure the wood above the start is gone")));
+        assert!(preview.built.before.iter().any(|b| b.starts_with("Make sure the material above the start is gone")));
     }
 
     /// What is left above the floors larger than where a shape starts: it
     /// starts at the surface, and the shapes round it have nothing to cut.
-    /// If this fails, a shape starts above the stock, or is cut in wood
+    /// If this fails, a shape starts above the stock, or is cut in material
     /// that was to be left.
     #[test]
     fn what_is_left_more_than_a_shape_starts_below_starts_it_at_the_surface() {
@@ -19916,7 +19926,7 @@ pub(crate) mod tests {
         assert!((sampled(&preview, [60.0, 14.0]) + 5.0).abs() < 1e-4);
         assert_eq!(
             preview.built.before[0],
-            "Run this after the wood above 2 mm is gone over shapes 11 and 30, where they start."
+            "Run this after the material above 2 mm is gone over shapes 11 and 30, where they start."
         );
         no_deeper_than(&preview, &[(area_of(&p, 11), 5.0), (area_of(&p, 30), 5.0)], 0.3);
     }
@@ -19959,7 +19969,7 @@ pub(crate) mod tests {
         p.design.as_mut().unwrap().models[0].size[2] = 6.001;
         assert_eq!(
             build(&p, "p", Part::Pocket).unwrap().before,
-            ["Run this after the wood above 2 mm is gone over shape 11, where it starts."]
+            ["Run this after the material above 2 mm is gone over shape 11, where it starts."]
         );
     }
 
@@ -20568,7 +20578,7 @@ pub(crate) mod tests {
     }
 
     /// The point of a board every file is measured from, top right with Z0
-    /// on the bed under the board.
+    /// on the bed under the stock.
     fn top_right_on_the_bed(mut p: Project) -> Project {
         p.base.origin = WorkOrigin {
             x: OriginX::Right,
@@ -20752,7 +20762,7 @@ pub(crate) mod tests {
             [
                 "Check that the board is 4 mm thick, as Z0 is on the bed under it and every depth counts on that thickness."
                     .to_string(),
-                origin_probe_before(&top_right_on_the_bed(project())).unwrap(),
+                origin_probe_before(&top_right_on_the_bed(project()), true).unwrap(),
                 format!(
                     "Cut the board to exactly {} × {} mm, as the work origin is its top right corner.",
                     num((s.width * 100.0).round() / 100.0),
@@ -20800,8 +20810,8 @@ pub(crate) mod tests {
     /// With Z0 on the bed, the file says first to check the board's
     /// thickness: the stock's, in a file of several steps once.
     #[test]
-    fn z0_on_the_bed_asks_for_the_boards_thickness_once() {
-        let item = "Check that the board is 6 mm thick, as Z0 is on the bed under it and every depth counts on that thickness.";
+    fn z0_on_the_bed_asks_for_the_stocks_thickness_once() {
+        let item = "Check that the stock is 6 mm thick, as Z0 is on the bed under it and every depth counts on that thickness.";
         let p = top_right_on_the_bed(three_ops());
         for id in ["j", "c", "v"] {
             let built = build_pocket(&p, id).unwrap();
@@ -20967,12 +20977,12 @@ pub(crate) mod tests {
         p.base.origin.y = OriginY::Middle;
         let ids: Vec<String> = ["j", "c", "v"].iter().map(|s| s.to_string()).collect();
         let joined = build_combined(&p, &ids).unwrap();
-        let thickness = origin_before(&p, 6.0).unwrap();
+        let thickness = origin_before(&p, 6.0, false).unwrap();
         assert_eq!(joined.before.iter().filter(|w| **w == thickness).count(), 1);
         assert!(!joined.before.iter().any(|w| w.contains(&thickness) && *w != thickness));
         assert_eq!(
-            exact_board_before(&p, 60.0, 40.0).unwrap(),
-            "Cut the board to exactly 60 × 40 mm, as the work origin is the middle of its right edge."
+            exact_board_before(&p, 60.0, 40.0, false).unwrap(),
+            "Cut the stock to exactly 60 × 40 mm, as the work origin is the middle of its right edge."
         );
     }
 
@@ -20993,7 +21003,7 @@ pub(crate) mod tests {
         let b = build(&p, "j", Part::Pocket).unwrap();
         assert_eq!(
             header(&b).as_deref(),
-            Some("(Z0 = top of the board, X0 Y0 = left bottom corner of the board)")
+            Some("(Z0 = top of the stock, X0 Y0 = left bottom corner of the stock)")
         );
         assert!(!b.before.iter().any(probe), "{:?}", b.before);
 
@@ -21011,7 +21021,7 @@ pub(crate) mod tests {
             let b = build(&p, "j", Part::Pocket).unwrap();
             assert_eq!(
                 header(&b).unwrap(),
-                format!("(Z0 = bed under the board, X0 Y0 = {said} of the board)")
+                format!("(Z0 = bed under the stock, X0 Y0 = {said} of the stock)")
             );
             assert_eq!(b.before.iter().filter(|w| probe(w)).count(), 1);
             assert!(!b.warnings.iter().any(probe));
@@ -21032,6 +21042,43 @@ pub(crate) mod tests {
         let joined = build_combined(&p, &ids).unwrap();
         assert!(!joined.before.iter().any(probe));
         assert_eq!(joined.gcode.matches("(Z0 = top").count(), 1);
+    }
+
+    /// A plug's or insert's file is cut from a board of its own, and its
+    /// header says "board", as its notes do; the pocket's and every other
+    /// file's says "stock". If this fails, a header and the notes under it
+    /// name the same blank in two words.
+    #[test]
+    fn a_plugs_header_says_board_and_the_pockets_says_stock() {
+        let header = |b: &Built| {
+            b.gcode
+                .lines()
+                .find(|l| l.starts_with("(Z0 = "))
+                .map(str::to_string)
+                .unwrap()
+        };
+        let mut p = project();
+        p.base.origin = WorkOrigin {
+            x: OriginX::Middle,
+            y: OriginY::Middle,
+            z: OriginZ::Bed,
+        };
+        let pocket = build(&p, "j", Part::Pocket).unwrap();
+        let plug = build(&p, "j", Part::Plug).unwrap();
+        assert_eq!(
+            header(&pocket),
+            "(Z0 = bed under the stock, X0 Y0 = centre of the stock)"
+        );
+        assert_eq!(
+            header(&plug),
+            "(Z0 = bed under the board, X0 Y0 = centre of the board)"
+        );
+        assert!(plug.before.iter().any(|w| w.contains("Check that the board is")));
+        p.base.origin = WorkOrigin::default();
+        assert_eq!(
+            header(&build(&p, "j", Part::Plug).unwrap()),
+            "(Z0 = top of the board, X0 Y0 = left bottom corner of the board)"
+        );
     }
 
     /// Some of the points a file may be measured from, each moved off the

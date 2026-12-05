@@ -210,7 +210,7 @@ function MachinePage() {
             <Num label="Travel in Y" unit="mm Y" min={1} value={machine.travel[1]} onChange={(v) => v !== undefined && set({ travel: [machine.travel[0], v] })} />
           </span>
         </Row>
-        <Row label="Spindle speed" what="Lowest and top. A tool set to turn faster than the top is refused. Suggested cutting settings keep within the two, and run wood at the top.">
+        <Row label="Spindle speed" what="Lowest and top. A tool set to turn faster than the top is refused. Suggested cutting settings keep within the two, and run wood and plastics at the top.">
           <span className="pair">
             <Num
               label="Lowest spindle speed"
@@ -275,9 +275,9 @@ const SETUP_ROWS: { title: string; rows: { key: SetupNumberKey; label: string; u
   {
     title: "Tabs",
     rows: [
-      { key: "tabWidth", label: "Tab width", unit: "mm", what: "Tabs hold a part to its board until you cut it free, where an inlay has them switched on." },
+      { key: "tabWidth", label: "Tab width", unit: "mm", what: "Tabs hold a part to the stock until you cut it free, where an inlay has them switched on." },
       { key: "tabSpacing", label: "Tab spacing", unit: "mm", what: "An outline gets a tab about this often, and at least three where it is long enough." },
-      { key: "tabThickness", label: "Tab thickness", unit: "mm", what: "Never more than half the board." },
+      { key: "tabThickness", label: "Tab thickness", unit: "mm", what: "Never more than half the stock." },
     ],
   },
   {

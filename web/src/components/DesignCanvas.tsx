@@ -16,18 +16,16 @@ import { drawnStepOpen, keptPickView, PICK_VIEW_KEY, pickIn3d, solidShown } from
 import type { KeptCamera } from "./Viewer3D";
 import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
+import { inkOn } from "../util/colour";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
 
-/** An ink that shows on a wood of this colour: dark on light woods, light on dark ones. */
-function inkOn(color: string): string {
-  const n = parseInt(color.slice(1), 16);
-  const light = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return light > 0.45 ? "#3a2c18" : "#f3e7d0";
-}
+/** The ink of the shapes' lines on the stock: dark on a light stock, light on a dark one, whichever stands out more. */
+const INK_DARK = "#3a2c18";
+const INK_LIGHT = "#f3e7d0";
 
 /** A ring as a path of the picture; with `open`, a line from its first point to its last that nothing closes. */
 function ringPath(ring: Ring, design: Design, open = false): string {
@@ -146,7 +144,7 @@ function handleName(hx: number, hy: number): string {
 const mm = (v: number) => fmt(Math.round(v * 100) / 100);
 
 export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
-  const { project, selection, selectedLevels, hovered, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode } = useApp();
+  const { project, selection, selectedLevels, hovered, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode, lists } = useApp();
   const dispatch = useDispatch();
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
@@ -170,7 +168,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [sketching]);
 
   const layers = layersOf(design);
-  // With one layer of drawn shapes the lines are drawn in the ink of the wood, as ever; with more, each layer has its colour. A part's
+  // With one layer of drawn shapes the lines are drawn in the ink of the stock, as ever; with more, each layer has its colour. A part's
   // layer does not count: placing a part does not change the colours of what is drawn.
   const layered = layers.filter((layer) => !partsLayer(design, layer.id)).length > 1;
   const paths = useMemo(() => {
@@ -194,11 +192,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const picked: Picked = active ? stepPicked(active) : { ids: selection, levels: selectedLevels };
   // An outline of which only some levels are picked is not marked itself: its levels are.
   const inPart = (id: number) => levelsShown && picked.ids.includes(id) && picked.levels[String(id)] !== undefined;
-  const wood = stockColor(project);
+  const stock = stockColor(project, lists);
   // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.
   const placing = tabMode !== null && !arranging && active !== undefined && modeOffered(active.task, tabMode) ? tabMode : null;
-  // Each layer's line colour on this wood.
-  const edges = useMemo(() => new Map(layersOf(design).map((layer) => [layer.id, edgeOn(layerColor(layer), wood)])), [design, wood]);
+  // Each layer's line colour on this stock.
+  const edges = useMemo(() => new Map(layersOf(design).map((layer) => [layer.id, edgeOn(layerColor(layer), stock)])), [design, stock]);
 
   const width = design.width * design.scale;
   const height = design.height * design.scale;
@@ -694,7 +692,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                   ? "Drawing, being edited. Click a shape to select it, drag it to move it."
                   : "Drawing. Click a shape to select it."
         }
-        style={{ "--shape-edge": inkOn(wood) } as React.CSSProperties}
+        style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT) } as React.CSSProperties}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -726,7 +724,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             <path clipRule="evenodd" d={`M-1e6 -1e6H1e6V1e6H-1e6ZM0 0H${width}V${height}H0Z`} />
           </clipPath>
         </defs>
-        <rect className="page" x={0} y={0} width={width} height={height} style={{ fill: wood }} />
+        <rect className="page" x={0} y={0} width={width} height={height} style={{ fill: stock }} />
         {/* A line is thin: what is clicked is a wider stroke that is not seen, under the shapes, so that a click on a shape beside the line is the shape's. */}
         <g className="line-hits" aria-hidden="true">
           {paths
@@ -741,7 +739,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               />
             ))}
         </g>
-        {/* What lies beside the stock is drawn for the background there, not for the wood. */}
+        {/* What lies beside the stock is drawn for the background there, not for the stock. */}
         <g className="off-stock" clipPath={`url(#${clip}-off)`} aria-hidden="true">
           {paths.map(({ id, d, layer, open, part, feature }) => {
             const owner = owners.get(id);
@@ -885,7 +883,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 key={`b${i}`}
                 className={`built-tab${tab.placed ? " placed" : ""}`}
                 d={tab.outline.map(([x, y], k) => `${k === 0 ? "M" : "L"}${x.toFixed(3)} ${(height - y).toFixed(3)}`).join("") + "Z"}
-                style={tab.placed ? undefined : { fill: isInlay(active.task) ? stepColor(active, project.steps) : wood }}
+                style={tab.placed ? undefined : { fill: isInlay(active.task) ? stepColor(active, project.steps) : stock }}
               />
             ))}
             {(() => {
@@ -1049,7 +1047,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         )}
       </svg>
       {solid && hasModels && (
-        <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={wood} keepCamera={camera.current} />
+        <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} />
       )}
       <LayersPanel design={design} />
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}

@@ -87,7 +87,7 @@ export function stockProgress(names: string[]) {
 /**
  * What the core's words say of one file being made and its board cut with
  * it, as changes to the task of the part it is for. For a facing that starts
- * where the wood stands on the stock, the stock is first taken through the
+ * where the material stands on the stock, the stock is first taken through the
  * list: that is said as one thing, whatever files are made and cut in it.
  */
 export function fileProgress() {
@@ -107,7 +107,7 @@ export function fileProgress() {
       case "write":
         return inList ? null : { stage: "Writing the G-code", part: null };
       case "cut":
-        return inList || p.total <= 0 ? null : { stage: "Cutting the board with it", part: p.done / p.total };
+        return inList || p.total <= 0 ? null : { stage: "Cutting with it", part: p.done / p.total };
       case "fit":
         return inList ? null : { stage: "Holding the two together", part: null };
     }

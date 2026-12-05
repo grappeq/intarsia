@@ -13,7 +13,7 @@ import { useApp, useDispatch, type Action } from "../state/store";
 import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
-/** The colour of a part: apart from every wood, as a thing that is not yet cut. */
+/** The colour of a part: apart from the usual stock colours, as a thing that is not yet cut. */
 const PART = "#5b7ea3";
 
 /** The colours of the rings, as the drawing's origin marker has them: X red, Y green, Z blue. The page's own where it sets them. */
@@ -69,7 +69,7 @@ interface Props {
   design: Design;
   /** The stock's size along X and Y and its thickness, mm. */
   stock: [number, number, number];
-  /** The colour of the wood, as #rrggbb. */
+  /** The colour of the stock, as #rrggbb (`stockColor`). */
   color: string;
   /** Filled in as the camera is moved, and read when the view is set up again. */
   keepCamera?: KeptCamera;
@@ -246,9 +246,9 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     // The stock, seen through, with its edges drawn. Last, so that the parts show through it.
     const block = new THREE.BoxGeometry(Math.max(width, 1e-3), Math.max(depth, 1e-3), Math.max(thickness, 1e-3));
     block.translate(width / 2, depth / 2, thickness / 2);
-    const wood = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.9 }));
-    wood.renderOrder = 1;
-    scene.add(wood);
+    const body = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.9 }));
+    body.renderOrder = 1;
+    scene.add(body);
     scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(block), new THREE.LineBasicMaterial({ color: getComputedStyle(el).color, transparent: true, opacity: 0.6 })));
 
     // All of it in view: the stock, and a part that reaches out of it, sideways or above.

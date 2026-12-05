@@ -74,7 +74,7 @@ export const CHECKS: NoteKind[] = [
   { title: "Flute length unknown", says: /flute length of .* is unknown/, glyph: G.unknown },
   { title: "A tool is not used", says: /so it is not used/, glyph: G.unused },
   { title: "Not cut as drawn", says: /cannot follow the drawing exactly|of the shapes is not cut|is left on the shapes/, glyph: G.corner },
-  { title: "The insert does not fit", says: /overlaps the base board/, glyph: G.overlap },
+  { title: "The insert does not fit", says: /overlaps the stock/, glyph: G.overlap },
   { title: "Cut on the outlines", says: /are cut on their outlines/, glyph: G.outline },
   { title: "Not a circle", says: /not (?:a circle|circles):/, glyph: G.square },
   { title: "A hole lands outside its shape", says: /(?:bent round|hollow at) (?:its|their) centre of area/, glyph: G.astray },
@@ -87,7 +87,7 @@ export const CHECKS: NoteKind[] = [
   { title: "Glued in before its pocket", says: /is cut later in the list/, glyph: G.order },
   { title: "Sits higher than designed", says: /higher than designed/, glyph: G.high },
   { title: "Nothing to saw off", says: /nothing to saw off/, glyph: G.saw },
-  { title: "The facing starts in the wood", says: /into the wood at once/, glyph: G.plunge },
+  { title: "The facing starts in the material", says: /into the material at once/, glyph: G.plunge },
   { title: "Needs an end mill that cuts at its centre", says: /is plunged straight down/, glyph: G.plunge },
   { title: "Not drilled to full width", says: /drill's point is .* long, so a hole this shallow/, glyph: G.depth },
   // A tied chamfer's round bit, which does not reach into a corner of an edge.

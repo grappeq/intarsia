@@ -1,24 +1,22 @@
 // Pictures for an agent, which cannot look at the screen: the drawing with
-// each shape's id on it, and a board seen from above with its depths shaded.
+// each shape's id on it, and the stock seen from above with its depths shaded.
 // Both are made from the data, not taken from the screen, so they come out
 // the same whatever the page is showing, and in a tab that is hidden.
 
-import type { Project } from "../core/types";
+import type { Project, ToolLists } from "../core/types";
 import { isHole } from "../components/holes";
 import { isInlay, regionOwners, stepColor, stockColor } from "../state/model";
-import { againstColour, blendHex, thinAgainst } from "../components/against";
+import { againstColour, againstColours, blendHex, thinAgainst, type AgainstKind } from "../components/against";
+import { inkOn } from "../util/colour";
 
 const round = (n: number) => n.toFixed(2);
 
-/** An ink that shows on a wood of this colour. */
-function inkOn(color: string): string {
-  const n = parseInt(color.slice(1), 16);
-  const light = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return light > 0.45 ? "#2b2114" : "#f6ecd8";
-}
+/** The inks of the shapes' ids: the one that stands out more on what they lie on is taken. */
+const INK_DARK = "#2b2114";
+const INK_LIGHT = "#f6ecd8";
 
-/** The drawing as an SVG `width` pixels wide: the stock, every shape in its inlay's wood, and each shape's id. */
-export function drawingSvg(project: Project, width: number): { svg: string; width: number; height: number } {
+/** The drawing as an SVG `width` pixels wide: the stock in its colour, every shape in its inlay's colour, and each shape's id. */
+export function drawingSvg(project: Project, width: number, lists: ToolLists): { svg: string; width: number; height: number } {
   const design = project.design;
   if (!design) throw new Error("The project has no drawing.");
   // Shapes may lie outside the stock: the picture takes in both.
@@ -45,7 +43,7 @@ export function drawingSvg(project: Project, width: number): { svg: string; widt
   const path = (ring: [number, number][]) => run(ring) + "Z";
 
   const owners = regionOwners(project.steps);
-  const wood = stockColor(project);
+  const stock = stockColor(project, lists);
   const area = (id: number) => {
     const b = boxes.get(id)!;
     return (b[2] - b[0]) * (b[3] - b[1]);
@@ -65,7 +63,7 @@ export function drawingSvg(project: Project, width: number): { svg: string; widt
     .map((r) => {
       const b = boxes.get(r.id)!;
       const owner = owners.get(r.id);
-      const ink = inkOn(owner && isInlay(owner.task) ? stepColor(owner, project.steps) : wood);
+      const ink = inkOn(owner && isInlay(owner.task) ? stepColor(owner, project.steps) : stock, INK_DARK, INK_LIGHT);
       const size = Math.max(10, Math.min(18, Math.min(b[2] - b[0], b[3] - b[1]) * s * 0.5));
       return `<text x="${px((b[0] + b[2]) / 2)}" y="${py((b[1] + b[3]) / 2)}" font-size="${round(size)}" fill="${ink}" text-anchor="middle" dominant-baseline="central" font-weight="600">${r.id}</text>`;
     })
@@ -74,7 +72,7 @@ export function drawingSvg(project: Project, width: number): { svg: string; widt
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="system-ui, sans-serif">` +
     `<rect width="${width}" height="${height}" fill="#f4f1ea"/>` +
     `<text x="${pad}" y="20" font-size="13" fill="#2b2114">Stock ${round(design.width)} × ${round(design.height)} mm, origin at its lower left. Numbers are shape ids.</text>` +
-    `<rect x="${px(0)}" y="${py(design.height)}" width="${round(design.width * s)}" height="${round(design.height * s)}" fill="${wood}" stroke="#2b2114" stroke-width="1.5"/>` +
+    `<rect x="${px(0)}" y="${py(design.height)}" width="${round(design.width * s)}" height="${round(design.height * s)}" fill="${stock}" stroke="#2b2114" stroke-width="1.5"/>` +
     shapes +
     labels +
     `</svg>`;
@@ -106,21 +104,23 @@ export interface Relief {
   cell: number;
   /** Height per cell, 0 at the uncut top, row by row from Y = 0. */
   heights: Float32Array;
-  /** Whose wood each cell is in: an index into `colors`. Absent: all the first. */
+  /** Whose each cell is, the stock's or a glued-in inlay's: an index into `colors`. Absent: all the first, the stock's. */
   owners?: Uint8Array;
   colors: string[];
   thickness: number;
-  /** The difference from the parts, per cell as the heights are: laid over the wood in the page's own colours. */
+  /** The difference from the parts, per cell as the heights are: laid over the stock in the page's own colours. */
   against?: { diff: Float32Array; bits?: Uint8Array; smallest: number };
 }
 
 const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+const hexOf = (c: [number, number, number]) => `#${hex2(c[0])}${hex2(c[1])}${hex2(c[2])}`;
 
 /**
  * Lays the difference over a picture already drawn, `data` being its RGBA pixels, `width` × `height`, the top row the far edge. The
  * difference is thinned to the picture's size as the 3D view thins its own, the worst of a block (a cut into a part wins), so that
- * a single cell is not washed into the wood by smoothing; a pixel it colours is opaque, also where the stock is cut right through
- * there (then over `holeBase`), since a fault in a hole is the one to see.
+ * a single cell is not washed into the stock by smoothing; a pixel it colours is opaque, also where the stock is cut right through
+ * there (then over `holeBase`), since a fault in a hole is the one to see. `holeBase` is the stock's colour, which the colours of
+ * the difference are chosen for.
  */
 export function overlayAgainst(
   data: Uint8ClampedArray,
@@ -133,6 +133,7 @@ export function overlayAgainst(
 ): void {
   const map = thinAgainst(against.diff, against.bits, nx, ny, width < nx || height < ny ? Math.ceil(Math.max(nx / width, ny / height)) : 1);
   if (!map) return;
+  const stock = againstColours(hexOf(holeBase));
   for (let Y = 0; Y < height; Y++) {
     // The picture's top row is the far edge: the grid's highest row.
     const row = Math.min(map.dy - 1, Math.floor(((height - 1 - Y) * map.dy) / height));
@@ -141,7 +142,7 @@ export function overlayAgainst(
       const i = (Y * width + X) * 4;
       const clear = data[i + 3] === 0;
       if (!againstColour(map.diff[k], map.bits[k], against.smallest)) continue;
-      const [r, g, b] = againstPixel(clear ? holeBase : [data[i], data[i + 1], data[i + 2]], map.diff[k], map.bits[k], against.smallest);
+      const [r, g, b] = againstPixel(clear ? holeBase : [data[i], data[i + 1], data[i + 2]], map.diff[k], map.bits[k], against.smallest, stock);
       data[i] = r;
       data[i + 1] = g;
       data[i + 2] = b;
@@ -150,16 +151,19 @@ export function overlayAgainst(
   }
 }
 
-/** A pixel with the colour of a difference laid over it, as the stock's 3D view lays it over the wood (components/against.ts); the pixel as it is where nothing is said. */
-export function againstPixel(base: [number, number, number], diff: number | undefined, bits: number | undefined, smallest: number): [number, number, number] {
-  const said = againstColour(diff, bits, smallest);
+/**
+ * A pixel with the colour of a difference laid over it, as the stock's 3D view lays it over the stock (components/against.ts), in
+ * the colours for a stock of `stock` (the usual ones without it); the pixel as it is where nothing is said.
+ */
+export function againstPixel(base: [number, number, number], diff: number | undefined, bits: number | undefined, smallest: number, stock?: string | Record<AgainstKind, string>): [number, number, number] {
+  const said = againstColour(diff, bits, smallest, stock);
   if (!said) return base;
-  const [r, g, b] = rgb(blendHex(`#${hex2(base[0])}${hex2(base[1])}${hex2(base[2])}`, said.colour, said.mix));
+  const [r, g, b] = rgb(blendHex(hexOf(base), said.colour, said.mix));
   return [r, g, b];
 }
 
 /**
- * A board seen from above as a PNG, base64: each cell in its wood's colour,
+ * A board seen from above as a PNG, base64: each cell in its own colour, the stock's or a glued-in inlay's,
  * darker the deeper it is cut, lit from the upper left; clear where it is
  * cut right through. `lowest` is the deepest floor left, `through` whether
  * any of it is cut right through.

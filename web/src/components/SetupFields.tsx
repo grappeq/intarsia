@@ -61,7 +61,7 @@ export function TabFields({ setup, onChange, spacing = true }: Props & { spacing
   );
 }
 
-/** How an end mill goes into the wood, and what it leaves on walls for a last pass. `finish` shows the allowance too. */
+/** How an end mill goes into the material, and what it leaves on walls for a last pass. `finish` shows the allowance too. */
 export function EntryFields({ setup, onChange, finish = true, ramps }: Props & { finish?: boolean; ramps?: string }) {
   return (
     <>

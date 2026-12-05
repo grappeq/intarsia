@@ -8,7 +8,7 @@ const FREED = "One piece is cut free, about 30 by 20 mm, with its middle at X 20
 const ON_BOARD = "2 pieces are cut free, the largest about 30 by 20 mm, with its middle at X 21 Y 16 mm on its board: they are loose once cut and can be thrown by the tool.";
 const OWN = "The outlines are too short for tabs, so none are left.";
 /** Of how a step went on the stock, and not of its file. */
-const FACING = "The wood stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the wood at once.";
+const FACING = "The material stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the material at once.";
 const BUILT = { fileName: "p.nc", gcode: "", stock: { width: 200, height: 150, thickness: 18 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [], warnings: [OWN], notes: [], narrow: [] };
 
 /**

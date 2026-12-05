@@ -111,7 +111,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |
 | `gcode_export` | The G-code files written to disk |
-| `drawing_render`, `stock_render` | Pictures: the drawing with shape ids, and the cut wood from above, with `against` the difference from the 3D parts in colour |
+| `drawing_render`, `stock_render` | Pictures: the drawing with shape ids, and the cut stock from above, with `against` the difference from the 3D parts in colour |
 | `view_show` | Turns the page to a view, a step or a stage |
 
 What a command does and takes is in its description, which the agent reads; the commands

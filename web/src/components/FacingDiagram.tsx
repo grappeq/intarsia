@@ -1,4 +1,4 @@
-// A section through what a facing takes off: the wood standing above the
+// A section through what a facing takes off: the material standing above the
 // stock's surface, the depth below it, and how far past the shapes it
 // reaches. Heights follow the numbers; widths are a sketch.
 
@@ -13,8 +13,8 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
  * `margin` is null for a facing of the whole stock, which has none. `beyond`
  * is how far the tool cuts past the area, by where it stops (facingBeyond):
  * 0 with the tool inside, null while not known. `start` is how deep
- * the first pass starts, where the wood above is gone already (dashed); it
- * goes with no wood above the surface.
+ * the first pass starts, where the material above is gone already (dashed); it
+ * goes with no material above the surface.
  */
 export function FacingDiagram({
   above,
@@ -36,7 +36,7 @@ export function FacingDiagram({
   const up = above > 0 ? Math.max(above * k, 8) : 0;
   // Gone already, from the surface down to the start; the cut goes on from there.
   const gone = start > 0 ? Math.min(Math.max(start * k, 6), 40) : 0;
-  // Below the surface it goes down; under 0 it stops short of the surface, inside the wood above.
+  // Below the surface it goes down; under 0 it stops short of the surface, inside the material above.
   const down = depth > 0 ? Math.max(depth * k, 6, gone + 6) : depth < 0 ? -Math.min(Math.max(-depth * k, 4), Math.max(up - 3, 0)) : 0;
   const surface = 22 + up;
   const bottom = surface + Math.max(down, gone, 0) + 18;
@@ -53,9 +53,9 @@ export function FacingDiagram({
   return (
     <figure className="diagram">
       <svg viewBox={`0 0 320 ${bottom + 4}`} role="img" aria-label="Section through the stock: what the facing takes off">
-        <path className="wood-base" d={gone > 0 ? `M16 ${surface}H${x0}V${surface + gone}H${x1}V${surface}H204V${bottom}H16Z` : `M16 ${surface}H204V${bottom}H16Z`} />
+        <path className="base-body" d={gone > 0 ? `M16 ${surface}H${x0}V${surface + gone}H${x1}V${surface}H204V${bottom}H16Z` : `M16 ${surface}H204V${bottom}H16Z`} />
         {gone > 0 && <rect className="ch-gone" x={x0} y={surface} width={x1 - x0} height={gone} />}
-        {up > 0 && <rect className={whole ? "wood-base" : "wood-plug"} x={left} y={surface - up} width={right - left} height={up} />}
+        {up > 0 && <rect className={whole ? "base-body" : "plug-body"} x={left} y={surface - up} width={right - left} height={up} />}
         {over > 0 && cut > 0 && <rect className="ch-gone" x={x0 - over} y={surface - up + gone} width={x1 - x0 + 2 * over} height={cut} />}
         {(cut > 0 || gone === 0) && <rect className="face-cut" x={x0} y={surface - up + gone} width={x1 - x0} height={Math.max(cut, 1.5)} />}
         {gone > 0 && (
@@ -93,7 +93,7 @@ export function FacingDiagram({
       </svg>
       <figcaption>
         {total > 0 ? `${fmt(round2(total))} mm come off in all.` : "Nothing comes off."}
-        {gone > 0 ? ` The wood above ${fmt(start)} mm is gone already (dashed).` : ""}
+        {gone > 0 ? ` The material above ${fmt(start)} mm is gone already (dashed).` : ""}
         {beyond && beyond > 0 ? ` The tool cuts ${fmt(beyond)} mm beyond the ${whole ? "stock's edges" : "area"} (dashed).` : ""} Not to scale.
       </figcaption>
     </figure>

@@ -906,7 +906,7 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
         },
       };
     }
-    // A shape is one wood, so one inlay; a plain operation takes any shape.
+    // A shape is one material, so one inlay; a plain operation takes any shape.
     if (isInlay(active.task) && owner && owner.id !== active.id) {
       return {
         ...state,

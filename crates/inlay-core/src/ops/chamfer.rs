@@ -1,21 +1,21 @@
 //! A chamfer or a rounded edge, planned in a section through the edge.
 //!
 //! The section is taken square to the outline: `x` runs from the edge into
-//! the wood that stays, depth runs down from the surface. Beside the edge,
-//! where `x` is below 0, the wood has been cut away already. Each pass is one
+//! the material that stays, depth runs down from the surface. Beside the edge,
+//! where `x` is below 0, the material has been cut away already. Each pass is one
 //! trip of the bit along a track at some distance from the edge with its tip
 //! at some depth; along a straight stretch of outline it cuts the same in
 //! every section, so the section tells what each pass takes.
 //!
 //! Two limits size the passes, both from the cutting row. No pass goes more
 //! than the row's stepdown deeper than the one before it on its track, and
-//! none takes more wood than a full groove one stepdown deep would: that is
+//! none takes more material than a full groove one stepdown deep would: that is
 //! the cut a V-bit's row is sized for. A bevel widens as it deepens, so equal
 //! steps would load the last passes several times over; here the steps get
 //! shallower instead, as far as it takes to keep within the groove.
 //!
 //! A bevel wider than the bit's flank cannot be cut from one track: the
-//! uncut body above the flank would run through wood. It is cut in layers
+//! uncut body above the flank would run through material. It is cut in layers
 //! instead, each a tip depth, stepping from the bevel out to the edge, so
 //! that each layer clears what the body of the next one passes through.
 
@@ -118,7 +118,7 @@ pub struct EdgeSpec {
     pub tip_clearance: f64,
     /// The row's stepdown, mm.
     pub stepdown: f64,
-    /// The most wood one pass may take in section, mm²: a full groove one
+    /// The most material one pass may take in section, mm²: a full groove one
     /// stepdown deep.
     pub groove: f64,
 }
@@ -127,12 +127,12 @@ pub struct EdgeSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pass {
-    /// How far the bit's axis is from the edge, mm: beside it, where the wood
-    /// is gone, when positive; over the wood when negative.
+    /// How far the bit's axis is from the edge, mm: beside it, where the material
+    /// is gone, when positive; over the material when negative.
     pub aside: f64,
     /// How deep the tip goes, mm.
     pub depth: f64,
-    /// The wood it takes, in section, mm².
+    /// The material it takes, in section, mm².
     pub area: f64,
 }
 
@@ -147,7 +147,7 @@ pub struct EdgePlan {
     /// The stepdown and the groove the passes were sized by.
     pub stepdown: f64,
     pub groove: f64,
-    /// How far the shaped edge reaches into the wood, and how far down the
+    /// How far the shaped edge reaches into the material, and how far down the
     /// wall: a bevel's width and height, or the rounding's radius twice.
     pub across: f64,
     pub down: f64,
@@ -180,7 +180,7 @@ impl EdgePlan {
     }
 }
 
-/// Wood taken off a section, column by column.
+/// Material taken off a section, column by column.
 struct Section {
     step: f64,
     /// How deep each column has been cut, from `x = 0` on.
@@ -190,7 +190,7 @@ struct Section {
 /// What one pass did to the section.
 struct Taken {
     area: f64,
-    /// How deep into wood the body above the cutting edges went.
+    /// How deep into material the body above the cutting edges went.
     rubbed: f64,
 }
 
@@ -244,7 +244,7 @@ impl Section {
     }
 }
 
-/// Wood that rubbing deeper than this leaves alone, mm: the section's own
+/// Material that rubbing deeper than this leaves alone, mm: the section's own
 /// rounding.
 const RUB_TOLERANCE: f64 = 1e-3;
 /// How many passes an edge may take before the plan is given up on.
@@ -257,7 +257,7 @@ const GROOVE_SLACK: f64 = 1.01;
 
 /// Why the passes on one track will not do.
 enum OneTrack {
-    /// The body above the cutting edges would run through wood.
+    /// The body above the cutting edges would run through material.
     Rubs,
     TooMany,
 }
@@ -376,7 +376,7 @@ fn one_track_levels(
     last: f64,
     spec: &EdgeSpec,
 ) -> Result<Vec<Pass>, OneTrack> {
-    // What the bit takes from fresh wood with its tip at depth z is a sum
+    // What the bit takes from fresh material with its tip at depth z is a sum
     // over columns of how far z is below the cutter's surface there.
     let mut section = Section::new(0.0, bit.body_radius());
     let mut lifts: Vec<f64> = (0..section.cut.len())
@@ -571,12 +571,12 @@ mod tests {
     }
 
     /// Runs a plan in a fresh section and checks what every plan must keep:
-    /// within both limits, the body clear of wood, and the edge shaped.
+    /// within both limits, the body clear of material, and the edge shaped.
     fn check(bit: &EdgeBit, spec: &EdgeSpec, plan: &EdgePlan, want: impl Fn(f64) -> f64) {
         let mut section = Section::new(plan.across, bit.body_radius());
         for p in &plan.passes {
             let t = section.apply(bit, p);
-            assert!(t.rubbed <= RUB_TOLERANCE, "body in wood by {}", t.rubbed);
+            assert!(t.rubbed <= RUB_TOLERANCE, "body in material by {}", t.rubbed);
             assert!(
                 t.area <= spec.groove * GROOVE_SLACK,
                 "{} over {}",

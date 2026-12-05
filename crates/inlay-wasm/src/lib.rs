@@ -816,7 +816,7 @@ impl StockTimeline {
             .unwrap_or_default()
     }
 
-    /// Whose wood each cell is in at that point: 0 for the stock's own,
+    /// Whose piece each cell is in at that point: 0 for the stock's own,
     /// else the number of a glued-in inlay, counted from 1.
     pub fn owners(&self, at: usize) -> Vec<u8> {
         self.timeline
@@ -826,8 +826,8 @@ impl StockTimeline {
             .unwrap_or_default()
     }
 
-    /// Where a cell is in glued-in wood at that point: the height of that
-    /// wood's underside. NaN elsewhere.
+    /// Where a cell is in a glued-in piece at that point: the height of that
+    /// piece's underside. NaN elsewhere.
     pub fn unders(&self, at: usize) -> Vec<f32> {
         self.timeline
             .snapshots
@@ -836,7 +836,7 @@ impl StockTimeline {
             .unwrap_or_default()
     }
 
-    /// And the surface that wood was put on. NaN elsewhere.
+    /// And the surface that piece was put on. NaN elsewhere.
     pub fn floors(&self, at: usize) -> Vec<f32> {
         self.timeline
             .snapshots
@@ -846,7 +846,7 @@ impl StockTimeline {
     }
 
     /// The difference from the parts checked at that point, thinned as the
-    /// heights are: per cell the worst of its block, positive for wood left
+    /// heights are: per cell the worst of its block, positive for material left
     /// and negative for a cut into a part, mm; NaN off the parts and where
     /// nothing is said. Empty where no part is checked.
     pub fn against(&self, at: usize) -> Vec<f32> {
@@ -991,8 +991,8 @@ fn preview_part_now(
                 .map_err(reasons);
         }
     }
-    // A facing that takes the wood above the surface from the list starts
-    // where that wood stands on the stock, as its part of the stock's file
+    // A facing that takes the material above the surface from the list starts
+    // where that material stands on the stock, as its part of the stock's file
     // does: the stock is taken through the list for it, from what is kept.
     let standing = (part == build::Part::Pocket)
         .then(|| {
@@ -1120,26 +1120,26 @@ impl FitCheck {
     }
 
     /// Space between pocket and plug per cell, mm; NaN where no plug lies
-    /// over the base board. Row by row from Y = 0.
+    /// over the stock. Row by row from Y = 0.
     #[wasm_bindgen(getter)]
     pub fn gap(&self) -> Vec<f32> {
         self.fit.gap.clone()
     }
 
-    /// Underside of the resting plug per cell, in the base board's Z; NaN
+    /// Underside of the resting plug per cell, in the stock's Z; NaN
     /// where there is no plug.
     #[wasm_bindgen(getter, js_name = plugUnder)]
     pub fn plug_under(&self) -> Vec<f32> {
         self.fit.plug_under.clone()
     }
 
-    /// The finished face per cell: 0 base board, 1 plug, 2 gap.
+    /// The finished face per cell: 0 stock, 1 plug, 2 gap.
     #[wasm_bindgen(getter)]
     pub fn face(&self) -> Vec<u8> {
         self.fit.face.clone()
     }
 
-    /// The simulated base board per cell.
+    /// The simulated stock per cell.
     #[wasm_bindgen(getter)]
     pub fn base(&self) -> Vec<f32> {
         self.pocket.map.z.clone()
@@ -2065,7 +2065,7 @@ mod model_map_tests {
         let kinds = timeline.against_kinds(2);
         assert!(kinds.contains(&(1 | 8)) && kinds.contains(&(1 | 4)));
         // What is named at the end: the tied shape cut in part (its floor
-        // went 0.5 too deep, nothing is left on it), the places of wood
+        // went 0.5 too deep, nothing is left on it), the places of material
         // left, and no parts that overlap.
         let shape = &model["shapes"][0];
         assert_eq!((&shape["shape"], &shape["kind"]), (&serde_json::json!(1), &serde_json::json!("area")));

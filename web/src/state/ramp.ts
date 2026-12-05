@@ -48,7 +48,7 @@ export function rampLine(step: Step, project: Project, setup: Setup, lists: Tool
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-/** The materials a project cuts: the stock's, and each inlay's own wood. */
+/** The materials a project cuts: the stock's, and each inlay's own material. */
 export function cutMaterials(project: Project): Material[] {
   const out = new Set<Material>([project.base.material]);
   for (const step of project.steps) for (const part of partsOf(step)) out.add(stepMaterial(step, project, part));

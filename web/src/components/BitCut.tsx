@@ -53,7 +53,7 @@ export function BitCut({ tool }: { tool: Tool }) {
 
   const rows = materials.map((material) => ({ material, row: cutRow(tool, material, profile) }));
   const first = rows.find((r) => r.row !== undefined)?.row;
-  /** A number of the rows as they are: one value, or one for each wood when they differ. */
+  /** A number of the rows as they are: one value, or one for each material when they differ. */
   const own = (key: keyof CutOverride) => [...new Set(rows.filter((r) => r.row !== undefined).map((r) => fmt((r.row as CuttingSettings)[key])))].join(" / ");
 
   return (
@@ -128,8 +128,8 @@ export function BitCut({ tool }: { tool: Tool }) {
 }
 
 function missing(profile: string | null, key: Material, name: string): string {
-  const wood = name.toLowerCase() || key;
-  return profile === null ? `No cutting settings for ${wood}` : `No ${profile} row for ${wood}`;
+  const material = name.toLowerCase() || key;
+  return profile === null ? `No cutting settings for ${material}` : `No ${profile} row for ${material}`;
 }
 
 /**

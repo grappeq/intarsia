@@ -63,7 +63,7 @@ pub fn intersection(subject: &Region, clips: &[Region]) -> Vec<Region> {
         .collect()
 }
 
-/// A ring enclosing less than this is rounding, not wood. mm².
+/// A ring enclosing less than this is rounding, not material. mm².
 const SCRAP_AREA: f64 = 1e-6;
 
 /// A ring thinner than this on average is rounding too, however long. mm.

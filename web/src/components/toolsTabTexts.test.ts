@@ -26,6 +26,7 @@ describe("the texts of the Tools tab", () => {
       [profiles, "you need none to cut"],
       [profiles, "On a tool's sheet a row is given"],
       [materials, "is left out of the libraries written for those apps"],
+      [materials, "only been proven in wood"],
     ];
     for (const [text, line] of gone) expect(text, line).not.toContain(line);
   });
@@ -66,7 +67,7 @@ describe("the texts of the Tools tab", () => {
   });
 
   it("draw the measure of a V-bit's ridge in the colour that reads on wood", () => {
-    expect(renderToStaticMarkup(HELP.stepoverV.picture)).toContain('<path class="help-dim on-wood" d="M112 44H118M115 44V56M112 56H118">');
+    expect(renderToStaticMarkup(HELP.stepoverV.picture)).toContain('<path class="help-dim on-material" d="M112 44H118M115 44V56M112 56H118">');
   });
 
   it("keep what the cut lines said, in the cards", () => {

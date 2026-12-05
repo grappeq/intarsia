@@ -131,7 +131,7 @@ pub struct Window {
 /// stock's Z.
 ///
 /// Outside the map's [`Window`] everything is nothing, the highest of nine
-/// as well, even on a cell right beside the part: wood is counted as left
+/// as well, even on a cell right beside the part: material is counted as left
 /// over the part alone. Inside it, `top` is None where the cell is off the
 /// part, and `lowest` is None where any of the nine cells is: off the part,
 /// a way through, or past the stock's edge.
@@ -782,13 +782,13 @@ pub fn unchecked_sentence(name: &str, why: &Unchecked, too_high: Option<&str>) -
 }
 
 /// A difference between the stock and a part, found over some of the part's
-/// cells: wood left on it, or a cut into it. Lengths in mm, rounded to a
+/// cells: material left on it, or a cut into it. Lengths in mm, rounded to a
 /// ten-thousandth; areas in mm² and places in the drawing's millimetres,
 /// origin at the stock's lower left, rounded to a hundredth.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    /// The most: how high wood stands over the part, or how deep a cut goes
+    /// The most: how high material stands over the part, or how deep a cut goes
     /// into it.
     pub most: f64,
     /// The centre of a cell where it is most: of the cells where it is
@@ -801,7 +801,7 @@ pub struct Found {
     pub cells: usize,
 }
 
-/// What the stock holds over a part at one point of the list: the most wood
+/// What the stock holds over a part at one point of the list: the most material
 /// left over its level faces and over its sloped or curved ones, apart, and
 /// the most it is cut into. Each is None where nothing comes to the smallest
 /// difference said.
@@ -823,7 +823,7 @@ pub const HAIR: f32 = 1e-5;
 const MOST_HAIR: f32 = 1e-4;
 
 /// The difference at one cell of the stock's grid where the stock stands at
-/// `z`: positive for wood left, the stock less the highest of the part's nine
+/// `z`: positive for material left, the stock less the highest of the part's nine
 /// cells, where the cell holds the part; negative for a cut into the part, the
 /// lowest of the nine less the stock, where that is something. None where
 /// neither comes to `smallest`, counted from [`HAIR`] under it, and off the
@@ -1006,10 +1006,10 @@ pub const THIN_DRAWN: u8 = 4;
 pub const THIN_TIED: u8 = 8;
 
 /// Whether difference `a` is worse than `b`, NaN being none: a cut into a
-/// part is worse than any wood left; of two cuts, one by a step tied to the
+/// part is worse than any material left; of two cuts, one by a step tied to the
 /// model or by no step known (`a_drawn` and `b_drawn` false) is worse than
 /// one by a drawn step, whatever their depths, and then the deeper; of two
-/// woods left, the more.
+/// amounts of material left, the more.
 fn worse(a: f32, a_drawn: bool, b: f32, b_drawn: bool) -> bool {
     if b.is_nan() {
         return !a.is_nan();
@@ -1138,22 +1138,22 @@ pub fn thinned(stock: &HeightMap, parts: &[&ModelMap], cut_by: &[u8], smallest: 
     (worst, kinds)
 }
 
-// What is named of a part at the end of the list: the places where wood is
+// What is named of a part at the end of the list: the places where material is
 // left on it, how far each of its shapes is cut, and where two parts overlap.
 
-/// Of the places wood is left on, at most this many are handed on, the
+/// Of the places material is left on, at most this many are handed on, the
 /// largest first; how many there are in all, and their area, beside.
 pub const MOST_PLACES: usize = 12;
 
-/// Wood within this of a shape's outline, mm, is what a round bit leaves in
-/// a corner: a corner's wood reaches 0.29 of the bit's radius out from the
+/// Material within this of a shape's outline, mm, is what a round bit leaves in
+/// a corner: a corner's material reaches 0.29 of the bit's radius out from the
 /// walls, under 2 mm for a bit up to some 13.8 mm. It does not keep a shape
-/// from being cut; and beside a wall, standing wood that reaches no farther
+/// from being cut; and beside a wall, standing material that reaches no farther
 /// from the part than this, a corner's, a sliver along the wall or a speck,
 /// holds nothing. Distances to a wall are straight ones, from a cell's
 /// centre to the nearest cell of the part, less half a cell.
 ///
-/// Where no wood can reach past the rim, in a way through with no cell
+/// Where no material can reach past the rim, in a way through with no cell
 /// farther than this from its wall, under 4 mm across, or in the part of one
 /// that runs on narrower than that past the rim from its wide part, as a slot
 /// from a window does, that part is judged by its own cells instead: the
@@ -1161,28 +1161,28 @@ pub const MOST_PLACES: usize = 12;
 /// [`SMALL_CUT_SHARE`] or less, not cut at [`NOT_CUT_SHARE`] or more.
 pub const RIM: f64 = 2.0;
 
-/// A shape is cut where wood is left on no more than this share of its own
+/// A shape is cut where material is left on no more than this share of its own
 /// cells farther than [`RIM`] from its outline, or of all its own cells
 /// where none is that far: what a skim the setting's depth over a few cells
 /// leaves is not a shape not cut.
 pub const CUT_SHARE: f64 = 0.02;
 
 /// Of a shape with no cell farther than [`RIM`] from its outline, small or
-/// narrow, the share of its own cells that may hold wood for it to be cut:
+/// narrow, the share of its own cells that may hold material for it to be cut:
 /// what a round or a turning bit leaves in its corners. A square pocket as
 /// wide as its bit keeps 21.5 % of its floor in its four corners, 1 - π/4,
 /// less the cells along its walls, which are not measured.
 pub const SMALL_CUT_SHARE: f64 = 0.25;
 
-/// A shape is not cut where wood stands, at about the whole height there was
+/// A shape is not cut where material stands, at about the whole height there was
 /// to cut there ([`WHOLE`]), on this share of its own cells or more: never
-/// touched, or nearly. Wood on most of it but lower than that is cut in part.
+/// touched, or nearly. Material on most of it but lower than that is cut in part.
 /// Not more than this share: of a bevel or a cone never cut, the band along
 /// its top lies within the setting of an uncut stock, an eighth of it on a
 /// bevel 2 wide.
 pub const NOT_CUT_SHARE: f64 = 0.75;
 
-/// Wood stands at about the whole height there was to cut at a cell where it
+/// Material stands at about the whole height there was to cut at a cell where it
 /// stands this share of the height from the shape's top, or the stock's
 /// surface where it has none, down to the part there, or more.
 pub const WHOLE: f64 = 0.9;
@@ -1196,12 +1196,12 @@ pub const MOST_HELD: usize = 12;
 /// a thousandth.
 const FLOOR_HAIR: f32 = 1e-3;
 
-/// Wood left on a part's level faces that hangs together, side to side.
+/// Material left on a part's level faces that hangs together, side to side.
 /// Lengths mm to a ten-thousandth, places and areas to a hundredth.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
-    /// The most wood left in it.
+    /// The most material left in it.
     pub most: f64,
     /// The centre of its cell nearest its middle.
     pub at: [f64; 2],
@@ -1214,9 +1214,9 @@ pub struct Place {
     pub shape: Option<u32>,
 }
 
-/// The places wood is left on a part's level faces: the largest, at most
+/// The places material is left on a part's level faces: the largest, at most
 /// [`MOST_PLACES`], the largest first; how many there are in all and the
-/// area of all. Wood on sloped faces is not among them.
+/// area of all. Material on sloped faces is not among them.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Places {
@@ -1230,34 +1230,34 @@ pub struct Places {
 #[serde(rename_all = "camelCase")]
 pub enum Verdict {
     /// Its cells are cut, but for what a round bit leaves within [`RIM`] of
-    /// its outline; of a wall, the wood beside it is down to the part's
+    /// its outline; of a wall, the material beside it is down to the part's
     /// bottom all along: it is free.
     Cut,
     /// Some of it is: of a wall, it is held in places.
     InPart,
-    /// Wood is left on [`NOT_CUT_SHARE`] of it or more; of a wall, nowhere
-    /// is the wood beside it down to the part's bottom.
+    /// Material is left on [`NOT_CUT_SHARE`] of it or more; of a wall, nowhere
+    /// is the material beside it down to the part's bottom.
     NotCut,
     /// It has no cell of its own on the stock's grid: too small, or off the
     /// stock. It is none of the three.
     NoCells,
 }
 
-/// A wall of a part judged by the wood beside it: the outline, a way through
+/// A wall of a part judged by the material beside it: the outline, a way through
 /// or a hole right through.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Wall {
-    /// In how many places the part is held: stretches where the wood beside
+    /// In how many places the part is held: stretches where the material beside
     /// the wall is not down to the part's bottom and goes on, standing, to
-    /// farther from the part than [`RIM`], across the cut to the wood beyond
+    /// farther from the part than [`RIM`], across the cut to the material beyond
     /// it. Whether one is a tab is not judged.
     pub places: usize,
     /// The length of the wall, mm: its shape's outline, the part of it on the
     /// stock; and the length held, the share of it held. To a hundredth.
     pub held: f64,
     pub length: f64,
-    /// How high the wood beside it stands where it holds the part, mm above
+    /// How high the material beside it stands where it holds the part, mm above
     /// the part's bottom: of each place it is held, the height half of its
     /// cells reach, and the highest of those; 0 where it is free.
     pub standing: f64,
@@ -1276,25 +1276,25 @@ pub struct Judged {
     pub kind: FeatureKind,
     pub verdict: Verdict,
     /// The cells it is judged by: an area's own floor, a blind hole's
-    /// bottom or cone, an edge's or a surface's own cells, or the wood beside
+    /// bottom or cone, an edge's or a surface's own cells, or the material beside
     /// a wall, the second and third cell out from it on its open side; of a
     /// way through, also the cells of its narrow part, and of one that is
     /// narrow all of it, those alone (see [`RIM`]).
     pub cells: usize,
-    /// The share of them wood stands on, from 0 to 1: wood left over the
-    /// part, or beside a wall wood not down to the part's bottom.
+    /// The share of them material stands on, from 0 to 1: material left over the
+    /// part, or beside a wall material not down to the part's bottom.
     pub share: f64,
     /// That share of the cells farther than [`RIM`] from the shape's
     /// outline, where there are any. Not of a wall.
     pub share_inside: Option<f64>,
-    /// The share of its cells where the wood stands at about the whole height
+    /// The share of its cells where the material stands at about the whole height
     /// there was to cut ([`WHOLE`]). Not of a wall.
     pub share_whole: Option<f64>,
-    /// The most wood left on its cells, mm, and on those farther than
+    /// The most material left on its cells, mm, and on those farther than
     /// [`RIM`] from its outline, where there are any. Not of a wall.
     pub most: Option<f64>,
     pub most_inside: Option<f64>,
-    /// Of a wall judged by the wood beside it: where the part is held.
+    /// Of a wall judged by the material beside it: where the part is held.
     pub wall: Option<Wall>,
 }
 
@@ -1361,7 +1361,7 @@ fn groups(on: &[bool], w: usize, corners: bool) -> Vec<Vec<usize>> {
     out
 }
 
-/// The places wood is left on a part's level faces: see [`Places`].
+/// The places material is left on a part's level faces: see [`Places`].
 pub fn places(stock: &HeightMap, map: &ModelMap, smallest: f64) -> Places {
     let grid = map.grid();
     if !grid.fits(stock) {
@@ -1558,7 +1558,7 @@ struct Beside {
 impl Beside {
     fn of(map: &ModelMap) -> Beside {
         let grid = map.grid();
-        // Far enough to tell wood that reaches past the rim from wood that does not.
+        // Far enough to tell material that reaches past the rim from material that does not.
         let reach = ((RIM / grid.cell).ceil() as u16).max(3) + 1;
         let r = reach as usize;
         let Window { x0, y0, w, h } = map.window();
@@ -1629,9 +1629,9 @@ impl Beside {
 /// list: see [`Judged`]. `thickness` is the stock's, for the shapes'
 /// heights, which are mm above its bottom.
 ///
-/// Walls are judged only where the stock is: past its edge there is no wood
-/// to hold a part, and none is counted. Another part's wood beside a wall
-/// holds it as any other wood does. An area whose floor is the part's bottom
+/// Walls are judged only where the stock is: past its edge there is no material
+/// to hold a part, and none is counted. Another part's material beside a wall
+/// holds it as any other material does. An area whose floor is the part's bottom
 /// and that is open to the side has no cells: the app writes no such shape,
 /// a way through being closed all round.
 pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, shapes: &[Shape]) -> Vec<Judged> {
@@ -1661,7 +1661,7 @@ pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, s
         .collect()
 }
 
-/// A shape judged by its own cells: see [`judge`]. `top` is where its wood
+/// A shape judged by its own cells: see [`judge`]. `top` is where its material
 /// begins, in the stock's Z: its shape's top, or the stock's surface.
 #[allow(clippy::too_many_arguments)]
 fn judge_cells(
@@ -1693,7 +1693,7 @@ fn judge_cells(
                     continue;
                 };
                 // An area's own floor: level at its height, and nothing
-                // higher among its nine, so that its wood is measured to it.
+                // higher among its nine, so that its material is measured to it.
                 if is_floor && (cell.sloped || (part - floor).abs() > FLOOR_HAIR || highest > part + FLOOR_HAIR) {
                     continue;
                 }
@@ -1708,7 +1708,7 @@ fn judge_cells(
                         most_inside = most_inside.max(d);
                     }
                     // At about the whole height there was to cut here, as
-                    // the wood left is measured: to the highest of nine.
+                    // the material left is measured: to the highest of nine.
                     whole += (d as f64 >= WHOLE * (top - highest) as f64) as usize;
                 }
             }
@@ -1770,7 +1770,7 @@ fn length_on(region: &Region, grid: Grid) -> f64 {
         .sum()
 }
 
-/// A wall judged by the wood beside it, or a way through too narrow for that
+/// A wall judged by the material beside it, or a way through too narrow for that
 /// by its own cells: see [`judge`].
 #[allow(clippy::too_many_arguments)]
 fn judge_wall(
@@ -1806,7 +1806,7 @@ fn judge_wall(
     let beyond_rim = |i: usize, j: usize| (beside.straight[j * w + i] as f64 - 0.5) * grid.cell > RIM;
     // A way through's own cells, and of them those in its wide part: within
     // the rim of a cell farther than the rim from its wall. The rest is
-    // narrow, where no wood can reach past the rim: judged by its own cells.
+    // narrow, where no material can reach past the rim: judged by its own cells.
     let mut own = vec![false; lw * lh];
     let mut wide = vec![!outline; lw * lh];
     if !outline {
@@ -1848,7 +1848,7 @@ fn judge_wall(
         let near = beside.near[k];
         near >= 1 && near <= beside.reach && if outline { !beside.through[k] } else { wide[local(i, j)] }
     };
-    // The standing wood on the open side, and which of it goes on, side to
+    // The standing material on the open side, and which of it goes on, side to
     // side, to farther from the part than the rim: what can hold the part.
     let mut standing = vec![false; lw * lh];
     for j in rows.clone() {
@@ -1867,7 +1867,7 @@ fn judge_wall(
             }
         }
     }
-    // The wood beside the wall: the second and third cell out.
+    // The material beside the wall: the second and third cell out.
     let (mut cells, mut held_cells, mut ring, mut ring_held, mut high) = (0usize, 0usize, 0usize, 0usize, 0f32);
     let mut held = vec![false; lw * lh];
     for j in rows.clone() {
@@ -1937,7 +1937,7 @@ fn judge_wall(
     }
     let places = groups(&held, lw, true);
     // How high it stands where it holds: of each place, the height most of
-    // its cells reach, so that a corner's wood beside a tab is not taken for
+    // its cells reach, so that a corner's material beside a tab is not taken for
     // the tab; the highest of the places.
     for group in &places {
         let mut heights: Vec<f32> = group.iter().map(|&k| stock.at(lx0 + k % lw, ly0 + k / lw) - bottom).collect();
@@ -2360,10 +2360,10 @@ mod tests {
     }
 
     #[test]
-    fn places_are_the_wood_that_hangs_together_the_largest_first_with_the_count_of_all() {
+    fn places_are_the_material_that_hangs_together_the_largest_first_with_the_count_of_all() {
         let (map, mut stock) = rebate_and_stock(31.0);
         let nx = stock.nx;
-        // 15 squares of wood 1 mm high on the higher step, k cells a side.
+        // 15 squares of material 1 mm high on the higher step, k cells a side.
         for k in 1..=15usize {
             let (x0, y0) = (4 + (k % 5) * 11, 4 + (k / 5) * 15);
             for j in 0..k.min(9) {
@@ -2398,13 +2398,13 @@ mod tests {
                 angle: None,
                 tip: None,
             }),
-            // Its wood begins at the counterbore's floor.
+            // Its material begins at the counterbore's floor.
             top: Some(7.0),
             ..feature(FeatureKind::Area, 2.0)
         };
         let cut = cut_to_the_part(&map, -8.0);
         assert_eq!(judged(&cut, &map, &flat, &hole).verdict, Verdict::Cut);
-        // The counterbore cut, its hole not: 5 mm of wood stands in the hole.
+        // The counterbore cut, its hole not: 5 mm of material stands in the hole.
         let mut stock = cut.clone();
         for z in stock.z.iter_mut() {
             *z = z.max(-11.0);
@@ -2453,7 +2453,7 @@ mod tests {
             ..feature(FeatureKind::Edge, 8.0)
         };
         assert_eq!(judged(&cut_to_the_part(&map, 0.0), &map, &edge, &bevel).verdict, Verdict::Cut);
-        // The plate's top left as it was over the bevel: up to 2 mm of wood.
+        // The plate's top left as it was over the bevel: up to 2 mm of material.
         let mut stock = cut_to_the_part(&map, 0.0);
         stock.z.iter_mut().for_each(|z| *z = z.max(-8.0));
         let not = judged(&stock, &map, &edge, &bevel);
@@ -2474,7 +2474,7 @@ mod tests {
     }
 
     #[test]
-    fn a_way_through_is_judged_by_the_wood_beside_its_wall_and_a_narrow_one_by_its_own_cells() {
+    fn a_way_through_is_judged_by_the_material_beside_its_wall_and_a_narrow_one_by_its_own_cells() {
         let grid = grid(0.25, 50.0, 40.0);
         let map = ModelMap::new(&plate_with_way(6.0), &at([1.0, 1.0]), grid, THICK).unwrap();
         let way = Region::new(rect(19.0, 14.0, 25.0, 20.0));
@@ -2580,7 +2580,7 @@ mod tests {
         assert_eq!(untouched.verdict, Verdict::NotCut, "{untouched:?}");
         let drilled = hole_judged(&part, &hole, |_| true);
         assert_eq!(drilled.verdict, Verdict::Cut, "{drilled:?}");
-        // Bored round inside by a bit of 1.5: a pin of wood 2 wide stands
+        // Bored round inside by a bit of 1.5: a pin of material 2 wide stands
         // free in it. Its wall is free all round: the pin is a piece cut free,
         // which the list says on the step, and holds nothing.
         let pin = hole_judged(&part, &hole, |d| d > 1.0);
@@ -2684,7 +2684,7 @@ mod tests {
         }
         let free = judged(&stock, &map, &outline, &region);
         assert_eq!((free.verdict, free.wall.as_ref().unwrap().places), (Verdict::Cut, 0), "{free:?}");
-        // A strip as wide as the rim and more, joined to the wood beyond: held.
+        // A strip as wide as the rim and more, joined to the material beyond: held.
         for iy in 0..18 {
             for ix in 60..80 {
                 stock.z[iy * nx + ix] = 0.0;
@@ -2700,7 +2700,7 @@ mod tests {
         // all but its four round corners. Its floor is 4 below the part's top.
         let grid = grid(0.05, 50.0, 40.0);
         let map = ModelMap::new(&plate_with([18.0, 13.0, 22.0, 17.0]), &at([1.0, 1.0]), grid, THICK).unwrap();
-        // Its wood begins at the part's top.
+        // Its material begins at the part's top.
         let floor = Feature {
             top: Some(10.0),
             ..feature(FeatureKind::Area, 6.0)
@@ -2732,7 +2732,7 @@ mod tests {
         assert_eq!(judged(&half, &map, &floor, &pocket).verdict, Verdict::InPart);
         // A bevel 2 wide at 45 degrees round a pocket 16 by 14, its top at the
         // part's top and its foot 2 below, cut by a V-bit of 90 degrees whose
-        // tip runs along the pocket's wall: the bit's turn leaves wood at the
+        // tip runs along the pocket's wall: the bit's turn leaves material at the
         // bevel's outer corners.
         let (px0, py0, px1, py1) = (12.0, 8.0, 28.0, 22.0);
         let mut part = plate_below(&rect(0.0, 0.0, 40.0, 30.0));
@@ -2743,7 +2743,7 @@ mod tests {
         let map = ModelMap::new(&part, &at([1.0, 1.0]), grid, THICK).unwrap();
         let mut stock = cut_to_the_part(&map, -8.0);
         for (ix, iy, cell) in map.cells() {
-            // The bevel's wood stands until the V-bit takes it.
+            // The bevel's material stands until the V-bit takes it.
             if cell.sloped {
                 stock.z[iy * stock.nx + ix] = -8.0;
             }
@@ -2770,7 +2770,7 @@ mod tests {
         assert_eq!(judged(&flat, &map, &edge, &bevel).verdict, Verdict::NotCut);
         // A rounding of radius 3 round the same pocket, from the part's top
         // down to 3 below it, cut by a corner-rounding bit run along the
-        // pocket's wall: its turn leaves wood at the outer corners too.
+        // pocket's wall: its turn leaves material at the outer corners too.
         let grow = |d: f64| rect(px0 - d, py0 - d, px1 + d, py1 + d);
         let mut part = plate_below(&rect(0.0, 0.0, 40.0, 30.0));
         part.extend(band(&rect(0.0, 0.0, 40.0, 30.0), 10.0, &grow(3.0), 10.0));
@@ -2810,7 +2810,7 @@ mod tests {
     }
 
     #[test]
-    fn an_outline_is_free_held_or_not_cut_by_the_wood_beside_it_and_a_lifted_parts_bottom_is_its_lift() {
+    fn an_outline_is_free_held_or_not_cut_by_the_material_beside_it_and_a_lifted_parts_bottom_is_its_lift() {
         let grid = grid(0.25, 60.0, 50.0);
         let outline = feature(FeatureKind::Outline, 2.0);
         let region = Region::new(rect(5.0, 5.0, 45.0, 35.0));
@@ -3004,7 +3004,7 @@ mod tests {
             let (map, stock) = rebate_and_stock(wall);
             assert_eq!(compare(&stock, &map, 0.05), Some(Compared::default()), "{wall}");
         }
-        // Two cells off, wood is left on the lower step and cut into the higher.
+        // Two cells off, material is left on the lower step and cut into the higher.
         let (map, stock) = rebate_and_stock(31.8);
         let left = compare(&stock, &map, 0.05).unwrap().left.unwrap();
         assert_eq!((left.most, left.at[0]), (4.0, 31.75));
@@ -3019,8 +3019,8 @@ mod tests {
     fn the_thinned_difference_takes_the_worst_of_a_block_and_a_cut_into_wins() {
         let (map, mut stock) = rebate_and_stock(31.0);
         let nx = stock.nx;
-        // In the block of cells 8 to 11 each way: wood left 1 and 0.5 high,
-        // and a cut 1 deep by a tied step; in the next, wood left alone.
+        // In the block of cells 8 to 11 each way: material left 1 and 0.5 high,
+        // and a cut 1 deep by a tied step; in the next, material left alone.
         stock.z[10 * nx + 10] = -7.0;
         stock.z[10 * nx + 9] = -7.5;
         stock.z[11 * nx + 11] = -9.0;
@@ -3061,7 +3061,7 @@ mod tests {
         assert_eq!((cut.cells, cut.most, cut.at), (1, 0.05, [20.25, 15.25]));
         let took = cut_since(&before, &stock, &map, 0.05, |_| {}).unwrap();
         assert_eq!((took.cells, took.most), (1, 0.05));
-        // And wood left the same.
+        // And material left the same.
         let (map, mut stock) = rebate_and_stock(31.0);
         stock.z[30 * nx + 40] = -7.95;
         stock.z[30 * nx + 41] = -7.9501;
@@ -3095,7 +3095,7 @@ mod tests {
         let nx = stock.nx;
         let mut cut_by = vec![0u8; stock.z.len()];
         let last = thinned(&stock, &parts, &cut_by, 0.05, 3);
-        // Cuts and wood within a region that does not fall on whole blocks.
+        // Cuts and material within a region that does not fall on whole blocks.
         let region = Window { x0: 7, y0: 11, w: 23, h: 9 };
         for iy in region.y0..region.y0 + region.h {
             for ix in region.x0..region.x0 + region.w {

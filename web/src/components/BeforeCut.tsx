@@ -27,8 +27,8 @@ function Glyph({ d }: { d: string }) {
 const SPOILBOARD = (
   <Frame>
     <rect className="help-steel" x="10" y="58" width="140" height="18" />
-    <path className="help-wood" d="M10 36H72V58H10Z" />
-    <path className="help-wood" d="M88 36H150V58H88Z" />
+    <path className="help-stock" d="M10 36H72V58H10Z" />
+    <path className="help-stock" d="M88 36H150V58H88Z" />
     <path className="help-path" d="M80 12V63" />
     <text className="help-text" x="16" y="71">
       spoilboard
@@ -39,7 +39,7 @@ const SPOILBOARD = (
 /** From above: the piece the cut frees, held to the board around it by strips of tape. */
 const TAPE = (
   <Frame>
-    <rect className="help-wood" x="10" y="8" width="140" height="74" />
+    <rect className="help-stock" x="10" y="8" width="140" height="74" />
     <rect className="help-path" x="48" y="24" width="64" height="42" rx="3" />
     <rect className="help-tape" x="34" y="32" width="92" height="9" />
     <rect className="help-tape" x="34" y="50" width="92" height="9" />
@@ -49,7 +49,7 @@ const TAPE = (
 /** From the side: a clamp on the board's edge, and the tool kept a distance from it. */
 const CLAMPS = (
   <Frame>
-    <rect className="help-wood" x="20" y="52" width="130" height="28" />
+    <rect className="help-stock" x="20" y="52" width="130" height="28" />
     <path className="help-steel" d="M6 40H40V52H18V84H6Z" />
     <path className="help-path" d="M84 14V52" />
     <path className="help-dim" d="M40 30V38M40 34H84M84 30V38" />
@@ -59,10 +59,10 @@ const CLAMPS = (
   </Frame>
 );
 
-/** From above: the plug on its board, with wood left around it on every side. */
+/** From above: the plug on its board, with material left around it on every side. */
 const BOARD = (
   <Frame>
-    <rect className="help-wood" x="12" y="8" width="136" height="74" />
+    <rect className="help-stock" x="12" y="8" width="136" height="74" />
     <rect className="help-plug" x="40" y="26" width="80" height="38" />
     <path className="help-dim" d="M12 41V49M12 45H40M40 41V49" />
   </Frame>
@@ -81,11 +81,11 @@ export const KINDS: Kind[] = [
   { title: "Tape", begins: /^Hold .* down with tape/, glyph: "M2 11l9-9 3 3-9 9z", picture: TAPE },
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },
-  { title: "Work origin", begins: /^(?:Check that the board is|Cut the board to exactly)/, glyph: "M8 2v12M2 8h12M8 8m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" },
+  { title: "Work origin", begins: /^(?:Check that the (?:board|stock) is|Cut the (?:board|stock) to exactly)/, glyph: "M8 2v12M2 8h12M8 8m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" },
   { title: "Edge first", begins: /^Run this after .* ha(?:s|ve) been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
   // A step tied to the model whose shapes start below the surface, as those of a part inside another do: what is above them is
-  // cut first. What drawn steps say of the wood above their start stays where it was, under "Before cutting".
-  { title: "Wood above first", begins: /^Run this after the wood above/, glyph: "M2 13h12M4 9h8M6 5h4M8 2v2" },
+  // cut first. What drawn steps say of the material above their start stays where it was, under "Before cutting".
+  { title: "Material above first", begins: /^Run this after the material above/, glyph: "M2 13h12M4 9h8M6 5h4M8 2v2" },
 ];
 export const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };
 

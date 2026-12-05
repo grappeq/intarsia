@@ -179,7 +179,7 @@ describe("making a step's files", () => {
     calls[0].say({ stage: "paths", done: 0, total: 0 });
     expect(now()).toMatchObject({ stage: "Working out the paths", part: null });
     calls[0].say({ stage: "cut", done: 50, total: 200 });
-    expect(now()).toMatchObject({ stage: "Cutting the board with it", part: 0.25, done: 0 });
+    expect(now()).toMatchObject({ stage: "Cutting with it", part: 0.25, done: 0 });
     calls[0].resolve({ built: "pocket" });
     await settle();
     // The next part starts with nothing said of how far it is.
@@ -509,7 +509,7 @@ describe("what the core says of a file", () => {
     const said = fileProgress();
     expect(said({ stage: "paths", done: 0, total: 0 })).toEqual({ stage: "Working out the paths", part: null });
     expect(said({ stage: "write", done: 0, total: 0 })).toEqual({ stage: "Writing the G-code", part: null });
-    expect(said({ stage: "cut", done: 3, total: 4 })).toEqual({ stage: "Cutting the board with it", part: 0.75 });
+    expect(said({ stage: "cut", done: 3, total: 4 })).toEqual({ stage: "Cutting with it", part: 0.75 });
     expect(said({ stage: "cut", done: 0, total: 0 })).toBeNull();
     expect(said({ stage: "fit", done: 0, total: 0 })).toEqual({ stage: "Holding the two together", part: null });
   });
@@ -530,7 +530,7 @@ describe("what the core says of a file", () => {
     // The list is through.
     expect(said({ stage: "list", done: 3, total: 3 })).toBeNull();
     expect(said({ stage: "paths", done: 0, total: 0 })).toEqual({ stage: "Working out the paths", part: null });
-    expect(said({ stage: "cut", done: 1, total: 4 })).toEqual({ stage: "Cutting the board with it", part: 0.25 });
+    expect(said({ stage: "cut", done: 1, total: 4 })).toEqual({ stage: "Cutting with it", part: 0.25 });
   });
 });
 

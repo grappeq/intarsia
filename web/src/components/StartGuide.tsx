@@ -53,7 +53,7 @@ export function StartGuide() {
         one for the piece that fills it; it also cuts plain pockets, contours and chamfers, drills holes, and faces the stock. It simulates every file before you cut.
       </p>
       <p className="hint start-caution">
-        The app is new and comes with no warranty. Check every file in the simulation and run it above the stock before you cut wood with it.
+        The app is new and comes with no warranty. Check every file in the simulation and run it above the stock before you cut with it.
       </p>
       <ol className="steps">
         <li className={tools.length > 0 ? "done" : ""}>
@@ -100,7 +100,7 @@ export function StartGuide() {
         <li>
           <h2>Pick shapes and choose what to make</h2>
           <p>
-            Click the shapes that will be one wood. Choose a V-carve inlay for sharp detail, or a flat inlay for simple shapes. Pockets, contours,
+            Click the shapes that will be one material. Choose a V-carve inlay for sharp detail, or a flat inlay for simple shapes. Pockets, contours,
             chamfers, drilled holes and facing are made the same way.
           </p>
         </li>

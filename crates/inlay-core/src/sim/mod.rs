@@ -140,10 +140,10 @@ impl HeightMap {
 }
 
 impl HeightMap {
-    /// How far into wood the part of the tool above `flutes` would go on a
-    /// move, before the move cuts: wood within its radius that stands both
+    /// How far into material the part of the tool above `flutes` would go on a
+    /// move, before the move cuts: material within its radius that stands both
     /// above its underside there and more than `flutes` above its tip. Such
-    /// wood the tool would rub away, not cut. 0 where there is none.
+    /// material the tool would rub away, not cut. 0 where there is none.
     pub fn rubbed(&self, tool: &ToolProfile, from: P3, to: P3, flutes: f64) -> f64 {
         let r = tool.radius;
         if from[0].max(to[0]) + r < 0.0 || from[1].max(to[1]) + r < 0.0 {
@@ -456,7 +456,7 @@ pub fn simulate(
 }
 
 /// Cuts a block as it already is with an interpreted program: one that was
-/// cut before, or has wood standing on it. Returns the problems found.
+/// cut before, or has material standing on it. Returns the problems found.
 pub fn simulate_onto(
     map: &mut HeightMap,
     program: &Interpreted,
@@ -483,7 +483,7 @@ pub struct Feeding {
     /// their feed. Rapids are not counted.
     pub minutes: f64,
     /// Of those, the minutes of moves that took nothing off the block: the
-    /// wood they go through is gone already.
+    /// material they go through is gone already.
     pub air: f64,
 }
 
@@ -547,8 +547,8 @@ pub fn simulate_segments_timed(
             }
             if let Some(flutes) = *flute_length {
                 // A V-bit or a corner-rounding bit may go deeper than its
-                // flutes where the wood above has been taken already, as a
-                // wide chamfer's layers do: what counts is wood its part
+                // flutes where the material above has been taken already, as a
+                // wide chamfer's layers do: what counts is material its part
                 // above the flutes would take. Allowing for a cell's width,
                 // over which its flank rises at its slope.
                 let shaped = profile.slope > 0.0 || profile.round > 0.0;
@@ -578,7 +578,7 @@ pub fn simulate_segments_timed(
     (problems, feeding)
 }
 
-/// Wood no thicker than this over the stock's bottom, mm, is cut right
+/// Material no thicker than this over the stock's bottom, mm, is cut right
 /// through.
 const THROUGH: f64 = 1e-4;
 
@@ -586,7 +586,7 @@ const THROUGH: f64 = 1e-4;
 /// said to be cut free.
 pub const NARROWEST: usize = 2;
 
-/// Wood of the stock that hangs together: cells that are not cut right
+/// Material of the stock that hangs together: cells that are not cut right
 /// through, each joined to those beside it. Two that touch only corner to
 /// corner are not joined.
 #[derive(Debug, Clone, PartialEq)]
@@ -620,7 +620,7 @@ impl Piece {
     }
 }
 
-/// The pieces of wood of a map, and which piece each cell is in.
+/// The pieces of material of a map, and which piece each cell is in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pieces {
     /// Per cell, row by row, the piece it is in, counted from 1; 0 where it
@@ -636,17 +636,17 @@ thread_local! {
 }
 
 impl Pieces {
-    /// The pieces of a grid `nx` cells wide with `cell` mm cells, `wood`
-    /// saying for each cell, row by row, whether wood is there.
-    pub fn find(wood: &[bool], nx: usize, cell: f64) -> Pieces {
+    /// The pieces of a grid `nx` cells wide with `cell` mm cells, `material`
+    /// saying for each cell, row by row, whether material is there.
+    pub fn find(solid: &[bool], nx: usize, cell: f64) -> Pieces {
         #[cfg(test)]
         SEARCHES.with(|s| s.set(s.get() + 1));
-        let ny = wood.len() / nx.max(1);
-        let mut of = vec![0u32; wood.len()];
+        let ny = solid.len() / nx.max(1);
+        let mut of = vec![0u32; solid.len()];
         let mut pieces: Vec<Piece> = Vec::new();
         let mut stack: Vec<usize> = Vec::new();
-        for first in 0..wood.len() {
-            if !wood[first] || of[first] != 0 {
+        for first in 0..solid.len() {
+            if !solid[first] || of[first] != 0 {
                 continue;
             }
             let label = pieces.len() as u32 + 1;
@@ -662,7 +662,7 @@ impl Pieces {
                 lo = [lo[0].min(ix), lo[1].min(iy)];
                 hi = [hi[0].max(ix), hi[1].max(iy)];
                 let mut join = |next: usize| {
-                    if wood[next] && of[next] == 0 {
+                    if solid[next] && of[next] == 0 {
                         of[next] = label;
                         stack.push(next);
                     }
@@ -695,7 +695,7 @@ impl Pieces {
             });
         }
         // Wide where some block of cells, as many as the narrowest a side,
-        // is wood throughout: joined, they are one piece's.
+        // is material throughout: joined, they are one piece's.
         let n = NARROWEST;
         if nx >= n && ny >= n {
             for iy in 0..=ny - n {
@@ -705,7 +705,7 @@ impl Pieces {
                     if label == 0 || pieces[label as usize - 1].wide {
                         continue;
                     }
-                    if (0..n).all(|j| (0..n).all(|i| wood[at + j * nx + i])) {
+                    if (0..n).all(|j| (0..n).all(|i| solid[at + j * nx + i])) {
                         pieces[label as usize - 1].wide = true;
                     }
                 }
@@ -735,9 +735,9 @@ impl Pieces {
 }
 
 impl HeightMap {
-    /// Where there is wood: each cell, row by row, that is not cut right
+    /// Where there is material: each cell, row by row, that is not cut right
     /// through a stock `bottom` mm thick.
-    pub fn wood(&self, bottom: f64) -> Vec<bool> {
+    pub fn material(&self, bottom: f64) -> Vec<bool> {
         let through = (-bottom + THROUGH) as f32;
         self.z.iter().map(|&z| z > through).collect()
     }
@@ -751,9 +751,9 @@ pub fn reaches_bottom(segments: &[Segment], bottom: f64) -> bool {
         .any(|s| s.from[2].min(s.to[2]) <= -bottom + THROUGH)
 }
 
-/// What a cut has cut free of the board: the pieces of wood after it, where
-/// there is wood as `after` says, that were part of the board before it,
-/// where there was wood as `before` says, but for the one of them that is
+/// What a cut has cut free of the board: the pieces of material after it, where
+/// there is material as `after` says, that were part of the board before it,
+/// where there was material as `before` says, but for the one of them that is
 /// the board now, by the rule of [`Pieces::board`]. Of a grid `nx` cells wide
 /// with `cell` mm cells. Slivers are left out; the largest comes first. A
 /// piece that was loose before is not cut free again, nor can it be the
@@ -762,13 +762,13 @@ pub fn cut_free(before: &[bool], after: &[bool], nx: usize, cell: f64) -> Vec<Pi
     cut_free_found(before, after, nx, cell).0
 }
 
-/// As [`cut_free`], with the pieces of the wood after the cut, by which a
+/// As [`cut_free`], with the pieces of the material after the cut, by which a
 /// piece cut free is known by its cells: `of[cell] == of[piece.first]`. None
 /// where nothing was looked for.
 pub fn cut_free_found(before: &[bool], after: &[bool], nx: usize, cell: f64) -> (Vec<Piece>, Option<Pieces>) {
     let now = Pieces::find(after, nx, cell);
     // Only where there is more than one piece, and one of them is no
-    // sliver, is the wood before looked at.
+    // sliver, is the material before looked at.
     if now.pieces.len() < 2 || !now.pieces.iter().any(|p| p.wide) {
         return (Vec::new(), None);
     }
@@ -776,7 +776,7 @@ pub fn cut_free_found(before: &[bool], after: &[bool], nx: usize, cell: f64) -> 
     let Some(was_board) = was.board() else {
         return (Vec::new(), None);
     };
-    // Cutting takes wood away: all of a piece was in one piece before.
+    // Cutting takes material away: all of a piece was in one piece before.
     let of_board: Vec<usize> = (0..now.pieces.len())
         .filter(|&k| was.of[now.pieces[k].first] == was_board as u32 + 1)
         .collect();
@@ -1137,7 +1137,7 @@ mod tests {
             .message
             .contains("cutting edges are only 22.00 mm"));
 
-        // A V-bit (15.5 mm flutes) plunged 17 mm into wood meets it all the way up.
+        // A V-bit (15.5 mm flutes) plunged 17 mm into material meets it all the way up.
         let text = "G90 G94\nG21\nM6 T8\nS12000 M3\nG54\nG0 X20.000 Y10.000\nG0 Z5.000\nG1 Z-17.000 F90\nG0 Z5.000\nM5\nG28\nM30\n";
         let sim = simulate(&interpret(text).unwrap(), &tools(), 40.0, 20.0, 30.0, 0.1);
         assert!(sim.problems[0]
@@ -1146,9 +1146,9 @@ mod tests {
     }
 
     #[test]
-    fn a_v_bit_may_go_past_its_flutes_where_the_wood_above_is_gone() {
+    fn a_v_bit_may_go_past_its_flutes_where_the_material_above_is_gone() {
         // The end mill clears a 12 mm deep pit first; the V-bit then goes 17
-        // mm down in it, meeting only 5 mm of wood.
+        // mm down in it, meeting only 5 mm of material.
         let mut text =
             String::from("G90 G94\nG21\nM6 T7\nS12000 M3\nG54\nG0 X20.000 Y10.000\nG0 Z5.000\n");
         for y in [4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0] {
@@ -1172,18 +1172,18 @@ mod tests {
             .contains("T9 is used but not defined"));
     }
 
-    /// A grid drawn row by row from the top, as it is seen: `#` wood, `.`
+    /// A grid drawn row by row from the top, as it is seen: `#` material, `.`
     /// cut right through. Its rows, from Y = 0, and its width.
     fn drawn(rows: &[&str]) -> (Vec<bool>, usize) {
         let nx = rows[0].len();
-        let wood = rows.iter().rev().flat_map(|row| row.chars().map(|c| c == '#')).collect();
-        (wood, nx)
+        let solid = rows.iter().rev().flat_map(|row| row.chars().map(|c| c == '#')).collect();
+        (solid, nx)
     }
 
     #[test]
-    fn wood_that_hangs_together_is_one_piece() {
-        let (wood, nx) = drawn(&["#####", "##.##", "#####"]);
-        let found = Pieces::find(&wood, nx, 0.5);
+    fn material_that_hangs_together_is_one_piece() {
+        let (solid, nx) = drawn(&["#####", "##.##", "#####"]);
+        let found = Pieces::find(&solid, nx, 0.5);
         assert_eq!(found.pieces.len(), 1);
         let piece = &found.pieces[0];
         assert_eq!(piece.cells, 14);
@@ -1202,9 +1202,9 @@ mod tests {
     }
 
     #[test]
-    fn wood_parted_by_a_cut_is_two_pieces_and_the_larger_is_the_board() {
-        let (wood, nx) = drawn(&["##.####", "##.####", "##.####"]);
-        let found = Pieces::find(&wood, nx, 1.0);
+    fn material_parted_by_a_cut_is_two_pieces_and_the_larger_is_the_board() {
+        let (solid, nx) = drawn(&["##.####", "##.####", "##.####"]);
+        let found = Pieces::find(&solid, nx, 1.0);
         assert_eq!(found.pieces.len(), 2);
         let cells: Vec<usize> = found.pieces.iter().map(|p| p.cells).collect();
         assert_eq!(cells, [6, 12]);
@@ -1213,9 +1213,9 @@ mod tests {
     }
 
     #[test]
-    fn wood_that_touches_only_corner_to_corner_is_two_pieces() {
-        let (wood, nx) = drawn(&["##..", "##..", "..##", "..##"]);
-        let found = Pieces::find(&wood, nx, 1.0);
+    fn material_that_touches_only_corner_to_corner_is_two_pieces() {
+        let (solid, nx) = drawn(&["##..", "##..", "..##", "..##"]);
+        let found = Pieces::find(&solid, nx, 1.0);
         assert_eq!(found.pieces.len(), 2);
         assert_ne!(found.of[2], found.of[3 * nx]);
         // Of two with as much edge and as large, the first is the board.
@@ -1267,11 +1267,11 @@ mod tests {
             let mut map = HeightMap::new(20.0, 20.0, 0.1);
             let tool = ToolProfile::flat(1.0);
             let corners = [[5.0, 5.0], [15.0, 5.0], [15.0, 15.0], [5.0, 15.0], [5.0, 5.0]];
-            let before = map.wood(6.0);
+            let before = map.material(6.0);
             for pair in corners.windows(2) {
                 map.cut(&tool, [pair[0][0], pair[0][1], -depth], [pair[1][0], pair[1][1], -depth]);
             }
-            cut_free(&before, &map.wood(6.0), map.nx, map.cell)
+            cut_free(&before, &map.material(6.0), map.nx, map.cell)
         };
         assert_eq!(ring(5.9), []);
         let freed = ring(6.0);
@@ -1418,7 +1418,7 @@ mod tests {
     fn the_pieces_of_a_full_board_are_found_in_a_time_that_is_printed() {
         let cell = HeightMap::cell_for(300.0, 200.0, 2_000_000.0, 0.05);
         let mut map = HeightMap::new(300.0, 200.0, cell);
-        let before = map.wood(18.0);
+        let before = map.material(18.0);
         // Cut right through by 21 lines each way across it: 22 by 22 pieces.
         let tool = ToolProfile::flat(1.0);
         for k in 0..=20 {
@@ -1426,7 +1426,7 @@ mod tests {
             map.cut(&tool, [x, 0.0, -18.0], [x, 200.0, -18.0]);
             map.cut(&tool, [0.0, y, -18.0], [300.0, y, -18.0]);
         }
-        let after = map.wood(18.0);
+        let after = map.material(18.0);
         println!("{} by {} cells, {} in all", map.nx, map.ny, map.z.len());
         let start = std::time::Instant::now();
         let pieces = Pieces::find(&after, map.nx, map.cell);
@@ -1495,11 +1495,11 @@ mod tests {
             }
             assert!(
                 too_high < 0.01,
-                "at {degrees} degrees wood is left {too_high:.4} mm higher than the bit reaches"
+                "at {degrees} degrees material is left {too_high:.4} mm higher than the bit reaches"
             );
             assert!(
                 too_deep < 0.01,
-                "at {degrees} degrees wood is cut {too_deep:.4} mm deeper than the bit reaches"
+                "at {degrees} degrees material is cut {too_deep:.4} mm deeper than the bit reaches"
             );
         }
     }

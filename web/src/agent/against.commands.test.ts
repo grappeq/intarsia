@@ -91,14 +91,14 @@ describe("timeline_build tells how the stock differs from each part", () => {
 
   it("says what the words mean, once, and the smallest difference said", async () => {
     const said = await build([partOf()]);
-    expect(said.againstMeaning).toContain("took wood out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user");
+    expect(said.againstMeaning).toContain("took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user");
     expect(said.againstMeaning).toContain("no fault");
-    expect(said.againstMeaning).toContain("Wood left is no error by itself");
+    expect(said.againstMeaning).toContain("Material left is no error by itself");
     expect(said.againstMeaning).toContain("cannot be cut yet");
     // A step's cut may have been filled again, and the cut with no step known is a fault too.
     expect(said.againstMeaning).toContain("the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now");
     expect(said.againstMeaning).toContain("(cutIntoWithNoStepKnown) is a FAULT too");
-    expect(said.againstMeaning).toContain("Held means the part is still joined to the stock by wood there");
+    expect(said.againstMeaning).toContain("Held means the part is still joined to the stock by material there");
     expect(said.againstMeaning).toContain("measured up from the part's bottom");
     expect(said.againstModelsNote).toBeUndefined();
     expect(said.smallestDifference).toBe(0.05);
@@ -138,7 +138,7 @@ describe("timeline_build tells how the stock differs from each part", () => {
     expect(p.places.count).toBe(8);
     expect(p.places.largest).toHaveLength(5);
     expect(p.places.largest[0]).toEqual({ most: 5, at: [10, 20], area: 30, shape: 11 });
-    expect(p.says).toBe("wood left up to 5 mm in 8 places, 150.5 mm² in all; wood left on sloped or curved faces up to 2 mm, which cannot be cut yet");
+    expect(p.says).toBe("material left up to 5 mm in 8 places, 150.5 mm² in all; material left on sloped or curved faces up to 2 mm, which cannot be cut yet");
   });
 
   it("is a cut by a step tied to the model, a fault, with the step and where", async () => {
@@ -176,10 +176,10 @@ describe("timeline_build tells how the stock differs from each part", () => {
     expect(p.shapes).toMatchObject({ cut: 1, withNoCells: 0, notCutOrPartlyCut: 4, byKind: { area: 2, hole: 1, outline: 1 } });
     // The worst first: not cut before the rest, and the core's kinds kept, with what each is judged by.
     expect(p.shapes.worst).toEqual([
-      { shape: 5, kind: "area", judgedBy: "the wood beside its wall", state: "notCut", heldInPlaces: 1, heldLengthMm: 12, wallLengthMm: 12 },
-      { shape: 1, kind: "area", judgedBy: "its own cells", state: "notCut", share: 0.93, shareWhole: 0.9, mostWoodLeftMm: 4.5 },
-      { shape: 2, kind: "hole", judgedBy: "its own cells", state: "partlyCut", share: 0.8, mostWoodLeftMm: 1.2 },
-      { shape: 4, kind: "outline", judgedBy: "the wood beside its wall", state: "stillHeld", heldInPlaces: 4, heldLengthMm: 30, wallLengthMm: 300, woodStandsMmAboveBottom: 2.5, heldAt: [[10, 10], [20, 10]] },
+      { shape: 5, kind: "area", judgedBy: "the material beside its wall", state: "notCut", heldInPlaces: 1, heldLengthMm: 12, wallLengthMm: 12 },
+      { shape: 1, kind: "area", judgedBy: "its own cells", state: "notCut", share: 0.93, shareWhole: 0.9, mostMaterialLeftMm: 4.5 },
+      { shape: 2, kind: "hole", judgedBy: "its own cells", state: "partlyCut", share: 0.8, mostMaterialLeftMm: 1.2 },
+      { shape: 4, kind: "outline", judgedBy: "the material beside its wall", state: "stillHeld", heldInPlaces: 4, heldLengthMm: 30, wallLengthMm: 300, materialStandsMmAboveBottom: 2.5, heldAt: [[10, 10], [20, 10]] },
     ]);
   });
 
@@ -235,7 +235,7 @@ describe("stock_render", () => {
     const said = await run(app(), "stock_render", { at: 1 });
     expect("lastStepTook" in said).toBe(false);
     expect(said.heldAtThisPoint).toEqual([
-      { model: 1, name: "bracket.step", says: "the stock stands up to 0.2 mm below the part; this step took up to 0.2 mm out of the part; wood left up to 0.3 mm", left: { most: 0.3, at: [10.123, 20], area: 12.5 }, leftSloped: null, cutInto: { most: 0.2, at: [10.123, 20], area: 12.5 }, cutIntoByThisStep: { most: 0.2, at: [10.123, 20], area: 12.5 }, thisStepIsTiedToTheModel: false },
+      { model: 1, name: "bracket.step", says: "the stock stands up to 0.2 mm below the part; this step took up to 0.2 mm out of the part; material left up to 0.3 mm", left: { most: 0.3, at: [10.123, 20], area: 12.5 }, leftSloped: null, cutInto: { most: 0.2, at: [10.123, 20], area: 12.5 }, cutIntoByThisStep: { most: 0.2, at: [10.123, 20], area: 12.5 }, thisStepIsTiedToTheModel: false },
     ]);
     // The fresh stock has no step to say it of.
     expect("heldAtThisPoint" in (await render({ at: 0 }))).toBe(false);
@@ -248,7 +248,7 @@ describe("stock_render", () => {
     for (const key of ["againstModels", "againstMeaning", "smallestDifference"]) expect(key in middle, key).toBe(false);
     expect(middle.againstModelsNote).toContain("timeline_build, or with stock_render at 2");
     expect(middle.heldAtThisPoint).toHaveLength(1);
-    expect(middle.heldAtThisPoint[0].says).toContain("wood left up to 0.3 mm");
+    expect(middle.heldAtThisPoint[0].says).toContain("material left up to 0.3 mm");
     const end = await run(app(), "stock_render", { at: 2 });
     expect(end.againstModels).toHaveLength(1);
     expect(end.againstMeaning).toContain("of the end of the list");
@@ -260,7 +260,7 @@ describe("stock_render", () => {
     expect(Array.from(given.against.diff.slice(1, 3))).toEqual([Math.fround(0.3), Math.fround(-0.2)]);
     expect(given.against.smallest).toBe(0.05);
     expect(said.against.colours).toEqual([
-      { colour: AGAINST_COLOURS.left, means: expect.stringContaining("wood left on level faces") },
+      { colour: AGAINST_COLOURS.left, means: expect.stringContaining("material left on level faces") },
       { colour: AGAINST_COLOURS.sloped, means: expect.stringContaining("cannot be cut yet") },
       { colour: AGAINST_COLOURS.fault, means: expect.stringContaining("FAULT") },
       { colour: AGAINST_COLOURS.drawn, means: expect.stringContaining("no fault") },
@@ -454,7 +454,7 @@ describe("what an agent can misread", () => {
 
   it("names a wall's fields so that they read by themselves, with the wood's height and where it is held, a few places only", async () => {
     const p = await build({ shapes: [shape(4, "outline", "inPart", { wall })] });
-    expect(p.shapes.worst[0]).toEqual({ shape: 4, kind: "outline", judgedBy: "the wood beside its wall", state: "stillHeld", heldInPlaces: 3, heldLengthMm: 40, wallLengthMm: 200, woodStandsMmAboveBottom: 2, heldAt: [[1, 1], [2, 2], [3, 3]] });
+    expect(p.shapes.worst[0]).toEqual({ shape: 4, kind: "outline", judgedBy: "the material beside its wall", state: "stillHeld", heldInPlaces: 3, heldLengthMm: 40, wallLengthMm: 200, materialStandsMmAboveBottom: 2, heldAt: [[1, 1], [2, 2], [3, 3]] });
   });
 
   it("gives a wall its own words: a free wall is not listed, still held, and not cut (held all along)", async () => {
@@ -465,7 +465,7 @@ describe("what an agent can misread", () => {
 
   it("keeps the core's kind for a round hole right through, and says what it is judged by", async () => {
     const p = await build({ shapes: [shape(7, "hole", "notCut", { wall })] });
-    expect(p.shapes.worst[0]).toMatchObject({ kind: "hole", judgedBy: "the wood beside its wall" });
+    expect(p.shapes.worst[0]).toMatchObject({ kind: "hole", judgedBy: "the material beside its wall" });
   });
 
   it("counts the shapes with no cells, so that the numbers add up", async () => {

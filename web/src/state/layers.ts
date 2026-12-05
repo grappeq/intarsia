@@ -31,21 +31,22 @@ function contrast(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** The contrast a layer's line is given against the wood it is drawn on, where its colour allows. */
+/** The contrast a layer's line is given against the material it is drawn on, where its colour allows. */
 export const EDGE_CONTRAST = 3.5;
 
 /**
- * The colour a layer's lines are drawn in on a wood: the layer's colour,
- * darkened or lightened just as far as it takes to stand out from the wood,
- * so that it keeps as much of itself as it can. On a wood where neither
+ * The colour a layer's lines are drawn in on a material: the layer's colour,
+ * darkened or lightened just as far as it takes to stand out from the material,
+ * so that it keeps as much of itself as it can. On a material where neither
  * gets there, the one that stands out most.
  */
-export function edgeOn(color: string, wood: string): string {
-  const [from, on] = [rgb(color), rgb(wood)];
+export function edgeOn(color: string, stock: string): string {
+  const [from, on] = [rgb(color), rgb(stock)];
   let best: { c: Rgb; contrast: number } | null = null;
-  for (let t = 0; t <= 0.85; t += 0.05) {
+  for (let t = 0; t <= 1.0001; t += 0.05) {
     for (const to of [0, 255]) {
-      const c = from.map((v) => v + (to - v) * t) as Rgb;
+      // Rounded as it is written, so that the contrast held is that of the colour given.
+      const c = from.map((v) => Math.round(v + (to - v) * t)) as Rgb;
       const k = contrast(c, on);
       if (k >= EDGE_CONTRAST) return hex(c);
       if (!best || k > best.contrast) best = { c, contrast: k };

@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/grappeq/inlay-cam/actions/workflows/ci.yml/badge.svg)](https://github.com/grappeq/inlay-cam/actions/workflows/ci.yml)
 
-A web app that turns drawings into the two G-code files of a wooden inlay: one cuts the
-pocket into the stock, the other cuts the piece that fills it. It also cuts plain pockets,
-contours and chamfers, engraves lines with a V-bit, drills holes, and faces the stock. It simulates every file and reports how an
-inlay's two parts will fit before any wood is cut.
+A web app that turns drawings and 3D models into G-code for a Carvera Air: inlays (one file
+for the pocket, one for the piece that fills it), plain pockets, contours, chamfers, V-bit
+engraving, drilled holes and facing, in wood, plastics and metals. It simulates every file
+and reports how an inlay's two parts will fit before anything is cut.
 
 ![A coaster on the Design tab: three inlays in maple and walnut, each with its glue-up and the facing that trims it flush, and the cut that frees the coaster](docs/screenshots/design.png)
 
@@ -38,7 +38,7 @@ inlays in an 88 mm blank. The drawing is one small SVG.
 
 | | |
 |---|---|
-| ![A V-carve inlay's panel, with a section through plug and pocket](docs/screenshots/inlay.png) An inlay: how deep the plug sits, its wood and its bits. | ![The mountains' plug simulated in 3D](docs/screenshots/plug.png) The plug, simulated from its own G-code file. |
+| ![A V-carve inlay's panel, with a section through plug and pocket](docs/screenshots/inlay.png) An inlay: how deep the plug sits, its material and its bits. | ![The mountains' plug simulated in 3D](docs/screenshots/plug.png) The plug, simulated from its own G-code file. |
 | ![The fit check: the finished face, and a cross-section through plug and pocket](docs/screenshots/fit.png) The fit check lowers the simulated plug into the simulated pocket. | ![The finished coaster in 3D, beside the list of files to export](docs/screenshots/step-by-step.png) The stock after every step of the list, and the files to cut it. |
 
 ![The tool list, with one end mill's sheet: its shape to scale and its cutting settings by material](docs/screenshots/tools.png)
@@ -47,15 +47,15 @@ inlays in an 88 mm blank. The drawing is one small SVG.
 
 The app has been used to machine a few jobs on a Carvera Air, with success. It is still
 **very much experimental**: that is a handful of cuts, on one machine, with one person's
-tools and woods, and much of what the app can do has been checked in simulation only. An
+tools and materials, and much of what the app can do has been checked in simulation only. An
 air cut confirmed that the firmware reads its G-code as intended (see
 [machine-tests](machine-tests/README.md)). Expect rough edges, and treat every file as
 untested until you have watched it run.
 
-G-code moves a spinning tool. The simulation checks a file against the board and tools you
+G-code moves a spinning tool. The simulation checks a file against the stock and tools you
 described, not against your machine as it stands: it cannot see clamps, a wrong work
 origin or a tool that differs from its entry in the tool list. Check every file, run it
-above the board first, and keep a hand near the stop button. The app comes with no
+above the stock first, and keep a hand near the stop button. The app comes with no
 warranty (see [LICENSE](LICENSE)); what a file does on your machine is your
 responsibility.
 

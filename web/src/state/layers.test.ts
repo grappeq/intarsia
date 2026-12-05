@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Project, Ring } from "../core/types";
 import { addShape, moveShapes, moveToLayer, removeShapes, withInside } from "./arrange";
 import { EDGE_CONTRAST, LAYER_COLORS, activeLayerOf, addLayer, changeLayer, edgeOn, layerColor, layersOf, pickable, removeLayer, reorderLayers, shapesOn } from "./layers";
-import { WOODS, addDrawing } from "./model";
+import { addDrawing } from "./model";
+import { ALL_SWATCHES, DEFAULT_STOCK_COLOR } from "./swatches";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
   [x0, y0],
@@ -262,8 +263,9 @@ describe("edgeOn", () => {
   };
   const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
 
-  it("gives every layer colour a line that stands out on every wood", () => {
-    for (const wood of WOODS) for (const color of LAYER_COLORS) expect(contrast(edgeOn(color, wood.color), wood.color), `${color} on ${wood.name}`).toBeGreaterThanOrEqual(EDGE_CONTRAST);
+  it("gives every layer colour a line that stands out on every stock colour offered, the usual tan, and black, white and a saturated red", () => {
+    const stocks = [...ALL_SWATCHES, { name: "tan", color: DEFAULT_STOCK_COLOR }, { name: "black", color: "#000000" }, { name: "white", color: "#ffffff" }, { name: "red", color: "#ff0000" }];
+    for (const stock of stocks) for (const color of LAYER_COLORS) expect(contrast(edgeOn(color, stock.color), stock.color), `${color} on ${stock.name}`).toBeGreaterThanOrEqual(EDGE_CONTRAST);
   });
 
   it("leaves a colour as it is where it stands out already", () => {

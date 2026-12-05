@@ -2,12 +2,12 @@
 //! is left when the list gets to it.
 //!
 //! The stock is a grid of heights, one per cell, at the cell's middle. The
-//! cells over the area whose wood stands above the floor are what is left;
+//! cells over the area whose material stands above the floor are what is left;
 //! their outline, traced along the cells' edges, is what the tools are sent
-//! to. A cell's edge lies up to half a cell from where the wood really ends,
+//! to. A cell's edge lies up to half a cell from where the material really ends,
 //! and the outline is stair-stepped, so what is left is opened by a cell:
-//! wood thinner than about two cells is not seen. A strip of that width
-//! along a wall an earlier tool reached is the grid's doing, not wood that
+//! material thinner than about two cells is not seen. A strip of that width
+//! along a wall an earlier tool reached is the grid's doing, not material that
 //! stands, and the tools are not sent round every wall for it.
 
 use crate::geom::boolean::{difference, intersection, union};
@@ -16,14 +16,14 @@ use crate::geom::simplify::simplify;
 use crate::geom::Region;
 use crate::sim::HeightMap;
 
-/// A cell whose wood stands no more than this above the floor is cut down
+/// A cell whose material stands no more than this above the floor is cut down
 /// to it, mm: what the simulation's arithmetic leaves of a cut to the floor.
 pub const ON_THE_FLOOR: f64 = 0.02;
 
 /// What the stock holds over an area, down to a floor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LeftOver {
-    /// The wood that stands above the floor, within the area: thinner than
+    /// The material that stands above the floor, within the area: thinner than
     /// about two cells, it is not here.
     pub left: Vec<Region>,
     /// The rest of the area, which is cut down to the floor already. Empty
@@ -98,7 +98,7 @@ pub fn left_over(map: &HeightMap, area: &[Region], floor: f64) -> LeftOver {
     let on_floor = (-floor + ON_THE_FLOOR) as f32;
     let (mut cells, mut gone_cells) = (0usize, 0usize);
     let mut top = f32::NEG_INFINITY;
-    // Runs of cells that hold wood, by row: first cell and one past the
+    // Runs of cells that hold material, by row: first cell and one past the
     // last. A run the row before had as well is carried on upwards.
     let mut open_runs: Vec<(usize, usize, usize)> = Vec::new();
     let mut rects: Vec<Region> = Vec::new();
@@ -221,7 +221,7 @@ mod tests {
     fn a_square_left_in_a_cleared_area_is_found_within_a_cell() {
         let mut map = block();
         cut(&mut map, [5.0, 5.0, 25.0, 15.0], -2.0);
-        // Wood left standing: a 3 mm square in the middle, half way down.
+        // Material left standing: a 3 mm square in the middle, half way down.
         cut(&mut map, [12.0, 8.0, 15.0, 11.0], -1.0);
         let area = vec![Region::new(rect(5.0, 5.0, 25.0, 15.0))];
         let found = left_over(&map, &area, 2.0);
@@ -250,7 +250,7 @@ mod tests {
         // One row of cells left along the bottom wall: the grid's doing.
         cut(&mut map, [5.0, 5.0, 25.0, 5.1], 0.0);
         assert!(left_over(&map, &area, 2.0).left.is_empty());
-        // Three rows: wood that stands.
+        // Three rows: material that stands.
         cut(&mut map, [5.0, 5.0, 25.0, 5.3], 0.0);
         assert!(total_area(&left_over(&map, &area, 2.0).left) > 20.0 * 0.2);
     }
@@ -273,7 +273,7 @@ mod tests {
             vec![rect_cw(10.0, 8.0, 20.0, 12.0)],
         )];
         cut(&mut map, [5.0, 5.0, 25.0, 15.0], -2.0);
-        // Wood over the hole, which is not the area's.
+        // Material over the hole, which is not the area's.
         cut(&mut map, [10.0, 8.0, 20.0, 12.0], 0.0);
         let found = left_over(&map, &area, 2.0);
         assert!(found.left.is_empty(), "{:?}", found.left);

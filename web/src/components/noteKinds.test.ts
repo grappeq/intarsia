@@ -14,7 +14,7 @@ const SAID_CHECKS: [string, string][] = [
   ['"Ø3" finds nothing left to cut in the pocket after the tools before it, so it is not used. Put larger tools first.', "A tool is not used"],
   ['The parts cannot follow the drawing exactly: "Ø3" rounds every corner to its 1.5 mm radius and cannot enter anything narrower than 3 mm, which leaves out 2 mm² and adds 1 mm². What is cut is dashed on the drawing.', "Not cut as drawn"],
   ['14 mm² of the shapes is not cut: "Ø6" rounds inside corners to its 3 mm radius and cannot enter anything narrower than 6 mm. What is cut is dashed on the drawing.', "Not cut as drawn"],
-  ["The insert overlaps the base board by 8 mm²: it will not go in without trimming.", "The insert does not fit"],
+  ["The insert overlaps the stock by 8 mm²: it will not go in without trimming.", "The insert does not fit"],
   ["The shapes are cut on their outlines, not outside them: an open line is among them, and one contour cuts one way. Put them in a contour of their own to cut outside them.", "Cut on the outlines"],
   ["The shape is not a circle: it is drilled at its centre of area, 3 mm wide.", "Not a circle"],
   ["2 of the shapes are not circles: each is drilled at its centre of area, 3 mm wide.", "Not a circle"],
@@ -46,10 +46,10 @@ const SAID_CHECKS: [string, string][] = [
   ['Nothing of "Star" stands more than 0.5 mm above the surface any more: there is nothing to saw off.', "Nothing to saw off"],
   ['"Ø3" is plunged straight down, which only an end mill that cuts at its centre can do. The holes have a flat floor.', "Needs an end mill that cuts at its centre"],
   ["The drill's point is 0.9 mm long, so a hole this shallow never gets as wide as the drill.", "Not drilled to full width"],
-  ["The wood stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the wood at once.", "The facing starts in the wood"],
+  ["The material stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the material at once.", "The facing starts in the material"],
   // A tied chamfer's round bit in the corners of an edge (slice 3.6's mends).
-  ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of wood: a round bit does not reach into a corner.", "Left in the corners"],
-  ["0.6 mm² of the rounding of shape 9 is left in its corners, up to 0.3 mm of wood: a round bit does not reach into a corner.", "Left in the corners"],
+  ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of material: a round bit does not reach into a corner.", "Left in the corners"],
+  ["0.6 mm² of the rounding of shape 9 is left in its corners, up to 0.3 mm of material: a round bit does not reach into a corner.", "Left in the corners"],
   // What the simulation finds cut free, of the stock and of a board of its own (crates/inlay-core/src/sim/mod.rs, slice 4.0).
   ["One piece is cut free, about 30 by 20 mm, with its middle at X 20 Y 15 mm: it is loose once cut and can be thrown by the tool.", "Cut free"],
   ["2 pieces are cut free, the largest about 3.6 by 3.7 mm, with its middle at X 1.8 Y 1.8 mm on its board: they are loose once cut and can be thrown by the tool.", "Cut free"],
@@ -83,7 +83,7 @@ const SAID_NOTES: [string, string][] = [
   ["The tool's centre goes 1 mm past the edge of the area, so it cuts up to 4 mm beyond it.", "Past the area"],
   ["The tool stays inside the area: nothing beyond it is cut, and its corners are left round to 3 mm.", "Inside the area"],
   ["The tool stays on the stock: it leaves the stock's corners uncut, round to 3 mm.", "Inside the area"],
-  ["The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area.", "Inside the area"],
+  ["The material standing above the surface is left in the corners of the area, and wherever it reaches beyond the area.", "Inside the area"],
   ["The depth is measured to the drill's point: the hole is full width down to 4.1 mm.", "Hole depth"],
   ["The depth is measured to the full width: the drill's point goes on to 5.9 mm.", "Hole depth"],
   ["All 3 mm are cut above the stock's surface, and the cut ends 1 mm above it. The tool travels 9 mm above the surface.", "Above the surface"],
@@ -147,7 +147,7 @@ describe("messages by kind", () => {
     const groups = byKind(
       [
         "Pocket 1: Some of the shapes lie outside the stock, and the tool cuts there too.",
-        "The insert overlaps the base board by 8 mm²: it will not go in without trimming.",
+        "The insert overlaps the stock by 8 mm²: it will not go in without trimming.",
         "Pocket 2: Some of the shapes lie outside the stock, and the tool cuts there too.",
         "Some of the shapes lie outside the stock, and the tool cuts there too.",
       ],
@@ -182,7 +182,7 @@ describe("messages by kind", () => {
     expect(isCutFree(freed)).toBe(true);
     expect(isCutFree(`Outline: ${freed}`)).toBe(true);
     expect(isCutFree("3 pieces are cut free, the largest about 3 by 2 mm, with its middle at X 1 Y 1 mm on its board: they are loose once cut and can be thrown by the tool.")).toBe(true);
-    expect(isCutFree("The wood stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the wood at once.")).toBe(false);
+    expect(isCutFree("The material stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the material at once.")).toBe(false);
     expect(isCutFree("Hold what the cut frees down with tape: one piece is cut round without a tab and will come loose on the last pass.")).toBe(false);
     for (const [sentence, title] of SAID_CHECKS) expect(isCutFree(sentence)).toBe(title === "Cut free");
   });
@@ -217,9 +217,9 @@ const TIED_CHECKS: [string, string][] = [
   ['No end mill of the step fits in shape 13, so it is not cut: the smallest, "Ø8", is 8 mm wide.', "No tool fits a shape"],
   ["Of shape 13, the part's outline, an area lies wholly under another part, so it is not cut. It is left out.", "Nothing to cut"],
   [`No end mill of the step fits in an area of shape 13, the part's outline, 5 mm deep, so it is not cut: the smallest, "Ø8", is 8 mm wide.`, "No tool fits a shape"],
-  [`The radius of "Ø6" is 3 mm, and Clear round the part is only 2 mm at shape 13, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.`, "Short of an open edge"],
-  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls. Write the part\'s shapes anew on its card for the tool, or choose a smaller one.', "Short of an open edge"],
-  ['The radius of "Ø6" is 3 mm, and the stock\'s edge or another part leaves shape 10 less than that past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.', "Short of an open edge"],
+  [`The radius of "Ø6" is 3 mm, and Clear round the part is only 2 mm at shape 13, the part's outline: the tool leaves material on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.`, "Short of an open edge"],
+  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves material on the part where those edges meet its walls. Write the part\'s shapes anew on its card for the tool, or choose a smaller one.', "Short of an open edge"],
+  ['The radius of "Ø6" is 3 mm, and the stock\'s edge or another part leaves shape 10 less than that past the part\'s open edges: the tool leaves material on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.', "Short of an open edge"],
   ['Shape 13 is a hole wider than "Ø3×12 Drill S3.175", which is 3 mm: it comes out 3 mm wide.', "Not drilled as wide as drawn"],
   ['Shapes 13 and 16 are holes wider than "Ø3", which is 3 mm: they come out 3 mm wide.', "Not drilled as wide as drawn"],
   ["Shape 16 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.", "Not drilled to its point"],

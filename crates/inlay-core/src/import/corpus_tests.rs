@@ -336,7 +336,7 @@ fn chosen_drawings_simulate_without_problems_and_fit() {
             if kind == Kind::Vcarve {
                 let fit = check_fit(&project, "j").unwrap().fit.report;
                 // Seated as designed, or held off only by the bit's tip flat
-                // at sharp corners: a little wood to crush, in very few places.
+                // at sharp corners: a little material to crush, in very few places.
                 let seated = fit.proud.abs() < 0.05 && fit.wall_contact > 0.9;
                 let corners_only = fit.press_overlap < 0.15 && fit.press_overlap_area < 2.0;
                 assert!(
@@ -354,7 +354,7 @@ fn chosen_drawings_simulate_without_problems_and_fit() {
 /// tip flat: the end mill must leave nothing standing on the plug's floor,
 /// and the plug must be held off by no more than the tip flat explains.
 #[test]
-fn a_wide_stepover_leaves_no_wood_standing_on_a_plug() {
+fn a_wide_stepover_leaves_no_material_standing_on_a_plug() {
     let case = cases()
         .into_iter()
         .find(|c| c.file == "dxf-11-several-parts.dxf")
@@ -406,7 +406,7 @@ fn a_wide_stepover_leaves_no_wood_standing_on_a_plug() {
             }
         }
     }
-    assert_eq!(standing, 0, "cells of wood left standing on the floor");
+    assert_eq!(standing, 0, "cells of material left standing on the floor");
 
     let fit = check_fit(&project, "j").unwrap().fit.report;
     // A 0.2 mm flat on a 30° bit can hold a sharp corner 0.1 / tan 15° up.

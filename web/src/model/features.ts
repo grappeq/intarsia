@@ -288,7 +288,7 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
     tip !== undefined
       ? `Ø ${mm(feature.hole!.diameter)}, point${feature.hole!.angle !== undefined ? ` ${mm(feature.hole!.angle)}°` : ""}, tip ${thickness - tip >= 0 ? `${mm(thickness - tip)} mm deep` : `${mm(tip - thickness)} mm above the stock`}`
       : undefined;
-  // An edge: a bevel's width and the V-bit that cuts it, or a rounding's radius, the side the wood is cut away on, and its foot.
+  // An edge: a bevel's width and the V-bit that cuts it, or a rounding's radius, the side the material is cut away on, and its foot.
   const edge = feature.edge;
   const bit = edge ? bitAngle(edge) : undefined;
   const edged = edge

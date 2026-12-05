@@ -2,7 +2,7 @@
 // out, in words an agent cannot misread, and what the picture's colours mean. Free of the window and of the core.
 
 import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline } from "../core/types";
-import { AGAINST_COLOURS, againstColour, legendScale, type AgainstKind } from "../components/against";
+import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
@@ -18,7 +18,7 @@ export const OVERLAPS_MOST = 10;
 
 /** What the check's words mean, said once with the answer. */
 export const AGAINST_MEANING =
-  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of wood left above the part, or a depth cut below it. A step tied to the model that took wood out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Wood left is no error by itself: it is wood no step has cut yet. Wood left on sloped or curved faces cannot be cut yet. Held means the part is still joined to the stock by wood there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; woodStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Wood cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
+  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of material left above the part, or a depth cut below it. A step tied to the model that took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Material left is no error by itself: it is material no step has cut yet. Material left on sloped or curved faces cannot be cut yet. Held means the part is still joined to the stock by material there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; materialStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Material cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
 
 /**
  * What a part is called in an answer: its name, and where it lies where another part of the project has the same name (two copies of
@@ -81,20 +81,20 @@ function shapeAs(s: ShapeJudged) {
   return {
     shape: s.shape,
     kind: s.kind,
-    judgedBy: wall ? "the wood beside its wall" : "its own cells",
+    judgedBy: wall ? "the material beside its wall" : "its own cells",
     state: shapeState(s),
     ...(wall
       ? {
           heldInPlaces: wall.places,
           heldLengthMm: r3(wall.held),
           wallLengthMm: r3(wall.length),
-          ...(usable(wall.standing) ? { woodStandsMmAboveBottom: r3(wall.standing) } : {}),
+          ...(usable(wall.standing) ? { materialStandsMmAboveBottom: r3(wall.standing) } : {}),
           ...(wall.at ? { heldAt: wall.at.slice(0, WALL_PLACES_MOST).map(([x, y]) => [r3(x), r3(y)]) } : {}),
         }
       : {
           share: r3(s.share),
           ...(usable(s.shareWhole) ? { shareWhole: r3(s.shareWhole) } : {}),
-          ...(usable(s.most) ? { mostWoodLeftMm: r3(s.most) } : {}),
+          ...(usable(s.most) ? { mostMaterialLeftMm: r3(s.most) } : {}),
         }),
   };
 }
@@ -126,8 +126,8 @@ function heldSays(held: Compared | undefined, cutByStep: Found | null | undefine
   const bits: string[] = [];
   if (held?.cutInto && usable(held.cutInto.most)) bits.push(`the stock stands up to ${r3(held.cutInto.most)} mm below the part`);
   if (cutByStep && usable(cutByStep.most)) bits.push(`this step took up to ${r3(cutByStep.most)} mm out of the part`);
-  if (held?.left && usable(held.left.most)) bits.push(`wood left up to ${r3(held.left.most)} mm`);
-  if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`wood left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which cannot be cut yet`);
+  if (held?.left && usable(held.left.most)) bits.push(`material left up to ${r3(held.left.most)} mm`);
+  if (held?.leftSloped && usable(held.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(held.leftSloped.most)} mm, which cannot be cut yet`);
   return bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
 }
 
@@ -144,8 +144,8 @@ function said(part: PartChecked, project: Project, smallest: number): string {
   if (drawn) bits.push(`a drawn step took up to ${r3(drawn.most)} mm out of the part, as drawn (${stepName(drawn.stepId)})`);
   const standing = unaccountedCut(part, smallest);
   if (standing) bits.push(`FAULT: the stock stands up to ${r3(standing.most)} mm below the part, deeper than any step named took it`);
-  if (part.end?.left && usable(part.end.left.most)) bits.push(`wood left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
-  if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`wood left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which cannot be cut yet`);
+  if (part.end?.left && usable(part.end.left.most)) bits.push(`material left up to ${r3(part.end.left.most)} mm${part.places ? ` in ${part.places.count} place${part.places.count === 1 ? "" : "s"}${usable(part.places.area) ? `, ${r3(part.places.area)} mm² in all` : ""}` : ""}`);
+  if (part.end?.leftSloped && usable(part.end.leftSloped.most)) bits.push(`material left on sloped or curved faces up to ${r3(part.end.leftSloped.most)} mm, which cannot be cut yet`);
   const loose = (part.shapes ?? []).filter((s) => s.verdict === "notCut" || s.verdict === "inPart").length;
   if (loose > 0) bits.push(`${loose} shape${loose === 1 ? "" : "s"} not cut or not cut through`);
   return bits.length > 0 ? bits.join("; ") : "the stock is as the part has it";
@@ -237,18 +237,19 @@ export function describeLastStep(result: StockTimeline, project: Project, at: nu
   };
 }
 
-/** What the colours of a picture of the difference mean. */
-export function againstLegend(smallest: number) {
+/** What the colours of a picture of the difference mean, on a stock of the colour `stock`: the colours are chosen to stand out from it. */
+export function againstLegend(smallest: number, stock: string) {
+  const colours = againstColours(stock);
   const means: Record<AgainstKind, string> = {
-    left: "wood left on level faces of a part: stronger with more",
-    sloped: "wood left on sloped or curved faces: cannot be cut yet",
+    left: "material left on level faces of a part: stronger with more",
+    sloped: "material left on sloped or curved faces: cannot be cut yet",
     fault: "a cut into a part by a step tied to the model, or by none known: a FAULT",
     drawn: "a cut into a part by a drawn step: what the user drew, no fault",
   };
   return {
-    colours: (Object.keys(AGAINST_COLOURS) as AgainstKind[]).map((kind) => ({ colour: AGAINST_COLOURS[kind], means: means[kind] })),
+    colours: (Object.keys(colours) as AgainstKind[]).map((kind) => ({ colour: colours[kind], means: means[kind] })),
     scale: `${legendScale(smallest)}: the colour is weakest at the first number, the smallest difference said, and full at the second`,
-    elsewhere: "the wood as in a picture without `against`",
+    elsewhere: "the stock as in a picture without `against`",
   };
 }
 

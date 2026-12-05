@@ -1,7 +1,7 @@
 // What the list came to for one part, as its card says it: a few short facts, each only where there is something to say, and what
 // a click on each leads to. The sentences are on hover. Free of the window; the card (components/ModelsPanel.tsx) draws it.
 //
-// The most a card says is eight lines: a cut by a tied step, a cut by a drawn step, a cut no step is known for, wood left, wood on
+// The most a card says is eight lines: a cut by a tied step, a cut by a drawn step, a cut no step is known for, material left, material on
 // sloped or curved faces, the outline, the other shapes together, and the parts it overlaps together.
 
 import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
@@ -56,7 +56,7 @@ export function quoted(name: string, short = true): string {
 
 const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-/** Millimetres of wood or of a cut: one decimal, two under a tenth. */
+/** Millimetres of material or of a cut: one decimal, two under a tenth. */
 export function depth(mm: number): string {
   return mm < 0.1 ? mm.toFixed(2) : mm.toFixed(1);
 }
@@ -161,7 +161,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       go: toEnd,
     });
   }
-  // The parts that hold the same wood, in one line.
+  // The parts that hold the same material, in one line.
   const overlaps = (result.overlaps ?? []).filter((o) => o.models.includes(model.id));
   if (overlaps.length > 0) {
     // The parts as the project had them: two of one name are told apart by where each lies.
@@ -179,7 +179,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "overlap",
       tone: "check",
       text: overlaps.length === 1 ? `Overlaps ${named[0].short}: ${area(named[0].area)}` : `Overlaps ${overlaps.length} parts`,
-      title: `Holds the same wood as ${named.map((n) => `${n.whole}, about ${area(n.area)}${usable(n.at?.[0]) && usable(n.at?.[1]) ? ` near X ${n.at[0].toFixed(1)} Y ${n.at[1].toFixed(1)} mm` : ""}`).join("; ")}. Each is held to the stock on its own.`,
+      title: `Holds the same material as ${named.map((n) => `${n.whole}, about ${area(n.area)}${usable(n.at?.[0]) && usable(n.at?.[1]) ? ` near X ${n.at[0].toFixed(1)} Y ${n.at[1].toFixed(1)} mm` : ""}`).join("; ")}. Each is held to the stock on its own.`,
     });
   }
 
@@ -187,7 +187,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
   const todo = toCutLine(part.shapes, project);
   const held = heldOutlineRow(part.shapes, project);
 
-  // What a drawn step did, plainly; wood left; wood on slopes.
+  // What a drawn step did, plainly; material left; material on slopes.
   if (drawn) {
     const name = names.get(drawn.stepId);
     facts.push({
@@ -204,8 +204,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "left",
       tone: "plain",
       // The area of all the places says how little it may be: the corners a round bit leaves are many and small.
-      text: `Wood left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
-      title: `Wood stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
+      text: `Material left: up to ${depth(final.left.most)} mm${places ? ` in ${plural(places, "place", "places")}${usable(part.places?.area) ? `, ${area(part.places.area)} in all` : ""}` : ""}`,
+      title: `Material stands over the part's level faces by up to ${depth(final.left.most)} mm${where(final.left)}.`,
       go: toEnd,
     });
   }
@@ -213,8 +213,8 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
     facts.push({
       key: "sloped",
       tone: "plain",
-      text: `Wood left on slopes: up to ${depth(final.leftSloped.most)} mm`,
-      title: `Wood stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. This version of the app does not cut sloped or curved faces.`,
+      text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
+      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. This version of the app does not cut sloped or curved faces.`,
       go: toEnd,
     });
   }
@@ -237,7 +237,7 @@ export function unaccountedCut(part: PartChecked, smallest: number): Found | nul
   return standing.most >= Math.max(tied ?? 0, drawn ?? 0) + smallest ? standing : null;
 }
 
-/** What kind a shape is, for a hover. A wall other than the outline that is judged by the wood beside it is a way through. */
+/** What kind a shape is, for a hover. A wall other than the outline that is judged by the material beside it is a way through. */
 function kindName(shape: ShapeJudged, count: number): string {
   const one = shape.kind !== "outline" && shape.wall !== null ? "way through" : shape.kind === "area" ? "area" : shape.kind;
   return one === "way through" ? (count === 1 ? one : "ways through") : count === 1 ? one : `${one}s`;
@@ -251,7 +251,7 @@ export interface CutLoose {
 }
 
 /**
- * An outline that is held, by tabs or by wood left: as meant where it is tabs, so a fact and no part of what is to cut. Not said where
+ * An outline that is held, by tabs or by material left: as meant where it is tabs, so a fact and no part of what is to cut. Not said where
  * another outline is not cut at all, which is the worse of the two and is said.
  */
 export function heldOutlineRow(shapes: ShapeJudged[] | undefined, project: Project): CardLine | null {
@@ -266,7 +266,7 @@ export function heldOutlineRow(shapes: ShapeJudged[] | undefined, project: Proje
     key: "held",
     tone: "plain",
     text: places > 0 ? `Outline held in ${plural(places, "place", "places")}` : "Outline held",
-    title: `The wood beside the outline is not cut down to the part's bottom all round: the part is still held to the stock there. If these are your tabs, this is as meant.${ids.length > 0 ? "" : " The part's layer is hidden, so they cannot be lit."}`,
+    title: `The material beside the outline is not cut down to the part's bottom all round: the part is still held to the stock there. If these are your tabs, this is as meant.${ids.length > 0 ? "" : " The part's layer is hidden, so they cannot be lit."}`,
     go: ids.length > 0 ? { to: "shapes", ids } : undefined,
   };
 }
@@ -294,7 +294,7 @@ export function toCutLine(shapes: ShapeJudged[] | undefined, project: Project): 
   if (notCut.length + partly.length === 0) {
     if (outlineNot.length > 0) {
       const { go, hidden } = goTo(outlineNot);
-      return { key: "tocut", tone: "plain", text: "Outline not cut yet", title: `The wood beside the outline is not cut down anywhere.${hidden}`, go };
+      return { key: "tocut", tone: "plain", text: "Outline not cut yet", title: `The material beside the outline is not cut down anywhere.${hidden}`, go };
     }
     return null;
   }
@@ -310,8 +310,8 @@ export function toCutLine(shapes: ShapeJudged[] | undefined, project: Project): 
   const partlyWords = partly.length > 0 ? (notCut.length > 0 ? `${partly.length} partly cut` : `${plural(partly.length, "shape", "shapes")} partly cut`) : "";
   const { go, hidden } = goTo([...outlineNot, ...notCut, ...partly]);
   const title = [
-    outlineNot.length > 0 ? "The wood beside the outline is not cut down anywhere." : "",
-    notCut.length > 0 ? `Not cut: ${kinds(notCut)}. Wood is left on three quarters of a shape or more, or beside a way through nowhere is it cut down.` : "",
+    outlineNot.length > 0 ? "The material beside the outline is not cut down anywhere." : "",
+    notCut.length > 0 ? `Not cut: ${kinds(notCut)}. Material is left on three quarters of a shape or more, or beside a way through nowhere is it cut down.` : "",
     partly.length > 0 ? `Partly cut: ${kinds(partly)}.` : "",
   ]
     .filter(Boolean)

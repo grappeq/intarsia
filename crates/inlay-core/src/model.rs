@@ -2,7 +2,7 @@
 //! height when looked at from above.
 //!
 //! A machine that cuts from above reaches only what can be seen from there.
-//! A pocket keeps the tool's edge inside its shape and takes the wood above
+//! A pocket keeps the tool's edge inside its shape and takes the material above
 //! its start as gone, so the shape for a height is not a face of the model:
 //! it is everything of the model at or below that height, inside what rises
 //! above it, and carried into the waste where nothing closes it. A
@@ -58,7 +58,7 @@ pub fn is_fingerprint(text: &str) -> bool {
 /// flat face's corners may lie off its plane, how far apart two faces of one
 /// floor may be, and how far above a height the model must rise to count as
 /// above it. A model kept in single precision is off by a third of this at
-/// most on a part half a metre across, and no cut in wood is as fine.
+/// most on a part half a metre across, and no cut in material is as fine.
 pub const LEVEL: f64 = 1e-4;
 
 /// A triangle stands upright when what it covers from above is less than
@@ -229,12 +229,12 @@ impl Model {
     /// The ground the model stands on: its outline from above with the ways
     /// right through it filled.
     ///
-    /// A hole through the part is wood until it is cut, and lies below any
+    /// A hole through the part is material until it is cut, and lies below any
     /// height. So it belongs to every area round it: a counterbore over a
     /// hole right through is a whole disc, and the cut that makes the hole
     /// may start from the counterbore's floor. Over a wide window that
     /// clears more than is needed. A slot open to the side is not filled:
-    /// it is waste like the wood beside the model, which an area is carried
+    /// it is waste like the material beside the model, which an area is carried
     /// into by its margin and no further.
     pub fn footprint(&self) -> &[Region] {
         &self.ground
@@ -262,7 +262,7 @@ impl Model {
     ///
     /// Where an area's edge is the model's own, no wall closes it, and it
     /// is carried `margin` mm from that edge into the waste, so that a round
-    /// tool kept inside it leaves no wood in the corners at the open edge;
+    /// tool kept inside it leaves no material in the corners at the open edge;
     /// `margin` is to be more than the tool's radius. It is not carried
     /// over a wall, nor past one thicker than [`EDGE`], which thinner is
     /// rounding. Areas that meet in the waste are one.
@@ -966,7 +966,7 @@ mod tests {
     fn a_step_open_to_the_side_runs_into_the_waste_however_the_part_is_turned() {
         // Turned, the waste beside the step and the step itself came out of
         // the merging a hair apart: the waste was a piece of its own, and the
-        // step stopped at the part's edge, where a round tool leaves wood in
+        // step stopped at the part's edge, where a round tool leaves material in
         // the corners.
         let straight = sum(&areas(&rebate(), 6.0, MARGIN));
         for degrees in [43.0_f64, 57.0, 141.0, 330.0, 1.0] {

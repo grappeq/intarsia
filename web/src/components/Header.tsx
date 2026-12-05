@@ -28,7 +28,7 @@ export function Header() {
   const out = ready && home === "server" && reach === "unreachable";
   return (
     <header className="topbar">
-      <span className="brand">Wooden Inlays</span>
+      <span className="brand">inlay-cam</span>
       <nav className="tabs" aria-label="Views">
         <button aria-pressed={view === "projects"} onClick={() => mayLeave() && dispatch({ type: "setView", view: "projects" })} title={`The projects kept ${home === "server" ? "on this server" : `in ${placeName(home)}`}, in their folders`}>
           Projects

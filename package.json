@@ -1,7 +1,7 @@
 {
   "name": "inlay-cam-mcp",
   "version": "0.1.0",
-  "description": "Drive inlay-cam, the CNC toolpath app for wooden inlays, from an AI agent: a local MCP server that reaches the inlay-cam page open in your browser.",
+  "description": "Drive inlay-cam, the CNC toolpath app for inlays and other milling, from an AI agent: a local MCP server that reaches the inlay-cam page open in your browser.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://grappeq.github.io/inlay-cam/",

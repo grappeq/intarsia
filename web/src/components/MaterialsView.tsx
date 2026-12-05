@@ -187,7 +187,6 @@ export function MaterialsPage() {
           )}
         </form>
       </section>
-      <p className="hint warn set-foot">▲ The app's toolpaths have only been proven in wood: treat any other material as untested.</p>
     </>
   );
 }

@@ -1,6 +1,6 @@
 // A section through the line a V-bit cuts along a contour, with the bit at
 // the bottom of it: drawn to scale, so that the line's width and its depth
-// show what they give each other. The width of the wood beside it is a sketch.
+// show what they give each other. The width of the material beside it is a sketch.
 
 import { useId } from "react";
 import type { Tool } from "../core/types";
@@ -11,12 +11,12 @@ export type GrooveHot = "depth" | "width" | "start" | null;
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
-/** The wood's edges, the bit's axis, where the surface lies and where the bit is cut off above it, in the picture's own units. */
+/** The material's edges, the bit's axis, where the surface lies and where the bit is cut off above it, in the picture's own units. */
 const [LEFT, RIGHT, AXIS, SURFACE, TOP] = [8, 196, 102, 46, 30];
 
 /**
  * `depth` is how deep the bit's tip runs below the surface, and `start` how
- * deep the cut starts, where the wood above is gone already (dashed): the
+ * deep the cut starts, where the material above is gone already (dashed): the
  * line is as wide as the bit is at that level.
  */
 export function GrooveDiagram({
@@ -49,7 +49,7 @@ export function GrooveDiagram({
   const Y = (mm: number) => SURFACE + mm * s;
   // High enough for the labels beside a line that is wide and shallow.
   const H = Math.max(Y(floor) + 8, Y(0) + 38);
-  const wood = `M${LEFT} ${Y(from)}H${X(-half)}L${X(-tip)} ${Y(depth)}H${X(tip)}L${X(half)} ${Y(from)}H${RIGHT}V${Y(floor)}H${LEFT}Z`;
+  const solid = `M${LEFT} ${Y(from)}H${X(-half)}L${X(-tip)} ${Y(depth)}H${X(tip)}L${X(half)} ${Y(from)}H${RIGHT}V${Y(floor)}H${LEFT}Z`;
   // The bit: its cone up to where it is as wide as its shank end, then straight up.
   const radius = bit.diameter / 2;
   const shoulder = depth - Math.max(radius - tip, 0) / slope;
@@ -65,7 +65,7 @@ export function GrooveDiagram({
   const mark = (of: GrooveHot, extra = "") => `ch-dim${extra}${hot === null ? "" : of === hot ? " hot" : " faint"}`;
   const across = (x0: number, x1: number, y: number) => `M${x0} ${y - 3}V${y + 3}M${x0} ${y}H${x1}M${x1} ${y - 3}V${y + 3}`;
   const upright = (x: number, y0: number, y1: number) => `M${x - 3} ${y0}H${x + 3}M${x} ${y0}V${y1}M${x - 3} ${y1}H${x + 3}`;
-  // Right of the wood: the depth from the surface; and for a line that starts below it, nearer the wood, the start and the cut itself.
+  // Right of the material: the depth from the surface; and for a line that starts below it, nearer the material, the start and the cut itself.
   const [near, far] = [RIGHT + 10, RIGHT + 80];
   const cutY = Math.min(Math.max((Y(from) + Y(depth)) / 2 + 4, Y(0) + 22), H - 4);
 
@@ -78,7 +78,7 @@ export function GrooveDiagram({
           </clipPath>
         </defs>
         {from > 0 && <rect className="ch-gone" x={LEFT} y={Y(0)} width={RIGHT - LEFT} height={Y(from) - Y(0)} />}
-        <path className="wood-base" d={wood} />
+        <path className="base-body" d={solid} />
         <path className="ch-bit" clipPath={`url(#${clip})`} d={body} />
         {edges !== null && <path className="dr-short" d={`M${LEFT + 4} ${edges}H${RIGHT - 4}`} />}
         <g className={mark("width")}>

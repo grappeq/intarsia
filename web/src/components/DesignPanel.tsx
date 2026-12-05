@@ -3,7 +3,6 @@ import { core } from "../core/client";
 import type { ChamferOp, ContourOp, Design, DrillOp, EdgePlan, FacingOp, FacingStop, ImportReport, Task, Step, StepType, Material, PassDirection, Pattern, PocketOp, Setup, Side, Tool, ToolKind, TrueInlay, VcarveInlay } from "../core/types";
 import { boxOf, linesOf, removeShapes, trimBoard, unusedLines } from "../state/arrange";
 import {
-  DEFAULT_STOCK_COLOR,
   STEP_LABELS,
   allMaterials,
   materialLabel,
@@ -12,7 +11,6 @@ import {
   withDefaultProfile,
   type CutUse,
   SETUP_LIMITS,
-  WOODS,
   cutOutDepth,
   cutsPlugOut,
   DEFAULT_STOP_PAST,
@@ -52,6 +50,7 @@ import {
   sameSetup,
   standingPart,
   stockColor,
+  pickedStockColor,
   toolChoices,
   usualCutOutTool,
   insertCutter,
@@ -94,7 +93,8 @@ import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, FACING_STOP_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
 import { rampLine } from "../state/ramp";
-import { FIELD, insertMarginField, SAME_AS_PLUG_BLANK, START_ON_WOOD_LEFT } from "./fieldLabels";
+import { FIELD, insertMarginField, SAME_AS_PLUG_BLANK, START_ON_MATERIAL_LEFT } from "./fieldLabels";
+import { ColorField } from "./ColorField";
 import { CutOutFields, EntryFields, HeightFields } from "./SetupFields";
 import { ExportList } from "./Export";
 import { ProgressLine } from "./Progress";
@@ -231,39 +231,9 @@ export function ReportNotes({ report }: { report: ImportReport }) {
   );
 }
 
-/** A colour for a wood: a row of common woods, and any other colour. */
-function ColorField({ label, value, onChange, hint }: { label: string; value: string; onChange: (color: string) => void; hint?: string }) {
-  const current = value.toLowerCase();
-  const wood = WOODS.find((w) => w.color === current);
-  return (
-    <div className="field" role="group" aria-label={label}>
-      <span className="field-label">
-        {label}
-        {wood ? <span className="muted"> {wood.name}</span> : null}
-      </span>
-      <div className="woods">
-        {WOODS.map((w) => (
-          <button
-            key={w.color}
-            type="button"
-            className="wood"
-            style={{ background: w.color }}
-            aria-pressed={w.color === current}
-            aria-label={w.name}
-            title={w.name}
-            onClick={() => onChange(w.color)}
-          />
-        ))}
-        <input type="color" className="wood-other" value={current} aria-label={`${label}: another colour`} title="Another colour" onChange={(e) => onChange(e.target.value)} />
-      </div>
-      {hint && <span className="hint">{hint}</span>}
-    </div>
-  );
-}
-
-/** The stock: its size and wood, and the drawings whose shapes lie on it. */
+/** The stock: its size, material and colour, and the drawings whose shapes lie on it. */
 function StockSection({ design, report }: { design: Design; report: ImportReport | null }) {
-  const { project } = useApp();
+  const { project, lists } = useApp();
   const dispatch = useDispatch();
   const { replaceDrawing } = useFileActions();
   const setDesign = (change: Partial<Design>) =>
@@ -318,7 +288,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
         <span className="field-label">Material</span>
         <MaterialSelect value={project.base.material} onChange={(material) => setBase({ material })} />
       </label>
-      <ColorField label="Wood" value={stockColor(project)} onChange={(color) => setBase({ color: color === DEFAULT_STOCK_COLOR ? undefined : color })} />
+      <ColorField label="Colour" value={stockColor(project, lists)} onChange={(color) => setBase({ color: pickedStockColor(project.base.material, lists, color) })} />
 
       <p className="muted file-name">
         {count === 0 ? (design.models?.length ? "No drawn shapes. The part's shapes are under 3D models." : "No shapes yet.") : `${count} shape${count === 1 ? "" : "s"}${design.sourceName ? ` from ${design.sourceName}` : ""}.`}
@@ -359,18 +329,18 @@ const OPERATION_HINTS: Record<StepType, string> = {
   facing: "Mills an area flat: the whole stock, or the rectangle around the shapes, as when trimming a glued-in plug flush.",
   drill: "Drills a hole at the centre of each shape, as wide as the drill: to a depth or right through.",
   saw: "Done by hand, with no file: the backer of a glued-in plug is sawn off, a little above the stock. The facing after it finds only what the saw left standing.",
-  glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that wood on it.",
+  glue: "Done by hand, with no file: an inlay's plug or inserts are glued into the pocket. The steps below it in the list find the stock with that piece on it.",
 };
 
-/** The colour of the wood a line of the list is about: an inlay's own, or that of the inlay a step done by hand is about. */
-function woodOf(step: Step, steps: Step[]): string | undefined {
+/** The colour of what a line of the list is about: an inlay's own, or that of the inlay a step done by hand is about. */
+function colourOf(step: Step, steps: Step[]): string | undefined {
   const task = step.task;
   const inlay = isByHand(task) ? steps.find((j) => j.id === task.inlayId) : step;
   return inlay && isInlay(inlay.task) ? stepColor(inlay, steps) : undefined;
 }
 
 function StepsSection({ design }: { design: Design }) {
-  const { project, selection, selectedLevels, tools, defaults } = useApp();
+  const { project, selection, selectedLevels, tools, defaults, lists } = useApp();
   const dispatch = useDispatch();
   const owners = regionOwners(project.steps);
   // Those that can be picked: not the ones on a hidden layer.
@@ -385,7 +355,7 @@ function StepsSection({ design }: { design: Design }) {
     // Open lines go into a contour only.
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
     // A Pocket takes the levels of a part that are selected.
-    const made = newStepOn(type, selection, design, project.steps, defaults, selectedLevels);
+    const made = newStepOn(type, selection, design, project.steps, defaults, selectedLevels, stockColor(project, lists));
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     const step = made.step;
     // Where the tool list leaves no choice, make it.
@@ -505,7 +475,7 @@ function StepsSection({ design }: { design: Design }) {
             >
               {several && <Grip {...sortable.grip(index, step.name)} />}
               <button className="job" onClick={() => dispatch({ type: "setActiveStep", id: step.id })}>
-                <span className="job-icon" style={woodOf(step, project.steps) ? { color: woodOf(step, project.steps) } : undefined}>
+                <span className="job-icon" style={colourOf(step, project.steps) ? { color: colourOf(step, project.steps) } : undefined}>
                   <StepSymbol step={step} />
                 </span>
                 <span className="job-name">{step.name}</span>
@@ -640,7 +610,7 @@ function StepsSection({ design }: { design: Design }) {
   );
 }
 
-/** The wood and the clearances of a plain operation, and its result: the parts every operation's panel shares. */
+/** The material and the clearances of a plain operation, and its result: the parts every operation's panel shares. */
 /** Said in a step's panel while it is suppressed, with the way back. */
 function SuppressedNote({ step }: { step: Step }) {
   const { project } = useApp();
@@ -813,7 +783,7 @@ function OpEditor({ step }: { step: Step }) {
                   { value: "outside", label: "Round the shapes", picture: CHAMFER_PICTURES.outside },
                   { value: "inside", label: "Inside the shapes", picture: CHAMFER_PICTURES.inside },
                 ]}
-                hint={inlay.side === "outside" ? "The shapes stand: the wood outside them has been cut away." : "The shapes are pockets or openings."}
+                hint={inlay.side === "outside" ? "The shapes stand: the material outside them has been cut away." : "The shapes are pockets or openings."}
               />
               <ChamferFields step={step} inlay={inlay} onChange={setInlay} />
             </>
@@ -1133,13 +1103,13 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
   const tool = resolveTool(inlay.toolId, tools, project);
   const listed = inlay.aboveAuto === true;
   const height = useListedHeight(step, listed);
-  // Below the surface, or on wood above it: one or the other.
+  // Below the surface, or on material above it: one or the other.
   const start = inlay.startDepth ?? 0;
   // Where the cut starts: as the list gives it, or as typed.
   const above = listed ? (height ?? 0) : inlay.above;
   // The one field for both: how high above the surface the cut starts, under 0 below it.
   const startAt = listed ? round2(above) : inlay.above > 0 ? inlay.above : -start;
-  // Typed, it is wood above the surface or a start below it, never both; the cut does not end above where it starts.
+  // Typed, it is material above the surface or a start below it, never both; the cut does not end above where it starts.
   const setStart = (v: number) =>
     onChange(v >= 0 ? { above: v, startDepth: undefined, depth: Math.max(inlay.depth, -v) } : { above: 0, startDepth: -v, depth: Math.max(inlay.depth, -v) });
   // How far it reaches: as the inlays of its shapes give it, or as typed.
@@ -1168,7 +1138,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
             onChange(e.target.checked ? { aboveAuto: true, startDepth: undefined } : { aboveAuto: undefined, ...byHandFacing(height ?? inlay.above, inlay.depth) })
           }
         />
-        {START_ON_WOOD_LEFT}
+        {START_ON_MATERIAL_LEFT}
       </label>
       <div className="row">
         <NumberField
@@ -1187,7 +1157,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
       </div>
       {start > 0 && (listed || inlay.above > 0) ? (
         // Only a file written elsewhere has both: typing the start, or ticking the box, keeps one.
-        <p className="hint warn">This facing has both wood above the surface and a start {fmt(start)} mm below it, which cannot be cut: type where it starts.</p>
+        <p className="hint warn">This facing has both material above the surface and a start {fmt(start)} mm below it, which cannot be cut: type where it starts.</p>
       ) : (
         <StartDepthNote start={start} end={inlay.depth} what="facing" />
       )}
@@ -1223,7 +1193,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
       {listed && height !== null && (
         <p className={`status-line${height > 0 ? "" : " warn"}`} role="status">
           {height > 0
-            ? `By the glue-ups above this facing in the list, ${fmt(round2(height))} mm of wood stand above the surface where it cuts. Its files start where the wood stands on the stock itself, which is worked out when they are made.`
+            ? `By the glue-ups above this facing in the list, ${fmt(round2(height))} mm of material stands above the surface where it cuts. Its files start where the material stands on the stock itself, which is worked out when they are made.`
             : "When the list gets to this facing, nothing glued in stands above the surface where it cuts. Put it below the glue-up, or untick the box and give the height."}
         </p>
       )}
@@ -1276,7 +1246,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
       })}
 
       {above > 0 && (
-        <p className="hint">The 3D view of this file alone does not draw the wood above the surface.</p>
+        <p className="hint">The 3D view of this file alone does not draw the material above the surface.</p>
       )}
     </>
   );
@@ -1312,12 +1282,12 @@ function StartDepthField({
   );
 }
 
-/** One line under a start depth that is set: what it asks of the wood, or that it is not above the end. */
+/** One line under a start depth that is set: what it asks of the material, or that it is not above the end. */
 function StartDepthNote({ start = 0, end, what }: { start?: number; end: number; what: "pocket" | "cut" | "facing" | "holes" }) {
   if (start <= 0) return null;
   if (start >= end) return <p className="hint warn">{what === "holes" ? "The holes have" : `The ${what} has`} to start above where {what === "holes" ? "they end" : "it ends"}: {fmt(end)} mm.</p>;
   const where = what === "pocket" ? "over the shapes" : what === "facing" ? "over the area" : what === "holes" ? "over each hole" : "where the tool runs";
-  return <p className="hint">The wood above {fmt(start)} mm must be gone {where}: the tool comes down fast to it.</p>;
+  return <p className="hint">The material above {fmt(start)} mm must be gone {where}: the tool comes down fast to it.</p>;
 }
 
 /** A drilling's depth: of the drill's point or of the full width, or right through the stock; where the holes start; and the wait between pecks. The hole is drawn in section. */
@@ -1509,14 +1479,14 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
 }
 
 /** Said once, whichever bit cuts the chamfer. */
-const AFTER_THE_EDGE = "Run it after the edge has been cut: the bit's tip runs beside the edge, where the wood must be gone that deep.";
+const AFTER_THE_EDGE = "Run it after the edge has been cut: the bit's tip runs beside the edge, where the material must be gone that deep.";
 
 type Planned = { plan: EdgePlan } | { problem: string };
 
 /**
  * For a chamfer: its passes as the core plans them, or why it cannot. Null
  * until known. Planned again only when what the plan depends on changes:
- * the step's task, wood and rows, and its bit.
+ * the step's task, material and rows, and its bit.
  */
 function useChamferPlan(step: Step): Planned | null {
   const { project } = useApp();
@@ -1576,7 +1546,7 @@ function ChamferFields({ step, inlay, onChange }: { step: Step; inlay: ChamferOp
       {problem && <p className="hint warn">{problem}</p>}
       <p className="hint">
         {inlay.startDepth
-          ? `The edge lies ${fmt(inlay.startDepth)} mm down: run it after the wood above it is gone on both sides, and beside the edge as deep as the bit's tip runs.`
+          ? `The edge lies ${fmt(inlay.startDepth)} mm down: run it after the material above it is gone on both sides, and beside the edge as deep as the bit's tip runs.`
           : AFTER_THE_EDGE}
       </p>
     </>
@@ -1727,7 +1697,7 @@ function StepEditor({ step }: { step: InlayStep }) {
           </div>
           {(inlay.startDepth ?? 0) > 0 && (
             <p className="hint">
-              The pocket is cut into a surface {fmt(inlay.startDepth ?? 0)} mm down, such as the floor of an earlier pocket or facing: the wood above it must be gone{" "}
+              The pocket is cut into a surface {fmt(inlay.startDepth ?? 0)} mm down, such as the floor of an earlier pocket or facing: the material above it must be gone{" "}
               {inlay.type === "flat" && inlay.insertStyle === "loose"
                 ? "over the inserts"
                 : `over the plug's blank, ${fmt(inlay.type === "vcarve" ? inlay.plugMargin : inlay.insertMargin)} mm round the shapes`}
@@ -1748,13 +1718,13 @@ function StepEditor({ step }: { step: InlayStep }) {
         </section>
 
         <section>
-          <h3>Wood and tools</h3>
+          <h3>Material and tools</h3>
           <label className="field">
-            <span className="field-label">Wood of the inlay</span>
+            <span className="field-label">Material of the inlay</span>
             <MaterialSelect value={step.material} onChange={(material) => update({ material })} />
           </label>
           <ColorField
-            label="Colour of the inlay's wood"
+            label="Colour of the inlay"
             value={stepColor(step, project.steps)}
             onChange={(color) => update({ color })}
 
@@ -2072,13 +2042,13 @@ function ToolPicker(props: { label: string; kind: ToolKind | ToolKind[]; startKi
   );
 }
 
-/** What an operation is cut in, which is not its own to choose: the stock's material, or the wood of the plug it trims. */
+/** What an operation is cut in, which is not its own to choose: the stock's material, or the material of the plug it trims. */
 function CutIn({ step }: { step: Step }) {
   const { lists, project } = useApp();
   const owner = trimmedInlay(step, project);
   return (
     <p className="muted cut-in">
-      {materialLabel(stepMaterial(step, project), lists)}, {owner ? `the wood of ${owner.name}` : "from the stock"}
+      {materialLabel(stepMaterial(step, project), lists)}, {owner ? `the material of ${owner.name}` : "from the stock"}
     </p>
   );
 }

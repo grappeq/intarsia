@@ -20,10 +20,10 @@ pub const AT_DEPTH: f64 = 0.03;
 /// this, mm.
 pub const SEATED_OVERLAP: f64 = 0.05;
 
-/// Overlap under this, mm, is rounding in the simulation, not wood.
+/// Overlap under this, mm, is rounding in the simulation, not material.
 pub const NO_OVERLAP: f64 = 0.01;
 
-/// A plug held off its seat by a little wood in a few places, as a V-bit's
+/// A plug held off its seat by a little material in a few places, as a V-bit's
 /// tip flat leaves in sharp corners, seats once pressed: by no more than
 /// this, mm, or the tip flat's rise plus [`SEATED_OVERLAP`] if that is more,
 /// and over no more than [`PRESS_AREA`], mm².
@@ -44,7 +44,7 @@ pub struct FitSettings {
     pub engagement: f64,
     /// The depth of the pocket's flat floor.
     pub pocket_depth: f64,
-    /// How far below the base board's surface the finished face is judged:
+    /// How far below the stock's surface the finished face is judged:
     /// about what flattening and sanding take off after the backer is cut
     /// away.
     pub trim_depth: f64,
@@ -61,7 +61,7 @@ pub struct FitSettings {
 pub enum Seat {
     /// It rests there.
     Seated,
-    /// It does once pressed: a little wood in a few places has to give.
+    /// It does once pressed: a little material in a few places has to give.
     Pressed,
     No,
 }
@@ -133,14 +133,14 @@ pub enum Face {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FitReport {
-    /// Height of the plug blank's face above the base board's surface when
+    /// Height of the plug blank's face above the stock's surface when
     /// the plug rests in the pocket, mm. Negative: below the surface.
     pub resting_seat: f64,
     /// The same as designed: minus the engagement depth.
     pub intended_seat: f64,
     /// How much higher than designed the plug rests, mm.
     pub proud: f64,
-    /// Where the plug touches first, on the base board.
+    /// Where the plug touches first, on the stock.
     pub first_contact: [f64; 2],
     /// Pressed down to the designed height, the deepest the two parts would
     /// have to crush into each other, mm, and over what area, mm².
@@ -162,16 +162,16 @@ pub struct FitReport {
     pub trim_depth: f64,
 }
 
-/// The fit over the base board's grid.
+/// The fit over the stock's grid.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fit {
     pub cell: f64,
     pub nx: usize,
     pub ny: usize,
     /// Space between the pocket and the plug above it at rest, straight up,
-    /// mm. NaN where the plug blank does not cover the base board.
+    /// mm. NaN where the plug blank does not cover the stock.
     pub gap: Vec<f32>,
-    /// Underside of the resting plug in the base board's Z. NaN as above.
+    /// Underside of the resting plug in the stock's Z. NaN as above.
     pub plug_under: Vec<f32>,
     /// The finished face, one `Face` per cell.
     pub face: Vec<u8>,
@@ -179,7 +179,7 @@ pub struct Fit {
     pub verdict: Verdict,
 }
 
-/// Where the plug blank lies on the base board once turned over: the base
+/// Where the plug blank lies on the stock once turned over: the base
 /// point (X, Y) is under the plug blank's point (`mirror_x` - X, Y - `offset_y`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlugFrame {
@@ -188,14 +188,14 @@ pub struct PlugFrame {
 }
 
 impl PlugFrame {
-    /// The base board's point under the plug blank's point `q`.
+    /// The stock's point under the plug blank's point `q`.
     pub fn to_base(&self, q: [f64; 2]) -> [f64; 2] {
         [self.mirror_x - q[0], q[1] + self.offset_y]
     }
 }
 
 /// Lowers the plug onto the pocket and measures the fit. Returns `None` when
-/// the plug does not cover any of the base board.
+/// the plug does not cover any of the stock.
 pub fn fit(
     pocket: &HeightMap,
     plug: &HeightMap,
@@ -381,7 +381,7 @@ mod tests {
         problems: 0,
     };
 
-    /// A base board 20 x 10 with a 60 degree V-groove along Y = 5, `depth`
+    /// A stock 20 x 10 with a 60 degree V-groove along Y = 5, `depth`
     /// deep, flat-bottomed below `floor`.
     fn grooved(depth: f64, floor: f64) -> HeightMap {
         let mut map = HeightMap::new(20.0, 10.0, 0.05);

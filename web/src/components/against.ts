@@ -1,15 +1,16 @@
 // The stock's difference from the parts of the 3D models, as the stock's 3D view colours it. The core gives one number per
-// cell (mm, positive for wood left on a part, negative for a cut into it, NaN where nothing is said) and one byte of
+// cell (mm, positive for material left on a part, negative for a cut into it, NaN where nothing is said) and one byte of
 // `AGAINST_BITS` (model/maps.ts); what is chosen here is what colour each is, how a large map is thinned for the screen,
 // and what is said of the cell under the pointer. Nothing here touches the window.
 
 import { AGAINST_BITS } from "../model/maps";
+import { lab, labDistance, labOfLinear, linearRgb } from "../util/colour";
 
 /** What a difference is, for its colour. */
 export type AgainstKind =
-  /** Wood left on a level face. */
+  /** Material left on a level face. */
   | "left"
-  /** Wood left on a sloped or curved face: nothing cuts those yet. */
+  /** Material left on a sloped or curved face: nothing cuts those yet. */
   | "sloped"
   /** A cut into the part by a step tied to the model, or by no step known: a fault. */
   | "fault"
@@ -17,11 +18,12 @@ export type AgainstKind =
   | "drawn";
 
 /**
- * The colours, as #rrggbb. They are blended into the wood at a strength, so that each is plainly seen on the tan of the wood and
- * on the same wood deep in a cut (the tests hold their distances in Lab). They differ in lightness as well as hue: the blue is
+ * The colours, as #rrggbb. They are blended into the stock's colour at a strength, so that each is plainly seen on the stock and
+ * on the same stock deep in a cut (`againstFit` measures it in Lab). They differ in lightness as well as hue: the blue is
  * dark, the violet light, the red middling and the yellow very light, so that those who cannot tell blue from violet or red
  * from yellow tell them by how light they are. The stock's view has one look in the light and the dark theme: the canvas is
- * the wood's, so these are the same in both.
+ * the stock's, so these are the same in both. On a stock of a colour one of them is too near to, `againstColours` puts in a
+ * stand-in for it.
  */
 export const AGAINST_COLOURS: Record<AgainstKind, string> = {
   left: "#1450c0",
@@ -46,14 +48,14 @@ export function saidSmallest(smallest: unknown): number {
   return typeof smallest === "number" && Number.isFinite(smallest) && smallest > 0 ? smallest : SMALLEST;
 }
 
-/** A colour #rrggbb blended into a wood, `mix` of it (0 to 1), as the scene does it: in linear light. Gives #rrggbb. */
-export function blendHex(wood: string, colour: string, mix: number): string {
+/** A colour #rrggbb blended into the stock's colour, `mix` of it (0 to 1), as the scene does it: in linear light. Gives #rrggbb. */
+export function blendHex(stock: string, colour: string, mix: number): string {
   const channel = (hex: string, i: number) => {
     const c = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   };
   const out = [0, 1, 2].map((i) => {
-    const a = channel(wood, i);
+    const a = channel(stock, i);
     const l = a + (channel(colour, i) - a) * mix;
     const s = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
     return Math.round(Math.min(1, Math.max(0, s)) * 255)
@@ -65,7 +67,7 @@ export function blendHex(wood: string, colour: string, mix: number): string {
 
 /** The difference at which a colour is at its full strength, mm, when the smallest said is under half of it. */
 export const FULL_AT = 0.5;
-/** How much of its colour the smallest difference said is given: enough that it is plainly seen on the wood. */
+/** How much of its colour the smallest difference said is given: enough that it is plainly seen on the stock. */
 export const WEAKEST = 0.7;
 /** Under this a difference is none: a number the core gave as nothing. */
 const NONE = 1e-6;
@@ -75,7 +77,7 @@ export function fullAt(smallest?: number | null): number {
   return Math.max(FULL_AT, saidSmallest(smallest) * 2);
 }
 
-/** What a difference is, from its number and its byte; null where nothing is said. A cut is by its step, a wood left by its face. */
+/** What a difference is, from its number and its byte; null where nothing is said. A cut is by its step, material left by its face. */
 export function kindOfDifference(diff: number | undefined, bits = 0): AgainstKind | null {
   if (diff === undefined || !(Math.abs(diff) > NONE)) return null;
   if (diff > 0) return bits & AGAINST_BITS.sloped ? "sloped" : "left";
@@ -94,13 +96,111 @@ export function strength(size: number, smallest?: number | null): number {
 }
 
 /**
- * The colour to blend into the wood for one cell, and how much of it (0 to 1); null where nothing is said, a number that is
- * missing or NaN, or a byte that is missing (then a cut is a fault, a wood left is on a level face).
+ * The colour to blend into the stock for one cell, and how much of it (0 to 1); null where nothing is said, a number that is
+ * missing or NaN, or a byte that is missing (then a cut is a fault, material left is on a level face). The colours are those
+ * for a stock of `stock` (`againstColours`), the usual ones without it. In a loop over many cells, pass the colours
+ * (`againstColours(stock)`, taken once) in place of the stock, so that each cell does no lookup.
  */
-export function againstColour(diff: number | undefined, bits: number | undefined, smallest?: number | null): { kind: AgainstKind; colour: string; mix: number } | null {
+export function againstColour(
+  diff: number | undefined,
+  bits: number | undefined,
+  smallest?: number | null,
+  stock?: string | Record<AgainstKind, string>,
+): { kind: AgainstKind; colour: string; mix: number } | null {
   const kind = kindOfDifference(diff, bits ?? 0);
   if (kind === null) return null;
-  return { kind, colour: AGAINST_COLOURS[kind], mix: strength(Math.abs(diff as number), smallest) };
+  const colours = stock === undefined ? AGAINST_COLOURS : typeof stock === "string" ? againstColours(stock) : stock;
+  return { kind, colour: colours[kind], mix: strength(Math.abs(diff as number), smallest) };
+}
+
+/** What the colours are held to on a stock, as ΔE in Lab: from the stock, from each other, and in lightness for the pairs one could take for each other. */
+export const AGAINST_APART = { stock: 30, other: 20, yellowRed: 15, violetBlue: 8 } as const;
+/** How much of the stock's colour is left deepest in a cut, in linear light, as the view shades it at most. */
+export const DEEPEST = 0.45;
+const KINDS: AgainstKind[] = ["left", "sloped", "fault", "drawn"];
+
+/**
+ * How well a set of colours does on a stock of `stock`: the least, over every check, of what it reaches over what it is held to
+ * (`AGAINST_APART`). 1 or more where every check holds. Each colour is taken at the weakest and the full strength, blended into
+ * the stock and into the stock as dark as it is deepest in a cut.
+ */
+export function againstFit(stock: string, colours: Record<AgainstKind, string>): number {
+  const top = linearRgb(stock);
+  const plain = lab(stock);
+  const deep = labOfLinear(top.map((c) => c * DEEPEST));
+  const seen = (kind: AgainstKind, mix: number) => labOfLinear(top.map((c, i) => c + (linearRgb(colours[kind])[i] - c) * mix));
+  const mixes = [WEAKEST, 1];
+  let worst = Infinity;
+  for (const kind of KINDS) {
+    for (const mix of mixes) {
+      const at = seen(kind, mix);
+      worst = Math.min(worst, labDistance(at, plain) / AGAINST_APART.stock, labDistance(at, deep) / AGAINST_APART.stock);
+    }
+  }
+  for (const [i, a] of KINDS.entries()) {
+    for (const b of KINDS.slice(i + 1)) {
+      for (const ma of mixes) for (const mb of mixes) worst = Math.min(worst, labDistance(seen(a, ma), seen(b, mb)) / AGAINST_APART.other);
+    }
+  }
+  for (const mix of mixes) {
+    worst = Math.min(worst, Math.abs(seen("drawn", mix)[0] - seen("fault", mix)[0]) / AGAINST_APART.yellowRed);
+    worst = Math.min(worst, Math.abs(seen("sloped", mix)[0] - seen("left", mix)[0]) / AGAINST_APART.violetBlue);
+  }
+  return worst;
+}
+
+/**
+ * Each kind's usual colour first, then the ones that stand in for it on a stock too near to it: a teal and two blues for the
+ * blue, a pink, a light cyan, a lilac and a strong violet for the violet, a pink, a maroon and an orange for the red, a green, white and an aqua
+ * for the yellow.
+ */
+export const AGAINST_STAND_INS: Record<AgainstKind, readonly string[]> = {
+  left: [AGAINST_COLOURS.left, "#008c8c", "#0a2a80", "#00b4ff", "#0d3aa8"],
+  sloped: [AGAINST_COLOURS.sloped, "#ff8cc8", "#8ce6ff", "#e0b0ff", "#9b30ff"],
+  fault: [AGAINST_COLOURS.fault, "#ff2a9a", "#5a0000", "#ff6a00"],
+  drawn: [AGAINST_COLOURS.drawn, "#40ff70", "#ffffff", "#00ffd5"],
+};
+
+/** How many stocks' colours are kept: dragging a colour picker makes one key for each colour, and the oldest goes. */
+export const CHOSEN_KEPT = 32;
+const chosen = new Map<string, Record<AgainstKind, string>>();
+
+/** How many stocks' colours are kept now. */
+export function againstColoursKept(): number {
+  return chosen.size;
+}
+
+/**
+ * The colours of the differences on a stock of `stock`: the usual ones where they all hold there (`againstFit`), else, of the
+ * sets made with stand-ins, one that holds with the fewest stand-ins, and where none holds, the one that comes nearest.
+ */
+export function againstColours(stock: string): Record<AgainstKind, string> {
+  const key = stock.toLowerCase();
+  const known = chosen.get(key);
+  if (known) {
+    // Used again: it is now the newest.
+    chosen.delete(key);
+    chosen.set(key, known);
+    return known;
+  }
+  let best = { colours: AGAINST_COLOURS, fit: againstFit(key, AGAINST_COLOURS), stands: 0 };
+  if (best.fit < 1) {
+    const [lefts, slopeds, faults, drawns] = KINDS.map((kind) => AGAINST_STAND_INS[kind]);
+    for (const [a, left] of lefts.entries())
+      for (const [b, sloped] of slopeds.entries())
+        for (const [c, fault] of faults.entries())
+          for (const [d, drawn] of drawns.entries()) {
+            const stands = [a, b, c, d].filter((n) => n > 0).length;
+            if (stands === 0) continue;
+            const colours = { left, sloped, fault, drawn };
+            const fit = againstFit(key, colours);
+            const better = fit >= 1 ? best.fit < 1 || stands < best.stands : best.fit < 1 && fit > best.fit;
+            if (better) best = { colours, fit, stands };
+          }
+  }
+  chosen.set(key, best.colours);
+  if (chosen.size > CHOSEN_KEPT) chosen.delete(chosen.keys().next().value as string);
+  return best.colours;
 }
 
 /** A map of differences as it is drawn: one number and one byte per vertex of the thinned surface. */
@@ -120,7 +220,7 @@ function faulty(bits: number): number {
 
 /**
  * The map thinned to `step` cells a side, as the heights are, the worst of each block as the core takes it: a cut into a part
- * wins over wood left, a cut by a tied or unknown step over one by a drawn step, then the larger, and the byte is that cell's. A block with no difference said is NaN, and has the
+ * wins over material left, a cut by a tied or unknown step over one by a drawn step, then the larger, and the byte is that cell's. A block with no difference said is NaN, and has the
  * "on a part" bit if any cell of it has. A missing byte is none. Differences that are missing or fewer than the grid give none.
  */
 export function thinAgainst(diff: ArrayLike<number> | undefined, kinds: ArrayLike<number> | undefined, nx: number, ny: number, step: number): AgainstMap | null {
@@ -142,8 +242,8 @@ export function thinAgainst(diff: ArrayLike<number> | undefined, kinds: ArrayLik
           onPart |= byteAt(k) & AGAINST_BITS.onPart;
           const d = diff[k];
           if (Number.isNaN(d)) continue;
-          // A cut into a part wins over wood left; among cuts one by a step tied to the model, or by none known, over one by a
-          // drawn step, then the deeper; among wood left, the more.
+          // A cut into a part wins over material left; among cuts one by a step tied to the model, or by none known, over one by a
+          // drawn step, then the deeper; among material left, the more.
           const bytes = byteAt(k);
           const worse = Number.isNaN(best) || (d < 0 ? best >= 0 || faulty(bytes) > faulty(bestBits) || (faulty(bytes) === faulty(bestBits) && d < best) : best >= 0 && d > best);
           if (worse) {
@@ -183,8 +283,8 @@ export function againstText(cell: { diff: number; bits: number } | null): string
   if (kind === null) return cell.bits & AGAINST_BITS.onPart ? "no difference" : null;
   // What rounds to nothing is said as smaller than the two decimals tell.
   const size = mm(Math.abs(cell.diff)) === "0.00" ? "under 0.01" : mm(Math.abs(cell.diff));
-  if (kind === "left") return `wood left ${size} mm`;
-  if (kind === "sloped") return `wood left on slopes ${size} mm`;
+  if (kind === "left") return `material left ${size} mm`;
+  if (kind === "sloped") return `material left on slopes ${size} mm`;
   if (kind === "drawn") return `cut as drawn ${size} mm`;
   return `cut into the part ${size} mm`;
 }
@@ -195,13 +295,14 @@ export function legendSteps(smallest?: number | null): [number, number] {
   return [smallest, fullAt(smallest)];
 }
 
-/** The legend's entries: the colour of each, and the words. The scale's numbers are `legendSteps`. */
-export function legendEntries(): { kind: AgainstKind; colour: string; label: string }[] {
+/** The legend's entries: the colour of each on a stock of `stock` (the usual ones without it), and the words. The scale's numbers are `legendSteps`. */
+export function legendEntries(stock?: string): { kind: AgainstKind; colour: string; label: string }[] {
+  const colours = stock === undefined ? AGAINST_COLOURS : againstColours(stock);
   return [
-    { kind: "left", colour: AGAINST_COLOURS.left, label: "Wood left" },
-    { kind: "sloped", colour: AGAINST_COLOURS.sloped, label: "Wood left on slopes" },
-    { kind: "fault", colour: AGAINST_COLOURS.fault, label: "Cut into the part" },
-    { kind: "drawn", colour: AGAINST_COLOURS.drawn, label: "Cut as drawn" },
+    { kind: "left", colour: colours.left, label: "Material left" },
+    { kind: "sloped", colour: colours.sloped, label: "Material left on slopes" },
+    { kind: "fault", colour: colours.fault, label: "Cut into the part" },
+    { kind: "drawn", colour: colours.drawn, label: "Cut as drawn" },
   ];
 }
 
@@ -217,11 +318,11 @@ export function legendRamp(): { from: string; to: string } {
   return { ...LEGEND_RAMP };
 }
 
-/** Whether the part is seen through the wood: as the user chose, and where they have not, not while the difference is in colour (the part dulls it), else yes. */
+/** Whether the part is seen through the stock: as the user chose, and where they have not, not while the difference is in colour (the part dulls it), else yes. */
 export function partVisible(chosen: boolean | null, comparing: boolean): boolean {
   return chosen ?? !comparing;
 }
 
-/** The colour of the part seen through the wood: the blue it has apart from every wood, or a neutral grey while the difference is in colour, so that it is not taken for the blue of wood left. */
+/** The colour of the part seen through the stock: a blue apart from the usual stock colours, or a neutral grey while the difference is in colour, so that it is not taken for the blue of material left. */
 export const PART_COLOUR = "#5b7ea3";
 export const PART_COLOUR_COMPARING = "#8c8c8c";

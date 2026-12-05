@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Toolpaths, G-code and simulation for CNC wooden inlays"
+description = "Toolpaths, G-code and simulation for CNC inlays and other milling"
 
 [dependencies]
 boostvoronoi = "0.12.1"

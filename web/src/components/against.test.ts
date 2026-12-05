@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AGAINST_BITS } from "../model/maps";
-import { AGAINST_COLOURS, FULL_AT, MAX_DISPLAY, WEAKEST, againstColour, againstText, blendHex, cellAt, displayStep, fullAt, kindOfDifference, legendEntries, legendRamp, PART_COLOUR, PART_COLOUR_COMPARING, legendScale, legendSteps, saidSmallest, strength, thinAgainst, type AgainstKind } from "./against";
+import { ALL_SWATCHES, DEFAULT_STOCK_COLOR } from "../state/swatches";
+import { AGAINST_COLOURS, AGAINST_STAND_INS, FULL_AT, againstColours, againstColoursKept, CHOSEN_KEPT, againstFit, MAX_DISPLAY, WEAKEST, againstColour, againstText, blendHex, cellAt, displayStep, fullAt, kindOfDifference, legendEntries, legendRamp, PART_COLOUR, PART_COLOUR_COMPARING, legendScale, legendSteps, saidSmallest, strength, thinAgainst, type AgainstKind } from "./against";
 
 const { onPart, sloped, drawn, tied } = AGAINST_BITS;
 const SMALLEST = 0.05;
@@ -75,7 +76,7 @@ describe("the legend", () => {
   });
 
   it("has a word or two for each colour", () => {
-    expect(legendEntries().map((e) => e.label)).toEqual(["Wood left", "Wood left on slopes", "Cut into the part", "Cut as drawn"]);
+    expect(legendEntries().map((e) => e.label)).toEqual(["Material left", "Material left on slopes", "Cut into the part", "Cut as drawn"]);
   });
 });
 
@@ -179,14 +180,14 @@ describe("the number under the pointer", () => {
   });
 
   it("says what is left and what is cut into, with two decimals", () => {
-    expect(againstText({ diff: 0.3, bits: onPart })).toBe("wood left 0.30 mm");
+    expect(againstText({ diff: 0.3, bits: onPart })).toBe("material left 0.30 mm");
     expect(againstText({ diff: -0.2, bits: onPart | tied })).toBe("cut into the part 0.20 mm");
     expect(againstText({ diff: -0.2, bits: onPart })).toBe("cut into the part 0.20 mm");
-    expect(againstText({ diff: 0.05, bits: onPart })).toBe("wood left 0.05 mm");
+    expect(againstText({ diff: 0.05, bits: onPart })).toBe("material left 0.05 mm");
   });
 
   it("says where it is on a slope, and what step a cut is by when it is a drawn one", () => {
-    expect(againstText({ diff: 1.234, bits: onPart | sloped })).toBe("wood left on slopes 1.23 mm");
+    expect(againstText({ diff: 1.234, bits: onPart | sloped })).toBe("material left on slopes 1.23 mm");
     expect(againstText({ diff: -0.2, bits: onPart | drawn })).toBe("cut as drawn 0.20 mm");
   });
 
@@ -194,7 +195,7 @@ describe("the number under the pointer", () => {
     expect(againstText(null)).toBeNull();
     expect(againstText({ diff: NaN, bits: 0 })).toBeNull();
     expect(againstText({ diff: NaN, bits: onPart })).toBe("no difference");
-    expect(againstText(cellAt(map, 1, 1.5, 0.5))).toBe("wood left 0.30 mm");
+    expect(againstText(cellAt(map, 1, 1.5, 0.5))).toBe("material left 0.30 mm");
     expect(againstText(cellAt(map, 1, 3, 1))).toBe("cut as drawn 0.20 mm");
   });
 });
@@ -214,7 +215,7 @@ const distance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[
 /** What a vertex of wood comes to with the colour at a strength: the blend in linear light, as the scene does it. */
 const seen = (wood: string, kind: AgainstKind, mix: number) => lab(linear(blendHex(wood, AGAINST_COLOURS[kind], mix)));
 
-describe("the colours as they are seen", () => {
+describe("the colours as they are seen on the usual tan", () => {
   const WOOD = "#dcbd8e";
   // The deepest the view draws the wood: 0.45 of it in linear light, the darkest of its cut surfaces.
   const deepest = lab(linear(WOOD).map((c) => c * 0.45));
@@ -257,6 +258,110 @@ describe("the colours as they are seen", () => {
   });
 });
 
+describe("the colours on a stock of any colour", () => {
+  const kinds = Object.keys(AGAINST_COLOURS) as AgainstKind[];
+  const strengths = [WEAKEST, 1];
+  // Black, white and silver, plain and as the swatches have them, saturated colours, and every swatch.
+  const stocks: [string, string][] = [
+    ["tan", DEFAULT_STOCK_COLOR],
+    ["black", "#000000"],
+    ["white", "#ffffff"],
+    ["silver", "#c0c0c0"],
+    ["mid grey", "#808080"],
+    ["red", "#ff0000"],
+    ["green", "#00a000"],
+    ["blue", "#0000ff"],
+    ["yellow", "#ffff00"],
+    ["violet", "#9060e0"],
+    ...ALL_SWATCHES.map((s): [string, string] => [s.name, s.color]),
+  ];
+
+  it("are the usual ones on the tan, and on the swatches of wood but the red ones", () => {
+    expect(againstColours(DEFAULT_STOCK_COLOR)).toEqual(AGAINST_COLOURS);
+    for (const name of ["Maple", "Oak", "Walnut", "Wenge", "Ebony"]) expect(againstColours(ALL_SWATCHES.find((s) => s.name === name)!.color), name).toEqual(AGAINST_COLOURS);
+  });
+
+  it("put a stand-in for the red of a cut into the part on a red stock, and for the blue of material left on a blue one", () => {
+    expect(againstColours("#ff0000").fault).not.toBe(AGAINST_COLOURS.fault);
+    expect(againstColours(ALL_SWATCHES.find((s) => s.name === "Red")!.color).fault).not.toBe(AGAINST_COLOURS.fault);
+    expect(againstColours(ALL_SWATCHES.find((s) => s.name === "Blue")!.color).left).not.toBe(AGAINST_COLOURS.left);
+    expect(againstColours(ALL_SWATCHES.find((s) => s.name === "Yellow")!.color).drawn).not.toBe(AGAINST_COLOURS.drawn);
+  });
+
+  it("are each one of its kind's colours, four that differ, whatever the stock", () => {
+    for (const [name, stock] of stocks) {
+      const colours = againstColours(stock);
+      for (const kind of kinds) expect(AGAINST_STAND_INS[kind], `${kind} on ${name}`).toContain(colours[kind]);
+      expect(new Set(Object.values(colours)).size, name).toBe(4);
+    }
+  });
+
+  it("stand out from the stock and from the deepest of it by a ΔE of 25, and from each other by 20, at the weakest and the full strength", () => {
+    for (const [name, stock] of stocks) {
+      const colours = againstColours(stock);
+      const on = (kind: AgainstKind, mix: number) => lab(linear(blendHex(stock, colours[kind], mix)));
+      const deepest = lab(linear(stock).map((c) => c * 0.45));
+      for (const kind of kinds) {
+        for (const mix of strengths) {
+          expect(distance(on(kind, mix), lab(linear(stock))), `${kind} ${mix} on ${name}`).toBeGreaterThanOrEqual(25);
+          expect(distance(on(kind, mix), deepest), `${kind} ${mix} on the deepest of ${name}`).toBeGreaterThanOrEqual(25);
+        }
+      }
+      for (const a of kinds) for (const b of kinds) {
+        if (a >= b) continue;
+        for (const ma of strengths) for (const mb of strengths) expect(distance(on(a, ma), on(b, mb)), `${a} ${ma} against ${b} ${mb} on ${name}`).toBeGreaterThanOrEqual(20);
+      }
+      for (const mix of strengths) {
+        expect(Math.abs(on("drawn", mix)[0] - on("fault", mix)[0]), `yellow and red on ${name}`).toBeGreaterThanOrEqual(15);
+        expect(Math.abs(on("sloped", mix)[0] - on("left", mix)[0]), `violet and blue on ${name}`).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+
+  it("hold all that is asked of them, a ΔE of 30 from the stock among it, on every stock here: swatches, black, white, silver, blue, violet", () => {
+    for (const [name, stock] of stocks) expect(againstFit(stock, againstColours(stock)), name).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keep no more than a fixed number of stocks, and give the same colours after one is dropped and chosen again", () => {
+    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+    const first = againstColours("#ff0000");
+    // A colour picker dragged through far more colours than are kept.
+    for (let n = 0; n < CHOSEN_KEPT * 4; n++) {
+      againstColours(hex(0x100000 + n * 997));
+      expect(againstColoursKept()).toBeLessThanOrEqual(CHOSEN_KEPT);
+    }
+    expect(againstColoursKept()).toBe(CHOSEN_KEPT);
+    // "#ff0000" was long since dropped: chosen again it is worked out again, the same.
+    expect(againstColours("#ff0000")).toEqual(first);
+    // A stock used lately is kept over one not used.
+    const kept = againstColours("#00ff00");
+    for (let n = 0; n < CHOSEN_KEPT - 1; n++) {
+      againstColours(hex(0x200000 + n * 991));
+      againstColours("#00ff00");
+    }
+    expect(againstColours("#00ff00")).toBe(kept);
+  });
+
+  it("are taken the same from the colours as from the stock they are for", () => {
+    for (const [name, stock] of stocks) expect(againstColour(-0.2, onPart | tied, SMALLEST, againstColours(stock)), name).toEqual(againstColour(-0.2, onPart | tied, SMALLEST, stock));
+  });
+
+  it("are the colours a cell and the legend are given on that stock", () => {
+    for (const [name, stock] of stocks) {
+      const colours = againstColours(stock);
+      expect(legendEntries(stock).map((e) => e.colour), name).toEqual([colours.left, colours.sloped, colours.fault, colours.drawn]);
+      expect(againstColour(-0.2, onPart | tied, SMALLEST, stock)!.colour, name).toBe(colours.fault);
+      expect(againstColour(0.3, onPart | sloped, SMALLEST, stock)!.colour, name).toBe(colours.sloped);
+    }
+    // Without a stock, the usual ones.
+    expect(legendEntries().map((e) => e.colour)).toEqual([AGAINST_COLOURS.left, AGAINST_COLOURS.sloped, AGAINST_COLOURS.fault, AGAINST_COLOURS.drawn]);
+  });
+
+  it("are the same for a stock written in capitals", () => {
+    expect(againstColours("#FF0000")).toEqual(againstColours("#ff0000"));
+  });
+});
+
 describe("a smallest that is not a number to go by", () => {
   it("is taken as 0.05 where it is missing, null, not a number, zero or negative, in every function that takes it", () => {
     for (const bad of [undefined, null, NaN, 0, -1, Infinity, "0.1" as unknown as number]) {
@@ -292,11 +397,11 @@ describe("the legend's ramp", () => {
 
 describe("a difference too small to show in two decimals", () => {
   it("is said as under 0.01 mm, and not as 0.00", () => {
-    expect(againstText({ diff: 0.004, bits: onPart })).toBe("wood left under 0.01 mm");
+    expect(againstText({ diff: 0.004, bits: onPart })).toBe("material left under 0.01 mm");
     expect(againstText({ diff: -0.003, bits: onPart | drawn })).toBe("cut as drawn under 0.01 mm");
     expect(againstText({ diff: -0.004, bits: onPart })).toBe("cut into the part under 0.01 mm");
-    expect(againstText({ diff: 0.004, bits: onPart | sloped })).toBe("wood left on slopes under 0.01 mm");
-    expect(againstText({ diff: 0.006, bits: onPart })).toBe("wood left 0.01 mm");
+    expect(againstText({ diff: 0.004, bits: onPart | sloped })).toBe("material left on slopes under 0.01 mm");
+    expect(againstText({ diff: 0.006, bits: onPart })).toBe("material left 0.01 mm");
   });
 });
 

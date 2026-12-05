@@ -25,7 +25,7 @@ describe("a rapid move through the stock", () => {
   it("begins the box with that the file is not to be run, and nothing where there is no such problem", () => {
     const p = project([step("a", "pocket")], { height: 18 });
     expect(rapidLines([RAPID], p, "a")).toEqual([RAPID_FIRST]);
-    expect(RAPID_FIRST).toBe("Do not run this file: the tool moves fast through wood.");
+    expect(RAPID_FIRST).toBe("Do not run this file: the tool moves fast through material.");
     expect(rapidLines([{ message: "other" }], p, "a")).toEqual([]);
     expect(rapidLines([], p, "a")).toEqual([]);
   });
@@ -34,8 +34,8 @@ describe("a rapid move through the stock", () => {
 describe("a part lower than the stock", () => {
   it("says how far below, and what to do, where the step has depths from the part and no facing comes before it", () => {
     const p = project([step("a", "pocket")]);
-    expect(lowPartHint(p, "a")).toBe("The part's top is 6 mm below the stock's top: if nothing cuts that wood first, add a Facing before this operation, or make the stock 12 mm thick.");
-    expect(rapidLines([RAPID], p, "a")).toEqual([RAPID_FIRST, "The part's top is 6 mm below the stock's top: if nothing cuts that wood first, add a Facing before this operation, or make the stock 12 mm thick."]);
+    expect(lowPartHint(p, "a")).toBe("The part's top is 6 mm below the stock's top: if nothing cuts that material first, add a Facing before this operation, or make the stock 12 mm thick.");
+    expect(rapidLines([RAPID], p, "a")).toEqual([RAPID_FIRST, "The part's top is 6 mm below the stock's top: if nothing cuts that material first, add a Facing before this operation, or make the stock 12 mm thick."]);
   });
 
   it("has a lift count: the part's top is its height and its lift", () => {
@@ -66,13 +66,13 @@ describe("a part lower than the stock", () => {
   it("says a thinner stock only where no part of the project would then stand higher than it", () => {
     // Stock 20: part A's top 6, part B's 12, a step on A: only the facing is advised.
     const p = project([step("a", "pocket")], { height: 6, other: 12 }, 20);
-    expect(lowPartHint(p, "a")).toBe("The part's top is 14 mm below the stock's top: if nothing cuts that wood first, add a Facing before this operation.");
+    expect(lowPartHint(p, "a")).toBe("The part's top is 14 mm below the stock's top: if nothing cuts that material first, add a Facing before this operation.");
     // With the other part no taller, both are advised.
     expect(lowPartHint(project([step("a", "pocket")], { height: 12, other: 6 }, 20), "a")).toContain("or make the stock 12 mm thick.");
   });
 
   it("words the cause as a likely one", () => {
-    expect(lowPartHint(project([step("a", "pocket")]), "a")).toContain(": if nothing cuts that wood first, add a Facing");
+    expect(lowPartHint(project([step("a", "pocket")]), "a")).toContain(": if nothing cuts that material first, add a Facing");
   });
 
   it("says nothing of a step on drawn shapes, or one that is not there", () => {

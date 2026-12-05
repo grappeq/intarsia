@@ -26,14 +26,15 @@ function gapColor(gap: number): [number, number, number] {
   return [236 - k * 190, 200 - k * 90, 47 + k * 140];
 }
 
-/** A height relative to the base board's surface, to two decimals, with its sign. */
+/** A height relative to the stock's surface, to two decimals, with its sign. */
 function signed(z: number): string {
   const v = Math.round(z * 100) / 100;
   return v === 0 ? "0.00" : `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}`;
 }
 
 /** The fit of plug and pocket from above, with a cross-section through a chosen row. */
-export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: { fit: FitCheck; baseColor?: string; plugColor?: string }) {
+/** `baseColor` is the stock's (`stockColor`), `plugColor` the inlay's. */
+export function FitView({ fit, baseColor, plugColor }: { fit: FitCheck; baseColor: string; plugColor: string }) {
   const BASE = useMemo(() => rgb(baseColor), [baseColor]);
   const PLUG = useMemo(() => rgb(plugColor), [plugColor]);
   const map = useRef<HTMLCanvasElement>(null);
@@ -134,7 +135,7 @@ export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: {
     const px = (ix: number) => (ix - from) * cell * scale;
     const py = (z: number) => (highest - z) * vscale;
 
-    // Base board: everything under its surface.
+    // The stock: everything under its surface.
     ctx.fillStyle = `rgb(${BASE.join(",")})`;
     ctx.beginPath();
     ctx.moveTo(px(from), height);
@@ -158,7 +159,7 @@ export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: {
       }
     }
 
-    // The base board's surface, where the face is trimmed to.
+    // The stock's surface, where the face is trimmed to.
     ctx.strokeStyle = "rgba(0,0,0,0.45)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -222,7 +223,7 @@ export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: {
   const gapHere = fit.gap[i];
   const baseHere = fit.base[i];
   const underHere = fit.plugUnder[i];
-  const faceHere = fit.face[i] === 0 ? "base board" : fit.face[i] === 1 ? "plug" : "gap";
+  const faceHere = fit.face[i] === 0 ? "stock" : fit.face[i] === 1 ? "plug" : "gap";
   return (
     <div className="fit-view">
       <div className="viewer-bar">
@@ -236,7 +237,7 @@ export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: {
         </nav>
         <span className="muted">
           {layer === "face"
-            ? `The face after trimming ${fmt(fit.report.trimDepth)} mm below the surface: base board light, plug dark, gaps red.`
+            ? `The face after trimming ${fmt(fit.report.trimDepth)} mm below the surface: stock and plug in their colours, gaps red.`
             : `Space between plug and pocket, straight up: green touching, yellow about ${fmt(GAP_FULL / 2)} mm, blue ${fmt(GAP_FULL)} mm or more.`}{" "}
           Click to move the cross-section.
         </span>
@@ -253,7 +254,7 @@ export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: {
             <option value={3}>3 mm</option>
             <option value={10}>10 mm</option>
             <option value={30}>30 mm</option>
-            <option value={whole}>Whole board</option>
+            <option value={whole}>Whole stock</option>
           </select>
         </label>
       </div>
@@ -262,7 +263,7 @@ export function FitView({ fit, baseColor = "#dcbd8e", plugColor = "#6f4a26" }: {
         <dd>
           X {(at[0] * fit.cell).toFixed(2)}, Y {(at[1] * fit.cell).toFixed(2)} mm
         </dd>
-        <dt>Base board</dt>
+        <dt>Stock</dt>
         <dd>{signed(baseHere)} mm</dd>
         <dt>Plug underside</dt>
         <dd>{Number.isNaN(underHere) ? "no plug here" : `${signed(underHere)} mm`}</dd>

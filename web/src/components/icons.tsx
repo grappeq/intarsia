@@ -25,35 +25,35 @@ function Icon({ children, label }: { children: ReactNode; label?: string }) {
   );
 }
 
-/** The wood that is left, in a cross-section. */
-const WOOD = { fill: "currentColor", fillOpacity: 0.16 };
+/** The material that is left, in a cross-section. */
+const SOLID = { fill: "currentColor", fillOpacity: 0.16 };
 
 const STEP_ICONS: Record<StepType, ReactNode> = {
   // Cross-sections through the stock: what the cut leaves.
   vcarve: (
     <>
-      <path d="M1.5 5.5H5l5 9 5-9h3.5V18h-17z" {...WOOD} stroke="none" />
+      <path d="M1.5 5.5H5l5 9 5-9h3.5V18h-17z" {...SOLID} stroke="none" />
       <path d="M1.5 5.5H5l5 9 5-9h3.5" />
       <path d="M6.2 3.2h7.6L10 10z" fill="currentColor" stroke="none" />
     </>
   ),
   flat: (
     <>
-      <path d="M1.5 5.5H5V13h10V5.5h3.5V18h-17z" {...WOOD} stroke="none" />
+      <path d="M1.5 5.5H5V13h10V5.5h3.5V18h-17z" {...SOLID} stroke="none" />
       <path d="M1.5 5.5H5V13h10V5.5h3.5" />
       <rect x="6.6" y="3.2" width="6.8" height="8.2" fill="currentColor" stroke="none" />
     </>
   ),
   pocket: (
     <>
-      <path d="M1.5 5.5H5V13h10V5.5h3.5V18h-17z" {...WOOD} stroke="none" />
+      <path d="M1.5 5.5H5V13h10V5.5h3.5V18h-17z" {...SOLID} stroke="none" />
       <path d="M1.5 5.5H5V13h10V5.5h3.5" />
     </>
   ),
   // From above: the tool on its way round a shape.
   contour: (
     <>
-      <rect x="5" y="5" width="10" height="10" rx="2" {...WOOD} stroke="none" />
+      <rect x="5" y="5" width="10" height="10" rx="2" {...SOLID} stroke="none" />
       <rect x="2.5" y="2.5" width="15" height="15" rx="4" strokeDasharray="2.6 2.6" />
       <circle cx="17.5" cy="10" r="2" fill="currentColor" stroke="none" />
     </>
@@ -61,7 +61,7 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
   // A cross-section through an edge, bevelled.
   chamfer: (
     <>
-      <path d="M2 18V9.5L8.5 3H18v15z" {...WOOD} stroke="none" />
+      <path d="M2 18V9.5L8.5 3H18v15z" {...SOLID} stroke="none" />
       <path d="M2 18V9.5" />
       <path d="M8.5 3H18" />
       <path d="M2 9.5L8.5 3" strokeWidth="2.6" />
@@ -70,7 +70,7 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
   // From above: a hole, with the marks of its centre round it.
   drill: (
     <>
-      <rect x="2" y="2" width="16" height="16" rx="2" {...WOOD} stroke="none" />
+      <rect x="2" y="2" width="16" height="16" rx="2" {...SOLID} stroke="none" />
       <circle cx="10" cy="10" r="3.6" />
       <path d="M10 2.5v2.6M10 14.9v2.6M2.5 10h2.6M14.9 10h2.6" />
     </>
@@ -78,7 +78,7 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
   // From above: straight passes back and forth over the stock.
   facing: (
     <>
-      <rect x="2" y="3" width="16" height="14" rx="1.5" {...WOOD} stroke="none" />
+      <rect x="2" y="3" width="16" height="14" rx="1.5" {...SOLID} stroke="none" />
       <path d="M4 6h12v4H4v4h12" />
       <path d="M13.5 12l2.5 2-2.5 2" />
     </>
@@ -86,7 +86,7 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
   // In section: the plug in its pocket, and the backer coming off above the cut.
   saw: (
     <>
-      <path d="M1.5 12.5H5l1.5 3.5h7l1.5-3.5h3.5V18h-17z" {...WOOD} stroke="none" />
+      <path d="M1.5 12.5H5l1.5 3.5h7l1.5-3.5h3.5V18h-17z" {...SOLID} stroke="none" />
       <path d="M1.5 12.5H5l1.5 3.5h7l1.5-3.5h3.5" />
       <path d="M7 12.5V9.6h6v2.9" fill="currentColor" fillOpacity="0.45" stroke="none" />
       <path d="M1.5 8.6h17" strokeDasharray="2 1.6" />
@@ -96,7 +96,7 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
   // In section: the plug, turned over, going down into its pocket.
   glue: (
     <>
-      <path d="M1.5 11.5H5l1.5 4h7l1.5-4h3.5V18h-17z" {...WOOD} stroke="none" />
+      <path d="M1.5 11.5H5l1.5 4h7l1.5-4h3.5V18h-17z" {...SOLID} stroke="none" />
       <path d="M1.5 11.5H5l1.5 4h7l1.5-4h3.5" />
       <path d="M4 2.5h12v3h-2.2L12.6 9H7.4L6.2 5.5H4z" fill="currentColor" stroke="none" />
     </>
@@ -112,7 +112,7 @@ export function StepIcon({ type }: { type: StepType }) {
 export function FilletIcon() {
   return (
     <Icon>
-      <path d="M2 18V10a7 7 0 0 1 7-7h9v15z" {...WOOD} stroke="none" />
+      <path d="M2 18V10a7 7 0 0 1 7-7h9v15z" {...SOLID} stroke="none" />
       <path d="M9 3h9" />
       <path d="M2 18v-8" />
       <path d="M2 10a7 7 0 0 1 7-7" strokeWidth="2.6" />

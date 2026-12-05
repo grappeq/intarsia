@@ -410,7 +410,7 @@ fn steps_from_jobs(mut file: serde_json::Value) -> Result<serde_json::Value, Str
 
 /// Version 2 to 3. Every step said what it was cut in. The stock is one
 /// board: what it is made of is said once, under `base`, and a step's own
-/// `material` is left for the wood of an inlay's plug or insert. The stock
+/// `material` is left for the material of an inlay's plug or insert. The stock
 /// takes the material of the first operation that cuts it, else of the
 /// first inlay, whose pocket was cut in it.
 fn stock_material(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -424,7 +424,7 @@ fn stock_material(mut file: serde_json::Value) -> Result<serde_json::Value, Stri
         .and_then(serde_json::Value::as_array)
         .cloned()
         .unwrap_or_default();
-    // A facing that starts above the surface trims a plug: it was in the plug's wood.
+    // A facing that starts above the surface trims a plug: it was in the plug's material.
     let cuts_stock = |step: &&serde_json::Value| match kind(step).as_str() {
         "pocket" | "contour" | "chamfer" => true,
         "facing" => {
@@ -516,7 +516,7 @@ pub struct Project {
 #[serde(rename_all = "camelCase", default)]
 pub struct Check {
     /// The smallest difference between the stock and a part that is said,
-    /// mm: wood left on the part, or cut into it, less than this is not.
+    /// mm: material left on the part, or cut into it, less than this is not.
     pub smallest: f64,
 }
 
@@ -525,7 +525,7 @@ impl Check {
     pub const SMALLEST: f64 = 0.05;
     /// What it may be set to, mm. Not finer than a part's curved faces are
     /// read, 0.01 mm (`DEFLECTION` in the page's reader); and not so coarse
-    /// that a millimetre of wood left on a part goes unsaid.
+    /// that a millimetre of material left on a part goes unsaid.
     pub const SMALLEST_RANGE: [f64; 2] = [0.01, 1.0];
 
     fn is_usual(&self) -> bool {
@@ -642,13 +642,13 @@ impl Machine {
 pub struct Setup {
     /// Height above the board at which the tool travels between cuts.
     pub safe_height: f64,
-    /// Height above already-cut wood at which a rapid descent stops and the
+    /// Height above already-cut material at which a rapid descent stops and the
     /// plunge feed takes over.
     pub plunge_clearance: f64,
     /// How far past the bottom of its board a part is cut, so that it comes
     /// free cleanly.
     pub through_cut: f64,
-    /// Width of wood left in each tab.
+    /// Width of material left in each tab.
     pub tab_width: f64,
     /// Roughly how far apart tabs are along an outline.
     pub tab_spacing: f64,
@@ -657,7 +657,7 @@ pub struct Setup {
     /// Board left around a plug that is cut out of it, beyond the width of
     /// the cut.
     pub cut_out_border: f64,
-    /// How steeply an end mill goes down into wood, in degrees from level:
+    /// How steeply an end mill goes down into material, in degrees from level:
     /// it descends along its path instead of plunging. 0 plunges straight.
     /// Where the setup ramps by material, that of a material without an
     /// angle of its own.
@@ -665,7 +665,7 @@ pub struct Setup {
     /// Each file ramps at the angle of the material it cuts, from the
     /// project's `ramp_angles`, instead of at `ramp_angle` everywhere.
     pub ramp_by_material: bool,
-    /// Wood left on walls by the passes that clear or cut out, and taken off
+    /// Material left on walls by the passes that clear or cut out, and taken off
     /// in one light pass at the end. 0 leaves none.
     pub finish_allowance: f64,
     /// Loose inserts cut out by an end mill wider than the pocket's smallest:
@@ -769,7 +769,7 @@ impl Setup {
             );
         }
         if !within(self.through_cut, low.through_cut, high.through_cut) {
-            return Err("the cut past the bottom of a board must be from 0 to 2 mm".into());
+            return Err("the cut past the bottom of the stock must be from 0 to 2 mm".into());
         }
         if !within(self.tab_width, low.tab_width, high.tab_width) {
             return Err("the tab width must be from 0.5 to 50 mm".into());
@@ -827,7 +827,7 @@ pub enum OriginY {
     Top,
 }
 
-/// What a file's Z0 is: the board's top face, or the bed under the board.
+/// What a file's Z0 is: the stock's top face, or the bed under the stock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginZ {
@@ -856,31 +856,33 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 }
 
 impl WorkOrigin {
-    /// The board's bottom-left corner, Z0 on its top face.
+    /// The stock's bottom-left corner, Z0 on its top face.
     pub fn is_default(&self) -> bool {
         *self == WorkOrigin::default()
     }
 
     /// Where the file's zero is, in plain words, for the file's header:
-    /// `Z0 = top of the board, X0 Y0 = left bottom corner of the board`.
+    /// `Z0 = top of the stock, X0 Y0 = left bottom corner of the stock`.
+    /// With `blank`, a plug's or insert's own board is meant, not the stock.
     /// Only characters a comment may hold.
-    pub fn describe(&self) -> String {
+    pub fn describe(&self, blank: bool) -> String {
+        let what = crate::build::blank_word(blank);
         let z = match self.z {
-            OriginZ::Top => "top of the board",
-            OriginZ::Bed => "bed under the board",
+            OriginZ::Top => format!("top of the {what}"),
+            OriginZ::Bed => format!("bed under the {what}"),
         };
         let point = match (self.x, self.y) {
-            (OriginX::Middle, OriginY::Middle) => "centre of the board".to_string(),
+            (OriginX::Middle, OriginY::Middle) => format!("centre of the {what}"),
             (OriginX::Middle, y) => format!(
-                "middle of the {} edge of the board",
+                "middle of the {} edge of the {what}",
                 if y == OriginY::Top { "top" } else { "bottom" }
             ),
             (x, OriginY::Middle) => format!(
-                "middle of the {} edge of the board",
+                "middle of the {} edge of the {what}",
                 if x == OriginX::Left { "left" } else { "right" }
             ),
             (x, y) => format!(
-                "{} {} corner of the board",
+                "{} {} corner of the {what}",
                 if x == OriginX::Left { "left" } else { "right" },
                 if y == OriginY::Top { "top" } else { "bottom" }
             ),
@@ -928,7 +930,7 @@ pub struct BaseStock {
     /// tool are used wherever the stock is cut.
     #[serde(default = "hardwood")]
     pub material: Material,
-    /// The colour of its wood in the app's pictures, as `#rrggbb`.
+    /// The stock's colour in the app's pictures, as `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// The point every file's coordinates are measured from, on the board
@@ -1385,7 +1387,7 @@ pub struct Feature {
     /// its file is exported again.
     pub key: String,
     pub kind: FeatureKind,
-    /// Where its wood begins: the floor of the shape it lies in. Missing
+    /// Where its material begins: the floor of the shape it lies in. Missing
     /// for the stock's surface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
@@ -1401,7 +1403,7 @@ pub struct Feature {
     /// For a round hole: its size and how it ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole: Option<HoleShape>,
-    /// For an edge: which side the wood is cut away, and its bevel or
+    /// For an edge: which side the material is cut away, and its bevel or
     /// rounding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<EdgeShape>,
@@ -1436,7 +1438,7 @@ pub struct FlatArea {
     /// Holes, clockwise: what rises above the floor inside the area.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<Ring>,
-    /// Where its wood begins: the floor of the area it lies in. Missing for
+    /// Where its material begins: the floor of the area it lies in. Missing for
     /// the stock's surface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<f64>,
@@ -1484,7 +1486,7 @@ pub enum HoleEnd {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeShape {
-    /// Where the wood is cut away: outside the shape or inside it.
+    /// Where the material is cut away: outside the shape or inside it.
     pub side: Side,
     /// How wide the bevel or rounding is seen from above, mm.
     pub width: f64,
@@ -1651,7 +1653,7 @@ impl Design {
         (self.width * self.scale, self.height * self.scale)
     }
 
-    /// A point of the drawing as it sits on the base board: mirrored if
+    /// A point of the drawing as it sits on the stock: mirrored if
     /// asked, then scaled.
     fn placed(&self, p: &Point) -> Point {
         [
@@ -1660,7 +1662,7 @@ impl Design {
         ]
     }
 
-    /// The filled regions with these ids as they sit on the base board:
+    /// The filled regions with these ids as they sit on the stock:
     /// mirrored if asked, then scaled. Unknown ids are ignored, and so are
     /// open lines, which have no area: see `placed_lines`.
     pub fn placed_regions(&self, ids: &[u32]) -> Vec<Region> {
@@ -1671,7 +1673,7 @@ impl Design {
             .collect()
     }
 
-    /// An area a part's outline keeps, as it sits on the base board, as
+    /// An area a part's outline keeps, as it sits on the stock, as
     /// [`Design::placed_regions`] places a shape.
     pub fn placed_area(&self, area: &FlatArea) -> FlatArea {
         FlatArea {
@@ -1703,7 +1705,7 @@ impl Design {
     }
 
     /// The point at the place `at` on the ring `ring` of the shape `id`
-    /// ([`TabAt`]), as it sits on the base board: found on the ring as it
+    /// ([`TabAt`]), as it sits on the stock: found on the ring as it
     /// is stored, then placed as [`Design::placed_regions`] places it.
     /// None for an open line, a shape not in the design, a hole it does
     /// not have, or a place past the ring's last edge.
@@ -1714,7 +1716,7 @@ impl Design {
 
     /// The stretch of the ring `ring` of the shape `id` from the place
     /// `from` forward to the place `to` ([`TabFree`]), as it sits on the
-    /// base board: both ends, the ring's points between, and points
+    /// stock: both ends, the ring's points between, and points
     /// between those so that none are more than half a millimetre apart.
     /// The whole ring where `from` is `to`. None as for
     /// [`Design::placed_point`].
@@ -1745,7 +1747,7 @@ impl Design {
         Some(out)
     }
 
-    /// The open lines with these ids as they sit on the base board, each
+    /// The open lines with these ids as they sit on the stock, each
     /// from one end to the other.
     pub fn placed_lines(&self, ids: &[u32]) -> Vec<Vec<Point>> {
         self.regions
@@ -1785,9 +1787,10 @@ impl DesignRegion {
 pub struct Step {
     pub id: String,
     pub name: String,
-    /// The colour of the inlay's wood in the app's pictures, as `#rrggbb`.
+    /// The colour of the inlay piece's material in the app's pictures, as
+    /// `#rrggbb`.
     pub color: Option<String>,
-    /// For an inlay: the wood of its plug or insert, which chooses the
+    /// For an inlay: the material of its plug or insert piece, which chooses the
     /// cutting settings its board is cut with. Any other step cuts the
     /// stock, in the stock's material ([`Project::cut_material`]).
     pub material: Material,
@@ -1900,7 +1903,7 @@ impl From<Step> for StepFile {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FromModel {
-    /// Wood left above each floor, mm. A cut right through the stock goes
+    /// Material left above each floor, mm. A cut right through the stock goes
     /// through all the same.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub leave: f64,
@@ -1970,7 +1973,7 @@ impl Default for FromModel {
 }
 
 impl FromModel {
-    /// The most wood that may be left above the floors, mm.
+    /// The most material that may be left above the floors, mm.
     pub const MOST_LEAVE: f64 = 10.0;
 
     /// The usual margin, mm: what the app carried a part's open areas into
@@ -2007,7 +2010,7 @@ impl FromModel {
 
     pub(crate) fn validate(&self) -> Result<(), String> {
         if !(self.leave.is_finite() && (0.0..=Self::MOST_LEAVE).contains(&self.leave)) {
-            return Err("the wood left above the floors must be from 0 to 10 mm".into());
+            return Err("the material left above the floors must be from 0 to 10 mm".into());
         }
         if !(self.margin.is_finite() && (0.0..=Self::MOST_MARGIN).contains(&self.margin)) {
             return Err(format!(
@@ -2131,7 +2134,7 @@ pub enum Task {
         /// Space between the pocket surface and the plug's backer, mm.
         saw_gap: f64,
         /// How deep the surface the pocket is cut into lies, as the floor of
-        /// an earlier pocket or facing: the wood above it, over the plug's
+        /// an earlier pocket or facing: the material above it, over the plug's
         /// blank, is gone already. 0 for the stock's surface. The plug is
         /// cut as it would be at the surface.
         #[serde(default, skip_serializing_if = "is_zero")]
@@ -2167,7 +2170,7 @@ pub enum Task {
     Flat {
         pocket_depth: f64,
         /// How deep the surface the pocket is cut into lies, as the floor of
-        /// an earlier pocket or facing: the wood above it, over the insert
+        /// an earlier pocket or facing: the material above it, over the insert
         /// or the plug's blank, is gone already. 0 for the stock's surface.
         #[serde(default, skip_serializing_if = "is_zero")]
         start_depth: f64,
@@ -2179,7 +2182,7 @@ pub enum Task {
         /// How the insert is made: loose pieces, or one plug on a backer.
         #[serde(default)]
         insert_style: InsertStyle,
-        /// Backer plugs: space between the base board's surface and the
+        /// Backer plugs: space between the stock's surface and the
         /// backer, for sawing it off, mm.
         #[serde(default = "default_saw_gap")]
         saw_gap: f64,
@@ -2221,7 +2224,7 @@ pub enum Task {
     #[serde(rename_all = "camelCase")]
     Pocket {
         depth: f64,
-        /// How deep the clearing starts: the wood above it, over the shapes,
+        /// How deep the clearing starts: the material above it, over the shapes,
         /// is gone already. 0 to start at the surface.
         #[serde(default, skip_serializing_if = "is_zero")]
         start_depth: f64,
@@ -2240,7 +2243,7 @@ pub enum Task {
         /// its depth, when the list gets to it: where an earlier step cut
         /// down to the floor already, the tools do not go. On the page,
         /// "Only what is left". An app that does not know it clears the
-        /// whole pocket, which takes the same wood.
+        /// whole pocket, which takes the same material.
         #[serde(default, skip_serializing_if = "is_false")]
         rest: bool,
     },
@@ -2249,7 +2252,7 @@ pub enum Task {
     /// `margin`.
     #[serde(rename_all = "camelCase")]
     Facing {
-        /// Wood standing above the stock's surface that is milled away
+        /// Material standing above the stock's surface that is milled away
         /// first, such as the backer of a glued-in plug, mm.
         #[serde(default)]
         above: f64,
@@ -2259,14 +2262,14 @@ pub enum Task {
         #[serde(default, skip_serializing_if = "is_false")]
         above_auto: bool,
         /// How far below the stock's surface the area ends up, mm. Less
-        /// than 0 ends it that far above the surface, in the wood that
+        /// than 0 ends it that far above the surface, in the material that
         /// stands there, and leaves the rest of it proud.
         #[serde(default)]
         depth: f64,
-        /// How deep the first pass starts, where the wood above, over the
+        /// How deep the first pass starts, where the material above, over the
         /// area, is gone already: for a facing in the floor of another. 0
-        /// starts at the surface, or above it on the wood that stands there.
-        /// Not with wood above the surface.
+        /// starts at the surface, or above it on the material that stands there.
+        /// Not with material above the surface.
         #[serde(default, skip_serializing_if = "is_zero")]
         start_depth: f64,
         /// How far beyond the rectangle around the chosen shapes the area reaches, mm.
@@ -2306,7 +2309,7 @@ pub enum Task {
         /// stock.
         #[serde(default)]
         depth: Option<f64>,
-        /// How deep the cut starts: the wood above it, where the tool runs,
+        /// How deep the cut starts: the material above it, where the tool runs,
         /// is gone already, as in a pocket. 0 to start at the surface.
         #[serde(default, skip_serializing_if = "is_zero")]
         start_depth: f64,
@@ -2334,14 +2337,14 @@ pub enum Task {
     /// bevelled with a V-bit, or rounded over with a corner-rounding bit.
     #[serde(rename_all = "camelCase")]
     Chamfer {
-        /// Where the wood has been cut away: outside the shapes or inside.
+        /// Where the material has been cut away: outside the shapes or inside.
         #[serde(default)]
         side: Side,
         /// Width of the bevel, seen from above, mm. A corner-rounding bit
         /// cuts its own radius, whatever this says.
         width: f64,
         /// How deep the edge lies below the surface, as on the floor of a
-        /// pocket: the wood above it, beside the edge, is gone already. 0
+        /// pocket: the material above it, beside the edge, is gone already. 0
         /// for the top edge of the stock.
         #[serde(default, skip_serializing_if = "is_zero")]
         start_depth: f64,
@@ -2373,7 +2376,7 @@ pub enum Task {
         /// hole right through, or to an end mill, which has no point.
         #[serde(default, skip_serializing_if = "DrillDepth::is_point")]
         depth_of: DrillDepth,
-        /// How deep the holes start: the wood above, over each hole, is
+        /// How deep the holes start: the material above, over each hole, is
         /// gone already, as on the floor of a pocket. 0 to start at the
         /// surface.
         #[serde(default, skip_serializing_if = "is_zero")]
@@ -2389,7 +2392,7 @@ pub enum Task {
         tool_id: Option<String>,
     },
     /// A step done by hand, with no file: the plug or the inserts of an
-    /// inlay glued into its pocket. From here on the stock has their wood
+    /// inlay glued into its pocket. From here on the stock has their material
     /// on it, for the steps after it in the list.
     #[serde(rename_all = "camelCase")]
     Glue {
@@ -2423,7 +2426,7 @@ pub struct VcarveTuning {
     /// trimmed and sanded, and must not reach the cut.
     #[serde(skip_serializing_if = "VcarveTuning::usual_relief_keep")]
     pub relief_keep: f64,
-    /// How far below the base board's surface the fit check judges the
+    /// How far below the stock's surface the fit check judges the
     /// finished face: about what flattening and sanding take off.
     #[serde(skip_serializing_if = "VcarveTuning::usual_trim_depth")]
     pub trim_depth: f64,
@@ -3024,10 +3027,10 @@ impl Task {
                 )?;
                 check(
                     above.is_finite() && above >= 0.0,
-                    "the wood above the surface must be 0 or more",
+                    "the material above the surface must be 0 or more",
                 )?;
                 // Starting at or below the end, or below the surface with
-                // wood above it, is refused when the file is made.
+                // material above it, is refused when the file is made.
                 check(
                     start_depth.is_finite() && start_depth >= 0.0,
                     "the depth a facing starts at must be 0 or more",
@@ -3036,7 +3039,7 @@ impl Task {
                 // end is known only when the file is made.
                 check(
                     depth.is_finite() && (above_auto || depth >= -above),
-                    "a facing cannot end higher than the wood above the surface it starts on",
+                    "a facing cannot end higher than the material above the surface it starts on",
                 )?;
                 check(
                     margin.is_finite() && margin >= 0.0,
@@ -3137,7 +3140,7 @@ impl Project {
     }
 
     /// What a step cuts, which chooses the cutting settings of its tools.
-    /// The plug or insert of an inlay (`plug`) is in the inlay's own wood.
+    /// The plug or insert of an inlay (`plug`) is in the inlay's own material.
     /// So is a facing that starts above the surface over an inlay's shapes:
     /// it trims the glued-in plug. Everything else is the stock.
     pub fn cut_material<'a>(&'a self, step: &'a Step, plug: bool) -> &'a Material {
@@ -3199,10 +3202,10 @@ impl Project {
         }
         self.check.validate()?;
         if !(self.base.thickness.is_finite() && self.base.thickness > 0.0) {
-            return Err("base board thickness must be greater than 0".into());
+            return Err("stock thickness must be greater than 0".into());
         }
         if self.base.color.as_deref().is_some_and(|c| !is_color(c)) {
-            return Err("the base board's colour must be written as #rrggbb".into());
+            return Err("the stock's colour must be written as #rrggbb".into());
         }
 
         let region_ids: Vec<u32> = self
@@ -5113,7 +5116,7 @@ pub(crate) mod tests {
             refused(
                 2,
                 &leave(v),
-                "operation \"m-pocket\": the wood left above the floors must be from 0 to 10 mm",
+                "operation \"m-pocket\": the material left above the floors must be from 0 to 10 mm",
             );
         }
         with(2, &leave(10.0)).unwrap();

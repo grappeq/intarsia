@@ -270,7 +270,7 @@ export interface Feature {
   /** Which feature of the part it is, in the axes of the model's file, so that it is known again after a move or a new export. */
   key: string;
   kind: FeatureKind;
-  /** Where its wood begins: the floor of the shape it lies in. Missing for the stock's surface. */
+  /** Where its material begins: the floor of the shape it lies in. Missing for the stock's surface. */
   top?: number;
   /** The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. */
   floor: number;
@@ -292,7 +292,7 @@ export interface FlatArea {
   key?: string;
   outer: Ring;
   holes?: Ring[];
-  /** Where its wood begins: the floor of the area round it. Missing for the stock's surface. */
+  /** Where its material begins: the floor of the area round it. Missing for the stock's surface. */
   top?: number;
   floor: number;
   /** Open to the side: a Pocket on the outline runs on past it into the margin. Missing for false. */
@@ -314,7 +314,7 @@ export interface HoleShape {
   tip?: number;
 }
 
-/** A bevel or rounding along a level edge of a model's part: where the wood is cut away, its width seen from above, and a bevel's angle off upright (degrees) or a rounding's radius, one of the two. */
+/** A bevel or rounding along a level edge of a model's part: where the material is cut away, its width seen from above, and a bevel's angle off upright (degrees) or a rounding's radius, one of the two. */
 export interface EdgeShape {
   side: "outside" | "inside";
   width: number;
@@ -396,7 +396,7 @@ export interface VcarveInlay {
   engagementDepth: number;
   glueGap: number;
   sawGap: number;
-  /** How deep the surface the pocket is cut into lies, as the floor of an earlier cut: the wood above it, over the plug's blank, is gone already. Absent means the stock's surface. */
+  /** How deep the surface the pocket is cut into lies, as the floor of an earlier cut: the material above it, over the plug's blank, is gone already. Absent means the stock's surface. */
   startDepth?: number;
   clearingToolIds: string[];
   vbitToolId: string | null;
@@ -421,7 +421,7 @@ export interface VcarveInlay {
 export interface FlatInlay {
   type: "flat";
   pocketDepth: number;
-  /** How deep the surface the pocket is cut into lies, as the floor of an earlier cut: the wood above it, over the insert or the plug's blank, is gone already. Absent means the stock's surface. */
+  /** How deep the surface the pocket is cut into lies, as the floor of an earlier cut: the material above it, over the insert or the plug's blank, is gone already. Absent means the stock's surface. */
   startDepth?: number;
   allowance: number;
   tabs: boolean;
@@ -494,7 +494,7 @@ export type Side = "outside" | "inside" | "on";
  * model gives it. The depths typed into the task are kept, and not used while it is tied. Every field is left out at its usual value.
  */
 export interface FromModel {
-  /** Wood left above each floor, mm, 0 to 10. A cut right through goes through all the same. Absent: 0. */
+  /** Material left above each floor, mm, 0 to 10. A cut right through goes through all the same. Absent: 0. */
   leave?: number;
   /** Of a Pocket on the part's outline: how far round the outline it clears, mm, 0 to 1000, down to the part's lowest level open to the side, or with `levels`, beside the picked ones open to the side, down to the lowest of them; 0 keeps within the outline. Absent: 6. */
   margin?: number;
@@ -543,7 +543,7 @@ export type PassDirection = "longer" | "x" | "y";
 export interface PocketOp {
   type: "pocket";
   depth: number;
-  /** How deep the clearing starts, where the wood above is gone already. Absent means at the surface. */
+  /** How deep the clearing starts, where the material above is gone already. Absent means at the surface. */
   startDepth?: number;
   pattern: Pattern;
   /** Which way side-to-side passes run, in each shape. Absent: along its longer side. */
@@ -559,13 +559,13 @@ export interface PocketOp {
 /** An area milled flat: the whole stock when the step has no shapes, else the rectangle around the shapes grown by the margin. */
 export interface FacingOp {
   type: "facing";
-  /** Wood standing above the stock's surface that is milled away first, such as a plug's backer. */
+  /** Material standing above the stock's surface that is milled away first, such as a plug's backer. */
   above: number;
   /** Take that height from the list instead: how far what was glued in before this facing, where it cuts, stands above the surface. `above` is then not used. */
   aboveAuto?: boolean;
   /** How far below the stock's surface the area ends up. Less than 0: that far above it. Never less than `-above`. */
   depth: number;
-  /** How deep the first pass starts, where the wood above, over the area, is gone already. Absent means at the surface, or on the wood above it. Not with wood above the surface. */
+  /** How deep the first pass starts, where the material above, over the area, is gone already. Absent means at the surface, or on the material above it. Not with material above the surface. */
   startDepth?: number;
   /** How far beyond the rectangle around the chosen shapes the area reaches. */
   margin: number;
@@ -590,7 +590,7 @@ export interface ContourOp {
   side: Side;
   /** How deep the cut goes; null for right through the stock. */
   depth: number | null;
-  /** How deep the cut starts, where the wood above is gone already. Absent means at the surface. */
+  /** How deep the cut starts, where the material above is gone already. Absent means at the surface. */
   startDepth?: number;
   tabs: boolean;
   /** How the tabs are set (`TabsBy`). Absent: "spacing". */
@@ -607,11 +607,11 @@ export interface ContourOp {
 /** The top edge along the outlines of the shapes, bevelled with a V-bit or rounded over with a corner-rounding bit. */
 export interface ChamferOp {
   type: "chamfer";
-  /** Where the wood has been cut away. */
+  /** Where the material has been cut away. */
   side: "outside" | "inside";
   /** Width of the bevel, seen from above. A corner-rounding bit cuts its own radius instead. */
   width: number;
-  /** How deep the edge lies, where the wood above it is gone already. Absent means the top edge of the stock. */
+  /** How deep the edge lies, where the material above it is gone already. Absent means the top edge of the stock. */
   startDepth?: number;
   /** How far beyond its tip flat a V-bit's axis is kept from the edge, so that the tip runs in the air. Absent: 0.2 mm. Not used with a corner-rounding bit. */
   tipClearance?: number;
@@ -628,7 +628,7 @@ export interface DrillOp {
   depth: number | null;
   /** What `depth` is the depth of: the drill's point (absent), or the hole at its full width, with the point going on below. Nothing to a hole right through, or to an end mill. */
   depthOf?: "point" | "full_width";
-  /** How deep the holes start, where the wood above is gone already. Absent means at the surface. */
+  /** How deep the holes start, where the material above is gone already. Absent means at the surface. */
   startDepth?: number;
   /** How long the tool waits out of the hole after each lift between two pecks, whole seconds, at most 30. Absent: no wait. */
   pause?: number;
@@ -674,10 +674,10 @@ export interface CutOverride {
 export interface Step {
   id: string;
   name: string;
-  /** For an inlay: the wood of its plug or insert. Any other step cuts the stock, in the stock's material. */
+  /** For an inlay: the material of its plug or insert. Any other step cuts the stock, in the stock's material. */
   material: Material;
   regionIds: number[];
-  /** The colour of the inlay's wood in the app's pictures, as #rrggbb. */
+  /** The colour of the inlay's material in the app's pictures, as #rrggbb. */
   color?: string;
   /** Clearances and tabs for this inlay's files. An inlay from an older file has none and uses the project's. */
   setup?: Setup;
@@ -713,7 +713,7 @@ export interface Machine {
 export interface Setup {
   /** Height above the board at which the tool travels between cuts. */
   safeHeight: number;
-  /** Height above already-cut wood at which the plunge feed takes over. */
+  /** Height above already-cut material at which the plunge feed takes over. */
   plungeClearance: number;
   /** How far past the bottom of its board a part is cut. */
   throughCut: number;
@@ -723,11 +723,11 @@ export interface Setup {
   tabThickness: number;
   /** Board left around a plug that is cut out of it, beyond the width of the cut. */
   cutOutBorder: number;
-  /** How steeply an end mill goes down into wood along its path, in degrees from level. 0 plunges straight down. */
+  /** How steeply an end mill goes down into material along its path, in degrees from level. 0 plunges straight down. */
   rampAngle: number;
   /** Each file ramps at the angle of the material it cuts (the project's `rampAngles`); a material with none ramps at `rampAngle`. False: `rampAngle` everywhere. */
   rampByMaterial: boolean;
-  /** Wood left on walls while clearing or cutting out, and taken off in one light pass at the end. 0 leaves none. */
+  /** Material left on walls while clearing or cutting out, and taken off in one light pass at the end. 0 leaves none. */
   finishAllowance: number;
   /** Loose inserts cut out by a longer end mill than the pocket's smallest: how much further than the pocket is deep the smaller ones cut the end that goes into it. */
   insertFitExtra: number;
@@ -906,11 +906,11 @@ export interface FitCheck {
 /** A built G-code file together with the simulation of that file. */
 /** One trip of a chamfer's bit along the outline (`ops::chamfer` in the core). */
 export interface EdgePass {
-  /** How far the bit's axis is from the edge, mm: beside it, where the wood is gone, when positive; over the wood when negative. */
+  /** How far the bit's axis is from the edge, mm: beside it, where the material is gone, when positive; over the material when negative. */
   aside: number;
   /** How deep the tip goes, mm. */
   depth: number;
-  /** The wood it takes, in section, mm². */
+  /** The material it takes, in section, mm². */
   area: number;
 }
 
@@ -922,7 +922,7 @@ export interface EdgePlan {
   /** The row's stepdown, and the groove one stepdown deep that no pass takes more than, mm². */
   stepdown: number;
   groove: number;
-  /** How far the shaped edge reaches into the wood and down the wall, mm. */
+  /** How far the shaped edge reaches into the material and down the wall, mm. */
   across: number;
   down: number;
   /** The widest bevel the bit cuts from one track, mm; null for a corner-rounding bit. */
@@ -963,7 +963,7 @@ export interface TimelineStep {
   warnings: string[];
   /** A glue-up: where the part rests, how much higher that is than designed, and how far it stands above the surface, mm. */
   seat: { height: number; proud: number; above: number } | null;
-  /** A facing that takes the wood above the surface from the list: the height its file was given, as measured on the stock, mm. */
+  /** A facing that takes the material above the surface from the list: the height its file was given, as measured on the stock, mm. */
   startsAbove: number | null;
   /** Minutes of the step's cutting moves. Missing from a core before the rest-clearing slice. */
   feedMinutes?: number;
@@ -985,7 +985,7 @@ export interface TimelineStep {
 
 /** A difference between the stock and a part over some of its cells. Lengths mm, area mm², `at` in the drawing's millimetres, origin lower left. */
 export interface Found {
-  /** How high wood stands over the part at most, or how deep a cut goes into it. */
+  /** How high material stands over the part at most, or how deep a cut goes into it. */
   most: number;
   /** The centre of a cell where it is most: of the cells within a hair of the most, the one nearest their middle. Rounded to a hundredth, `most` to a ten-thousandth. */
   at: [number, number];
@@ -994,7 +994,7 @@ export interface Found {
   cells: number;
 }
 
-/** What the stock holds over a part: wood left over its level faces, over its sloped or curved ones, and the most it is cut into. Null where nothing comes to the smallest difference said. */
+/** What the stock holds over a part: material left over its level faces, over its sloped or curved ones, and the most it is cut into. Null where nothing comes to the smallest difference said. */
 export interface Compared {
   left: Found | null;
   leftSloped: Found | null;
@@ -1027,15 +1027,15 @@ export interface PartChecked {
   drawn: (Found & { stepId: string }) | null;
   /** The step that cut it loose, right through all round, the middle of the piece's box and its area, mm²: the last of the list to do so. Null where none did; missing from an older core. */
   cutLoose?: { stepId: string; at: [number, number]; area: number } | null;
-  /** Where wood is left on its level faces at the end of the list. Missing from an older core. */
+  /** Where material is left on its level faces at the end of the list. Missing from an older core. */
   places?: Places;
   /** How far each of its shapes in the drawing is cut at the end of the list, in the order of the drawing's regions: its areas that are not lost; a lost shape is cut by nothing and left out. Missing from an older core. */
   shapes?: ShapeJudged[];
 }
 
-/** Wood left on a part's level faces that hangs together, side to side. */
+/** Material left on a part's level faces that hangs together, side to side. */
 export interface Place {
-  /** The most wood left in it, mm. */
+  /** The most material left in it, mm. */
   most: number;
   /** The centre of its cell nearest its middle, in the drawing's millimetres. */
   at: [number, number];
@@ -1046,7 +1046,7 @@ export interface Place {
   shape?: number | null;
 }
 
-/** The places wood is left on a part's level faces: the largest, at most 12, the largest first; how many there are in all and the area of all, mm². Wood on sloped faces is `end.leftSloped`, not among them. */
+/** The places material is left on a part's level faces: the largest, at most 12, the largest first; how many there are in all and the area of all, mm². Material on sloped faces is `end.leftSloped`, not among them. */
 export interface Places {
   largest: Place[];
   count: number;
@@ -1055,8 +1055,8 @@ export interface Places {
 
 /**
  * How far a shape of a part is cut at the end of the list. "cut": but for what a round bit leaves within 2 mm of its outline; of
- * a wall, nothing that reaches across the cut holds it, it is free. "inPart": some of it, or wood left on most of it but lower than
- * the whole height there was to cut; of a wall, held in places. "notCut": wood stands at 90% of the height there was to cut or
+ * a wall, nothing that reaches across the cut holds it, it is free. "inPart": some of it, or material left on most of it but lower than
+ * the whole height there was to cut; of a wall, held in places. "notCut": material stands at 90% of the height there was to cut or
  * more on 75% of it or more, untouched or nearly; of a wall, held all along. "noCells": it has no cell of its own on the stock's
  * grid, and is none of the three.
  */
@@ -1070,24 +1070,24 @@ export interface ShapeJudged {
   verdict: Verdict;
   /** The cells it is judged by: an area's own floor, a blind hole's bottom or cone, an edge's or a surface's own cells, or of a wall (the outline, a way through, a hole right through) the second and third cell out from it on its open side; a way through too narrow for those, its own cells. */
   cells: number;
-  /** The share of those cells wood stands on, 0 to 1: wood left over the part, or beside a wall wood not down to the part's bottom. */
+  /** The share of those cells material stands on, 0 to 1: material left over the part, or beside a wall material not down to the part's bottom. */
   share: number;
   /** That share of its cells farther than 2 mm from its outline, where it has any. Null of a wall. */
   shareInside: number | null;
-  /** The share of its cells where the wood stands at about the whole height there was to cut, 90% of it or more. Null of a wall. Missing from an older core. */
+  /** The share of its cells where the material stands at about the whole height there was to cut, 90% of it or more. Null of a wall. Missing from an older core. */
   shareWhole?: number | null;
-  /** The most wood left on its cells, mm. Null of a wall and of a shape without cells. */
+  /** The most material left on its cells, mm. Null of a wall and of a shape without cells. */
   most: number | null;
   /** The most on those farther than 2 mm from its outline, where it has any: the corners a round bit leaves aside. Null otherwise. Missing from an older core. */
   mostInside?: number | null;
-  /** Of a wall judged by the wood beside it: where the part is held. Null otherwise. */
+  /** Of a wall judged by the material beside it: where the part is held. Null otherwise. */
   wall: Wall | null;
 }
 
 /**
- * A wall judged by the wood beside it: in how many places the part is held, by standing wood that goes across the cut to farther
+ * A wall judged by the material beside it: in how many places the part is held, by standing material that goes across the cut to farther
  * than 2 mm from the part; the length held and the wall's length, mm, the length being its outline's on the stock. `standing`: how
- * high the wood stands where it holds, mm above the part's bottom, 0 where free. `at`: the middle of each place, at most 12. Those
+ * high the material stands where it holds, mm above the part's bottom, 0 where free. `at`: the middle of each place, at most 12. Those
  * two are missing from an older core.
  */
 export interface Wall {
@@ -1150,14 +1150,14 @@ export interface StockTimeline {
     checks?: string[];
   }[];
   steps: TimelineStep[];
-  /** The fresh stock, then the stock after each step: height per cell, and whose wood it is in (0 the stock, else a number into `glued`, from 1). Where a cell is in glued-in wood, `unders` has the height of that wood's underside and `floors` the surface it was put on; NaN elsewhere. */
+  /** The fresh stock, then the stock after each step: height per cell, and whose material it is in (0 the stock, else a number into `glued`, from 1). Where a cell is in glued-in material, `unders` has the height of that material's underside and `floors` the surface it was put on; NaN elsewhere. */
   snapshots: {
     heights: Float32Array;
     owners: Uint8Array;
     unders: Float32Array;
     floors: Float32Array;
     /**
-     * The difference from the parts checked, thinned as `heights`: per cell the worst of its block, positive for wood left and
+     * The difference from the parts checked, thinned as `heights`: per cell the worst of its block, positive for material left and
      * negative for a cut into a part, mm, NaN off the parts and where nothing is said; and per cell the bits of `AGAINST_BITS` (model/maps.ts).
      * Empty where no part is checked; missing from an older core.
      */

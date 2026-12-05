@@ -10,7 +10,7 @@ export interface FieldLabel {
 
 /** The labels of the checkboxes that stand for a setting, named where the agent's notes say them. */
 export const SAME_AS_PLUG_BLANK = "Same as the inlay's plug blank";
-export const START_ON_WOOD_LEFT = "Start on the wood left above the surface";
+export const START_ON_MATERIAL_LEFT = "Start on the material left above the surface";
 
 export const FIELD = {
   engagement: { label: "Plug goes in by", help: "engagement" },

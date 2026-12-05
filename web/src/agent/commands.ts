@@ -94,6 +94,7 @@ import {
   sawOf,
   sawStep,
   stepColor,
+  pickedStockColor,
   stepSetup,
   stepToolIds,
   stockColor,
@@ -264,7 +265,7 @@ function boxOf(ring: Ring): [number, number, number, number] {
   return box;
 }
 
-/** A model's shape's heights as depths below the surface of stock `thickness` mm thick: where its wood begins, and its floor or "through". */
+/** A model's shape's heights as depths below the surface of stock `thickness` mm thick: where its material begins, and its floor or "through". */
 function shapeDepths(feature: NonNullable<DesignRegion["feature"]>, thickness: number) {
   const tip = feature.hole?.end === "point" ? feature.hole.tip : undefined;
   return {
@@ -590,7 +591,7 @@ function describeProject(state: AppState) {
           height: r3(design.height),
           thickness: project.base.thickness,
           material: project.base.material,
-          color: stockColor(project),
+          color: stockColor(project, state.lists),
           origin: originOf(project.base.origin),
         }
       : null,
@@ -699,7 +700,7 @@ const SETTING_NOTES: Record<string, string> = {
   toolId:
     "The tool that cuts. A tool id: a flat end mill, for a contour a flat end mill or a V-bit (which engraves a line as wide as its depth makes it, and takes a depth and no tabs: named without them, it gets a depth of 1 mm or what it reaches, and none), for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
   cutOut: "Cut the finished plug out of a larger board.",
-  tabs: "Hold the part to its board with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove. Their width, spacing and thickness are not settings of task: they are the step's setup (tabWidth, tabSpacing, tabThickness). A contour's and a flat inlay's tabsBy says how they are set.",
+  tabs: "Hold the part to the stock (a plug or insert to its board) with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove. Their width, spacing and thickness are not settings of task: they are the step's setup (tabWidth, tabSpacing, tabThickness). A contour's and a flat inlay's tabsBy says how they are set.",
   tabsBy:
     "Contour, and flat inlay of loose inserts, while tabs is true: how the tabs are set. \"spacing\" (default): worked out along each outline from the setup's tabSpacing, kept off tabsFree; tabsAt is kept and not used. \"hand\": only the tabs of tabsAt, none worked out, and an outline with none placed has none; tabsFree is kept and not used. A flat inlay on a backer is cut by spacing: a call that gives it \"hand\" is refused, and \"hand\" kept from before it was put on a backer is left in the task, not used, and project_get gives tabsBy \"spacing\". null puts back \"spacing\".",
   tabsAt:
@@ -725,13 +726,13 @@ const SETTING_NOTES: Record<string, string> = {
   depth:
     "How deep the cut goes below the surface. Contour: null cuts right through the stock. Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up.",
   startDepth:
-    "How deep the cut starts, where the wood above is gone already. Absent: at the surface. Inlay: the surface its pocket is cut into, such as an earlier pocket's floor; the plug is cut as before. Facing: not with wood above the surface.",
+    "How deep the cut starts, where the material above is gone already. Absent: at the surface. Inlay: the surface its pocket is cut into, such as an earlier pocket's floor; the plug is cut as before. Facing: not with material above the surface.",
   pattern:
     '"offset": rings that follow the outline. "raster": straight passes side to side.',
   direction: 'Which way raster passes run: "longer" (default), "x" or "y".',
-  side: 'Which side of the outline the tool runs on: "outside", "inside", or for a contour "on". A contour with an open line among its shapes runs on the line for all of them, whatever this says, and its build warns of it. For a chamfer: the side the wood has been cut away on.',
-  above: "Facing: wood standing above the surface that is milled away first.",
-  aboveAuto: "Facing: take `above` from what was glued in before it. On the page: Start on the wood left above the surface.",
+  side: 'Which side of the outline the tool runs on: "outside", "inside", or for a contour "on". A contour with an open line among its shapes runs on the line for all of them, whatever this says, and its build warns of it. For a chamfer: the side the material has been cut away on.',
+  above: "Facing: material standing above the surface that is milled away first.",
+  aboveAuto: "Facing: take `above` from what was glued in before it. On the page: Start on the material left above the surface.",
   margin: "Facing: how far beyond the box around its shapes the area reaches. On the page: Face beyond the shapes.",
   marginAuto: "Facing: take the margin from the inlays its shapes belong to. On the page: Same as the inlay's plug blank.",
   stop:
@@ -750,20 +751,20 @@ const SETTING_NOTES: Record<string, string> = {
   inlayId: "The inlay this step is done for. Set by forInlay.",
   leave: "How far above the surface the saw leaves the plug standing.",
   fromModel:
-    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of wood left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8 }. A pocket on the part\'s outline clears all the wood above the part, level by level, never below its surface, or only the levels step_add\'s or step_update\'s levels names. Set by choosing a model\'s shapes; null unties the step.',
+    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used. { leave: mm of material left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8 }. A pocket on the part\'s outline clears all the material above the part, level by level, never below its surface, or only the levels step_add\'s or step_update\'s levels names. Set by choosing a model\'s shapes; null unties the step.',
 };
 
 /** What each of a step's clearances and tabs is, its unit and what it does: the `setup` of a step, apart from its `task`. */
 const SETUP_NOTES: Record<SetupNumberKey, { unit: string; what: string }> = {
-  safeHeight: { unit: "mm", what: "How high above the board the tool moves between cuts." },
-  plungeClearance: { unit: "mm", what: "The tool drops fast to this height above wood already cut, then goes down at the plunge feed. Never above safeHeight." },
+  safeHeight: { unit: "mm", what: "How high above the stock the tool moves between cuts." },
+  plungeClearance: { unit: "mm", what: "The tool drops fast to this height above material already cut, then goes down at the plunge feed. Never above safeHeight." },
   throughCut: { unit: "mm", what: "How far into the spoilboard the tool goes where a cut goes right through." },
-  tabWidth: { unit: "mm", what: "Width of wood left in each tab of a cut that has tabs. The tool cuts half its width into both ends, so a tab takes this plus the tool's diameter along the outline." },
+  tabWidth: { unit: "mm", what: "Width of material left in each tab of a cut that has tabs. The tool cuts half its width into both ends, so a tab takes this plus the tool's diameter along the outline." },
   tabSpacing: { unit: "mm", what: "About how far apart tabs are along an outline: it gets the length over this, rounded up, and at least three, but no more than leave as much cut as tab between them. An outline with room for only two gets two, and one with room for fewer none, which the build warns of. Not used while a step's tabsBy is \"hand\"." },
-  tabThickness: { unit: "mm", what: "Thickness of a tab: never more than half the board." },
+  tabThickness: { unit: "mm", what: "Thickness of a tab: never more than half the stock (for a plug or insert, half its board)." },
   cutOutBorder: { unit: "mm", what: "Board left around a plug that is cut out of it, beyond the width of the cut." },
-  rampAngle: { unit: "degrees from level", what: "How steeply an end mill goes down into wood, along its path. 0 plunges straight down. V-bits and corner-rounding bits, and so a chamfer, go straight down whatever it says. With rampByMaterial on, only for a material that has no angle of its own." },
-  finishAllowance: { unit: "mm", what: "Wood left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. The first laps run this far off the finished wall, on the side of the wood to be removed (outside for an outside contour, inside for an inside one); a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room. 0 for none." },
+  rampAngle: { unit: "degrees from level", what: "How steeply an end mill goes down into the material, along its path. 0 plunges straight down. V-bits and corner-rounding bits, and so a chamfer, go straight down whatever it says. With rampByMaterial on, only for a material that has no angle of its own." },
+  finishAllowance: { unit: "mm", what: "Material left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. The first laps run this far off the finished wall, on the side of the material to be removed (outside for an outside contour, inside for an inside one); a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room. 0 for none." },
   insertFitExtra: { unit: "mm", what: "Loose inserts cut out by an end mill wider than the pocket's smallest: how much further than the pocket is deep the smaller end mills cut the end that goes into it." },
 };
 
@@ -774,7 +775,7 @@ const SETUP_USES: Record<StepType, string> = {
   pocket: "safeHeight, plungeClearance, rampAngle (the end mill ramps down at it) and finishAllowance (left on the walls, taken off in a last pass).",
   facing: "safeHeight, plungeClearance and rampAngle.",
   contour:
-    "tabWidth, tabSpacing and tabThickness: the size and number of the tabs come from the step's setup, and only where task.tabs is true (they are not settings of task); on a contour tied to a model, only the parts of the cut that go right through get tabs. finishAllowance: the first laps run this far off the finished wall, on the side of the wood to be removed (outside for an outside contour, inside for an inside one), and a last lap takes it off; a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room (0 for none). rampAngle: an end mill ramps down along the cut at this angle (0 plunges); a V-bit goes straight down. Also safeHeight, plungeClearance and, for a cut right through, throughCut.",
+    "tabWidth, tabSpacing and tabThickness: the size and number of the tabs come from the step's setup, and only where task.tabs is true (they are not settings of task); on a contour tied to a model, only the parts of the cut that go right through get tabs. finishAllowance: the first laps run this far off the finished wall, on the side of the material to be removed (outside for an outside contour, inside for an inside one), and a last lap takes it off; a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room (0 for none). rampAngle: an end mill ramps down along the cut at this angle (0 plunges); a V-bit goes straight down. Also safeHeight, plungeClearance and, for a cut right through, throughCut.",
   chamfer: "safeHeight and plungeClearance. A chamfer goes straight down: rampAngle and finishAllowance do not touch it, and its tip clearance is task.tipClearance.",
   drill: "safeHeight, plungeClearance and throughCut (a hole right through).",
   glue: "Nothing: it is done by hand.",
@@ -990,7 +991,7 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
     need(step.cutOutToolId, ["flat_end"], "cutOutToolId");
 }
 
-/** An inlay's shapes are its own: one wood per shape. */
+/** An inlay's shapes are its own: one material per shape. */
 function checkOwners(step: Step, state: AppState): void {
   const lines = linesRefused(state.project.design, step);
   if (lines.length > 0) {
@@ -1007,7 +1008,7 @@ function checkOwners(step: Step, state: AppState): void {
   if (taken.length > 0) {
     throw new CommandError(
       "invalid_input",
-      `Shape ${taken.join(", ")} already belongs to "${owners.get(taken[0])!.name}". A shape is one wood, so it belongs to one inlay.`,
+      `Shape ${taken.join(", ")} already belongs to "${owners.get(taken[0])!.name}". A shape is one material, so it belongs to one inlay.`,
     );
   }
 }
@@ -1172,7 +1173,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model; task.rest true for a pocket that clears only what is left of the stock when the list gets to it, absent otherwise), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. A contour or flat inlay gives tabsBy, \"spacing\" or \"hand\", as its tabs are set when cut (a plug on a backer \"spacing\"); one with tabs placed or edges kept free gives tabsAt, each with shape, ring (only for one on a hole: the hole's number from 1), at and x, y on the stock, and tabsFree, each with shape, ring as in tabsAt, from, to and the x, y of both ends (fromPoint, toPoint); and while the page holds the step's last files, made of the project as it is, tabsLeft: every tab they leave, by file, x, y of its middle and placed true or false. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the material is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model; task.rest true for a pocket that clears only what is left of the stock when the list gets to it, absent otherwise), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. A contour or flat inlay gives tabsBy, \"spacing\" or \"hand\", as its tabs are set when cut (a plug on a backer \"spacing\"); one with tabs placed or edges kept free gives tabsAt, each with shape, ring (only for one on a hole: the hole's number from 1), at and x, y on the stock, and tabsFree, each with shape, ring as in tabsAt, from, to and the x, y of both ends (fromPoint, toPoint); and while the page holds the step's last files, made of the project as it is, tabsLeft: every tab they leave, by file, x, y of its middle and placed true or false. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -1185,7 +1186,7 @@ export const COMMANDS: Command[] = [
     name: "check_set",
     title: "Set the smallest difference said",
     description:
-      "Sets the smallest difference from a 3D part that the check says, mm: wood left on a part, or a cut into it, under it is not told. 0.05 unless the project says otherwise, from 0.01 to 1; the usual is left out of the project file. One undo step, as the page's field. Where the number changes, the stock worked out before is out of date: work it out again with timeline_build. Where it is the one in force, nothing changes. Answers the number now in force.",
+      "Sets the smallest difference from a 3D part that the check says, mm: material left on a part, or a cut into it, under it is not told. 0.05 unless the project says otherwise, from 0.01 to 1; the usual is left out of the project file. One undo step, as the page's field. Where the number changes, the stock worked out before is out of date: work it out again with timeline_build. Where it is the one in force, nothing changes. Answers the number now in force.",
     inputSchema: object({ smallest: { type: "number", description: `mm, from ${SMALLEST_SAID_RANGE[0]} to ${SMALLEST_SAID_RANGE[1]}.` } }, ["smallest"]),
     run: async (input, host) => {
       // The core is asked first, with the number as given and whether or not the project was fine before, so that it refuses in its
@@ -1290,7 +1291,7 @@ export const COMMANDS: Command[] = [
     description:
       "Starts an empty project and shows it on the page in place of the open one, which stays kept and can be opened again. It has no stock yet: call stock_set or drawing_import next.",
     inputSchema: object({
-      name: { type: "string", description: "Default: Untitled inlay." },
+      name: { type: "string", description: "Default: Untitled." },
     }),
     run: async (input, host) => {
       leaveGuard();
@@ -1392,7 +1393,7 @@ export const COMMANDS: Command[] = [
     name: "stock_set",
     title: "Set the stock",
     description:
-      "Sets the size, thickness, material, colour or work origin of the stock: the board everything is cut into. Only what is named changes. The work origin is the point of the board every G-code file counts from: x left, middle or right, y bottom, middle or top, and z, Z0 on the board's top face or on the bed under it (bed: depths count on the thickness, and the build says to measure the board). Plug and insert boards use the same point. The previews and drawings stay in the board's own frame. On a project without a stock it makes one (200 × 150 mm unless given). Shapes stay where they are; the stock never grows by itself, and shapes may lie outside it.",
+      "Sets the size, thickness, material, colour or work origin of the stock: what everything is cut into. Only what is named changes. The work origin is the point of the stock every G-code file counts from: x left, middle or right, y bottom, middle or top, and z, Z0 on the stock's top face or on the bed under it (bed: depths count on the thickness, and the build says to measure the stock). Plug and insert boards use the same point. The previews and drawings stay in the stock's own frame. On a project without a stock it makes one (200 × 150 mm unless given). Shapes stay where they are; the stock never grows by itself, and shapes may lie outside it.",
     inputSchema: object({
       width: {
         type: "number",
@@ -1412,12 +1413,12 @@ export const COMMANDS: Command[] = [
       },
       color: {
         type: "string",
-        description: "The wood's colour in the app's pictures, as #rrggbb.",
+        description: "The stock's colour in the app's pictures, as #rrggbb. Until one is set, the stock is shown in a colour its material suggests (a silver for aluminium, an off-white for plastic, a tan for wood); set to that colour, it is kept as none and follows the material. The answer's color is the colour shown.",
       },
       origin: object({
         x: { type: "string", enum: [...ORIGIN_XS], description: "Along X: left (the default), middle or right." },
         y: { type: "string", enum: [...ORIGIN_YS], description: "Along Y: bottom (the default), middle or top." },
-        z: { type: "string", enum: [...ORIGIN_ZS], description: "Z0: top, the board's top face (the default), or bed, the bed under the board." },
+        z: { type: "string", enum: [...ORIGIN_ZS], description: "Z0: top, the stock's top face (the default), or bed, the bed under the stock." },
       }),
       fitToShapes: {
         type: "number",
@@ -1483,13 +1484,19 @@ export const COMMANDS: Command[] = [
           ? { thickness: input.thickness }
           : {}),
         ...(input.material !== undefined ? { material: input.material } : {}),
-        ...(input.color !== undefined ? { color: input.color } : {}),
       };
-      if (Object.keys(base).length > 0 || input.origin !== undefined)
+      const lists = host.state().lists;
+      if (Object.keys(base).length > 0 || input.color !== undefined || input.origin !== undefined)
         await change(host, {
           type: "updateProject",
           update: (p) => {
             const next = { ...p, base: { ...p.base, ...base } };
+            // The colour the material suggests is kept as none, as the page keeps it: it then follows the material.
+            if (input.color !== undefined) {
+              const picked = pickedStockColor(next.base.material, lists, input.color);
+              if (picked) next.base.color = picked;
+              else delete next.base.color;
+            }
             if (input.origin !== undefined) {
               const kept = originToKeep({ ...originOf(p.base.origin), ...input.origin });
               if (kept) next.base.origin = kept;
@@ -2595,7 +2602,7 @@ export const COMMANDS: Command[] = [
     name: "materials_list",
     title: "List the materials with their ramp angles",
     description:
-      "Every material the tool list knows, the two woods and the user's own: its `key` (as tools_list's `materials` and a step's material give it), `label`, `builtIn`, and `rampAngle` where it has one (degrees from level; left out where it has none, and a step then ramps at its own rampAngle). A material has the user's own angle, or else a built-in one by its key (softwood, hardwood, epoxy_tooling and plastic 5, bakelite 4, pcb, carbon_fiber and synthetic_stone 3, aluminum, brass and copper 2, titanium 1): `rampAngleIs` says `own` or `default`. The user's angle is the one the library holds; the built-in one is never held in it. `cutByProject` is true for the materials the open project cuts: the stock's and each inlay's own wood. `projectUsesDefaults` is false for a project made before the built-in angles: there a material with no angle of the user's ramps at the step's rampAngle, not at its built-in one (project_get's ramps say what each step does). Changes nothing. material_ramp_set changes the angles.",
+      "Every material the tool list knows, hardwood and softwood, which are always there, and the others: its `key` (as tools_list's `materials` and a step's material give it), `label`, `builtIn`, and `rampAngle` where it has one (degrees from level; left out where it has none, and a step then ramps at its own rampAngle). A material has the user's own angle, or else a built-in one by its key (softwood, hardwood, epoxy_tooling and plastic 5, bakelite 4, pcb, carbon_fiber and synthetic_stone 3, aluminum, brass and copper 2, titanium 1): `rampAngleIs` says `own` or `default`. The user's angle is the one the library holds; the built-in one is never held in it. `cutByProject` is true for the materials the open project cuts: the stock's and each inlay's own material. `projectUsesDefaults` is false for a project made before the built-in angles: there a material with no angle of the user's ramps at the step's rampAngle, not at its built-in one (project_get's ramps say what each step does). Changes nothing. material_ramp_set changes the angles.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -2786,7 +2793,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another wood; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the wood above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took; no other type takes it.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, and its depth and start are not used; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took; no other type takes it.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -2804,11 +2811,11 @@ export const COMMANDS: Command[] = [
         material: {
           type: "string",
           description:
-            "Inlays: the wood of the plug or insert, a material key.",
+            "Inlays: the material of the plug or insert, a material key.",
         },
         color: {
           type: "string",
-          description: "Inlays: that wood's colour in the pictures, #rrggbb.",
+          description: "Inlays: its colour in the pictures, #rrggbb. Without it: a colour that stands out from the stock's and that no other inlay has.",
         },
         task: {
           type: "object",
@@ -2890,7 +2897,7 @@ export const COMMANDS: Command[] = [
         const shapeIds = input.shapeIds?.length
           ? shapesOf(state, input.shapeIds)
           : [];
-        step = newStep(type, shapeIds, project.steps, state.defaults);
+        step = newStep(type, shapeIds, project.steps, state.defaults, stockColor(project, state.lists));
       }
       // Where the tool list leaves no choice, make it, as the app does.
       const only = (kind: ToolKind) => {
@@ -2940,7 +2947,7 @@ export const COMMANDS: Command[] = [
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of wood left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the wood above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of material left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8). A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. The answer's became says when the step became tied or untied. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -3338,13 +3345,13 @@ export const COMMANDS: Command[] = [
     name: "drawing_render",
     title: "Picture of the drawing",
     description:
-      "A picture of the drawing from above: the stock in its wood, every shape with its id on it, shapes of an inlay in that inlay's wood. Look at it to see where shapes lie and which is which.",
+      "A picture of the drawing from above: the stock in its colour, every shape with its id on it, shapes of an inlay in that inlay's colour. Look at it to see where shapes lie and which is which.",
     inputSchema: object({ width: widthSchema }),
     readOnly: true,
     run: async (input, host) => {
       const state = host.state();
       const design = designOf(state);
-      const picture = drawingSvg(state.project, input.width ?? 1000);
+      const picture = drawingSvg(state.project, input.width ?? 1000, state.lists);
       return {
         stock: { width: r3(design.width), height: r3(design.height) },
         shapeCount: design.regions.length,
@@ -3360,16 +3367,16 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "stock_render",
-    title: "Picture of the cut wood",
+    title: "Picture of the cut stock",
     description:
-      "A picture from above of wood as the simulation leaves it, darker the deeper it is cut, each inlay's wood in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does, and `lastStepTook`, what the last step took out of each part; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours (blue wood left, violet wood left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step) or says why none is drawn.",
+      "A picture from above of the stock as the simulation leaves it, in its colour, darker the deeper it is cut, each inlay in its colour, and clear where it is cut right through (`cutThrough` says so; `deepest` leaves that out). Without input: the stock after the whole list (worked out first if need be). `at`: the stock after that many steps of the list (0 is the fresh stock). `stepId` with `part`: that part of a step as step_build last made it, on its own board. part is pocket (default; for a plain operation, its one cut) or plug (an inlay's plug or insert). With 3D parts in the project (not with `stepId`): at the end of the list the answer also gives `againstModels` and `againstMeaning`, as timeline_build does, and `lastStepTook`, what the last step took out of each part; at an earlier point, `heldAtThisPoint`, what the stock holds over each part there. `against: true` draws the difference in colour; the answer's `against` names the colours, chosen to stand out from the stock's (as a rule blue material left, violet material left on sloped or curved faces, red a cut by a step tied to the model or by none known: a fault, yellow a cut by a drawn step), or says why none is drawn.",
     inputSchema: object({
       at: { type: "integer", minimum: 0 },
       stepId: { type: "string" },
       part: { type: "string", enum: ["pocket", "plug"] },
       against: {
         type: "boolean",
-        description: "Draw the difference from the 3D parts over the wood: wood left, wood left on sloped faces, cuts into a part by a step tied to the model and by a drawn step. Only for the stock, not a step's own board. Said so where no part is checked.",
+        description: "Draw the difference from the 3D parts over the stock: material left, material left on sloped faces, cuts into a part by a step tied to the model and by a drawn step. Only for the stock, not a step's own board. Said so where no part is checked.",
       },
       width: widthSchema,
     }),
@@ -3392,7 +3399,7 @@ export const COMMANDS: Command[] = [
         const color =
           part === "plug" && isInlay(step.task)
             ? stepColor(step, state.project.steps)
-            : stockColor(state.project);
+            : stockColor(state.project, state.lists);
         const picture = reliefPng(
           {
             nx: preview.nx,
@@ -3427,7 +3434,7 @@ export const COMMANDS: Command[] = [
       );
       const snapshot = result.snapshots[at];
       const colors = [
-        stockColor(timeline.project),
+        stockColor(timeline.project, state.lists),
         ...result.glued.map((id) => {
           const inlay = timeline.project.steps.find((j) => j.id === id);
           return inlay ? stepColor(inlay, timeline.project.steps) : "#888888";
@@ -3459,7 +3466,7 @@ export const COMMANDS: Command[] = [
         at,
         of: result.steps.length,
         ...(input.against === true
-          ? { against: drawn ? againstLegend(smallest) : why }
+          ? { against: drawn ? againstLegend(smallest, colors[0]) : why }
           : {}),
         // The numbers of the end of the list go with a picture of the end only: a picture of another point has its own.
         ...(end

@@ -13,7 +13,7 @@ export function OriginField({ value, onChange }: { value: OriginSetting | undefi
         Work origin <span className="muted">{pointTitle(origin)}</span>
       </span>
       <div className="origin-pick-row">
-        <div className="origin-pick" role="group" aria-label="Work origin: point of the board in X and Y, seen from above">
+        <div className="origin-pick" role="group" aria-label="Work origin: point of the stock in X and Y, seen from above">
           {[...ORIGIN_YS].reverse().flatMap((y) =>
             ORIGIN_XS.map((x) => (
               <button
@@ -34,8 +34,8 @@ export function OriginField({ value, onChange }: { value: OriginSetting | undefi
         value={origin.z}
         onChange={(z) => set({ z })}
         options={[
-          { value: "top", label: "Top of the board", picture: ORIGIN_Z_PICTURES.top },
-          { value: "bed", label: "Bed, under the board", picture: ORIGIN_Z_PICTURES.bed },
+          { value: "top", label: "Top of the stock", picture: ORIGIN_Z_PICTURES.top },
+          { value: "bed", label: "Bed, under the stock", picture: ORIGIN_Z_PICTURES.bed },
         ]}
       />
       {origin.z === "bed" && (
@@ -43,7 +43,7 @@ export function OriginField({ value, onChange }: { value: OriginSetting | undefi
           <span className="origin-check-mark" aria-hidden="true">
             !
           </span>
-          Depths count on the thickness: measure the board.
+          Depths count on the thickness: measure the stock.
         </p>
       )}
       <span className="hint">Plug and insert boards use the same point.</span>

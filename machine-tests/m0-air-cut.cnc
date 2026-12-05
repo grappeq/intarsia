@@ -1,4 +1,4 @@
-(Wooden inlays app - milestone 0 air cut)
+(inlay-cam - milestone 0 air cut)
 (Every move stays 5 mm or more above Z0. Nothing should touch the stock.)
 (T1  Any bit  D=3.175 CR=0 SD=3.175 - flat end mill)
 (T2  Any bit  D=3.175 CR=0 SD=3.175 - flat end mill)

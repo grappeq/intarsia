@@ -120,7 +120,7 @@ function Shell() {
 }
 
 function DesignView() {
-  const { project, output, timeline, stockAt, stage, activeStepId, arranging } =
+  const { project, output, timeline, stockAt, stage, activeStepId, arranging, lists } =
     useApp();
   const dispatch = useDispatch();
   // The files of the step shown being made: what is on the stage of it is the last made.
@@ -150,9 +150,9 @@ function DesignView() {
       ? stage
       : "drawing";
   const preview = shown === "pocket" ? pocket : shown === "plug" ? plug : null;
-  const wood = stockColor(project);
-  const plugWood =
-    step && isInlay(step.task) ? stepColor(step, project.steps) : wood;
+  const stock = stockColor(project, lists);
+  const plugColor =
+    step && isInlay(step.task) ? stepColor(step, project.steps) : stock;
   const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
   const marks = pocket ?? plug;
   // What there is to look at, besides the drawing.
@@ -194,7 +194,7 @@ function DesignView() {
           </p>
         )}
         {shown === "fit" && fit ? (
-          <FitView fit={fit} baseColor={wood} plugColor={plugWood} />
+          <FitView fit={fit} baseColor={stock} plugColor={plugColor} />
         ) : shown === "timeline" && timeline && steps ? (
           <TimelineView timeline={timeline} result={steps} />
         ) : shown === "timeline" ? (
@@ -205,7 +205,7 @@ function DesignView() {
             key={shown}
             preview={preview}
             thickness={preview.built.stock.thickness}
-            color={shown === "plug" ? plugWood : wood}
+            color={shown === "plug" ? plugColor : stock}
             // The files as they were made: the origin they were built with.
             origin={originOf((mine?.project ?? project).base.origin)}
             // The parts of the 3D models lie in the stock, not in the board a plug is cut from.

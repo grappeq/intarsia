@@ -1519,9 +1519,9 @@ mod tests {
                     for e in edges {
                         let shape = e.feature.edge.unwrap();
                         let d = e.region.distance_to_boundary([x, y]);
-                        let wood = (shape.side == Side::Inside) != e.region.contains([x, y]);
+                        let solid = (shape.side == Side::Inside) != e.region.contains([x, y]);
                         let corner = e.region.outer.iter().any(|c| distance(*c, [x, y]) < shape.width + reach + 0.5);
-                        if wood && d > 0.05 && d < shape.width - 0.05 && !corner {
+                        if solid && d > 0.05 && d < shape.width - 0.05 && !corner {
                             off = off.max((top - cut).abs());
                         }
                     }
@@ -1560,7 +1560,7 @@ mod tests {
     /// in, cutting nothing of the part but the bevel. If this fails, the
     /// bit's cone cuts a strip off the upper tier's wall all round.
     #[test]
-    fn a_chamfer_is_held_against_what_stands_higher_on_its_wood_side() {
+    fn a_chamfer_is_held_against_what_stands_higher_on_its_material_side() {
         let (_, _, built) = chamfered(&stepped(3.0), 15.0, vee(90.0, 12.0));
         let said = built.unwrap_err();
         assert_eq!(said.len(), 1, "{said:?}");
@@ -1689,9 +1689,9 @@ mod tests {
 
     /// A pocket's mouth bevelled 1.5 wide at 45°, with a V-bit of 90° and
     /// 12 mm: what it leaves in the pocket's four corners is said, by its
-    /// area and how much wood, as a pocket says what it leaves; round the
+    /// area and how much material, as a pocket says what it leaves; round the
     /// block's outside, nothing is left and nothing said. If this fails,
-    /// wood stands in the corners of a chamfered pocket without a word.
+    /// material stands in the corners of a chamfered pocket without a word.
     #[test]
     fn what_a_chamfer_leaves_in_the_corners_of_a_mouth_is_said() {
         let (_, _, built) = chamfered(&pocket(true, 0.0), 10.0, vee(90.0, 12.0));

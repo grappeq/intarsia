@@ -6,7 +6,7 @@
 //! on the boundary, so inside corners come out rounded to the tool's radius.
 //!
 //! A second, smaller tool can follow a larger one: it then works only where
-//! its edge reaches wood the tools before it left (rest machining).
+//! its edge reaches material the tools before it left (rest machining).
 
 use crate::geom::boolean::{difference, intersection, union};
 use crate::geom::offset::{offset, open};
@@ -20,7 +20,7 @@ pub struct ClearParams {
     pub tool_diameter: f64,
     /// Depth of the floor below Z0. Positive.
     pub depth: f64,
-    /// How deep the first pass starts: the wood above it, where the tool
+    /// How deep the first pass starts: the material above it, where the tool
     /// runs, is gone already. 0 to start at the surface.
     pub start: f64,
     /// Sideways distance between rings, mm.
@@ -31,7 +31,7 @@ pub struct ClearParams {
     pub feed: f64,
     /// Feed while cutting straight down, mm/min.
     pub plunge: f64,
-    /// Depth gained per mm of travel when the tool goes down into wood along
+    /// Depth gained per mm of travel when the tool goes down into material along
     /// its path. 0 to plunge straight down.
     pub ramp: f64,
 }
@@ -55,11 +55,11 @@ pub enum ClearError {
     ToolTooWide,
 }
 
-/// Leftover wood thinner than twice this is not worth a visit: it is the
+/// Leftover material thinner than twice this is not worth a visit: it is the
 /// rounding of curves, not something a tool before left standing, mm.
 const REST_SLIVER: f64 = 0.02;
 
-/// How much further than its radius from leftover wood the tool's centre is
+/// How much further than its radius from leftover material the tool's centre is
 /// still sent, so that rounding never keeps it off a wall it has to follow, mm.
 const REST_MARGIN: f64 = 0.05;
 
@@ -452,7 +452,7 @@ pub fn finish_walls(
     (passes > pass_count(p.cut(), p.tool_diameter)).then_some(step)
 }
 
-/// How finely a track is looked along for where it comes near wood, mm.
+/// How finely a track is looked along for where it comes near material, mm.
 const PIECE_STEP: f64 = 0.25;
 
 /// The tracks of `tracks` as they lie within `near`: each ring wholly within
@@ -506,7 +506,7 @@ pub fn tracks_within(tracks: &[Region], near: &[Region]) -> (Vec<Region>, Vec<Ve
 /// whole ones: the tool's centre follows each of `pieces`, open lines, down
 /// to `p.depth`, in the same steps. At each depth it goes down where a
 /// stretch begins, which is where the walls were finished already and the
-/// wood beside them is gone, and along it.
+/// material beside them is gone, and along it.
 ///
 /// Returns what [`finish_walls`] does: the step it went down by where that
 /// took more passes than steps of the tool's width would have.
@@ -584,7 +584,7 @@ fn clear_one(path: &mut PathBuilder, allowed: &Region, p: &ClearParams) {
                     },
                 );
                 // A ring too small to ramp along, as the innermost often is:
-                // come in from the next ring, over wood that ring cuts anyway.
+                // come in from the next ring, over material that ring cuts anyway.
                 let length: f64 = run.windows(2).map(|w| distance(w[0], w[1])).sum();
                 if length < MIN_RAMP_RUN {
                     if let Some(next) = rings.get(index + 1) {
@@ -1580,7 +1580,7 @@ mod tests {
                 }
                 assert!(
                     worst < 2.0 + 0.02,
-                    "stepover {stepover}: wood left {worst} mm from the nearest cut"
+                    "stepover {stepover}: material left {worst} mm from the nearest cut"
                 );
             }
         }
@@ -1674,7 +1674,7 @@ mod tests {
     }
 
     #[test]
-    fn a_smaller_tool_goes_only_where_wood_is_left() {
+    fn a_smaller_tool_goes_only_where_material_is_left() {
         let pocket = pocket_with_a_narrow_arm();
         let regions = std::slice::from_ref(&pocket);
         let big = ClearParams {
@@ -1701,12 +1701,12 @@ mod tests {
         let cuts = feeds(&moves);
         assert!(!cuts.is_empty());
 
-        // Never into a wall, and never far from wood the big tool left.
+        // Never into a wall, and never far from material the big tool left.
         let left: Vec<Region> = difference(&pocket, &already);
         for q in &cuts {
             let xy = [q[0], q[1]];
             assert!(pocket.contains(xy) && pocket.distance_to_boundary(xy) > 1.0 - 0.01);
-            let to_wood = left
+            let to_material = left
                 .iter()
                 .map(|r| {
                     if r.contains(xy) {
@@ -1717,8 +1717,8 @@ mod tests {
                 })
                 .fold(f64::INFINITY, f64::min);
             assert!(
-                to_wood < 1.0 + REST_MARGIN + 0.05,
-                "{xy:?} is {to_wood} from any wood"
+                to_material < 1.0 + REST_MARGIN + 0.05,
+                "{xy:?} is {to_material} from any material"
             );
         }
         // The arm is cleared along its whole length.

@@ -44,8 +44,8 @@ const titled = (...titles: (string | undefined)[]) => {
 };
 
 /**
- * The row of a shape a step cuts, by the kind of step, in stock `thickness` mm thick. A cut that starts above the part's wood, as
- * it does where a step leaves wood on the floor round the shape, says so in its title, and by how much. A cut that is not as when
+ * The row of a shape a step cuts, by the kind of step, in stock `thickness` mm thick. A cut that starts above the part's material, as
+ * it does where a step leaves material on the floor round the shape, says so in its title, and by how much. A cut that is not as when
  * the step was last generated says what it was ("was 5"); `fit`, of an edge, what of the bits of the tool list cuts it.
  */
 export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null): CutRow {
@@ -65,15 +65,15 @@ export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["
 function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number): CutRow {
   const shape = cut.shape;
   if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true };
-  const wood = feature ? Math.max(0, thickness - (feature.top ?? thickness)) : cut.start;
-  const raised = wood - cut.start > 0.005 ? `Starts ${mm(wood - cut.start)} mm above the part's wood: what may be left on the floor round it.` : undefined;
+  const top = feature ? Math.max(0, thickness - (feature.top ?? thickness)) : cut.start;
+  const raised = top - cut.start > 0.005 ? `Starts ${mm(top - cut.start)} mm above the part's material: what may be left on the floor round it.` : undefined;
   if (type === "chamfer") {
     const edge = feature?.edge;
     const width = edge?.width ?? cut.width;
     const bit = edge ? bitAngle(edge) : undefined;
     const what = edge && bit !== undefined ? `${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : width !== undefined ? `${mm(width)} wide` : "edge";
     const slope = edge?.angle !== undefined ? `A bevel ${mm(edge.angle)}° off upright, as a V-bit of ${mm(bit!)}° cuts it.` : undefined;
-    return { shape, text: cut.start > 0 ? `${what}, ${mm(cut.start)} mm down` : what, ...titled(cut.side ? `The wood is cut away ${cut.side} it.` : undefined, slope, raised) };
+    return { shape, text: cut.start > 0 ? `${what}, ${mm(cut.start)} mm down` : what, ...titled(cut.side ? `The material is cut away ${cut.side} it.` : undefined, slope, raised) };
   }
   if (type === "drill") {
     const hole = feature?.hole;

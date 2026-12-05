@@ -1,5 +1,5 @@
 // The bounds of a facing's fields, held to what the core keeps (project.rs,
-// Task::validate): the cut may not end higher than the wood above the surface
+// Task::validate): the cut may not end higher than the material above the surface
 // it starts on, unless that height comes from the list. And how far beyond
 // the area the cut reaches, by where the tool stops.
 
@@ -7,7 +7,7 @@ import type { FacingStop } from "../core/types";
 import { fmt } from "../state/model";
 
 /**
- * The least "Depth below the surface" may be typed. `above` is the wood above
+ * The least "Depth below the surface" may be typed. `above` is the material above
  * the surface as typed or as the list gives it, `height` the latter alone
  * (null until known), and `start` the depth below the surface the cut starts at.
  */
@@ -48,7 +48,7 @@ export function facingStops(whole: boolean): { value: FacingStop; label: string;
     {
       value: "past",
       label: "Past the edge",
-      tip: `The tool's centre runs past the edge of ${what} by the distance given: for a clean edge all round, where the wood beyond may be cut.`,
+      tip: `The tool's centre runs past the edge of ${what} by the distance given: for a clean edge all round, where the material beyond may be cut.`,
     },
   ];
 }

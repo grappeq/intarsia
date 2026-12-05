@@ -18,7 +18,7 @@ pub struct ProfileParams {
     pub tool_diameter: f64,
     /// How deep to cut below Z0: the board's thickness plus a little. Positive.
     pub depth: f64,
-    /// How deep the cut starts: the wood above it, where the tool runs, is
+    /// How deep the cut starts: the material above it, where the tool runs, is
     /// gone already. 0 to start at the surface.
     pub start: f64,
     /// Largest depth per pass, mm.
@@ -26,10 +26,10 @@ pub struct ProfileParams {
     pub feed: f64,
     pub plunge: f64,
     pub tabs: Option<Tabs>,
-    /// Depth gained per mm of travel when the tool goes down into wood along
+    /// Depth gained per mm of travel when the tool goes down into material along
     /// its path. 0 to plunge straight down.
     pub ramp: f64,
-    /// Wood left on the parts' edges while cutting down, and taken off in one
+    /// Material left on the parts' edges while cutting down, and taken off in one
     /// pass at the end. 0 to cut on the outline from the start.
     pub finish: f64,
 }
@@ -38,7 +38,7 @@ pub struct ProfileParams {
 pub struct Tabs {
     /// How far above the cut's full depth the top of a tab is, mm.
     pub height: f64,
-    /// Width of wood left in each tab, mm.
+    /// Width of material left in each tab, mm.
     pub width: f64,
     /// Roughly how far apart tabs are along the outline, mm.
     pub spacing: f64,
@@ -64,7 +64,7 @@ pub struct ProfileReport {
     /// Tabs left on the holes of the tracks, put there by hand: they hold
     /// what is in a hole, not the part.
     pub hole_tabs: usize,
-    /// The wood of each tab: points along its track, from one end of what
+    /// The material of each tab: points along its track, from one end of what
     /// is left standing to the other, half a millimetre apart at most.
     pub tabs_at: Vec<Vec<Point>>,
     /// Of each tab, in the order of `tabs_at`: whether it stands where one
@@ -261,7 +261,7 @@ fn rings_of(track: &Region) -> impl Iterator<Item = (&Ring, bool)> {
 /// asked for, are left on the outer ring of each track.
 ///
 /// With `rough`, a second set of tracks per part that keep a little further
-/// from the wood that stays, those are cut first, down to where the tabs
+/// from the material that stays, those are cut first, down to where the tabs
 /// start. The tracks proper then take what is left on the wall in one pass at
 /// that depth, and cut the rest, with the tabs, alone.
 pub fn follow(
@@ -740,7 +740,7 @@ fn disc(centre: Point, r: f64) -> Region {
 /// `depths` in turn, going straight down at the start of each round. No tabs
 /// and no finishing pass: for shaping an edge, whose depths are planned for
 /// it (`ops::chamfer`). The depths are below `start`, where the edge lies:
-/// the wood above it is gone already.
+/// the material above it is gone already.
 pub fn follow_depths(
     path: &mut PathBuilder,
     tracks: &[Region],
@@ -1526,7 +1526,7 @@ mod tests {
             let across = distance([a[0], a[1]], [to[0], to[1]]);
             let down = a[2] - to[2];
             // Below the surface the tool only goes down while moving along,
-            // except at the ends of a tab, where it steps over wood it leaves.
+            // except at the ends of a tab, where it steps over material it leaves.
             if down > 1e-9 && to[2] < -1e-9 && across < 1e-9 {
                 assert!(
                     (a[2] + 3.2).abs() < 1e-9,
@@ -1909,7 +1909,7 @@ mod tests {
     /// as is a stretch kept free far from them; tabs that leave the tool no
     /// room between them leave none on the outline, and that is said too.
     /// If this fails, a tab is left where nobody put it, or a part is held
-    /// by wood the tool cannot cut round.
+    /// by material the tool cannot cut round.
     #[test]
     fn a_placed_tab_far_from_the_cut_is_lost_and_crowded_tabs_are_none() {
         let part = Region::new(rect(0.0, 0.0, 60.0, 40.0));
@@ -2370,7 +2370,7 @@ mod tests {
     }
 
     #[test]
-    fn rapids_never_enter_uncut_wood() {
+    fn rapids_never_enter_uncut_material() {
         let (moves, _) = run(&[Region::new(star(0.0, 0.0, 20.0, 10.0))], &params(true));
         let mut lowest_cut: f64 = 0.0;
         for m in &moves {
@@ -2419,7 +2419,7 @@ mod tests {
 
     /// The depths of the moves along the outline itself of `part`, not those
     /// further out, and how deep each goes below the deepest before it, the
-    /// wood above `start` being gone.
+    /// material above `start` being gone.
     fn along_the_outline(moves: &[Move], part: &Region, radius: f64, start: f64) -> (Vec<f64>, f64) {
         let on: Vec<f64> = feeds(moves)
             .iter()

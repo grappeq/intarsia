@@ -4,9 +4,9 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
-The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The format
-is at version 1 and may still change until the first release; from then on the
-compatibility rule below applies.
+The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
+is at version 13 and the tool library format at version 3. They may still change until the
+first release; from then on the compatibility rule below applies.
 
 ## Common envelope
 
@@ -22,7 +22,7 @@ Every file is a JSON object that starts with three fields:
 
 | Field | Meaning |
 |---|---|
-| `app` | Always `wooden-inlays`. Anything else is rejected as "not a Wooden Inlays file". |
+| `app` | Always `wooden-inlays`. Anything else is rejected with the message "This is not an inlay-cam file." |
 | `kind` | `project` or `tool-library`. |
 | `formatVersion` | Whole number, starting at 1. Each kind has its own counter. |
 
@@ -65,7 +65,7 @@ also holds where each tool was bought, what it cost and what was logged about it
 {
   "app": "wooden-inlays",
   "kind": "tool-library",
-  "formatVersion": 2,
+  "formatVersion": 3,
   "materials": [
     { "key": "aluminum", "rampAngle": 2.0, "cam": { "id": "{71a0…}", "name": "Aluminum" } },
     { "key": "oak", "label": "Oak, quarter-sawn" }
@@ -235,7 +235,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 11,
+  "formatVersion": 13,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -357,8 +357,8 @@ file changes on reading: the version was raised so that an older app refuses a f
 may hold lines instead of closing them into areas.
 
 In version 2 every step said what it was cut in, under
-its `material`. The stock is one board, so version 3 says it once, under `base`, and a
-step's `material` is left for the wood of an inlay's plug or insert. A version 2 file is
+its `material`. The stock is one piece, so version 3 says it once, under `base`, and a
+step's `material` is left for the material of an inlay's plug or insert. A version 2 file is
 read by giving the stock the `material` of its first pocket, contour, chamfer or facing
 that does not start above the surface, or without one, of its first inlay.
 
@@ -376,7 +376,7 @@ from before a version refuses its files as written by a newer one.
 | `tools` | Copies of every tool the steps refer to, in the tool format above. They let the project open correctly in a browser with a different tool list. While a tool with the same id exists in the user's list, the list's version is used and the copy is refreshed from it. A project file is made to be passed on, so a copy leaves out what belongs to the owner's own list: `description`, `source`, `inventory`, `verify`, `ids`, and each cutting row's `log`, `ids`, `camFlag`, `camExtra` and `modified`. So a run logged with a row (tool library version 3) never reaches a project file, which keeps its version. |
 | `toolNumbers` | An object from tool id to the number the tool goes by in every file made from the project: each from 1 to 999, no two the same. A tool listed here stays among `tools` while no step uses it. A tool a file uses that has no number takes the lowest one free, from the machine's `firstTool`. May be missing: the tools of a file are then numbered from `firstTool` in the order the file uses them. |
 | `profiles` | Copies of the profiles the steps' `rowProfiles` name, in the profile format above. May be missing. |
-| `base` | The stock, the board the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Outside those two the build warns that the app's toolpaths have only been proven in wood. Its outline is the design's page after scaling. Optional `color`: the colour of its wood in the app's pictures, as `#rrggbb`. Optional `origin`: the work origin, below. |
+| `base` | The stock, the piece of material the pockets and other operations are cut into: `{ "thickness": 18.0, "material": "hardwood" }`. Default thickness 18. `material` is the key of what it is made of, which says which cutting rows of each tool are used wherever the stock is cut: `hardwood` (the default), `softwood`, or any other key the tools have rows for. Its outline is the design's page after scaling. Optional `color`: the colour of the stock in the app's pictures; without it the stock is shown in a colour that fits its material, as `#rrggbb`. Optional `origin`: the work origin, below. |
 
 #### Work origin
 
@@ -385,9 +385,9 @@ from before a version refuses its files as written by a newer one.
 
 | Key | Values |
 |---|---|
-| `x` | `left` (default), `middle` or `right` of the board. |
-| `y` | `bottom` (default), `middle` or `top` of the board. |
-| `z` | `top` (default): Z0 is the board's top face. `bed`: Z0 is the bed under the board, its bottom face, and every height in the file is greater by the board's thickness. |
+| `x` | `left` (default), `middle` or `right` of the stock. |
+| `y` | `bottom` (default), `middle` or `top` of the stock. |
+| `z` | `top` (default): Z0 is the stock's top face. `bed`: Z0 is the bed under the stock, its bottom face, and every height in the file is greater by the stock's thickness. |
 
 Each key may be missing and takes its default; a key at its default is not written, and
 `origin` is not written at all when every key is. Other values are refused.
@@ -395,7 +395,7 @@ Each key may be missing and takes its default; a key at its default is not writt
 Each board takes the same point of its own: the stock, a plug blank (the larger board a
 plug is cut out of, when it is), the board loose inserts or a backer plug are cut from.
 "Top right" is the top-right corner of that board, and `bed` its bottom face, so `bed`
-counts on the board being as thick as the project says: a file with Z0 on the bed has
+counts on the stock being as thick as the project says: a file with Z0 on the bed has
 one more thing to do before it is run, to check that thickness. Where a file gives its
 board's size only as one to use at least, or to trim to afterwards (a plug blank, the
 board a plug is cut out of), or works it out from the shapes (the board loose inserts are
@@ -406,25 +406,25 @@ Only the file moves. Its X is less the point's X, its Y less its Y, and with `be
 travel heights included, more by the thickness; I and J, which are from an arc's start,
 stay as they are. The point is taken to the micrometre, and each point of the file is
 rounded where it would be with the origin at the corner, so that the file reads back to
-the very same moves. Everything else stays measured from the board's bottom-left corner
+the very same moves. Everything else stays measured from the stock's bottom-left corner
 and its top face: the drawing, the steps' numbers, depths in messages, the pictures and
 toolpaths shown, and the simulation, which reads the file back into that frame. The file
 has no `G10` or `G92`: the controller is zeroed on the point by hand, as always. The
 header says where that point is, in a comment of its own after the program name and the
-tool comments, such as `(Z0 = top of the board, X0 Y0 = left bottom corner of the board)`.
-Z0 is `top of the board` or `bed under the board`; X0 Y0 is one of `left bottom corner`,
+tool comments, such as `(Z0 = top of the stock, X0 Y0 = left bottom corner of the stock)`.
+Z0 is `top of the stock` or `bed under the stock`; X0 Y0 is one of `left bottom corner`,
 `middle of the bottom edge`, `right bottom corner`, `middle of the left edge`, `centre`,
 `middle of the right edge`, `left top corner`, `middle of the top edge` and `right top
-corner`, each followed by ` of the board`. With Z0 on the bed the build also says among
-what to do before a run, once for a file and beside the note on the board's thickness, to set
+corner`, each followed by ` of the stock`; in a plug's or insert's file, which is cut on a board of its own, it says `board` where it says `stock`. With Z0 on the bed the build also says among
+what to do before a run, once for a file and beside the note on the stock's thickness, to set
 Z0 on the bed by hand or turn the automatic Z probe off, since the Carvera's probe sets Z0 on
-the top of the board. It is a thing to do, not a warning: a project meant to have Z0 on the
+the top of the stock. It is a thing to do, not a warning: a project meant to have Z0 on the
 bed stays clean.
 | `machine` | The machine the files are checked against, below. Default: the Carvera Air. The app overwrites it with the machine set in the browser whenever the project is open. |
 | `setup` | Clearances and tabs, below, for steps that have none of their own: those written before each step had them. Default: the values in the table. |
 | `rampAngles` | An object from a material's key to the angle an end mill ramps down into it at, in degrees from level, each 0 to 45: copies of the tool library's material `rampAngle`s, for the materials the project cuts, so that it is cut the same wherever it is opened. While the project is open, a copy is replaced by the library's angle only while the library has one for that material; where it has none, the project's copy stays, so a file opened elsewhere cuts as it did. Clearing a material's angle in the Materials view drops it from the open project, and the copy of a material the project no longer cuts is dropped. Used by a setup with `rampByMaterial`; a material it does not name ramps at the setup's `rampAngle`. With `rampDefaults`, a material without an angle of the user's has its built-in one here, and clearing the user's angle puts that back. May be missing, and is not written while empty. |
 | `rampDefaults` | `true`: the built-in ramp angles are in force for this project, as above. New projects are made so. Missing means `false`, and `false` is not written. |
-| `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: wood left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
+| `check` | How the stock is checked against the parts of the 3D models placed in it: `{ "smallest": 0.05 }`. `smallest` is the smallest difference between the stock and a part that is said, mm: material left on the part, or cut into it, less than this is not. 0.01 to 1; default 0.05. Not written while it is the default; an app older than it reads the file and passes it over. |
 
 ### Machine
 
@@ -444,17 +444,17 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 
 | Field | Meaning |
 |---|---|
-| `safeHeight` | Height above the board at which the tool travels between cuts. 1 to 50. Default 5. |
-| `plungeClearance` | Height above wood already cut at which the plunge feed takes over. 0.1 up to `safeHeight`. Default 1. |
+| `safeHeight` | Height above the stock at which the tool travels between cuts. 1 to 50. Default 5. |
+| `plungeClearance` | Height above material already cut at which the plunge feed takes over. 0.1 up to `safeHeight`. Default 1. |
 | `throughCut` | How far past the bottom of its board a part is cut out. 0 to 2. Default 0.2. |
 | `tabWidth` | 0.5 to 50. Default 4. |
 | `tabSpacing` | An outline gets a tab about every this far, and at least three. 5 to 1000. Default 40. |
-| `tabThickness` | 0.1 to 20, and never more than half the board. Default 1. |
+| `tabThickness` | 0.1 to 20, and never more than half the stock. Default 1. |
 | `cutOutBorder` | Board left around a plug that is cut out of it, beyond the width of the cut. 0 to 100. Default 5. |
 | `insertFitExtra` | Loose inserts that a longer end mill than the pocket's smallest has to cut out: how much further than the pocket is deep the shorter end mills cut the end that goes into it. 0 to 10. Default 0.5. Held to what those end mills reach and, with tabs, to the board above the tabs; never less than the pocket's depth. |
-| `rampAngle` | How steeply an end mill goes down into wood along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. With `rampByMaterial`, the angle of a material the project's `rampAngles` does not name. |
+| `rampAngle` | How steeply an end mill goes down into the material along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. With `rampByMaterial`, the angle of a material the project's `rampAngles` does not name. |
 | `rampByMaterial` | `true`: each file ramps at the angle of the material it cuts, from the project's `rampAngles`. That is the stock's material for a pocket and every operation on the stock, the step's own `material` for an inlay's plug or insert, and the plug's for a facing that trims a glued-in plug: the material whose cutting rows the file uses. `false`: `rampAngle` everywhere. Default `true`; a file from before version 9 is read as `false`. |
-| `finishAllowance` | Wood left on walls while a flat pocket is cleared or a part is cut out, and taken off in one pass at the end. 0 to 1; 0 leaves none. Default 0.1. |
+| `finishAllowance` | Material left on walls while a flat pocket is cleared or a part is cut out, and taken off in one pass at the end. 0 to 1; 0 leaves none. Default 0.1. |
 
 ### Design
 
@@ -605,7 +605,7 @@ models themselves, in a section beside `project`:
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 6,
+  "formatVersion": 13,
   "project": { "…": "as above" },
   "models": [
     { "fingerprint": "9f86d0…", "name": "bracket.step", "step": "SVNPLTEwMzAzLTIxOw…" }
@@ -702,12 +702,12 @@ thickness changes none of them. Each is from 0 to 100000.
 | `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
 | `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. |
 | `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge. `surface`: a face sloped or curved in height, which no operation cuts yet. |
-| `top` | no | Where its wood begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
+| `top` | no | Where its material begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | no | Of an area written before version 8 only: open to the side, and how far it runs into the waste past the part, mm, more than 0. Such an area of a tied pocket or contour runs into the waste unless the step's `margin` is 0. |
 | `areas` | no | Of an outline only: the part's areas at flat heights that lie in it, at most 10000 with at most 1000000 points together, holes' too, which a pocket on the outline clears. Each is `{ "key", "outer", "holes", "top", "floor", "open" }`: `key` which level of the part it is, in the axes of the model's file as a shape's `key` is, so that a step's `levels` know it again after the part is moved, turned or lifted and its shapes are worked out anew, at most 255 characters, written by the app with no two alike in one outline (a key on two areas picks both), missing for an area written before version 10; `outer` and `holes` rings as a region's, `outer` of 3 points or more; `top` and `floor` heights as the shape's own, `top` no lower than `floor` and missing for the stock's surface; `open` `true` for an area that runs out to the side of the part, missing for false. Not written when empty. |
 | `hole` | no | Of an area or a hole only: `{ "diameter", "end", "angle", "tip" }`. `diameter` more than 0. `end` is `through`, `flat` or `point`; a shape of kind `hole` has one, and it ends in a point. Of a point only, and each may be missing: `angle`, the point's angle in degrees, between 0 and 180; `tip`, the height of the point, from 0 up to `floor`. |
-| `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the wood is cut away. `width`: how wide it is seen from above, more than 0. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. |
+| `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the material is cut away. `width`: how wide it is seen from above, more than 0. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. |
 | `lost` | no | `true`: the feature is not in the model's present file. Such a shape is cut by nothing. Default `false`; not written when `false`. |
 
 Lengths other than heights are at most 100000.
@@ -723,8 +723,8 @@ through them.
 |---|---|
 | `id` | Unique within the project. |
 | `name` | Shown in the list. |
-| `color` | Optional. The colour of an inlay's wood in the app's pictures, as `#rrggbb`. It changes nothing in the G-code. |
-| `material` | For an inlay: the key of the wood of its plug or insert, which says which cutting rows its board is cut with. Default `hardwood`. Its pocket is cut in the stock's material, as is every other step, whose `material` means nothing. One exception needs no field: a facing that starts above the surface (`above` greater than 0, or `aboveAuto`) over shapes of an inlay trims that inlay's glued-in plug, and is cut in the inlay's wood. |
+| `color` | Optional. The colour of the inlay in the app's pictures, as `#rrggbb`. It changes nothing in the G-code. |
+| `material` | For an inlay: the key of the material of its plug or insert, which says which cutting rows its board is cut with. Default `hardwood`. Its pocket is cut in the stock's material, as is every other step, whose `material` means nothing. One exception needs no field: a facing that starts above the surface (`above` greater than 0, or `aboveAuto`) over shapes of an inlay trims that inlay's glued-in plug, and is cut in the inlay's material. |
 | `regionIds` | The design regions this step covers. Each must exist in the design. The app keeps a region in one inlay at most; plain operations may use any regions, also those of an inlay or of each other. A facing may have none. |
 | `setup` | Clearances and tabs for this inlay's files, as above. Optional: without it the project's `setup` is used. The app gives every new inlay its own. |
 | `cutOutToolId` | The flat end mill that cuts a plug out of its board, when `cutOut` is set. Optional: without it, the largest of the inlay's `clearingToolIds` whose flutes reach through the board is used. A file is refused when the chosen tool's flutes are shorter than the board plus `throughCut`. |
@@ -740,7 +740,7 @@ through them.
 | `engagementDepth` | How deep the plug sits in the pocket. Greater than 0. |
 | `glueGap` | Space left under the plug. 0 or more. Pocket depth = engagement depth + glue gap. |
 | `sawGap` | Space between the pocket surface and the plug's backer. Greater than 0. |
-| `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The wood above it is taken to be gone over the plug's blank. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. The fit check measures from that surface, a glue-up seats the plug on it, and `aboveAuto` heights are that much lower. |
+| `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The material above it is taken to be gone over the plug's blank. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. The fit check measures from that surface, a glue-up seats the plug on it, and `aboveAuto` heights are that much lower. |
 | `clearingToolIds` | Flat end mills that clear the flat floor, in the order they are used. Each cuts only what those before it left. May be empty: the V-bit then clears the floor too. |
 | `vbitToolId` | The V-bit, or `null` when not chosen yet. |
 | `plugMargin` | Width of blank left around the shapes on the plug. Greater than 0. Default 8. The plug blank is the shapes' bounding box grown by this on every side. |
@@ -750,7 +750,7 @@ through them.
 | `relief` | Cut the tips of the plug's narrow ridges and corner edges back by the glue gap, so that they cannot hold the plug up. Default true, also for files that do not say. |
 | `floorRidge` | The highest ridge the V-bit may leave between passes on a flat floor. 0.01 to 1. Default 0.1. Its passes there are no further apart than its tip flat plus 2 × `floorRidge` × tan(half its angle), whatever stepover its cutting settings give. |
 | `reliefKeep` | How far below the finished face a relief cut stays. 0 to 5. Default 0.5. |
-| `trimDepth` | How far below the base board's surface the fit check judges the finished face. 0 to 2. Default 0.1. |
+| `trimDepth` | How far below the stock's surface the fit check judges the finished face. 0 to 2. Default 0.1. |
 
 `floorRidge`, `reliefKeep` and `trimDepth` may be missing, and are not written while they
 have their defaults.
@@ -761,14 +761,14 @@ have their defaults.
 |---|---|
 | `type` | `flat` |
 | `pocketDepth` | Greater than 0. |
-| `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The wood above it is taken to be gone over the plug's blank, or over loose inserts. With loose inserts, a rapid descent where the tool would reach past the drawing grown by half `allowance`, as into an inside corner rounded off for the insert, stops at `plungeClearance` above the stock's surface instead, and the tool is fed down from there. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
+| `startDepth` | How deep the surface the pocket is cut into lies below the stock's, such as the floor of an earlier pocket or facing: the pocket's moves are those of one at the surface, that much lower, but for travel, which stays at the travel height; the plug is not changed. The material above it is taken to be gone over the plug's blank, or over loose inserts. With loose inserts, a rapid descent where the tool would reach past the drawing grown by half `allowance`, as into an inside corner rounded off for the insert, stops at `plungeClearance` above the stock's surface instead, and the tool is fed down from there. 0 or more; the pocket must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
 | `allowance` | Gap between insert and pocket wall all round. 0 or more. Half is added to the pocket and half taken off the insert. |
 | `tabs` | Leave tabs that hold whatever is cut out of the insert board (the loose inserts, or the plug) to it. Default false. |
 | `tabsBy` | Loose inserts only, and only with `tabs`: how the tabs are set. `"spacing"`: worked out along each outline from the setup's `tabSpacing`, kept off `tabsFree`; `tabsAt` is kept and not used. `"hand"`: only the tabs of `tabsAt`, none worked out, and an outline with none placed has none; `tabsFree` is kept and not used. Default `"spacing"`; not written then. Since version 12. |
 | `tabsAt` | Loose inserts only, and only with `tabs` and `tabsBy` `"hand"`: tabs put where they are wanted, a list of `{ "shape", "ring", "at" }`. `shape` is the id of one of the step's shapes; `ring` the ring of it the tab is on: 0, the outer outline, left out of the file, or k, its k-th hole counted from 1 in the order of its `holes` (since version 13); `at` is a place on that ring, as its stored points give it: the whole part is the edge, counted from 0, the fraction how far along it. Edge i runs from point i to point i + 1, the last edge back to point 0, so 3.25 is a quarter of the way along the fourth edge. 0 or more and less than the number of points of the ring. Default none; not written when empty. The cut that frees a plug's blank, with a backer or a V-carve, is a rectangle and takes none. |
 | `tabsFree` | As `tabsAt`, with `tabsBy` `"spacing"`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "ring", "from", "to" }`, ring and places as in `tabsAt`. A stretch runs from `from` forward, in the order of the stored points, to `to`, round past the last point when `to` is less than `from`; `from` equal to `to` is the whole ring. No tabs are worked out on a hole: a stretch of one changes nothing. Default none; not written when empty. |
 | `insertStyle` | `loose` (default): each shape is cut right through the board as its own piece, the same way up as it goes in (mirrored, to go in face down, where an end mill wider than the smallest has to cut it out: see `clearingToolIds`). `backer`: the shapes are left standing on a shared backer as one plug, mirrored, to be glued in face down. |
-| `sawGap` | Backer plugs only: space between the base board's surface and the backer. 0 or more. Default 1.5. The plug is cut `pocketDepth` + `sawGap` deep. |
+| `sawGap` | Backer plugs only: space between the stock's surface and the backer. 0 or more. Default 1.5. The plug is cut `pocketDepth` + `sawGap` deep. |
 | `cutOut` | Backer plugs only: cut the finished plug out of a larger board as one piece, as for a V-carve plug. Default false. Loose inserts are always cut out. |
 | `clearingToolIds` | Flat end mills that cut the pocket, in the order they are used. Each cuts only what those before it left. Corners of both parts cannot be sharper than the radius of the smallest. Loose inserts are cut out by the smallest whose flutes reach through the insert board plus `throughCut`. Where that is not the smallest of all, the inserts are cut mirrored, to go in face down: that tool cuts round them to the pocket's depth plus `insertFitExtra`, the smaller ones, in their order, cut what it left there and the smallest takes the walls, and it then goes on through the board. Tools wider than it have no part in the insert. A file is refused when none reaches. Files written before inlays took several tools have `toolId` instead (one id or `null`); it is read as a list of one or none. |
 | `insertThickness` | Thickness of the board the insert or plug is cut from. Greater than 0. Default 4. Loose inserts: at least `pocketDepth`. Backer plugs: more than `pocketDepth` + `sawGap`. |
@@ -780,7 +780,7 @@ have their defaults.
 |---|---|
 | `type` | `pocket` |
 | `depth` | Greater than 0. As deep as the stock's thickness or deeper, the regions are cut right through as holes, with a warning. |
-| `startDepth` | How deep the clearing starts: the wood above it, over the regions, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth` and than the stock's thickness. Default 0; may be missing, and is not written when it is 0. |
+| `startDepth` | How deep the clearing starts: the material above it, over the regions, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth` and than the stock's thickness. Default 0; may be missing, and is not written when it is 0. |
 | `rest` | `true`: the pocket clears only what the stock still holds over its regions, down to `depth`, when the list gets to it. It is worked out from the simulated stock at the step's place in the list, and made anew when a step above it changes. Material counts as left where it stands more than 0.02 mm above the floor; material thinner than about two cells of the simulation is not seen. Only "at the floor or not" is known: material an earlier step cut partway is cleared over its whole area. Where nothing is left the step cuts nothing, says so, and its file is still made. Built outside the list, where the stock at its place is not known, the whole of the regions is cleared, and it says so. Default `false`; may be missing, and is not written when `false`. |
 | `pattern` | The shape of the tool's path. `offset` (default): rings that follow the outline, from the middle outwards. `raster`: straight passes side to side, then once round the edge of each area at each depth. |
 | `direction` | Which way `raster` passes run: `longer` (default; may be missing), along the longer side of each area; `x`, left and right; `y`, to and from the front. Rings take no direction. |
@@ -792,11 +792,11 @@ have their defaults.
 | Field | Meaning |
 |---|---|
 | `type` | `facing` |
-| `above` | Wood standing above the stock's surface (Z0) that is milled away first, such as the backer of a glued-in plug. 0 or more. Default 0. |
+| `above` | Material standing above the stock's surface (Z0) that is milled away first, such as the backer of a glued-in plug. 0 or more. Default 0. |
 | `marginAuto` | `true`: `margin` is not used while any of the facing's regions belongs to a V-carve inlay or to a flat one with `insertStyle` `backer`; the margin is then the widest `plugMargin` or `insertMargin` of those inlays. Default `false`; may be missing, and is not written when `false`. |
 | `aboveAuto` | `true`: `above` is not used, and the height is taken from the steps before this one instead. It is the highest of the plugs and inserts glued in before it (`glue` steps) whose blanks reach into the facing's area: the inlay's `plugThickness` less `engagementDepth`, or `insertThickness` less `pocketDepth`, or what an earlier `saw` step or facing over that blank left of it. 0 when there are none; a build is then refused unless `depth` is greater than 0. That is what `facing_start` gives; the app builds the facing's files, its own and its part of a file for the stock, for what stands on the simulated stock where the facing cuts when the steps get to it, rounded up to 0.01. Default `false`; may be missing, and is not written when `false`. |
-| `depth` | How far below the stock's surface the area ends up. Less than 0 ends it that far above the surface, in the wood standing there. Never less than `-above`. Default 0. `above` + `depth` must be greater than 0 for there to be anything to cut. |
-| `startDepth` | How deep the first pass starts: the wood above it, over the area, is taken to be gone already, as for a facing in the floor of another. 0 or more. A file is made only when it is less than `depth`, and only with no wood above the surface: `above` 0 and `aboveAuto` not set. Default 0; may be missing, and is not written when it is 0. |
+| `depth` | How far below the stock's surface the area ends up. Less than 0 ends it that far above the surface, in the material standing there. Never less than `-above`. Default 0. `above` + `depth` must be greater than 0 for there to be anything to cut. |
+| `startDepth` | How deep the first pass starts: the material above it, over the area, is taken to be gone already, as for a facing in the floor of another. 0 or more. A file is made only when it is less than `depth`, and only with no material above the surface: `above` 0 and `aboveAuto` not set. Default 0; may be missing, and is not written when it is 0. |
 | `margin` | How far beyond the rectangle around the regions the area reaches. 0 or more. Default 0. Not used without regions. |
 | `pattern` | The shape of the tool's path, as for a pocket, but `raster` is the default and has no pass round the edge. |
 | `direction` | Which way `raster` passes run: `longer` (default; may be missing), along the longer side of the area; `x`, left and right; `y`, to and from the front. Rings take no direction. |
@@ -807,11 +807,11 @@ have their defaults.
 Without regions the area is the whole stock; with regions it is the upright rectangle
 around them, grown by `margin`. The tool's centre goes to the edge of the area, so it cuts
 half its diameter beyond it, unless `stop` says otherwise. The tool travels `safeHeight`
-above the standing wood, that is `safeHeight` + `above` over the surface. Where the list
+above the standing material, that is `safeHeight` + `above` over the surface. Where the list
 asks what stands where a facing cuts (`aboveAuto`, and a later facing's), its area is the
 rectangle grown by `stopPast` with `stop` `past`, and the rectangle itself otherwise; a
-facing with `stop` `inside` leaves wood in its corners and beyond its area, and is taken
-there to take down nothing that stands, so that a later facing starts above that wood.
+facing with `stop` `inside` leaves material in its corners and beyond its area, and is taken
+there to take down nothing that stands, so that a later facing starts above that material.
 
 A file without `stop` and `stopPast` is a facing on the edge, which is how every facing was
 cut before they came, and makes the same G-code.
@@ -823,7 +823,7 @@ cut before they came, and makes the same G-code.
 | `type` | `contour` |
 | `side` | `outside` (default): the tool runs its radius outside the regions, and inside their holes. `inside`: its radius inside the regions. `on`: its centre on the outlines. |
 | `depth` | How deep the cut goes, greater than 0 and less than the stock's thickness; or `null` (default) for right through the stock, `throughCut` past its bottom. |
-| `startDepth` | How deep the cut starts: the wood above it, where the tool runs, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth`, or than the stock's thickness in a cut right through. Default 0; may be missing, and is not written when it is 0. |
+| `startDepth` | How deep the cut starts: the material above it, where the tool runs, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth`, or than the stock's thickness in a cut right through. Default 0; may be missing, and is not written when it is 0. |
 | `tabs` | Leave tabs across the cut, on the outer outline of each region. Default false. Their size is in the step's `setup`; in a cut that is not through they are no thicker than half its depth. |
 | `tabsBy` | With `tabs`: `"spacing"` or `"hand"`, as for a flat inlay. Default `"spacing"`; not written then. Since version 12. |
 | `tabsAt` | With `tabs` and `tabsBy` `"hand"`: tabs put where they are wanted, a list of `{ "shape", "ring", "at" }`, as for a flat inlay. The places are on the outer outline or a hole (`ring`) of a closed shape of the step. A drawn contour cuts its shapes as one area: an outline inside another of its shapes, or a hole another of them fills, is not cut, and a tab there is not left. Default none; not written when empty. |
@@ -849,9 +849,9 @@ V-bit or rounded over with a corner-rounding bit.
 | Field | Meaning |
 |---|---|
 | `type` | `chamfer` |
-| `side` | `outside` (default): the wood outside the regions has been cut away, and the bit runs there. `inside`: the regions are pockets or openings, and the bit runs inside them. |
+| `side` | `outside` (default): the material outside the regions has been cut away, and the bit runs there. `inside`: the regions are pockets or openings, and the bit runs inside them. |
 | `width` | Width of the bevel seen from above. Greater than 0. Not used with a corner-rounding bit, which cuts its own radius. |
-| `startDepth` | How deep the edge lies below the surface, as the edge of an opening in a pocket's floor: the passes are those of an edge at the surface, that much lower. The wood above it is taken to be gone on both sides of the edge. 0 or more; the tip must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
+| `startDepth` | How deep the edge lies below the surface, as the edge of an opening in a pocket's floor: the passes are those of an edge at the surface, that much lower. The material above it is taken to be gone on both sides of the edge. 0 or more; the tip must stay above the bottom of the stock. Default 0; may be missing, and is not written when it is 0. |
 | `tipClearance` | How far beyond its tip flat a V-bit's axis is kept from the outline. 0 to 5. Default 0.2; may be missing, and is not written when it is 0.2. Not used with a corner-rounding bit. |
 | `toolId` | The V-bit or corner-rounding bit, or `null` when not chosen yet. Files written when a chamfer took a V-bit only have `vbitToolId` instead, which is read the same. |
 | `fromModel` | The chamfer takes its heights from the model: see "A step tied to the model" below. May be missing. |
@@ -879,7 +879,7 @@ When a G-code file is read back (to check it or to simulate it), numbers are rea
 | `type` | `drill` |
 | `depth` | How deep the hole goes, greater than 0, with its tip above the bottom of the stock; or `null` (default) for right through the stock: `throughCut` past its bottom and on by the length of the point, half the drill's diameter / tan(half its `tipAngle`), so that the hole is full width where it leaves the stock. |
 | `depthOf` | What `depth` is the depth of. `point` (default): the drill's point, so that the hole is full width a point's length less deep. `full_width`: the hole at its full width, so that the point ends a point's length deeper, which must still be in the stock. Nothing to a hole right through, or to an end mill. May be missing, and is not written when it is `point`. |
-| `startDepth` | How deep the holes start: the wood above, over each hole, is taken to be gone already, and the drill comes down fast to there. `depth` is still measured from the surface. 0 or more. A file is made only when it is less than the depth the tip ends at, or than the stock's thickness in a hole right through. Default 0; may be missing, and is not written when it is 0. |
+| `startDepth` | How deep the holes start: the material above, over each hole, is taken to be gone already, and the drill comes down fast to there. `depth` is still measured from the surface. 0 or more. A file is made only when it is less than the depth the tip ends at, or than the stock's thickness in a hole right through. Default 0; may be missing, and is not written when it is 0. |
 | `pause` | Whole seconds the tool waits out of the hole after each lift between two pecks, 0 to 30. Default 0; may be missing, and is not written when it is 0. |
 | `toolId` | The drill, or a flat end mill, which is plunged straight down and has no point; or `null` when not chosen yet. |
 | `fromModel` | The drilling takes its heights from the model: see "A step tied to the model" below. May be missing. |
@@ -887,7 +887,7 @@ When a G-code file is read back (to check it or to simulate it), numbers are rea
 A hole is at the centre of area of its region's outer outline, whatever the region's shape
 and size. The regions are not joined first as for other operations: two that overlap
 are two holes, and two with one centre are one. The holes are drilled nearest first,
-from the board's bottom-left corner. The drill goes down at the `plunge` of its cutting row, by the row's
+from the stock's bottom-left corner. The drill goes down at the `plunge` of its cutting row, by the row's
 `stepdown` at a time; between two such pecks it goes up at full speed to `plungeClearance`
 above where the holes start, waits there for `pause` seconds, written as `G4 S` and the
 seconds on a line of its own, and goes back to 0.5 mm above where it stopped. The row's
@@ -912,7 +912,7 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 
 | Field | Meaning |
 |---|---|
-| `leave` | Wood left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and so do a part's outline and a way through it, which go to the part's bottom; a chamfer, which shapes its edge whole, does not use it. Where a step asks for `leave` and some of its shapes are cut so, the build carries one note for the step, naming how much was asked for and those shapes, since nothing is left on them: wood is left there by a drawn shape with a depth of its own. Default 0; not written when 0. |
+| `leave` | Material left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and so do a part's outline and a way through it, which go to the part's bottom; a chamfer, which shapes its edge whole, does not use it. Where a step asks for `leave` and some of its shapes are cut so, the build carries one note for the step, naming how much was asked for and those shapes, since nothing is left on them: material is left there by a drawn shape with a depth of its own. Default 0; not written when 0. |
 | `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. With `levels` picked on the outline, only beside the edges where the picked levels open to the side run out to the outline, down to the lowest of those levels, and none where no picked level is open. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `levels` | Of a pocket on a part's outline: the levels it clears, by the outline's shape id, each the `key` of an area the outline keeps, at most 10000 to an outline, none blank or longer than 255 characters: `{ "13": ["area@15.00,0.00,-7.00"] }`. An outline without an entry has all its levels cleared. An entry with no keys is read as none, and never written. A key that no area of the outline has is a level lost, as a shape not in the model's new file is: it is cut by nothing, and the step says so; where none of an outline's picked levels is left, the outline has nothing to cut. A level picked without the level its `top` is the floor of is cut from the stock's surface, unless a step before it in the list, tied to the model and not suppressed, clears down to that floor; then from its `top`, as with all levels picked. Entries for shapes the step does not hold mean nothing. Not written when empty. |
 | `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
@@ -944,7 +944,7 @@ typed into it.
 
 A glue-up has no file, no tools and no regions; its `material` and `setup` mean nothing.
 What it says is its place among the steps: when the stock is taken through them in order,
-the steps after it find that wood on the stock. A version of the app from before glue-ups
+the steps after it find that material on the stock. A version of the app from before glue-ups
 refuses a file that has one.
 
 `task` for sawing a backer off: the backer of a glued-in plug sawn off, by hand.
@@ -1030,7 +1030,7 @@ text is Windows-1252 before AutoCAD 2007 (`AC1021`) and UTF-8 from it.
   the import tries larger gaps, 0.02 mm to 2 mm, and offers the smallest that closes
   them all, or failing that the one that closes most, with how many it closes; taken,
   the drawing is brought in again with that gap. This holds for SVG drawings too.
-- A DXF file has no page. The base board is the extent of the shapes and lines plus 5 mm on every
+- A DXF file has no page. The stock is the extent of the shapes and lines plus 5 mm on every
   side, with the drawing's origin at its bottom-left corner.
 - Layers are kept, under their names, in the order their first entities appear, the last
   on top; an entity that names no layer is on layer `0`. Lines are joined, and outlines

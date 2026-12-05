@@ -13,7 +13,7 @@ use super::{ring_area, Point, Region, Ring};
 /// Largest allowed gap between a true arc and the polyline that replaces it, in mm.
 pub const ARC_TOLERANCE: f64 = 0.005;
 
-/// A region smaller than this is rounding, not wood. mm².
+/// A region smaller than this is rounding, not material. mm².
 const SCRAP_AREA: f64 = 1e-6;
 
 /// Offsets `regions` by `delta` mm with round joins: positive grows, negative

@@ -3,7 +3,7 @@
 //!
 //! A file on its own is simulated on a fresh block. Here one block goes
 //! through every step: a step with a file cuts it as the step before left
-//! it, and a glue-up puts the wood of a plug or of inserts on it. That wood
+//! it, and a glue-up puts the material of a plug or of inserts on it. That material
 //! is then there for the steps that follow, to be faced off, cut into, or
 //! run into.
 
@@ -34,10 +34,10 @@ pub const DISPLAY_CELLS: usize = 600;
 /// which gives when the plug is pressed in.
 pub const PROUD: f64 = 0.25;
 
-/// Wood thinner than this, mm, is not there.
+/// Material thinner than this, mm, is not there.
 const SLIVER: f32 = 1e-4;
 
-/// The wood one glue-up put on the stock: a plug, or the inserts of one
+/// The material one glue-up put on the stock: a plug, or the inserts of one
 /// inlay. Kept over the cells of a window of the stock's grid.
 #[derive(Debug, Clone, PartialEq)]
 struct Body {
@@ -46,8 +46,8 @@ struct Body {
     y0: usize,
     w: usize,
     h: usize,
-    /// The wood's underside per cell of the window, in the stock's Z. NaN
-    /// where it has no wood.
+    /// The material's underside per cell of the window, in the stock's Z. NaN
+    /// where it has no material.
     under: Vec<f32>,
     /// The stock's surface under it when it was glued in.
     floor: Vec<f32>,
@@ -58,7 +58,7 @@ struct Body {
 pub struct Workpiece {
     /// Its top surface.
     pub map: HeightMap,
-    /// Whose wood the surface is in at each cell: 0 for the stock's own, or
+    /// Whose material the surface is in at each cell: 0 for the stock's own, or
     /// the number of a glue-up, counted from 1 in the order they were done.
     pub owner: Vec<u8>,
     /// Which kind of step has cut into a part at each cell:
@@ -83,7 +83,7 @@ impl Workpiece {
         }
     }
 
-    /// Puts wood on the stock: `under` and `top` per cell of the window
+    /// Puts material on the stock: `under` and `top` per cell of the window
     /// from cell (`x0`, `y0`), `w` cells wide; NaN in `under` where there is
     /// none.
     fn glue(&mut self, x0: usize, y0: usize, w: usize, under: Vec<f32>, top: &[f32]) {
@@ -110,8 +110,8 @@ impl Workpiece {
         });
     }
 
-    /// After a cut: finds whose wood the surface is now in. Where a cut went
-    /// right through glued-in wood, the surface is what lies under it.
+    /// After a cut: finds whose material the surface is now in. Where a cut went
+    /// right through glued-in material, the surface is what lies under it.
     fn settle(&mut self) {
         self.owner.fill(0);
         // From the last glue-up down: what was glued in later lies on top.
@@ -132,19 +132,19 @@ impl Workpiece {
         }
     }
 
-    /// Saws the wood of one glue-up off level, `leave` above the stock's
+    /// Saws the material of one glue-up off level, `leave` above the stock's
     /// surface: what it has above that is gone, and where all of it was
     /// above, as a backer is, the surface is what lay under it. Returns how
     /// far above the saw's level its top stood.
     fn saw(&mut self, body: usize, leave: f32) -> f32 {
-        let Some(wood) = self.bodies.get(body) else {
+        let Some(glued) = self.bodies.get(body) else {
             return 0.0;
         };
         let mut over = 0.0f32;
-        for j in 0..wood.h {
-            for i in 0..wood.w {
-                let (k, cell) = (j * wood.w + i, (wood.y0 + j) * self.map.nx + wood.x0 + i);
-                if wood.under[k].is_nan() || self.owner[cell] != body as u8 + 1 {
+        for j in 0..glued.h {
+            for i in 0..glued.w {
+                let (k, cell) = (j * glued.w + i, (glued.y0 + j) * self.map.nx + glued.x0 + i);
+                if glued.under[k].is_nan() || self.owner[cell] != body as u8 + 1 {
                     continue;
                 }
                 over = over.max(self.map.z[cell] - leave);
@@ -179,7 +179,7 @@ impl Workpiece {
     }
 
     /// The stock thinned for drawing: of each block of cells the deepest,
-    /// so that narrow cuts stay visible, with whose wood that cell is in.
+    /// so that narrow cuts stay visible, with whose material that cell is in.
     fn snapshot(&self, stride: usize) -> Snapshot {
         let (nx, ny) = (self.map.nx, self.map.ny);
         let (dx, dy) = (nx.div_ceil(stride), ny.div_ceil(stride));
@@ -202,17 +202,17 @@ impl Workpiece {
                 }
                 heights.push(lowest.0);
                 owners.push(lowest.1);
-                // Under glued-in wood: where its underside is, and the surface it was put on.
+                // Under glued-in material: where its underside is, and the surface it was put on.
                 let below = (lowest.1 > 0)
                     .then(|| &self.bodies[lowest.1 as usize - 1])
-                    .and_then(|wood| {
+                    .and_then(|glued| {
                         let (x, y) = (at % nx, at / nx);
-                        (x >= wood.x0
-                            && y >= wood.y0
-                            && x < wood.x0 + wood.w
-                            && y < wood.y0 + wood.h)
-                            .then(|| (y - wood.y0) * wood.w + x - wood.x0)
-                            .map(|k| (wood.under[k], wood.floor[k]))
+                        (x >= glued.x0
+                            && y >= glued.y0
+                            && x < glued.x0 + glued.w
+                            && y < glued.y0 + glued.h)
+                            .then(|| (y - glued.y0) * glued.w + x - glued.x0)
+                            .map(|k| (glued.under[k], glued.floor[k]))
                     })
                     .unwrap_or((f32::NAN, f32::NAN));
                 unders.push(below.0);
@@ -266,7 +266,7 @@ pub struct StepRun {
     pub warnings: Vec<String>,
     /// A glue-up: how the part sits.
     pub seat: Option<Seat>,
-    /// A facing that takes the wood above the surface from the list: the
+    /// A facing that takes the material above the surface from the list: the
     /// height it was given, as measured on the stock, mm.
     pub starts_above: Option<f64>,
     /// Left out: it has no file and leaves the stock as it was.
@@ -283,7 +283,7 @@ pub struct StepRun {
     pub cut_loose: Vec<Loose>,
     /// Minutes of its moves at a feed, as its stretch was run on the stock,
     /// and of those the minutes of moves that took nothing off it: through
-    /// wood that is gone already. None for a step whose stretch was not run:
+    /// material that is gone already. None for a step whose stretch was not run:
     /// done by hand, suppressed, or not made.
     pub feed_minutes: Option<f64>,
     pub air_minutes: Option<f64>,
@@ -353,10 +353,10 @@ pub struct ModelCheck {
     pub drawn: Option<Worst>,
     /// The step that cut it loose, right through all round, and where the
     /// piece lies and its area: the last of the list to do so. Nothing in the
-    /// list joins wood to a piece again, but for a glue-up into a pocket, so
+    /// list joins material to a piece again, but for a glue-up into a pocket, so
     /// it is loose at the end. None where no step cut it loose.
     pub cut_loose: Option<CutLoose>,
-    /// Where wood is left on its level faces at the end of the list.
+    /// Where material is left on its level faces at the end of the list.
     pub places: Places,
     /// How far each of its shapes in the drawing is cut at the end of the
     /// list, in the order of the drawing's regions: those of this part that
@@ -398,17 +398,17 @@ impl StepRun {
     }
 }
 
-/// A step whose moves at a feed run this many minutes or more through wood
+/// A step whose moves at a feed run this many minutes or more through material
 /// that is gone already, and that much of all its time at a feed or more
 /// (see [`AIR_SHARE`]), says so: its file goes over what an earlier step
 /// cleared. Less is what any pocket spends going round to where it cuts.
 pub const AIR_MINUTES: f64 = 5.0;
 
-/// The share of its time at a feed a step has to spend in wood that is gone
+/// The share of its time at a feed a step has to spend in material that is gone
 /// already, with [`AIR_MINUTES`], to say so.
 pub const AIR_SHARE: f64 = 0.6;
 
-/// What a step says whose moves go mostly through wood that is gone already:
+/// What a step says whose moves go mostly through material that is gone already:
 /// see [`AIR_MINUTES`]. A pocket that does not clear only what is left is
 /// told that it can.
 fn air_warning(step: &Step, feeding: sim::Feeding) -> Option<String> {
@@ -486,17 +486,17 @@ pub struct PartFile {
 pub struct Snapshot {
     /// Height per cell, row by row from Y = 0.
     pub heights: Vec<f32>,
-    /// Whose wood each cell is in: 0 for the stock's own, else the number
+    /// Whose material each cell is in: 0 for the stock's own, else the number
     /// of an entry of [`Timeline::glued`], counted from 1.
     pub owners: Vec<u8>,
-    /// Where a cell is in glued-in wood: the height of that wood's
+    /// Where a cell is in glued-in material: the height of that material's
     /// underside there. NaN elsewhere.
     pub unders: Vec<f32>,
-    /// And the surface that wood was put on, which shows where it stands
+    /// And the surface that material was put on, which shows where it stands
     /// off it. NaN elsewhere.
     pub floors: Vec<f32>,
     /// The difference from the parts checked, as `against::thinned` gives
-    /// it: per cell the worst of its block, positive for wood left and
+    /// it: per cell the worst of its block, positive for material left and
     /// negative for a cut into a part, NaN off the parts and where nothing
     /// is said. Empty where no part is checked.
     pub against: Vec<f32>,
@@ -505,7 +505,7 @@ pub struct Snapshot {
     pub against_kinds: Vec<u8>,
 }
 
-/// Two are the same when every cell is: "no wood here" is the same as itself.
+/// Two are the same when every cell is: "no material here" is the same as itself.
 impl PartialEq for Snapshot {
     fn eq(&self, other: &Self) -> bool {
         let same = |a: &[f32], b: &[f32]| {
@@ -1473,7 +1473,7 @@ impl Pass<'_> {
     }
 
     /// The file of one part cut from the stock, as it was built last time
-    /// or anew. A facing that takes the wood above the surface from the
+    /// or anew. A facing that takes the material above the surface from the
     /// list is given what stands on `on`, the stock as it is when the
     /// facing gets to it, and a pocket that clears only what is left that
     /// stock itself.
@@ -1571,7 +1571,7 @@ impl Pass<'_> {
         // The parts, in order. A facing that takes its height from the
         // stock needs the stock as the parts before it in this file leave
         // it: those are run on a copy, each from its own file, which cuts
-        // the same wood as its stretch of the joined one.
+        // the same material as its stretch of the joined one.
         let mut ahead: Option<Workpiece> = None;
         let mut parts: Vec<Rc<Result<Built, Vec<String>>>> = Vec::new();
         let mut starts_above: Vec<Option<f64>> = Vec::new();
@@ -1720,11 +1720,11 @@ impl Pass<'_> {
                         went.warnings
                             .extend(facing_start_warning(project, &self.stock, step));
                     }
-                    // The wood before the step, where it goes down to the
+                    // The material before the step, where it goes down to the
                     // stock's bottom: what it cuts free is looked for only then.
                     let bottom = project.base.thickness;
                     let before = sim::reaches_bottom(&segments, bottom)
-                        .then(|| self.stock.map.wood(bottom));
+                        .then(|| self.stock.map.material(bottom));
                     let feeding;
                     (went.problems, feeding) =
                         sim::simulate_segments_timed(&mut self.stock.map, &segments, &tools, thickness);
@@ -1738,7 +1738,7 @@ impl Pass<'_> {
                     went.warnings.extend(air_warning(step, feeding));
                     if let Some(before) = before {
                         let map = &self.stock.map;
-                        let (freed, found) = sim::cut_free_found(&before, &map.wood(bottom), map.nx, map.cell);
+                        let (freed, found) = sim::cut_free_found(&before, &map.material(bottom), map.nx, map.cell);
                         // Which of the pieces are parts checked: those that
                         // hold most of a part's cells.
                         let parts: Vec<sim::OfParts> = freed
@@ -1781,7 +1781,7 @@ impl Pass<'_> {
     }
 }
 
-/// For a facing that takes the wood above the surface from the list: the
+/// For a facing that takes the material above the surface from the list: the
 /// height its file is to start at, as it stands on the stock when the list
 /// gets to it. Takes the stock through the list for it, going on from what
 /// `cache` holds. `None` for any other step.
@@ -1830,7 +1830,7 @@ pub fn listed_part(project: &Project, step_id: &str, cache: &mut Cache) -> Optio
     })
 }
 
-/// For a facing: what there is to say when more wood stands where it cuts
+/// For a facing: what there is to say when more material stands where it cuts
 /// than it starts above.
 fn facing_start_warning(project: &Project, stock: &Workpiece, step: &Step) -> Option<String> {
     let (rect, above) = build::facing_start(project, &step.id)?;
@@ -1849,7 +1849,7 @@ fn facing_start_warning(project: &Project, stock: &Workpiece, step: &Step) -> Op
     };
     (top > start + PROUD).then(|| {
         format!(
-            "The wood stands {} the surface where this facing cuts, but its first pass starts {} it: the tool would go {} mm into the wood at once.",
+            "The material stands {} the surface where this facing cuts, but its first pass starts {} it: the tool would go {} mm into the material at once.",
             level(top),
             level(start),
             num(top - start)
@@ -1943,7 +1943,7 @@ fn seat_plug(stock: &mut Workpiece, plug: &Preview, intended: f64) -> Result<Sea
         .ok_or_else(off)?;
 
     // The plug's cut surface over each cell, in the plug's own terms: 0 at
-    // its face, negative where it was cut. NaN where it has no wood.
+    // its face, negative where it was cut. NaN where it has no material.
     let mut over = vec![f32::NAN; w * h];
     let mut seat = f64::NEG_INFINITY;
     for j in 0..h {
@@ -1956,7 +1956,7 @@ fn seat_plug(stock: &mut Workpiece, plug: &Preview, intended: f64) -> Result<Sea
             let Some(cut) = plug.map.interpolate(px, py) else {
                 continue;
             };
-            // Cut right through: there is no wood here.
+            // Cut right through: there is no material here.
             if cut <= -board.thickness + SLIVER as f64 {
                 continue;
             }
@@ -1980,7 +1980,7 @@ fn seat_plug(stock: &mut Workpiece, plug: &Preview, intended: f64) -> Result<Sea
 
 /// Puts loose inserts into the stock where they were drawn, each the way up
 /// it was cut, or turned over where it was cut mirrored, resting on the
-/// highest wood under it. Each stands as a plain block of its outline.
+/// highest material under it. Each stands as a plain block of its outline.
 fn seat_inserts(
     stock: &mut Workpiece,
     inserts: &Built,
@@ -2255,7 +2255,7 @@ mod tests {
             assert!(s.problems.is_empty(), "{:?}", s.problems);
         }
 
-        // Fresh, then the pocket: 2 mm deep inside the rectangle, in the stock's own wood.
+        // Fresh, then the pocket: 2 mm deep inside the rectangle, in the stock's own material.
         assert_eq!(at(&t, 0, 20.0, 15.0), (0.0, 0));
         assert_eq!(at(&t, 1, 20.0, 15.0), (-2.0, 0));
         assert_eq!(at(&t, 1, 2.0, 2.0), (0.0, 0));
@@ -2274,7 +2274,7 @@ mod tests {
             );
         }
 
-        // Faced off: flat at the surface, the plug's wood showing inside
+        // Faced off: flat at the surface, the plug's material showing inside
         // the shapes and the stock's own around them.
         for (x, y, owner) in [
             (20.0, 15.0, 1),
@@ -2304,7 +2304,7 @@ mod tests {
         assert!(t.steps[1].warnings.is_empty(), "{:?}", t.steps[1].warnings);
         let (z, owner) = at(&t, 2, 20.0, 15.0);
         assert!((z as f64 - seat.above).abs() < 1e-3 && owner == 1);
-        // Trimmed: the middle of the rectangle is the plug's wood, at the surface.
+        // Trimmed: the middle of the rectangle is the plug's material, at the surface.
         let (z, owner) = at(&t, 3, 20.0, 15.0);
         assert!(z.abs() < 0.02 && owner == 1, "{z} {owner}");
         assert_eq!(at(&t, 3, 2.0, 2.0).1, 0);
@@ -2345,7 +2345,7 @@ mod tests {
         let seat = t.steps[2].seat.unwrap();
         assert!(seat.proud > -0.02 && seat.proud < PROUD, "{seat:?}");
         assert!((seat.above - 3.0).abs() < PROUD, "{seat:?}");
-        // Trimmed: the plug's wood at the lower surface, the stock's around it.
+        // Trimmed: the plug's material at the lower surface, the stock's around it.
         let (z, owner) = at(&t, 4, 20.0, 15.0);
         assert!((z + 3.0).abs() < 0.02 && owner == 1, "{z} {owner}");
         let (z, owner) = at(&t, 4, 37.5, 30.0);
@@ -2392,7 +2392,7 @@ mod tests {
     }
 
     #[test]
-    fn a_facing_that_starts_below_the_surface_says_when_wood_stands_higher() {
+    fn a_facing_that_starts_below_the_surface_says_when_material_stands_higher() {
         let mut p = vcarve_project(true);
         p.base.thickness = 12.0;
         p.steps.push(glue_up());
@@ -2409,7 +2409,7 @@ mod tests {
         let t = timeline(&p).unwrap();
         let warnings = t.steps[2].warnings.join(" | ");
         assert!(
-            warnings.contains("starts 1 mm below it") && warnings.contains("into the wood at once"),
+            warnings.contains("starts 1 mm below it") && warnings.contains("into the material at once"),
             "{warnings}"
         );
         // It takes nothing off what stands above it, for the steps after it.
@@ -2770,7 +2770,7 @@ mod tests {
         p.steps.push(trim(0.5, 8.0));
         let t = timeline(&p).unwrap();
         assert!(
-            t.steps[2].warnings[0].contains("1.5 mm into the wood at once"),
+            t.steps[2].warnings[0].contains("1.5 mm into the material at once"),
             "{:?}",
             t.steps[2].warnings
         );
@@ -2789,7 +2789,7 @@ mod tests {
     /// The tester's and reviewer's case: a facing inside its area over a
     /// plug's blank leaves the blank in its corners and beyond it. Reasoned
     /// about without the stock, a later facing that takes its height from the
-    /// list starts no lower than that wood; on the stock it starts on it.
+    /// list starts no lower than that material; on the stock it starts on it.
     #[test]
     fn a_facing_inside_lowers_nothing_that_a_later_one_from_the_list_starts_below() {
         use crate::project::FacingStop;
@@ -2809,11 +2809,11 @@ mod tests {
             left = left.max(at(&t, 3, x, y).0);
         }
         assert!((left - 2.0).abs() < 0.02, "{left}");
-        assert!(listed >= left as f64 - 0.02, "starts {listed} below the wood left, {left}");
-        // On the stock, it starts on that wood, and says nothing of starting in it.
+        assert!(listed >= left as f64 - 0.02, "starts {listed} below the material left, {left}");
+        // On the stock, it starts on that material, and says nothing of starting in it.
         let went = &t.steps[3];
         assert!((went.starts_above.unwrap() - 2.0).abs() < 0.02, "{:?}", went.starts_above);
-        assert!(went.warnings.iter().all(|w| !w.contains("into the wood")), "{:?}", went.warnings);
+        assert!(went.warnings.iter().all(|w| !w.contains("into the material")), "{:?}", went.warnings);
         assert!(went.errors.is_empty() && went.problems.is_empty(), "{went:?}");
         // On the edge, the trim takes the blank down where it cuts, as before.
         let mut edge = p.clone();
@@ -2853,7 +2853,7 @@ mod tests {
                 }
             }
             // A facing typed in to start at the surface after it starts in
-            // the wood left: said, not hidden.
+            // the material left: said, not hidden.
             let mut low = p.clone();
             let mut second = trim(0.0, 8.0);
             second.id = "second".into();
@@ -2884,7 +2884,7 @@ mod tests {
         assert!(t.steps[2].errors.is_empty() && t.steps[2].problems.is_empty(), "{:?}", t.steps[2]);
 
         // A pocket in the floor of a facing of the whole stock, 1 mm deep:
-        // the wood above it is gone where it cuts, inside or past.
+        // the material above it is gone where it cuts, inside or past.
         for (stop, past) in [(FacingStop::Inside, 0.0), (FacingStop::Past, 2.0), (FacingStop::Edge, 0.0)] {
             let mut p = project();
             let mut face = trim_stopping(0.0, 0.0, stop, past);
@@ -2967,7 +2967,7 @@ mod tests {
         assert_eq!(at(&t, 3, 37.5, 30.0), (0.0, 0));
         let (z, owner) = at(&t, 3, 20.0, 15.0);
         assert!((z - 0.5).abs() < 1e-6 && owner == 1, "{z} {owner}");
-        // Faced: flush, from where the stock says the wood stands.
+        // Faced: flush, from where the stock says the material stands.
         assert!((t.steps[3].starts_above.unwrap() - 0.5).abs() < 0.011);
         let (z, owner) = at(&t, 4, 20.0, 15.0);
         assert!(z.abs() < 0.02 && owner == 1, "{z} {owner}");
@@ -2989,7 +2989,7 @@ mod tests {
     }
 
     #[test]
-    fn a_facing_starts_where_the_wood_stands_on_the_stock() {
+    fn a_facing_starts_where_the_material_stands_on_the_stock() {
         // Glued in before its pocket is cut, the plug lies on the surface:
         // 4 mm up, where the inlay's numbers say 2.
         let mut p = backer_project();
@@ -3005,7 +3005,7 @@ mod tests {
         assert!(went.warnings.is_empty(), "{:?}", went.warnings);
         assert!(at(&t, 2, 20.0, 15.0).0.abs() < 0.02);
 
-        // In one file with a facing before it, it starts where that one left the wood.
+        // In one file with a facing before it, it starts where that one left the material.
         let mut p = backer_project();
         p.steps.push(glue_up());
         if let Task::Facing { depth, .. } = &mut p.steps.last_mut().unwrap().task {
@@ -3146,7 +3146,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pocket_cut_through_a_plug_ends_in_the_wood_under_it() {
+    fn a_pocket_cut_through_a_plug_ends_in_the_material_under_it() {
         // A second inlay's worth: a plain pocket deeper than the plug goes in.
         let mut p = backer_project();
         p.steps.push(glue_up());
@@ -3294,7 +3294,7 @@ mod tests {
     }
 
     /// The test board with its rectangle drawn from (5, 5) to (55, 35),
-    /// larger than the wood round it, and these steps.
+    /// larger than the material round it, and these steps.
     fn large_part(steps: Vec<Step>) -> Project {
         let mut p = board(steps, &[]);
         p.design.as_mut().unwrap().regions[0].outer =
@@ -3303,7 +3303,7 @@ mod tests {
     }
 
     #[test]
-    fn a_part_larger_than_the_wood_round_it_is_what_is_cut_free() {
+    fn a_part_larger_than_the_material_round_it_is_what_is_cut_free() {
         let p = large_part(vec![through("c", vec![0], Side::Outside, false)]);
         let said = cut_free_of(&timeline(&p).unwrap())[0].clone().expect("the part is cut free");
         assert!(said.starts_with("One piece is cut free, "), "{said}");
@@ -3731,7 +3731,7 @@ mod tests {
         let block = &t.models[0];
         assert_eq!(block.unchecked, None);
         assert!(block.cells > 0);
-        let left = block.end.left.expect("wood left over the floor");
+        let left = block.end.left.expect("material left over the floor");
         assert!((left.most - 4.0).abs() < 1e-5, "{left:?}");
         // The floor less a cell along each wall, where the walls are of the nine.
         assert!((left.area - 19.9 * 13.9).abs() < 1.0, "{left:?}");
@@ -3739,7 +3739,7 @@ mod tests {
         near_at(&left, [25.0, 20.0], 0.051);
         assert_eq!(block.end.left_sloped, None);
         assert_eq!(block.end.cut_into, None);
-        // The fresh stock's snapshot: wood left over the pocket, on a level face.
+        // The fresh stock's snapshot: material left over the pocket, on a level face.
         let fresh = &t.snapshots[0];
         let (ix, iy) = ((25.0 / t.cell) as usize, (20.0 / t.cell) as usize);
         let k = iy * t.nx + ix;
@@ -3758,7 +3758,7 @@ mod tests {
         assert!(cut_into_said(&t.steps[0]).is_empty(), "{:?}", t.steps[0].warnings);
         let end = t.models[0].end;
         assert_eq!(end.cut_into, None);
-        let corners = end.left.expect("wood in the corners");
+        let corners = end.left.expect("material in the corners");
         assert!((corners.most - 4.0).abs() < 1e-5, "{corners:?}");
         // Four corners of a 3.175 mm bit: some 2.2 mm² at most.
         assert!(corners.area > 0.1 && corners.area < 2.5, "{corners:?}");
@@ -3771,7 +3771,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pocket_a_millimetre_off_cuts_into_one_wall_and_leaves_wood_along_the_other() {
+    fn a_pocket_a_millimetre_off_cuts_into_one_wall_and_leaves_material_along_the_other() {
         let t = checked(&on_block(vec![tied_pocket("off", 21, 0.0)]));
         let went = &t.steps[0];
         let cut = went.against[0].cut_into.expect("cut into the right wall");
@@ -3781,7 +3781,7 @@ mod tests {
         assert!(cut.area > 0.85 * 14.0 && cut.area < 14.5, "{cut:?}");
         let end = t.models[0].end;
         assert_eq!(end.cut_into, Some(cut));
-        let left = end.left.expect("wood left along the left wall");
+        let left = end.left.expect("material left along the left wall");
         assert!((left.most - 4.0).abs() < 1e-5);
         assert!(left.at[0] > 15.0 && left.at[0] < 16.0, "{left:?}");
         assert!(left.area > 0.85 * 14.0 && left.area < 14.5, "{left:?}");
@@ -3932,7 +3932,7 @@ mod tests {
     }
 
     #[test]
-    fn wood_left_above_a_floor_is_said_from_the_smallest_difference_set() {
+    fn material_left_above_a_floor_is_said_from_the_smallest_difference_set() {
         let mut p = on_block(vec![tied_pocket("tied", 20, 0.2)]);
         let left = checked(&p).models[0].end.left.expect("left on the floor");
         assert!((left.most - 4.0).abs() < 1e-5, "the corners: {left:?}");
@@ -4192,11 +4192,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sloped_face_has_its_wood_left_apart_and_its_bit() {
+    fn a_sloped_face_has_its_material_left_apart_and_its_bit() {
         use crate::model::fixtures::pocket_with_fillet;
         let p = on_block(vec![]);
         let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, pocket_with_fillet())]))).unwrap();
-        let sloped = t.models[0].end.left_sloped.expect("wood over the slope");
+        let sloped = t.models[0].end.left_sloped.expect("material over the slope");
         assert!(sloped.most > 1.9 && sloped.most <= 4.0, "{sloped:?}");
         assert!(sloped.at[0] > 15.0 && sloped.at[0] < 35.0, "{sloped:?}");
         let (d, bits) = thin_at(&t, 0, 16.0, 20.0);
@@ -4420,7 +4420,7 @@ mod tests {
         let wall = outline.wall.clone().unwrap();
         assert_eq!(wall.places, tabs, "{wall:?}");
         assert!(wall.held > 0.0 && wall.held < wall.length && (wall.length - 140.0).abs() < 5.0, "{wall:?}");
-        // No wood is counted for the waste round the part: the one place is the pocket's floor.
+        // No material is counted for the waste round the part: the one place is the pocket's floor.
         assert_eq!(t.models[0].places.count, 1, "{:?}", t.models[0].places);
         // Without tabs, free.
         let p = with_shapes(
@@ -4489,7 +4489,7 @@ mod tests {
                             angle: None,
                             tip: None,
                         }),
-                        // Its wood begins at the counterbore's floor.
+                        // Its material begins at the counterbore's floor.
                         top: Some(7.0),
                         ..shape_at(56, [0.0; 4], 2.0).feature.unwrap()
                     }),
@@ -4511,15 +4511,15 @@ mod tests {
     }
 
     #[test]
-    fn a_floor_with_a_fillet_is_cut_with_the_fillets_wood_apart() {
+    fn a_floor_with_a_fillet_is_cut_with_the_fillets_material_apart() {
         use crate::model::fixtures::pocket_with_fillet;
         let p = with_shapes(vec![tied_pocket("floor", 57, 0.0)], vec![shape_at(57, [17.0, 15.0, 33.0, 25.0], 6.0)]);
         let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, pocket_with_fillet())]))).unwrap();
         let floor = shape_of(&t, 57);
         assert_eq!(floor.verdict, against::Verdict::Cut, "{floor:?}");
-        let sloped = t.models[0].end.left_sloped.expect("the fillet's wood");
+        let sloped = t.models[0].end.left_sloped.expect("the fillet's material");
         assert!(sloped.most > 1.0, "{sloped:?}");
-        // Its wood is not among the places.
+        // Its material is not among the places.
         assert!(t.models[0].places.largest.iter().all(|place| place.at[0] > 17.0 && place.at[0] < 33.0), "{:?}", t.models[0].places);
     }
 
@@ -5344,7 +5344,7 @@ mod tests {
 
 
 /// A pocket that clears only what is left, and what a step says that spends
-/// its time where the wood is gone already.
+/// its time where the material is gone already.
 #[cfg(test)]
 mod rest {
     use super::*;
@@ -5424,7 +5424,7 @@ mod rest {
             .collect()
     }
 
-    /// The wood a step took off the stock, mm³, from the snapshots.
+    /// The material a step took off the stock, mm³, from the snapshots.
     fn removed(t: &Timeline, k: usize) -> f64 {
         let (a, b) = (&t.snapshots[k], &t.snapshots[k + 1]);
         a.heights.iter().zip(&b.heights).map(|(x, y)| (x - y).max(0.0) as f64).sum::<f64>() * t.cell * t.cell
@@ -5463,12 +5463,12 @@ mod rest {
         );
         // Several times what the fine tool takes as the second of one pocket,
         assert!(fine > 4.0 * second, "{fine} against {second}");
-        // for a small part of the wood the wide step took.
+        // for a small part of the material the wide step took.
         assert!(removed(&t, 1) < 0.05 * removed(&t, 0), "{} against {}", removed(&t, 1), removed(&t, 0));
     }
 
     #[test]
-    fn a_step_that_runs_mostly_where_the_wood_is_gone_says_so_and_names_the_setting() {
+    fn a_step_that_runs_mostly_where_the_material_is_gone_says_so_and_names_the_setting() {
         let t = timeline(&wide_then_fine(false)).unwrap();
         let went = &t.steps[1];
         let (feed, air) = (went.feed_minutes.unwrap(), went.air_minutes.unwrap());
@@ -5483,7 +5483,7 @@ mod rest {
                 num(feed)
             )
         );
-        // The wide step cut wood nearly all the way, and says nothing.
+        // The wide step cut material nearly all the way, and says nothing.
         let wide = &t.steps[0];
         assert!(wide.air_minutes.unwrap() < 0.2 * wide.feed_minutes.unwrap(), "{wide:?}");
         assert!(air_said(wide).is_none());
@@ -5717,7 +5717,7 @@ mod rest {
     }
 
     #[test]
-    fn it_says_how_thin_the_wood_is_that_it_does_not_see() {
+    fn it_says_how_thin_the_material_is_that_it_does_not_see() {
         // The test board's grid is of 0.05 mm cells.
         let t = timeline(&wide_then_fine(true)).unwrap();
         let said = "Material thinner than 0.1 mm along a wall an earlier step cut is not seen, and is left.";
@@ -5875,7 +5875,7 @@ mod rest {
     }
 
     #[test]
-    fn tied_to_the_model_with_wood_left_on_the_floors_it_counts_that_wood_as_gone() {
+    fn tied_to_the_model_with_material_left_on_the_floors_it_counts_that_material_as_gone() {
         // "m-pocket" leaves 0.5 mm above each floor; the same step again, set
         // to what is left, finds nothing it can reach.
         let text = include_str!("../tests/fixtures/project-v12-levels.json");
@@ -5925,7 +5925,7 @@ mod rest {
             for ix in 0..after.nx {
                 let [x, y] = after.centre(ix, iy);
                 if (18.55..=21.45).contains(&x) && (25.0..=32.45).contains(&y) {
-                    assert!(after.at(ix, iy) < -1.98, "wood at {x} {y}: {}", after.at(ix, iy));
+                    assert!(after.at(ix, iy) < -1.98, "material at {x} {y}: {}", after.at(ix, iy));
                 }
             }
         }
@@ -5938,7 +5938,7 @@ mod rest {
         let first = timeline_with(&p, &mut cache, None).unwrap();
         let corners = built(&first, 1).stats.minutes;
         // The wide step shallower: nothing is at the floor, and all of it is
-        // cleared, from where the wood stands.
+        // cleared, from where the material stands.
         if let Task::Pocket { depth, .. } = &mut p.steps[0].task {
             *depth = 1.0;
         }
@@ -6000,7 +6000,7 @@ mod rest {
     }
 
     #[test]
-    fn it_starts_on_the_highest_wood_left_over_its_shapes() {
+    fn it_starts_on_the_highest_material_left_over_its_shapes() {
         // Faced 1 mm down first: the passes above that would go through air.
         let mut p = board();
         p.steps = vec![faced(1.0), pocket("fine", &["t-fine"], true)];
@@ -6014,7 +6014,7 @@ mod rest {
         let own = build::build_pocket(&plain, "fine").unwrap();
         assert!((first_pass(&own) + 0.5).abs() < 1e-6, "{}", first_pass(&own));
         assert!(file.stats.minutes < 0.6 * own.stats.minutes, "{} against {}", file.stats.minutes, own.stats.minutes);
-        // By itself it is simulated with the wood above its start gone where
+        // By itself it is simulated with the material above its start gone where
         // its tool goes,
         let preview = build::preview_built(file.clone());
         assert!(preview.problems.is_empty(), "{:?}", preview.problems);
@@ -6160,7 +6160,7 @@ mod rest {
             let z = preview.map.sample(x, y).unwrap();
             assert!(z < -1.98, "{z} at {x} {y}");
         }
-        // Outside it, the wood stands.
+        // Outside it, the material stands.
         assert_eq!(preview.map.sample(20.0, 30.0), Some(0.0));
         // Exported alone, it is the file it is in the list.
         let alone = export(&p, &["fine".to_string()], &mut cache).unwrap();
@@ -6168,7 +6168,7 @@ mod rest {
     }
 
     #[test]
-    fn a_pocket_tied_to_the_model_set_to_what_is_left_goes_only_where_wood_stands() {
+    fn a_pocket_tied_to_the_model_set_to_what_is_left_goes_only_where_material_stands() {
         // The shape "m-lost" pockets is pocketed by "m-pocket" before it, to
         // the same depths, band by band from the model.
         let text = include_str!("../tests/fixtures/project-v12-levels.json");

@@ -91,7 +91,7 @@ function distanceToRing(p: Point, ring: Ring): number {
   return best;
 }
 
-/** How far inside a shape's wood a point has to be before it counts as inside, mm. */
+/** How far inside a shape's material a point has to be before it counts as inside, mm. */
 const INSIDE = 0.01;
 
 /** True when the point lies in the shape's area, clear of its edges. */
@@ -231,7 +231,7 @@ function closeHoles(design: Design, chosen: Set<number>): Design {
   };
 }
 
-/** True when `shape` lies wholly in the wood of `around` and swallows none of its holes: where a hole would be cut for it. */
+/** True when `shape` lies wholly in the material of `around` and swallows none of its holes: where a hole would be cut for it. */
 function fitsIn(shape: DesignRegion, around: DesignRegion): boolean {
   const box = ringBox(shape.outer);
   const b = ringBox(around.outer);
@@ -278,7 +278,7 @@ function openHoles(design: Design, moved: number[], chosen: Set<number>, into?: 
     for (const around of regions) {
       if (around.open || fixed(around) || chosen.has(around.id) || on(around) !== on(shape) || (into && !into.has(around.id))) continue;
       if (over?.get(id)?.has(around.id)) continue;
-      // Every point of the outline in the other's wood, and none of the
+      // Every point of the outline in the other's material, and none of the
       // other's holes swallowed.
       if (!fitsIn(shape, around)) continue;
       if (!best || Math.abs(signedArea(around.outer)) < Math.abs(signedArea(best.outer))) best = around;

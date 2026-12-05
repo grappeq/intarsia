@@ -18,7 +18,7 @@ import { Grip, useSortable } from "./sortable";
  * it, after which the focus is put back where it came from. A press on an
  * element that matches `also` counts as inside.
  */
-export function useDismiss(inside: RefObject<HTMLElement | null>, open: boolean, close: (byKey: boolean) => void, also?: string) {
+export function useDismiss(inside: RefObject<HTMLElement | null>, open: boolean, close: (byKey: boolean) => void, also?: string, keepOnBlur?: boolean) {
   const closeNow = useRef(close);
   closeNow.current = close;
   useEffect(() => {
@@ -35,7 +35,7 @@ export function useDismiss(inside: RefObject<HTMLElement | null>, open: boolean,
     const away = () => closeNow.current(false);
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("blur", away);
+    if (!keepOnBlur) window.addEventListener("blur", away);
     window.addEventListener("resize", away);
     return () => {
       window.removeEventListener("pointerdown", onDown, true);
@@ -43,7 +43,7 @@ export function useDismiss(inside: RefObject<HTMLElement | null>, open: boolean,
       window.removeEventListener("blur", away);
       window.removeEventListener("resize", away);
     };
-  }, [inside, open, also]);
+  }, [inside, open, also, keepOnBlur]);
 }
 
 /** Puts the keyboard's focus on an element once the page has been drawn again. */

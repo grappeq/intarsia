@@ -6,26 +6,17 @@ import { dimensionMarks, edgeMarks, pathReach, surfaceHit, type Mark, type Vec3 
 import { DEFAULT_ORIGIN, originPoint, type Origin } from "../state/origin";
 import { isHole, openSurface } from "./holes";
 import type { Shown } from "../model/shown";
-import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
+import { rapidColor, toolColor } from "./pathColours";
+import { PART_COLOUR, PART_COLOUR_COMPARING, partVisible, againstColour, againstColours, againstText, cellAt, displayStep, legendEntries, legendRamp, legendScale, saidSmallest, thinAgainst, type AgainstMap } from "./against";
 
 
 /** The farthest a finger may move between landing and lifting, px, for it to be a tap. */
 const TAP = 6;
 
-/** The wood's colour when none is given. */
-const WOOD = "#dcbd8e";
-
 /** Numbers per straight piece of the tool path: x0 y0 z0 x1 y1 z1 rapid tool line. */
 const PIECE = 9;
-/** Colours of the cutting moves, by the order the tools are loaded. Chosen to stand out from wood. */
-const TOOL_COLORS = ["#1f6f8b", "#7a3fb0", "#1d8a4c", "#c2188b"];
-const RAPID_COLOR = "#c0392b";
 /** Moves above this height are drawn at it: the descent from the tool-change height would dwarf the model. */
 const CEILING = 15;
-
-function toolColor(index: number): string {
-  return TOOL_COLORS[index % TOOL_COLORS.length];
-}
 
 /** The tool path as drawn: one set of lines per tool, one for the rapids, and a marker for the tool. */
 interface PathView {
@@ -51,13 +42,13 @@ interface Props {
   preview: PocketPreview;
   /** Thickness of the stock, mm, for drawing its sides. */
   thickness: number;
-  /** The colour of the wood, as #rrggbb. */
-  color?: string;
-  /** Whose wood each cell is in: 0 for the board's own, else an index into `colors`. Without it the board is one wood. */
+  /** The colour of the stock, as #rrggbb (`stockColor`), or of the plug's blank. */
+  color: string;
+  /** Whose each cell is: 0 for the stock's own, else an index into `colors` (an inlay glued in). Without it the stock is all its own. */
   owners?: Uint8Array;
   /**
-   * With `owners`, for the cells that are in glued-in wood: the height of that wood's underside, and of the surface it was put on. The wood is then
-   * drawn as a body of its own, standing off the board where it does.
+   * With `owners`, for the cells of a glued-in inlay: the height of its underside, and of the surface it was put on. The inlay is then
+   * drawn as a body of its own, standing off the stock where it does.
    */
   below?: { unders: Float32Array; floors: Float32Array };
   /** The colours `owners` points into, as #rrggbb. */
@@ -67,13 +58,13 @@ interface Props {
   /** The cell size the heights were simulated at, when they were thinned before they got here. */
   simulatedCell?: number;
   /**
-   * The parts of the 3D models that lie in this stock, to be seen through the wood: what is to come out of it. The same list for
+   * The parts of the 3D models that lie in this stock, to be seen through it: what is to come out of it. The same list for
    * as long as nothing of it changes (`useShownParts`), since the view is made anew when it does.
    */
   parts?: Shown[];
   /**
    * The tick box "Against the model", shown where the stock was held against parts: whether it is ticked, and what it is set to.
-   * Without `onAgainst` there is no tick box and the wood is drawn as it is.
+   * Without `onAgainst` there is no tick box and the stock is drawn as it is.
    */
   againstOn?: boolean;
   onAgainst?: (on: boolean) => void;
@@ -86,12 +77,12 @@ interface Props {
 }
 
 /** The simulated stock in 3D, with the tool path as an optional overlay. */
-export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN }: Props) {
+export function Viewer3D({ preview, thickness, color, owners, below, colors, keepCamera, simulatedCell, parts, againstOn = false, onAgainst, difference, differenceKinds, smallest, origin = DEFAULT_ORIGIN }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const pathView = useRef<PathView | null>(null);
   const stockGroup = useRef<THREE.Group | null>(null);
   const modelGroup = useRef<THREE.Group | null>(null);
-  // Whether the part is seen through the wood: as chosen, and by default not while the difference is in colour, which it dulls.
+  // Whether the part is seen through the stock: as chosen, and by default not while the difference is in colour, which it dulls.
   const [chosenModel, setShowModel] = useState<boolean | null>(null);
   const showModel = partVisible(chosenModel, againstOn && onAgainst !== undefined);
   // Read when the view is set up, which may be after the tick box was changed.
@@ -104,7 +95,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
   // Read by the pointer handler, which outlives a change of the tick box.
   const dimensionsOn = useRef(false);
   const [showPath, setShowPath] = useState(true);
-  const [hideBoard, setHideBoard] = useState(false);
+  const [hideStock, setHideStock] = useState(false);
   const [showRapids, setShowRapids] = useState(true);
   // How many moves of the file are drawn; null for all of them.
   const [upTo, setUpTo] = useState<number | null>(null);
@@ -131,9 +122,9 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     return numbers.map((number, index) => ({
       number,
       name: preview.built.stats.perTool.find((t) => t.number === number)?.name ?? "",
-      color: toolColor(index),
+      color: toolColor(index, color),
     }));
-  }, [preview]);
+  }, [preview, color]);
 
   useEffect(() => {
     const el = host.current;
@@ -185,8 +176,8 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     const stock = buildStock(preview, thickness, color, owners, colors, below, against ?? undefined, least);
     scene.add(stock);
     stockGroup.current = stock;
-    // The parts of the 3D models, where they lie in the stock: drawn over the wood whatever is in front of them, as something
-    // seen through it, since the wood itself is not. Here z is 0 at the stock's top; a part's place is counted up from the
+    // The parts of the 3D models, where they lie in the stock: drawn over the stock whatever is in front of them, as something
+    // seen through it, since the stock itself is not. Here z is 0 at the stock's top; a part's place is counted up from the
     // stock's bottom.
     const model = new THREE.Group();
     for (const part of parts ?? []) {
@@ -201,7 +192,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
     model.visible = modelOn.current;
     scene.add(model);
     modelGroup.current = model;
-    const path = buildPath(preview, reach);
+    const path = buildPath(preview, reach, color);
     path.group.visible = false;
     scene.add(path.group);
     pathView.current = path;
@@ -386,11 +377,11 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
         path.marker.position.set(preview.path[i + 3], preview.path[i + 4], Math.min(preview.path[i + 5], CEILING));
       }
     }
-    if (stockGroup.current) stockGroup.current.visible = !(showPath && hideBoard);
+    if (stockGroup.current) stockGroup.current.visible = !(showPath && hideStock);
     // With the path and the dimensions both shown: how close the moves drawn cut to each edge.
     edges.current(showPath && showDimensions ? edgeMarks(preview.built.stock, pathReach(preview.path, preview.built.stats.perTool, shownMoves)) : []);
     redraw.current();
-  }, [showPath, showDimensions, hideBoard, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera]);
+  }, [showPath, showDimensions, hideStock, showRapids, shownMoves, count, preview, thickness, color, owners, below, colors, keepCamera]);
 
   useEffect(() => {
     dimensionsOn.current = showDimensions;
@@ -430,7 +421,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
         )}
         {onAgainst && againstOn && against && (
           <ul className="path-legend against-legend" aria-label="Colours of the difference from the part">
-            {legendEntries().map((entry) => (
+            {legendEntries(color).map((entry) => (
               <li key={entry.kind}>
                 <span className="swatch" style={{ background: entry.colour }} />
                 {entry.label}
@@ -445,7 +436,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
         {showPath && (
           <>
             <label className="check">
-              <input type="checkbox" checked={hideBoard} onChange={(e) => setHideBoard(e.target.checked)} />
+              <input type="checkbox" checked={hideStock} onChange={(e) => setHideStock(e.target.checked)} />
               Hide the stock
             </label>
             <label className="check">
@@ -460,7 +451,7 @@ export function Viewer3D({ preview, thickness, color = WOOD, owners, below, colo
               ))}
               {showRapids && (
                 <li>
-                  <span className="swatch" style={{ background: RAPID_COLOR }} />
+                  <span className="swatch" style={{ background: rapidColor(color) }} />
                   In the air
                 </li>
               )}
@@ -523,7 +514,7 @@ const AXIS_COLORS ={ x: "#c0392b", y: "#1d8a4c", z: "#2f5fd0" } as const;
 
 /**
  * The dimension lines of the part and the axes at the work origin. Drawn over
- * everything else, so that the wood never hides them.
+ * everything else, so that the stock never hides them.
  */
 function buildDimensions(preview: PocketPreview, reach: number, ink: string, origin: Origin, thickness: number): DimensionView {
   const { marks, outlines } = dimensionMarks(preview.built);
@@ -563,8 +554,8 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string, ori
   group.add(lines);
 
   // The work origin: a point of the board, on its top face or on the bed under it. The directions of X, Y and Z never turn.
-  const { width: boardWidth, height: boardHeight } = preview.built.stock;
-  const [ox, oy, oz] = originPoint(origin, boardWidth, boardHeight, thickness);
+  const { width: stockWidth, height: stockHeight } = preview.built.stock;
+  const [ox, oy, oz] = originPoint(origin, stockWidth, stockHeight, thickness);
   const at = new THREE.Vector3(ox, oy, oz);
   const length = reach * 0.16;
   const axes: [keyof typeof AXIS_COLORS, Vec3][] = [
@@ -590,7 +581,7 @@ function buildDimensions(preview: PocketPreview, reach: number, ink: string, ori
   return { group, labels };
 }
 
-/** The cut surface plus the four sides of the board. With `against`, the wood is coloured by the difference from the parts (`againstColour`). */
+/** The cut surface plus the four sides of the stock. With `against`, the stock is coloured by the difference from the parts (`againstColour`), in the colours for `color`. */
 function buildStock(
   preview: PocketPreview,
   thickness: number,
@@ -604,9 +595,9 @@ function buildStock(
   // Cut surfaces are drawn darker the deeper they lie; the sides a shade darker than the top.
   const top = new THREE.Color(color);
   const side = top.clone().multiplyScalar(0.82);
-  // Each wood, and the same wood deep in a cut.
-  const woods = (palette && palette.length > 0 ? palette : [color]).map((c, i) => (i === 0 ? top : new THREE.Color(c)));
-  const deeps = woods.map((w) => w.clone().multiplyScalar(0.45));
+  // The stock's colour and each inlay's, and the same deep in a cut.
+  const tones = (palette && palette.length > 0 ? palette : [color]).map((c, i) => (i === 0 ? top : new THREE.Color(c)));
+  const deeps = tones.map((w) => w.clone().multiplyScalar(0.45));
   const { nx, ny, cell, heights } = preview;
   const step = displayStep(nx, ny);
   const dx = Math.ceil(nx / step);
@@ -614,8 +605,8 @@ function buildStock(
 
   // When thinning, keep the deepest cell of each block so narrow cuts stay visible.
   const z = new Float32Array(dx * dy);
-  const wood = new Uint8Array(dx * dy);
-  // Under glued-in wood: its underside, and the surface it was put on.
+  const whose = new Uint8Array(dx * dy);
+  // Under a glued-in inlay: its underside, and the surface it was put on.
   const under = new Float32Array(dx * dy).fill(NaN);
   const floor = new Float32Array(dx * dy).fill(NaN);
   let lowest = 0;
@@ -627,7 +618,7 @@ function buildStock(
           const h = heights[jj * nx + ii];
           if (h < min) {
             min = h;
-            if (owners) wood[j * dx + i] = owners[jj * nx + ii] < woods.length ? owners[jj * nx + ii] : 0;
+            if (owners) whose[j * dx + i] = owners[jj * nx + ii] < tones.length ? owners[jj * nx + ii] : 0;
             if (below) {
               under[j * dx + i] = below.unders[jj * nx + ii];
               floor[j * dx + i] = below.floors[jj * nx + ii];
@@ -638,9 +629,9 @@ function buildStock(
       z[j * dx + i] = min;
     }
   }
-  const bodies = below !== undefined && wood.some((w) => w > 0);
-  // With glued-in wood drawn as bodies of its own, the board is what lies under it.
-  const lifted = (k: number) => bodies && wood[k] > 0 && !Number.isNaN(floor[k]);
+  const bodies = below !== undefined && whose.some((w) => w > 0);
+  // With glued-in inlays drawn as bodies of their own, the stock is what lies under them.
+  const lifted = (k: number) => bodies && whose[k] > 0 && !Number.isNaN(floor[k]);
   const board = (k: number) => (lifted(k) ? floor[k] : z[k]);
   // Where the board is cut right through, nothing of it is drawn.
   const hole = new Uint8Array(dx * dy);
@@ -656,16 +647,18 @@ function buildStock(
   const colors = new Float32Array(dx * dy * 3);
   const colour = new THREE.Color();
   const blend = new THREE.Color();
+  // The colours of the differences on this stock, taken once and not for each vertex.
+  const differenceColours = againstColours(color);
   for (let j = 0; j < dy; j++) {
     for (let i = 0; i < dx; i++) {
       const k = j * dx + i;
       const height = board(k);
-      const of = lifted(k) ? 0 : wood[k];
+      const of = lifted(k) ? 0 : whose[k];
       positions.set([xAt(i), yAt(j), height], k * 3);
-      colour.copy(woods[of]).lerp(deeps[of], lowest < 0 && height < 0 ? Math.min(1, height / lowest) * 0.85 : 0);
-      // Where the wood differs from a part, the colour of the difference is laid over it; elsewhere it is as it was.
-      // Not under glued-in wood drawn as a body: the difference is of its top, which is coloured there.
-      const said = against && against.dx === dx && against.dy === dy && !lifted(k) ? againstColour(against.diff[k], against.bits[k], smallest) : null;
+      colour.copy(tones[of]).lerp(deeps[of], lowest < 0 && height < 0 ? Math.min(1, height / lowest) * 0.85 : 0);
+      // Where the stock differs from a part, the colour of the difference is laid over it; elsewhere it is as it was.
+      // Not under a glued-in inlay drawn as a body: the difference is of its top, which is coloured there.
+      const said = against && against.dx === dx && against.dy === dy && !lifted(k) ? againstColour(against.diff[k], against.bits[k], smallest, differenceColours) : null;
       if (said) colour.lerp(blend.set(said.colour), said.mix);
       colors.set([colour.r, colour.g, colour.b], k * 3);
     }
@@ -715,12 +708,12 @@ function buildStock(
   const sideMaterial = new THREE.MeshStandardMaterial({ color: side, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, ...behind });
   group.add(new THREE.Mesh(sides, sideMaterial));
   if (rims.length > 0) group.add(new THREE.Mesh(walls, sideMaterial));
-  if (bodies) group.add(buildBodies({ dx, dy, z, wood, under, lowest, xAt, yAt, woods, deeps, behind, against: against && against.dx === dx && against.dy === dy ? against : undefined, smallest }));
+  if (bodies) group.add(buildBodies({ dx, dy, z, whose, under, lowest, xAt, yAt, tones, deeps, behind, against: against && against.dx === dx && against.dy === dy ? against : undefined, smallest, stock: color }));
   return group;
 }
 
 /**
- * The wood that was glued in, as bodies of their own on the board: their tops,
+ * The inlays that were glued in, as bodies of their own on the stock: their tops,
  * and their edges down to their undersides. Where a body stands off the board,
  * as a backer does over the saw gap, its edge stops there and the gap shows;
  * where it sits in the board, its top runs on into the board's surface. Each
@@ -730,33 +723,37 @@ function buildBodies(grid: {
   dx: number;
   dy: number;
   z: Float32Array;
-  wood: Uint8Array;
+  whose: Uint8Array;
   under: Float32Array;
   lowest: number;
   xAt: (i: number) => number;
   yAt: (j: number) => number;
-  woods: THREE.Color[];
+  tones: THREE.Color[];
   deeps: THREE.Color[];
   behind: object;
   /** The difference from the parts, where it is drawn: the tops of the bodies are coloured by it as the board is. */
   against?: AgainstMap;
   smallest?: number;
+  /** The stock's colour, which the difference's colours are chosen for. */
+  stock: string;
 }): THREE.Mesh {
-  const { dx, dy, z, wood, under, lowest, xAt, yAt, woods, deeps, against, smallest } = grid;
+  const { dx, dy, z, whose, under, lowest, xAt, yAt, tones, deeps, against, smallest, stock } = grid;
   const blend = new THREE.Color();
-  // A gap under this is none: the wood sits on what is beside it.
+  // A gap under this is none: the inlay sits on what is beside it.
   const GAP = 0.05;
   const positions: number[] = [];
   const colors: number[] = [];
   const colour = new THREE.Color();
   const corner = new THREE.Color();
   const wall = new THREE.Color();
+  // The colours of the differences on this stock, taken once and not for each vertex.
+  const differenceColours = againstColours(stock);
   const push = (x: number, y: number, height: number, c: THREE.Color) => {
     positions.push(x, y, height);
     colors.push(c.r, c.g, c.b);
   };
 
-  // What each square of the grid is drawn as: the wood it is in, how high its top is at each corner, and how low its edge goes.
+  // What each square of the grid is drawn as: whose it is, how high its top is at each corner, and how low its edge goes.
   type Square = { of: number; tops: number[]; feet: number[]; hovers: boolean; ks: number[] };
   const squares: (Square | null)[] = new Array((dx - 1) * (dy - 1)).fill(null);
   const at = (i: number, j: number) => (i < 0 || j < 0 || i >= dx - 1 || j >= dy - 1 ? null : squares[j * (dx - 1) + i]);
@@ -765,8 +762,8 @@ function buildBodies(grid: {
       const ks = [j * dx + i, j * dx + i + 1, (j + 1) * dx + i + 1, (j + 1) * dx + i];
       let [of, top, foot, beside] = [0, -Infinity, Infinity, -Infinity];
       for (const k of ks) {
-        if (wood[k] > 0) {
-          of = Math.max(of, wood[k]);
+        if (whose[k] > 0) {
+          of = Math.max(of, whose[k]);
           top = Math.max(top, z[k]);
           if (!Number.isNaN(under[k])) foot = Math.min(foot, under[k]);
         } else {
@@ -782,9 +779,9 @@ function buildBodies(grid: {
         of,
         hovers,
         ks,
-        tops: ks.map((k) => (wood[k] > 0 ? z[k] : hovers ? top : z[k])),
-        // The underside at each corner: the wood's own there, else the lowest of the square.
-        feet: ks.map((k) => (wood[k] > 0 && !Number.isNaN(under[k]) ? under[k] : lowest)),
+        tops: ks.map((k) => (whose[k] > 0 ? z[k] : hovers ? top : z[k])),
+        // The underside at each corner: the inlay's own there, else the lowest of the square.
+        feet: ks.map((k) => (whose[k] > 0 && !Number.isNaN(under[k]) ? under[k] : lowest)),
       };
     }
   }
@@ -795,19 +792,19 @@ function buildBodies(grid: {
       if (!square) continue;
       const xs = [xAt(i), xAt(i + 1), xAt(i + 1), xAt(i)];
       const ys = [yAt(j), yAt(j), yAt(j + 1), yAt(j + 1)];
-      const shade = (height: number) => colour.copy(woods[square.of]).lerp(deeps[square.of], lowest < 0 && height < 0 ? (height / lowest) * 0.85 : 0);
+      const shade = (height: number) => colour.copy(tones[square.of]).lerp(deeps[square.of], lowest < 0 && height < 0 ? (height / lowest) * 0.85 : 0);
       for (const c of [0, 1, 3, 1, 2, 3]) {
         const top = shade(square.tops[c]);
-        const said = against ? againstColour(against.diff[square.ks[c]], against.bits[square.ks[c]], smallest) : null;
+        const said = against ? againstColour(against.diff[square.ks[c]], against.bits[square.ks[c]], smallest, differenceColours) : null;
         if (said) top.lerp(blend.set(said.colour), said.mix);
         push(xs[c], ys[c], square.tops[c], top);
       }
       // The underside, seen from below and through a gap: a shade darker, as it lies in shadow.
-      const belly = corner.copy(woods[square.of]).multiplyScalar(0.6);
+      const belly = corner.copy(tones[square.of]).multiplyScalar(0.6);
       for (const c of [0, 3, 1, 1, 3, 2]) push(xs[c], ys[c], Math.min(square.feet[c], square.tops[c]), belly);
       if (!square.hovers) continue;
-      // An edge towards a square without this wood: a wall from the top down to the underside.
-      const edge = wall.copy(woods[square.of]).multiplyScalar(0.82);
+      // An edge towards a square without this inlay: a wall from the top down to the underside.
+      const edge = wall.copy(tones[square.of]).multiplyScalar(0.82);
       const sides: [number, number, number, number][] = [
         [0, 1, 0, -1],
         [1, 2, 1, 0],
@@ -834,7 +831,7 @@ function buildBodies(grid: {
 }
 
 /** Cutting moves, a set of lines per tool, and the moves in the air; with a marker for the tool. */
-function buildPath(preview: PocketPreview, reach: number): PathView {
+function buildPath(preview: PocketPreview, reach: number, stock: string): PathView {
   const { path } = preview;
   const cuts = new Map<number, { points: number[]; order: number[] }>();
   const rapids = { points: [] as number[], order: [] as number[] };
@@ -856,9 +853,9 @@ function buildPath(preview: PocketPreview, reach: number): PathView {
   const sets: PathView["sets"] = [];
   // Maps keep the order of first use, which is the order the tools are loaded.
   [...cuts.values()].forEach((set, index) => {
-    sets.push({ lines: lines(set.points, toolColor(index), 1), order: set.order, rapid: false });
+    sets.push({ lines: lines(set.points, toolColor(index, stock), 1), order: set.order, rapid: false });
   });
-  sets.push({ lines: lines(rapids.points, RAPID_COLOR, 0.55), order: rapids.order, rapid: true });
+  sets.push({ lines: lines(rapids.points, rapidColor(stock), 0.55), order: rapids.order, rapid: true });
   for (const set of sets) group.add(set.lines);
 
   // A cone standing on its point, where the tool's tip is.

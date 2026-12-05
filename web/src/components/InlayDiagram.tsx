@@ -43,15 +43,15 @@ function Dimensions({ x, items, hot }: { x: number; items: Dimension[]; hot: Inl
 /**
  * The stock's surface either side of a pocket cut into a lower one: two
  * shoulders of the base board standing `drop` above `y`, the surface the
- * pocket is cut into, and the wood between them that must be gone, dashed.
+ * pocket is cut into, and the material between them that must be gone, dashed.
  */
 function Lowered({ y, drop, left, right }: { y: number; drop: number; left: number; right: number }) {
   if (drop <= 0) return null;
   return (
     <>
       <rect className="ch-gone" x={left + 6} y={y - drop} width={right - left - 12} height={drop} />
-      <rect className="wood-base" x={left} y={y - drop} width={6} height={drop} />
-      <rect className="wood-base" x={right - 6} y={y - drop} width={6} height={drop} />
+      <rect className="base-body" x={left} y={y - drop} width={6} height={drop} />
+      <rect className="base-body" x={right - 6} y={y - drop} width={6} height={drop} />
     </>
   );
 }
@@ -72,7 +72,7 @@ const backerDimension = (backer: number, from: number, to: number, short: boolea
 });
 
 /** What the caption says of a pocket cut into a lower surface. */
-const loweredLine = (start: number) => (start > 0 ? ` Cut into a surface ${fmt(start)} mm down, where the wood above (dashed) is gone already.` : "");
+const loweredLine = (start: number) => (start > 0 ? ` Cut into a surface ${fmt(start)} mm down, where the material above (dashed) is gone already.` : "");
 
 /**
  * A cross-section through the inlay as the current numbers make it: the base
@@ -113,8 +113,8 @@ export function InlayDiagram({ inlay, halfAngle, hot = null, short = false }: { 
       <figure className="diagram">
         <svg viewBox={`0 0 300 ${yBottom + 4}`} role="img" aria-label="Cross-section: the plug sitting in its pocket">
           <Lowered y={y0} drop={drop} left={left} right={right} />
-          <path className="wood-base" d={base} />
-          <path className="wood-plug" d={plug} />
+          <path className="base-body" d={base} />
+          <path className="plug-body" d={plug} />
           <Dimensions
             hot={hot}
             x={dimX}
@@ -128,7 +128,7 @@ export function InlayDiagram({ inlay, halfAngle, hot = null, short = false }: { 
           />
         </svg>
         <figcaption>
-          Plug (dark) glued into the base board. Pocket {fmt(inlay.engagementDepth + inlay.glueGap)} mm deep; plug cut{" "}
+          Plug (dark) glued into the stock. Pocket {fmt(inlay.engagementDepth + inlay.glueGap)} mm deep; plug cut{" "}
           {fmt(inlay.engagementDepth + inlay.sawGap)} mm deep into a {fmt(inlay.plugThickness)} mm blank.{loweredLine(start)} Small heights are drawn larger.
         </figcaption>
       </figure>
@@ -154,8 +154,8 @@ export function InlayDiagram({ inlay, halfAngle, hot = null, short = false }: { 
       <figure className="diagram">
         <svg viewBox={`0 0 300 ${yBottom + 4}`} role="img" aria-label="Cross-section: the plug on its backer sitting in the pocket">
           <Lowered y={y0} drop={drop} left={left} right={right} />
-          <path className="wood-base" d={base} />
-          <path className="wood-plug" d={plug} />
+          <path className="base-body" d={base} />
+          <path className="plug-body" d={plug} />
           <Dimensions
             hot={hot}
             x={dimX}
@@ -192,8 +192,8 @@ export function InlayDiagram({ inlay, halfAngle, hot = null, short = false }: { 
     <figure className="diagram">
       <svg viewBox={`0 0 300 ${yBottom + 4}`} role="img" aria-label="Cross-section: the insert sitting in its pocket">
         <Lowered y={y0} drop={drop} left={left} right={right} />
-        <path className="wood-base" d={base} />
-        <rect className="wood-plug" x={middle - half + gap} y={yTop} width={2 * (half - gap)} height={thickness} />
+        <path className="base-body" d={base} />
+        <rect className="plug-body" x={middle - half + gap} y={yTop} width={2 * (half - gap)} height={thickness} />
         <Dimensions
           hot={hot}
           x={dimX}

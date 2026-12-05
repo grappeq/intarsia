@@ -1,6 +1,6 @@
 // A section through one hole of a drilling, with the tool at the bottom of
 // it: drawn to scale, so that the tool's width, a drill's point and the depth
-// show what they give without a sentence saying so. The width of the wood
+// show what they give without a sentence saying so. The width of the material
 // beside the hole is a sketch.
 
 import { useId } from "react";
@@ -12,14 +12,14 @@ export type DrillHot = "depth" | "start" | null;
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
-/** The wood's edges, the hole's axis, where the surface lies and where the tool is cut off above it, in the picture's own units. */
+/** The material's edges, the hole's axis, where the surface lies and where the tool is cut off above it, in the picture's own units. */
 const [LEFT, RIGHT, AXIS, SURFACE, TOP] = [8, 196, 102, 46, 30];
 
 /**
  * `tool` is a drill, or an end mill, which has no point. `depth` is null for
  * a hole right through the stock, which then ends in the spoilboard; with
  * `fullWidth` it is the depth of the hole at its full width, and the point
- * goes on below. `start` is how deep the holes start, where the wood above
+ * goes on below. `start` is how deep the holes start, where the material above
  * is gone already (dashed): the hole itself is then only what is drilled
  * below it, which is marked out beside the depth from the surface.
  */
@@ -65,7 +65,7 @@ export function DrillDiagram({
   const knee = Math.max(full, from);
   // The hole's outline from its left lip down to the point, or across the flat floor, and up to the right lip.
   const hole = `${knee > from ? `V${Y(knee)}` : ""}L${X(0)} ${Y(bottom)}L${X(mouth)} ${Y(knee)}`;
-  const wood = through
+  const solid = through
     ? `M${LEFT} ${Y(from)}H${X(-r)}V${Y(thickness)}H${LEFT}ZM${RIGHT} ${Y(from)}H${X(r)}V${Y(thickness)}H${RIGHT}Z`
     : `M${LEFT} ${Y(from)}H${X(-mouth)}${hole}V${Y(from)}H${RIGHT}V${Y(floor)}H${LEFT}Z`;
   const spoil = through ? `M${LEFT} ${Y(thickness)}H${X(-r)}V${Y(full)}L${X(0)} ${Y(bottom)}L${X(r)} ${Y(full)}V${Y(thickness)}H${RIGHT}V${Y(floor)}H${LEFT}Z` : null;
@@ -76,10 +76,10 @@ export function DrillDiagram({
   const mark = (of: DrillHot | "tool", extra = "") => `ch-dim${extra}${hot === null ? "" : of === hot ? " hot" : " faint"}`;
   const across = (x0: number, x1: number, y: number) => `M${x0} ${y - 3}V${y + 3}M${x0} ${y}H${x1}M${x1} ${y - 3}V${y + 3}`;
   const upright = (x: number, y0: number, y1: number) => `M${x - 3} ${y0}H${x + 3}M${x} ${y0}V${y1}M${x - 3} ${y1}H${x + 3}`;
-  // On the wood left of the hole: how deep it is full width, or the stock it goes through. An end mill's hole is full width all the way.
+  // On the material left of the hole: how deep it is full width, or the stock it goes through. An end mill's hole is full width all the way.
   const beside = through ? thickness : full;
   const besideY = Math.min(Math.max((Y(0) + Y(beside)) / 2 + 4, Y(from) + 13), Y(floor) - 4);
-  // Right of the wood: the depth from the surface; and for holes that start below it, nearer the wood, the start and the hole itself.
+  // Right of the material: the depth from the surface; and for holes that start below it, nearer the material, the start and the hole itself.
   const [near, far] = [RIGHT + 10, RIGHT + 80];
   const holeY = Math.min(Math.max((Y(from) + Y(bottom)) / 2 + 4, Y(0) + 22), H - 4);
   // A label with its word while there is room for both, else the number alone: about 6 units a letter.
@@ -98,7 +98,7 @@ export function DrillDiagram({
         </defs>
         {from > 0 && <rect className="ch-gone" x={LEFT} y={Y(0)} width={RIGHT - LEFT} height={Y(from) - Y(0)} />}
         {spoil && <path className="dr-spoil" d={spoil} />}
-        <path className="wood-base" d={wood} />
+        <path className="base-body" d={solid} />
         <path className="ch-bit" clipPath={`url(#${clip})`} d={body} />
         {flutes !== null && <path className="dr-short" d={`M${X(-r) - 4} ${flutes}H${X(r) + 4}`} />}
         <g className={mark("tool")}>
@@ -137,7 +137,7 @@ export function DrillDiagram({
           </g>
         )}
         {point > 0 && (
-          <g className={mark("tool", " on-wood")}>
+          <g className={mark("tool", " on-material")}>
             <path d={upright(X(r) + 9, Math.max(Y(full), TOP), Y(bottom))} />
             <text x={X(r) + 16} y={Math.min(Math.max((Y(full) + Y(bottom)) / 2 + 4, Y(from) + 13), Y(floor) - 4)}>
               {fitted("point", point, RIGHT + 14 - (X(r) + 16))}
@@ -145,7 +145,7 @@ export function DrillDiagram({
           </g>
         )}
         {beside > from && (through || point > 0) && (
-          <g className={mark(through ? "tool" : "depth", " on-wood")}>
+          <g className={mark(through ? "tool" : "depth", " on-material")}>
             <path d={upright(X(-r) - 9, Y(0), Y(beside))} />
             <text x={X(-r) - 16} y={besideY} textAnchor="end">
               {fitted(through ? "stock" : "full", beside, X(-r) - 16 - LEFT)}

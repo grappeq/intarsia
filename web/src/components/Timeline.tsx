@@ -146,7 +146,7 @@ function noFile(project: Project, thickness: number): Built {
 
 /** The stock in 3D at one point of the list, with the list to step through above it. */
 export function TimelineView({ timeline, result }: { timeline: Timeline; result: StockTimeline }) {
-  const { project, timelineAt, panelPage, activeStepId, stockAgainst } = useApp();
+  const { project, timelineAt, panelPage, activeStepId, stockAgainst, lists } = useApp();
   const dispatch = useDispatch();
   const { busy, task, calledOff, workOut } = useWorkOut();
   // While the panel is on what to export, it stays there to be looked through.
@@ -161,16 +161,16 @@ export function TimelineView({ timeline, result }: { timeline: Timeline; result:
   // The parts of the 3D models, as the project had them when this was worked out.
   const { parts } = useShownParts(made.design?.models);
 
-  // The wood of each glued-in inlay, by its number in the snapshots.
+  // The stock's colour, then that of each glued-in inlay, by its number in the snapshots.
   const colors = useMemo(
     () => [
-      stockColor(made),
+      stockColor(made, lists),
       ...result.glued.map((id) => {
         const inlay = made.steps.find((j) => j.id === id);
-        return inlay ? stepColor(inlay, made.steps) : stockColor(made);
+        return inlay ? stepColor(inlay, made.steps) : stockColor(made, lists);
       }),
     ],
-    [result, made],
+    [result, made, lists],
   );
   const preview = useMemo<PocketPreview>(() => {
     const shown = at > 0 ? result.steps[at - 1] : null;
@@ -330,7 +330,7 @@ function StepNote({ step, at, result, made }: { step: TimelineStep | null; at: n
           : step.byHand
             ? "Done by hand."
             : step.stats
-            ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the wood stands on the stock.` : ""}${(made.design?.models?.length ?? 0) > 0 ? "" : `${step.startsAbove !== null ? " " : ""}Cut into the stock as the step before left it.`}`
+            ? `${step.startsAbove !== null ? `Its first pass starts ${fmt(step.startsAbove)} mm above the surface, where the material stands on the stock.` : ""}${(made.design?.models?.length ?? 0) > 0 ? "" : `${step.startsAbove !== null ? " " : ""}Cut into the stock as the step before left it.`}`
             : ""}
       </p>
       {(step.problems.length > 0 || step.warnings.length > 0) && (
