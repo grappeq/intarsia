@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BuiltTab, Design, DesignRegion, Ring } from "../core/types";
-import { freeClicked, freeRun, modeOffered, onBoard, placesUsed, placePoint as tabPoint, tabClicked, takesPlaces } from "../state/tabPlaces";
+import type { BuiltTab, Design, DesignRegion, Ring, Step } from "../core/types";
+import { clickRefusal, freeClicked, freeRun, modeOffered, onBoard, placeOnBoard, placesUsed, ringOutline, tabClicked, takesPlaces } from "../state/tabPlaces";
 import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
 import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
 import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
@@ -554,13 +554,20 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       const px = pixel > 0 ? pixel : 0.2;
       const id = active.id;
       const mode = placing;
+      const clicked = (d: Design, step: Step) => (mode === "place" ? tabClicked(d, step, p, NEAR_OUTLINE * px, ON_TAB_MARK * px) : freeClicked(d, step, p, NEAR_OUTLINE * px));
+      // A click that changes nothing, as one by an outline the step does not cut: what there is to say of it is said.
+      if (clicked(design, active) === active) {
+        const refusal = clickRefusal(design, active, p, NEAR_OUTLINE * px, mode);
+        if (refusal) dispatch({ type: "notice", notice: { kind: "info", text: refusal } });
+        return;
+      }
       dispatch({
         type: "editDrawing",
         update: (now) => {
           if (!now.design) return now;
           const step = now.steps.find((j) => j.id === id);
           if (!step) return now;
-          const changed = mode === "place" ? tabClicked(now.design, step, p, NEAR_OUTLINE * px, ON_TAB_MARK * px) : freeClicked(now.design, step, p, NEAR_OUTLINE * px);
+          const changed = clicked(now.design, step);
           return changed === step ? now : { ...now, steps: now.steps.map((j) => (j.id === id ? changed : j)) };
         },
       });
@@ -893,14 +900,16 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 <>
                   {tabsFree.map((free, i) => {
                     const region = regions.get(free.shape);
-                    if (!region) return null;
-                    return <path key={`f${i}`} className="free-edge" d={freeRun(region, free).map((q, k) => `${k === 0 ? "M" : "L"}${picture(region, q)}`).join("")} />;
+                    const ring = region && ringOutline(region, free.ring);
+                    if (!region || !ring) return null;
+                    return <path key={`f${i}`} className="free-edge" d={freeRun(ring, free).map((q, k) => `${k === 0 ? "M" : "L"}${picture(region, q)}`).join("")} />;
                   })}
                   {pixel > 0 &&
                     tabsAt.map((tab, i) => {
                       const region = regions.get(tab.shape);
-                      if (!region) return null;
-                      const [x, y] = tabPoint(design, region, tab.at);
+                      const q = region && placeOnBoard(design, region, tab.at, tab.ring);
+                      if (!q) return null;
+                      const [x, y] = q;
                       return <circle key={`t${i}`} className="tab-mark" cx={x} cy={height - y} r={4 * pixel} />;
                     })}
                 </>

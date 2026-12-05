@@ -437,20 +437,29 @@ export interface FlatInlay {
 export type TabsBy = "spacing" | "hand";
 
 /**
- * A place on the outer outline of a shape, as its stored points give it: the whole part is the edge's index (edge i runs from point
- * i to point i + 1, the last back to point 0), the fraction how far along that edge. 0 <= value < number of points.
+ * A place on a ring of a shape, its outer outline or one of its holes, as the ring's stored points give it: the whole part is the
+ * edge's index (edge i runs from point i to point i + 1, the last back to point 0), the fraction how far along that edge.
+ * 0 <= value < number of points of the ring.
  */
 export type OutlinePlace = number;
 
-/** A tab put where it is wanted: on shape `shape` (an id of the step's `regionIds`), at a place of its outline. */
+/**
+ * Which ring of a shape a place is on: 0, or left out as in the file, its outer outline; k its k-th hole, counted from 1 in the order
+ * of `holes`. Since version 13 of the project file.
+ */
+export type PlaceRing = number;
+
+/** A tab put where it is wanted: on shape `shape` (an id of the step's `regionIds`), at a place of its outline or of a hole (`ring`). */
 export interface TabAt {
   shape: number;
+  ring?: PlaceRing;
   at: OutlinePlace;
 }
 
-/** A stretch of a shape's outline kept free of worked-out tabs: from `from` forward along the points to `to`, round past the last point when `to` < `from`; `from` == `to` is the whole outline. */
+/** A stretch of a ring of a shape kept free of worked-out tabs: from `from` forward along the points to `to`, round past the last point when `to` < `from`; `from` == `to` is the whole ring. */
 export interface TabFree {
   shape: number;
+  ring?: PlaceRing;
   from: OutlinePlace;
   to: OutlinePlace;
 }

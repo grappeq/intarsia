@@ -58,8 +58,12 @@ pub struct ProfileReport {
     /// ([`crate::ops::LIGHT_FINISH`]), in more than the one pass it took
     /// before: the step it went down by.
     pub held: Option<f64>,
-    /// Tabs left on each part, in the order the parts were given.
+    /// Tabs left on each part, in the order the parts were given: on the
+    /// outline rings of its tracks, which hold it. Not those on its holes.
     pub tabs: Vec<usize>,
+    /// Tabs left on the holes of the tracks, put there by hand: they hold
+    /// what is in a hole, not the part.
+    pub hole_tabs: usize,
     /// The wood of each tab: points along its track, from one end of what
     /// is left standing to the other, half a millimetre apart at most.
     pub tabs_at: Vec<Vec<Point>>,
@@ -74,6 +78,10 @@ pub struct ProfileReport {
     pub placed_lost: usize,
     /// Stretches kept free of tabs that lie along no outline of the cut.
     pub free_lost: usize,
+    /// Tabs put by hand, and stretches kept free, on a hole that is not cut,
+    /// as where another of the shapes covers it (`Placed::cut_by`).
+    pub uncut_at: usize,
+    pub uncut_free: usize,
     /// Outlines left without tabs: what was left between those put by hand
     /// and those worked out was nowhere as wide as the tool.
     pub crowded: usize,
@@ -112,17 +120,27 @@ pub struct Placed {
     /// Runs of points along the parts' outlines, each from one end of a
     /// stretch kept free to the other, no more than half a millimetre apart.
     pub free: Vec<Vec<Point>>,
+    /// As `at`, on the outlines of the parts' holes: each goes to the ring
+    /// of the tracks nearest it, a hole's before an outline's as near.
+    pub hole_at: Vec<Point>,
+    /// As `free`, on the outlines of the parts' holes. A hole has no tabs
+    /// worked out: one that lies along a hole's ring keeps nothing free.
+    pub hole_free: Vec<Vec<Point>>,
+    /// Of `hole_at` and `hole_free`, how many were on a hole that is not
+    /// cut (`cut_by`), as the report says.
+    pub uncut_at: usize,
+    pub uncut_free: usize,
 }
+
+/// How near an outline of what is cut a place on a hole is to lie for that
+/// hole to be cut, mm.
+const ON_CUT: f64 = 0.01;
 
 impl Placed {
     /// Tabs put by hand where they are wanted.
     #[cfg(test)]
     pub fn by_hand(at: Vec<Point>) -> Placed {
-        Placed {
-            by_hand: true,
-            at,
-            free: Vec::new(),
-        }
+        Placed::by_hand_at(at)
     }
 
     /// Tabs worked out, kept off these stretches.
@@ -130,16 +148,55 @@ impl Placed {
     pub fn kept_free(free: Vec<Vec<Point>>) -> Placed {
         Placed {
             by_hand: false,
-            at: Vec::new(),
             free,
+            ..Placed::default()
         }
     }
 
     /// Nothing to change of the tabs worked out: not by hand, and nothing
     /// kept free.
     pub fn is_empty(&self) -> bool {
-        !self.by_hand && self.free.is_empty()
+        !self.by_hand && self.free.is_empty() && self.hole_free.is_empty()
     }
+
+    /// These places, but for those on a hole the parts cut do not have, as
+    /// where another shape of the step fills it: no tab stands there, nor on
+    /// the outline round it. They are counted, as the report says.
+    pub fn cut_by(self, parts: &[Region]) -> Placed {
+        let on = |q: &Point| {
+            parts.iter().any(|r| {
+                std::iter::once(&r.outer)
+                    .chain(r.holes.iter())
+                    .any(|ring| ring_distance(ring, *q) <= ON_CUT)
+            })
+        };
+        let (hole_at, gone_at): (Vec<Point>, Vec<Point>) = self.hole_at.iter().partition(|q| on(q));
+        let (hole_free, gone_free): (Vec<Vec<Point>>, Vec<Vec<Point>>) =
+            self.hole_free.iter().cloned().partition(|run| run.iter().any(on));
+        Placed {
+            uncut_at: self.uncut_at + gone_at.len(),
+            uncut_free: self.uncut_free + gone_free.len(),
+            hole_at,
+            hole_free,
+            ..self
+        }
+    }
+
+    /// Tabs put by hand at these points of one ring.
+    fn by_hand_at(at: Vec<Point>) -> Placed {
+        Placed {
+            by_hand: true,
+            at,
+            ..Placed::default()
+        }
+    }
+}
+
+/// A ring of the tracks a place on a shape's hole goes to: a hole's, by
+/// part, track and hole, or an outline's, by part and track.
+enum AnyRing {
+    Hole((usize, usize, usize)),
+    Outline((usize, usize)),
 }
 
 /// How far from the tool's track a tab put by hand may be and still stand
@@ -224,7 +281,13 @@ pub fn follow(
 /// millimetre, and those are the ring's only tabs: a ring with none put on
 /// it has none, also where it is too short for worked-out ones. Two that
 /// overlap are one. Worked out, each run of `placed.free` goes to the ring
-/// it lies along; a ring with none is cut as by [`follow`]. On one with
+/// it lies along; a ring with none is cut as by [`follow`]. Those put on a
+/// shape's holes (`hole_at`, `hole_free`) go to the nearest ring of any
+/// kind, a hole's first where they are as near, as where cutting inside
+/// runs a hole and the outline into one track; one on a hole that is not
+/// cut is taken out before (`Placed::cut_by`), and counted. A hole's ring has the tabs put on it by
+/// hand, and none worked out, so that a stretch kept free along one keeps
+/// nothing. On one with
 /// any, a tab worked out as usual whose stretch touches a stretch kept free
 /// moves to just outside its nearer end, or goes where it cannot stand
 /// there. Either way, any two tabs with less than the tool's diameter
@@ -251,12 +314,27 @@ pub fn follow_with(
             vec![each; part.len()]
         })
         .collect();
-    if p.tabs.is_some() && !placed.is_empty() {
+    // The tabs put by hand on each hole ring, by part, track and hole.
+    let mut holes_mine: Vec<Vec<Vec<Vec<Point>>>> = parts
+        .iter()
+        .map(|part| part.iter().map(|t| vec![Vec::new(); t.holes.len()]).collect())
+        .collect();
+    if p.tabs.is_some() && (!placed.is_empty() || !placed.hole_at.is_empty() || placed.uncut_at > 0) {
         let reach = p.tool_diameter + PLACED_REACH;
         let outlines: Vec<((usize, usize), &Ring)> = parts
             .iter()
             .enumerate()
             .flat_map(|(i, part)| part.iter().enumerate().map(move |(j, t)| ((i, j), &t.outer)))
+            .collect();
+        // The hole rings, each with its part, track and hole.
+        let holes: Vec<((usize, usize, usize), &Ring)> = parts
+            .iter()
+            .enumerate()
+            .flat_map(|(i, part)| {
+                part.iter()
+                    .enumerate()
+                    .flat_map(move |(j, t)| t.holes.iter().enumerate().map(move |(h, r)| ((i, j, h), r)))
+            })
             .collect();
         let nearest = |q: Point| -> Option<((usize, usize), f64)> {
             outlines
@@ -264,15 +342,43 @@ pub fn follow_with(
                 .map(|(at, ring)| (*at, ring_distance(ring, q)))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
         };
+        // Of a place on a shape's hole: the hole ring nearest it by `d`, or
+        // the outline ring where one is nearer, as where the tool's track
+        // runs the hole and the outline into one.
+        let nearest_any = |d: &dyn Fn(&Ring) -> f64| -> Option<(AnyRing, f64)> {
+            let hole = holes
+                .iter()
+                .map(|(at, ring)| (*at, d(ring)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            let outline = outlines
+                .iter()
+                .map(|(at, ring)| (*at, d(ring)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            match (hole, outline) {
+                (Some((h, dh)), Some((_, dl))) if dh <= dl + 1e-9 => Some((AnyRing::Hole(h), dh)),
+                (_, Some((l, dl))) => Some((AnyRing::Outline(l), dl)),
+                (Some((h, dh)), None) => Some((AnyRing::Hole(h), dh)),
+                (None, None) => None,
+            }
+        };
         // By hand the tabs placed, else the stretches kept free.
-        let (at, free): (&[Point], &[Vec<Point>]) = if placed.by_hand {
-            (&placed.at, &[])
+        let (at, free, hole_at, hole_free): (&[Point], &[Vec<Point>], &[Point], &[Vec<Point>]) = if placed.by_hand {
+            report.uncut_at += placed.uncut_at;
+            (&placed.at, &[], &placed.hole_at, &[])
         } else {
-            (&[], &placed.free)
+            report.uncut_free += placed.uncut_free;
+            (&[], &placed.free, &[], &placed.hole_free)
         };
         for &q in at {
             match nearest(q) {
                 Some(((i, j), d)) if d <= reach => mine[i][j].at.push(q),
+                _ => report.placed_lost += 1,
+            }
+        }
+        for &q in hole_at {
+            match nearest_any(&|ring: &Ring| ring_distance(ring, q)) {
+                Some((AnyRing::Hole((i, j, h)), d)) if d <= reach => holes_mine[i][j][h].push(q),
+                Some((AnyRing::Outline((i, j)), d)) if d <= reach => mine[i][j].at.push(q),
                 _ => report.placed_lost += 1,
             }
         }
@@ -291,6 +397,25 @@ pub fn follow_with(
             match best {
                 Some(((i, j), _, least)) if least <= reach && !run.is_empty() => {
                     mine[i][j].free.push(run.clone())
+                }
+                _ => report.free_lost += 1,
+            }
+        }
+        for run in hole_free {
+            let mean = |ring: &Ring| run.iter().map(|q| ring_distance(ring, *q)).sum::<f64>() / run.len().max(1) as f64;
+            let least = |ring: &Ring| run.iter().map(|q| ring_distance(ring, *q)).fold(f64::INFINITY, f64::min);
+            let ring_of = |r: &AnyRing| -> &Ring {
+                match *r {
+                    AnyRing::Hole((i, j, h)) => &parts[i][j].holes[h],
+                    AnyRing::Outline((i, j)) => &parts[i][j].outer,
+                }
+            };
+            match nearest_any(&mean) {
+                Some((r, _)) if !run.is_empty() && least(ring_of(&r)) <= reach => {
+                    // Along a hole's ring nothing is worked out to keep off.
+                    if let AnyRing::Outline((i, j)) = r {
+                        mine[i][j].free.push(run.clone());
+                    }
                 }
                 _ => report.free_lost += 1,
             }
@@ -348,7 +473,7 @@ pub fn follow_with(
 
     // What the tool cuts at full depth, and the part of each tab.
     let mut full: Vec<Vec<Point>> = Vec::new();
-    let mut tab_part: Vec<usize> = Vec::new();
+    let mut tab_part: Vec<(usize, bool)> = Vec::new();
     for (i, part) in parts.iter().enumerate() {
         let mut tabs_left = 0;
         // Its outlines have no tabs only for being too short, if none.
@@ -379,7 +504,8 @@ pub fn follow_with(
             _ => p.start,
         };
         for (j, track) in part.iter().enumerate() {
-            for (ring, outline) in rings_of(track) {
+            // rings_of gives the holes first, in order: k is a hole's index.
+            for (k, (ring, outline)) in rings_of(track).enumerate() {
                 // The pass that takes the wall goes down its whole height
                 // at once: the longest way down of all.
                 let longest = match held {
@@ -394,8 +520,20 @@ pub fn follow_with(
                 // With tabs put by hand or stretches kept free, planned
                 // otherwise, and perhaps entered elsewhere.
                 let here = &mine[i][j];
-                let (owned, start, planned) = match p.tabs {
-                    Some(tabs) if outline && !here.is_empty() => {
+                // A hole ring with tabs put on it by hand.
+                let on_hole = match holes_mine[i][j].get(k) {
+                    Some(at) if !outline && !at.is_empty() => Some(Placed::by_hand_at(at.clone())),
+                    _ => None,
+                };
+                let (owned, start, planned) = match (p.tabs, &on_hole) {
+                    (Some(tabs), Some(on_hole)) => {
+                        let plan = plan_ring(ring, start, p.tool_diameter, tabs, on_hole, longest);
+                        if plan.bare == Some(Bare::Crowded) {
+                            report.crowded += 1;
+                        }
+                        (plan.ring, plan.start, Some(plan.tabs))
+                    }
+                    (Some(tabs), None) if outline && !here.is_empty() => {
                         let plan = plan_ring(ring, start, p.tool_diameter, tabs, here, longest);
                         match plan.bare {
                             Some(Bare::Crowded) => report.crowded += 1,
@@ -408,7 +546,7 @@ pub fn follow_with(
                         }
                         (plan.ring, plan.start, Some(plan.tabs))
                     }
-                    _ => (None, start, None),
+                    (_, _) => (None, start, None),
                 };
                 let ring: &Ring = owned.as_ref().unwrap_or(ring);
                 let stations = stations(ring, start);
@@ -422,9 +560,13 @@ pub fn follow_with(
                     }
                     _ => (Vec::new(), Vec::new()),
                 };
-                tabs_left += tabs.len();
+                if outline {
+                    tabs_left += tabs.len();
+                } else {
+                    report.hole_tabs += tabs.len();
+                }
                 if p.tabs.is_some() {
-                    tab_part.extend(std::iter::repeat_n(i, tabs.len()));
+                    tab_part.extend(std::iter::repeat_n((i, outline), tabs.len()));
                     full.extend(full_depth_runs(&stations, &tabs));
                 }
                 report.tabs_placed.extend(placed_here);
@@ -507,8 +649,9 @@ const NO_TAB: f64 = 1e-3;
 /// round at both ends and less all it sweeps at full depth along `full`,
 /// the rest of the call's tracks. A tab of which less than half is left
 /// that way is counted as cut into; one of which nothing is left goes from
-/// the report, and from its part's count. `tab_part` is the part of each.
-fn true_shapes(report: &mut ProfileReport, tab_part: &[usize], full: &[Vec<Point>], radius: f64) {
+/// the report, and from its part's count. `tab_part` is the part of each,
+/// and whether it is on an outline ring (else on a hole's).
+fn true_shapes(report: &mut ProfileReport, tab_part: &[(usize, bool)], full: &[Vec<Point>], radius: f64) {
     let swept: Vec<Region> = stroke(full, false, radius);
     let bounds = |points: &mut dyn Iterator<Item = Point>| {
         points.fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| {
@@ -567,9 +710,13 @@ fn true_shapes(report: &mut ProfileReport, tab_part: &[usize], full: &[Vec<Point
     only(&mut report.tabs_outline);
     let mut it = keep.iter();
     report.tabs_placed.retain(|_| *it.next().unwrap_or(&true));
-    for (k, part) in tab_part.iter().enumerate() {
+    for (k, &(part, outline)) in tab_part.iter().enumerate() {
         if !keep[k] {
-            report.tabs[*part] -= 1;
+            if outline {
+                report.tabs[part] -= 1;
+            } else {
+                report.hole_tabs -= 1;
+            }
             report.gone += 1;
         }
     }
@@ -1924,9 +2071,10 @@ mod tests {
         }
     }
 
-    /// A tab put on a hole's outline is not left there, and said: tabs
-    /// hold the part, and the hole's waste is not held. If this fails, the
-    /// tool leaves a tab in a hole it was not asked for.
+    /// A tab put on the part's outline (`at`) that lies by a hole is not
+    /// left on the hole, and said: only one put on a hole (`hole_at`) goes
+    /// to a hole. If this fails, the tool leaves a tab in a hole it was not
+    /// asked for.
     #[test]
     fn a_tab_put_on_a_holes_outline_is_lost_and_the_hole_has_none() {
         let part = Region::with_holes(rect(0.0, 0.0, 60.0, 40.0), vec![rect_cw(20.0, 15.0, 40.0, 25.0)]);
@@ -1944,6 +2092,133 @@ mod tests {
         assert_eq!(report.unplaced, 1);
         assert!(report.tabs_placed.is_empty());
         assert!(lifted_runs(&moves, 3.2).is_empty());
+    }
+
+    /// A place on a hole the parts cut have not, as where another shape
+    /// fills it, is taken out and counted, by hand and kept free; one on a
+    /// hole they have stays. If this fails, a tab placed on a hole that is
+    /// not cut goes to the outline round it.
+    #[test]
+    fn a_place_on_a_hole_not_cut_is_taken_out_and_counted() {
+        let hole: Ring = vec![[5.0, 5.0], [5.0, 15.0], [15.0, 15.0], [15.0, 5.0]];
+        let square: Ring = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+        let placed = Placed {
+            by_hand: true,
+            hole_at: vec![[10.0, 5.0], [3.0, 3.0]],
+            hole_free: vec![vec![[5.0, 5.0], [5.0, 15.0]]],
+            ..Placed::default()
+        };
+        let holed = [Region { outer: square.clone(), holes: vec![hole] }];
+        let kept = placed.clone().cut_by(&holed);
+        assert_eq!(kept.hole_at, vec![[10.0, 5.0]]);
+        assert_eq!((kept.uncut_at, kept.uncut_free, kept.hole_free.len()), (1, 0, 1));
+        let filled = [Region { outer: square, holes: Vec::new() }];
+        let gone = placed.cut_by(&filled);
+        assert!(gone.hole_at.is_empty() && gone.hole_free.is_empty());
+        assert_eq!((gone.uncut_at, gone.uncut_free), (2, 1));
+        // Counted by the cut, as a tab by hand.
+        let (_, report) = run_placed(&filled, &params(true), &gone);
+        assert_eq!((report.uncut_at, report.uncut_free, report.placed_lost), (2, 0, 0));
+        assert_eq!(report.tabs, vec![0]);
+    }
+
+    /// A tab put on a hole (`hole_at`) stands on the hole's ring, across
+    /// from where it was put, and is counted as a hole's, not the part's:
+    /// by hand, the part's outline with none put on it has none, and is
+    /// said. One far from every ring is lost. Worked out, the hole has no
+    /// tabs, and a stretch kept free along it changes nothing. If this
+    /// fails, a tab put on a hole is lost, lands on the outline, or a part
+    /// held only in its hole is taken to be held.
+    #[test]
+    fn a_tab_put_on_a_hole_stands_on_its_ring() {
+        let part = Region::with_holes(rect(0.0, 0.0, 60.0, 40.0), vec![rect_cw(20.0, 10.0, 40.0, 30.0)]);
+        // The track round the hole runs 1.5 mm inside it.
+        let (moves, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed {
+                by_hand: true,
+                hole_at: vec![[30.0, 10.0]],
+                ..Placed::default()
+            },
+        );
+        assert_eq!((report.tabs.clone(), report.hole_tabs), (vec![0], 1));
+        assert_eq!(report.tabs_placed, [true]);
+        assert_eq!((report.placed_lost, report.unplaced), (0, 1));
+        let runs = lifted_runs(&moves, 3.2);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert!(distance(middle_of(&runs[0]), [30.0, 11.5]) < 0.01, "{runs:?}");
+        assert!((length_of(&runs[0]) - 7.0).abs() < 1e-6);
+        // With one on the outline too: one each.
+        let (moves, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed {
+                by_hand: true,
+                at: vec![[30.0, 0.0]],
+                hole_at: vec![[40.0, 20.0]],
+                ..Placed::default()
+            },
+        );
+        assert_eq!((report.tabs.clone(), report.hole_tabs, report.unplaced), (vec![1], 1, 0));
+        let runs = lifted_runs(&moves, 3.2);
+        for q in [[30.0, -1.5], [38.5, 20.0]] {
+            assert!(runs.iter().any(|r| distance(middle_of(r), q) < 0.01), "{q:?}: {runs:?}");
+        }
+        // Far from every ring: lost.
+        let (_, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed {
+                by_hand: true,
+                at: vec![[30.0, 0.0]],
+                hole_at: vec![[30.0, 20.0]],
+                ..Placed::default()
+            },
+        );
+        assert_eq!((report.placed_lost, report.hole_tabs), (1, 0));
+        // Worked out: none on the hole, and keeping its edge free changes
+        // nothing.
+        let (even, before) = run(std::slice::from_ref(&part), &params(true));
+        let (kept, report) = run_placed(
+            std::slice::from_ref(&part),
+            &params(true),
+            &Placed {
+                by_hand: false,
+                hole_free: vec![line([20.0, 10.0], [40.0, 10.0])],
+                ..Placed::default()
+            },
+        );
+        assert_eq!(before.hole_tabs, 0);
+        assert_eq!(kept, even);
+        assert_eq!((report.free_lost, report.hole_tabs, report.kept_free), (0, 0, 0));
+    }
+
+    /// A tab put on a hole goes to the hole's ring where a part standing in
+    /// the hole is as near, and to the part where it is nearer. If this
+    /// fails, a tab put on the waste round an island lands on the island.
+    #[test]
+    fn a_tab_put_on_a_hole_goes_to_the_nearest_ring_the_holes_first() {
+        // A frame, its hole 20 wide, and a square standing in the hole with
+        // 6 mm between: the tracks run 1.5 mm from each.
+        let frame = Region::with_holes(rect(0.0, 0.0, 60.0, 40.0), vec![rect_cw(20.0, 10.0, 40.0, 30.0)]);
+        let island = Region::new(rect(26.0, 16.0, 34.0, 24.0));
+        let parts = vec![vec![frame], vec![island]];
+        for (q, hole, across) in [([30.0, 10.0], 1, [30.0, 11.5]), ([30.0, 15.0], 0, [30.0, 14.5])] {
+            let mut path = PathBuilder::new(5.0);
+            path.start_tool(1, 12000);
+            let tracks: Vec<Vec<Region>> = parts.iter().map(|p| offset(p, 1.5)).collect();
+            let placed = Placed {
+                by_hand: true,
+                hole_at: vec![q],
+                ..Placed::default()
+            };
+            let report = follow_with(&mut path, &tracks, None, &params(true), &placed);
+            assert_eq!(report.hole_tabs, hole, "{q:?}");
+            assert_eq!(report.tabs.iter().sum::<usize>(), 1 - hole, "{q:?}");
+            let middles: Vec<Point> = report.tabs_lifted.iter().map(|l| middle_of(l)).collect();
+            assert!(middles.iter().any(|m| distance(*m, across) < 0.01), "{q:?}: {middles:?}");
+        }
     }
 
     /// Tabs put on the second track of a part, and on a part after it, go
@@ -2038,6 +2313,7 @@ mod tests {
                 by_hand: true,
                 at: three.clone(),
                 free: vec![all_round.clone()],
+                ..Placed::default()
             },
         );
         assert_eq!(report.tabs, [3]);
@@ -2056,7 +2332,7 @@ mod tests {
             &Placed {
                 by_hand: false,
                 at: three,
-                free: Vec::new(),
+                ..Placed::default()
             },
         );
         assert_eq!(even, moves);

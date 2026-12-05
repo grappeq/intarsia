@@ -693,6 +693,18 @@ A line under the buttons says what is set ("3 placed", "1 edge free"), with **Cl
 it. Escape ends the mode of the drawing. Placed tabs and free edges are both kept in the
 step, whichever is chosen, so going from one to the other loses nothing.
 
+A tab can be placed on a hole of a shape too: click by the hole. A tab on a hole holds what
+is in it, the waste of a cut outside or the island of a cut inside, to the wood round it; it
+does not hold the part. Evenly leaves no tabs on holes, so there is no edge of one to keep
+free, and a click by a hole in Keep an edge free says so. A shape of the step standing in
+another's hole is an outline of its own. A drawn contour, and loose inserts, cut their shapes
+as one area: an outline inside another of its shapes, or a hole another of them fills, is
+not cut, and a click there says "That outline is not cut by this step."; a tab placed there
+before is taken away by a click on it, and the build says it is not left. A tab placed on a
+hole goes with the hole: when what fills it is moved, turned or mirrored within the shape,
+when another hole of the shape is closed, and when the shape is moved or mirrored alone and
+the hole stays. It is dropped, which is said, when its hole is closed.
+
 A tab placed on a corner sits on the corner. Two tabs closer together than the tool is wide
 are one. The tool never comes in on a tab. A
 tab is never thicker than half the board. An open line takes no tabs. The drawing shows

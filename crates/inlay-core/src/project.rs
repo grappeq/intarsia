@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 12;
+pub const PROJECT_FORMAT_VERSION: u32 = 13;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -29,6 +29,7 @@ const MIGRATIONS: &[Migration] = &[
     level_keys,
     facing_stop,
     placed_tabs,
+    hole_tabs,
 ];
 
 /// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
@@ -62,6 +63,19 @@ fn facing_stop(mut file: serde_json::Value) -> Result<serde_json::Value, String>
 /// refuses a file whose tabs it would put elsewhere.
 fn placed_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 12.into();
+    Ok(file)
+}
+
+/// Version 12 to 13. A tab put by hand, and a stretch kept free of tabs,
+/// may be on one of the holes of a shape's outline (`ring`, counted from 1
+/// in the order the shape keeps its holes), not only on its outer outline.
+/// Nothing in an older file changes: every place in it is on the outer
+/// outline, as a place without `ring` is. The version is raised so that an
+/// older app refuses a file whose tabs on a hole it would put on the outer
+/// outline. Its number alone is this change's: renumber it with its
+/// fixtures and its test if another change takes 13 first.
+fn hole_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 13.into();
     Ok(file)
 }
 
@@ -1676,33 +1690,36 @@ impl Design {
         out
     }
 
-    /// The outer outline of the filled shape `id` as it is stored, when it
-    /// has one.
-    fn stored_outline(&self, id: u32) -> Option<&Ring> {
-        self.regions
-            .iter()
-            .find(|r| r.id == id && !r.open && r.outer.len() >= 3)
-            .map(|r| &r.outer)
+    /// A ring of the filled shape `id` as it is stored, when it has it:
+    /// its outer outline for `ring` 0, its hole `ring` for 1 and on, in the
+    /// order the shape keeps its holes.
+    fn stored_ring(&self, id: u32, ring: u32) -> Option<&Ring> {
+        let region = self.regions.iter().find(|r| r.id == id && !r.open)?;
+        let out = match ring {
+            0 => &region.outer,
+            k => region.holes.get(k as usize - 1)?,
+        };
+        (out.len() >= 3).then_some(out)
     }
 
-    /// The point at the place `at` on the outer outline of the shape `id`
-    /// ([`TabAt`]), as it sits on the base board: found on the outline as
-    /// it is stored, then placed as [`Design::placed_regions`] places it.
-    /// None for an open line, a shape not in the design, or a place past
-    /// the outline's last edge.
-    pub fn placed_point(&self, id: u32, at: f64) -> Option<Point> {
-        let ring = self.stored_outline(id)?;
+    /// The point at the place `at` on the ring `ring` of the shape `id`
+    /// ([`TabAt`]), as it sits on the base board: found on the ring as it
+    /// is stored, then placed as [`Design::placed_regions`] places it.
+    /// None for an open line, a shape not in the design, a hole it does
+    /// not have, or a place past the ring's last edge.
+    pub fn placed_point(&self, id: u32, ring: u32, at: f64) -> Option<Point> {
+        let ring = self.stored_ring(id, ring)?;
         stored_point(ring, at).map(|q| self.placed(&q))
     }
 
-    /// The stretch of the outer outline of the shape `id` from the place
+    /// The stretch of the ring `ring` of the shape `id` from the place
     /// `from` forward to the place `to` ([`TabFree`]), as it sits on the
-    /// base board: both ends, the outline's points between, and points
+    /// base board: both ends, the ring's points between, and points
     /// between those so that none are more than half a millimetre apart.
-    /// The whole outline where `from` is `to`. None as for
+    /// The whole ring where `from` is `to`. None as for
     /// [`Design::placed_point`].
-    pub fn placed_stretch(&self, id: u32, from: f64, to: f64) -> Option<Vec<Point>> {
-        let ring = self.stored_outline(id)?;
+    pub fn placed_stretch(&self, id: u32, ring: u32, from: f64, to: f64) -> Option<Vec<Point>> {
+        let ring = self.stored_ring(id, ring)?;
         let n = ring.len() as f64;
         stored_point(ring, from)?;
         stored_point(ring, to)?;
@@ -2656,28 +2673,39 @@ fn default_plug_thickness() -> f64 {
     10.0
 }
 
-/// A tab put where it is wanted: on the outer outline of the shape `shape`,
-/// at `at`, a place on the outline as its stored points give it. The whole
-/// part of `at` is the edge, counted from 0 (edge i runs from point i to
-/// point i + 1, the last back to point 0), the fraction how far along it.
-/// Moving, scaling or turning the shape keeps the place on the same spot of
-/// the same edge.
+/// A tab put where it is wanted: on a ring of the shape `shape`, its outer
+/// outline or one of its holes (`ring`), at `at`, a place on the ring as its
+/// stored points give it. The whole part of `at` is the edge, counted from
+/// 0 (edge i runs from point i to point i + 1, the last back to point 0),
+/// the fraction how far along it. Moving, scaling or turning the shape
+/// keeps the place on the same spot of the same edge.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TabAt {
     pub shape: u32,
+    /// 0, and left out of the file, for the outer outline; k for the
+    /// shape's k-th hole, counted from 1 in the order the shape keeps them.
+    #[serde(default, skip_serializing_if = "is_outer")]
+    pub ring: u32,
     pub at: f64,
 }
 
-/// A stretch of the outer outline of the shape `shape` kept free of
-/// worked-out tabs: from the place `from` forward, in the order of the
-/// stored points, to the place `to`, round past the last point when `to` is
-/// less than `from`. `from` equal to `to` is the whole outline. Places as in
-/// [`TabAt`].
+/// A stretch of a ring of the shape `shape` (`ring`, as in [`TabAt`]) kept
+/// free of worked-out tabs: from the place `from` forward, in the order of
+/// the stored points, to the place `to`, round past the last point when
+/// `to` is less than `from`. `from` equal to `to` is the whole ring. Places
+/// as in [`TabAt`].
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TabFree {
     pub shape: u32,
+    #[serde(default, skip_serializing_if = "is_outer")]
+    pub ring: u32,
     pub from: f64,
     pub to: f64,
+}
+
+/// Whether a place is on a shape's outer outline ([`TabAt`]).
+fn is_outer(ring: &u32) -> bool {
+    *ring == 0
 }
 
 /// How a contour's or a flat inlay's tabs are set, while it has them.
@@ -5961,9 +5989,10 @@ pub(crate) mod tests {
             tabs_at, tabs_free, ..
         } = &mut project.steps[1].task
         {
-            *tabs_at = vec![TabAt { shape: 1, at: 1.25 }];
+            *tabs_at = vec![TabAt { shape: 1, ring: 0, at: 1.25 }];
             *tabs_free = vec![TabFree {
                 shape: 1,
+                ring: 0,
                 from: 2.5,
                 to: 0.5,
             }];
@@ -5979,9 +6008,10 @@ pub(crate) mod tests {
             tabs: true,
             tool_id: Some("t-endmill".into()),
             tabs_by: TabsBy::Hand,
-            tabs_at: vec![TabAt { shape: 0, at: 0.5 }, TabAt { shape: 0, at: 2.0 }],
+            tabs_at: vec![TabAt { shape: 0, ring: 0, at: 0.5 }, TabAt { shape: 0, ring: 0, at: 2.0 }],
             tabs_free: vec![TabFree {
                 shape: 0,
+                ring: 0,
                 from: 3.0,
                 to: 3.0,
             }],
@@ -6027,7 +6057,11 @@ pub(crate) mod tests {
             assert!(v12.contains("\"formatVersion\": 12"));
             let project = project_from_file_json(v12).unwrap();
             assert_eq!(project, sample);
-            assert_eq!(project_to_file_json(&project).trim(), v12.trim());
+            // Written back as the current version, the same but for that.
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v12.replace("\"formatVersion\": 12", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
             if let Some(v11) = v11 {
                 assert_eq!(v11.replace("\"formatVersion\": 11", "\"formatVersion\": 12").trim(), v12.trim());
                 assert_eq!(project_from_file_json(v11).unwrap(), sample);
@@ -6037,6 +6071,94 @@ pub(crate) mod tests {
         let text = include_str!("../tests/fixtures/project-v12-tabs.json");
         assert!(text.contains("\"tabsAt\": [\n            {\n              \"at\": 1.25,\n              \"shape\": 1\n            }\n          ]"), "{text}");
         assert!(text.contains("\"tabsFree\": [\n            {\n              \"from\": 2.5,\n              \"shape\": 1,\n              \"to\": 0.5\n            }\n          ]"), "{text}");
+    }
+
+    /// A contour with a tab put on the hole of its shape, and a stretch of
+    /// the hole kept free, beside those on the outer outline.
+    fn sample_with_hole_tabs() -> Project {
+        let mut project = sample_with_placed_tabs();
+        if let Task::Contour {
+            tabs_at, tabs_free, ..
+        } = &mut project.steps[2].task
+        {
+            tabs_at.push(TabAt { shape: 0, ring: 1, at: 2.5 });
+            tabs_free.push(TabFree {
+                shape: 0,
+                ring: 1,
+                from: 0.0,
+                to: 1.0,
+            });
+        }
+        project
+    }
+
+    /// Version 13 lets a tab be put on, and a stretch kept free along, a
+    /// hole of a shape (`ring`). The fixtures load as the samples and are
+    /// written back as they were; a version 12 file is written back the
+    /// same but for the version, and every place in it stays on the outer
+    /// outline. The one test of this version, with its migration and
+    /// fixtures: to renumber it, rename the fixtures and the numbers here.
+    #[test]
+    fn version_13_fixtures_load_and_are_what_version_12_becomes() {
+        for (v13, sample, v12) in [
+            (
+                include_str!("../tests/fixtures/project-v13.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v12.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v13-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v12-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v13-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v12-model-shapes.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v13-levels.json"),
+                sample_with_levels(),
+                Some(include_str!("../tests/fixtures/project-v12-levels.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v13-tabs.json"),
+                sample_with_placed_tabs(),
+                Some(include_str!("../tests/fixtures/project-v12-tabs.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v13-hole-tabs.json"),
+                sample_with_hole_tabs(),
+                None,
+            ),
+        ] {
+            assert!(v13.contains("\"formatVersion\": 13"));
+            let project = project_from_file_json(v13).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v13.replace("\"formatVersion\": 13", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            if let Some(v12) = v12 {
+                assert_eq!(v12.replace("\"formatVersion\": 12", "\"formatVersion\": 13").trim(), v13.trim());
+                assert_eq!(project_from_file_json(v12).unwrap(), sample);
+                assert!(!v13.contains("\"ring\""));
+            }
+        }
+        // Only the places on the hole say their ring; those on the outer
+        // outline are written as before.
+        let text = include_str!("../tests/fixtures/project-v13-hole-tabs.json");
+        assert_eq!(text.matches("\"ring\": 1").count(), 2, "{text}");
+        assert!(!text.contains("\"ring\": 0"), "{text}");
+        // A place read without a ring is on the outer outline.
+        let read = project_from_file_json(include_str!("../tests/fixtures/project-v12-tabs.json")).unwrap();
+        let (at, _) = read.steps[2].task.placed_tabs();
+        assert!(at.iter().all(|t| t.ring == 0));
+        // A ring must be a whole number, 0 or more.
+        for bad in ["-1", "1.5", "\"1\""] {
+            let text = text.replacen("\"ring\": 1", &format!("\"ring\": {bad}"), 1);
+            assert!(project_from_file_json(&text).is_err(), "{bad}");
+        }
     }
 
     /// The places are kept as they are given, and refused only where they
@@ -6051,8 +6173,8 @@ pub(crate) mod tests {
         assert_eq!(project_from_file_json(&text).unwrap(), project);
         // On a shape not in the step, and past the end of the outline.
         if let Task::Contour { tabs_at, .. } = &mut project.steps[2].task {
-            tabs_at.push(TabAt { shape: 1, at: 1.0 });
-            tabs_at.push(TabAt { shape: 0, at: 40.0 });
+            tabs_at.push(TabAt { shape: 1, ring: 0, at: 1.0 });
+            tabs_at.push(TabAt { shape: 0, ring: 0, at: 40.0 });
         }
         project.validate().unwrap();
         for (bad, ok) in [(-0.5, false), (f64::NAN, false), (f64::INFINITY, false), (0.0, true)] {
@@ -6148,41 +6270,65 @@ pub(crate) mod tests {
         let mut design = sample().design.unwrap();
         let close = |a: Point, b: Point| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
         // The square from (10, 10) to (40, 40), its points counter-clockwise.
-        assert!(close(design.placed_point(0, 0.5).unwrap(), [25.0, 10.0]));
-        assert!(close(design.placed_point(0, 3.25).unwrap(), [10.0, 32.5]));
-        assert!(close(design.placed_point(0, 0.0).unwrap(), [10.0, 10.0]));
+        assert!(close(design.placed_point(0, 0, 0.5).unwrap(), [25.0, 10.0]));
+        assert!(close(design.placed_point(0, 0, 3.25).unwrap(), [10.0, 32.5]));
+        assert!(close(design.placed_point(0, 0, 0.0).unwrap(), [10.0, 10.0]));
         for gone in [4.0, -0.1, f64::NAN] {
-            assert_eq!(design.placed_point(0, gone), None, "{gone}");
+            assert_eq!(design.placed_point(0, 0, gone), None, "{gone}");
         }
-        assert_eq!(design.placed_point(7, 0.5), None);
+        assert_eq!(design.placed_point(7, 0, 0.5), None);
         // Moved and stretched, the same spot of the same edge.
         design.regions[0].outer = vec![[20.0, 50.0], [80.0, 50.0], [80.0, 60.0], [20.0, 60.0]];
-        assert!(close(design.placed_point(0, 0.5).unwrap(), [50.0, 50.0]));
+        assert!(close(design.placed_point(0, 0, 0.5).unwrap(), [50.0, 50.0]));
         design.scale = 0.5;
-        assert!(close(design.placed_point(0, 0.5).unwrap(), [25.0, 25.0]));
+        assert!(close(design.placed_point(0, 0, 0.5).unwrap(), [25.0, 25.0]));
         // Mirrored: the drawing turned over left to right, then scaled.
         design.mirror = true;
-        assert!(close(design.placed_point(0, 0.25).unwrap(), [(100.0 - 35.0) * 0.5, 25.0]));
+        assert!(close(design.placed_point(0, 0, 0.25).unwrap(), [(100.0 - 35.0) * 0.5, 25.0]));
         // An open line has no outline.
         design.regions[1].open = true;
-        assert_eq!(design.placed_point(1, 0.5), None);
+        assert_eq!(design.placed_point(1, 0, 0.5), None);
 
         let design = sample().design.unwrap();
         // From the middle of the last edge round past the first point to
         // the middle of the first: down the left edge from (10, 25) to
         // (10, 10), then along the bottom to (25, 10).
-        let run = design.placed_stretch(0, 3.5, 0.5).unwrap();
+        let run = design.placed_stretch(0, 0, 3.5, 0.5).unwrap();
         assert!(close(run[0], [10.0, 25.0]) && close(*run.last().unwrap(), [25.0, 10.0]));
         assert!(run.iter().any(|q| close(*q, [10.0, 10.0])));
         assert!(run.windows(2).all(|w| crate::geom::distance(w[0], w[1]) <= 0.5 + 1e-9));
         let length: f64 = run.windows(2).map(|w| crate::geom::distance(w[0], w[1])).sum();
         assert!((length - 30.0).abs() < 1e-9, "{length}");
         // From a place to itself: the whole outline.
-        let whole = design.placed_stretch(0, 1.0, 1.0).unwrap();
+        let whole = design.placed_stretch(0, 0, 1.0, 1.0).unwrap();
         let length: f64 = whole.windows(2).map(|w| crate::geom::distance(w[0], w[1])).sum();
         assert!((length - 120.0).abs() < 1e-9, "{length}");
         assert!(close(whole[0], *whole.last().unwrap()));
-        assert_eq!(design.placed_stretch(0, 0.5, 4.5), None);
+        assert_eq!(design.placed_stretch(0, 0, 0.5, 4.5), None);
+    }
+
+    /// A place on a hole of a shape (`ring` 1 and on) is found on that
+    /// hole as it is stored, mirrored and scaled as the drawing is; a hole
+    /// the shape does not have, and a place past the hole's last edge, are
+    /// none. If this fails, a tab put on a hole lands on the outer outline
+    /// or on another hole.
+    #[test]
+    fn a_place_on_a_hole_is_found_on_that_hole() {
+        let mut design = sample().design.unwrap();
+        let close = |a: Point, b: Point| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+        // The hole runs (20, 20), (20, 30), (30, 30), (30, 20).
+        assert!(close(design.placed_point(0, 1, 0.5).unwrap(), [20.0, 25.0]));
+        assert!(close(design.placed_point(0, 1, 2.25).unwrap(), [30.0, 27.5]));
+        assert!(close(design.placed_point(0, 0, 0.5).unwrap(), [25.0, 10.0]));
+        assert_eq!(design.placed_point(0, 2, 0.5), None);
+        assert_eq!(design.placed_point(0, 1, 4.0), None);
+        assert_eq!(design.placed_point(1, 1, 0.5), None);
+        let run = design.placed_stretch(0, 1, 0.0, 1.0).unwrap();
+        assert!(close(run[0], [20.0, 20.0]) && close(*run.last().unwrap(), [20.0, 30.0]));
+        assert_eq!(design.placed_stretch(0, 2, 0.0, 1.0), None);
+        design.scale = 0.5;
+        design.mirror = true;
+        assert!(close(design.placed_point(0, 1, 0.5).unwrap(), [(100.0 - 20.0) * 0.5, 12.5]));
     }
 
     /// Of a version 8 file, the project's setup and every step's own are
@@ -6395,6 +6541,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-tabs.json"),
             project_to_file_json(&sample_with_placed_tabs()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-hole-tabs.json"),
+            project_to_file_json(&sample_with_hole_tabs()),
         )
         .unwrap();
         std::fs::write(

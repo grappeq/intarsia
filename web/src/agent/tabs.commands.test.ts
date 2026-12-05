@@ -2,14 +2,14 @@
 // by a point on the stock, step_settings names them, project_get and step_build give them back, and mirroring keeps them true.
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
-import type { Design, Project, Tool } from "../core/types";
+import type { Design, Project, Ring, Tool } from "../core/types";
 import { initial, reducer, type Action, type AppState, type Output } from "../state/store";
 import { placesOf } from "../state/tabPlaces";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
 
 const endMill = { id: "m", name: "End mill", kind: "flat_end", diameter: 3.175, shankDiameter: 3.175, flutes: 1, cutting: [] } as unknown as Tool;
-function app() {
+function app(holes: Ring[] = [], more: Design["regions"] = []) {
   const design: Design = {
     sourceName: "",
     width: 100,
@@ -17,10 +17,11 @@ function app() {
     scale: 1,
     mirror: false,
     regions: [
-      { id: 0, outer: [[10, 10], [30, 10], [30, 30], [10, 30]], holes: [] },
+      { id: 0, outer: [[10, 10], [30, 10], [30, 30], [10, 30]], holes },
       { id: 1, outer: [[50, 10], [70, 10], [60, 30]], holes: [] },
       // An open line, beside the square's top.
       { id: 2, outer: [[10, 34], [30, 34]], holes: [], open: true },
+      ...more,
     ],
   };
   let state: AppState = { ...initial, ready: true, tools: [endMill], project: { ...initial.project, design } as Project };
@@ -67,7 +68,7 @@ describe("step_add and step_update take tabs placed", () => {
     const host = app();
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: [{ shape: 1, at: 0 }] } })).toBe("task.tabsAt[0].shape: shape 1 is not one of this step's shapes (0).");
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: [{ shape: 0, at: 4 }] } })).toMatch(/task\.tabsAt\[0\]\.at must be a number from 0 to below 4: shape 0 has 4 points/);
-    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: [{ shape: 0, place: 1 }] } })).toBe("task.tabsAt[0] must be { shape, at } or { x, y }.");
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: [{ shape: 0, place: 1 }] } })).toBe("task.tabsAt[0] must be { shape, ring, at } or { x, y }.");
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: [{ x: 1 }] } })).toMatch(/must be \{ x, y \} as two numbers/);
     expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsAt: { shape: 0, at: 1 } } })).toBe("task.tabsAt must be a list, or null.");
   });
@@ -327,5 +328,52 @@ describe("tabsBy", () => {
     await runCommand("step_add", { type: "contour", shapeIds: [7], task: { tabsBy: "hand", tabsAt: [{ x: 20, y: 49 }] } }, host);
     const step = host.now().project.steps.at(-1)!;
     expect(step.task).toMatchObject({ tabsBy: "hand", tabsAt: [{ shape: 7, at: 0.5 }] });
+  });
+});
+
+describe("tabs on a hole of a step's shape", () => {
+  // The square with a hole 15 to 25, its first edge its left side, from (15, 15) up to (15, 25).
+  const hole: Ring = [[15, 15], [15, 25], [25, 25], [25, 15]];
+
+  it("are put by a point near the hole, and by the hole's number, and given back with it and their point", async () => {
+    const host = app([hole]);
+    const step = await contour(host, { tabsBy: "hand", tabsAt: [{ x: 16, y: 20 }, { shape: 0, ring: 1, at: 2.5 }, { shape: 0, ring: 0, at: 0.5 }] });
+    expect(placesOf(step.task).tabsAt).toEqual([{ shape: 0, ring: 1, at: 0.5 }, { shape: 0, ring: 1, at: 2.5 }, { shape: 0, at: 0.5 }]);
+    const got = (await runCommand("project_get", {}, host)) as { steps: Described[] };
+    expect(got.steps[0].tabsAt).toEqual([
+      { shape: 0, ring: 1, at: 0.5, x: 15, y: 20 },
+      { shape: 0, ring: 1, at: 2.5, x: 25, y: 20 },
+      { shape: 0, at: 0.5, x: 20, y: 10 },
+    ]);
+  });
+
+  it("keep a hole's edge free by a point near it, given back with the ring", async () => {
+    const host = app([hole]);
+    const step = await contour(host, { tabsFree: [{ x: 24, y: 20 }] });
+    expect(placesOf(step.task).tabsFree).toEqual([{ shape: 0, ring: 1, from: 2, to: 3 }]);
+    const got = (await runCommand("project_get", {}, host)) as { steps: Described[] };
+    expect(got.steps[0].tabsFree).toEqual([{ shape: 0, ring: 1, from: 2, to: 3, fromPoint: { x: 25, y: 25 }, toPoint: { x: 25, y: 15 } }]);
+  });
+
+  it("refuse a hole the shape has not, and a place past the hole's points", async () => {
+    const host = app([hole]);
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsBy: "hand", tabsAt: [{ shape: 0, ring: 2, at: 0.5 }] } })).toBe(
+      "task.tabsAt[0].ring must be 0 for the outline or a hole's number from 1: shape 0 has 1 hole.",
+    );
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsBy: "hand", tabsAt: [{ shape: 0, ring: 0.5, at: 0.5 }] } })).toMatch(/ring must be 0/);
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0], task: { tabsBy: "hand", tabsAt: [{ shape: 0, ring: 1, at: 4 }] } })).toBe(
+      "task.tabsAt[0].at must be a number from 0 to below 4: hole 1 of shape 0 has 4 points and 4 edges, edge i from point i to the next.",
+    );
+  });
+
+  it("refuse a point by a hole another shape of the step fills, naming the hole the step does not cut", async () => {
+    const host = app([hole], [{ id: 3, outer: [...hole].reverse(), holes: [] }]);
+    expect(await refused(host, "step_add", { type: "contour", shapeIds: [0, 3], task: { tabsBy: "hand", tabsAt: [{ x: 16, y: 20 }] } })).toBe(
+      "task.tabsAt[0]: (16, 20) is by hole 1 of shape 0, which the step does not cut, as it cuts its shapes as one area; give a point by an outline it cuts.",
+    );
+    // The frame alone: its hole is cut.
+    const step = await runCommand("step_add", { type: "contour", shapeIds: [0], task: { tabsBy: "hand", tabsAt: [{ x: 16, y: 20 }] } }, host);
+    expect(step).toBeTruthy();
+    expect(placesOf(host.now().project.steps.at(-1)!.task).tabsAt).toEqual([{ shape: 0, ring: 1, at: 0.5 }]);
   });
 });
