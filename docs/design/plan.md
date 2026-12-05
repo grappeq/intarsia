@@ -3549,3 +3549,47 @@ radius beyond it, and nothing could keep it in.
 - **Left.** Inside leaves the corners round; a pass round them with a smaller tool is not
   offered. The section drawing is not to scale, so past and on the edge differ there only
   in the number of the caption.
+
+### The Tools tab's texts report, and its help explains (2026-12-05)
+
+The Design tab and the Settings had been gone through; the tool sheet had not. The rule: a
+line that is always on screen reports something, and never explains.
+
+- **Built.**
+  - Cut, as repeating or pointing at the screen: the hint beside "Add a row", "Yours
+    alone…" under Stock and source, the line beside "Delete this tool…", "Or type your
+    own" under a new tool's name, the sentence after "None yet." of the cutting settings,
+    "…is listed below, with why" of the export report, the foot of the Profiles page, and
+    from "Also kept, for other programs" where the tool goes and its Fusion 360 type,
+    which Tool settings shows.
+  - Moved to a "?": For (`rowFor`), How hard (`howHard`, with a picture of the scale),
+    Stock and source (`stockAndSource`), Number and Goes to under Tool settings
+    (`toolNumber`, `toolGoesTo`), "Start with the tools you own" on an empty list
+    (`toolsYouOwn`), and the Makera columns of the Materials (`materialMakera`).
+  - A V-bit's Stepover has its own card (`stepoverV`), with a picture: the bit over a flat
+    floor in section, the grooves its tip leaves, the stepover between two and the ridge
+    that stands there. Every other tool keeps the plain card.
+  - Shortened to what they report: a kind no operation cuts with reads "Kept, not cut with
+    here."; an empty pane "No tool picked."; a new tool with no name offered "No suggested
+    name yet. One needs the sizes (the flute length too)." (or what its kind needs); no profiles "None:
+    plain settings only."; the first screen names the starter set in one line. The note
+    field's grey text is "Note".
+  - `toolsTabTexts.test.ts` reads the components' sources: the cut lines are gone, each
+    moved one has its mark, and the cards hold what the lines said. What depends on the
+    kind of tool is in `toolSheetTexts.ts`, and tested there by kind.
+  - Found by a tester and a reviewer, and mended: the line under a new tool's name said
+    what "it needs", which is false while the core is asked and when the name is taken, and
+    left out the sizes, so it says what a suggestion needs; a corner rounder's no longer
+    names an angle, which its name never uses; the ridge's measure in the V-bit's picture
+    lay on wood in the colour for the air.
+- **Left as it is.**
+  - The remarks field's grey text and the paragraph under Tool settings name `tools.yaml`,
+    which is being taken out of the app elsewhere. The paragraph is also out of date: the
+    app does write the Makera and Fusion 360 libraries. It should go whole.
+  - The feeds model's lines under a row, the row's status and its log: they report, or
+    belong to the log's display, which is being worked on elsewhere.
+  - The page heads of Materials and Profiles, which the Settings pass kept, and the hints
+    of the "Import and export" menu, which a menu shows only when opened.
+  - That a project's tool can be told to run a profile's row was said at the foot of the
+    Profiles page, and is now said only in the guide: the Design tab's row choice shows it.
+  - The ▲ line of the Materials about feeds proven only in wood: a warning.

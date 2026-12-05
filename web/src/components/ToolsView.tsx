@@ -36,6 +36,7 @@ import {
 } from "../state/toolFind";
 import { downloadBytes, downloadText, pickTextFile } from "../util/files";
 import { ExportReportDialog, type ExportReport } from "./LibraryDialogs";
+import { HelpTip } from "./HelpTip";
 import { ToolCard } from "./ToolCard";
 import { foldedNames, zipFiles } from "../util/zip";
 
@@ -608,11 +609,10 @@ export function ToolsArea() {
           />
         ) : tools.length === 0 ? (
           <div className="pane-empty">
-            <h2>Start with the tools you own</h2>
-            <p>
-              Every cut is made with one of your tools, at the speeds you give it for the material. A flat inlay needs an end mill; a V-carve inlay needs a V-bit, and an end
-              mill saves it time. The starter set is 50 bits for a 1/8" collet, with cutting settings to start from: keep the ones you own.
-            </p>
+            <h2>
+              Start with the tools you own <HelpTip topic="toolsYouOwn" />
+            </h2>
+            <p>The starter set: 50 bits for a 1/8" collet, with cutting settings.</p>
             <div className="row center">
               {addMenu(true)}
               <button onClick={actions.addStarterSet}>Add the starter set</button>
@@ -622,7 +622,7 @@ export function ToolsArea() {
           </div>
         ) : (
           <div className="pane-empty">
-            <p>Pick a tool to see it drawn to scale, with its cutting settings and what was logged about them.</p>
+            <p>No tool picked.</p>
             {attentionOf.size > 0 && (
               <div className="row center">
                 <button onClick={() => setOnlyAttention(true)}>

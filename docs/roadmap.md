@@ -113,12 +113,6 @@ looked at in 3D after each line. What that makes possible, and is not built:
 
 ## The screens
 
-- **Text that explains how things work, on the Tools tab.** The Design tab and the
-  Settings are done; the Tools tab is put off. Its tool sheet has not been gone through:
-  cut what repeats or points at the screen, and move what explains to a "?" (`help.tsx`,
-  `HelpTip`) only where the label does not already say it. What stepover means on a
-  V-bit belongs there, with a picture. The rule to keep: a line that is always on screen
-  reports something, and never explains.
 - **A design pass over the Design tab**, which has not had what the Tools and Settings
   tabs got. Known from testing: at 800 px wide the drawing is small beside the panel.
 - **Whether "Cancel" on a tool's sheet should ask** before it drops changes. It does not.

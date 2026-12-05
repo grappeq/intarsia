@@ -146,6 +146,10 @@ known about it. A length that is not known is drawn dashed, at a guess. The styl
 (Upcut, Downcut, Compression, Straight, Roughing, Corn, PCB) sets how the flutes are
 drawn.
 
+The sheet explains itself behind its "?" marks, beside For, Stepover, Stepdown, How hard,
+Stock and source and, under Tool settings, Number and Goes to; the lines always on it
+report.
+
 **Cutting settings** has one line per row: what it is for, its speed, feed, plunge,
 stepover and depth, and **How hard** it cuts: a small scale of the feeds model's five
 stops, from gentle to aggressive, with a mark where the row sits. A row is measured by
@@ -247,7 +251,9 @@ field had is kept, and comes back when you leave it.
   settings for. Each material has one *plain* row, safe for any cut, and can have further
   rows made for one kind of toolpath, such as a finishing pass ("For").
 - A V-bit's **stepover** spaces its passes over a flat floor, where only the tip cuts;
-  the app caps it so that ridges stay under 0.1 mm.
+  wider leaves higher ridges, and an inlay puts the passes closer where it must, to keep
+  the ridges under its "Ridges on the floor, at most". The "?" beside Stepover on a
+  V-bit's sheet shows it.
 
 Tools are shared by all projects. A project keeps its own copy of the tools it uses, so it
 opens correctly elsewhere; the copy leaves out your stock, prices, sources and logs.

@@ -71,7 +71,7 @@ export function ProfilesPage() {
 
       <section className="block">
         {profiles.length === 0 ? (
-          <p className="block-empty">None, and you need none to cut. Add one when a tool should cut differently for one kind of toolpath.</p>
+          <p className="block-empty">None: plain settings only.</p>
         ) : (
           <div className="cut-wrap">
             <table className="cut-table set-list profiles">
@@ -172,7 +172,6 @@ export function ProfilesPage() {
           )}
         </form>
       </section>
-      <p className="hint set-foot">On a tool's sheet a row is given to a profile under "For". In a project, a tool can then be told to run that row.</p>
     </>
   );
 }
