@@ -96,8 +96,16 @@ export function MaterialsPage() {
                 <th className="num">
                   Ramp <HelpTip topic="materialRampAngle" />
                 </th>
-                {makera && <th>Makera CAM</th>}
-                {makera && <th>Makera Studio</th>}
+                {makera && (
+                  <th>
+                    Makera CAM <HelpTip topic="materialMakera" />
+                  </th>
+                )}
+                {makera && (
+                  <th>
+                    Makera Studio <HelpTip topic="materialMakera" />
+                  </th>
+                )}
                 <th className="num">Rows</th>
                 <th />
               </tr>
@@ -180,7 +188,6 @@ export function MaterialsPage() {
         </form>
       </section>
       <p className="hint warn set-foot">▲ The app's toolpaths have only been proven in wood: treat any other material as untested.</p>
-      {makera && <p className="hint set-foot">A material with no Makera material beside it is left out of the libraries written for those apps.</p>}
     </>
   );
 }

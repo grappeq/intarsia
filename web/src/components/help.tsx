@@ -276,6 +276,40 @@ const STEPOVER = (
   </Frame>
 );
 
+/** In section, a V-bit clearing a flat floor: only its tip cuts, so each pass leaves a narrow groove and a ridge stands between two of them. */
+const STEPOVER_V = (
+  <Frame>
+    <path className="help-wood" d="M0 49L7 56H13L25 44L37 56H43L55 44L67 56H73L85 44L97 56H103L115 44L127 56H133L145 44L157 56H160V90H0Z" />
+    <path className="help-steel" d="M11 0L67 56H73L129 0Z" />
+    <Span y={70} from={70} to={100} label="stepover" place="below" onWood />
+    <Rise x={115} from={44} to={56} onWood />
+    <path className="help-dim" d="M122 48L136 34" />
+    <Word x={140} y={28}>
+      ridge
+    </Word>
+  </Frame>
+);
+
+/** The ruler of a cutting row: five stops from gentle to aggressive, the default one drawn tall, and the row's own cut marked above. */
+const HOW_HARD = (
+  <Frame>
+    <path className="help-dim" d="M20 46H140M20 40V52M80 40V52M110 40V52M140 40V52M50 34V56" />
+    <path className="help-steel" d="M96 28L102 38H90Z" />
+    <Word x={96} y={20}>
+      this row
+    </Word>
+    <Word x={6} y={68} anchor="start">
+      gentle
+    </Word>
+    <Word x={156} y={68} anchor="end">
+      aggressive
+    </Word>
+    <Word x={50} y={24}>
+      default
+    </Word>
+  </Frame>
+);
+
 /** From the side, an end mill: its shank, the body below it down to the tip, and the part of the body that has flutes. */
 const SHOULDER = (
   <Frame>
@@ -517,9 +551,37 @@ export const HELP = {
   stepover: { title: "Stepover", text: "How far apart the passes lie where the tool clears an area. Less cuts lighter, leaves a smoother floor and takes longer.", picture: STEPOVER },
   stepdown: { title: "Stepdown", text: "How deep each pass goes. A deeper cut is made in several passes of this depth.", picture: STEPDOWN },
   shoulder: { title: "Shoulder", text: "From the tip to where the body widens to the shank. Left blank, it is the flute length.", picture: SHOULDER },
+  stepoverV: {
+    title: "Stepover of a V-bit",
+    text: 'How far apart its passes lie on a flat floor, where only the tip cuts. Wider leaves higher ridges between the passes. An inlay brings the passes closer where it must, to keep the ridges under its "Ridges on the floor, at most".',
+    picture: STEPOVER_V,
+  },
+  howHard: {
+    title: "How hard",
+    text: "Where the row's cut sits among the feeds model's five stops, from gentle to aggressive, by what it removes in one turn of the spindle. The tall tick is the default stop, where its suggestions start.",
+    picture: HOW_HARD,
+  },
+  rowFor: {
+    title: "For",
+    text: 'The material a row is for, and the kind of cut. Each material has one plain row, "any cut", safe for every cut. A further row can be kept for one profile, such as a finishing pass. Profiles are made under Settings.',
+  },
+  stockAndSource: {
+    title: "Stock and source",
+    text: "Yours alone. A project keeps its own copy of the tools it uses, and that copy leaves out the count, the price, the source and the logs.",
+  },
+  toolNumber: { title: "Number", text: "The tool's number in the libraries written for other programs. A project numbers its tools itself." },
+  toolGoesTo: {
+    title: "Goes to",
+    text: "Which of the Makera apps' libraries the tool is written into. Untick both for a tool the apps have built in: it then goes to Fusion 360 only.",
+  },
+  toolsYouOwn: {
+    title: "The tools you own",
+    text: "Every cut is made with one of your tools, at the speeds you give it for the material. A flat inlay needs an end mill. A V-carve inlay needs a V-bit, and an end mill saves it time.",
+  },
 
   // Settings: the columns of the materials and profiles.
   materialKey: { title: "Key", text: "What files call the material. It never changes, also when the material is renamed." },
+  materialMakera: { title: "Makera material", text: "The material of the Makera app that this one is written as. A material with none beside it is left out of the libraries written for that app." },
   materialFeedsAs: {
     title: "Suggest feeds as for",
     text: "Which material the feeds model takes it for, so that a tool's sheet can suggest starting values and place its rows. It changes nothing else.",

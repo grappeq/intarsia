@@ -169,7 +169,7 @@ export function MakeraImportDialog({
         {all.length === 0 ? (
           <p className="block-empty">
             {skipped > 0
-              ? "Nothing that can be taken differs. What differs and cannot be taken is listed below, with why."
+              ? "Nothing that can be taken differs."
               : "Nothing differs: the export has the same sizes and cutting values as your list."}
           </p>
         ) : (

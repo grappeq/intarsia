@@ -14,6 +14,7 @@ import { Num, Text } from "./Cells";
 import { ToolDrawing } from "./ToolDrawing";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
+import { nameNeeds, stepoverTopic } from "./toolSheetTexts";
 
 type Inventory = NonNullable<Tool["inventory"]>;
 type Source = NonNullable<Tool["source"]>;
@@ -183,8 +184,6 @@ export function ToolCard(props: {
   const mm = (value: number | undefined, missing: ReactNode = none) => (value !== undefined ? `${fmt(value)} mm` : missing);
   const kept = [
     tool.ids && "its ids in the Makera apps",
-    tool.apps && "which Makera libraries it goes into",
-    tool.fusionType && "its Fusion 360 type",
     tool.cutting.some((c) => c.ids || c.camFlag !== undefined || c.modified) && "what the Makera apps store with its rows",
   ].filter((item): item is string => typeof item === "string");
   const v = tool.kind === "v_bit";
@@ -236,9 +235,9 @@ export function ToolCard(props: {
         </div>
         {draft && <NameHint draft={draft} saved={props.tool} isNew={props.isNew} taken={props.taken} onUse={(name) => set({ name })} />}
         <CamName tool={tool} />
-        {!cuts && <p className="muted">Kept here and written for other programs. No operation of this app cuts with a {TOOL_KIND_LABELS[tool.kind].toLowerCase()}.</p>}
+        {!cuts && <p className="muted">Kept, not cut with here.</p>}
         {editing ? (
-          <input className="note-input" type="text" aria-label="Note" placeholder="A line about the whole tool" value={tool.note ?? ""} onChange={(e) => set({ note: e.target.value.trim() === "" ? undefined : e.target.value })} />
+          <input className="note-input" type="text" aria-label="Note" placeholder="Note" value={tool.note ?? ""} onChange={(e) => set({ note: e.target.value.trim() === "" ? undefined : e.target.value })} />
         ) : (
           tool.note && <p className="card-note">{tool.note}</p>
         )}
@@ -352,13 +351,15 @@ export function ToolCard(props: {
 
       <Block title="Cutting settings" count={tool.cutting.length === 0 ? undefined : `${tool.cutting.length} ${tool.cutting.length === 1 ? "row" : "rows"}`}>
         {tool.cutting.length === 0 ? (
-          <p className="block-empty">None yet. A tool cannot be used on a material it has no settings for.</p>
+          <p className="block-empty">None yet.</p>
         ) : (
           <div className="cut-wrap">
             <table className={passes ? "cut-table with-passes" : "cut-table"}>
               <thead>
                 <tr>
-                  <th>For</th>
+                  <th>
+                    For <HelpTip topic="rowFor" />
+                  </th>
                   <th className="num">
                     Speed <small>rpm</small>
                   </th>
@@ -369,7 +370,7 @@ export function ToolCard(props: {
                     Plunge <small>mm/min</small>
                   </th>
                   <th className="num">
-                    Stepover <HelpTip topic="stepover" />
+                    Stepover <HelpTip topic={stepoverTopic(tool.kind)} />
                   </th>
                   <th className="num">
                     {STEPDOWN.label} <HelpTip topic="stepdown" /> <small>mm</small>
@@ -379,7 +380,9 @@ export function ToolCard(props: {
                       Passes
                     </th>
                   )}
-                  <th className="col-hard">How hard</th>
+                  <th className="col-hard">
+                    How hard <HelpTip topic="howHard" />
+                  </th>
                   {editing && <th />}
                 </tr>
               </thead>
@@ -443,8 +446,7 @@ export function ToolCard(props: {
           <p className="block-line">
             <button type="button" onClick={addRow}>
               Add a row
-            </button>{" "}
-            <span className="hint">One plain row per material, safe for any cut. A further row per material can be kept for one profile.</span>
+            </button>
           </p>
         ) : (
           tool.cutting.length === 0 && (
@@ -465,7 +467,7 @@ export function ToolCard(props: {
         </Block>
       )}
 
-      <Block title="Stock and source">
+      <Block title="Stock and source" help="stockAndSource">
         <dl className="facts">
           <Fact
             label="On hand"
@@ -569,7 +571,6 @@ export function ToolCard(props: {
             />
           </div>
         )}
-        {editing && <p className="block-line muted">Yours alone: a project file passed on leaves all of this out.</p>}
         {kept.length > 0 && <p className="block-line muted">Also kept, for other programs: {kept.join("; ")}.</p>}
       </Block>
 
@@ -593,12 +594,13 @@ export function ToolCard(props: {
   );
 }
 
-function Block(props: { title: string; count?: string; children: ReactNode }) {
+function Block(props: { title: string; count?: string; help?: HelpTopic; children: ReactNode }) {
   return (
     <section className="block">
       <h3>
         {props.title}
         {props.count && <span className="muted"> {props.count}</span>}
+        {props.help && <> <HelpTip topic={props.help} /></>}
       </h3>
       {props.children}
     </section>
@@ -650,7 +652,6 @@ function NameHint(props: { draft: Tool; saved: Tool; isNew: boolean; taken: Tool
   }, [shape, named, taken]);
   const name = draft.name.trim();
   const offered = offer !== null && !offer.accepted.includes(name);
-  const needs = draft.kind === "ball_end" ? "" : draft.kind === "thread_mill" ? " (the thread, the pitch and the flute length)" : draft.kind === "v_bit" || draft.kind === "corner_round" ? " (the angle, or the tip under the rounding)" : " (the flute length too)";
   return (
     <p className="name-hint">
       {offered && (
@@ -661,7 +662,7 @@ function NameHint(props: { draft: Tool; saved: Tool; isNew: boolean; taken: Tool
           </button>
         </>
       )}
-      {isNew && name === "" && <span className="muted">{offered ? " Or type your own." : `Fill in the sizes${needs} for a suggested name, or type your own.`}</span>}
+      {isNew && name === "" && !offered && <span className="muted">{nameNeeds(draft.kind)}</span>}
     </p>
   );
 }
@@ -746,7 +747,7 @@ function ToolSettings(props: { tool: Tool; saved: Tool; editing: boolean; isNew:
             )
           }
         />
-        <Fact label="Number" value={tool.number ?? <span className="muted">none</span>} edit={editing && <Num label="Tool number" min={1} whole optional value={tool.number} onChange={(n) => set({ number: n })} />} />
+        <Fact label="Number" help="toolNumber" value={tool.number ?? <span className="muted">none</span>} edit={editing && <Num label="Tool number" min={1} whole optional value={tool.number} onChange={(n) => set({ number: n })} />} />
         <Fact
           label="Kind"
           value={TOOL_KIND_LABELS[tool.kind]}
@@ -764,6 +765,7 @@ function ToolSettings(props: { tool: Tool; saved: Tool; editing: boolean; isNew:
         />
         <Fact
           label="Goes to"
+          help="toolGoesTo"
           value={apps.length === 0 ? "Neither Makera app (built into them); Fusion 360 only" : appsText}
           edit={
             editing && (
@@ -803,8 +805,7 @@ function ToolSettings(props: { tool: Tool; saved: Tool; editing: boolean; isNew:
         <p className="block-line">
           <button type="button" className="danger small" onClick={props.onDelete}>
             Delete this tool…
-          </button>{" "}
-          <span className="muted">Removes it from your tools. A project that uses it keeps its own copy.</span>
+          </button>
         </p>
       )}
     </details>
