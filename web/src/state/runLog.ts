@@ -8,10 +8,12 @@
 
 import coreValues from "../core/core-values.json";
 import type { CutOverride, CutResult, CutValues, CuttingSettings, Part, PocketPreview, Project, Step, Tool } from "../core/types";
-import { cutOutDepth, cutRow, cutsPlugOut, displayName, fmt, partName, partsOf, stepMaterial, stepToolIds } from "./model";
+import { cutOutDepth, cutRow, cutsPlugOut, displayName, fmt, partName, partsOf, sameToolsButLogs, stepMaterial, stepToolIds } from "./model";
 
 /** The longest running time an entry holds, minutes: the core's limit. */
 export const MOST_RUN_MINUTES: number = coreValues.log.minutes.max;
+/** The least running time that is typed in, minutes: an entry keeps a tenth. A shorter simulated time is kept as a tenth. */
+export const LEAST_RUN_MINUTES = 0.1;
 
 /** What a run is logged from: a step's files as they were made (an `Output` of the store), each part with its file. */
 export interface RunSource {
@@ -28,10 +30,16 @@ export const rowKey = (row: { material: string; profile?: string | null }): stri
 
 /** A row's numbers, as a log entry records them: without the keys it has not got. */
 export function cutValues(row: CutValues): CutValues {
-  const values: CutValues = { rpm: row.rpm, feed: row.feed, plunge: row.plunge, stepover: row.stepover, stepdown: row.stepdown };
-  if (row.stepoverUnit !== undefined) values.stepoverUnit = row.stepoverUnit;
-  if (row.passes !== undefined) values.passes = row.passes;
-  return values;
+  // In the order the core writes them.
+  return {
+    rpm: row.rpm,
+    feed: row.feed,
+    plunge: row.plunge,
+    stepover: row.stepover,
+    ...(row.stepoverUnit !== undefined ? { stepoverUnit: row.stepoverUnit } : {}),
+    stepdown: row.stepdown,
+    ...(row.passes !== undefined ? { passes: row.passes } : {}),
+  };
 }
 
 /** A row's numbers with a step's own in their place, as the core's `CutOverride::apply` makes them: a stepover the step gives is in mm. */
@@ -76,6 +84,8 @@ export interface RunRow {
   cutOut: boolean;
   /** Why it cannot be logged; missing when it can. */
   why?: string;
+  /** Why, in short: its tool is only in the project, the tool list's tool has no such row, or the project's has none. */
+  cause?: "project only" | "no row" | "no project row";
 }
 
 /** One file of a step, with the rows that ran in it. */
@@ -144,9 +154,9 @@ export function runFiles(step: Step, made: RunSource, tools: Tool[]): RunFile[] 
         const base: CutValues = cutValues(built ?? { rpm: 0, feed: 0, plunge: 0, stepover: 0, stepdown: 0 });
         const at = withChange(base, change);
         const out: RunRow = { part, file, toolId, tool: shownName, row: key, minutes: simulatedMinutes, at, changed: differing(base, at), cutOut };
-        if (!own) out.why = `"${shownName}" is only in this project, not in the tool list: its log is not here.`;
-        else if (!cutRow(own, material, profile)) out.why = `"${shownName}" in the tool list has no ${key} row.`;
-        else if (!built) out.why = `"${shownName}" in the project has no ${key} row.`;
+        if (!own) Object.assign(out, { why: `"${shownName}" is only in this project, not in the tool list: its log is not here.`, cause: "project only" });
+        else if (!cutRow(own, material, profile)) Object.assign(out, { why: `"${shownName}" in the tool list has no ${key} row.`, cause: "no row" });
+        else if (!built) Object.assign(out, { why: `"${shownName}" in the project has no ${key} row.`, cause: "no project row" });
         return out;
       };
       const isCutter = part === "plug" && toolId === cutter;
@@ -234,6 +244,29 @@ export function runEntry(group: RunGroup, said: RunSaid): CutResult {
 }
 
 /**
+ * Why a run cannot be written into the tool list as it is now, though it was read from it: a tool or a row of the run is gone
+ * from it since, or a row ran longer than an entry holds. Null when it can be.
+ */
+export function runRefused(tools: Tool[], logged: RunGroup[], said: Pick<RunSaid, "minutes">): string | null {
+  if (logged.length === 0) return "No row of the tool list is to be logged.";
+  for (const g of logged) {
+    const tool = tools.find((t) => t.id === g.toolId);
+    if (!tool) return `"${g.tool}" is no longer in the tool list.`;
+    if (!tool.cutting.some((c) => rowKey(c) === g.row)) return `"${g.tool}" has no ${g.row} row in the tool list now.`;
+  }
+  const taken = new Set<string>();
+  for (const g of logged) {
+    const key = JSON.stringify([g.toolId, g.row]);
+    const given = taken.has(key) ? undefined : said.minutes?.find((m) => m.toolId === g.toolId && m.row === g.row)?.minutes;
+    taken.add(key);
+    const minutes = given ?? g.minutes;
+    if (minutes !== null && entryMinutes(minutes) > MOST_RUN_MINUTES)
+      return `"${g.tool}" ran ${fmt(entryMinutes(minutes))} min on its ${g.row} row in ${g.files.join(" and ")}, more than the ${MOST_RUN_MINUTES} an entry holds.`;
+  }
+  return null;
+}
+
+/**
  * The tool list with a run logged: one entry added to the log of each group's row, at the end. A row that two groups hold, at two
  * sets of numbers, gets one of each; minutes the user gave go to the first. Each logged group with its entry and the entry's place
  * in the row's log, counted from 0.
@@ -266,11 +299,15 @@ export function withRun(tools: Tool[], logged: RunGroup[], said: RunSaid): { too
   return { tools: out, entries: placed };
 }
 
-/** Whether a project is another only in the logs its tools carry: files made from one are those of the other. */
+/**
+ * Whether a project is another only in the logs its tools carry: files made from one are those of the other. Since the store keeps
+ * the project when only logs change (`withSnapshots`), this is most often the same object; else every part but the tools must be
+ * the same object, so that a drawing is never compared, and the tools are compared without their logs.
+ */
 export function sameButLogs(a: Project, b: Project): boolean {
   if (a === b) return true;
-  const bare = (p: Project) => JSON.stringify({ ...p, tools: p.tools.map((t) => ({ ...t, cutting: t.cutting.map(({ log: _, ...c }) => c) })) });
-  return bare(a) === bare(b);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof Project)[]);
+  return [...keys].every((key) => a[key] === b[key] || (key === "tools" && sameToolsButLogs(a.tools, b.tools)));
 }
 
 /** Whether two log entries are one, whatever the order of their keys: an entry read back from a server has the core's. */

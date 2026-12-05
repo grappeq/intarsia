@@ -1,8 +1,8 @@
 // The rows a run of a step's files is logged with, and the tool list with the run logged: pure, from made-up files.
 import { describe, expect, it } from "vitest";
 import type { CutResult, Part, Project, Step, Tool } from "../core/types";
-import { DEFAULT_SETUP, currentResult, defaultInlay } from "./model";
-import { cutOutToolId, entryLine, entryMinutes, runFiles, runGroups, sameButLogs, sameEntry, withChange, withRun, type RunSource } from "./runLog";
+import { DEFAULT_SETUP, atRowNumbers, currentResult, defaultInlay } from "./model";
+import { cutOutToolId, cutValues, entryLine, entryMinutes, runFiles, runGroups, sameButLogs, sameEntry, withChange, withRun, type RunSource } from "./runLog";
 
 const PLAIN = { rpm: 12000, feed: 1000, plunge: 300, stepover: 1.2, stepdown: 1 };
 const CLEARING = { rpm: 12000, feed: 1500, plunge: 300, stepover: 2.4, stepdown: 2 };
@@ -194,6 +194,9 @@ describe("files made before a run is logged", () => {
     expect(sameButLogs(p, logged)).toBe(true);
     expect(sameButLogs(p, { ...p, tools: [{ ...mill, cutting: [{ ...mill.cutting[0], feed: 1 }] }, vbit] })).toBe(false);
     expect(sameButLogs(p, { ...p, name: "Other" })).toBe(false);
+    // Only the tools are looked into: the same steps made anew are taken for a change, and a key one has and the other has not.
+    expect(sameButLogs(p, { ...logged, steps: JSON.parse(JSON.stringify(p.steps)) })).toBe(false);
+    expect(sameButLogs(p, { ...p, outputFolder: "x" } as Project)).toBe(false);
   });
 });
 
@@ -225,5 +228,22 @@ describe("the result that counts for a row", () => {
     expect(currentResult({ ...row, log: [failed, ok] })).toBe(ok);
     const note: CutResult = { date: "2026-03-05", at: PLAIN, text: "Looked fine." };
     expect(currentResult({ ...row, log: [failed, note] })).toBe(note);
+  });
+
+  it("is told at the row's numbers whatever the order of their keys, as the core writes them or a run's entry does", () => {
+    const row = { material: "hardwood", ...PLAIN, stepoverUnit: "percent" as const };
+    const read = JSON.parse('{"rpm":12000,"feed":1000,"plunge":300,"stepover":1.2,"stepoverUnit":"percent","stepdown":1}');
+    expect(JSON.stringify(cutValues(row))).toBe(JSON.stringify(read));
+    expect(atRowNumbers(row, { stepdown: 1, stepoverUnit: "percent", stepover: 1.2, plunge: 300, feed: 1000, rpm: 12000 })).toBe(true);
+    expect(atRowNumbers(row, { ...read, feed: 900 })).toBe(false);
+    expect(atRowNumbers(row, undefined)).toBe(false);
+  });
+
+  it("counts a run with no outcome at the row's numbers in the log, as the sheet greys none of it, though it is not the result", () => {
+    const row = { material: "hardwood", ...PLAIN, stepoverUnit: "percent" as const };
+    const ran: CutResult = { date: "2026-03-05", at: cutValues(row), minutes: 11.5, run: { project: "Chessboard", step: "Rose", files: ["p.nc"] }, text: "" };
+    expect(atRowNumbers(row, ran.at)).toBe(true);
+    expect(currentResult({ ...row, log: [ran] })).toBeUndefined();
+    expect(atRowNumbers({ ...row, feed: 900 }, ran.at)).toBe(false);
   });
 });

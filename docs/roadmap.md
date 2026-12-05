@@ -22,11 +22,8 @@ the workbench's place ([server.md](server.md)).
 
 **Phase 5: what only the joined app can do**
 
-- Log a run from the page: a step's menu and a form for its minutes, outcome and note.
-  The rest of logging a run is done: the entry (`minutes` and `run`, tool library version
-  3), the model the form is to use (`web/src/state/runLog.ts`), and an agent's
-  `step_log_run`. Not covered: a run of the export tab's files, which join several steps;
-  a run is logged step by step, from each step's own files.
+- A run of the export tab's files, which join several steps, is not logged: a run is
+  logged step by step, from each step's own files.
 - Hours run per row, and wear from simulated time. Not built: they are left out of
   logging a run, and build on it, from the minutes each run's entry holds.
 - A calibration coupon per bit and material: one shape cut at several allowances, with

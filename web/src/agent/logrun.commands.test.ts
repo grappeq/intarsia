@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 type Made = { built: unknown; problems: { line: number; message: string }[]; checks: string[] } | Error;
-const core = vi.hoisted(() => ({ made: {} as Record<string, Made>, builds: 0, validated: 0 }));
+const core = vi.hoisted(() => ({ made: {} as Record<string, Made>, builds: 0, validated: 0, onValidate: null as null | (() => Promise<unknown>) }));
 const BUILT = (name: string, perTool: [string, number][]) => ({
   built: {
     fileName: name,
@@ -31,7 +31,10 @@ vi.mock("../core/client", () => ({
     call: (name: string) => {
       if (name === "validateTool") {
         core.validated++;
-        return Promise.resolve(null);
+        // What happens elsewhere between the command's reading and its write.
+        const elsewhere = core.onValidate;
+        core.onValidate = null;
+        return elsewhere ? elsewhere().then(() => null) : Promise.resolve(null);
       }
       if (name === "libraryToFile") return Promise.resolve("");
       return Promise.reject(new Error("no core in a test"));
@@ -174,7 +177,10 @@ describe("step_log_run", () => {
     expect(logOf(host, "v")[0].minutes).toBe(12.3);
     const why = await refused(host, "step_log_run", { id: "rose", minutes: [{ toolId: "v", row: "walnut", minutes: 1 }] });
     expect(why).toMatch(/minutes names the walnut row of "v", which is not logged in this run\. The rows: m hardwood, v hardwood\./);
-    expect(await refused(host, "step_log_run", { id: "rose", minutes: [{ toolId: "v", row: "hardwood", minutes: 0 }] })).toMatch(/must be greater than 0/);
+    expect(await refused(host, "step_log_run", { id: "rose", minutes: [{ toolId: "v", row: "hardwood", minutes: 0 }] })).toMatch(/must be 0\.1 or more/);
+    // Typed minutes are not raised to a tenth: under it they are refused.
+    expect(await refused(host, "step_log_run", { id: "rose", minutes: [{ toolId: "v", row: "hardwood", minutes: 0.05 }] })).toMatch(/must be 0\.1 or more/);
+    expect(await refused(host, "tool_log_cut", { toolId: "v", row: "hardwood", text: "x", minutes: 0.04 })).toMatch(/must be 0\.1 or more/);
     expect(await refused(host, "step_log_run", { id: "rose", minutes: [{ toolId: "v", row: "hardwood", minutes: 10001 }] })).toMatch(/10000 or less/);
   });
   it("logs the same run twice as two entries, and says so when a save elsewhere kept the list without the second", async () => {
@@ -189,6 +195,27 @@ describe("step_log_run", () => {
       await host.apply({ type: "setTools", tools: before });
     };
     expect(await refused(host, "step_log_run", { id: "rose", files: ["pocket"], date: "2026-12-05" })).toMatch(/^The run was not logged/);
+  });
+});
+
+describe("step_log_run refused at the write", () => {
+  it("writes nothing when a tool goes from the list between the reading and the write", async () => {
+    const host = app();
+    core.onValidate = () => host.apply({ type: "setTools", tools: [vbit] });
+    expect(await refused(host, "step_log_run", { id: "rose", date: "2026-12-05" })).toBe('Nothing was logged: "Ø6×18 2F" is no longer in the tool list.');
+    expect(logOf(host, "v")).toEqual([]);
+  });
+
+  it("writes nothing when a row's minutes over both files come to more than an entry holds", async () => {
+    const host = app();
+    core.made = { pocket: BUILT("Rose - pocket.nc", [["m", 4], ["v", 6000]]), plug: BUILT("Rose - plug.nc", [["v", 5000]]) };
+    expect(await refused(host, "step_log_run", { id: "rose", date: "2026-12-05" })).toBe(
+      'Nothing was logged: "60° V" ran 11000 min on its hardwood row in Rose - pocket.nc and Rose - plug.nc, more than the 10000 an entry holds.',
+    );
+    expect([logOf(host, "m"), logOf(host, "v")]).toEqual([[], []]);
+    // The user's minutes for the row are what count.
+    const answer = await run(host, { id: "rose", date: "2026-12-05", minutes: [{ toolId: "v", row: "hardwood", minutes: 30 }] });
+    expect(answer.logged[1]).toMatchObject({ toolId: "v", minutes: 30 });
   });
 });
 

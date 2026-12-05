@@ -30,8 +30,7 @@ import type {
   ToolKind,
   ToolLists,
 } from "../core/types";
-import { buildBegins, builtByOutput, generateKey, isCancelled, recordBuilt, recordTimeline, remakeOutput, stockOf } from "../state/work";
-import { tasks } from "../state/tasks";
+import { buildBegins, isCancelled, recordBuilt, recordTimeline, stockOf } from "../state/work";
 import { changedCuts, changedSinceBuilt } from "../model/built";
 import {
   addLine,
@@ -109,11 +108,11 @@ import {
   type Action,
   type AppState,
   type Output,
-  type Stage,
   type Timeline,
 } from "../state/store";
 import { hasUnsaved } from "../state/unsaved";
-import { MOST_RUN_MINUTES, entryMinutes, runFiles, runGroups, sameButLogs, sameEntry, withRun, type RunGroup } from "../state/runLog";
+import { LEAST_RUN_MINUTES, MOST_RUN_MINUTES, entryMinutes, runGroups, runRefused, withRun, type RunGroup } from "../state/runLog";
+import { RunNotKept, RunRefused, filesMissing, makeStepFiles, refusedSaid, stepRun, writeRun } from "../state/stepRun";
 import { fileChecks } from "../components/fileStatus";
 import { isCutFree } from "../components/noteKinds";
 import * as db from "../storage/home";
@@ -1134,42 +1133,13 @@ const widthSchema: Schema = {
   description: "Width of the picture in pixels. Default 1000.",
 };
 
-/**
- * Makes a step's files and simulates them, as the step's own Generate does, and shows them: the step is opened first, what was
- * made last stays until the new is there, and what a tied step cuts is recorded. Refused while the step lacks a choice.
- */
+/** Makes a step's files and shows them (`makeStepFiles`), refused while the step lacks a choice. */
 async function buildStep(host: Host, step: Step): Promise<Output> {
-  const state = host.state();
-  const missing =
-    missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project)) ??
-    missingSettings(step, everyTool(state), state.lists, state.project);
+  const missing = filesMissing(host.state(), step);
   if (missing) throw new CommandError("invalid_state", missing);
-  const project = state.project;
-  // The step is opened first, so that its panel shows the files being made.
-  await host.apply({ type: "setActiveStep", id: step.id });
-  // As from the step's own button: what was made last stays until the new is there, and comes back when the user calls this off.
-  const begun = buildBegins();
-  const out: Output = await remakeOutput(
-    project,
-    step,
-    () => host.state().output,
-    (output) => void host.apply({ type: "setOutput", output }),
-    "agent",
-  ).catch((e) => {
+  return makeStepFiles(host, step, "agent").catch((e) => {
     throw isCancelled(e) ? new CommandError("failed", CALLED_OFF) : e;
   });
-  await host.apply({ type: "setOutput", output: out });
-  // Generated: what the step cuts is recorded, as the panel's Generate records it.
-  await recordBuilt(out.project, builtByOutput(out), (action) => host.apply(action), begun);
-  const stage: Stage = out.fit
-    ? "fit"
-    : out.parts.pocket
-      ? "pocket"
-      : out.parts.plug
-        ? "plug"
-        : "drawing";
-  await host.apply({ type: "setStage", stage });
-  return out;
 }
 
 /** A logged row as an agent is told of it. */
@@ -2306,7 +2276,7 @@ export const COMMANDS: Command[] = [
         },
         outcome: { type: "string", enum: ["ok", "provisional", "failed"], nullable: true, description: "With entry, null makes the entry a plain remark again." },
         date: { type: "string", description: "YYYY-MM-DD. Default: today; with entry, the entry's own." },
-        minutes: { type: "number", exclusiveMinimum: 0, maximum: MOST_RUN_MINUTES, nullable: true, description: "Running time, minutes, kept to a tenth. With entry, null takes it away." },
+        minutes: { type: "number", minimum: LEAST_RUN_MINUTES, maximum: MOST_RUN_MINUTES, nullable: true, description: "Running time, minutes, kept to a tenth. With entry, null takes it away." },
         at: object(CUT_VALUES, [
           "rpm",
           "feed",
@@ -3117,7 +3087,7 @@ export const COMMANDS: Command[] = [
             {
               toolId: { type: "string" },
               row: { type: "string", description: "material, or material@profile, as the answer gives it" },
-              minutes: { type: "number", exclusiveMinimum: 0, maximum: MOST_RUN_MINUTES },
+              minutes: { type: "number", minimum: LEAST_RUN_MINUTES, maximum: MOST_RUN_MINUTES },
             },
             ["toolId", "row", "minutes"],
           ),
@@ -3145,24 +3115,17 @@ export const COMMANDS: Command[] = [
       const unknown = asked.filter((name) => !names.includes(name));
       if (unknown.length > 0)
         throw new CommandError("invalid_input", `"${step.name}" has no part ${unknown.map((n) => `"${n}"`).join(", ")}. Its parts: ${names.join(", ")}.`);
-      // The files shown are taken when they are this step's, of the project as it is but for the logs its tools carry, and
-      // whole: not while they are being made, when the parts still to come are not there yet.
-      const shownOut = host.state().output;
-      const out =
-        shownOut && shownOut.stepId === step.id && sameButLogs(shownOut.project, host.state().project) && !tasks.find(generateKey(step.id))
-          ? shownOut
-          : await buildStep(host, step);
-      await host.freshTools?.();
+      const made = await stepRun(host, step, () => buildStep(host, step));
+      const { out, step: built } = made;
       const state = host.state();
-      const built = out.project.steps.find((s) => s.id === step.id) ?? step;
-      const files = runFiles(built, out, state.tools).filter((f) => asked.includes(f.name));
+      const files = made.files.filter((f) => asked.includes(f.name));
       const refused = files.filter((f) => f.refused !== null);
       if (refused.length > 0) {
         // The parts asked for that could be logged on their own.
         const others = asked.filter((n) => !refused.some((f) => f.name === n));
         throw new CommandError(
           "invalid_state",
-          `Nothing was logged. ${refused.map((f) => f.refused).join(" ")}${others.length > 0 ? ` To log a run of the ${others.join(" and ")} alone, name it in files.` : ""}`,
+          `Nothing was logged. ${refusedSaid(files)}${others.length > 0 ? ` To log a run of the ${others.join(" and ")} alone, name it in files.` : ""}`,
         );
       }
       const { logged, skipped } = runGroups(files);
@@ -3187,6 +3150,8 @@ export const COMMANDS: Command[] = [
         text: String(input.text ?? "").trim(),
         ...(input.minutes ? { minutes: input.minutes } : {}),
       };
+      const refusedNow = runRefused(state.tools, logged, said);
+      if (refusedNow) throw new CommandError("invalid_state", `Nothing was logged: ${refusedNow}`);
       const { tools: changed, entries } = withRun(state.tools, logged, said);
       for (const tool of changed.filter((t) => !state.tools.includes(t))) {
         const problem = await core.call("validateTool", tool);
@@ -3204,23 +3169,19 @@ export const COMMANDS: Command[] = [
         ...(skippedSaid.length > 0 ? { skipped: skippedSaid } : {}),
       });
       if (input.dryRun) return { dryRun: true, ...answer((e) => e.place) };
-      // Each run's entry goes on the end of its row's log as the list is now.
-      const now = host.state().tools;
-      await host.apply({ type: "setTools", tools: withRun(now, logged, said).tools });
-      await host.toolsSaved?.();
-      // Written, or merged with a change made elsewhere at the same moment: what the list holds now. An entry the same as one the
-      // row had before (the same run logged twice) is told by there being one more of them.
-      const kept = host.state();
-      const matches = (tools: Tool[], e: (typeof entries)[number]) =>
-        (rowNow({ ...kept, tools }, e.group.toolId, e.group.row)?.log ?? []).map((x) => sameEntry(x, e.entry));
-      const placeNow = (e: (typeof entries)[number]) => matches(kept.tools, e).lastIndexOf(true);
-      const count = (tools: Tool[], e: (typeof entries)[number]) => matches(tools, e).filter(Boolean).length;
-      if (entries.some((e) => count(kept.tools, e) <= count(now, e)))
+      // Each run's entry goes on the end of its row's log as the list is now; written, or merged with a change made elsewhere.
+      let written: Awaited<ReturnType<typeof writeRun>>;
+      try {
+        written = await writeRun(host, logged, said);
+      } catch (e) {
+        if (e instanceof RunRefused) throw new CommandError("invalid_state", `Nothing was logged: ${e.message}`);
+        if (!(e instanceof RunNotKept)) throw e;
         throw new CommandError(
           "failed",
           "The run was not logged, or not with every row: the tool list was changed somewhere else at the same moment, and the change made there was kept. Read the tools again with tool_get, then log the run again with the rows that lack it.",
         );
-      return answer(placeNow);
+      }
+      return answer((e) => written.find((w) => w.group === e.group)?.place ?? -1);
     },
   },
   {

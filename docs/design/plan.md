@@ -3602,7 +3602,70 @@ entry in its field log: how long it ran, at what numbers, and which files it cam
     awkward names of a run through both files; a facing that trims a plug.
   - Left: an invalid date such as 2026-02-31 is refused by the core's check, which the
     command tests stub. Two ids of the same bit in one step log only the first.
-- **Left.** The page's menu and form to log a run (the guide has a marked gap). A run of the
-  export tab's joined files is not covered. Hours run per row and wear build on these
+- **The page** (after the owner approved a mockup).
+  - The step's menu has **Log a run…** under "Export its G-code", in its block: none for a
+    step done by hand, off while files are made and for a suppressed step, with Export's
+    title. When the files on screen are not the step's as the project is now, it opens the
+    step and makes them as Generate does, as the command does: the files a run is logged
+    from are then the ones shown. The menu's own task (`GCODE`, "Making the files of …")
+    keeps the menu's other work off meanwhile; the list's line under it is gone with the
+    list while the step is open, so what shows is the step's own progress.
+  - What decides and builds is the command's, moved to `state/stepRun.ts`: `shownFor`,
+    `filesMissing`, `makeStepFiles`, `stepRun`, `refusedSaid` and `writeRun`; the command
+    and the page call the same. A part that cannot be made or has problems refuses the whole
+    run, as the command does when no part is named: one notice, "The run of "Rose" was not
+    logged. …", and no form.
+  - The form (`LogRunDialog.tsx`, the app's dialog with Escape): each file ticked, with its
+    simulated minutes; one line per tool with its material and profile as tags, "step's own
+    numbers" where the step changed them, and a field of minutes, or the short reason a row
+    is not logged; how it went (only the run to start), what happened and the date; the
+    count of entries beside the buttons. Its state is plain data in `state/runForm.ts`: the
+    files unticked, the minutes typed by row, what is logged (`formRun`) and whether it can
+    be. Minutes not typed in stay the simulated ones, unrounded, so that the page logs what
+    the command logs; the field shows them to a tenth, and the entry has the sum kept to a
+    tenth. Typed minutes are 0.1 to 10000, as are the command's `minutes` and
+    `tool_log_cut`'s: a smaller one is refused, not raised to a tenth; only simulated
+    minutes keep the floor of a tenth.
+  - Logging writes the tool list as the command does (`writeRun`): the tool list's own
+    `setTools`, as the tool sheet's log saves at once, after the list is read fresh on a
+    server, then waits for it to be written and checks that every entry is there. A notice
+    in one line says how many entries, or that it was not kept.
+  - A row whose time is counted with another (the cut-out's plain row beside its clearing
+    row) has no field: "time with the row above".
+  - The tool sheet's Correct button was off for a run's entry with an empty note, though
+    the form took it: it takes it now.
+  - Tried in the page, three things mended: the step's panel said its files were out of
+    date once a run was logged (logs are in the project's tool copies): mended at the root
+    since, below; a run's entry
+    had its numbers' keys in another order than the core's, and the row's log took it for
+    one at other numbers: entries are now matched to the row's numbers key by key
+    (`atRowNumbers`), and a run's are written in the core's order; and two parts not made
+    for the same reasons said them twice.
+  - After a tester and a reviewer, mended:
+    - Logging a run replaced the project, since the store copies the tool list's tools into
+      the project's: the drawing lost its tab markers, the stock card said the project had
+      changed and `check_set` took the timeline for out of date; the tool sheet's own log
+      writes and `tool_log_cut` did the same. At the root: the store keeps the project's
+      copies, and so the project, when the tools differ only in their rows' logs
+      (`sameToolsButLogs`; the copies' logs are never read: a project file leaves them out
+      and the tool list's tool is the one looked up). Every comparison by identity
+      (`freshTabs`, the output panel's, the stock card's, `check_set`'s, the step menu's)
+      stays as it was. `sameButLogs`, identity per key and only the tools looked into, is
+      left for `shownFor` and the form's `formStays`.
+    - A tool or row taken from the list while the form is open, or between the command's
+      reading and its write, made "0 entries": `writeRun` and the command refuse first
+      (`runRefused`) and write nothing, saying which.
+    - The form follows the project: it closes, its state with it, when another project is
+      opened, the step is gone, or the project is no longer the same but for logs as when
+      the form opened (not as when the files were made: making a tied step's files records
+      what it cut in the project at once).
+    - A row's minutes over both files over 10000 stop the form, both fields marked, and are
+      refused by the command.
+    - The tool sheet's Correct says "only the run" for a run's entry and changes its
+      minutes, with the form's checks.
+    - At phone width the date wraps under "What happened"; a press begun in a field and let
+      go on the backdrop no longer closes the form; the cover "Making the files of …" shows
+      only when files are made; a refusal said before goes when the form opens.
+- **Left.** A run of the export tab's joined files is not covered. Hours run per row and wear build on these
   entries later. `runLog.ts` mirrors the core's choice of rows by hand; a change there, such
   as rest clearing, has to change it too.

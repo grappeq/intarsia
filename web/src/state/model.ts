@@ -1201,6 +1201,14 @@ export function toolSnapshots(project: Project, tools: Tool[]): Tool[] {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** Whether two lists of tools are the same but for the logs of their rows: what was logged with a tool changes nothing it cuts. */
+export function sameToolsButLogs(a: Tool[], b: Tool[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  const bare = (list: Tool[]) => JSON.stringify(list.map((t) => ({ ...t, cutting: t.cutting.map(({ log: _, ...c }) => c) })));
+  return bare(a) === bare(b);
+}
+
 /** Tools the project carries that are not in the tool list (opened from someone else's file). */
 export function projectOnlyTools(project: Project, tools: Tool[]): Tool[] {
   return project.tools.filter((p) => !tools.some((t) => t.id === p.id));
@@ -1541,20 +1549,24 @@ export function correctedLog(log: CutResult[], at: number, next: Partial<CutResu
 export function currentResult(row: CuttingSettings): CutResult | undefined {
   let best: CutResult | undefined;
   for (const entry of row.log ?? []) {
-    const at = entry.at;
-    const same =
-      at !== undefined &&
-      (entry.run === undefined || entry.outcome !== undefined) &&
-      at.rpm === row.rpm &&
-      at.feed === row.feed &&
-      at.plunge === row.plunge &&
-      at.stepover === row.stepover &&
-      (at.stepoverUnit ?? "mm") === (row.stepoverUnit ?? "mm") &&
-      at.stepdown === row.stepdown &&
-      at.passes === row.passes;
+    const same = atRowNumbers(row, entry.at) && (entry.run === undefined || entry.outcome !== undefined);
     if (same && (best === undefined || entry.date >= best.date)) best = entry;
   }
   return best;
+}
+
+/** Whether a log entry was cut at the row's present numbers, whatever the order of their keys. */
+export function atRowNumbers(row: CuttingSettings, at: CutResult["at"]): boolean {
+  return (
+    at !== undefined &&
+    at.rpm === row.rpm &&
+    at.feed === row.feed &&
+    at.plunge === row.plunge &&
+    at.stepover === row.stepover &&
+    (at.stepoverUnit ?? "mm") === (row.stepoverUnit ?? "mm") &&
+    at.stepdown === row.stepdown &&
+    at.passes === row.passes
+  );
 }
 
 /** How a result is shown: its mark, what it is called, and its tone. */

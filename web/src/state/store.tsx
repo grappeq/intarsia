@@ -67,6 +67,7 @@ import {
   readSetup,
   regionOwners,
   relinkTools,
+  sameToolsButLogs,
   toolNumbers,
   toolSnapshots,
   withoutOrphans,
@@ -394,10 +395,14 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
   const rampAngles = rampSnapshots(state.project, state.lists, listsBefore);
   const same = (a: unknown, b: unknown) =>
     JSON.stringify(a) === JSON.stringify(b);
+  // The copies the project carries of its tools are the same though their rows' logs differ: a project file carries no logs,
+  // and nothing is cut otherwise for them. So a result logged, a run among them, leaves the project as it was, and the files,
+  // the stock and the tabs made from it stay its own.
+  const toolsSame = sameToolsButLogs(tools, state.project.tools);
   if (
     rampAngles === state.project.rampAngles &&
     numbers === state.project.toolNumbers &&
-    same(tools, state.project.tools) &&
+    toolsSame &&
     same(profiles, state.project.profiles ?? []) &&
     same(state.machine, state.project.machine)
   )
@@ -406,7 +411,7 @@ function withSnapshots(state: AppState, listsBefore?: ToolLists): AppState {
     ...state,
     project: {
       ...state.project,
-      tools,
+      tools: toolsSame ? state.project.tools : tools,
       toolNumbers: numbers,
       rampAngles,
       profiles: profiles.length > 0 ? profiles : undefined,

@@ -37,6 +37,7 @@ import * as db from "./storage/home";
 import { duplicateProject } from "./state/model";
 import { MakeraImportDialog } from "./components/LibraryDialogs";
 import { Spinner, TaskNotices, useTask } from "./components/Progress";
+import { LogRunHost } from "./components/LogRunDialog";
 import { generateKey } from "./state/work";
 import { tasks } from "./state/tasks";
 import { thumbOf } from "./state/thumbs";
@@ -99,6 +100,7 @@ function Shell() {
       <AgentPairing />
       <FolderGate />
       <MakeraIncoming />
+      <LogRunHost />
       {!ready ? (
         <p className="loading">Loading…</p>
       ) : view === "projects" ? (
