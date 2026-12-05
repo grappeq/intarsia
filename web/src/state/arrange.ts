@@ -146,6 +146,15 @@ function links(design: Design): Links {
   return out;
 }
 
+/** For each hole of a shape, the id of the shape that fills it, or undefined for a hole none fills. */
+export function holeFillers(design: Design, id: number): (number | undefined)[] {
+  const region = design.regions.find((r) => r.id === id);
+  if (!region) return [];
+  const out: (number | undefined)[] = region.holes.map(() => undefined);
+  for (const [inner, link] of links(design).parent) if (link.id === id) out[link.hole] = inner;
+  return out;
+}
+
 /** The shapes with everything that lies inside them, each once. Nothing is selected this way; it tells what fills what. */
 export function withInside(design: Design, ids: number[]): number[] {
   const { children } = links(design);

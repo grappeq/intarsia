@@ -50,7 +50,7 @@ import {
 import { activeLayerOf } from "../state/layers";
 import { OFFSET_MOST, offsetAreas, offsetDelta, offsetLayer, offsetOutcome, offsetRefusal } from "../state/offset";
 import { MOST_RAMP_ANGLE, cutMaterials, defaultRampAngle, libraryRampAngle, rampAngleChanged, rampAngleOf, stepRamps, withRampAngles } from "../state/ramp";
-import { edgeAround, edgeCount, freshTabs, isPlace, mirrorProject, nearestPlace, placePoint, placesOf, stepOutlines, tabsByUsed, takesPlaces, withPlaces } from "../state/tabPlaces";
+import { edgeAround, edgeCount, freshTabs, isPlace, mirrorProject, placeOnBoard, placesOf, ringField, ringOutline, stepNearest, stepOutlines, tabsByUsed, takesPlaces, uncutPlace, withPlaces } from "../state/tabPlaces";
 import {
   DEFAULT_SETUP,
   DEFAULT_STOP_PAST,
@@ -473,15 +473,16 @@ function describePlaces(step: Step, state: AppState) {
   const { tabsAt, tabsFree } = placesOf(step.task);
   if (!design || (tabsAt.length === 0 && tabsFree.length === 0)) return {};
   const regions = new Map(design.regions.map((r) => [r.id, r]));
-  const xy = (shape: number, at: number) => {
+  const xy = (shape: number, at: number, ring?: number) => {
     const region = regions.get(shape);
-    if (!region) return {};
-    const [x, y] = placePoint(design, region, at);
-    return { x: r3(x), y: r3(y) };
+    const q = region && placeOnBoard(design, region, at, ring);
+    return q ? { x: r3(q[0]), y: r3(q[1]) } : {};
   };
   return {
-    ...(tabsAt.length > 0 ? { tabsAt: tabsAt.map((t) => ({ shape: t.shape, at: t.at, ...xy(t.shape, t.at) })) } : {}),
-    ...(tabsFree.length > 0 ? { tabsFree: tabsFree.map((f) => ({ shape: f.shape, from: f.from, to: f.to, fromPoint: xy(f.shape, f.from), toPoint: xy(f.shape, f.to) })) } : {}),
+    ...(tabsAt.length > 0 ? { tabsAt: tabsAt.map((t) => ({ shape: t.shape, ...ringField(t.ring), at: t.at, ...xy(t.shape, t.at, t.ring) })) } : {}),
+    ...(tabsFree.length > 0
+      ? { tabsFree: tabsFree.map((f) => ({ shape: f.shape, ...ringField(f.ring), from: f.from, to: f.to, fromPoint: xy(f.shape, f.from, f.ring), toPoint: xy(f.shape, f.to, f.ring) })) }
+      : {}),
   };
 }
 
@@ -701,9 +702,9 @@ const SETTING_NOTES: Record<string, string> = {
   tabsBy:
     "Contour, and flat inlay of loose inserts, while tabs is true: how the tabs are set. \"spacing\" (default): worked out along each outline from the setup's tabSpacing, kept off tabsFree; tabsAt is kept and not used. \"hand\": only the tabs of tabsAt, none worked out, and an outline with none placed has none; tabsFree is kept and not used. A flat inlay on a backer is cut by spacing: a call that gives it \"hand\" is refused, and \"hand\" kept from before it was put on a backer is left in the task, not used, and project_get gives tabsBy \"spacing\". null puts back \"spacing\".",
   tabsAt:
-    "Contour, and flat inlay of loose inserts: tabs put where they are wanted, the only tabs while tabsBy is \"hand\", a list of { shape, at }. shape: one of the step's shapes; at: a place on its outline as its points give it, the whole part the edge (edge i runs from point i to the next, the last back to point 0), the fraction how far along it: 3.25 is a quarter of the way along the fourth edge. step_add and step_update also take { x, y }, mm on the stock: the nearest point of an outline of the step's shapes, within 5 mm. A call that gives a list that is not empty is refused unless tabsBy is \"hand\" after that call; a list already kept is left as it is whatever tabsBy becomes. The list given replaces the one there; [] or null clears it. Absent: none.",
+    "Contour, and flat inlay of loose inserts: tabs put where they are wanted, the only tabs while tabsBy is \"hand\", a list of { shape, ring, at }. shape: one of the step's shapes; ring: 0 or absent for its outline, k for its k-th hole, counted from 1 in the order the shape keeps them (project_get gives it only where it is not 0); at: a place on that ring as its points give it, the whole part the edge (edge i runs from point i to the next, the last back to point 0), the fraction how far along it: 3.25 is a quarter of the way along the fourth edge. step_add and step_update also take { x, y }, mm on the stock: the nearest point of an outline or a hole of the step's shapes that the step cuts, within 5 mm (a drawn step cuts its shapes as one area: an outline inside another of its shapes, or a hole another fills, is not cut). A call that gives a list that is not empty is refused unless tabsBy is \"hand\" after that call; a list already kept is left as it is whatever tabsBy becomes. The list given replaces the one there; [] or null clears it. Absent: none.",
   tabsFree:
-    "Contour, and flat inlay of loose inserts: stretches of outline kept free of worked-out tabs, used while tabsBy is \"spacing\", a list of { shape, from, to }: from `from` forward along the points to `to`, places as in tabsAt; from equal to to is the whole outline. step_add and step_update also take { x, y }, mm on the stock: the edge at the nearest point of an outline of the step's shapes, within 5 mm, from corner to corner (a turn of more than 20 degrees), so a straight side, a smooth arc, or a whole outline without corners. A worked-out tab moves off a free stretch, or is left out where it cannot stand. A call that gives a list that is not empty is refused if tabsBy is \"hand\" after that call; a list already kept is left as it is whatever tabsBy becomes. The list given replaces the one there; [] or null clears it. Absent: none.",
+    "Contour, and flat inlay of loose inserts: stretches of outline kept free of worked-out tabs, used while tabsBy is \"spacing\", a list of { shape, ring, from, to }: from `from` forward along the points of the ring to `to`, ring and places as in tabsAt; from equal to to is the whole ring. No tabs are worked out on a hole: a stretch of one kept free changes nothing. step_add and step_update also take { x, y }, mm on the stock: the edge at the nearest point of an outline or a hole the step cuts, as in tabsAt, within 5 mm, from corner to corner (a turn of more than 20 degrees), so a straight side, a smooth arc, or a whole outline without corners. A worked-out tab moves off a free stretch, or is left out where it cannot stand. A call that gives a list that is not empty is refused if tabsBy is \"hand\" after that call; a list already kept is left as it is whatever tabsBy becomes. The list given replaces the one there; [] or null clears it. Absent: none.",
   plugMargin: "Width of blank left around the shapes on the plug. On the page: Blank beyond the shapes.",
   plugThickness: "Thickness of the plug's blank. On the page: Blank thickness.",
   relief:
@@ -1137,7 +1138,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. A contour or flat inlay gives tabsBy, \"spacing\" or \"hand\", as its tabs are set when cut (a plug on a backer \"spacing\"); one with tabs placed or edges kept free gives tabsAt, each with shape, at and x, y on the stock, and tabsFree, each with shape, from, to and the x, y of both ends (fromPoint, toPoint); and while the page holds the step's last files, made of the project as it is, tabsLeft: every tab they leave, by file, x, y of its middle and placed true or false. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the wood is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now), until they are made again. A contour or flat inlay gives tabsBy, \"spacing\" or \"hand\", as its tabs are set when cut (a plug on a backer \"spacing\"); one with tabs placed or edges kept free gives tabsAt, each with shape, ring (only for one on a hole: the hole's number from 1), at and x, y on the stock, and tabsFree, each with shape, ring as in tabsAt, from, to and the x, y of both ends (fromPoint, toPoint); and while the page holds the step's last files, made of the project as it is, tabsLeft: every tab they leave, by file, x, y of its middle and placed true or false. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -3445,7 +3446,12 @@ function withPlacesGiven(step: Step, givenAt: unknown, givenFree: unknown, state
   const near = (item: Input, at: string) => {
     if (Object.keys(item).some((k) => k !== "x" && k !== "y") || typeof item.x !== "number" || typeof item.y !== "number" || !Number.isFinite(item.x) || !Number.isFinite(item.y))
       return fail(`${at} must be { x, y } as two numbers, mm on the stock.`);
-    const found = nearestPlace(design, outlines, [item.x, item.y]);
+    const uncut = uncutPlace(design, step, [item.x, item.y], PLACE_WITHIN);
+    if (uncut)
+      return fail(
+        `${at}: (${r3(item.x)}, ${r3(item.y)}) is by ${uncut.ring ? `hole ${uncut.ring} of shape ${uncut.shape}` : `the outline of shape ${uncut.shape}`}, which the step does not cut, as it cuts its shapes as one area; give a point by an outline it cuts.`,
+      );
+    const found = stepNearest(design, step, [item.x, item.y]);
     if (!found) return fail(`${at}: the step has no shapes with an outline to place it on.`);
     if (found.distance > PLACE_WITHIN)
       return fail(`${at}: (${r3(item.x)}, ${r3(item.y)}) is ${r3(found.distance)} mm from the nearest outline of the step's shapes (shape ${found.shape}); give a point within ${PLACE_WITHIN} mm of one.`);
@@ -3460,9 +3466,18 @@ function withPlacesGiven(step: Step, givenAt: unknown, givenFree: unknown, state
     if (!region) return fail(`${at}.shape: shape ${item.shape} is not one of this step's shapes (${step.regionIds.join(", ") || "none"}).`);
     return region;
   };
-  const place = (region: DesignRegion, value: unknown, at: string) => {
-    if (typeof value !== "number" || !isPlace(region, value)) {
-      return fail(`${at} must be a number from 0 to below ${region.outer.length}: shape ${region.id} has ${region.outer.length} points and ${edgeCount(region)} edges, edge i from point i to the next.`);
+  /** The ring named, 0 when it is not. */
+  const ringGiven = (region: DesignRegion, value: unknown, at: string): number => {
+    if (value === undefined || value === 0) return 0;
+    if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > region.holes.length)
+      return fail(`${at} must be 0 for the outline or a hole's number from 1: shape ${region.id} has ${region.holes.length === 1 ? "1 hole" : `${region.holes.length} holes`}.`);
+    return value as number;
+  };
+  const place = (region: DesignRegion, ring: number, value: unknown, at: string) => {
+    const outline = ringOutline(region, ring)!;
+    const what = ring === 0 ? `shape ${region.id}` : `hole ${ring} of shape ${region.id}`;
+    if (typeof value !== "number" || !isPlace(outline, value)) {
+      return fail(`${at} must be a number from 0 to below ${outline.outer.length}: ${what} has ${outline.outer.length} points and ${edgeCount(outline)} edges, edge i from point i to the next.`);
     }
     return value;
   };
@@ -3472,22 +3487,24 @@ function withPlacesGiven(step: Step, givenAt: unknown, givenFree: unknown, state
       const at = `task.tabsAt[${i}]`;
       if ("x" in item || "y" in item) {
         const found = near(item, at);
-        return { shape: found.shape, at: found.at };
+        return { shape: found.shape, ...ringField(found.ring), at: found.at };
       }
-      if (Object.keys(item).some((k) => k !== "shape" && k !== "at")) return fail(`${at} must be { shape, at } or { x, y }.`);
+      if (Object.keys(item).some((k) => k !== "shape" && k !== "ring" && k !== "at")) return fail(`${at} must be { shape, ring, at } or { x, y }.`);
       const region = shapeOf(item, at);
-      return { shape: region.id, at: place(region, item.at, `${at}.at`) };
+      const ring = ringGiven(region, item.ring, `${at}.ring`);
+      return { shape: region.id, ...ringField(ring), at: place(region, ring, item.at, `${at}.at`) };
     });
   if (givenFree !== undefined)
     tabsFree = list(givenFree, "tabsFree").map((item, i) => {
       const at = `task.tabsFree[${i}]`;
       if ("x" in item || "y" in item) {
         const found = near(item, at);
-        return { shape: found.shape, ...edgeAround(regions.get(found.shape)!, found.at) };
+        return { shape: found.shape, ...ringField(found.ring), ...edgeAround(ringOutline(regions.get(found.shape)!, found.ring)!, found.at) };
       }
-      if (Object.keys(item).some((k) => k !== "shape" && k !== "from" && k !== "to")) return fail(`${at} must be { shape, from, to } or { x, y }.`);
+      if (Object.keys(item).some((k) => k !== "shape" && k !== "ring" && k !== "from" && k !== "to")) return fail(`${at} must be { shape, ring, from, to } or { x, y }.`);
       const region = shapeOf(item, at);
-      return { shape: region.id, from: place(region, item.from, `${at}.from`), to: place(region, item.to, `${at}.to`) };
+      const ring = ringGiven(region, item.ring, `${at}.ring`);
+      return { shape: region.id, ...ringField(ring), from: place(region, ring, item.from, `${at}.from`), to: place(region, ring, item.to, `${at}.to`) };
     });
   return withPlaces(task, tabsAt, tabsFree);
 }

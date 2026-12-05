@@ -3344,6 +3344,39 @@ loose inserts take tabs placed by hand and edges kept free of tabs.
     no tabs, has None and Evenly only, with no fields, so that tabs left on can be turned off.
   - Agent: `tabsBy` in `step_add`, `step_update`, `step_settings` and `project_get`; tabs
     placed unless by hand, and edges kept free by hand, are refused, saying what to set.
+- **Changed (2026-12-05): tabs on an inner outline.** The owner could not place a tab on
+  the inner outline of a shape inside another. What stopped it:
+  - A place named the shape's outer outline only (`stored_outline`): a hole had no place.
+  - The core left tabs on the outer ring of each track only, and took a placed tab to the
+    nearest outer ring: one near a hole was lost ("too far from the cut"), or went to the
+    outline where that was within the tool's diameter and a millimetre. Evenly leaves no
+    tabs on holes, and still does.
+  - The page looked for the nearest outer outline of the step's shapes: a click by a hole
+    did nothing, or put the tab on the outline when that was within ten pixels.
+  - A shape of the step standing in another's hole is a part of its own, and was placeable
+    already. A drawn shape inside another has a hole cut for it; with both in the step the
+    union fills the hole, so neither the hole nor the inner outline is cut, and the page
+    still put a tab on the inner shape, which the build then lost.
+  - Now: `ring` on `TabAt` and `TabFree` (0, left out, the outer outline; k the k-th hole).
+    The project file is version 13, an identity migration (`hole_tabs`), its fixtures and
+    one test standing alone so that they can be renumbered. A place on a hole goes to the
+    nearest ring of the tracks, a hole's first where as near, and stands there by hand; its
+    tabs hold what is in the hole and are counted apart from the part's (`hole_tabs`). One on
+    a hole the step does not cut, as another of its shapes fills it, is left nowhere and said
+    (`Placed::cut_by`), not put on the outline round it. A free stretch on a hole changes
+    nothing, and the page does not set one. Places on the outer outline are found as before,
+    and the G-code of every golden file is as it was.
+  - The page and the agent's { x, y } find the nearest place on any ring the step cuts: for
+    a drawn contour and loose inserts, an edge with the shapes' area on one side of it only.
+    A click by an outline that is not cut sets nothing and says "That outline is not cut by
+    this step." and the agent is refused, naming the hole; a click on a tab or free stretch
+    put there before still takes it away. A tied contour takes every ring of its shapes.
+    A drawn shape's holes are cut anew, at the end of its list, when what fills them moves:
+    a place on one follows it by what fills it, or, for a hole nothing fills, by its count
+    among those, and mirroring rewrites it as the hole goes, mirrored with what fills it (or
+    with the shape, for one nothing fills) or left where it was; one whose hole is closed is
+    dropped, said as a model's are. A model's holes written anew are followed to wherever the same hole
+    is. "Start from the even ones" puts a tab round a hole on the hole.
 
 ### A shape offset by a distance (2026-12-04)
 

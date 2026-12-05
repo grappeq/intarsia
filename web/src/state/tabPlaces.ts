@@ -1,14 +1,15 @@
 // Tabs put where they are wanted, and edges kept free of tabs: places on the
-// outer outline of a step's shapes, kept as an edge of the stored points and a
-// fraction along it (`TabAt`, `TabFree` in core/types.ts). Moving, scaling,
-// stretching and turning a shape keep its points in their order, so a place
-// stays on the same spot of the shape with nothing to do. Mirroring reverses
-// the order, and a model's shapes are written anew: what follows them here.
-// Free of the window, so that it can be tested.
+// rings of a step's shapes, the outer outline or a hole (`ring`), kept as an
+// edge of the ring's stored points and a fraction along it (`TabAt`,
+// `TabFree` in core/types.ts). Moving, scaling, stretching and turning a shape
+// keep its points in their order, so a place stays on the same spot of the
+// shape with nothing to do. Mirroring reverses the order, a model's shapes are
+// written anew, and a drawn shape's holes are cut again when what fills them
+// moves: what follows them here. Free of the window, so that it can be tested.
 
 import type { BuiltTab, Design, DesignRegion, Project, Ring, Step, TabAt, TabFree, TabsBy, Task } from "../core/types";
 import { carrying, sameStanding } from "../model/features";
-import { heldByPart, mirrorShapes } from "./arrange";
+import { boxOf, heldByPart, holeFillers, mirrorShapes } from "./arrange";
 
 type Pt = [number, number];
 type Outline = Pick<DesignRegion, "outer" | "open">;
@@ -151,6 +152,24 @@ export function withPlaces(task: Task, tabsAt: TabAt[], tabsFree: TabFree[]): Ta
   return { ...rest, ...(tabsAt.length > 0 ? { tabsAt } : {}), ...(tabsFree.length > 0 ? { tabsFree } : {}) } as Task;
 }
 
+/** The ring of a shape a place names: its outer outline for `ring` 0 (or none), its hole `ring` counted from 1; null for a hole it has not. */
+export function ringOf(region: Pick<DesignRegion, "outer" | "holes">, ring = 0): Ring | null {
+  if (!Number.isInteger(ring) || ring < 0) return null;
+  return ring === 0 ? region.outer : (region.holes[ring - 1] ?? null);
+}
+
+/** A ring of a shape as an outline that places are found on, edges counted and stretches run along; null for a hole it has not. A hole is closed. */
+export function ringOutline(region: Pick<DesignRegion, "outer" | "holes" | "open">, ring = 0): Outline | null {
+  const points = ringOf(region, ring);
+  if (!points) return null;
+  return ring === 0 ? { outer: points, ...(region.open ? { open: true } : {}) } : { outer: points };
+}
+
+/** The ring of a place as the file writes it: left out for the outer outline. */
+export function ringField(ring: number | undefined): { ring?: number } {
+  return ring ? { ring } : {};
+}
+
 /** How many edges an outline has: a closed one one to each point, an open line one fewer. */
 export function edgeCount(region: Outline): number {
   const n = region.outer.length;
@@ -196,14 +215,22 @@ export function onBoard(design: Pick<Design, "width" | "scale" | "mirror">, regi
   return [(design.mirror ? design.width - x : x) * design.scale, y * design.scale];
 }
 
-/** The point of a place of a shape on the board. */
-export function placePoint(design: Pick<Design, "width" | "scale" | "mirror">, region: DesignRegion, at: number): Pt {
-  return onBoard(design, region, pointOnRing(region.outer, at));
+/** The point of a place of a shape on the board, on its outer outline or on the hole `ring`; on the outer outline for a hole it has not (see `placeOnBoard`). */
+export function placePoint(design: Pick<Design, "width" | "scale" | "mirror">, region: DesignRegion, at: number, ring = 0): Pt {
+  return onBoard(design, region, pointOnRing(ringOf(region, ring) ?? region.outer, at));
 }
 
-/** The nearest place on an outline to a point on the board. */
+/** The point of a place on the board; null for a hole the shape has not. */
+export function placeOnBoard(design: Pick<Design, "width" | "scale" | "mirror">, region: DesignRegion, at: number, ring = 0): Pt | null {
+  const points = ringOf(region, ring);
+  return points ? onBoard(design, region, pointOnRing(points, at)) : null;
+}
+
+/** The nearest place on a ring of a shape to a point on the board. */
 export interface Nearest {
   shape: number;
+  /** 0 for the outer outline, k for the k-th hole. */
+  ring: number;
   at: number;
   /** mm on the board. */
   distance: number;
@@ -211,26 +238,115 @@ export interface Nearest {
   point: Pt;
 }
 
-/** The nearest place on the outer outlines of these shapes to a point on the board, but for open lines, which take no tabs; null when none has an outline. */
-export function nearestPlace(design: Pick<Design, "width" | "scale" | "mirror">, regions: readonly DesignRegion[], p: Pt): Nearest | null {
-  let best: Nearest | null = null;
+/** Whether a point lies inside a ring, by crossings. */
+function inside(p: Pt, ring: readonly Pt[]): boolean {
+  let odd = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [a, b] = [ring[i], ring[j]];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) odd = !odd;
+  }
+  return odd;
+}
+
+/** How far to each side of an edge a point is looked at, to tell whether the edge is cut, mm on the board. */
+const SIDE = 0.01;
+
+/**
+ * The nearest place on a ring of these shapes, the outer outline or a hole, to a point on the board, but for open lines, which take no
+ * tabs; null when none has an outline. With `cut`, only on what a step on these shapes cuts as it unites them, as a drawn contour and
+ * loose inserts do: an edge with the shapes' area on one side of it and not the other. An outline inside another of the shapes, or a
+ * hole another fills, is not cut, and the next nearest place that is cut is given.
+ */
+export function nearestPlace(design: Pick<Design, "width" | "scale" | "mirror">, regions: readonly DesignRegion[], p: Pt, cut = false): Nearest | null {
+  // With the point of the edge where it is told whether it is cut, a little in from the edge's ends, and the edge's normal there.
+  type Found = Nearest & { probe: Pt; normal: Pt | null };
+  const found: Found[] = [];
   for (const region of regions) {
     if (region.open) continue;
-    const ring = region.outer;
-    const edges = edgeCount(region);
-    for (let i = 0; i < edges; i++) {
-      const a = onBoard(design, region, ring[i]);
-      const b = onBoard(design, region, ring[(i + 1) % ring.length]);
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const len2 = dx * dx + dy * dy;
-      const t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2)) : 0;
-      const point: Pt = [a[0] + t * dx, a[1] + t * dy];
-      const distance = Math.hypot(p[0] - point[0], p[1] - point[1]);
-      if (!best || distance < best.distance) best = { shape: region.id, at: tidy(i + t, region), distance, point };
-    }
+    [region.outer, ...region.holes].forEach((ring, k) => {
+      const n = ring.length;
+      if (n < 2) return;
+      let best: Found | null = null;
+      for (let i = 0; i < n; i++) {
+        const a = onBoard(design, region, ring[i]);
+        const b = onBoard(design, region, ring[(i + 1) % n]);
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const len2 = dx * dx + dy * dy;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2)) : 0;
+        const point: Pt = [a[0] + t * dx, a[1] + t * dy];
+        const distance = Math.hypot(p[0] - point[0], p[1] - point[1]);
+        const len = Math.sqrt(len2);
+        const normal: Pt | null = len > 0 ? [-dy / len, dx / len] : null;
+        // Off the corners, where a point beside one edge lies on the next.
+        const inner = len > 0 ? Math.min(0.5, (4 * SIDE) / len) : 0;
+        const s = Math.max(inner, Math.min(1 - inner, t));
+        const here: Found = { shape: region.id, ring: k, at: tidy(i + t, { outer: ring }), distance, point, probe: [a[0] + s * dx, a[1] + s * dy], normal };
+        if (!cut) {
+          if (!best || distance < best.distance) best = here;
+        } else found.push(here);
+      }
+      if (best) found.push(best);
+    });
   }
-  return best;
+  if (!cut) {
+    const best = found.reduce<Found | null>((best, f) => (!best || f.distance < best.distance ? f : best), null);
+    return best && strip(best);
+  }
+  // The shapes' rings on the board, to tell what the step's area is.
+  const areas = regions.filter((r) => !r.open).map((r) => [r.outer, ...r.holes].map((ring) => ring.map((q) => onBoard(design, r, q))));
+  const inArea = (q: Pt) => areas.some(([outer, ...holes]) => inside(q, outer) && !holes.some((h) => inside(q, h)));
+  found.sort((a, b) => a.distance - b.distance);
+  for (const f of found) {
+    if (!f.normal) continue;
+    const side = (sign: number): Pt => [f.probe[0] + sign * SIDE * f.normal![0], f.probe[1] + sign * SIDE * f.normal![1]];
+    if (inArea(side(1)) !== inArea(side(-1))) return strip(f);
+  }
+  return null;
+}
+
+/** A place found, without what finding it took. */
+function strip(f: Nearest): Nearest {
+  return { shape: f.shape, ring: f.ring, at: f.at, distance: f.distance, point: f.point };
+}
+
+/** Whether a step cuts its shapes as one area, as a drawn contour and loose inserts do; a contour tied to a model cuts each of its own. */
+function unites(step: { task?: Task }): boolean {
+  return (step.task as { fromModel?: unknown } | undefined)?.fromModel === undefined;
+}
+
+/** A step as the finding of places needs it: its shapes, and its task where it is known. */
+type StepShapes = Pick<Step, "regionIds"> & { task?: Task };
+
+/** The nearest place to a point on the board on a ring the step cuts of its shapes (`stepOutlines`, `nearestPlace`). */
+export function stepNearest(design: Design, step: StepShapes, p: Pt): Nearest | null {
+  return nearestPlace(design, stepOutlines(design, step), p, unites(step));
+}
+
+/**
+ * Where a point within `within` mm of an outline of the step's shapes is near only outlines the step does not cut, an outline inside
+ * another of its shapes or a hole another fills: the nearest place on one of those, which nothing is put on. Null where it is not.
+ */
+export function uncutPlace(design: Design, step: StepShapes, p: Pt, within: number): Nearest | null {
+  if (!unites(step)) return null;
+  const outlines = stepOutlines(design, step);
+  const any = nearestPlace(design, outlines, p);
+  if (!any || any.distance > within) return null;
+  const cut = nearestPlace(design, outlines, p, true);
+  return !cut || cut.distance > within ? any : null;
+}
+
+/** Whether a click is near only outlines the step does not cut (`uncutPlace`). The page says so, as nothing is placed there. */
+export function uncutNear(design: Design, step: StepShapes, p: Pt, within: number): boolean {
+  return uncutPlace(design, step, p, within) !== null;
+}
+
+/** The line the page shows for a click in "Place a tab" or "Keep an edge free" that changed nothing, where there is one to say. */
+export function clickRefusal(design: Design, step: StepShapes, p: Pt, within: number, mode: "place" | "free"): string | null {
+  if (uncutNear(design, step, p, within)) return "That outline is not cut by this step.";
+  const near = stepNearest(design, step, p);
+  if (mode === "free" && near && near.distance <= within && near.ring > 0) return "No tabs are worked out round a hole.";
+  return null;
 }
 
 /** How sharp a turn at a point of an outline is to be a corner, degrees. */
@@ -302,62 +418,96 @@ export function mirroredPlace(n: number, at: number): number {
 
 /** A free stretch of an outline of n points mirrored: its ends change places. */
 export function mirroredFree(n: number, free: TabFree): TabFree {
-  return { shape: free.shape, from: mirroredPlace(n, free.to), to: mirroredPlace(n, free.from) };
+  return { shape: free.shape, ...ringField(free.ring), from: mirroredPlace(n, free.to), to: mirroredPlace(n, free.from) };
 }
 
-/** How the places on one shape go: each moved by `f`, and with `swap` a free stretch's ends change places, its outline running the other way round. */
-type PlaceMove = { f: (at: number) => number; swap?: boolean };
+/**
+ * How the places on one ring of a shape go: each moved by `f`, with `swap` a free stretch's ends change places, its ring running the
+ * other way round, and with `ring` they go to that ring of the shape.
+ */
+type PlaceMove = { f: (at: number) => number; swap?: boolean; ring?: number };
 
-/** The step with each of its places on the shapes `change` gives a move for moved by it; one it gives null for is dropped, undefined left. */
-function mapPlaces(step: Step, change: (shape: number) => PlaceMove | null | undefined, dropped?: { tabs: number; free: number }): Step {
+/** The step with each of its places on the rings `change` gives a move for moved by it; one it gives null for is dropped, undefined left. */
+function mapPlaces(
+  step: Step,
+  change: (shape: number, ring: number, place: TabAt | TabFree) => PlaceMove | null | undefined,
+  dropped?: { tabs: number; free: number },
+): Step {
   if (!hasPlaces(step.task)) return step;
   const { tabsAt, tabsFree } = placesOf(step.task);
   let changed = false;
   const at: TabAt[] = [];
   for (const tab of tabsAt) {
-    const f = change(tab.shape);
+    const f = change(tab.shape, tab.ring ?? 0, tab);
     if (f === undefined) at.push(tab);
     else if (f === null) {
       changed = true;
       if (dropped) dropped.tabs++;
     } else {
       changed = true;
-      at.push({ shape: tab.shape, at: f.f(tab.at) });
+      at.push({ shape: tab.shape, ...ringField(f.ring ?? tab.ring), at: f.f(tab.at) });
     }
   }
   const free: TabFree[] = [];
   for (const one of tabsFree) {
-    const f = change(one.shape);
+    const f = change(one.shape, one.ring ?? 0, one);
     if (f === undefined) free.push(one);
     else if (f === null) {
       changed = true;
       if (dropped) dropped.free++;
     } else {
       changed = true;
-      free.push(f.swap ? { shape: one.shape, from: f.f(one.to), to: f.f(one.from) } : { shape: one.shape, from: f.f(one.from), to: f.f(one.to) });
+      const ring = ringField(f.ring ?? one.ring);
+      free.push(f.swap ? { shape: one.shape, ...ring, from: f.f(one.to), to: f.f(one.from) } : { shape: one.shape, ...ring, from: f.f(one.from), to: f.f(one.to) });
     }
   }
   return changed ? { ...step, task: withPlaces(step.task, at, free) } : step;
 }
 
+/** The move that mirroring gives the places on a ring of a shape whose points now run the other way round; none for a ring it has not. */
+function mirroring(region: DesignRegion | undefined, ring: number): PlaceMove | undefined {
+  const points = region && ringOf(region, ring);
+  if (!points) return undefined;
+  const n = points.length;
+  return { f: (at: number) => mirroredPlace(n, at), swap: true };
+}
+
 /**
  * The project with the shapes mirrored (`mirrorShapes`) and the steps' places on them with them, in one change, so that one undo
  * takes both back. A mirrored outline's points run the other way round: its places are rewritten, a free stretch's ends swapped.
- * An open line keeps its order, and its places. A model's shape is not mirrored.
+ * An open line keeps its order, and its places. A model's shape is not mirrored. A hole goes as what fills it goes, or as its shape
+ * goes when nothing fills it: mirrored, its places are rewritten so; left where it was, they stay. Either way they follow it to its
+ * place in the shape's list of holes, which is cut anew; one not found is left to `followPlaces`.
  */
 export function mirrorProject(project: Project, ids: number[], axis: "x" | "y"): Project {
-  if (!project.design) return project;
-  const design = mirrorShapes(project.design, ids, axis);
-  if (design === project.design) return project;
-  const held = heldByPart(project.design);
+  const before = project.design;
+  if (!before) return project;
+  const design = mirrorShapes(before, ids, axis);
+  if (design === before) return project;
+  const held = heldByPart(before);
   const wanted = new Set(ids);
-  const flipped = new Map(project.design.regions.filter((r) => wanted.has(r.id) && !held(r) && !r.open).map((r) => [r.id, r.outer.length]));
-  const steps = project.steps.map((step) =>
-    mapPlaces(step, (shape) => {
-      const n = flipped.get(shape);
-      return n === undefined ? undefined : { f: (at: number) => mirroredPlace(n, at), swap: true };
-    }),
-  );
+  const chosen = new Set(before.regions.filter((r) => wanted.has(r.id) && !held(r)).map((r) => r.id));
+  const flipped = new Map(before.regions.filter((r) => chosen.has(r.id) && !r.open).map((r) => [r.id, r]));
+  // As `mirrorShapes` mirrors: within the box of the shapes chosen.
+  const box = boxOf(before.regions.filter((r) => chosen.has(r.id)))!;
+  const mirror = ([x, y]: readonly number[]): Pt => (axis === "x" ? [box[0] + box[2] - x, y] : [x, box[1] + box[3] - y]);
+  const was = new Map(before.regions.map((r) => [r.id, r]));
+  const now = new Map(design.regions.map((r) => [r.id, r]));
+  const hole = (shape: number, ring: number): PlaceMove | undefined => {
+    const old = was.get(shape);
+    const fresh = now.get(shape);
+    const points = old && ringOf(old, ring);
+    if (!old || !fresh || !points || held(old)) return undefined;
+    const filler = holeFillers(before, shape)[ring - 1];
+    const moved = filler !== undefined ? chosen.has(filler) : chosen.has(shape);
+    // A mirrored ring is put back to run the same way round, as `mirrorShapes` does.
+    const expected: Ring = moved ? points.map(mirror).reverse() : points;
+    const j = fresh.holes.findIndex((h) => sameRing(expected, h));
+    if (j < 0 || (!moved && j + 1 === ring)) return undefined;
+    const n = points.length;
+    return moved ? { f: (at: number) => mirroredPlace(n, at), swap: true, ring: j + 1 } : { f: (at: number) => at, ring: j + 1 };
+  };
+  const steps = project.steps.map((step) => mapPlaces(step, (shape, ring) => (ring === 0 ? mirroring(flipped.get(shape), 0) : hole(shape, ring))));
   return { ...project, design, steps: steps.some((s, i) => s !== project.steps[i]) ? steps : project.steps };
 }
 
@@ -367,19 +517,14 @@ export function mirrorProject(project: Project, ids: number[], axis: "x" | "y"):
  */
 export function placesNormalised(steps: Step[], design: Design): Step[] {
   if (!design.mirror) return steps;
-  const flipped = new Map(design.regions.filter((r) => !r.feature && !r.open).map((r) => [r.id, r.outer.length]));
-  const out = steps.map((step) =>
-    mapPlaces(step, (shape) => {
-      const n = flipped.get(shape);
-      return n === undefined ? undefined : { f: (at: number) => mirroredPlace(n, at), swap: true };
-    }),
-  );
+  const flipped = new Map(design.regions.filter((r) => !r.feature && !r.open).map((r) => [r.id, r]));
+  const out = steps.map((step) => mapPlaces(step, (shape, ring) => mirroring(flipped.get(shape), ring)));
   return out.some((s, i) => s !== steps[i]) ? out : steps;
 }
 
 /**
- * The steps without the places that are none: on a shape the step no longer has, or that is not in the drawing, or past the end
- * of its outline; and every place of a step that cannot have them. The same list when nothing goes.
+ * The steps without the places that are none: on a shape the step no longer has, or that is not in the drawing, on a hole it has
+ * not, or past the end of its ring; and every place of a step that cannot have them. The same list when nothing goes.
  */
 export function stepsWithPlacesKept(steps: Step[], design: Design | null): Step[] {
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
@@ -387,12 +532,13 @@ export function stepsWithPlacesKept(steps: Step[], design: Design | null): Step[
     if (!hasPlaces(step.task)) return step;
     const has = new Set(step.regionIds);
     const { tabsAt, tabsFree } = placesOf(step.task);
-    const ok = (shape: number, ...at: number[]) => {
+    const ok = (shape: number, ring: number | undefined, ...at: number[]) => {
       const region = regions.get(shape);
-      return has.has(shape) && region !== undefined && at.every((a) => isPlace(region, a));
+      const outline = region && ringOutline(region, ring ?? 0);
+      return has.has(shape) && !!outline && at.every((a) => isPlace(outline, a));
     };
-    const at = tabsAt.filter((t) => ok(t.shape, t.at));
-    const free = tabsFree.filter((f) => ok(f.shape, f.from, f.to));
+    const at = tabsAt.filter((t) => ok(t.shape, t.ring, t.at));
+    const free = tabsFree.filter((f) => ok(f.shape, f.ring, f.from, f.to));
     return at.length === tabsAt.length && free.length === tabsFree.length ? step : { ...step, task: withPlaces(step.task, at, free) };
   });
   return out.some((s, i) => s !== steps[i]) ? out : steps;
@@ -424,39 +570,91 @@ export interface Followed {
   dropped: { tabs: number; free: number };
 }
 
+/** A place as text, to tell whether two are one. */
+function placeKey(place: TabAt | TabFree): string {
+  return JSON.stringify([place.shape, place.ring ?? 0, "at" in place ? place.at : [place.from, place.to]]);
+}
+
+/** Whether two rings are the same points from the same first point. */
+function sameRing(a: Ring, b: Ring): boolean {
+  return a.length === b.length && a.every((q, i) => Math.hypot(q[0] - b[i][0], q[1] - b[i][1]) <= SAME);
+}
+
 /**
- * The project after a change of the drawing, with the places on a model's shapes whose outlines were written anew (`after` against
- * `before`) followed: where the new outline is the old one moved as its part was moved, turned or lifted, perhaps starting at another
- * point, they go with it; otherwise they
- * are dropped, never kept on an outline that changed under them, and counted. Drawn shapes are left to the changes that change them:
- * moving, scaling, stretching and turning keep the order of their points, and mirroring rewrites their places itself.
+ * The project after a change of the drawing, with the places on rings written anew followed. On a model's shapes (`after` against
+ * `before`): where the new outline, or hole, is the old one moved as its part was moved, turned or lifted, perhaps starting at another
+ * point, they go with it; otherwise they are dropped, never kept on a ring that changed under them, and counted. On a drawn shape's
+ * holes, which are cut again, at the end of its list, when what fills them is moved or taken away: a hole left as it was keeps its
+ * places wherever it now is in the list; one filled by a shape keeps them while that shape still fills one of its holes, moved,
+ * scaled or turned with it; one nothing fills keeps them on the hole nothing fills that is as many such holes along the list, with
+ * as many points; any other loses them, counted. A drawn shape's outer outline is left to the changes that change it: moving,
+ * scaling, stretching and turning keep the order of its points, and mirroring rewrites its places itself. A place the change itself
+ * wrote, as mirroring writes them, is not one to follow.
  */
 export function followPlaces(before: Project, after: Project): Followed {
   const dropped = { tabs: 0, free: 0 };
   if (!before.design || !after.design || before.design === after.design || !after.steps.some((s) => hasPlaces(s.task))) return { project: after, dropped };
   const was = new Map(before.design.regions.map((r) => [r.id, r]));
   const now = new Map(after.design.regions.map((r) => [r.id, r]));
-  const shifts = new Map<number, PlaceMove | null | undefined>();
-  const change = (shape: number) => {
-    if (shifts.has(shape)) return shifts.get(shape);
+  const shifts = new Map<string, PlaceMove | null | undefined>();
+  const shift = (k: number, n: number, ring?: number): PlaceMove => ({ f: (at: number) => wrap(Math.round((at + k) * 1e6) / 1e6, n), ...(ring !== undefined ? { ring } : {}) });
+  const feature = (old: DesignRegion, fresh: DesignRegion, ring: number): PlaceMove | null | undefined => {
+    if (ring === 0 ? old.outer === fresh.outer : old.holes === fresh.holes) return undefined;
+    // Where the old ring went with its part, moved, turned or lifted: the new one is to hold those points.
+    const id = fresh.feature!.model;
+    const [was_, is] = [before.design!.models?.find((m) => m.id === id), after.design!.models?.find((m) => m.id === id)];
+    const carry = was_ && is && sameStanding(was_, is) ? carrying(was_, is) : null;
+    const expected = carry ? carry({ outer: old.outer, holes: old.holes }) : { outer: old.outer, holes: old.holes };
+    if (ring === 0) {
+      const k = ringFollows(expected.outer, fresh.outer, fresh.open === true);
+      return k === null ? null : k === 0 ? undefined : shift(k, fresh.outer.length);
+    }
+    const hole = expected.holes[ring - 1];
+    if (!hole) return undefined;
+    for (let j = 0; j < fresh.holes.length; j++) {
+      const k = ringFollows(hole, fresh.holes[j]);
+      if (k !== null) return k === 0 && j + 1 === ring ? undefined : shift(k, fresh.holes[j].length, j + 1);
+    }
+    return null;
+  };
+  const drawn = (old: DesignRegion, fresh: DesignRegion, ring: number): PlaceMove | null | undefined => {
+    if (ring === 0 || old.holes === fresh.holes) return undefined;
+    const hole = old.holes[ring - 1];
+    if (!hole) return undefined;
+    const to = (j: number): PlaceMove | undefined => (j + 1 === ring ? undefined : { f: (at: number) => at, ring: j + 1 });
+    // Left as it was, wherever it now is in the list.
+    if (fresh.holes[ring - 1] && sameRing(hole, fresh.holes[ring - 1])) return undefined;
+    const j = fresh.holes.findIndex((h) => sameRing(hole, h));
+    if (j >= 0) return to(j);
+    const [was_, is] = [holeFillers(before.design!, old.id), holeFillers(after.design!, fresh.id)];
+    const fits = (k: number | undefined) => k !== undefined && k >= 0 && fresh.holes[k].length === hole.length;
+    // Cut anew for the shape that fills it, which still fills one of this shape's holes.
+    const filler = was_[ring - 1];
+    if (filler !== undefined) {
+      const k = is.indexOf(filler);
+      return fits(k) ? to(k) : null;
+    }
+    // Nothing fills it: as many holes nothing fills along the list.
+    const empty = (fillers: (number | undefined)[]) => fillers.flatMap((f, k) => (f === undefined ? [k] : []));
+    const k = empty(is)[empty(was_).indexOf(ring - 1)];
+    return fits(k) ? to(k!) : null;
+  };
+  const change = (shape: number, ring: number) => {
+    const key = `${shape}:${ring}`;
+    if (shifts.has(key)) return shifts.get(key);
     const old = was.get(shape);
     const fresh = now.get(shape);
-    let f: PlaceMove | null | undefined;
-    if (!old || !fresh || !fresh.feature || old.outer === fresh.outer) f = undefined;
-    else {
-      // Where the old outline went with its part, moved, turned or lifted: the new one is to hold those points.
-      const id = fresh.feature.model;
-      const [was_, is] = [before.design!.models?.find((m) => m.id === id), after.design!.models?.find((m) => m.id === id)];
-      const carry = was_ && is && sameStanding(was_, is) ? carrying(was_, is) : null;
-      const expected = carry ? carry({ outer: old.outer, holes: [] }).outer : old.outer;
-      const k = ringFollows(expected, fresh.outer, fresh.open === true);
-      const n = fresh.outer.length;
-      f = k === null ? null : k === 0 ? undefined : { f: (at: number) => wrap(Math.round((at + k) * 1e6) / 1e6, n) };
-    }
-    shifts.set(shape, f);
+    const f = !old || !fresh ? undefined : fresh.feature ? feature(old, fresh, ring) : drawn(old, fresh, ring);
+    shifts.set(key, f);
     return f;
   };
-  const steps = after.steps.map((step) => mapPlaces(step, change, dropped));
+  const oldSteps = new Map(before.steps.map((s) => [s.id, s]));
+  const steps = after.steps.map((step) => {
+    const old = oldSteps.get(step.id);
+    const known = old && new Set([...placesOf(old.task).tabsAt, ...placesOf(old.task).tabsFree].map(placeKey));
+    // A place the change wrote itself is where it means it to be.
+    return mapPlaces(step, (shape, ring, place) => (known && !known.has(placeKey(place)) ? undefined : change(shape, ring)), dropped);
+  });
   return { project: steps.some((s, i) => s !== after.steps[i]) ? { ...after, steps } : after, dropped };
 }
 
@@ -519,8 +717,9 @@ export function freshTabs(output: MadeFiles | null | undefined, stepId: string, 
 export const ON_TAB = 1.5;
 
 /**
- * A step's tabs after a click on the board in "Place a tab": a click on a placed tab takes it away; one on or near an outline of
- * the step's shapes, within `within` mm, puts a tab at the nearest point of it. The same step when the click is on neither.
+ * A step's tabs after a click on the board in "Place a tab": a click on a placed tab takes it away; one on or near an outline or a
+ * hole of the step's shapes that the step cuts, within `within` mm, puts a tab at the nearest point of it (`stepNearest`). The same
+ * step when the click is on neither.
  */
 export function tabClicked(design: Design, step: Step, p: Pt, within: number, onTab = ON_TAB): Step {
   if (!takesPlaces(step.task)) return step;
@@ -530,31 +729,35 @@ export function tabClicked(design: Design, step: Step, p: Pt, within: number, on
   let hitDist = Infinity;
   tabsAt.forEach((tab, i) => {
     const region = regions.get(tab.shape);
-    if (!region) return;
-    const q = placePoint(design, region, tab.at);
+    const q = region && placeOnBoard(design, region, tab.at, tab.ring);
+    if (!q) return;
     const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (d <= onTab && d < hitDist) [hit, hitDist] = [i, d];
   });
   if (hit >= 0) return { ...step, task: withPlaces(step.task, tabsAt.filter((_, i) => i !== hit), tabsFree) };
-  const near = nearestPlace(design, stepOutlines(design, step), p);
+  const near = stepNearest(design, step, p);
   if (!near || near.distance > within) return step;
-  return { ...step, task: withPlaces(step.task, [...tabsAt, { shape: near.shape, at: near.at }], tabsFree) };
+  return { ...step, task: withPlaces(step.task, [...tabsAt, { shape: near.shape, ...ringField(near.ring), at: near.at }], tabsFree) };
 }
 
 /**
- * A step's free edges after a click on the board in "Keep an edge free": on or near an outline of the step's shapes, within
- * `within` mm, a click on a free stretch takes it away, and one elsewhere keeps the edge there free (`edgeAround`). The same step
- * when the click is on no outline.
+ * A step's free edges after a click on the board in "Keep an edge free": a click on a free stretch, within `within` mm, takes it away;
+ * one elsewhere on or near an outline of the step's shapes that the step cuts keeps the edge there free (`edgeAround`). The same step
+ * when the click is on neither, or by a hole: no tabs are worked out round one, so there is nothing to keep free.
  */
 export function freeClicked(design: Design, step: Step, p: Pt, within: number): Step {
   if (!takesPlaces(step.task)) return step;
-  const near = nearestPlace(design, stepOutlines(design, step), p);
-  if (!near || near.distance > within) return step;
   const { tabsAt, tabsFree } = placesOf(step.task);
-  const on = tabsFree.findIndex((f) => f.shape === near.shape && inFree(f, near.at));
-  if (on >= 0) return { ...step, task: withPlaces(step.task, tabsAt, tabsFree.filter((_, i) => i !== on)) };
-  const region = design.regions.find((r) => r.id === near.shape)!;
-  return { ...step, task: withPlaces(step.task, tabsAt, [...tabsFree, { shape: near.shape, ...edgeAround(region, near.at) }]) };
+  // A stretch drawn is taken away wherever it is, on a ring the step cuts now or not.
+  const near = stepNearest(design, step, p);
+  for (const place of [nearestPlace(design, stepOutlines(design, step), p), near]) {
+    if (!place || place.distance > within) continue;
+    const on = tabsFree.findIndex((f) => f.shape === place.shape && (f.ring ?? 0) === place.ring && inFree(f, place.at));
+    if (on >= 0) return { ...step, task: withPlaces(step.task, tabsAt, tabsFree.filter((_, i) => i !== on)) };
+  }
+  if (!near || near.distance > within || near.ring > 0) return step;
+  const outline = ringOutline(design.regions.find((r) => r.id === near.shape)!, near.ring)!;
+  return { ...step, task: withPlaces(step.task, tabsAt, [...tabsFree, { shape: near.shape, ...edgeAround(outline, near.at) }]) };
 }
 
 /** The shapes of a step whose outlines take places: those in the drawing, but for an open line, which the core leaves no tabs on, and a model's shape it no longer has (lost). */
@@ -592,15 +795,15 @@ export function asEvenly(project: Project, stepId: string): Project {
 }
 
 /**
- * The places on a step's outlines of the tabs a file leaves: each at the point of an outline of the step's shapes nearest the
- * tab's middle, as an agent's { x, y } is placed. A place that two tabs come to is one.
+ * The places on a step's rings of the tabs a file leaves: each at the point of an outline or a hole the step cuts of its shapes
+ * nearest the tab's middle, as an agent's { x, y } is placed (`stepNearest`): a tab round a hole stays on the hole. A place that two
+ * tabs come to is one.
  */
-export function placesOfTabs(design: Design, step: Pick<Step, "regionIds">, tabs: readonly Pick<BuiltTab, "at">[]): TabAt[] {
-  const outlines = stepOutlines(design, step);
+export function placesOfTabs(design: Design, step: StepShapes, tabs: readonly Pick<BuiltTab, "at">[]): TabAt[] {
   const out: TabAt[] = [];
   for (const tab of tabs) {
-    const near = nearestPlace(design, outlines, tab.at);
-    if (near && !out.some((t) => t.shape === near.shape && t.at === near.at)) out.push({ shape: near.shape, at: near.at });
+    const near = stepNearest(design, step, tab.at);
+    if (near && !out.some((t) => t.shape === near.shape && (t.ring ?? 0) === near.ring && t.at === near.at)) out.push({ shape: near.shape, ...ringField(near.ring), at: near.at });
   }
   return out;
 }
