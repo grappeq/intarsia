@@ -2677,6 +2677,42 @@ fn bit_lift(bit: &EdgeBit, rho: f64) -> Option<f64> {
     }
 }
 
+/// Where a chamfer's tip runs round its edges, in words: of each edge (its
+/// shape, side, how far the tip's axis is from its outline and how deep the
+/// tip goes), those whose numbers read the same named together, as "0.25 mm
+/// inside the outline of shapes 7, 9, 11 and 12, 1.7 mm deep", the deepest
+/// first and the others after it, joined by "and".
+fn tip_runs(runs: &[(u32, Side, f64, f64)]) -> String {
+    use crate::heights::list_of_shapes;
+    let mm = |v: f64| num((v * 100.0).round() / 100.0);
+    // By what is said of it: its side, how far aside, how deep.
+    let mut groups: Vec<(Side, String, String, f64, Vec<u32>)> = Vec::new();
+    for &(shape, side, aside, bottom) in runs {
+        let (aside, deep) = (mm(aside), mm(bottom));
+        match groups.iter_mut().find(|g| g.0 == side && g.1 == aside && g.2 == deep) {
+            Some(group) => {
+                group.3 = group.3.max(bottom);
+                group.4.push(shape);
+            }
+            None => groups.push((side, aside, deep, bottom, vec![shape])),
+        }
+    }
+    groups.sort_by(|a, b| b.3.total_cmp(&a.3));
+    let said: Vec<String> = groups
+        .into_iter()
+        .map(|(side, aside, deep, _, mut shapes)| {
+            shapes.sort_unstable();
+            shapes.dedup();
+            let side = if side == Side::Inside { "inside" } else { "outside" };
+            format!("{aside} mm {side} the outline of {}, {deep} mm deep", list_of_shapes(&shapes))
+        })
+        .collect();
+    match said.as_slice() {
+        [rest @ .., last] if !rest.is_empty() => format!("{}, and {last}", rest.join(", ")),
+        _ => said.join(""),
+    }
+}
+
 /// A chamfer tied to the model: each edge shaped from its own top, as wide
 /// as the model has it and on its own side, with the step's V-bit or
 /// corner-rounding bit, which must be the edge's: a V-bit of the bevel's
@@ -3092,34 +3128,47 @@ fn chamfer_tied(
             follow_depths(&mut path, track, &depths, run.approach, cutting.feed, cutting.plunge);
         }
     }
-    // What is to be cut first beside the edges, and where the tip runs for
-    // the deepest.
-    if let Some(run) = runs.iter().max_by(|a, b| a.bottom.total_cmp(&b.bottom)) {
+    // What is to be cut first beside the edges, and where the tip runs round
+    // each of them: the edges it runs alike round named together, the
+    // deepest first.
+    if !runs.is_empty() {
+        // The shapes named together, "shapes 6, 8, 10 and 13", where the
+        // first of them is named.
         let mut firsts: Vec<String> = Vec::new();
+        let mut numbered: Vec<u32> = Vec::new();
         for first in runs.iter().flat_map(|r| &r.firsts) {
-            if !firsts.contains(first) {
+            if let Some(n) = first.strip_prefix("shape ").and_then(|n| n.parse::<u32>().ok()) {
+                if numbered.is_empty() {
+                    firsts.push(String::new());
+                }
+                if !numbered.contains(&n) {
+                    numbered.push(n);
+                }
+            } else if !firsts.contains(first) {
                 firsts.push(first.clone());
             }
         }
+        numbered.sort_unstable();
+        for first in firsts.iter_mut().filter(|f| f.is_empty()) {
+            *first = crate::heights::list_of_shapes(&numbered);
+        }
         let first = match firsts.as_slice() {
+            [one] if numbered.len() > 1 && one.starts_with("shapes ") => format!("{one} have"),
             [one] => format!("{one} has"),
             [rest @ .., last] => format!("{} and {last} have", rest.join(", ")),
             [] => "the material beside the edges has".into(),
         };
-        let where_to = format!(
-            "{} mm {} the outline of shape {}, {} mm deep",
-            mm(run.aside),
-            if run.side == Side::Inside {
-                "inside"
-            } else {
-                "outside"
-            },
-            run.shape.shape,
-            mm(run.bottom)
+        let where_to = tip_runs(
+            &runs
+                .iter()
+                .map(|run| (run.shape.shape, run.side, run.aside, run.bottom))
+                .collect::<Vec<_>>(),
         );
         ctx.before.push(if rounding {
             format!(
-                "Run this after {first} been cut. The bit rounds the edge to its {} mm radius; its tip runs {where_to}, where it expects the material to be gone already. In uncut material it cuts a groove as wide as the bit instead.",
+                "Run this after {first} been cut. The bit rounds the {} to {} {} mm radius; its tip runs {where_to}, where it expects the material to be gone already. In uncut material it cuts a groove as wide as the bit instead.",
+                if runs.len() > 1 { "edges" } else { "edge" },
+                if runs.len() > 1 { "their" } else { "its" },
                 num(corner)
             )
         } else {
@@ -7437,8 +7486,11 @@ pub fn chamfer_plan(project: &Project, step_id: &str) -> Option<Result<EdgePlan,
     Some(edge_plan(bit, &cutting, *width, *tip_clearance))
 }
 
-/// A V-bit of the list with the same angle that would cut a bevel this wide
-/// from one track, on its row for the step's material.
+/// A V-bit the project carries with the same angle that would cut a bevel
+/// this wide from one track, on its row for the step's material: the
+/// narrowest. The project carries only the tools its steps use; the page
+/// names one of the owner's tool list where this finds none
+/// (`withOneTrackBit` in web/src/model/edgeBits.ts).
 fn one_track_bit<'a>(
     ctx: &Context<'a>,
     like: &Tool,
@@ -7447,13 +7499,17 @@ fn one_track_bit<'a>(
 ) -> Option<&'a Tool> {
     let angle = like.tip_angle.unwrap_or(90.0);
     let project = ctx.project;
-    project.tools.iter().find(|t| {
-        t.kind == ToolKind::VBit
-            && t.id != like.id
-            && (t.tip_angle.unwrap_or(90.0) - angle).abs() < 0.5
-            && t.cutting_row(ctx.material, None).is_some()
-            && edge_bit(t).is_some_and(|b| width <= chamfer::one_track_width(&b, tip_clearance))
-    })
+    project
+        .tools
+        .iter()
+        .filter(|t| {
+            t.kind == ToolKind::VBit
+                && t.id != like.id
+                && (t.tip_angle.unwrap_or(90.0) - angle).abs() < 0.5
+                && t.cutting_row(ctx.material, None).is_some()
+                && edge_bit(t).is_some_and(|b| width <= chamfer::one_track_width(&b, tip_clearance))
+        })
+        .min_by(|a, b| a.diameter.total_cmp(&b.diameter))
 }
 
 /// A chamfer or a rounded edge: a V-bit or a corner-rounding bit taken along
@@ -17261,6 +17317,58 @@ pub(crate) mod tests {
         assert_eq!(preview.problems, []);
     }
 
+    /// What a chamfer on several edges asks to be run after names where the
+    /// tip runs round every one of them: those it runs alike round together,
+    /// as "shapes 31 and 36", and the others after. If this fails, the note
+    /// names one edge of four, and the others' places go unsaid.
+    #[test]
+    fn a_chamfer_on_several_edges_says_where_its_tip_runs_round_each() {
+        use crate::project::{EdgeShape, FeatureKind as Kind};
+        // A second counterbore as the first, 11 mm to the right of it, with
+        // the same bevel round its rim.
+        let mut p = with_holes_and_edges(vec![]);
+        another_shape(&mut p, 11, 35, square_ring(21.0, 4.5, 31.0, 12.5), |_| {});
+        another_shape(&mut p, 11, 36, square_ring(21.0, 4.5, 31.0, 12.5), |f| {
+            f.kind = Kind::Edge;
+            f.floor = 5.5;
+            f.edge = Some(EdgeShape {
+                side: Side::Inside,
+                width: 0.5,
+                angle: Some(45.0),
+                radius: None,
+            });
+        });
+        p.steps = vec![tied_chamfer("c", vec![36, 31], "t-v90")];
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        let note = built.before.iter().find(|w| w.contains("The V-bit's tip runs")).unwrap();
+        assert!(note.starts_with("Run this after shapes 11 and 35 have been cut."), "{note}");
+        assert!(note.contains(" inside the outline of shapes 31 and 36, "), "{note}");
+        // With the bevel round the part's top, which the tip runs round
+        // outside, at another depth: both said, the deepest first.
+        p.steps = vec![tied_chamfer("c", vec![15, 31, 36], "t-v90")];
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        let note = built.before.iter().find(|w| w.contains("The V-bit's tip runs")).unwrap();
+        assert!(note.contains(" inside the outline of shapes 31 and 36, "), "{note}");
+        assert!(note.contains(" outside the outline of shape 15, "), "{note}");
+        assert!(note.contains("the part's outline"), "{note}");
+    }
+
+    #[test]
+    fn where_a_chamfers_tip_runs_is_said_by_edges_alike() {
+        let said = tip_runs(&[
+            (12, Side::Inside, 0.25, 1.7),
+            (7, Side::Inside, 0.25, 1.7),
+            (0, Side::Outside, 0.25, 1.2),
+            (11, Side::Inside, 0.251, 1.699),
+            (9, Side::Inside, 0.25, 1.7),
+        ]);
+        assert_eq!(
+            said,
+            "0.25 mm inside the outline of shapes 7, 9, 11 and 12, 1.7 mm deep, and 0.25 mm outside the outline of shape 0, 1.2 mm deep"
+        );
+        assert_eq!(tip_runs(&[(3, Side::Outside, 0.2, 1.0)]), "0.2 mm outside the outline of shape 3, 1 mm deep");
+    }
+
     /// What is unsafe at the machine round an edge: the bit's tip below the
     /// floor beside the edge, its body reaching another part, a rounding bit
     /// too large for the edge it runs inside. Each is refused in words; and
@@ -17837,6 +17945,21 @@ pub(crate) mod tests {
         let notes: Vec<&String> = preview.built.notes.iter().filter(|n| n.contains("layers")).collect();
         assert_eq!(notes.len(), 1, "{:?}", preview.built.notes);
         assert!(notes[0].contains("so a 2.9 mm bevel is cut in"), "{notes:?}");
+        // The narrowest V-bit the project carries that cuts it from one track
+        // is named, whatever their order; the page reads the note so
+        // (`withOneTrackBit` in web/src/model/edgeBits.ts, which a test there
+        // pins to this sentence: LAYERED in edgeBits.test.ts. Change one, change both).
+        assert!(notes[0].starts_with("\"90° V Ø6\" bevels "), "{notes:?}");
+        assert!(notes[0].contains(" mm from one track, so a 2.9 mm bevel is cut in "), "{notes:?}");
+        assert!(notes[0].ends_with(" times round each outline. \"90° V Ø12\" would cut it from one track."), "{notes:?}");
+        let mut wider = p.tools.iter().find(|t| t.id == "t-v90-wide").unwrap().clone();
+        wider.id = "t-v90-wider".into();
+        wider.name = "90° V Ø20".into();
+        wider.diameter = 20.0;
+        p.tools.insert(0, wider);
+        let again = super::preview(&p, "c", Part::Pocket).unwrap();
+        let note = again.built.notes.iter().find(|n| n.contains("layers")).unwrap();
+        assert!(note.ends_with("\"90° V Ø12\" would cut it from one track."), "{note}");
         region_mut(&mut p, 33).outer = square_ring(60.0, 20.0, 61.0, 22.0);
         assert_eq!(
             build(&p, "c", Part::Pocket).unwrap_err(),

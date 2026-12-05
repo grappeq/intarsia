@@ -4,6 +4,7 @@
 
 import type { Design, DesignRegion, Feature, Ring, ShapeCut } from "../core/types";
 import { deltaE, isHexColour } from "../util/colour";
+import { pointedWhole, targetShapes, type Target } from "./levels";
 
 /** How a shape of a tied step is drawn: not picked, picked and cut, picked with nothing to cut, or pointed at (which wins). */
 export type Look = "plain" | "cut" | "nothing" | "pointed";
@@ -22,6 +23,24 @@ export function shapeLook(shape: { picked: boolean; pointed: boolean; nothing: b
   if (shape.pointed) return "pointed";
   if (!shape.picked) return "plain";
   return shape.nothing ? "nothing" : "cut";
+}
+
+/**
+ * The class a shape of the drawing takes while a step tied to the part is open: ` tied` for a shape of the step, or one pointed at
+ * whole that is not yet of it (as at the button that adds the shapes alike to a picked one), so that it is lit as a shape of the
+ * step is; with ` nothing` for a shape of the step that has nothing to cut. Nothing for any other shape.
+ */
+export function tiedClass(shape: { inStep: boolean; pointed: boolean; nothing: boolean }): string {
+  if (shape.inStep) return ` tied${shape.nothing ? " nothing" : ""}`;
+  return shape.pointed ? " tied" : "";
+}
+
+/** Whether a shape's tag is lit: the shape, or a level of it, pointed at, or the shape among several pointed at whole. */
+export const tagHot = (hovered: Target | null | undefined, shape: number): boolean => hovered?.shape === shape || pointedWhole(hovered, shape);
+
+/** The shapes tagged with their numbers: the open step's, in its order, then those pointed at whole that it has not yet. */
+export function taggedShapes(stepShapes: readonly number[], hovered: Target | null | undefined): number[] {
+  return [...stepShapes, ...targetShapes(hovered).filter((id) => !stepShapes.includes(id))];
 }
 
 /** The plain colour of a part in 3D on the page's light and dark themes: a neutral grey, so that picked blue stands out from it. */
@@ -154,6 +173,22 @@ export function shapeTop(feature: Feature, thickness: number): number {
 /** The place of a tag, kept for each shape as the drawing has it: worked out again only for a shape that is another object. */
 const spots = new WeakMap<object, { x: number; y: number; room: number }>();
 
+/**
+ * Where an edge's tag goes: on its line, at the middle of the side of its ring that lies highest in Y (the longer of two as high), with
+ * no room, so that the tag sits beside that point on the line. An edge's shape is where the sharp corner was, filled: the whole part
+ * for the bevel round its top, whose middle says nothing of the edge.
+ */
+export function edgeSpot(ring: Ring): { x: number; y: number; room: number } {
+  let best = { x: ring[0]?.[0] ?? 0, y: ring[0]?.[1] ?? 0, room: 0 };
+  let [high, long] = [-Infinity, -Infinity];
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [[ax, ay], [bx, by]] = [ring[j], ring[i]];
+    const [y, length] = [(ay + by) / 2, Math.hypot(bx - ax, by - ay)];
+    if (y > high + 1e-9 || (Math.abs(y - high) <= 1e-9 && length > long)) [best, high, long] = [{ x: (ax + bx) / 2, y, room: 0 }, y, length];
+  }
+  return best;
+}
+
 /** The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing and not lost. */
 export function tagsOf(regionIds: readonly number[], design: Design | null, thickness: number): ShapeTag[] {
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
@@ -161,9 +196,9 @@ export function tagsOf(regionIds: readonly number[], design: Design | null, thic
   for (const id of regionIds) {
     const region = regions.get(id);
     if (!region?.feature || region.feature.lost || region.open) continue;
-    // The ring that is most of the shape: an outline's is its outer ring, less the holes.
+    // The ring that is most of the shape: an outline's is its outer ring, less the holes. An edge's tag is on its line.
     let spot = spots.get(region);
-    if (!spot) spots.set(region, (spot = insidePoint(region)));
+    if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpot(thinned(region.outer)) : insidePoint(region)));
     out.push({ id, label: String(id), x: spot.x, y: spot.y, z: shapeTop(region.feature, thickness), room: spot.room });
   }
   return out;
@@ -177,6 +212,41 @@ export function needsCap(region: Pick<DesignRegion, "feature">, bottom: number):
   const f = region.feature;
   if (!f || f.lost || (f.kind !== "area" && f.kind !== "hole")) return false;
   return f.hole?.end === "through" || f.floor <= bottom + 0.02;
+}
+
+/**
+ * How a part's edge of a tied step is drawn in the drawing, over the class its look gives it: by its line, unfilled, for its shape is
+ * where the sharp corner was, filled (the whole part for the bevel round its top), and a fill would say all that is cut. A thick line
+ * where it is cut or pointed at, the dashes of one with nothing to cut as the class has them. Nothing for any other shape.
+ */
+export function edgeLineStyle(feature: Pick<Feature, "kind"> | undefined, look: Look): { fillOpacity: number; strokeWidth?: number } | undefined {
+  if (feature?.kind !== "edge" || look === "plain") return undefined;
+  if (look === "nothing") return { fillOpacity: 0 };
+  return { fillOpacity: 0, strokeWidth: look === "pointed" ? 5 : 3.5 };
+}
+
+/**
+ * Whether a step can cut a shape of a part, by its kind, as the core judges it (`part_cut` in heights.rs): a pocket an area, a hole
+ * or the outline; a contour any; a chamfer an edge; a drilling a round hole, an area with a hole or a hole ending in a point. No step
+ * cuts a sloped or curved face. Any other step: true, for it says itself what it does with a part's shape.
+ */
+export function stepCutsShape(type: string, feature: Pick<Feature, "kind" | "hole">): boolean {
+  if (feature.kind === "surface") return type !== "pocket" && type !== "contour" && type !== "chamfer" && type !== "drill";
+  if (type === "pocket") return feature.kind === "area" || feature.kind === "hole" || feature.kind === "outline";
+  if (type === "chamfer") return feature.kind === "edge";
+  if (type === "drill") return (feature.kind === "area" || feature.kind === "hole") && (feature.kind === "hole" || feature.hole !== undefined);
+  return true;
+}
+
+/**
+ * Whether a shape of the drawing gives way to the pointer while a step is open, so that a shape the step can cut, drawn in the same
+ * place, is the one pointed at and clicked: a countersink's edge and its hole have one circle. A part's shape, not lost, that the
+ * open step cannot cut and does not hold; never while the drawing is edited, and never a drawn shape.
+ */
+export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: { type: string; regionIds: readonly number[] } | undefined, arranging: boolean): boolean {
+  const f = region.feature;
+  if (!step || arranging || !f || f.lost || step.regionIds.includes(region.id)) return false;
+  return !stepCutsShape(step.type, f);
 }
 
 /** What each shape of a part is drawn with as a cap, by id: the cap's look where it has one. */

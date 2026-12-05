@@ -13,6 +13,7 @@ import { ProgressLine, Spinner, useTask } from "./Progress";
 import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
 import { useWorkOut } from "./Timeline";
 import { rapidLines } from "../model/rapid";
+import { withOneTrackBit } from "../model/edgeBits";
 
 export { partName, partsOf };
 
@@ -262,7 +263,7 @@ function PartCard(props: { stepId: string; name: string; board: string; preview:
         <p className={clean.className}>{clean.text}</p>
       )}
 
-      <FileNotes built={built} checks={preview.checks} />
+      <FileNotes built={built} checks={preview.checks} stepId={props.stepId} />
 
       <button className="download" disabled={props.stale} onClick={() => downloadText(built.fileName, built.gcode, "text/plain")}>
         Download {name} file
@@ -277,16 +278,21 @@ function PartCard(props: { stepId: string; name: string; board: string; preview:
 /**
  * What a file asks of whoever runs it, and what is worth knowing about it:
  * what to check, open, then what to do and the notes, as marks. `checks`:
- * what its simulation found worth checking, after its own warnings.
+ * what its simulation found worth checking, after its own warnings. Of a
+ * chamfer's file, `stepId`, a bevel cut in layers names a V-bit of the tool
+ * list that would cut it from one track.
  */
-export function FileNotes({ built, checks }: { built: Built; checks?: string[] }) {
+export function FileNotes({ built, checks, stepId }: { built: Built; checks?: string[]; stepId?: string }) {
+  const { project, tools } = useApp();
+  const step = stepId === undefined ? undefined : project.steps.find((s) => s.id === stepId);
+  const notes = step ? withOneTrackBit(built.notes, step, project, tools) : built.notes;
   return (
     <>
       <CheckLines texts={fileChecks(built.warnings, checks)} />
-      {(built.before.length > 0 || built.notes.length > 0) && (
+      {(built.before.length > 0 || notes.length > 0) && (
         <p className="file-marks">
           <BeforeCut texts={built.before} />
-          <NoteMarks texts={built.notes} />
+          <NoteMarks texts={notes} />
         </p>
       )}
     </>

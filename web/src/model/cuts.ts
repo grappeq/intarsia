@@ -104,7 +104,7 @@ export const ownWords = (own: number | null): string => (own === null ? "Part's:
 
 /** True where the row of `shape`, or of its level `key`, is the one pointed at, in the drawing or in the table. */
 export function isHot(hovered: Target | null, shape: number, key?: string): boolean {
-  return hovered !== null && hovered.shape === shape && hovered.key === key;
+  return hovered !== null && hovered.shape === shape && hovered.key === key && hovered.also === undefined;
 }
 
 /** Which row of the cut table the target pointed at is: its shape's own row, or that of its level. */

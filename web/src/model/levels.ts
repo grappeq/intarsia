@@ -8,6 +8,7 @@ import type { Design, DesignRegion, FlatArea, FoundShape, PlacedModel, Project, 
 import { fmt } from "../state/model";
 import { pairWords } from "./built";
 import { movedFound, sameStanding } from "./features";
+import { depthsHeld } from "./depths";
 import { chooseShape, tieOf, withTie, type Chosen } from "./tie";
 
 /** One level of a part: its outline's shape id, and the key of the area the outline keeps for it. */
@@ -35,6 +36,29 @@ export type How = "only" | "add" | "take" | "toggle";
 export interface Target {
   shape: number;
   key?: string;
+  /** Other shapes pointed at together with `shape`, whole, as at the button that adds the shapes alike to a picked one; `shape` is then the first of all. Missing for one shape or level. */
+  also?: number[];
+}
+
+/** The shapes a target points at, whole: its own and those it names beside. A level of a shape points at none whole. */
+export function targetShapes(target: Target | null | undefined): number[] {
+  if (!target) return [];
+  return target.key !== undefined ? [] : [target.shape, ...(target.also ?? [])];
+}
+
+/** Whether a shape is among those pointed at, whole: where a level or a row of a level is pointed at, none is. */
+export const pointedWhole = (target: Target | null | undefined, shape: number): boolean => targetShapes(target).includes(shape);
+
+/** Whether two targets point at the same: the same shape or level, and the same shapes beside it. */
+export function sameTargets(a: Target | null | undefined, b: Target | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  const [x, y] = [a.also ?? [], b.also ?? []];
+  return a.shape === b.shape && a.key === b.key && x.length === y.length && x.every((id, n) => id === y[n]);
+}
+
+/** The target that points at all of these shapes at once: the first, with the others beside it. Null for none. */
+export function targetOf(shapes: readonly number[]): Target | null {
+  return shapes.length === 0 ? null : { shape: shapes[0], ...(shapes.length > 1 ? { also: shapes.slice(1) } : {}) };
 }
 
 /**
@@ -253,6 +277,18 @@ export function levelSpan(area: Pick<FlatArea, "top" | "floor">, thickness: numb
 export function levelLabel(level: { area: FlatArea; shape: number; partName?: string; thickness: number; picked: boolean }): string {
   const open = level.area.open ? ", open to the side" : "";
   return `${levelWords(level.area, level.thickness)}${open}, of shape ${level.shape} on ${level.partName ?? "a part no longer there"}${level.picked ? ", selected" : ""}`;
+}
+
+/**
+ * The step with shape `id` taken out, as a click on it in the drawing takes it out, and with what the step holds for that shape
+ * alone gone too: the depth typed for it and the levels picked of it. Also a shape the drawing no longer has. A step that is tied
+ * stays tied when its last shape goes. The step itself where it does not hold the shape.
+ */
+export function withShapeTakenOut(step: Step, design: Design | null | undefined, id: number): Step {
+  if (!step.regionIds.includes(id)) return step;
+  const chosen = design ? chooseShape(step, design, id) : null;
+  const out = chosen && "step" in chosen && !chosen.step.regionIds.includes(id) ? chosen.step : { ...step, regionIds: step.regionIds.filter((r) => r !== id) };
+  return depthsHeld(withLevels(out, tieOf(out)?.levels ?? {}));
 }
 
 /** What a card's row does as it is pointed at or reached by the keyboard: its shape or level lit, and let go. */

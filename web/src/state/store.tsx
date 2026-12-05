@@ -43,7 +43,7 @@ import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
-import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
+import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
 import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import { withDepthsPruned } from "../model/depths";
 import {
@@ -607,7 +607,7 @@ function step(state: AppState, action: Action): AppState {
     case "clickWholePart":
       return clickWholePart(state, action.shape, action.sure ? "add" : action.take ? "take" : action.add ? "add" : "toggle");
     case "hoverTarget":
-      return sameTarget(state.hovered, action.target) ? state : { ...state, hovered: action.target };
+      return sameTargets(state.hovered, action.target) ? state : { ...state, hovered: action.target };
     case "setSelection": {
       const design = state.project.design;
       // Shapes on a hidden layer are not picked, nor those on a locked one while the drawing is edited.
@@ -942,9 +942,6 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     : [...state.selection, id];
   return { ...state, selection };
 }
-
-/** The same shape or level pointed at, or nothing both times. */
-const sameTarget = (a: Target | null, b: Target | null) => a === b || (a !== null && b !== null && a.shape === b.shape && a.key === b.key);
 
 /** What a click on a level or on a part whole does to the step open: put into it or taken out, or why not, said. */
 function intoStep(state: AppState, active: Step, chosen: ReturnType<typeof chooseLevel>): AppState {

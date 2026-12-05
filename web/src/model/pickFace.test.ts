@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DesignRegion, FlatArea, PlacedModel, Ring } from "../core/types";
-import { aimAt, aimWords, faceAction, faceAt, nothingClicked, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
+import { aimAt, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
 import { pickAction } from "./turnRings";
 import { keptPickView, pickIn3d, solidShown } from "../state/solidView";
 import type { PartFace } from "./reader";
@@ -470,5 +470,174 @@ describe("a flat face over two adjacent levels at the same height", () => {
     };
     const table = faceTable(pick);
     expect([0, 1, 2, 3].map((i) => aimAt(table, i))).toEqual([{ target: { shape: 1, key: "area@left" } }, { target: { shape: 1, key: "area@left" } }, { target: { shape: 1, key: "area@right" } }, { target: { shape: 1, key: "area@right" } }]);
+  });
+});
+
+/**
+ * A plate like the owner's: 60 by 40, 6 high, a bevel 1 mm wide round its top outer edge (shape 0, whose shape is the whole plate,
+ * as the core gives an outside edge), and four countersunk holes Ø3.4, each countersink 1.5 mm wide an edge of its own (7, 9, 11,
+ * 12, inside, whose shapes are the holes' circles); the holes themselves 6, 8, 10 and 13. `more`: faces and shapes beside them.
+ */
+function countersunk(more: { faces?: Made[]; regions?: DesignRegion[] } = {}): { pick: PartPick; names: string[] } {
+  const up: P3 = [0, 0, 1];
+  const [W, H, T, B] = [60, 40, 6, 1];
+  const N = 24;
+  const circle = (cx: number, cy: number, r: number, z: number): P3[] => Array.from({ length: N }, (_, k) => [cx + r * Math.cos((2 * Math.PI * k) / N), cy + r * Math.sin((2 * Math.PI * k) / N), z]);
+  const holes: [number, number, number, number][] = [
+    [10, 10, 6, 7],
+    [50, 10, 8, 9],
+    [10, 30, 10, 11],
+    [50, 30, 13, 12],
+  ];
+  const faces: Made[] = [
+    { name: "top", kind: "plane", out: up, normal: up, tris: flat(B, B, W - B, H - B, T, up) },
+    { name: "bevel front", kind: "plane", out: [0, -1, 1], normal: [0, -Math.SQRT1_2, Math.SQRT1_2], tris: quad([0, 0, T - B], [W, 0, T - B], [W - B, B, T], [B, B, T], [0, -1, 1]) },
+    { name: "bevel right", kind: "plane", out: [1, 0, 1], normal: [Math.SQRT1_2, 0, Math.SQRT1_2], tris: quad([W, 0, T - B], [W, H, T - B], [W - B, H - B, T], [W - B, B, T], [1, 0, 1]) },
+    { name: "bevel back", kind: "plane", out: [0, 1, 1], normal: [0, Math.SQRT1_2, Math.SQRT1_2], tris: quad([W, H, T - B], [0, H, T - B], [B, H - B, T], [W - B, H - B, T], [0, 1, 1]) },
+    { name: "bevel left", kind: "plane", out: [-1, 0, 1], normal: [-Math.SQRT1_2, 0, Math.SQRT1_2], tris: quad([0, H, T - B], [0, 0, T - B], [B, B, T], [B, H - B, T], [-1, 0, 1]) },
+    { name: "outer front", kind: "plane", out: [0, -1, 0], normal: [0, -1, 0], tris: quad([0, 0, 0], [W, 0, 0], [W, 0, T - B], [0, 0, T - B], [0, -1, 0]) },
+    { name: "underside", kind: "plane", out: [0, 0, -1], normal: [0, 0, -1], tris: flat(0, 0, W, H, 0, [0, 0, -1]) },
+  ];
+  for (const [cx, cy, hole, sink] of holes) {
+    const [foot, lip, low] = [circle(cx, cy, 1.7, 4.5), circle(cx, cy, 3.2, T), circle(cx, cy, 1.7, 0)];
+    const inward = (a: P3, b: P3): P3 => [cx - (a[0] + b[0]) / 2, cy - (a[1] + b[1]) / 2, 0];
+    faces.push({
+      name: `wall ${hole}`,
+      kind: "cylinder",
+      out: (p) => [cx - p[0], cy - p[1], 0],
+      axis: up,
+      at: [cx, cy, 0],
+      reversed: true,
+      tris: foot.flatMap((a, k) => quad(a, foot[(k + 1) % N], low[(k + 1) % N], low[k], inward(a, foot[(k + 1) % N]))),
+    });
+    faces.push({
+      name: `countersink ${sink}`,
+      kind: "cone",
+      out: (p) => [cx - p[0], cy - p[1], 1],
+      axis: up,
+      at: [cx, cy, 0],
+      reversed: true,
+      tris: lip.flatMap((a, k) => quad(a, lip[(k + 1) % N], foot[(k + 1) % N], foot[k], [...inward(a, lip[(k + 1) % N]).slice(0, 2), 1] as P3)),
+    });
+  }
+  faces.push(...(more.faces ?? []));
+  const ring = (cx: number, cy: number, r: number): Ring => circle(cx, cy, r, 0).map(([x, y]) => [x, y]);
+  const regions: DesignRegion[] = [
+    { id: 0, layer: 1, outer: square(0, 0, W, H), holes: [], feature: { model: 1, key: "edge@top", kind: "edge", floor: T - B, top: T, edge: { side: "outside", width: B, angle: 45 } } },
+    { id: 1, layer: 1, outer: square(0, 0, W, H), holes: holes.map(([cx, cy]) => ring(cx, cy, 1.7)), feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: [{ key: "area@top", outer: square(0, 0, W, H), holes: holes.map(([cx, cy]) => ring(cx, cy, 3.2)), floor: T }] } },
+  ];
+  for (const [cx, cy, hole, sink] of holes) {
+    regions.push({ id: hole, layer: 1, outer: ring(cx, cy, 1.7), holes: [], feature: { model: 1, key: `way@${hole}`, kind: "area", floor: 0, top: 4.5, hole: { diameter: 3.4, end: "through" } } });
+    regions.push({ id: sink, layer: 1, outer: ring(cx, cy, 1.7), holes: [], feature: { model: 1, key: `edge@${sink}`, kind: "edge", floor: 4.5, top: T, edge: { side: "inside", width: 1.5, angle: 45 } } });
+  }
+  regions.push(...(more.regions ?? []));
+  const mesh: number[] = [];
+  const list: PartFace[] = [];
+  const names: string[] = [];
+  for (const face of faces) {
+    const first = mesh.length / 9;
+    for (const t of face.tris) {
+      for (const p of t) mesh.push(...p);
+      names.push(face.name);
+    }
+    list.push({ kind: face.kind, first, count: face.tris.length, reversed: face.reversed ?? false, area: 1, meets: [], ...(face.normal ? { normal: face.normal } : {}), ...(face.axis ? { axis: face.axis } : {}), ...(face.at ? { at: face.at } : {}) });
+  }
+  const numbers = new Float32Array(mesh);
+  return { pick: { mesh: numbers, at: [0, 0, 0], faces: list, file: numbers, regions, thickness: 8 }, names };
+}
+
+describe("a bevelled face of a part with edges inside edges", () => {
+  it("is the edge whose own band it lies on: the bevel round the top is shape 0, each countersink its own edge", () => {
+    const { pick, names } = countersunk();
+    const aims = byFace(faceTable(pick), names);
+    for (const side of ["front", "right", "back", "left"]) expect(aims[`bevel ${side}`], side).toEqual({ target: { shape: 0 } });
+    for (const sink of [7, 9, 11, 12]) expect(aims[`countersink ${sink}`], `countersink ${sink}`).toEqual({ target: { shape: sink } });
+    for (const hole of [6, 8, 10, 13]) expect(aims[`wall ${hole}`], `wall ${hole}`).toEqual({ target: { shape: hole } });
+  });
+
+  it("lights only its own faces: shape 0 picked is the bevel round the top, not the countersinks", () => {
+    const { pick, names } = countersunk();
+    const table = faceTable(pick);
+    expect([...new Set(trianglesOf(table, { shape: 0 }).map((i) => names[i]))].sort()).toEqual(["bevel back", "bevel front", "bevel left", "bevel right"]);
+    for (const sink of [7, 9, 11, 12]) expect([...new Set(trianglesOf(table, { shape: sink }).map((i) => names[i]))]).toEqual([`countersink ${sink}`]);
+  });
+
+  it("is so with the countersinks listed before the bevel round the top, and without the part's faces", () => {
+    const { pick, names } = countersunk();
+    const turned = { ...pick, regions: [...pick.regions].reverse() };
+    for (const one of [turned, { ...pick, faces: undefined, file: undefined }]) {
+      const aims = byFace(faceTable(one), names);
+      expect(aims["bevel front"]).toEqual({ target: { shape: 0 } });
+      for (const sink of [7, 9, 11, 12]) expect(aims[`countersink ${sink}`], `countersink ${sink}`).toEqual({ target: { shape: sink } });
+    }
+  });
+
+  it("of a pocket's bevelled rim within the bevelled plate is the rim's edge, and the plate's bevel stays the plate's", () => {
+    // A pocket 20 to 40 by 15 to 25, 2 deep, its rim bevelled 1 mm inside: the band runs 1 mm out of the pocket, from 5 to 6.
+    const rim: Made[] = [
+      { name: "rim front", kind: "plane", out: [0, 1, 1], normal: [0, Math.SQRT1_2, Math.SQRT1_2], tris: quad([19, 14, 6], [41, 14, 6], [40, 15, 5], [20, 15, 5], [0, 1, 1]) },
+      { name: "rim left", kind: "plane", out: [1, 0, 1], normal: [Math.SQRT1_2, 0, Math.SQRT1_2], tris: quad([19, 26, 6], [19, 14, 6], [20, 15, 5], [20, 25, 5], [1, 0, 1]) },
+    ];
+    const pocket: DesignRegion = { id: 20, layer: 1, outer: square(20, 15, 40, 25), holes: [], feature: { model: 1, key: "area@pocket", kind: "area", floor: 4, top: 6 } };
+    const edge: DesignRegion = { id: 21, layer: 1, outer: square(20, 15, 40, 25), holes: [], feature: { model: 1, key: "edge@rim", kind: "edge", floor: 5, top: 6, edge: { side: "inside", width: 1, angle: 45 } } };
+    const { pick, names } = countersunk({ faces: rim, regions: [pocket, edge] });
+    const aims = byFace(faceTable(pick), names);
+    expect(aims["rim front"]).toEqual({ target: { shape: 21 } });
+    expect(aims["rim left"]).toEqual({ target: { shape: 21 } });
+    expect(aims["bevel front"]).toEqual({ target: { shape: 0 } });
+  });
+});
+
+describe("the edge a point on a bevel is of", () => {
+  // A plate's top edge bevelled 2 mm outside, from 4 up to 6, and a hole 3 mm from its front edge bevelled 2 mm inside: their
+  // bands meet in a ridge, 1.5 mm from either line at 5.5 mm up. Each could hold a point near the ridge in plan.
+  const plate: DesignRegion = { id: 1, layer: 1, outer: square(0, 0, 60, 40), holes: [], feature: { model: 1, key: "e1", kind: "edge", floor: 4, top: 6, edge: { side: "outside", width: 2, angle: 45 } } };
+  const hole: DesignRegion = { id: 2, layer: 1, outer: square(10, 3, 20, 13), holes: [], feature: { model: 1, key: "e2", kind: "edge", floor: 4, top: 6, edge: { side: "inside", width: 2, angle: 45 } } };
+
+  it("is the one whose bevel it lies on, by how far the bevel is from each line at its height", () => {
+    // On the plate's bevel: 1.2 from its line, 1.2 up from its foot; 1.8 from the hole's line.
+    expect(edgeAt([hole, plate], 15, 1.2, 5.2, 8)?.id).toBe(1);
+    // On the hole's: the other way round.
+    expect(edgeAt([plate, hole], 15, 1.8, 5.2, 8)?.id).toBe(2);
+  });
+
+  it("is none on the other side of an edge's line, past its width, or off its heights", () => {
+    // Outside the plate; inside the hole's square (where the hole is); 2.5 mm in from the plate's edge, away from the hole; too low.
+    expect(edgeAt([plate], 30, -0.5, 5, 8)).toBeUndefined();
+    expect(edgeAt([hole], 15, 8, 5, 8)).toBeUndefined();
+    expect(edgeAt([plate], 30, 20, 5.9, 8)).toBeUndefined();
+    expect(edgeAt([plate], 30, 0.5, 3, 8)).toBeUndefined();
+  });
+
+  it("of a rounding is told along its quarter round", () => {
+    expect(bandAt({ floor: 4, top: 6, width: 2, rounding: false }, 5)).toBeCloseTo(1);
+    expect(bandAt({ floor: 4, top: 6, width: 2, rounding: true }, 5)).toBeCloseTo(2 - Math.sqrt(3));
+    expect(bandAt({ floor: 4, top: 6, width: 2, rounding: true }, 6)).toBeCloseTo(2);
+    expect(bandAt({ floor: 4, top: 6, width: 2, rounding: true }, 4)).toBeCloseTo(0);
+  });
+});
+
+describe("the shapes pointed at together, as at the button that adds the shapes alike", () => {
+  const alike = { shape: 7, also: [9, 11] };
+
+  it("light every face of each, and of none other", () => {
+    const { pick, names } = countersunk();
+    const table = faceTable(pick);
+    const lit = (n: number) => table.aims[n];
+    const pointed = table.aims.map((aim, n) => ("target" in lit(n) && aimPointed((aim as { target: { shape: number } }).target, alike) ? n : -1)).filter((n) => n >= 0);
+    expect(pointed.map((n) => (table.aims[n] as { target: { shape: number } }).target.shape).sort((a, b) => a - b)).toEqual([7, 9, 11]);
+    expect([...new Set(trianglesOf(table, alike).map((i) => names[i]))].sort()).toEqual(["countersink 11", "countersink 7", "countersink 9"]);
+  });
+
+  it("are another target than the first shape alone, and the same with the same shapes beside it", () => {
+    expect(sameTarget(alike, { shape: 7 })).toBe(false);
+    expect(sameTarget(alike, { shape: 7, also: [9, 11] })).toBe(true);
+    expect(sameTarget(null, undefined)).toBe(true);
+    // A level of a shape pointed at whole is lit; a level pointed at lights only itself.
+    expect(aimPointed({ shape: 9, key: "a" }, alike)).toBe(true);
+    expect(aimPointed({ shape: 1, key: "a" }, { shape: 1, key: "a" })).toBe(true);
+    expect(aimPointed({ shape: 1, key: "b" }, { shape: 1, key: "a" })).toBe(false);
+    expect(aimPointed({ shape: 1 }, { shape: 1, key: "a" })).toBe(false);
+    expect(aimPointed({ shape: 1 }, null)).toBe(false);
   });
 });

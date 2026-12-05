@@ -8,7 +8,7 @@
 import type { DesignRegion, FlatArea, Ring } from "../core/types";
 import { bodyRange } from "./bodies";
 import { shapeLabel } from "./features";
-import { isLevelPicked, isWhole, keysOf, levelLabel, type Picked, type Target } from "./levels";
+import { isLevelPicked, isWhole, keysOf, levelLabel, pointedWhole, sameTargets, targetShapes, type Picked, type Target } from "./levels";
 import type { PartFace, ReadPart } from "./reader";
 
 /** What a face is picked as: a target, or why it is none, in a short sentence. */
@@ -160,6 +160,44 @@ function outside(shape: { outer: Ring; holes?: Ring[] }, x: number, y: number): 
 }
 
 /**
+ * How far from an edge's line its bevel or rounding lies at height `z`, mm, seen from above: none at its foot, its whole width at
+ * the top it is shaped from; straight up a bevel, along a quarter round for a rounding.
+ */
+export function bandAt(edge: { floor: number; top: number; width: number; rounding: boolean }, z: number): number {
+  const high = edge.top - edge.floor;
+  const t = high <= 0 ? 1 : Math.max(0, Math.min(1, (z - edge.floor) / high));
+  return edge.rounding ? edge.width * (1 - Math.sqrt(1 - t * t)) : edge.width * t;
+}
+
+/**
+ * Which of a part's edges a point of a sloped or rounded face lies on, or none: an edge's own band, near its line (the ring of its
+ * shape, where the sharp corner was), on the side its material is cut away (inside the shape for an outside edge, outside it for
+ * an inside one), no further from the line than its width and between its heights. Of two that could have it, the one whose
+ * surface it lies nearest, by how far from its line the bevel lies at that height; then the nearer line. Not the first shape that
+ * holds the point: a bevel round a part's top holds in plan every countersink and pocket rim within it.
+ */
+export function edgeAt(edges: readonly DesignRegion[], x: number, y: number, z: number, thickness: number): DesignRegion | undefined {
+  let best: DesignRegion | undefined;
+  let [score, near] = [Infinity, Infinity];
+  for (const region of edges) {
+    const f = region.feature!;
+    const top = f.top ?? Math.max(thickness, f.floor);
+    if (z < f.floor - LEVEL || z > top + LEVEL) continue;
+    const rings = [region.outer, ...(region.holes ?? [])];
+    const line = Math.min(...rings.map((ring) => fromRing(ring, x, y)));
+    const within = outside(region, x, y) === 0;
+    const side = f.edge?.side;
+    if (side === "outside" && !within && line > BESIDE) continue;
+    if (side === "inside" && within && line > BESIDE) continue;
+    const width = f.edge?.width ?? top - f.floor;
+    if (line > width + BESIDE) continue;
+    const off = Math.abs(line - bandAt({ floor: f.floor, top, width, rounding: f.edge?.radius !== undefined && f.edge.angle === undefined }, z));
+    if (off < score - 1e-9 || (Math.abs(off - score) <= 1e-9 && line < near)) [best, score, near] = [region, off, line];
+  }
+  return best;
+}
+
+/**
  * Which piece each triangle of a run is of, by its place in the run: triangles that share an edge (two corners, as the mesh gives
  * them, to a thousandth of a mm) are one piece. Numbered from 0.
  */
@@ -198,7 +236,7 @@ interface Run {
  * - a flat face looking up, on a level's floor: that level, decided triangle by triangle, so that one face that two levels share
  *   is each where it lies; on the floor of a hole or another shape of its own, that shape; at the stock's surface, nothing;
  * - a face that looks down, or mostly so, as the part's underside or an undercut: nothing;
- * - a bevel or rounding that an edge shape covers: that edge;
+ * - a bevel or rounding on an edge's own band: that edge (`edgeAt`);
  * - a wall or bottom of a hole, or of a way through, or any face within another shape of its own between its heights: that shape;
  * - the part's outer wall: the outline, the part whole;
  * - an inner wall, or a slope or fillet rising from a level's floor: the level at its foot;
@@ -328,7 +366,7 @@ export function faceTable(part: PartPick): FaceTable {
     for (let i = run.first; i < run.first + run.count; i += step) {
       const [x, y, z] = centroid(part.mesh, i);
       const [px, py, pz] = [x + dx, y + dy, z + dz];
-      const edge = wall ? undefined : shapeAt(edges, px, py, pz);
+      const edge = wall ? undefined : edgeAt(edges, px, py, pz, part.thickness);
       const own = edge ?? shapeAt(shapes, px, py, pz);
       let aim: Aim | null = own ? { target: { shape: own.id } } : null;
       // On the outline's outer edge: the part's outer wall.
@@ -373,12 +411,19 @@ export function aimAt(table: FaceTable, triangle: number): Aim | null {
   return triangle >= 0 && triangle < table.of.length ? table.aims[table.of[triangle]] : null;
 }
 
-/** The same target. */
-export const sameTarget = (a: Target | null | undefined, b: Target | null | undefined): boolean => (a ?? null) === (b ?? null) || (!!a && !!b && a.shape === b.shape && a.key === b.key);
+/** The same target: the same shape or level, and the same shapes pointed at beside it (`sameTargets`). */
+export const sameTarget = (a: Target | null | undefined, b: Target | null | undefined): boolean => sameTargets(a, b);
 
-/** The triangles that stand for a target, to be lit: of every face picked as it. */
+/**
+ * Whether what a face is picked as is lit as pointed at: the very target pointed at, or a shape, or a level of it, among the shapes
+ * pointed at whole, one or several at once (as at the button that adds the shapes alike to a picked one).
+ */
+export const aimPointed = (target: Target, hovered: Target | null | undefined): boolean => sameTargets(target, hovered) || pointedWhole(hovered, target.shape);
+
+/** The triangles that stand for a target, to be lit: of every face picked as it, and of the shapes it points at beside it, whole. */
 export function trianglesOf(table: FaceTable, target: Target): number[] {
-  const wanted = new Set(table.aims.flatMap((aim, n) => ("target" in aim && sameTarget(aim.target, target) ? [n] : [])));
+  const whole = targetShapes(target);
+  const wanted = new Set(table.aims.flatMap((aim, n) => ("target" in aim && (sameTarget(aim.target, target) || (aim.target.key === undefined && whole.includes(aim.target.shape))) ? [n] : [])));
   const out: number[] = [];
   table.of.forEach((n, i) => wanted.has(n) && out.push(i));
   return out;

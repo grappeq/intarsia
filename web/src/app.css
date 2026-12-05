@@ -5042,6 +5042,24 @@ select.tool-number {
 .cut-table.model-cuts .cut-end .was {
   color: var(--warn);
 }
+/* The button at the far right of every row that takes its shape out: a column of its own, as wide on all rows. */
+.cut-table.model-cuts .take-out {
+  width: 1%;
+  padding-left: 0;
+  padding-right: 6px;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.cut-table.model-cuts td.take-out button {
+  margin: 0;
+}
+.cut-table.model-cuts .alike {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 /* Why what was typed in a row's field is no depth, under it. */
 .cut-table.model-cuts .cut-refused {
   display: block;

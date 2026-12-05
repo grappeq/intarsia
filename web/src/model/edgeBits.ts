@@ -4,8 +4,8 @@
 // tools.rs), so that the two say the same. Free of the window and the
 // core, so that it can be tested.
 
-import type { EdgeShape, Material, Project, Tool } from "../core/types";
-import { fmt } from "../state/model";
+import type { EdgeShape, Material, Project, Step, Tool } from "../core/types";
+import { DEFAULT_TIP_CLEARANCE, fmt } from "../state/model";
 import type { FitWords } from "./cuts";
 
 const deg = (value: number) => fmt(Math.round(value * 10) / 10);
@@ -72,4 +72,49 @@ export function edgeFit(edge: EdgeShape | undefined, tools: readonly Tool[], cho
     text: `use "${usable[0].name}"`,
     title: `The step's bit, "${chosen.name}", cuts ${cutBy(chosen)}, not ${what.replace(/,$/, "")}: ${names.length === 1 ? `${names[0]} of the tool list does` : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} of the tool list do`}.`,
   };
+}
+
+/**
+ * The widest bevel a V-bit cuts from one track, mm, as the core works it out (`one_track_width` in ops/chamfer.rs): as far up its
+ * flank as its cutting edges reach, less the tip's clearance. 0 for any other tool.
+ */
+export function oneTrackWidth(tool: Tool, tipClearance: number): number {
+  if (tool.kind !== "v_bit") return 0;
+  const half = (((tool.tipAngle ?? 90) / 2) * Math.PI) / 180;
+  const flank = Math.max(0, tool.diameter / 2 - (tool.tipDiameter ?? 0) / 2) / Math.tan(half);
+  const reach = tool.fluteLength !== undefined ? Math.min(tool.fluteLength, flank) : flank;
+  return Math.max(0, reach * Math.tan(half) - tipClearance);
+}
+
+/** What the core says of a bevel cut in layers: the bit, how wide the bevel is, and what follows, which may name a bit. */
+const LAYERS = /^("(.+)" bevels [\d.]+ mm from one track, so (?:a|this) ([\d.]+) mm bevel is cut in \d+ layers, \d+ times round each outline\.)(.*)$/;
+/** The sentence of the core's that names a bit that would cut it from one track. */
+const NAMED = / "(?:[^"]|"(?! would cut))*" would cut it from one track\./;
+
+/**
+ * A chamfer's notes, with the V-bit named that would cut a bevel the core says is cut in layers from one track: the narrowest of the
+ * tool list and the project's tools, of the step's bit's angle, with a plain row for the stock's material, that bevels that wide from
+ * one track, as the core would name it (`one_track_bit` in build.rs). The core knows only the tools the project carries, which are
+ * those its steps use, so it may name none, or a wider one than the list has. Its own naming stays where none of these fits, as at a
+ * width it rounded in the note. The notes as they are for any other step.
+ */
+export function withOneTrackBit(notes: readonly string[], step: Pick<Step, "task">, project: Pick<Project, "tools" | "base">, tools: readonly Tool[]): string[] {
+  if (step.task.type !== "chamfer") return [...notes];
+  const bit = chosenBit(step.task.toolId, project, tools);
+  if (!bit || bit.kind !== "v_bit") return [...notes];
+  const clearance = step.task.tipClearance ?? DEFAULT_TIP_CLEARANCE;
+  const angle = bit.tipAngle ?? 90;
+  const every = [...tools, ...project.tools.filter((t) => !tools.some((own) => own.id === t.id))];
+  return notes.map((note) => {
+    const said = LAYERS.exec(note);
+    if (!said || said[2] !== bit.name) return note;
+    const width = Number(said[3]);
+    const fits = every
+      .filter((t) => t.kind === "v_bit" && t.id !== bit.id && Math.abs((t.tipAngle ?? 90) - angle) < 0.5)
+      .filter((t) => t.cutting.some((row) => row.material === project.base.material && !row.profile))
+      .filter((t) => width <= oneTrackWidth(t, clearance))
+      .sort((a, b) => a.diameter - b.diameter);
+    if (fits.length === 0) return note;
+    return `${said[1]}${said[4].replace(NAMED, "")} "${fits[0].name}" would cut it from one track.`;
+  });
 }

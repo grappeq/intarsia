@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BuiltTab, Design, DesignRegion, Ring, Step } from "../core/types";
+import type { BuiltTab, Design, DesignRegion, Feature, Ring, Step } from "../core/types";
 import { clickRefusal, freeClicked, freeRun, modeOffered, onBoard, placeOnBoard, placesUsed, ringOutline, tabClicked, takesPlaces } from "../state/tabPlaces";
 import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
 import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
 import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
 import { boxPath, outlinePath } from "../model/outline";
 import { shapeLabel } from "../model/features";
-import { isLevelPicked, levelLabel, levelsOf, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
+import { isLevelPicked, levelLabel, levelsOf, pointedWhole, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
@@ -18,7 +18,7 @@ import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { inkOn } from "../util/colour";
 import { tieOf } from "../model/tie";
-import { pickedColour, pointedColour, shapeLook, tagSpot, tagsOf } from "../model/tiedLook";
+import { edgeLineStyle, givesWay, pickedColour, pointedColour, shapeLook, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
@@ -200,8 +200,16 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const tied = active && !arranging && tieOf(active) !== undefined ? active : undefined;
   const nothing = useNothingToCut(tied, tied !== undefined);
   const tiedIds = useMemo(() => new Set(tied?.regionIds ?? []), [tied]);
-  /** The class of a shape of a tied step: ` tied`, with ` nothing` for one that has nothing to cut. */
-  const tiedLook = (id: number) => (tiedIds.has(id) ? ` tied${shapeLook({ picked: true, pointed: false, nothing: nothing.has(id) }) === "nothing" ? " nothing" : ""}` : "");
+  /**
+   * The class of a shape of a tied step: ` tied`, with ` nothing` for one that has nothing to cut; and ` tied` for one pointed at whole
+   * that the step has not yet, as at the button that adds the shapes alike, so that it is lit as the step's are.
+   */
+  const tiedLook = (id: number, pointed = false) => (tied ? tiedClass({ inStep: tiedIds.has(id), pointed, nothing: nothing.has(id) }) : "");
+  /** Of a part's edge in a tied step, or pointed at with one open, its line drawn thick and its shape unfilled; and, while a step is open, a part's shape it cannot cut gives way to the pointer. */
+  const tiedStyle = (id: number, feature: Feature | undefined, pointed: boolean): React.CSSProperties => ({
+    ...(tied && (tiedIds.has(id) || pointed) ? edgeLineStyle(feature, shapeLook({ picked: tiedIds.has(id), pointed, nothing: nothing.has(id) })) : {}),
+    ...(givesWay({ id, feature }, active && { type: active.task.type, regionIds: active.regionIds }, arranging) ? { pointerEvents: "none" } : {}),
+  });
   // The colours of what is pointed at and picked, with a stand-in where the stock is drawn too near them, read from the page's own.
   const [marks, setMarks] = useState<{ pointed: string; picked: string } | null>(null);
   useEffect(() => {
@@ -216,8 +224,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     return () => scheme?.removeEventListener?.("change", read);
   }, [stock]);
   // What depends on the step is its shapes' numbers, not the step: a typed depth does not work the tags out again.
-  const tiedKey = tied ? tied.regionIds.join(",") : "";
-  const tags = useMemo(() => (tied ? tagsOf(tied.regionIds, design, project.base.thickness) : []), [tiedKey, design.regions, project.base.thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The shapes pointed at whole beside them, as at the button that adds the shapes alike, are tagged too while they are pointed at.
+  const tagged = tied ? taggedShapes(tied.regionIds, hovered) : [];
+  const tiedKey = tagged.join(",");
+  const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness), [tiedKey, design.regions, project.base.thickness]); // eslint-disable-line react-hooks/exhaustive-deps
   // While a step is open, pointing at a shape in the drawing points at its row, as it does in the 3D view.
   const pointAt = (target: Target) => (active && !arranging ? pointingAt((t) => dispatch({ type: "hoverTarget", target: t }), target) : {});
   // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.
@@ -779,7 +789,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 d={d}
                 fillRule="evenodd"
                 className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked && !partsLayer(design, layer.id) ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
-                style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}) } as React.CSSProperties}
+                style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}), ...tiedStyle(id, feature, false) } as React.CSSProperties}
                 transform={along(id, part)}
                 onClick={arranging || placing ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
               />
@@ -791,7 +801,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           const owner = owners.get(id);
           const selected = selection.includes(id) && !inPart(id);
           const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
-          const marked = hovered?.shape === id && hovered.key === undefined;
+          const marked = pointedWhole(hovered, id);
           const dimmed = !arranging && activeStepId !== null && owner !== undefined && !inActive;
           // A part's layer is locked, but its shapes are pressed to take the part while the drawing is edited.
           const fixed = arranging && !!layer.locked && !partsLayer(design, layer.id);
@@ -818,9 +828,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id)}`}
+              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}`}
               // The selection colour wins over the inlay's.
-              style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}) } as React.CSSProperties}
+              style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
               transform={along(id, part)}
               // While the drawing is edited a part is one stop of the keyboard, by its name, and not one for each of its shapes.
@@ -897,7 +907,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               const r = 8.5 * pixel;
               const spot = tagSpot({ x: tag.x, y: height - tag.y, room: tag.room }, r, tag.x < width / 2 ? 1 : -1);
               return (
-                <g key={tag.id} className={`shape-tag${hovered?.shape === tag.id ? " hot" : ""}${spot.beside ? " beside" : ""}`}>
+                <g key={tag.id} className={`shape-tag${tagHot(hovered, tag.id) ? " hot" : ""}${spot.beside ? " beside" : ""}`}>
                   <circle cx={spot.x} cy={spot.y} r={r} />
                   <text x={spot.x} y={spot.y} style={{ fontSize: 10.5 * pixel }}>
                     {tag.label}

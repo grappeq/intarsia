@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Design, DesignRegion, PlacedModel } from "../core/types";
-import { stepPicked, type Picked, type Target } from "../model/levels";
-import { aimAt, aimWords, faceTable, facesOfMesh, offered, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
+import { pointedWhole, stepPicked, type Picked, type Target } from "../model/levels";
+import { aimAt, aimPointed, aimWords, faceTable, facesOfMesh, offered, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
 import type { PartFace } from "../model/reader";
-import { capLooks, partColour, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
+import { capLooks, partColour, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
 import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
 import { useParts, useShownParts } from "../model/useOutlines";
@@ -148,7 +148,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.
-  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}|${live.current.levels}|${[...nothing].join(",")}|${tags.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}`;
+  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${[...nothing].join(",")}|${tags.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}`;
   useEffect(() => view.current?.sync(), [looks, design.regions, read]);
   // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
   const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
@@ -240,7 +240,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
             const aim = offered(one, now.levels);
             if (!("target" in aim)) return 0;
             const look = shapeLook({
-              pointed: sameTarget(aim.target, now.hovered) || (now.hovered?.key === undefined && now.hovered?.shape === aim.target.shape),
+              pointed: aimPointed(aim.target, now.hovered),
               // Picked, with nothing to cut: the part's own colour; pointing at it still marks it.
               picked: targetPicked(aim.target, now.picked, outline),
               nothing: now.nothing.has(aim.target.shape),
@@ -285,7 +285,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         if (!found) continue;
         const bottom = partOutline(found.regions)?.feature?.floor ?? part.at[2];
         const looks = capLooks(found.regions, bottom, (id): Look =>
-          shapeLook({ picked: now.picked.ids.includes(id), pointed: now.hovered?.shape === id && now.hovered.key === undefined, nothing: now.nothing.has(id) }),
+          shapeLook({ picked: now.picked.ids.includes(id), pointed: pointedWhole(now.hovered, id), nothing: now.nothing.has(id) }),
         );
         for (const [id, look] of looks) {
           const region = found.regions.find((r) => r.id === id)!;
@@ -316,7 +316,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         ? []
         : now.tags.map((tag) => {
             const node = document.createElement("div");
-            node.className = `parts-3d-tag${now.hovered?.shape === tag.id ? " hot" : ""}`;
+            node.className = `parts-3d-tag${tagHot(now.hovered, tag.id) ? " hot" : ""}`;
             node.textContent = tag.label;
             tagHost.appendChild(node);
             return { tag, node };

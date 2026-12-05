@@ -3,7 +3,7 @@
 // the floors, and how far round the part a Pocket on its outline clears. In place of
 // the depth and start fields of a step cut to its own numbers.
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
 import { cutTable, cutsHeading, hotRowSelector, isHot, scrollToSee, ownWords, sayingsByShape, type CutsAnswer, type RowEnd } from "../model/cuts";
@@ -12,7 +12,8 @@ import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "..
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
-import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, type Target } from "../model/levels";
+import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, targetOf, withShapeTakenOut, type Target } from "../model/levels";
+import { alikeOffers, alikeWords, focusAfterTakeOut, withShapesAdded } from "../model/alike";
 import { ToolIcon } from "./icons";
 import { fmt } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
@@ -114,8 +115,20 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     if (to !== null) box.scrollTop = to;
   }, [hovered]);
   const tie = tieOf(step);
-  if (!tie) return null;
   const design = project.design;
+  // What a step can add of shapes alike: asked again only when what it depends on changes.
+  const offers = useMemo(() => alikeOffers(step, design), [step.regionIds, step.task.type, tie !== undefined, design]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where the focus goes once the button it was on is gone: a row's X by its shape, or the heading.
+  const heading = useRef<HTMLParagraphElement>(null);
+  const focusTo = useRef<{ shape: number | null } | null>(null);
+  useEffect(() => {
+    const to = focusTo.current;
+    if (!to) return;
+    focusTo.current = null;
+    const x = to.shape === null ? null : body.current?.querySelector<HTMLElement>(`tr[data-shape="${to.shape}"]:not([data-key]) .row-x`);
+    (x ?? heading.current)?.focus();
+  });
+  if (!tie) return null;
   const setTie = (change: Partial<FromModel>) => {
     const next: FromModel = { ...tie, ...change };
     // What is at its usual value is left out, as the file leaves it out.
@@ -142,6 +155,18 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // A depth typed for a shape, or taken out: the part's own typed again is none.
   const typeDepth = (shape: number, depth: number | undefined, own: number | null) =>
     dispatch({ type: "updateStep", id: step.id, update: (j) => withDepth(j, shape, depth, own) });
+  // A shape taken out, as a click on it in the drawing takes it out, with what the step holds of it alone.
+  const takeShape = (shape: number) => {
+    focusTo.current = { shape: focusAfterTakeOut(table.rows.map((row) => row.shape), shape) };
+    point(null);
+    dispatch({ type: "updateStep", id: step.id, update: (j) => withShapeTakenOut(j, design, shape) });
+  };
+  // The shapes alike to a picked one, put in all at once, as clicks in the drawing put them in.
+  const addShapes = (shape: number, ids: number[]) => {
+    focusTo.current = { shape };
+    point(null);
+    dispatch({ type: "updateStep", id: step.id, update: (j) => (design ? withShapesAdded(j, design, ids) : j) });
+  };
   const takeLevel = (shape: number, key: string) => {
     point(null);
     dispatch({
@@ -156,7 +181,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
 
   return (
     <>
-      <p className="derived">
+      <p className="derived" ref={heading} tabIndex={-1}>
         {cutsHeading(step.task.type, parts)}
         <HelpTip topic="fromModel" />
       </p>
@@ -171,11 +196,13 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
             <tr>
               <th scope="col">Shape</th>
               <th scope="col">{table.heading ?? ""}</th>
+              <th scope="col" className="take-out" aria-label="Take out" />
             </tr>
           </thead>
           <tbody ref={body}>
             {table.rows.map((row) => {
               const notes = marks.get(row.shape) ?? [];
+              const alike = offers.get(row.shape);
               return (
                 <Fragment key={row.shape}>
                 <tr
@@ -195,6 +222,26 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
                         see below
                       </span>
                     )}
+                    {alike && (
+                      <button
+                        type="button"
+                        className="tool quiet alike"
+                        title={alikeWords(alike.length).title}
+                        aria-label={alikeWords(alike.length, row.shape).aria}
+                        onClick={() => addShapes(row.shape, alike)}
+                        onMouseEnter={() => point(targetOf(alike))}
+                        onMouseLeave={() => point({ shape: row.shape })}
+                        onFocus={() => point(targetOf(alike))}
+                        onBlur={() => point(null)}
+                      >
+                        {alikeWords(alike.length).label}
+                      </button>
+                    )}
+                  </td>
+                  <td className="take-out">
+                    <button type="button" className="row-x" onClick={() => takeShape(row.shape)} aria-label={`Take shape ${row.shape} out`} title="Take this shape out">
+                      ×
+                    </button>
                   </td>
                 </tr>
                 {/* The levels picked of a part's outline, one short row each. */}
@@ -216,6 +263,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
                           <ToolIcon name="remove" />
                         </button>
                       </td>
+                      <td className="take-out" />
                     </tr>
                   );
                 })}

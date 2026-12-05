@@ -393,3 +393,29 @@ describe("what an agent reads of the settings", () => {
     expect(types.find((t) => t.type === "flat")!.optional).not.toContain("fromModel");
   });
 });
+
+describe("an agent told of a chamfer tied to the model", () => {
+  it("is told no side or width, which the edges give, in project_get and in what step_add and step_update answer; a drawn one is told both", async () => {
+    const made: Step = { ...newStep("chamfer", [11], [], initial.project.setup), id: "c" };
+    const drawn: Step = { ...newStep("chamfer", [0], [], initial.project.setup), id: "d" };
+    const host = app([{ ...made, task: { ...made.task, fromModel: {} } as Step["task"] }, drawn]);
+    const steps = (await run(host, "project_get", {})).steps as { id: string; task: Record<string, unknown> }[];
+    const tied = steps.find((s) => s.id === "c")!.task;
+    expect(tied.type).toBe("chamfer");
+    expect(tied).not.toHaveProperty("side");
+    expect(tied).not.toHaveProperty("width");
+    expect(tied.fromModel).toEqual({});
+    const own = steps.find((s) => s.id === "d")!.task;
+    expect([own.side, own.width]).toEqual(["outside", made.task.type === "chamfer" ? made.task.width : NaN]);
+    // What the step holds stays as it was: kept, unused.
+    const kept = host.now().project.steps.find((s) => s.id === "c")!.task;
+    expect(kept.type === "chamfer" && [kept.side, kept.width]).toEqual(["outside", made.task.type === "chamfer" ? made.task.width : NaN]);
+    const updated = await run(host, "step_update", { id: "c", task: { tipClearance: 0.3 } });
+    expect(updated.step.task).not.toHaveProperty("side");
+    expect(updated.step.task).not.toHaveProperty("width");
+    const added = await run(host, "step_add", { type: "chamfer", shapeIds: [11] });
+    expect(added.became).toBe("tied to the model");
+    expect(added.step.task).not.toHaveProperty("side");
+    expect(added.step.task).not.toHaveProperty("width");
+  });
+});

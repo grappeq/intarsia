@@ -847,8 +847,10 @@ what is picked, and a drag moves the view.
   from the top: in each layer the bit runs first with its flank on the bevel, then in
   steps out to the edge, so that the uncut part of the bit above the flank only ever
   meets material already taken away. That goes round the outline many times; the panel and
-  the file say how many, and name a larger V-bit of the same angle in the list that would
-  cut it from one track.
+  the file say how many. The panel, and an agent's step_build, name the narrowest V-bit of the
+  same angle in the tool list that would cut it from one track; the file's own notes name only
+  one of the bits the project's steps use. On a part's edges the file says where the tip runs round
+  each of them, the edges alike named together.
 - **Drilling**: drills a hole at the centre of each shape, with a drill from the tool list,
   or with a flat end mill plunged straight down, which leaves a flat floor and has to be
   one that cuts at its centre. A hole is as wide as the tool, whatever size its shape is drawn: draw a circle where
@@ -982,7 +984,9 @@ the part: it lights, and a line beside it says what a click takes.
 
 - A flat floor, or a wall or a rounding that rises from it: that **level** of the part.
 - The outside wall: the whole part, by its outline.
-- A hole's wall, floor or point: the hole. A bevelled or rounded edge: the edge.
+- A hole's wall, floor or point: the hole. A bevelled or rounded edge: the edge whose band
+  the face lies on, near its line and no wider than its bevel. A countersink inside a part
+  whose top edge is bevelled is the countersink's own edge, not the bevel round the top.
 - The top at the stock's surface, the underside, a face that looks down, or a slope that no
   step cuts: nothing. The line says why.
 
@@ -999,7 +1003,12 @@ number its row has. A tag takes no clicks, and a small hole has its tag beside i
 shape with something to cut is blue. One with nothing to cut is picked but not cut: in the
 drawing a dashed edge and no fill, in 3D the part's own grey. Pointing at a row, or at a shape,
 fills it whole in orange, and in 3D a hole or a way through shows a flat cap at its top, orange
-when pointed at and blue when picked and cut, to be seen from above.
+when pointed at and blue when picked and cut, to be seen from above. An edge of a chamfer is
+its line: in the drawing a thick line and no fill, with its tag on the line, in 3D its bevel.
+
+With a step open, a part's shape it cannot cut gives way in the drawing to one it can that lies
+in the same place: a countersink and its hole have one circle, which is the hole in a drilling
+and the countersink in a chamfer.
 
 Only a pocket takes levels. With a contour, a chamfer or a drilling open, a level is the
 whole part.
@@ -1044,6 +1053,13 @@ To end a shape of a pocket or a contour elsewhere, type a depth in its row's fie
 - A depth typed stays as typed when the part is moved, turned or lifted: check it then.
 - Not for a pocket on the outline, a drilling or a chamfer.
 - Pointing at a shape in the drawing lights its row and brings it into view.
+
+Each row ends in an **X** that takes its shape out of the step, with the depth typed for it and
+the levels picked of it; it works as a click on the shape in the drawing, and on a lost shape
+too. One undo takes it back. A row of a hole or an edge that has others of the part like it
+(the same width and depth, the same bevel) offers **+ 3 alike**, once for the group, on its
+first row: it picks the rest into the step at once, and pointing at it lights them. An agent
+finds them in project_get, under `alike`.
 
 Each time you or an agent ask for a tied step's files, the project keeps what each of its
 shapes was cut from and to, and the stock's thickness: **Generate** in the step's panel,

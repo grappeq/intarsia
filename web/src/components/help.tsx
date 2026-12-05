@@ -556,7 +556,7 @@ export const HELP = {
   },
   fromModel: {
     title: "Depths from the part",
-    text: "Each shape is cut from its own top to its own floor, as the part has them. A depth typed in a Pocket's or a Contour's row ends that shape there instead, right through at or past the stock's thickness; Part's gives the part's depth back. A Pocket on the outline clears all the material above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, its depths go with it; a depth typed stays as typed.",
+    text: "Each shape is cut from its own top to its own floor, as the part has them. A depth typed in a Pocket's or a Contour's row ends that shape there instead, right through at or past the stock's thickness; Part's gives the part's depth back. A Pocket on the outline clears all the material above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, its depths go with it; a depth typed stays as typed. The X at the end of a row takes its shape out; \"+ N alike\" picks the part's other shapes like it.",
     picture: PART_DEPTHS,
   },
   leaveAbove: {

@@ -1,0 +1,207 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
+
+import type { Design, DesignRegion, Feature, Step, StepType } from "../core/types";
+import { newProject, newStep } from "../state/model";
+import { initial, reducer } from "../state/store";
+import { alikeGroups, alikeOf, alikeOffers, alikeToAdd, alikeWords, focusAfterTakeOut, isAlike, outlineSize, withShapesAdded } from "./alike";
+import { sameTargets, targetOf, targetShapes, withShapeTakenOut } from "./levels";
+import { isHot } from "./cuts";
+import { tieOf, withTie } from "./tie";
+
+const setup = newProject().setup;
+const square = (x: number, y: number, s: number): [number, number][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+const region = (id: number, feature: Partial<Feature> | undefined, ring = square(id * 20, 0, 4)): DesignRegion => ({ id, outer: ring, holes: [], ...(feature ? { feature: { model: 1, key: `k${id}`, kind: "hole", floor: 3, top: 10, ...feature } } : {}) });
+const hole = (id: number, extra: Partial<Feature> = {}, d = 6, end: "through" | "flat" | "point" = "flat") => region(id, { hole: { diameter: d, end }, ...extra });
+const edge = (id: number, width: number, extra: Partial<Feature["edge"]> = {}, ring = square(id * 20, 0, 4)) =>
+  region(id, { kind: "edge", edge: { side: "outside", width, angle: 45, ...extra } }, ring);
+const design = (regions: DesignRegion[]): Design => ({ sourceName: "", width: 300, height: 100, scale: 1, mirror: false, regions, models: [{ id: 1, fingerprint: "a".repeat(64), name: "bracket.step", up: "+z", at: [0, 0], size: [80, 60, 12] }] });
+const tied = (type: StepType, ids: number[], tie = {}): Step => withTie(newStep(type, ids, [], setup), tie);
+
+describe("shapes alike", () => {
+  it("holes: the same diameter, depth and bottom, to 0.01 mm", () => {
+    expect(isAlike(hole(1), hole(2))).toBe(true);
+    expect(isAlike(hole(1), hole(2, {}, 6.009))).toBe(true);
+    expect(isAlike(hole(1), hole(2, {}, 6.02))).toBe(false);
+    expect(isAlike(hole(1), hole(2, { floor: 4 }))).toBe(false);
+    expect(isAlike(hole(1), hole(2, {}, 6, "point"))).toBe(false);
+  });
+  it("holes: two right through are alike whatever the floor, one through and one blind are not", () => {
+    expect(isAlike(hole(1, { floor: 0 }, 6, "through"), hole(2, { floor: 0, top: 8 }, 6, "through"))).toBe(true);
+    expect(isAlike(hole(1, { floor: 0 }, 6, "through"), hole(2, {}, 6, "flat"))).toBe(false);
+  });
+  it("holes: points need the same angle", () => {
+    const point = (id: number, angle: number) => region(id, { hole: { diameter: 6, end: "point", angle } });
+    expect(isAlike(point(1, 118), point(2, 118.005))).toBe(true);
+    expect(isAlike(point(1, 118), point(2, 120))).toBe(false);
+  });
+  it("edges: the same width, side, angle and size of outline", () => {
+    expect(isAlike(edge(1, 1.5), edge(2, 1.5))).toBe(true);
+    expect(isAlike(edge(1, 1.5), edge(2, 1.6))).toBe(false);
+    expect(isAlike(edge(1, 1.5), edge(2, 1.5, { side: "inside" }))).toBe(false);
+    expect(isAlike(edge(1, 1.5), edge(2, 1.5, { angle: 30 }))).toBe(false);
+    expect(isAlike(edge(1, 1.5), edge(2, 1.5, {}, square(40, 0, 5)))).toBe(false);
+    expect(isAlike(edge(1, 1.5, { angle: undefined, radius: 1 }), edge(2, 1.5, { angle: undefined, radius: 1 }))).toBe(true);
+  });
+  it("edges: a turned copy of the outline is alike", () => {
+    const diamond: [number, number][] = [[10, 0], [14, 4], [10, 8], [6, 4]];
+    expect(isAlike(edge(1, 1, {}, square(0, 0, Math.SQRT2 * 4)), edge(2, 1, {}, diamond))).toBe(true);
+    expect(outlineSize(edge(1, 1, {}, square(0, 0, 4)))).toEqual({ length: 16, area: 16 });
+  });
+  it("outlines, areas and surfaces are never alike, nor shapes of different parts, lost or drawn ones", () => {
+    for (const kind of ["outline", "area", "surface"] as const) expect(isAlike(region(1, { kind }), region(2, { kind }))).toBe(false);
+    expect(isAlike(hole(1), { ...hole(2), feature: { ...hole(2).feature!, model: 2 } })).toBe(false);
+    expect(isAlike(hole(1), hole(2, { lost: true }))).toBe(false);
+    expect(isAlike(hole(1), { id: 2, outer: [], holes: [] })).toBe(false);
+  });
+  it("alikeOf lists the others in id order", () => {
+    const regions = [hole(5), hole(2), hole(9, {}, 8), hole(7), edge(3, 1)];
+    expect(alikeOf(regions, 5)).toEqual([2, 7]);
+    expect(alikeOf(regions, 9)).toEqual([]);
+    expect(alikeOf(regions, 3)).toEqual([]);
+    expect(alikeOf(regions, 99)).toEqual([]);
+  });
+});
+
+describe("what a step can add", () => {
+  const regions = [hole(1), hole(2), hole(3), hole(4), hole(5), hole(6), hole(7, {}, 9), { id: 0, outer: [], holes: [] }];
+  const d = design(regions);
+  it("is the alike shapes not yet picked, that the step takes", () => {
+    expect(alikeToAdd(tied("drill", [1]), d, 1)).toEqual([2, 3, 4, 5, 6]);
+    expect(alikeToAdd(tied("drill", [1, 2]), d, 1)).toEqual([3, 4, 5, 6]);
+    expect(alikeToAdd(tied("drill", [7]), d, 7)).toEqual([]);
+  });
+  it("leaves out a lost one and one the step refuses (an inlay takes a drawn shape only)", () => {
+    const withLost = design([hole(1), hole(2, { lost: true }), hole(3)]);
+    expect(alikeToAdd(tied("drill", [1]), withLost, 1)).toEqual([3]);
+    expect(alikeToAdd(newStep("vcarve", [1], [], setup), d, 1)).toEqual([]);
+  });
+  it("offers a group once, on the first picked shape", () => {
+    const offers = alikeOffers(tied("drill", [1, 2, 3, 4]), d);
+    expect([...offers]).toEqual([[1, [5, 6]]]);
+    expect([...alikeOffers(tied("drill", [1, 2, 3, 4, 5, 6]), d)]).toEqual([]);
+    const two = design([hole(1), hole(2), hole(3, {}, 9), hole(4, {}, 9), hole(5)]);
+    expect([...alikeOffers(tied("drill", [3, 1]), two)]).toEqual([[3, [4]], [1, [2, 5]]]);
+  });
+  it("adds them all as clicks add them, and ties a step", () => {
+    const step = withShapesAdded(tied("drill", [1]), d, [2, 3, 0]);
+    expect(step.regionIds).toEqual([1, 2, 3]);
+    expect(tieOf(step)).toEqual({});
+    expect(withShapesAdded(step, d, [2])).toBe(step);
+  });
+  it("is one change of the project in the store, one dispatch", () => {
+    const state = { ...initial, project: { ...newProject(), design: d, steps: [tied("drill", [1])] }, activeStepId: tied("drill", [1]).id };
+    const id = state.project.steps[0].id;
+    const after = reducer(state, { type: "updateStep", id, update: (j) => withShapesAdded(j, d, [2, 3]) });
+    expect(after.project.steps[0].regionIds).toEqual([1, 2, 3]);
+    expect(after.project.steps).toHaveLength(1);
+  });
+  it("says what its button says", () => {
+    expect(alikeWords(3, 7)).toEqual({ label: "+ 3 alike", title: "Add the 3 other shapes like this one", aria: "Add the 3 shapes like shape 7" });
+    expect(alikeWords(1, 7).aria).toBe("Add the 1 shape like shape 7");
+    expect(alikeWords(1).title).toBe("Add the 1 other shape like this one");
+  });
+});
+
+describe("a shape taken out of a step", () => {
+  const d = design([hole(1), hole(2), region(3, { kind: "outline", floor: 0 })]);
+  it("takes its id, its depth typed and its levels, and keeps the others", () => {
+    const step = tied("pocket", [1, 2, 3], { depths: { "1": 4, "2": 5 }, levels: { "3": ["a", "b"] }, leave: 1 });
+    const out = withShapeTakenOut(step, d, 1);
+    expect(out.regionIds).toEqual([2, 3]);
+    expect(tieOf(out)).toEqual({ depths: { "2": 5 }, levels: { "3": ["a", "b"] }, leave: 1 });
+    const outline = withShapeTakenOut(step, d, 3);
+    expect(tieOf(outline)).toEqual({ depths: { "1": 4, "2": 5 }, leave: 1 });
+  });
+  it("leaves the step tied when the last goes, and drops depths from the file", () => {
+    const out = withShapeTakenOut(tied("pocket", [1], { depths: { "1": 4 } }), d, 1);
+    expect(out.regionIds).toEqual([]);
+    expect(tieOf(out)).toEqual({});
+  });
+  it("takes a shape the drawing no longer has, and is the step itself where it holds none", () => {
+    const step = tied("drill", [1, 42]);
+    expect(withShapeTakenOut(step, d, 42).regionIds).toEqual([1]);
+    expect(withShapeTakenOut(step, d, 2)).toBe(step);
+    expect(withShapeTakenOut(step, null, 1).regionIds).toEqual([42]);
+  });
+});
+
+describe("what is pointed at, of several shapes", () => {
+  it("holds the first shape and the others beside it", () => {
+    expect(targetOf([])).toBeNull();
+    expect(targetOf([4])).toEqual({ shape: 4 });
+    expect(targetOf([4, 5, 6])).toEqual({ shape: 4, also: [5, 6] });
+    expect(targetShapes(targetOf([4, 5, 6]))).toEqual([4, 5, 6]);
+    expect(targetShapes({ shape: 4, key: "k" })).toEqual([]);
+    expect(targetShapes(null)).toEqual([]);
+  });
+  it("is the same target only with the same shapes beside it", () => {
+    expect(sameTargets(targetOf([4, 5]), targetOf([4, 5]))).toBe(true);
+    expect(sameTargets(targetOf([4, 5]), targetOf([4, 6]))).toBe(false);
+    expect(sameTargets(targetOf([4, 5]), { shape: 4 })).toBe(false);
+    expect(sameTargets(null, null)).toBe(true);
+    expect(sameTargets(null, { shape: 1 })).toBe(false);
+  });
+  it("lights no row as a single shape", () => {
+    expect(isHot({ shape: 4 }, 4)).toBe(true);
+    expect(isHot(targetOf([4, 5]), 4)).toBe(false);
+  });
+  it("is held by the store, a new set replacing the old", () => {
+    const a = reducer(initial, { type: "hoverTarget", target: targetOf([4, 5]) });
+    expect(a.hovered).toEqual({ shape: 4, also: [5] });
+    expect(reducer(a, { type: "hoverTarget", target: targetOf([4, 5]) })).toBe(a);
+    expect(reducer(a, { type: "hoverTarget", target: targetOf([4, 6]) }).hovered).toEqual({ shape: 4, also: [6] });
+    expect(reducer(a, { type: "hoverTarget", target: null }).hovered).toBeNull();
+  });
+});
+
+describe("alike, measured once", () => {
+  const mixed = [
+    hole(1), hole(2), hole(3, {}, 6.008), hole(4, {}, 6.016), hole(5, {}, 9), hole(6, { floor: 0 }, 6, "through"), hole(7, { floor: 0, top: 9 }, 6, "through"),
+    edge(8, 1.5), edge(9, 1.5), edge(10, 2), edge(11, 1.5, { side: "inside" }),
+    region(12, { kind: "outline" }), region(13, { kind: "outline" }), { id: 14, outer: [], holes: [] }, hole(15, { lost: true }),
+  ];
+  it("gives what the pairs give, chains included (3 is alike 2 and 4 but 2 is not alike 4)", () => {
+    const groups = alikeGroups(mixed);
+    for (const r of mixed) expect(groups.get(r.id) ?? []).toEqual(alikeOf(mixed, r.id));
+    expect(groups.get(2)).toEqual([1, 3]);
+    expect(groups.get(3)).toEqual([1, 2, 4]);
+    expect(groups.has(12)).toBe(false);
+  });
+  it("is quick for 1500 like edges", () => {
+    const many = Array.from({ length: 1500 }, (_, n) => edge(n + 1, 1.5, {}, square(n * 20, 0, 4)));
+    const began = performance.now();
+    const groups = alikeGroups(many);
+    expect(groups.get(1)).toHaveLength(1499);
+    expect(performance.now() - began).toBeLessThan(1000);
+  });
+  it("lets a step's offers use it", () => {
+    expect([...alikeOffers(tied("chamfer", [8]), design(mixed))]).toEqual([[8, [9]]]);
+  });
+});
+
+describe("the size of an outline", () => {
+  const rect = (id: number, w: number, h: number) => edge(id, 1, {}, [[0, 0], [w, 0], [w, h], [0, h]]);
+  it("is judged by what a 0.01 mm change makes of the area, not by 0.01 mm squared", () => {
+    expect(isAlike(rect(1, 100, 50), rect(2, 100, 50.004))).toBe(true);
+    expect(isAlike(rect(1, 100, 50), rect(2, 100, 50.1))).toBe(false);
+    expect(isAlike(rect(1, 100, 50), rect(2, 100, 50.02))).toBe(false);
+  });
+  it("counts for a counterbore, an area with a round hole: the same hole in another outline is not alike", () => {
+    const bore = (id: number, w: number) => ({ ...region(id, { kind: "area", hole: { diameter: 6, end: "flat" } }, square(id * 20, 0, w)) });
+    expect(isAlike(bore(1, 10), bore(2, 10))).toBe(true);
+    expect(isAlike(bore(1, 10), bore(2, 12))).toBe(false);
+  });
+});
+
+describe("where the focus goes when a row is taken out", () => {
+  it("is the next row, the one before for the last, and none when no row is left", () => {
+    expect(focusAfterTakeOut([4, 5, 6], 4)).toBe(5);
+    expect(focusAfterTakeOut([4, 5, 6], 5)).toBe(6);
+    expect(focusAfterTakeOut([4, 5, 6], 6)).toBe(5);
+    expect(focusAfterTakeOut([4], 4)).toBeNull();
+    expect(focusAfterTakeOut([], 4)).toBeNull();
+    expect(focusAfterTakeOut([4, 5], 9)).toBe(4);
+  });
+});

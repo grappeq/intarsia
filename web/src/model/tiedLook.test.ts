@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Ring } from "../core/types";
 import { deltaE } from "../util/colour";
-import { capLooks, markColour, MARK_APART, pickedColour, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, shapeLook, shapeTop, tagSpot, tagsOf } from "./tiedLook";
+import { capLooks, edgeLineStyle, edgeSpot, givesWay, markColour, MARK_APART, pickedColour, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "./tiedLook";
 
 const circle = (cx: number, cy: number, r: number): Ring => Array.from({ length: 48 }, (_, k) => [cx + r * Math.cos((k * Math.PI) / 24), cy + r * Math.sin((k * Math.PI) / 24)]);
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -168,5 +168,107 @@ describe("a pointed colour on a gold stock, as seen in the page", () => {
     expect(pointedColour("#e08a00", "#c8a54b")).not.toBe("#e08a00");
     // A pale stock keeps the orange.
     expect(pointedColour("#e08a00", "#efe9df")).toBe("#e08a00");
+  });
+});
+
+describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
+  // The owner's plate: the bevel round its top (0, its shape the whole plate), a hole right through (6) and its countersink (7),
+  // whose shapes are the same circle.
+  const edgeOf = (id: number, outer: Ring, side: "inside" | "outside"): DesignRegion => ({ id, layer: 1, outer, holes: [], feature: { model: 1, key: `e${id}`, kind: "edge", floor: 5, top: 6, edge: { side, width: 1, angle: 45 } } });
+  const top = edgeOf(0, rect(0, 0, 60, 40), "outside");
+  const way: DesignRegion = { id: 6, layer: 1, outer: circle(10, 10, 1.7), holes: [], feature: { model: 1, key: "w6", kind: "area", floor: 0, top: 4.5, hole: { diameter: 3.4, end: "through" } } };
+  const sink = edgeOf(7, circle(10, 10, 1.7), "inside");
+  const level: DesignRegion = { id: 8, layer: 1, outer: rect(20, 20, 30, 30), holes: [], feature: { model: 1, key: "a8", kind: "area", floor: 3 } };
+  const point: DesignRegion = { id: 9, layer: 1, outer: circle(40, 10, 1.5), holes: [], feature: { model: 1, key: "h9", kind: "hole", floor: 2, hole: { diameter: 3, end: "point", angle: 118, tip: 1 } } };
+  const plates = { width: 60, height: 40, scale: 1, regions: [top, way, sink, level, point] } as unknown as Design;
+
+  it("an edge's tag is on its line, at the middle of its highest side: not in the middle of the part", () => {
+    const [tag] = tagsOf([0], plates, 8);
+    expect([tag.x, tag.y, tag.room, tag.z]).toEqual([30, 40, 0, 6]);
+    // Next to its line on the screen, as a small shape's is.
+    expect(tagSpot(tag, 2, 1).beside).toBe(true);
+    // A countersink's on its circle, at its top.
+    const [small] = tagsOf([7], plates, 8);
+    expect(small.y).toBeCloseTo(11.7, 1);
+    expect(Math.abs(small.x - 10)).toBeLessThan(0.2);
+    // A hole's in its middle, as before.
+    const [hole] = tagsOf([6], plates, 8);
+    expect([hole.x, hole.y].map((v) => Math.round(v))).toEqual([10, 10]);
+    expect(edgeSpot(rect(0, 0, 60, 40))).toEqual({ x: 30, y: 40, room: 0 });
+  });
+
+  it("an edge is drawn by its line: no fill, a thick line where it is cut or pointed at, the dashes of one with nothing to cut", () => {
+    expect(edgeLineStyle(top.feature, "cut")).toEqual({ fillOpacity: 0, strokeWidth: 3.5 });
+    expect(edgeLineStyle(top.feature, "pointed")).toEqual({ fillOpacity: 0, strokeWidth: 5 });
+    expect(edgeLineStyle(top.feature, "nothing")).toEqual({ fillOpacity: 0 });
+    expect(edgeLineStyle(top.feature, "plain")).toBeUndefined();
+    // Any other shape keeps its fill.
+    expect(edgeLineStyle(way.feature, "cut")).toBeUndefined();
+    expect(edgeLineStyle(undefined, "cut")).toBeUndefined();
+  });
+
+  it("each step can cut the kinds the core cuts for it", () => {
+    const can = (type: string) => plates.regions.filter((r) => stepCutsShape(type, r.feature!)).map((r) => r.id);
+    expect(can("chamfer")).toEqual([0, 7]);
+    expect(can("drill")).toEqual([6, 9]);
+    expect(can("pocket")).toEqual([6, 8, 9]);
+    expect(can("contour")).toEqual([0, 6, 7, 8, 9]);
+    expect(can("vcarve")).toEqual([0, 6, 7, 8, 9]);
+    expect(stepCutsShape("pocket", { kind: "outline" })).toBe(true);
+    expect(stepCutsShape("contour", { kind: "surface" })).toBe(false);
+  });
+
+  it("a shape the open step cannot cut gives way, so that the hole and its countersink, on one circle, are each the step's to point at", () => {
+    const drill = { type: "drill", regionIds: [6] };
+    const chamfer = { type: "chamfer", regionIds: [7] };
+    // In a drilling the countersink gives way to the hole; in a chamfer the hole to the countersink.
+    expect([givesWay(sink, drill, false), givesWay(way, drill, false)]).toEqual([true, false]);
+    expect([givesWay(sink, chamfer, false), givesWay(way, chamfer, false)]).toEqual([false, true]);
+    // A shape the step holds never gives way, nor any with no step open, while the drawing is edited, a lost one or a drawn one.
+    expect(givesWay(sink, { type: "drill", regionIds: [7] }, false)).toBe(false);
+    expect(givesWay(sink, undefined, false)).toBe(false);
+    expect(givesWay(sink, drill, true)).toBe(false);
+    expect(givesWay({ id: 7, feature: { ...sink.feature!, lost: true } }, drill, false)).toBe(false);
+    expect(givesWay({ id: 7, feature: undefined }, drill, false)).toBe(false);
+  });
+});
+
+describe("the shapes alike to a picked one, pointed at together by the button that adds them", () => {
+  const alike = { shape: 7, also: [9, 11] };
+
+  it("are lit as a shape of the step is, though the step has them not yet; a shape of the step keeps its look", () => {
+    expect(tiedClass({ inStep: false, pointed: true, nothing: false })).toBe(" tied");
+    expect(tiedClass({ inStep: false, pointed: false, nothing: false })).toBe("");
+    expect(tiedClass({ inStep: true, pointed: false, nothing: true })).toBe(" tied nothing");
+    expect(tiedClass({ inStep: true, pointed: true, nothing: false })).toBe(" tied");
+    // Pointed at, an edge is its thick line, picked or not.
+    expect(edgeLineStyle({ kind: "edge" }, shapeLook({ picked: false, pointed: true, nothing: false }))).toEqual({ fillOpacity: 0, strokeWidth: 5 });
+  });
+
+  it("each carry a lit tag, beside the step's own, while they are pointed at", () => {
+    expect([7, 9, 11, 12].map((id) => tagHot(alike, id))).toEqual([true, true, true, false]);
+    expect(tagHot({ shape: 3, key: "a" }, 3)).toBe(true);
+    expect(tagHot(null, 3)).toBe(false);
+    expect(taggedShapes([12, 7], alike)).toEqual([12, 7, 9, 11]);
+    expect(taggedShapes([12], null)).toEqual([12]);
+    // A level pointed at adds no tag.
+    expect(taggedShapes([12], { shape: 1, key: "a" })).toEqual([12]);
+  });
+
+  it("each get a cap in 3D, as one pointed at does", () => {
+    const holes = [hole(7, 10, 10, 1.7), hole(9, 50, 10, 1.7), hole(12, 10, 30, 1.7)];
+    const looks = capLooks(holes, 0, (id) => shapeLook({ picked: id === 12, pointed: [7, 9].includes(id), nothing: false }));
+    expect([...looks]).toEqual([
+      [7, "pointed"],
+      [9, "pointed"],
+      [12, "cut"],
+    ]);
+  });
+
+  it("do not give way to the pointer in a step that cuts them: they are of the kind it cuts", () => {
+    const sinks = [7, 9, 11].map((id): DesignRegion => ({ id, layer: 1, outer: circle(10 * id, 10, 1.7), holes: [], feature: { model: 1, key: `e${id}`, kind: "edge", floor: 4.5, top: 6, edge: { side: "inside", width: 1.5, angle: 45 } } }));
+    for (const sink of sinks) expect(givesWay(sink, { type: "chamfer", regionIds: [12] }, false)).toBe(false);
+    const holes = [7, 9, 11].map((id) => hole(id, 10 * id, 10, 1.7));
+    for (const one of holes) expect(givesWay(one, { type: "drill", regionIds: [12] }, false)).toBe(false);
   });
 });
