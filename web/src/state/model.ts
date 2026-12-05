@@ -1680,6 +1680,9 @@ function facingStopSummary(task: FacingOp, whole: boolean): string {
   return "";
 }
 
+/** What a pocket that clears only what is left adds to its line. */
+const REST_SUFFIX = " · only what is left";
+
 /** A step in a line, for the list: what it is, how deep, and on how many shapes. */
 export function stepSummary(step: Step, design: Design | null = null): string {
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
@@ -1687,7 +1690,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
   if (tieOf(step)) {
     const what = inlay.type === "drill" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
-    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, depths from the part, ${what}`;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, depths from the part, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
   }
   switch (inlay.type) {
     case "vcarve":
@@ -1695,7 +1698,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
     case "flat":
       return `Flat inlay${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
     case "pocket":
-      return `Pocket ${fmt(inlay.depth)} mm deep${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
+      return `Pocket ${fmt(inlay.depth)} mm deep${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}${inlay.rest ? REST_SUFFIX : ""}`;
     case "facing":
       return `Facing${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}${facingStopSummary(inlay, step.regionIds.length === 0)}, ${step.regionIds.length === 0 ? "the whole stock" : `over ${shapes}`}`;
     case "contour":

@@ -3,6 +3,7 @@
 pub mod chamfer;
 pub mod clear;
 pub mod profile;
+pub mod rest;
 pub mod vcarve;
 
 /// The most a pass that finishes walls may take off them sideways, as a share

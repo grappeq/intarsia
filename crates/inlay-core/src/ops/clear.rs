@@ -452,6 +452,84 @@ pub fn finish_walls(
     (passes > pass_count(p.cut(), p.tool_diameter)).then_some(step)
 }
 
+/// How finely a track is looked along for where it comes near wood, mm.
+const PIECE_STEP: f64 = 0.25;
+
+/// The tracks of `tracks` as they lie within `near`: each ring wholly within
+/// it as a ring, and of the others the stretches within it, each as an open
+/// line in the ring's own direction. A ring nowhere within it is left out.
+pub fn tracks_within(tracks: &[Region], near: &[Region]) -> (Vec<Region>, Vec<Vec<Point>>) {
+    let inside = |q: Point| near.iter().any(|r| r.contains(q));
+    let (mut whole, mut pieces) = (Vec::new(), Vec::new());
+    for ring in tracks.iter().flat_map(|r| r.rings()).filter(|r| r.len() >= 2) {
+        // The ring's points, and between them points no further apart than
+        // the step, each with whether it lies within.
+        let mut dense: Vec<(Point, bool)> = Vec::new();
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let n = (distance(a, b) / PIECE_STEP).ceil().max(1.0) as usize;
+            for i in 0..n {
+                let t = i as f64 / n as f64;
+                let q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                dense.push((q, inside(q)));
+            }
+        }
+        if dense.iter().all(|(_, within)| *within) {
+            whole.push(Region::new(ring.clone()));
+            continue;
+        }
+        // From a point outside, once round, so that no stretch is cut in two.
+        let Some(first) = dense.iter().position(|(_, within)| !within) else {
+            continue;
+        };
+        let mut piece: Vec<Point> = Vec::new();
+        for i in 1..=dense.len() {
+            let (q, within) = dense[(first + i) % dense.len()];
+            if within {
+                piece.push(q);
+            } else if !piece.is_empty() {
+                // To the point beyond, where it leaves.
+                piece.push(q);
+                pieces.push(std::mem::take(&mut piece));
+            }
+            if within && piece.len() == 1 {
+                // From the point before, where it comes in.
+                let before = dense[(first + i - 1) % dense.len()].0;
+                piece.insert(0, before);
+            }
+        }
+    }
+    (whole, pieces)
+}
+
+/// One light pass along stretches of walls, as [`finish_walls`] goes round
+/// whole ones: the tool's centre follows each of `pieces`, open lines, down
+/// to `p.depth`, in the same steps. At each depth it goes down where a
+/// stretch begins, which is where the walls were finished already and the
+/// wood beside them is gone, and along it.
+///
+/// Returns what [`finish_walls`] does: the step it went down by where that
+/// took more passes than steps of the tool's width would have.
+pub fn finish_wall_pieces(path: &mut PathBuilder, pieces: &[Vec<Point>], p: &ClearParams, allowance: f64) -> Option<f64> {
+    let step = finish_step(p.tool_diameter, p.stepdown, allowance);
+    let passes = pass_count(p.cut(), step);
+    let pieces: Vec<&Vec<Point>> = pieces.iter().filter(|piece| piece.len() >= 2).collect();
+    for piece in &pieces {
+        for pass in 1..=passes {
+            let z = p.level(pass, passes);
+            let above = p.level(pass - 1, passes);
+            let start = piece[0];
+            path.rapid_to(start, above + path.clearance());
+            path.feed_to([start[0], start[1], z], p.plunge);
+            for q in &piece[1..] {
+                path.feed_to([q[0], q[1], z], p.feed);
+            }
+        }
+        path.retract();
+    }
+    (!pieces.is_empty() && passes > pass_count(p.cut(), p.tool_diameter)).then_some(step)
+}
+
 /// The step a pass that finishes walls goes down by, of a tool `diameter`
 /// wide whose row steps down by `stepdown`, taking `allowance` off them: the
 /// tool's width while that is light, else the stepdown, never more than the

@@ -281,6 +281,16 @@ pub struct StepRun {
     /// The parts checked that this step cut loose: pieces it cut free that
     /// are those parts whole (see [`PART_WHOLE`]).
     pub cut_loose: Vec<Loose>,
+    /// Minutes of its moves at a feed, as its stretch was run on the stock,
+    /// and of those the minutes of moves that took nothing off it: through
+    /// wood that is gone already. None for a step whose stretch was not run:
+    /// done by hand, suppressed, or not made.
+    pub feed_minutes: Option<f64>,
+    pub air_minutes: Option<f64>,
+    /// For a pocket that clears only what is left: the ids of the steps
+    /// above it in the list that could not be made. What is left is worked
+    /// out without what they would have done.
+    pub rest_without: Vec<String>,
 }
 
 /// A part cut loose by a step: which, and the piece, the middle of its box
@@ -381,8 +391,59 @@ impl StepRun {
             tied: step.from_model.is_some(),
             against: Vec::new(),
             cut_loose: Vec::new(),
+            feed_minutes: None,
+            air_minutes: None,
+            rest_without: Vec::new(),
         }
     }
+}
+
+/// A step whose moves at a feed run this many minutes or more through wood
+/// that is gone already, and that much of all its time at a feed or more
+/// (see [`AIR_SHARE`]), says so: its file goes over what an earlier step
+/// cleared. Less is what any pocket spends going round to where it cuts.
+pub const AIR_MINUTES: f64 = 5.0;
+
+/// The share of its time at a feed a step has to spend in wood that is gone
+/// already, with [`AIR_MINUTES`], to say so.
+pub const AIR_SHARE: f64 = 0.6;
+
+/// What a step says whose moves go mostly through wood that is gone already:
+/// see [`AIR_MINUTES`]. A pocket that does not clear only what is left is
+/// told that it can.
+fn air_warning(step: &Step, feeding: sim::Feeding) -> Option<String> {
+    if feeding.air < AIR_MINUTES || feeding.air < AIR_SHARE * feeding.minutes {
+        return None;
+    }
+    let mut said = format!(
+        "{} of its {} minutes of cutting run where the material is gone already when the list gets here.",
+        num(feeding.air),
+        num(feeding.minutes)
+    );
+    if matches!(step.task, Task::Pocket { rest: false, .. }) {
+        said.push_str(" Set to Only what is left, the pocket goes only where material stands.");
+    }
+    Some(said)
+}
+
+/// A pocket that clears only what is left: its file hangs on the stock as
+/// it stands when the list gets to it.
+fn is_rest(task: &Task) -> bool {
+    matches!(task, Task::Pocket { rest: true, .. })
+}
+
+/// What a pocket that clears only what is left says of the steps above it
+/// that could not be made, by their names.
+fn rest_without_warning(names: &[&str]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
+    let (list, them) = match quoted.as_slice() {
+        [one] => (one.clone(), "it"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "them"),
+        [] => (String::new(), "them"),
+    };
+    format!(
+        "{list} further up the list could not be made, so what is left to clear is worked out without {them}."
+    )
 }
 
 /// One file for the stock: the entries of the list from one step done by
@@ -508,6 +569,8 @@ struct Outcome {
     starts_above: Option<f64>,
     against: Vec<Against>,
     cut_loose: Vec<Loose>,
+    /// How long its stretch ran at a feed, and through air.
+    feeding: Option<sim::Feeding>,
     /// The key of what it was checked against: the maps at hand and the
     /// smallest difference said. None where it was not checked.
     check: Option<u64>,
@@ -534,6 +597,14 @@ pub struct Cache {
     overlaps: Option<(u64, Vec<Overlap>)>,
     /// How many steps the last call did anew.
     pub redone: usize,
+}
+
+#[cfg(test)]
+impl Cache {
+    /// Forgets the files of the steps, keeping the stock after each.
+    pub(crate) fn drop_builds(&mut self) {
+        self.builds.clear();
+    }
 }
 
 /// A number for what something hangs on: `seed` for what came before, and
@@ -702,10 +773,33 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                 .is_some_and(|outcome| check_key.is_none() || outcome.check == check_key)
         })
         .count();
-    let resume = (0..=known)
-        .rev()
-        .find(|&r| r == 0 || cache.outcomes[&keys[r - 1]].after.is_some())
-        .unwrap_or(0);
+    let kept_before = |at: usize| {
+        (0..=at)
+            .rev()
+            .find(|&r| r == 0 || cache.outcomes[&keys[r - 1]].after.is_some())
+            .unwrap_or(0)
+    };
+    let mut resume = kept_before(known);
+    // A step built on the stock as it stands at its place, whose file is not
+    // kept, is built again on that stock: from before it. The stock where the
+    // list goes on is that of a later place.
+    let on_the_stock = |index: usize| {
+        let step = &project.steps[index];
+        !project.is_suppressed(step)
+            && (is_rest(&step.task)
+                || matches!(
+                    step.task,
+                    Task::Facing {
+                        above_auto: true,
+                        ..
+                    }
+                ))
+    };
+    if let Some(lost) =
+        (0..resume).find(|&i| on_the_stock(i) && !cache.builds.contains_key(&hash_of(keys[i], &["part"])))
+    {
+        resume = kept_before(lost);
+    }
     cache.redone = count - resume;
     if resume < count {
         progress::report(Stage::List, resume, count);
@@ -755,6 +849,7 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         last_snapshot: first.clone(),
         changed: false,
         touched: None,
+        failed: Vec::new(),
     };
     let mut glued: Vec<String> = Vec::new();
     let mut files: Vec<StockFile> = Vec::new();
@@ -1089,6 +1184,9 @@ struct Pass<'a> {
     /// have.
     changed: bool,
     touched: Option<Window>,
+    /// The entries so far that could not be made: a file that could not be
+    /// built, a step done by hand that could not be done.
+    failed: Vec<usize>,
 }
 
 /// Whether two windows of the stock's grid share a cell.
@@ -1160,6 +1258,7 @@ impl Pass<'_> {
                 starts_above: went.starts_above,
                 against: went.against.clone(),
                 cut_loose: went.cut_loose.clone(),
+                feeding: went.feed_minutes.zip(went.air_minutes).map(|(minutes, air)| sim::Feeding { minutes, air }),
                 check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
@@ -1188,6 +1287,8 @@ impl Pass<'_> {
         went.starts_above = outcome.starts_above;
         went.against = outcome.against.clone();
         went.cut_loose = outcome.cut_loose.clone();
+        went.feed_minutes = outcome.feeding.map(|f| f.minutes);
+        went.air_minutes = outcome.feeding.map(|f| f.air);
         let snapshot = outcome.snapshot.clone();
         if went.against.len() == self.last_held.len() {
             self.last_held = went.against.iter().map(|a| a.held).collect();
@@ -1308,6 +1409,9 @@ impl Pass<'_> {
         let mut went = StepRun::of(step, None);
         if index < self.resume {
             let snapshot = self.known(index, &mut went, 0);
+            if !went.errors.is_empty() {
+                self.failed.push(index);
+            }
             return (went, snapshot);
         }
         let project = self.project;
@@ -1358,6 +1462,9 @@ impl Pass<'_> {
             _ => {}
         }
         // What a glue-up or a sawing changes lies under the bodies glued in.
+        if !went.errors.is_empty() {
+            self.failed.push(index);
+        }
         let touched = self.bodies_window();
         let before = self.over_parts(touched);
         self.check(&mut went, &before, false, touched);
@@ -1368,7 +1475,8 @@ impl Pass<'_> {
     /// The file of one part cut from the stock, as it was built last time
     /// or anew. A facing that takes the wood above the surface from the
     /// list is given what stands on `on`, the stock as it is when the
-    /// facing gets to it.
+    /// facing gets to it, and a pocket that clears only what is left that
+    /// stock itself.
     fn part(
         &mut self,
         index: usize,
@@ -1391,12 +1499,24 @@ impl Pass<'_> {
                 ..
             }
         );
-        let key = if listed || hangs {
+        // A pocket that clears only what is left hangs on the stock, which
+        // hangs on every step above it, as its key does.
+        let rest = is_rest(&step.task);
+        let key = if listed || hangs || rest {
             hash_of(self.keys[index], &["part"])
         } else {
             hash_of(self.base, &[self.texts[index].as_str(), "part"])
         };
         self.used_builds.insert(key);
+        if rest {
+            if !self.cache.builds.contains_key(&key) {
+                progress::report(Stage::Build, index, self.project.steps.len());
+                let stock = &on.unwrap_or(&self.stock).map;
+                let built = build::build_on(self.project, &step.id, Part::Pocket, None, Some(stock));
+                self.cache.builds.insert(key, Rc::new(built));
+            }
+            return (self.cache.builds[&key].clone(), None);
+        }
         let standing = (listed && index >= self.resume)
             .then(|| build::facing_start(self.project, &step.id))
             .flatten()
@@ -1436,6 +1556,8 @@ impl Pass<'_> {
                 .map(|t| (t.number, t.tool.clone()))
                 .collect()
         };
+        // A step whose file hangs on the stock as the steps before it in
+        // this file leave it.
         let listed = |index: usize| {
             matches!(
                 project.steps[index].task,
@@ -1443,7 +1565,7 @@ impl Pass<'_> {
                     above_auto: true,
                     ..
                 }
-            )
+            ) || is_rest(&project.steps[index].task)
         };
 
         // The parts, in order. A facing that takes its height from the
@@ -1453,8 +1575,19 @@ impl Pass<'_> {
         let mut ahead: Option<Workpiece> = None;
         let mut parts: Vec<Rc<Result<Built, Vec<String>>>> = Vec::new();
         let mut starts_above: Vec<Option<f64>> = Vec::new();
+        // For each pocket that clears only what is left, the steps above it
+        // that could not be made.
+        let mut without: Vec<Vec<usize>> = Vec::new();
         for (k, &index) in cutting.iter().enumerate() {
+            without.push(if is_rest(&project.steps[index].task) {
+                self.failed.clone()
+            } else {
+                Vec::new()
+            });
             let (part, standing) = self.part(index, ahead.as_ref());
+            if part.is_err() {
+                self.failed.push(index);
+            }
             let more = cutting[k + 1..]
                 .iter()
                 .any(|&later| later >= self.resume && listed(later));
@@ -1560,6 +1693,7 @@ impl Pass<'_> {
             }
             let mut went = StepRun::of(step, Some(file));
             went.part = Some(parts[k].clone());
+            went.rest_without = without[k].iter().map(|&i| project.steps[i].id.clone()).collect();
             let stretch = match parts[k].as_ref() {
                 Ok(_) => stretches.next(),
                 Err(errors) => {
@@ -1591,9 +1725,17 @@ impl Pass<'_> {
                     let bottom = project.base.thickness;
                     let before = sim::reaches_bottom(&segments, bottom)
                         .then(|| self.stock.map.wood(bottom));
-                    went.problems =
-                        sim::simulate_segments(&mut self.stock.map, &segments, &tools, thickness);
+                    let feeding;
+                    (went.problems, feeding) =
+                        sim::simulate_segments_timed(&mut self.stock.map, &segments, &tools, thickness);
                     self.stock.settle();
+                    went.feed_minutes = Some(feeding.minutes);
+                    went.air_minutes = Some(feeding.air);
+                    if !without[k].is_empty() {
+                        let names: Vec<&str> = without[k].iter().map(|&i| project.steps[i].name.as_str()).collect();
+                        went.warnings.push(rest_without_warning(&names));
+                    }
+                    went.warnings.extend(air_warning(step, feeding));
                     if let Some(before) = before {
                         let map = &self.stock.map;
                         let (freed, found) = sim::cut_free_found(&before, &map.wood(bottom), map.nx, map.cell);
@@ -1660,6 +1802,32 @@ pub fn starts_above(project: &Project, step_id: &str, cache: &mut Cache) -> Opti
         .iter()
         .find(|went| went.step_id == step_id)?
         .starts_above
+}
+
+/// For a pocket that clears only what is left: its file as the list makes
+/// it, on the stock as it stands when the list gets to it, which is the
+/// file its part of the stock's file is. Takes the stock through the list
+/// for it, going on from what `cache` holds. One that is suppressed has no
+/// file in the list: it is built by itself, which clears the whole of its
+/// shapes and says so. `None` for any other step.
+pub fn listed_part(project: &Project, step_id: &str, cache: &mut Cache) -> Option<Result<Built, Vec<String>>> {
+    let step = project.steps.iter().find(|s| s.id == step_id)?;
+    if !is_rest(&step.task) {
+        return None;
+    }
+    let timeline = match timeline_with(project, cache, None) {
+        Ok(timeline) => timeline,
+        Err(reasons) => return Some(Err(reasons)),
+    };
+    let part = timeline
+        .steps
+        .iter()
+        .find(|went| went.step_id == step_id)
+        .and_then(|went| went.part.clone());
+    Some(match part {
+        Some(part) => (*part).clone(),
+        None => build::build(project, step_id, Part::Pocket),
+    })
 }
 
 /// For a facing: what there is to say when more wood stands where it cuts
@@ -2351,6 +2519,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         });
@@ -2487,6 +2656,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         });
@@ -2730,6 +2900,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             );
             pocket.region_ids = vec![0];
@@ -2952,6 +3123,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         });
@@ -2989,6 +3161,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         });
@@ -3016,6 +3189,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         }];
@@ -3217,6 +3391,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         };
@@ -3356,6 +3531,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         };
@@ -3491,6 +3667,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         }
@@ -3508,6 +3685,7 @@ mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 },
             )
         }
@@ -5161,5 +5339,879 @@ mod tests {
         p.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().leave = 1.0;
         timeline_with(&p, &mut cache, Some(&Maps::default())).unwrap();
         assert!(cache.redone > 0);
+    }
+}
+
+
+/// A pocket that clears only what is left, and what a step says that spends
+/// its time where the wood is gone already.
+#[cfg(test)]
+mod rest {
+    use super::*;
+    use crate::build::tests::{backer_project, big_end_mill, project, short_and_long, three_ops, vcarve_project};
+    use crate::post::carvera;
+    use crate::project::{DesignRegion, FacingStop, PassDirection, Pattern};
+    use crate::tools::Material;
+
+    fn pocket(id: &str, tools: &[&str], rest: bool) -> Step {
+        Step {
+            id: id.into(),
+            name: id.into(),
+            material: Material::HARDWOOD,
+            region_ids: vec![0],
+            color: None,
+            setup: None,
+            cut_out_tool_id: None,
+            row_profiles: Default::default(),
+            cut_overrides: Default::default(),
+            suppressed: false,
+            task: Task::Pocket {
+                depth: 2.0,
+                start_depth: 0.0,
+                pattern: Pattern::Offset,
+                direction: PassDirection::Longer,
+                clearing_tool_ids: tools.iter().map(|t| t.to_string()).collect(),
+                rest,
+            },
+            from_model: None,
+        }
+    }
+
+    /// The test board, with a 6 mm end mill and a 1 mm one beside its own,
+    /// and no steps.
+    fn board() -> Project {
+        let mut p = project();
+        let mut fine = p.tools[0].clone();
+        fine.id = "t-fine".into();
+        fine.name = "Fine 1 mm".into();
+        fine.diameter = 1.0;
+        fine.cutting[0].stepover = 0.4;
+        fine.cutting[0].stepdown = 0.5;
+        p.tools.push(big_end_mill());
+        p.tools.push(fine);
+        p.steps.clear();
+        p
+    }
+
+    /// The 30 by 20 mm rectangle cleared 2 mm deep with the 6 mm end mill,
+    /// then a step of its own over it with the 1 mm one: the roadmap's case.
+    fn wide_then_fine(rest: bool) -> Project {
+        let mut p = board();
+        p.steps = vec![pocket("wide", &["t-big"], false), pocket("fine", &["t-fine"], rest)];
+        p
+    }
+
+    /// Both tools in one pocket: the 1 mm one goes only where the 6 mm one
+    /// did not reach.
+    fn one_pocket() -> Project {
+        let mut p = board();
+        p.steps = vec![pocket("wide", &["t-big", "t-fine"], false)];
+        p
+    }
+
+    fn built(t: &Timeline, k: usize) -> &Built {
+        t.steps[k].part.as_deref().unwrap().as_ref().unwrap()
+    }
+
+    /// The moves of a file, without the lines they stand on and the
+    /// numbers of their tools, which a file joined with others has its own.
+    fn feeds(built: &Built) -> Vec<Segment> {
+        built
+            .interpreted
+            .segments
+            .iter()
+            .map(|s| Segment { line: 0, tool: 0, ..*s })
+            .collect()
+    }
+
+    /// The wood a step took off the stock, mm³, from the snapshots.
+    fn removed(t: &Timeline, k: usize) -> f64 {
+        let (a, b) = (&t.snapshots[k], &t.snapshots[k + 1]);
+        a.heights.iter().zip(&b.heights).map(|(x, y)| (x - y).max(0.0) as f64).sum::<f64>() * t.cell * t.cell
+    }
+
+    /// A file simulated by itself on a fresh board of the stock's grid.
+    fn cut_alone(built: &Built) -> HeightMap {
+        let mut plain = built.clone();
+        plain.gone = None;
+        build::preview_built(plain).map
+    }
+
+    fn air_said(went: &StepRun) -> Option<&String> {
+        went.warnings.iter().find(|w| w.contains("where the material is gone already"))
+    }
+
+    #[test]
+    fn a_step_of_its_own_knows_nothing_of_the_step_before_it() {
+        // Why a pocket needs to be told to clear only what is left: a step of
+        // its own makes the same file whether or not a wider pocket was cut
+        // over the same shapes before it, and runs it all again.
+        let p = wide_then_fine(false);
+        let t = timeline(&p).unwrap();
+        let mut alone = board();
+        alone.steps = vec![pocket("fine", &["t-fine"], false)];
+        let fresh = build::build_pocket(&alone, "fine").unwrap();
+        assert_eq!(feeds(built(&t, 1)), feeds(&fresh));
+        let one = build::build_pocket(&one_pocket(), "wide").unwrap();
+        let second = one.stats.per_tool.iter().find(|s| s.name == "Fine 1 mm").unwrap().minutes;
+        let (wide, fine) = (built(&t, 0).stats.minutes, built(&t, 1).stats.minutes);
+        eprintln!(
+            "wide {wide:.2} min, {:.1} mm3; fine after it {fine:.2} min, {:.1} mm3; fine alone {:.2} min; fine as the second tool of one pocket {second:.2} min",
+            removed(&t, 0),
+            removed(&t, 1),
+            fresh.stats.minutes
+        );
+        // Several times what the fine tool takes as the second of one pocket,
+        assert!(fine > 4.0 * second, "{fine} against {second}");
+        // for a small part of the wood the wide step took.
+        assert!(removed(&t, 1) < 0.05 * removed(&t, 0), "{} against {}", removed(&t, 1), removed(&t, 0));
+    }
+
+    #[test]
+    fn a_step_that_runs_mostly_where_the_wood_is_gone_says_so_and_names_the_setting() {
+        let t = timeline(&wide_then_fine(false)).unwrap();
+        let went = &t.steps[1];
+        let (feed, air) = (went.feed_minutes.unwrap(), went.air_minutes.unwrap());
+        eprintln!("fine after wide: {air:.2} of {feed:.2} min in the air, {:.1} %", 100.0 * air / feed);
+        assert!(air >= AIR_MINUTES && air >= AIR_SHARE * feed, "{air} of {feed}");
+        let said = air_said(went).unwrap();
+        assert_eq!(
+            said,
+            &format!(
+                "{} of its {} minutes of cutting run where the material is gone already when the list gets here. Set to Only what is left, the pocket goes only where material stands.",
+                num(air),
+                num(feed)
+            )
+        );
+        // The wide step cut wood nearly all the way, and says nothing.
+        let wide = &t.steps[0];
+        assert!(wide.air_minutes.unwrap() < 0.2 * wide.feed_minutes.unwrap(), "{wide:?}");
+        assert!(air_said(wide).is_none());
+    }
+
+    #[test]
+    fn the_roadmaps_case_twice_as_deep_says_so_of_twice_the_air() {
+        let shallow = timeline(&wide_then_fine(false)).unwrap();
+        let mut p = wide_then_fine(false);
+        for step in &mut p.steps {
+            if let Task::Pocket { depth, .. } = &mut step.task {
+                *depth = 4.0;
+            }
+        }
+        let deep = timeline(&p).unwrap();
+        let (feed, air) = (deep.steps[1].feed_minutes.unwrap(), deep.steps[1].air_minutes.unwrap());
+        eprintln!("fine after wide, 4 mm deep: {air:.2} of {feed:.2} min in the air, {:.1} %", 100.0 * air / feed);
+        assert!(air_said(&deep.steps[1]).is_some(), "{air} of {feed}");
+        assert!(air > 1.8 * shallow.steps[1].air_minutes.unwrap());
+        assert!(air_said(&deep.steps[0]).is_none());
+        // Set to what is left, it says nothing.
+        if let Task::Pocket { rest, .. } = &mut p.steps[1].task {
+            *rest = true;
+        }
+        let rest = timeline(&p).unwrap();
+        assert!(air_said(&rest.steps[1]).is_none(), "{:?}", rest.steps[1].warnings);
+    }
+
+    /// The projects at hand in the tests: the project files of every version
+    /// that have steps, and the test projects of the build.
+    fn projects_at_hand() -> Vec<(String, Project)> {
+        let mut found: Vec<(String, Project)> = Vec::new();
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut names: Vec<_> = std::fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("project-v") && n.ends_with(".json"))
+            .collect();
+        names.sort();
+        for name in names {
+            let text = std::fs::read_to_string(folder.join(&name)).unwrap();
+            if let Ok(p) = crate::project::project_from_file_json(&text) {
+                if p.design.is_some() && !p.steps.is_empty() && !p.tools.is_empty() {
+                    found.push((name, p));
+                }
+            }
+        }
+        found.push(("project()".into(), project()));
+        found.push(("backer_project()".into(), backer_project()));
+        found.push(("vcarve_project(true)".into(), vcarve_project(true)));
+        found.push(("vcarve_project(false)".into(), vcarve_project(false)));
+        found.push(("short_and_long()".into(), short_and_long()));
+        found.push(("three_ops()".into(), three_ops()));
+        found.push(("one pocket, two tools".into(), one_pocket()));
+        found.push(("wide then fine, only what is left".into(), wide_then_fine(true)));
+        found
+    }
+
+    #[test]
+    fn of_the_projects_at_hand_only_a_pocket_cut_twice_says_it_runs_mostly_in_the_air() {
+        let mut highest = (0.0, String::new());
+        let mut taken = 0;
+        let mut tripped: Vec<String> = Vec::new();
+        for (name, p) in projects_at_hand() {
+            let Ok(t) = timeline(&p) else {
+                eprintln!("{name}: the list could not be taken through");
+                continue;
+            };
+            taken += 1;
+            for went in &t.steps {
+                let (Some(feed), Some(air)) = (went.feed_minutes, went.air_minutes) else {
+                    continue;
+                };
+                let share = if feed > 0.0 { air / feed } else { 0.0 };
+                eprintln!("{name} | {} | feed {feed:.2} min | air {air:.2} min | {:.1} %", went.step_id, 100.0 * share);
+                if air_said(went).is_some() {
+                    tripped.push(format!("{name} {}", went.step_id));
+                } else if share > highest.0 {
+                    highest = (share, format!("{name} {}", went.step_id));
+                }
+            }
+        }
+        eprintln!("highest share of those that say nothing: {:.1} % ({})", 100.0 * highest.0, highest.1);
+        // But one: the projects with a model's shapes pocket the shape
+        // "m-lost" a second time over, after "m-pocket" cleared it to the
+        // same depth. That is what it is to say.
+        assert!(!tripped.is_empty() && tripped.iter().all(|t| t.ends_with(" m-lost")), "{tripped:?}");
+        assert!(taken >= 10, "{taken}");
+    }
+
+    #[test]
+    fn set_to_what_is_left_the_fine_step_goes_only_into_the_corners() {
+        let rest = timeline(&wide_then_fine(true)).unwrap();
+        let went = &rest.steps[1];
+        let file = built(&rest, 1);
+        assert!(went.problems.is_empty(), "{:?}", went.problems);
+        assert!(went.errors.is_empty() && rest.files[0].complete, "{:?}", went.errors);
+        assert!(air_said(went).is_none(), "{:?}", went.warnings);
+        let one = build::build_pocket(&one_pocket(), "wide").unwrap();
+        let second = one.stats.per_tool.iter().find(|s| s.name == "Fine 1 mm").unwrap().minutes;
+        let plain = built(&timeline(&wide_then_fine(false)).unwrap(), 1).stats.minutes;
+        let minutes = file.stats.minutes;
+        eprintln!(
+            "fine set to what is left: {minutes:.2} min, of it {:.2} of {:.2} min at a feed in the air; as the second tool of one pocket {second:.2}; plain {plain:.2}",
+            went.air_minutes.unwrap(),
+            went.feed_minutes.unwrap()
+        );
+        assert!(minutes < 2.0 && minutes < plain / 4.0, "{minutes} against {plain}");
+        // Its moves at a feed stay within 4 mm of the rectangle's corners.
+        let corners = [[5.0, 5.0], [35.0, 5.0], [35.0, 25.0], [5.0, 25.0]];
+        for s in file.interpreted.segments.iter().filter(|s| !s.rapid) {
+            for q in [s.from, s.to] {
+                let near = corners.iter().any(|c| (q[0] - c[0]).abs() <= 4.0 && (q[1] - c[1]).abs() <= 4.0);
+                assert!(near, "a move at {q:?}, line {}", s.line);
+            }
+        }
+        // After it the rectangle is at -2 everywhere the one pocket with
+        // both tools leaves it there, but within a cell or two of the walls.
+        let after = cut_alone(rest.files[0].built.as_ref().unwrap());
+        let both = cut_alone(&one);
+        let (mut wanted, mut missed) = (0, 0);
+        for iy in 0..after.ny {
+            for ix in 0..after.nx {
+                let [x, y] = after.centre(ix, iy);
+                if x < 5.1 || x > 34.9 || y < 5.1 || y > 24.9 {
+                    continue;
+                }
+                if both.at(ix, iy) < -1.98 {
+                    wanted += 1;
+                    if after.at(ix, iy) > -1.98 {
+                        missed += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("{missed} of {wanted} cells the one pocket cuts to the floor are not");
+        assert!(missed * 10_000 < wanted, "{missed} of {wanted}");
+    }
+
+    /// A shape added to the board's drawing, as region `id`.
+    fn with_region(p: &mut Project, id: u32, outer: Vec<[f64; 2]>) {
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
+            id,
+            color: None,
+            layer: 0,
+            outer,
+            holes: vec![],
+            feature: None,
+        });
+    }
+
+    /// The moves at a feed of a file along the track the 1 mm tool's centre
+    /// takes round the rectangle, half a millimetre in from its walls: the
+    /// finishing pass. The roughing stays the allowance further in.
+    fn on_the_track(built: &Built) -> Vec<Segment> {
+        let on = |q: [f64; 3]| {
+            ((q[0] - 5.5).abs() < 1e-6 || (q[0] - 34.5).abs() < 1e-6) && (5.5 - 1e-6..=24.5 + 1e-6).contains(&q[1])
+                || ((q[1] - 5.5).abs() < 1e-6 || (q[1] - 24.5).abs() < 1e-6) && (5.5 - 1e-6..=34.5 + 1e-6).contains(&q[0])
+        };
+        feeds(built).into_iter().filter(|s| !s.rapid && on(s.from) && on(s.to)).collect()
+    }
+
+    fn length(segments: &[Segment]) -> f64 {
+        segments.iter().map(|s| ((s.to[0] - s.from[0]).powi(2) + (s.to[1] - s.from[1]).powi(2) + (s.to[2] - s.from[2]).powi(2)).sqrt()).sum()
+    }
+
+    #[test]
+    fn after_a_small_cut_inside_it_its_walls_are_finished_as_the_plain_pockets_are() {
+        // A 2 mm square in the middle of the rectangle pocketed first: the
+        // walls stand all round, and are finished all round.
+        let made = |rest: bool| {
+            let mut p = board();
+            with_region(&mut p, 2, vec![[19.0, 14.0], [21.0, 14.0], [21.0, 16.0], [19.0, 16.0]]);
+            let mut patch = pocket("patch", &["t-fine"], false);
+            patch.region_ids = vec![2];
+            p.steps = vec![patch, pocket("fine", &["t-fine"], rest)];
+            timeline(&p).unwrap()
+        };
+        let (rest, plain) = (made(true), made(false));
+        assert!(rest.steps[1].problems.is_empty() && rest.steps[1].errors.is_empty(), "{:?}", rest.steps[1]);
+        let (finished, as_plain) = (on_the_track(built(&rest, 1)), on_the_track(built(&plain, 1)));
+        assert!(!finished.is_empty());
+        assert!((length(&finished) - length(&as_plain)).abs() < 0.01 * length(&as_plain), "{} against {}", length(&finished), length(&as_plain));
+        // The board comes out the same as after the plain pocket, walls and all.
+        assert_eq!(rest.snapshots.last(), plain.snapshots.last());
+    }
+
+    #[test]
+    fn in_the_roadmaps_case_the_walls_are_finished_only_in_the_corners() {
+        let rest = timeline(&wide_then_fine(true)).unwrap();
+        let file = built(&rest, 1);
+        let finished = on_the_track(file);
+        assert!(!finished.is_empty());
+        // Nowhere along the middle of a wall, where the wide step finished it.
+        for s in &finished {
+            for q in [s.from, s.to] {
+                let middle = (12.0..=28.0).contains(&q[0]) || (12.0..=18.0).contains(&q[1]);
+                assert!(!middle, "finished at {q:?}");
+            }
+        }
+        // Every corner is.
+        for c in [[5.5, 5.5], [34.5, 5.5], [34.5, 24.5], [5.5, 24.5]] {
+            assert!(
+                finished.iter().any(|s| (s.to[0] - c[0]).abs() < 3.0 && (s.to[1] - c[1]).abs() < 3.0),
+                "the corner at {c:?}"
+            );
+        }
+        // And the board comes out as after the plain pocket.
+        let plain = timeline(&wide_then_fine(false)).unwrap();
+        assert_eq!(rest.snapshots.last(), plain.snapshots.last());
+    }
+
+    #[test]
+    fn a_shape_over_the_edge_of_the_board_with_nothing_cut_is_cleared_and_finished_as_the_plain_pocket_does() {
+        let mut p = board();
+        with_region(&mut p, 2, vec![[50.0, 20.0], [65.0, 20.0], [65.0, 30.0], [50.0, 30.0]]);
+        let mut over = pocket("over", &["t-fine"], true);
+        over.region_ids = vec![2];
+        let mut plain = p.clone();
+        plain.steps = vec![Step { task: pocket("over", &["t-fine"], false).task, ..over.clone() }];
+        let own = build::build_pocket(&plain, "over").unwrap();
+        // First in the list, and after a pocket elsewhere.
+        for steps in [vec![over.clone()], vec![pocket("wide", &["t-big"], false), over.clone()]] {
+            p.steps = steps;
+            let t = timeline(&p).unwrap();
+            let k = t.steps.len() - 1;
+            assert_eq!(feeds(built(&t, k)), feeds(&own));
+        }
+    }
+
+    #[test]
+    fn it_says_how_thin_the_wood_is_that_it_does_not_see() {
+        // The test board's grid is of 0.05 mm cells.
+        let t = timeline(&wide_then_fine(true)).unwrap();
+        let said = "Material thinner than 0.1 mm along a wall an earlier step cut is not seen, and is left.";
+        assert_eq!(built(&t, 1).notes, vec![said.to_string()]);
+        assert!(!built(&t, 1).warnings.iter().any(|w| w.contains("thinner")), "{:?}", built(&t, 1).warnings);
+        // A note, not a warning: the step says nothing that needs looking at.
+        assert!(t.steps[1].warnings.is_empty(), "{:?}", t.steps[1].warnings);
+        // First in the list, with nothing cut, there is nothing it does not see.
+        let mut first = board();
+        first.steps = vec![pocket("fine", &["t-fine"], true)];
+        assert!(built(&timeline(&first).unwrap(), 0).notes.is_empty());
+        // A board near the most the machine takes is simulated on cells of
+        // 0.17 mm.
+        let mut big = wide_then_fine(true);
+        let design = big.design.as_mut().unwrap();
+        (design.width, design.height) = (290.0, 190.0);
+        assert!((crate::against::Grid::of(&big).unwrap().cell - 0.17).abs() < 1e-9);
+        let t = timeline(&big).unwrap();
+        assert_eq!(
+            built(&t, 1).notes,
+            vec!["Material thinner than 0.34 mm along a wall an earlier step cut is not seen, and is left.".to_string()]
+        );
+        // And said with nothing left, after the board is faced below the floor.
+        big.steps = vec![faced(2.5), pocket("fine", &["t-fine"], true)];
+        let t = timeline(&big).unwrap();
+        assert!(t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+        assert_eq!(built(&t, 1).warnings, vec![build::rest_nothing_left(0.17)]);
+        assert!(built(&t, 1).warnings[0].ends_with("Material thinner than 0.34 mm along a wall an earlier step cut is not seen, and is left."));
+    }
+
+    #[test]
+    fn its_file_forgotten_it_is_built_again_on_the_stock_at_its_place() {
+        // The three in one file; the last changed, the list goes on from
+        // after the second, whose file is then not kept.
+        let mut p = wide_then_fine(true);
+        let mut after = pocket("after", &["t-big"], false);
+        after.region_ids = vec![1];
+        p.steps.push(after);
+        let mut cache = Cache::default();
+        timeline_with(&p, &mut cache, None).unwrap();
+        // Kept, only the step changed is done again.
+        if let Task::Pocket { depth, .. } = &mut p.steps[2].task {
+            *depth = 1.5;
+        }
+        let warm = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(cache.redone, 1);
+        assert_eq!(warm, timeline_with(&p, &mut Cache::default(), None).unwrap());
+        // Forgotten, it is built on the stock as the wide step left it, not
+        // as it left it itself.
+        cache.drop_builds();
+        if let Task::Pocket { depth, .. } = &mut p.steps[2].task {
+            *depth = 1.0;
+        }
+        let warm = timeline_with(&p, &mut cache, None).unwrap();
+        let cold = timeline_with(&p, &mut Cache::default(), None).unwrap();
+        assert_eq!(warm, cold);
+        assert!(!built(&warm, 1).interpreted.segments.is_empty());
+        // A facing that takes its height from the stock, the same.
+        let mut p = board();
+        let mut face = faced(0.5);
+        if let Task::Facing { above_auto, .. } = &mut face.task {
+            *above_auto = true;
+        }
+        p.steps = vec![pocket("wide", &["t-big"], false), face, pocket("after", &["t-big"], false)];
+        let mut cache = Cache::default();
+        timeline_with(&p, &mut cache, None).unwrap();
+        cache.drop_builds();
+        if let Task::Pocket { depth, .. } = &mut p.steps[2].task {
+            *depth = 1.0;
+        }
+        assert_eq!(timeline_with(&p, &mut cache, None).unwrap(), timeline_with(&p, &mut Cache::default(), None).unwrap());
+    }
+
+    fn set_depth(step: &mut Step, to: f64) {
+        if let Task::Pocket { depth, .. } = &mut step.task {
+            *depth = to;
+        }
+    }
+
+    #[test]
+    fn a_second_set_to_what_is_left_sees_what_the_first_cut() {
+        // The wide pocket 2 mm deep, the corners taken 1 mm down by the fine
+        // tool, then to the floor by it again.
+        let mut p = board();
+        let mut half = pocket("half", &["t-fine"], true);
+        set_depth(&mut half, 1.0);
+        p.steps = vec![pocket("wide", &["t-big"], false), half, pocket("fine", &["t-fine"], true)];
+        let mut cache = Cache::default();
+        let t = timeline_with(&p, &mut cache, None).unwrap();
+        assert!(t.steps.iter().all(|s| s.errors.is_empty() && s.problems.is_empty()), "{:?}", t.steps);
+        // It starts below where the first left the corners: its first pass
+        // is the one below 1 mm.
+        assert!((first_pass(built(&t, 2)) + 1.5).abs() < 1e-6, "{}", first_pass(built(&t, 2)));
+        assert!(!built(&t, 1).interpreted.segments.is_empty() && !built(&t, 2).interpreted.segments.is_empty());
+        // The first deeper: the second starts deeper too, and the list kept
+        // comes to the same as a fresh one.
+        set_depth(&mut p.steps[1], 1.5);
+        let deeper = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(deeper, timeline_with(&p, &mut Cache::default(), None).unwrap());
+        assert!((first_pass(built(&deeper, 2)) + 2.0).abs() < 1e-6, "{}", first_pass(built(&deeper, 2)));
+        assert_ne!(feeds(built(&deeper, 2)), feeds(built(&t, 2)));
+        // And the board comes out as after the plain pockets.
+        let mut plain = p.clone();
+        for step in &mut plain.steps {
+            if let Task::Pocket { rest, .. } = &mut step.task {
+                *rest = false;
+            }
+        }
+        assert_eq!(deeper.snapshots.last(), timeline(&plain).unwrap().snapshots.last());
+    }
+
+    #[test]
+    fn in_a_file_after_a_step_done_by_hand_it_follows_a_change_in_the_file_before() {
+        let mut inlay = project().steps.remove(0);
+        inlay.region_ids = vec![1];
+        let glue = Step {
+            id: "glue".into(),
+            name: "Glue".into(),
+            region_ids: vec![],
+            task: Task::Glue { inlay_id: "j".into() },
+            ..pocket("glue", &[], false)
+        };
+        let mut p = board();
+        p.steps = vec![pocket("wide", &["t-big"], false), inlay, glue, pocket("fine", &["t-fine"], true)];
+        let mut cache = Cache::default();
+        let before = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(before.files.len(), 2);
+        set_depth(&mut p.steps[0], 1.0);
+        let warm = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(warm, timeline_with(&p, &mut Cache::default(), None).unwrap());
+        assert_ne!(feeds(built(&warm, 3)), feeds(built(&before, 3)));
+        // And back.
+        set_depth(&mut p.steps[0], 2.0);
+        assert_eq!(timeline_with(&p, &mut cache, None).unwrap(), before);
+    }
+
+    #[test]
+    fn started_below_the_top_it_leaves_the_board_as_the_plain_pocket_does() {
+        // Set to start 0.5 mm down, 2 mm deep, after the wide pocket 1 mm
+        // deep, and after it 2 mm deep.
+        for wide in [1.0, 2.0] {
+            let made = |rest: bool| {
+                let mut p = wide_then_fine(rest);
+                set_depth(&mut p.steps[0], wide);
+                if let Task::Pocket { start_depth, .. } = &mut p.steps[1].task {
+                    *start_depth = 0.5;
+                }
+                timeline(&p).unwrap()
+            };
+            let (rest, plain) = (made(true), made(false));
+            assert!(rest.steps[1].errors.is_empty(), "{:?}", rest.steps[1].errors);
+            assert_eq!(rest.snapshots.last(), plain.snapshots.last(), "after the wide pocket {wide} mm deep");
+            assert!(first_pass(built(&rest, 1)) <= -1.0 + 1e-9, "{}", first_pass(built(&rest, 1)));
+        }
+    }
+
+    #[test]
+    fn tied_to_the_model_with_wood_left_on_the_floors_it_counts_that_wood_as_gone() {
+        // "m-pocket" leaves 0.5 mm above each floor; the same step again, set
+        // to what is left, finds nothing it can reach.
+        let text = include_str!("../tests/fixtures/project-v12-levels.json");
+        let mut p = crate::project::project_from_file_json(text).unwrap();
+        let at = p.steps.iter().position(|s| s.id == "m-pocket").unwrap();
+        assert!(p.steps[at].from_model.as_ref().unwrap().leave > 0.0);
+        let before = timeline(&p).unwrap();
+        let mut again = p.steps[at].clone();
+        again.id = "m-again".into();
+        again.name = "m-again".into();
+        if let Task::Pocket { rest, .. } = &mut again.task {
+            *rest = true;
+        }
+        p.steps.insert(at + 1, again);
+        p.validate().unwrap();
+        let t = timeline(&p).unwrap();
+        let went = &t.steps[at + 1];
+        assert!(went.errors.is_empty() && went.problems.is_empty(), "{went:?}");
+        assert!(air_said(went).is_none(), "{:?}", went.warnings);
+        assert!(built(&t, at + 1).interpreted.segments.is_empty(), "{}", built(&t, at + 1).gcode);
+        assert_eq!(t.snapshots.last(), before.snapshots.last());
+    }
+
+    #[test]
+    fn a_slot_the_wide_tool_cannot_enter_is_cleared_whole() {
+        // A slot 4 mm wide off the rectangle's top: the 6 mm tool does not go in.
+        let mut p = wide_then_fine(true);
+        let design = p.design.as_mut().unwrap();
+        design.regions.push(DesignRegion {
+            open: false,
+            id: 2,
+            color: None,
+            layer: 0,
+            outer: vec![[18.0, 24.0], [22.0, 24.0], [22.0, 33.0], [18.0, 33.0]],
+            holes: vec![],
+            feature: None,
+        });
+        for step in &mut p.steps {
+            step.region_ids = vec![0, 2];
+        }
+        let t = timeline(&p).unwrap();
+        assert!(t.steps[1].problems.is_empty(), "{:?}", t.steps[1].problems);
+        let after = cut_alone(t.files[0].built.as_ref().unwrap());
+        // Every cell more than the fine tool's radius from the slot's walls
+        // is at the floor.
+        for iy in 0..after.ny {
+            for ix in 0..after.nx {
+                let [x, y] = after.centre(ix, iy);
+                if (18.55..=21.45).contains(&x) && (25.0..=32.45).contains(&y) {
+                    assert!(after.at(ix, iy) < -1.98, "wood at {x} {y}: {}", after.at(ix, iy));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_follows_the_steps_above_it_when_they_change() {
+        let mut p = wide_then_fine(true);
+        let mut cache = Cache::default();
+        let first = timeline_with(&p, &mut cache, None).unwrap();
+        let corners = built(&first, 1).stats.minutes;
+        // The wide step shallower: nothing is at the floor, and all of it is
+        // cleared, from where the wood stands.
+        if let Task::Pocket { depth, .. } = &mut p.steps[0].task {
+            *depth = 1.0;
+        }
+        let shallower = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(shallower, timeline_with(&p, &mut Cache::default(), None).unwrap());
+        let whole = built(&shallower, 1).stats.minutes;
+        assert!(whole > 3.0 * corners, "{whole} against {corners}");
+        // Suppressed, the wide step cuts nothing: the fine one clears all of it,
+        // as the plain pocket does.
+        p.steps[0].suppressed = true;
+        let alone = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(alone, timeline_with(&p, &mut Cache::default(), None).unwrap());
+        let mut plain = board();
+        plain.steps = vec![pocket("fine", &["t-fine"], false)];
+        assert_eq!(feeds(built(&alone, 1)), feeds(&build::build_pocket(&plain, "fine").unwrap()));
+        // And back: the corners again.
+        p.steps[0].suppressed = false;
+        if let Task::Pocket { depth, .. } = &mut p.steps[0].task {
+            *depth = 2.0;
+        }
+        let back = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(back, first);
+        // Taken away, the same as suppressed.
+        p.steps.remove(0);
+        let gone = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(feeds(built(&gone, 0)), feeds(&build::build_pocket(&plain, "fine").unwrap()));
+    }
+
+    /// The highest level a file's moves at a feed run at: its first depth pass.
+    fn first_pass(built: &Built) -> f64 {
+        built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| !s.rapid && (s.from[2] - s.to[2]).abs() < 1e-9)
+            .map(|s| s.from[2])
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// The whole stock faced `depth` deep with the 6 mm end mill.
+    fn faced(depth: f64) -> Step {
+        Step {
+            region_ids: vec![],
+            task: Task::Facing {
+                start_depth: 0.0,
+                above: 0.0,
+                above_auto: false,
+                depth,
+                margin: 0.0,
+                margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
+                pattern: Pattern::Raster,
+                direction: PassDirection::Longer,
+                tool_id: Some("t-big".into()),
+            },
+            ..pocket("face", &[], false)
+        }
+    }
+
+    #[test]
+    fn it_starts_on_the_highest_wood_left_over_its_shapes() {
+        // Faced 1 mm down first: the passes above that would go through air.
+        let mut p = board();
+        p.steps = vec![faced(1.0), pocket("fine", &["t-fine"], true)];
+        let t = timeline(&p).unwrap();
+        assert!(t.steps.iter().all(|s| s.errors.is_empty() && s.problems.is_empty()), "{:?}", t.steps);
+        let file = built(&t, 1);
+        assert!((first_pass(file) + 1.5).abs() < 1e-6, "{}", first_pass(file));
+        // The plain pocket starts at the surface, 0.5 mm down.
+        let mut plain = board();
+        plain.steps = vec![pocket("fine", &["t-fine"], false)];
+        let own = build::build_pocket(&plain, "fine").unwrap();
+        assert!((first_pass(&own) + 0.5).abs() < 1e-6, "{}", first_pass(&own));
+        assert!(file.stats.minutes < 0.6 * own.stats.minutes, "{} against {}", file.stats.minutes, own.stats.minutes);
+        // By itself it is simulated with the wood above its start gone where
+        // its tool goes,
+        let preview = build::preview_built(file.clone());
+        assert!(preview.problems.is_empty(), "{:?}", preview.problems);
+        assert!(preview.map.sample(20.0, 15.0).unwrap() < -1.98);
+        assert!(preview.map.sample(5.5, 15.0).unwrap() < -1.98);
+        // and not in the corners, where it does not: there the step's own
+        // start is the top of the board.
+        for [x, y] in [[5.07, 5.07], [34.93, 24.93], [5.07, 24.93], [34.93, 5.07]] {
+            assert_eq!(preview.map.sample(x, y), Some(0.0), "at {x} {y}");
+        }
+        // Outside its shapes, the board is whole.
+        assert_eq!(preview.map.sample(20.0, 30.0), Some(0.0));
+    }
+
+    #[test]
+    fn first_in_the_list_it_clears_everything_as_the_plain_pocket_does() {
+        let mut p = board();
+        p.steps = vec![pocket("fine", &["t-fine"], true)];
+        let t = timeline(&p).unwrap();
+        let mut plain = board();
+        plain.steps = vec![pocket("fine", &["t-fine"], false)];
+        let own = build::build_pocket(&plain, "fine").unwrap();
+        assert_eq!(feeds(built(&t, 0)), feeds(&own));
+        assert!(t.steps[0].warnings.is_empty() && built(&t, 0).warnings == own.warnings, "{:?}", t.steps[0].warnings);
+    }
+
+    #[test]
+    fn after_a_step_done_by_hand_it_clears_what_it_does_in_the_same_file() {
+        // The inlay's inserts go into the L, away from the rectangle: the
+        // glue-up between puts the fine step in a file of its own.
+        let mut inlay = project().steps.remove(0);
+        inlay.region_ids = vec![1];
+        let glue = Step {
+            id: "glue".into(),
+            name: "Glue".into(),
+            region_ids: vec![],
+            task: Task::Glue { inlay_id: "j".into() },
+            ..pocket("glue", &[], false)
+        };
+        let mut apart = board();
+        apart.steps = vec![pocket("wide", &["t-big"], false), inlay, glue, pocket("fine", &["t-fine"], true)];
+        let apart = timeline(&apart).unwrap();
+        assert!(apart.steps.iter().all(|s| s.errors.is_empty()), "{:?}", apart.steps);
+        assert_eq!(apart.files.len(), 2);
+        let together = timeline(&wide_then_fine(true)).unwrap();
+        assert_eq!(together.files.len(), 1);
+        assert_eq!(feeds(built(&apart, 3)), feeds(built(&together, 1)));
+        assert!(apart.steps[3].problems.is_empty() && together.steps[1].problems.is_empty());
+    }
+
+    #[test]
+    fn with_nothing_left_it_cuts_nothing_and_the_file_is_still_made() {
+        // The whole stock faced 2.5 mm down first: nothing of the rectangle
+        // stands above its floor.
+        let mut p = board();
+        p.steps = vec![faced(2.5), pocket("fine", &["t-fine"], true), pocket("after", &["t-endmill"], false)];
+        let t = timeline(&p).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(
+            built(&t, 1).warnings,
+            vec!["Nothing of its shapes is left to clear when the list gets here, so it cuts nothing. Material thinner than 0.1 mm along a wall an earlier step cut is not seen, and is left.".to_string()]
+        );
+        assert!(built(&t, 1).notes.is_empty(), "{:?}", built(&t, 1).notes);
+        assert!(built(&t, 1).interpreted.segments.is_empty() && built(&t, 1).program.tools.is_empty());
+        assert!(went.segments.is_empty() && went.feed_minutes == Some(0.0));
+        // The file of the three is made, and the step after it cuts as it would.
+        let file = &t.files[0];
+        assert!(file.complete && file.errors.is_empty() && file.problems.is_empty(), "{file:?}");
+        assert_eq!(carvera::lint(&file.built.as_ref().unwrap().gcode), Vec::<String>::new());
+        // The same pocket again with the same tool: what is left is in the
+        // corners, which it cannot reach either; it says what is not cut.
+        let mut p = board();
+        p.steps = vec![pocket("wide", &["t-big"], false), pocket("again", &["t-big"], true), pocket("after", &["t-big"], false)];
+        let t = timeline(&p).unwrap();
+        assert!(t.steps[1].errors.is_empty() && t.files[0].complete, "{:?}", t.steps[1]);
+        assert!(built(&t, 1).interpreted.segments.is_empty(), "{:?}", built(&t, 1).gcode);
+        assert!(built(&t, 1).warnings.iter().any(|w| w.contains("of the shapes is not cut")), "{:?}", built(&t, 1).warnings);
+        // The tool stays in for the step after it, and the spindle turning.
+        let gcode = &t.files[0].built.as_ref().unwrap().gcode;
+        assert_eq!(gcode.matches("M6 ").count(), 1, "{gcode}");
+        assert_eq!(gcode.matches("M5").count(), 1, "{gcode}");
+        assert!(t.files[0].problems.is_empty());
+    }
+
+    #[test]
+    fn by_itself_it_clears_the_whole_of_its_shapes_and_says_the_stock_is_not_known() {
+        let p = wide_then_fine(true);
+        let own = build::build_pocket(&p, "fine").unwrap();
+        assert!(own.warnings.contains(&build::REST_NOT_KNOWN.to_string()), "{:?}", own.warnings);
+        let mut plain = board();
+        plain.steps = vec![pocket("fine", &["t-fine"], false)];
+        assert_eq!(feeds(&own), feeds(&build::build_pocket(&plain, "fine").unwrap()));
+    }
+
+    #[test]
+    fn a_step_above_that_could_not_be_made_is_named_and_left_out() {
+        let mut p = wide_then_fine(true);
+        p.steps[0].name = "Wide pocket".into();
+        if let Task::Pocket { clearing_tool_ids, .. } = &mut p.steps[0].task {
+            *clearing_tool_ids = vec!["t-none".into()];
+        }
+        let t = timeline(&p).unwrap();
+        assert!(!t.steps[0].errors.is_empty());
+        let went = &t.steps[1];
+        assert_eq!(went.rest_without, vec!["wide".to_string()]);
+        assert!(
+            went.warnings.contains(&"\"Wide pocket\" further up the list could not be made, so what is left to clear is worked out without it.".to_string()),
+            "{:?}",
+            went.warnings
+        );
+        // It clears the whole of its shapes, as on fresh stock.
+        let mut plain = board();
+        plain.steps = vec![pocket("fine", &["t-fine"], false)];
+        assert_eq!(feeds(built(&t, 1)), feeds(&build::build_pocket(&plain, "fine").unwrap()));
+        // Taken from what is kept, it says the same.
+        let mut cache = Cache::default();
+        timeline_with(&p, &mut cache, None).unwrap();
+        let again = timeline_with(&p, &mut cache, None).unwrap();
+        assert_eq!(cache.redone, 0);
+        assert_eq!(again.steps[1].warnings, went.warnings);
+        assert_eq!(again.steps[1].rest_without, went.rest_without);
+        // Two of them, in the order of the list.
+        assert_eq!(
+            rest_without_warning(&["A", "B", "C"]),
+            "\"A\", \"B\" and \"C\" further up the list could not be made, so what is left to clear is worked out without them."
+        );
+    }
+
+    #[test]
+    fn its_own_preview_and_its_export_are_the_file_the_list_runs() {
+        let p = wide_then_fine(true);
+        let mut cache = Cache::default();
+        let t = timeline_with(&p, &mut cache, None).unwrap();
+        let listed = listed_part(&p, "fine", &mut cache).unwrap().unwrap();
+        assert_eq!(&listed, built(&t, 1));
+        assert!(listed_part(&p, "wide", &mut cache).is_none());
+        // By itself, on a fresh board with the wide step's cut taken out: the
+        // rectangle is at the floor, its corners too, and nothing is wrong.
+        let preview = build::preview_built(listed);
+        assert!(preview.problems.is_empty(), "{:?}", preview.problems);
+        for [x, y] in [[20.0, 15.0], [5.3, 5.3], [34.7, 24.7], [5.3, 24.7], [34.7, 5.3]] {
+            let z = preview.map.sample(x, y).unwrap();
+            assert!(z < -1.98, "{z} at {x} {y}");
+        }
+        // Outside it, the wood stands.
+        assert_eq!(preview.map.sample(20.0, 30.0), Some(0.0));
+        // Exported alone, it is the file it is in the list.
+        let alone = export(&p, &["fine".to_string()], &mut cache).unwrap();
+        assert_eq!(feeds(&alone), feeds(built(&t, 1)));
+    }
+
+    #[test]
+    fn a_pocket_tied_to_the_model_set_to_what_is_left_goes_only_where_wood_stands() {
+        // The shape "m-lost" pockets is pocketed by "m-pocket" before it, to
+        // the same depths, band by band from the model.
+        let text = include_str!("../tests/fixtures/project-v12-levels.json");
+        let mut p = crate::project::project_from_file_json(text).unwrap();
+        let at = p.steps.iter().position(|s| s.id == "m-lost").unwrap();
+        let plain = timeline(&p).unwrap();
+        if let Task::Pocket { rest, .. } = &mut p.steps[at].task {
+            *rest = true;
+        }
+        p.validate().unwrap();
+        let t = timeline(&p).unwrap();
+        let (was, now) = (&plain.steps[at], &t.steps[at]);
+        assert!(air_said(was).is_some() && air_said(now).is_none(), "{:?}", now.warnings);
+        assert!(now.errors.is_empty() && now.problems.is_empty(), "{now:?}");
+        let (was, now) = (built(&plain, at).stats.minutes, built(&t, at).stats.minutes);
+        eprintln!("m-lost: {was:.2} min, set to what is left {now:.2} min");
+        assert!(now < was / 4.0, "{now} against {was}");
+        // And the stock comes out the same.
+        assert_eq!(plain.snapshots.last(), t.snapshots.last());
+    }
+
+    #[test]
+    fn rest_is_read_as_false_where_absent_and_written_only_when_set() {
+        let read: Task = serde_json::from_str(
+            r#"{"type":"pocket","depth":2.0,"clearingToolIds":["t"]}"#,
+        )
+        .unwrap();
+        assert!(matches!(read, Task::Pocket { rest: false, .. }));
+        let written = serde_json::to_string(&pocket("p", &["t"], false).task).unwrap();
+        assert!(!written.contains("rest"), "{written}");
+        let written = serde_json::to_string(&pocket("p", &["t"], true).task).unwrap();
+        assert!(written.contains("\"rest\":true"), "{written}");
+        let back: Task = serde_json::from_str(&written).unwrap();
+        assert!(matches!(back, Task::Pocket { rest: true, .. }));
+    }
+
+    #[test]
+    fn a_project_file_with_a_pocket_set_to_what_is_left_reads_back_the_same() {
+        let p = wide_then_fine(true);
+        let text = crate::project::project_to_file_json(&p);
+        assert!(text.contains("\"rest\": true"), "{text}");
+        let back = crate::project::project_from_file_json(&text).unwrap();
+        assert_eq!(back.steps, p.steps);
+        assert_eq!(crate::project::project_to_file_json(&back), text);
     }
 }

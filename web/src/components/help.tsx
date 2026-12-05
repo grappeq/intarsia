@@ -403,6 +403,29 @@ const OFFSET = (
   </Frame>
 );
 
+/** From above, a pocket cleared by a small tool: off, its rings over all of it; on, only the four corners that the larger tool left (marked), where it goes. */
+const POCKET_REST = (
+  <span className="help-pictures">
+    <Frame>
+      <rect className="help-wood" x="0" y="0" width="160" height="90" />
+      <rect className="help-floor" x="20" y="8" width="120" height="60" />
+      <path className="help-path on-wood" d="M24 12H136V64H24ZM32 20H128V56H32ZM40 28H120V48H40ZM48 38H112" />
+      <Word x={80} y={79} onWood>
+        off: the whole pocket
+      </Word>
+    </Frame>
+    <Frame>
+      <rect className="help-wood" x="0" y="0" width="160" height="90" />
+      <rect className="help-floor" x="20" y="8" width="120" height="60" />
+      <path className="help-left" d="M20 8h18a18 18 0 0 0-18 18zM140 8v18a18 18 0 0 0-18-18zM20 68v-18a18 18 0 0 0 18 18zM140 68h-18a18 18 0 0 0 18-18z" />
+      <path className="help-path on-wood" d="M24 24V12H36M124 12H136V24M24 52V64H36M124 64H136V52" />
+      <Word x={80} y={79} onWood>
+        on: the corners left
+      </Word>
+    </Frame>
+  </span>
+);
+
 export const HELP = {
   // Clearances and tabs: keyed as the setup's own fields are.
   safeHeight: { title: "Travel height", text: "How high above the board the tool moves between cuts. Raise it to clear clamps.", picture: TRAVEL },
@@ -441,6 +464,11 @@ export const HELP = {
   facingMargin: { title: "Face beyond the shapes", text: "How far past the box round its shapes the facing reaches, on every side." },
   tipClearance: { title: "Tip clearance", text: "How far out from the edge the V-bit's tip runs. More takes the bit deeper, so it cuts higher up its flutes, and needs more room beside the edge." },
   bevelWidth: { title: "Bevel width", text: "The width of the bevel seen from above." },
+  pocketRest: {
+    title: "Only what is left",
+    text: "The tool goes only where material still stands when the list gets to this step: what the steps above left. Change a step above and it is worked out again. A skin of material a few tenths of a millimetre thin along a wall is not seen; the file says how thin.",
+    picture: POCKET_REST,
+  },
 
   // A V-carve inlay.
   relief: {

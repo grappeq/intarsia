@@ -760,7 +760,16 @@ what is picked, and a drag moves the view.
   for facing: along the longer side of each shape, along X, or along Y. "Start depth"
   begins the clearing below the surface, for a deeper pocket in the floor of another:
   nothing is cut above it, and the wood there must be gone over the shapes. Its file alone
-  is simulated with that wood taken out.
+  is simulated with that wood taken out. "Only what is left" clears just the material the stock
+  still holds over the shapes when the list gets to the pocket, which is what an earlier
+  step left: put a small tool in a pocket of its own after a larger one and tick it, and it
+  goes only into the corners and slots the larger tool could not reach. Without it, a step
+  of its own knows nothing of the steps before it and goes over the whole of its shapes,
+  mostly through air. Where nothing is left the pocket cuts nothing and says so. It sees
+  only whether the material stands or is at the floor: material an earlier step cut partway is
+  cleared over its whole area. It is worked out from the stock at the pocket's place in the list, for its own
+  picture as for the Export, and again whenever a step above it changes. A step above that
+  cannot be made is left out of it, and the pocket says which.
 - **Contour**: takes an end mill or a V-bit along the outlines. *Outside the shapes* keeps the shapes:
   the tool runs round them, and inside their holes. To cut round the outside of a part
   only, add everything inside it to the operation too. *Inside the shapes* cuts them away,
@@ -1195,6 +1204,10 @@ or the drawing is a link; the longer sentence is behind its "?", which can be ta
 - "To cut: the outline and 8 shapes" or "To cut: 3 shapes, 1 partly cut": what is not cut,
   or cut in part; the kinds are on hover. The outline is in it only where it is not cut: where
   it is all there is, "Outline not cut yet". A free outline says nothing.
+- "12.4 of its 14.0 minutes of cutting run where the material is gone already when the list gets
+  here": a step's moves at a feed, most of its time, take nothing from the stock as it
+  stands. It is said from 5 minutes in the air and 60 % of the time at a feed. On a pocket
+  it goes on to say to tick "Only what is left".
 - "Outline held in 4 places": a fact of its own, which is as meant if those are your tabs.
 - "Cut as drawn by "Engrave": up to 1.0 mm": an inlay or an engraving over the part, as you
   drew it. It is no fault and no check.

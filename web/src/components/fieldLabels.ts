@@ -24,6 +24,7 @@ export const FIELD = {
   facingMargin: { label: "Face beyond the shapes", help: "facingMargin" },
   boardMargin: { label: "Board beyond the shapes", help: "boardMargin" },
   clearRound: { label: "Clear round the part", help: "margin" },
+  rest: { label: "Only what is left", help: "pocketRest" },
   tipClearance: { label: "Tip clearance", help: "tipClearance" },
   bevelWidth: { label: "Bevel width", help: "bevelWidth" },
   floorRidge: { label: "Ridges on the floor, at most", help: "floorRidge" },

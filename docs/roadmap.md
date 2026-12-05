@@ -234,6 +234,10 @@ nothing; an agent corrects an entry of a row's log; a shape is offset by a dista
 page and by an agent; a folder an agent gives for its files is kept for the project; a
 facing's tool stops inside the area, on its edge or past it by an amount.
 
+Done of it on 2026-12-05: a pocket set to "Only what is left" clears only the material the
+stock still holds over its shapes when the list gets to it, and a step that runs mostly in
+the air says so.
+
 - **The server corrects an entry of a row's log.** The page and an agent can; the
   server's route only adds one.
 - **An agent and the app's defaults.** An agent sets a step's own setup. The defaults a
@@ -249,12 +253,11 @@ facing's tool stops inside the area, on its edge or past it by an amount.
   build does not say its floor. The agent saw it shallower at a plate's ends than along
   its sides, which the reading of the code does not bear out: to cut again on that part
   first. To do: a depth for the ring, fixed or right through, and its floor in the build.
-- **Clearing what an earlier step left.** A smaller tool goes only where a larger one of
-  the same step did not reach. A step of its own knows nothing of the steps before it: a
-  1 mm tool over a whole part took 468 minutes for some 10 mm² of slots, and 16 minutes
-  as a pocket on the slots alone. That this is the cause was not tried. To do: a step
-  that clears what the stock still holds at its place in the list, or a chosen area; and
-  a warning when the time is far out of proportion to the wood taken.
+- **Clearing what an earlier step left.** Built as a pocket's setting (see the plan,
+  2026-12-05); a 1 mm tool after a 6 mm one took 9.99 minutes and now takes 0.83. Left:
+  the brass job's own time with it, which could not be run here, as its file is not in the
+  repo; and material an earlier step cut partway is not told from material untouched, so it
+  is cleared over its whole area.
 - **A spring pass**, for contours and chamfers: the last pass run again at a feed of its
   own. Today it is a second step with its stepdown changed so that it cuts nothing new.
 

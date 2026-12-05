@@ -70,4 +70,15 @@ describe("the help pictures", () => {
     expect(words("boardMargin")).toEqual(["board"]);
     expect(words("cutOutBorder")).toEqual(["board", "plug"]);
   });
+
+  it("show a pocket cleared whole and a pocket cleared at its corners, for Only what is left", () => {
+    expect(HELP.pocketRest.title).toBe("Only what is left");
+    expect(HELP.pocketRest.text).toContain("material");
+    expect(HELP.pocketRest.text).not.toMatch(/wood/i);
+    const markup = renderToStaticMarkup(<>{HELP.pocketRest.picture}</>);
+    expect(markup.match(/<svg/g)?.length).toBe(2);
+    // The leftover is marked in the second view only: four corners.
+    expect(markup.match(/class="help-left"/g)?.length).toBe(1);
+    expect(markup.match(/M20 8h18|M140 8v18|M20 68v-18|M140 68h-18/g)?.length).toBe(4);
+  });
 });
