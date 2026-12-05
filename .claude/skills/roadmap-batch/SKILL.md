@@ -1,0 +1,125 @@
+---
+name: roadmap-batch
+description: Take items from docs/roadmap.md through to main - pick them with the owner, build each in a session of its own, merge the sessions into main one at a time with every suite run on the merged tree, then bring the roadmap up to date and report. Use this whenever the owner asks what to pick from the roadmap next, asks to spawn sessions or subsessions for roadmap items or features, asks to merge the sessions or branches into main, or asks to tidy the roadmap after work has landed, even if they name only one of these steps.
+---
+
+# A batch of roadmap items, from picking to main
+
+This session is the one that orchestrates. It builds nothing itself: each item is built in
+a session of its own, and this session picks, briefs, answers questions between sessions,
+merges, and reports. The owner may ask for one stage only; start at that stage.
+
+CLAUDE.md's rules for every change (tests, a tester and a reviewer, mending) hold for each
+session and for anything this session changes itself.
+
+## 1. Pick
+
+Read `docs/roadmap.md` whole. Offer a short list, not the whole file:
+
+- what is ready to build and worth most, with one line of why for each;
+- what waits on the owner's decision, as a question, since nothing can start on it;
+- which of the picks can run at the same time.
+
+Two items can run at the same time when they do not change the same files and neither
+needs the other's result. When one builds on another (a second change to tabs, say), start
+it after the first is on main, or give it to the session that built the first, which has
+the context.
+
+The owner chooses. Do not start sessions on a guess.
+
+## 2. Start one session per item
+
+Each session gets its own worktree. Its brief says:
+
+- **The item**, in the roadmap's words, and what done looks like.
+- **Where it lives**: the crates, the page's files, the agent commands it will likely touch.
+- **The commit to start from**: main's tip by its hash. A worktree does not start from
+  main unless told, and a session on an old commit rebuilds what is already there.
+- **A mockup first, for anything that changes the screen**: publish it as an Artifact and
+  wait for the owner's look before building. Ask the owner once whether sessions should
+  wait for them; they have said yes before.
+- **Version numbers it may claim** (see below).
+- **Not to push to main.** It commits on its own branch and reports the branch and what
+  it left undone or unverified. Its push would be refused anyway, and merging here is
+  what lets the suites run on the merged tree.
+
+### Version numbers
+
+Two sessions that each raise the project file's `formatVersion` (or the tool library's
+version) will both take the next number. Before starting sessions, read the current
+numbers on main and give each session that may need one its own, in the order the merges
+are planned. Tell a session when the order changes. A session that turns out not to need
+its number says so, and the next ones move down only if they have not yet been merged.
+
+## 3. While they run
+
+- Pass the owner's words on a mockup to its session as they said them.
+- When a session asks something another session's work answers, answer from that work.
+- A note from a session is its report, not proof. Read the diff before saying it is done.
+- Do not start a session that builds on one still running.
+
+## 4. Merge into main, one at a time
+
+Only when the owner has asked for the merge. One at a time, because each merge changes
+what the next one meets, and a failure is then one branch's.
+
+Order: removals and small changes first, the largest last, and a branch before one that
+builds on it.
+
+For each branch:
+
+1. **Merge** main's tip with the branch, in this worktree.
+2. **Conflicts.** Nearly all are two branches adding at the same place (a section of
+   `docs/design/plan.md`, a line of `docs/formats.md`, the roadmap): keep both.
+   - A long description on one line, as in `web/src/agent/commands.ts` and
+     `mcp/src/commands.json`: split each side at the ends of its clauses onto lines of
+     their own, run `git merge-file`, and join the lines again. Both files must end the
+     same.
+   - One branch deleted a file the other changed: the deletion stands when it was the
+     point of that branch. Carry what the other branch needed from the file to where it
+     now belongs, or drop it and say so.
+3. **Look for what git does not see.** A branch can use what an earlier merge took away,
+   with no conflict: after a removal, search the merged tree for the removed names in the
+   code, the tests and the docs.
+4. **Run all three suites on the merged tree**: `cargo test`, `npm test` in `web/`,
+   `npm test` at the root for `mcp/`. Note the counts. A failure is mended here, with a
+   test, or goes back to the branch's session.
+5. **Commit and push to main**, with a message in the repository's way: plain sentences
+   that say what is now true. No attribution lines.
+6. Go on to the next branch from the new tip.
+
+What this session changes while merging is a change like any other: say it in the report.
+
+## 5. Bring the roadmap up to date
+
+When all are merged, edit `docs/roadmap.md`:
+
+- Take out what was built. The roadmap holds what is open; git holds what was done.
+- Put in what each session left: what it did not build, what it could not measure, what
+  it saw only in tests.
+- Keep the file sorted by what an item waits for: **to try** (built, not yet seen on the
+  machine or in the real programs), **to decide** (waits for the owner's word),
+  **to build** (by area), **known limits** (looked at and left, with the reason),
+  **further out**.
+- A recorded limit that is not planned is not an item to build. Keep the conditions and
+  dates an item carried; shortening is where they get lost.
+
+Then one reviewer on a cheaper model, given the old file and the new: is any open item
+lost, and does any line say more than the old file or the sessions' reports support?
+Mend what it finds. No tester is needed when only documentation changed.
+
+## 6. Report
+
+Plain words, short lists, no wall of text:
+
+- **What went into main**: a table of order, work, and main's commit after it.
+- **The suites**: the counts after the last code merge.
+- **What changed while merging**: conflicts and how each was settled, anything cut or
+  carried over.
+- **Versions now**: the project file's and the tool library's, and what raised them.
+- **The roadmap**: its sections, and what the reviewer found and what was mended.
+- **Not verified**: what no one opened in the browser, what was not measured, what was
+  not tried on the machine. This part matters most to the owner, who cuts real material
+  with the result.
+
+Then offer to archive the finished sessions, and do it only on the owner's yes.
