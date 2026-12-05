@@ -688,6 +688,11 @@ impl PocketPreview {
     }
 }
 
+/// To a hundredth.
+fn hundredths(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0 + 0.0
+}
+
 /// A tool path as nine numbers per straight piece.
 fn path_of(segments: &[inlay_core::gcode::Segment]) -> Vec<f32> {
     let mut out = Vec::with_capacity(segments.len() * 9);
@@ -754,7 +759,7 @@ impl StockTimeline {
             .steps
             .iter()
             .map(|step| {
-                serde_json::json!({
+                let mut went = serde_json::json!({
                     "stepId": step.step_id,
                     "byHand": step.by_hand,
                     "file": step.file,
@@ -771,7 +776,17 @@ impl StockTimeline {
                         .as_deref()
                         .and_then(|part| part.as_ref().ok())
                         .map(|built| &built.stats),
-                })
+                });
+                // Only for a step whose stretch was run on the stock: not one
+                // done by hand, suppressed or not made.
+                if let (Some(feed), Some(air)) = (step.feed_minutes, step.air_minutes) {
+                    went["feedMinutes"] = serde_json::json!(hundredths(feed));
+                    went["airMinutes"] = serde_json::json!(hundredths(air));
+                }
+                if !step.rest_without.is_empty() {
+                    went["restWithout"] = serde_json::json!(step.rest_without);
+                }
+                went
             })
             .collect();
         serde_json::json!({
@@ -962,6 +977,20 @@ fn preview_part_now(
         "plug" => build::Part::Plug,
         other => return Err(JsError::new(&format!("Unknown part \"{other}\"."))),
     };
+    // A pocket that clears only what is left is the file the list made for
+    // it, on the stock as it stands at its place: the stock is taken through
+    // the list for it, from what is kept. By itself it is simulated on a
+    // fresh board with what the steps before cut to its floor taken out.
+    if part == build::Part::Pocket {
+        let listed = TIMELINE.with(|kept| inlay_core::timeline::listed_part(&project, step_id, &mut kept.borrow_mut()));
+        if let Some(built) = listed {
+            return built
+                .map(|built| PocketPreview {
+                    preview: Rc::new(build::preview_built(built)),
+                })
+                .map_err(reasons);
+        }
+    }
     // A facing that takes the wood above the surface from the list starts
     // where that wood stands on the stock, as its part of the stock's file
     // does: the stock is taken through the list for it, from what is kept.
@@ -1305,6 +1334,54 @@ mod tests {
             serde_json::from_str(&stock_timeline_now(&project).ok().unwrap().info()).unwrap();
         assert_eq!(timeline["parts"][0]["checks"][0].as_str(), Some(said));
         assert_eq!(timeline["steps"][0]["warnings"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn how_long_a_step_cut_in_the_air_and_what_a_rest_pocket_was_without_reach_the_page() {
+        use inlay_core::tools::{CuttingSettings, Material, Tool, ToolKind};
+        let tool = |id: &str, diameter: f64, stepover: f64| Tool {
+            id: id.into(),
+            flute_length: Some(22.0),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 600.0, 90.0, 0.5, stepover)],
+            ..Tool::new(id, ToolKind::FlatEnd, diameter)
+        };
+        let pocket = |id: &str, tools: &[&str], rest: bool| {
+            serde_json::json!({"id": id, "name": id, "material": "hardwood", "regionIds": [0],
+                "task": {"type": "pocket", "depth": 2, "clearingToolIds": tools, "rest": rest}})
+        };
+        // A step that cannot be made, a wide pocket, a suppressed one, and a
+        // fine one that clears only what is left.
+        let mut hidden = pocket("hidden", &["wide"], false);
+        hidden["suppressed"] = serde_json::json!(true);
+        let project = serde_json::json!({
+            "id": "p", "name": "n",
+            "design": {"sourceName": "", "width": 60, "height": 40,
+                "regions": [{"id": 0, "outer": [[5, 5], [35, 5], [35, 25], [5, 25]], "holes": []}]},
+            "tools": [tool("wide", 6.0, 2.4), tool("fine", 1.0, 0.4)],
+            "steps": [pocket("bad", &["none"], false), pocket("wide", &["wide"], false), hidden, pocket("fine", &["fine"], true)],
+        })
+        .to_string();
+        let info: serde_json::Value = serde_json::from_str(&stock_timeline_now(&project).ok().unwrap().info()).unwrap();
+        let steps = &info["steps"];
+        // Not made, and suppressed: neither is there.
+        for k in [0, 2] {
+            assert!(steps[k].get("feedMinutes").is_none() && steps[k].get("airMinutes").is_none(), "{}", steps[k]);
+        }
+        for k in [1, 3] {
+            let (feed, air) = (steps[k]["feedMinutes"].as_f64().unwrap(), steps[k]["airMinutes"].as_f64().unwrap());
+            assert!(feed > 0.0 && air < feed, "{}", steps[k]);
+            // To a hundredth.
+            assert_eq!((feed * 100.0).round() / 100.0, feed);
+            assert_eq!((air * 100.0).round() / 100.0, air);
+        }
+        assert_eq!(steps[3]["restWithout"], serde_json::json!(["bad"]));
+        assert!(steps[1].get("restWithout").is_none());
+        // Its own preview is the file the list made, on the stock as the
+        // wide pocket left it: the stock at its place is known.
+        let preview: serde_json::Value = serde_json::from_str(&preview_part_now(&project, "fine", "pocket").ok().unwrap().info()).unwrap();
+        let said = preview["built"]["warnings"].as_array().unwrap();
+        assert!(!said.iter().any(|w| w.as_str().unwrap().contains("not known here")), "{said:?}");
+        assert!(preview["built"]["stats"]["minutes"].as_f64().unwrap() < 2.0, "{}", preview["built"]["stats"]);
     }
 
     #[test]

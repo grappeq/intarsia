@@ -15,7 +15,9 @@ use crate::geom::offset::{close, offset, open, stroke, total_area};
 use crate::geom::{distance, point_segment_distance, Point, Region};
 use crate::ops::chamfer::{self, EdgeBit, EdgePlan, EdgeSpec};
 use crate::ops::pass_count;
-use crate::ops::clear::{centres, clear_centres, finish_walls, raster_centres, ClearParams};
+use crate::ops::clear::{
+    centres, clear_centres, finish_wall_pieces, finish_walls, raster_centres, tracks_within, ClearParams,
+};
 use crate::ops::profile::{
     follow, follow_depths, follow_line, follow_with, profile, profile_with, Placed, ProfileError,
     ProfileParams, ProfileReport, Tabs,
@@ -331,6 +333,20 @@ pub fn build_with(
     part: Part,
     standing: Option<f64>,
 ) -> Result<Built, Vec<String>> {
+    build_on(project, step_id, part, standing, None)
+}
+
+/// As [`build_with`], for a pocket that clears only what is left: `stock` is
+/// the stock as it stands when the list gets to the step, on the grid the
+/// list is taken through on. Without it, such a pocket clears the whole of
+/// its shapes, and says the stock is not known.
+pub fn build_on(
+    project: &Project,
+    step_id: &str,
+    part: Part,
+    standing: Option<f64>,
+    stock: Option<&HeightMap>,
+) -> Result<Built, Vec<String>> {
     progress::report(Stage::Paths, 0, 0);
     let machine = &project.machine;
     let step = project
@@ -624,6 +640,7 @@ pub fn build_with(
         before,
         warnings,
         notes: Vec::new(),
+        stock,
     };
     if !ctx.material.is_built_in() {
         ctx.before.push(format!(
@@ -1253,6 +1270,9 @@ struct Context<'a> {
     warnings: Vec<String>,
     /// What it does as asked, worth knowing.
     notes: Vec<String>,
+    /// The stock as it stands when the list gets to the step, for a pocket
+    /// that clears only what is left. None where it is not known.
+    stock: Option<&'a HeightMap>,
 }
 
 /// The moves that cut one part, and the tools they use.
@@ -3353,6 +3373,7 @@ impl<'a> Context<'a> {
             already,
             start: self.start,
             depth: self.depth,
+            finish_near: None,
         };
         let (mut cleared, tools) =
             self.clear_levels(path, vec![level], end_mills, number, what, vbit_follows);
@@ -3474,7 +3495,7 @@ impl<'a> Context<'a> {
             *number += 1;
         }
         if let Some((tool, cutting)) = finisher {
-            for level in levels.iter_mut().filter(|l| !l.walls.is_empty()) {
+            for level in levels.iter_mut().filter(|l| !l.walls.is_empty() || !l.pieces.is_empty()) {
                 // It keeps its number if it has been in the spindle before.
                 if loaded != Some(tool.id.as_str()) {
                     let known = tools
@@ -3492,17 +3513,15 @@ impl<'a> Context<'a> {
                     path.start_tool(its, cutting.rpm);
                     loaded = Some(&tool.id);
                 }
-                let held = finish_walls(
-                    path,
-                    &level.walls,
-                    &level.wanted,
-                    &ClearParams {
-                        start: level.start,
-                        ..clear_params(tool, cutting, level.depth, ramp)
-                    },
-                    setup.finish_allowance,
-                );
-                if let Some(step) = held {
+                let params = ClearParams {
+                    start: level.start,
+                    ..clear_params(tool, cutting, level.depth, ramp)
+                };
+                let whole = (!level.walls.is_empty())
+                    .then(|| finish_walls(path, &level.walls, &level.wanted, &params, setup.finish_allowance))
+                    .flatten();
+                let pieces = finish_wall_pieces(path, &level.pieces, &params, setup.finish_allowance);
+                if let Some(step) = whole.or(pieces) {
                     let note = held_finish(tool, setup.finish_allowance, step);
                     if !self.notes.contains(&note) {
                         self.notes.push(note);
@@ -3535,6 +3554,10 @@ struct Level<'r> {
     start: f64,
     /// How deep its floor is, mm.
     depth: f64,
+    /// Where the walls are to be finished, for a pocket that clears only
+    /// what is left: near the wood left, where this step roughs. Elsewhere an
+    /// earlier step finished them. None for all of them.
+    finish_near: Option<Vec<Region>>,
 }
 
 /// The levels as the end mills clear them, with `finisher` to finish the
@@ -3582,8 +3605,10 @@ struct Clearing<'r> {
     waste: Vec<Region>,
     /// Where the finishing tool's centre goes round the area.
     tracks: Vec<Region>,
-    /// Those of the tracks that follow a wall.
+    /// Those of the tracks that follow a wall, whole rings.
     walls: Vec<Region>,
+    /// And stretches of them, as open lines, where only those are finished.
+    pieces: Vec<Vec<Point>>,
     seeded: bool,
     cleared: Vec<Region>,
     start: f64,
@@ -3613,6 +3638,11 @@ impl<'r> Clearing<'r> {
                     .collect()
             }
             None => tracks.clone(),
+        };
+        // Only near the wood left, where that is said.
+        let (walls, pieces) = match &level.finish_near {
+            Some(near) => tracks_within(&walls, near),
+            None => (walls, Vec::new()),
         };
         let area = match finisher {
             Some(tool) if !tracks.is_empty() => {
@@ -3645,6 +3675,7 @@ impl<'r> Clearing<'r> {
             waste,
             tracks,
             walls,
+            pieces,
             seeded: !level.already.is_empty(),
             cleared: level.already,
             start: level.start,
@@ -3652,6 +3683,10 @@ impl<'r> Clearing<'r> {
         }
     }
 }
+
+/// How far beyond the reach of the widest tool from the wood left a pocket
+/// that clears only what is left still finishes its walls, mm.
+const FINISH_NEAR_MARGIN: f64 = 0.5;
 
 /// How far inside the part of an area that matters a track has to come to
 /// count as following one of its walls, mm.
@@ -5123,10 +5158,41 @@ fn vcarve_plug_cut(
     })
 }
 
+/// What a pocket that clears only what is left says when the stock at its
+/// place in the list is not given to the build.
+pub const REST_NOT_KNOWN: &str =
+    "The stock as it stands at this step's place in the list is not known here, so the whole of its shapes is cleared.";
+
+/// What it says of the wood it does not see, where an earlier step cut: what
+/// is thinner than two cells of the stock's grid of `cell` mm.
+pub fn rest_thin(cell: f64) -> String {
+    format!(
+        "Material thinner than {} mm along a wall an earlier step cut is not seen, and is left.",
+        num(2.0 * cell)
+    )
+}
+
+/// What it says when an earlier step took everything already, on a grid of
+/// `cell` mm.
+pub fn rest_nothing_left(cell: f64) -> String {
+    format!(
+        "Nothing of its shapes is left to clear when the list gets here, so it cuts nothing. {}",
+        rest_thin(cell)
+    )
+}
+
 /// A plain pocket: the shapes cleared to a flat floor with one end mill, or
 /// with several in order. Inside corners are left rounded to the smallest.
 /// Band by band, each from its start to its depth: the shallowest first,
 /// those right through the stock last.
+///
+/// One that clears only what is left, given the stock as it stands at its
+/// place in the list, sends the tools only where wood stands above each
+/// band's floor (see [`crate::ops::rest`]), as a smaller tool goes only where
+/// a larger one of the same pocket did not, and starts each band no higher
+/// than the highest wood over it. Where an earlier step cut some of it to
+/// the floor, the walls are not finished: that step finished its own, and
+/// what is left is cleared to the walls.
 fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Option<Cut> {
     if tool_ids.is_empty() {
         ctx.errors
@@ -5233,16 +5299,83 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
     // The smallest goes last into the corners.
     open_edges_warning(ctx, bands, smallest, &vec![smallest.diameter / 2.0; bands.len()]);
 
+    // Only what is left: of each band, what an earlier step cut down to its
+    // floor already, and from how deep wood stands.
+    let rest = matches!(ctx.step.task, Task::Pocket { rest: true, .. });
+    let mut owned: Vec<Band> = bands.to_vec();
+    let mut already: Vec<Vec<Region>> = vec![Vec::new(); bands.len()];
+    let mut finish_near: Vec<Option<Vec<Region>>> = vec![None; bands.len()];
+    // Of each band started lower down, where its tools go and how deep.
+    let mut raised: Vec<(Vec<Region>, f64)> = Vec::new();
+    if rest {
+        match ctx.stock {
+            None => ctx.warnings.push(REST_NOT_KNOWN.into()),
+            Some(stock) => {
+                let mut nothing_left = true;
+                // Where a tool of it roughs, it leaves the allowance on the
+                // walls, which the finishing pass then takes: within the
+                // widest tool's width of the wood left. Elsewhere an earlier
+                // step cut the walls, and they are not gone over again.
+                let widest = end_mills.iter().map(|(t, _)| t.diameter).fold(0.0, f64::max);
+                for ((band, already), near) in owned.iter_mut().zip(&mut already).zip(&mut finish_near) {
+                    let found = crate::ops::rest::left_over(stock, &band.regions, band.depth);
+                    if found.left.is_empty() {
+                        *already = band.regions.clone();
+                        *near = Some(Vec::new());
+                        continue;
+                    }
+                    nothing_left = false;
+                    // The passes above the highest wood left would go
+                    // through air: it starts on that wood. Of the wood any
+                    // tool of it can reach: the smallest reaches wherever
+                    // the others do, and what stands in corners no tool
+                    // reaches is never cut.
+                    let reach = open(&band.regions, smallest.diameter / 2.0);
+                    if !found.gone.is_empty() {
+                        // Of the wood left, what a tool of it reaches by more
+                        // than the grid's rounding: not what stands in
+                        // corners no tool of it gets into.
+                        let reached: Vec<Region> = offset(&reach, -2.0 * stock.cell)
+                            .iter()
+                            .flat_map(|r| intersection(r, &found.left))
+                            .collect();
+                        *near = Some(offset(&reached, widest + FINISH_NEAR_MARGIN));
+                    }
+                    if let Some(top) = crate::ops::rest::highest(stock, &reach) {
+                        // Never on the floor itself: what is left there
+                        // stands where no tool reaches.
+                        let below = ((-top * 100.0).floor() / 100.0).min(band.depth - 0.05);
+                        if below > band.start {
+                            band.start = below;
+                            raised.push((reach.clone(), below));
+                        }
+                    }
+                    *already = found.gone;
+                }
+                if nothing_left {
+                    ctx.warnings.push(rest_nothing_left(stock.cell));
+                } else if already.iter().any(|a| !a.is_empty()) {
+                    ctx.notes.push(rest_thin(stock.cell));
+                }
+            }
+        }
+    }
+    let given = bands;
+    let bands: &[Band] = &owned;
+
     let mut number = ctx.project.machine.first_tool;
     let mut path = ctx.path();
     let levels = bands
         .iter()
-        .map(|band| Level {
+        .zip(&already)
+        .zip(finish_near)
+        .map(|((band, already), finish_near)| Level {
             area: &band.regions,
             matters: None,
-            already: Vec::new(),
+            already: already.clone(),
             start: band.start,
             depth: band.depth,
+            finish_near,
         })
         .collect();
     let (cleared, tools) = ctx.clear_levels(
@@ -5277,15 +5410,36 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
     // Over the shapes of each band, down to where it starts, and a little
     // over for the grid the simulation runs on: not where a band before in
     // the step clears it down to there itself.
-    let gone = (0..bands.len())
-        .filter(|&i| bands[i].start > 0.0)
-        .map(|i| (uncovered(bands, i, true), bands[i].start))
+    let gone = (0..given.len())
+        .filter(|&i| given[i].start > 0.0)
+        .map(|i| (uncovered(given, i, true), given[i].start))
         .filter(|(over, _)| !over.is_empty())
         .map(|(over, start)| Gone::over(&offset(&over, 0.2), start))
+        // For a pocket that clears only what is left, started on the highest
+        // wood left: down to there where its tools go, and no further, so
+        // that what stands in corners they do not reach stands in its file
+        // run by itself.
+        .chain(raised.iter().map(|(reach, start)| Gone::over(reach, *start)))
+        // And what an earlier step cut to the floor: its file run by itself
+        // shows that cut too.
+        .chain(
+            bands
+                .iter()
+                .zip(&already)
+                .filter(|(_, already)| !already.is_empty())
+                .map(|(band, already)| Gone::over(already, band.depth)),
+        )
         .reduce(Gone::and);
+    // Nothing it can reach is left: no tool is loaded, and the file has no
+    // moves.
+    let moves = if rest && tools.is_empty() {
+        Vec::new()
+    } else {
+        path.finish()
+    };
     Some(Cut {
         tools,
-        moves: path.finish(),
+        moves,
         cuttable: outlines(&cleared),
         pocket: cleared,
         through: past,
@@ -7516,8 +7670,12 @@ pub fn join(
                     match (loaded, at) {
                         (Some((have, have_rpm)), Some(from)) if have == number && rpm > 0 => {
                             // The same tool again: it stays in, still turning.
-                            if matches!(moves.last(), Some(Move::SpindleOff)) {
-                                moves.pop();
+                            // The comment of a part with no moves between
+                            // stays where it is.
+                            if let Some(off) = moves.iter().rposition(|m| !matches!(m, Move::Comment { .. })) {
+                                if matches!(moves[off], Move::SpindleOff) {
+                                    moves.remove(off);
+                                }
                             }
                             moves.extend(marker.take());
                             if rpm != have_rpm {
@@ -7564,6 +7722,9 @@ pub fn join(
             }
             i += 1;
         }
+        // A part with no moves, as a pocket that finds nothing left to
+        // clear: its comment still says where it stands.
+        moves.extend(marker.take());
     }
 
     let names: Vec<&str> = parts.iter().map(|(name, _)| *name).collect();
@@ -7733,6 +7894,14 @@ pub fn preview_combined(project: &Project, step_ids: &[String]) -> Result<Previe
 }
 
 /// Simulates a built file on its board.
+/// A file already built, simulated by itself on a fresh board with what it
+/// expects to be gone taken out, as [`preview`] simulates the files it
+/// builds: for a file the list of steps built, such as that of a pocket that
+/// clears only what is left.
+pub fn preview_built(built: Built) -> Preview {
+    simulated(built)
+}
+
 fn simulated(built: Built) -> Preview {
     let Stock {
         width,
@@ -10307,6 +10476,7 @@ pub(crate) mod tests {
             direction: PassDirection::Longer,
             depth: 2.5,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         let mut row = p.tools[0].cutting[0].clone();
         row.profile = Some(key.into());
@@ -10396,6 +10566,7 @@ pub(crate) mod tests {
             direction: PassDirection::Longer,
             depth: 2.5,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         let aluminum = Material::new("aluminum");
         p.base.material = aluminum.clone();
@@ -10433,6 +10604,7 @@ pub(crate) mod tests {
             depth: 2.5,
             start_depth: 0.0,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         op.steps[0].material = Material::SOFTWOOD;
         assert!(build(&op, "j", Part::Pocket).is_ok());
@@ -10484,6 +10656,7 @@ pub(crate) mod tests {
             direction: PassDirection::Longer,
             depth: 2.5,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         let preview = preview(&p, "j", Part::Pocket).unwrap();
         assert_eq!(preview.problems, []);
@@ -11078,6 +11251,7 @@ pub(crate) mod tests {
                     direction: PassDirection::Longer,
                     depth: 2.0,
                     clearing_tool_ids: vec!["t-endmill".into()],
+                    rest: false,
                 }),
                 vec![[8.0, 15.0], [32.0, 15.0]],
                 ids,
@@ -11228,6 +11402,7 @@ pub(crate) mod tests {
                 pattern: Pattern::Offset,
                 direction: PassDirection::Longer,
                 clearing_tool_ids: vec!["t-endmill".into()],
+                rest: false,
             });
             p.base.thickness = 8.0;
             p
@@ -11539,6 +11714,7 @@ pub(crate) mod tests {
                 direction: PassDirection::Longer,
                 depth,
                 clearing_tool_ids: vec!["t-endmill".into()],
+                rest: false,
             });
             p.base.thickness = 0.8;
             p
@@ -12878,13 +13054,44 @@ pub(crate) mod tests {
     }
 
     /// A pocket in the rectangle, a contour round it and a chamfer on it.
-    fn three_ops() -> Project {
+    #[test]
+    fn a_part_with_no_moves_first_between_or_last_leaves_the_tool_in_and_turning() {
+        // As a pocket that finds nothing left to clear: no tool, no moves.
+        let p = three_ops();
+        let full = build(&p, &p.steps[0].id, Part::Pocket).unwrap();
+        let mut empty = full.clone();
+        empty.program.moves.clear();
+        empty.program.tools.clear();
+        let parts = [("E1", &empty), ("A", &full), ("E2", &empty), ("B", &full), ("E3", &empty)];
+        let joined = join(&p, &parts, 0, "pockets").unwrap().built;
+        let gcode = &joined.gcode;
+        assert_eq!(gcode.matches("M6 ").count(), 1, "{gcode}");
+        assert_eq!(gcode.lines().filter(|l| l.ends_with(" M3")).count(), 1, "{gcode}");
+        assert_eq!(gcode.matches("M5").count(), 1, "{gcode}");
+        assert_eq!(carvera::lint(gcode), Vec::<String>::new());
+        // Every part says where it stands, in order.
+        let at: Vec<usize> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| gcode.find(&marker_text(i, name)).unwrap_or_else(|| panic!("{name}: {gcode}")))
+            .collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+        // The spindle stops after the last cut, not before the second.
+        let stop = gcode.find("M5").unwrap();
+        assert!(stop > at[3], "{gcode}");
+        // The moves are the two parts' own.
+        let cuts = |b: &Built| b.program.moves.iter().filter(|m| matches!(m, Move::Feed { .. })).count();
+        assert_eq!(cuts(&joined), 2 * cuts(&full));
+    }
+
+    pub(crate) fn three_ops() -> Project {
         let mut p = op_project(Task::Pocket {
             start_depth: 0.0,
             pattern: Pattern::Offset,
             direction: PassDirection::Longer,
             depth: 2.0,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         p.base.thickness = 6.0;
         p.steps[0].name = "Recess".into();
@@ -13145,6 +13352,7 @@ pub(crate) mod tests {
             direction: PassDirection::Longer,
             depth: 2.5,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         p.steps[0].region_ids = vec![0, 1];
         let rings = preview(&p, "j", Part::Pocket).unwrap();
@@ -13185,6 +13393,7 @@ pub(crate) mod tests {
                 direction,
                 depth: 2.5,
                 clearing_tool_ids: vec!["t-endmill".into()],
+                rest: false,
             });
             let preview = preview(&p, "j", Part::Pocket).unwrap();
             assert_eq!(preview.problems, []);
@@ -13226,6 +13435,7 @@ pub(crate) mod tests {
             direction: PassDirection::Y,
             depth: 2.5,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         });
         let text = crate::project::project_to_file_json(&p);
         assert!(text.contains("\"direction\": \"y\""));
@@ -14225,6 +14435,7 @@ pub(crate) mod tests {
             pattern: Pattern::Offset,
             direction: PassDirection::Longer,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         };
         p.steps.insert(0, pocket);
         let both = preview_combined(&p, &["pocket".into(), "j".into()]).unwrap();
@@ -14618,6 +14829,7 @@ pub(crate) mod tests {
             pattern,
             direction,
             clearing_tool_ids: tools.iter().map(|t| t.to_string()).collect(),
+            rest: false,
         }
     }
 
@@ -17749,6 +17961,7 @@ pub(crate) mod tests {
                 pattern: Pattern::Offset,
                 direction: PassDirection::Longer,
                 clearing_tool_ids: tools.iter().map(|t| t.to_string()).collect(),
+                rest: false,
             },
         )
     }
@@ -18463,6 +18676,7 @@ pub(crate) mod tests {
             already: Vec::new(),
             start,
             depth,
+            finish_near: None,
         };
         let outer: &'static [Region] = Box::leak(outer.into_boxed_slice());
         let slot: &'static [Region] = Box::leak(slot.into_boxed_slice());
@@ -19909,6 +20123,7 @@ pub(crate) mod tests {
                     pattern: Pattern::Offset,
                     direction: PassDirection::Longer,
                     clearing_tool_ids: vec!["t-bite".into()],
+                    rest: false,
                 },
             };
             let built = build(&p, "j", Part::Pocket).unwrap_or_else(|e| panic!("{}: {e:?}", self.name));

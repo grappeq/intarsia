@@ -81,6 +81,7 @@ import { BitCut } from "./BitCut";
 import { ToolSelect } from "./ToolSelect";
 import { ToolShape } from "./ToolShape";
 import { HelpTip } from "./HelpTip";
+import { restPatch } from "../model/restMarks";
 import { TabsSection } from "./TabPlaces";
 import { withTabsWay, type TabsWay } from "../state/tabPlaces";
 import type { HelpTopic } from "./help";
@@ -744,6 +745,15 @@ function OpEditor({ step }: { step: Step }) {
                 </p>
               )}
               {inlay.type === "pocket" && (
+                <div className="check-row">
+                  <label className="check">
+                    <input type="checkbox" checked={inlay.rest === true} onChange={(e) => setInlay(restPatch(e.target.checked))} />
+                    {FIELD.rest.label}
+                  </label>
+                  <HelpTip topic={FIELD.rest.help} />
+                </div>
+              )}
+              {inlay.type === "pocket" && (
                 <PatternField value={inlay.pattern} walls onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
               )}
               {/* A model's shapes are shapes of the drawing: tabs are placed on them as on drawn ones. */}
@@ -770,6 +780,13 @@ function OpEditor({ step }: { step: Step }) {
                 <StartDepthField value={inlay.startDepth} help="pocketStart" onChange={(startDepth) => setInlay({ startDepth })} />
               </div>
               <StartDepthNote start={inlay.startDepth} end={inlay.depth} what="pocket" />
+              <div className="check-row">
+                <label className="check">
+                  <input type="checkbox" checked={inlay.rest === true} onChange={(e) => setInlay(restPatch(e.target.checked))} />
+                  {FIELD.rest.label}
+                </label>
+                <HelpTip topic={FIELD.rest.help} />
+              </div>
               <PatternField
                 value={inlay.pattern}
                 walls

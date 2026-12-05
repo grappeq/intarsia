@@ -15,6 +15,7 @@ import { partName } from "./OutputPanel";
 import { aboutTime, fileChecks, formatMinutes } from "./fileStatus";
 import { ProgressLine, Spinner, useTask } from "./Progress";
 import { useWorkOut } from "./Timeline";
+import { rowMarks, type RowMark } from "../model/restMarks";
 
 /** Something a file can cut: an entry of the list on the stock, or an inlay's plug or inserts on a board of their own. */
 interface Cut {
@@ -32,6 +33,8 @@ interface Cut {
   warnings: string[];
   /** How many problems the simulation found in it. */
   problems: number;
+  /** What is to be said of it beside its time: the air it cuts, what it was worked out without. */
+  marks?: RowMark[];
   /** The point of the list the stock is shown at after it. */
   at?: number;
 }
@@ -94,6 +97,7 @@ export function rowsOf(result: StockTimeline, steps: Step[]): Row[] {
       errors: step.errors,
       warnings: step.warnings,
       problems: step.problems.length,
+      marks: rowMarks(step, steps),
       at: index + 1,
     });
   });
@@ -264,6 +268,11 @@ export function ExportList() {
           </span>
         )}
         <span className="export-time">{row.stats ? short(row.stats.minutes) : ""}</span>
+        {(row.marks ?? []).map((mark) => (
+          <span className="mark warn" key={mark.text} title={mark.title}>
+            {mark.text}
+          </span>
+        ))}
         {at !== undefined && (
           <button className="link export-show" onClick={() => show(at)} title="Show the stock after this step in 3D" aria-label={`Show the stock after "${row.name}" in 3D`}>
             3D

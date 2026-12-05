@@ -473,6 +473,33 @@ pub fn simulate_segments(
     tools: &HashMap<u32, Tool>,
     thickness: f64,
 ) -> Vec<SimProblem> {
+    simulate_segments_timed(map, segments, tools, thickness).0
+}
+
+/// How long a stretch of moves cut, and how much of that went through air.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Feeding {
+    /// Minutes of moves at a feed, whatever they cut: their length over
+    /// their feed. Rapids are not counted.
+    pub minutes: f64,
+    /// Of those, the minutes of moves that took nothing off the block: the
+    /// wood they go through is gone already.
+    pub air: f64,
+}
+
+/// As [`simulate_segments`], with how long its moves at a feed ran and how
+/// much of that removed nothing.
+///
+/// A move counts whole: one that takes anything off, a single cell's worth
+/// at one end of a long stretch of air, counts wholly as cutting. So the air
+/// is never more than it is, and may be less.
+pub fn simulate_segments_timed(
+    map: &mut HeightMap,
+    segments: &[Segment],
+    tools: &HashMap<u32, Tool>,
+    thickness: f64,
+) -> (Vec<SimProblem>, Feeding) {
+    let mut feeding = Feeding::default();
     let mut problems: Vec<SimProblem> = Vec::new();
     // One report per line and kind is enough to find the cause.
     let mut report = |line: u32, message: String| {
@@ -540,8 +567,15 @@ pub fn simulate_segments(
         if rapid && removed {
             report(line, "a rapid move goes through the stock".into());
         }
+        if !rapid && segment.feed > 0.0 {
+            let minutes = segment.length() / segment.feed;
+            feeding.minutes += minutes;
+            if !removed {
+                feeding.air += minutes;
+            }
+        }
     }
-    problems
+    (problems, feeding)
 }
 
 /// Wood no thicker than this over the stock's bottom, mm, is cut right

@@ -2236,6 +2236,13 @@ pub enum Task {
         /// those before it left.
         #[serde(default)]
         clearing_tool_ids: Vec<String>,
+        /// Clears only what the stock still holds over its shapes, down to
+        /// its depth, when the list gets to it: where an earlier step cut
+        /// down to the floor already, the tools do not go. On the page,
+        /// "Only what is left". An app that does not know it clears the
+        /// whole pocket, which takes the same wood.
+        #[serde(default, skip_serializing_if = "is_false")]
+        rest: bool,
     },
     /// A plain operation: an area milled flat. Without shapes the area is
     /// the whole stock; with shapes, the rectangle around them grown by
@@ -3670,6 +3677,7 @@ pub(crate) mod tests {
                 direction: PassDirection::Longer,
                 depth: 2.0,
                 clearing_tool_ids: vec!["t-endmill".into()],
+                rest: false,
             },
         );
         op(
@@ -4447,6 +4455,7 @@ pub(crate) mod tests {
             pattern: Pattern::Offset,
             direction: PassDirection::Longer,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         };
         project.steps.extend([
             // Generated once: what it cut then is what it cuts now.
@@ -4636,6 +4645,7 @@ pub(crate) mod tests {
             pattern: Pattern::Offset,
             direction: PassDirection::Longer,
             clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
         };
         project.steps.extend([
             // Generated once: what it cut then is what it cuts now. The part

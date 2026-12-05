@@ -247,6 +247,10 @@ left out of the file, or `"hand"`, only those placed. Nothing in an older file c
 raised so that an older app refuses a file whose tabs it would put elsewhere, rather than
 drop the places and cut without them.
 
+`rest` of a pocket came without a new version: it is a field with a default, not written
+when `false`, and an older app reads the file, ignores it and clears the whole pocket,
+which takes the same material and only takes longer.
+
 A place is an edge and a fraction, not a point in millimetres, so that it stays on the same
 spot of the same edge when its shape is moved, scaled, stretched or turned: each of those
 rewrites the points one by one and keeps their order. Mirroring reverses the order of a
@@ -757,6 +761,7 @@ have their defaults.
 | `type` | `pocket` |
 | `depth` | Greater than 0. As deep as the stock's thickness or deeper, the regions are cut right through as holes, with a warning. |
 | `startDepth` | How deep the clearing starts: the wood above it, over the regions, is taken to be gone already, and the first pass goes down from there. 0 or more. A file is made only when it is less than `depth` and than the stock's thickness. Default 0; may be missing, and is not written when it is 0. |
+| `rest` | `true`: the pocket clears only what the stock still holds over its regions, down to `depth`, when the list gets to it. It is worked out from the simulated stock at the step's place in the list, and made anew when a step above it changes. Material counts as left where it stands more than 0.02 mm above the floor; material thinner than about two cells of the simulation is not seen. Only "at the floor or not" is known: material an earlier step cut partway is cleared over its whole area. Where nothing is left the step cuts nothing, says so, and its file is still made. Built outside the list, where the stock at its place is not known, the whole of the regions is cleared, and it says so. Default `false`; may be missing, and is not written when `false`. |
 | `pattern` | The shape of the tool's path. `offset` (default): rings that follow the outline, from the middle outwards. `raster`: straight passes side to side, then once round the edge of each area at each depth. |
 | `direction` | Which way `raster` passes run: `longer` (default; may be missing), along the longer side of each area; `x`, left and right; `y`, to and from the front. Rings take no direction. |
 | `clearingToolIds` | Flat end mills, in the order they are used. Each cuts only what those before it left. Inside corners are left rounded to the smallest. |

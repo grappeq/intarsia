@@ -540,6 +540,8 @@ export interface PocketOp {
   clearingToolIds: string[];
   /** Tied to the model: each shape cleared from its top to its floor. Absent for a pocket cut to its own numbers. */
   fromModel?: FromModel;
+  /** Clear only what the stock still holds over the shapes, down to the depth, when the list gets to the step. Absent (never written when off): clear all of it. */
+  rest?: boolean;
 }
 
 /** An area milled flat: the whole stock when the step has no shapes, else the rectangle around the shapes grown by the margin. */
@@ -950,6 +952,12 @@ export interface TimelineStep {
   seat: { height: number; proud: number; above: number } | null;
   /** A facing that takes the wood above the surface from the list: the height its file was given, as measured on the stock, mm. */
   startsAbove: number | null;
+  /** Minutes of the step's cutting moves. Missing from a core before the rest-clearing slice. */
+  feedMinutes?: number;
+  /** Minutes of cutting moves that removed nothing, the material being gone already. Missing from a core before the rest-clearing slice. */
+  airMinutes?: number;
+  /** Of a pocket that clears only what is left: ids of the steps above it that could not be made. Omitted when there are none. */
+  restWithout?: string[];
   /** Left out: it has no file and leaves the stock as it was. */
   suppressed: boolean;
   /** What the step comes to when cut on its own: its time and its tools. Null when it is done by hand or cannot be made. */

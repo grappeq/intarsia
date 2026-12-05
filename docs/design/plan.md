@@ -3666,3 +3666,84 @@ line that is always on screen reports something, and never explains.
   - That a project's tool can be told to run a profile's row was said at the foot of the
     Profiles page, and is now said only in the guide: the Design tab's row choice shows it.
   - The ▲ line of the Materials about feeds proven only in wood: a warning.
+
+### Clearing what an earlier step left (2026-12-05)
+
+From the job in brass: a 1 mm tool as a step of its own took 468 minutes over a whole part
+for some 10 mm² of slots, and 16 minutes as a pocket on the slots alone. The roadmap said
+the cause was a step knowing nothing of the steps before it, and that this was not tried.
+
+- **Reproduced first**, as a test of the core: a pocket 30 x 20 mm and 2 mm deep.
+  - A 6 mm tool: 1.49 minutes, takes 1185 mm3.
+  - A 1 mm tool as a step of its own after it: 9.99 minutes for 14 mm3, and the same 9.99
+    minutes on fresh stock. Its file is the same whatever stands above it.
+  - The same tool as the second tool of one pocket: 0.95 minutes.
+  - So the reading holds: the cost is the step's own file, which goes over material that is gone.
+- **Built.**
+  - A pocket setting, `rest`, shown as "Only what is left". The pocket clears only what
+    the stock still holds over its shapes, down to its depth, when the list gets to it. It
+    is worked out from the simulated stock at the step's place, as a facing that takes its
+    height from the list is, and made anew when anything above it changes. First in the
+    list it clears everything, with the moves of a plain pocket. It works on a pocket tied
+    to a model, level by level.
+  - Material counts as left where it stands more than 0.02 mm above the floor. Material thinner
+    than about two cells of the simulation is not seen: 0.1 mm on a small stock, about
+    0.7 mm on a large one, where the cell is 0.35 mm.
+  - Nothing left: the step cuts nothing, says "Nothing of its shapes is left to clear when
+    the list gets here, so it cuts nothing.", and its file is still made. A step above
+    that could not be made is left out of the stock, and the pocket says so and names it;
+    `restWithout` gives the names to an agent. Built outside the list, the stock at its
+    place is not known, and the pocket clears all its shapes and says so.
+  - A warning for a step that runs mostly in the air. As the timeline runs each step on
+    the stock as it stands, it measures the minutes of the step's moves at a feed and the
+    minutes of those that removed nothing. At 5 minutes or more in the air and 60 % or more
+    of the step's time at a feed, the step says how many of its minutes of cutting run
+    where the material is gone already, and on a pocket not set to `rest`, to set it. Each step
+    of the timeline gives `feedMinutes` and `airMinutes`.
+  - The agent: `step_settings` names `rest`; `step_add` and `step_update` take `task.rest`
+    (`true`; `false` or `null` takes it away; refused for other types); `project_get` shows
+    it; `timeline_build` gives `feedMinutes`, `airMinutes` and `restWithout` per step.
+- **Decided.**
+  - A setting on a pocket and not a step type of its own. Shapes, depth, tools and pattern
+    are all a pocket's, and the core already cleared "what the tools before left" within
+    one pocket. A chosen area is what a pocket's shapes already are.
+  - The warning's measure is time in the air at a feed, not material against minutes, which
+    would need a rate for every tool and material. 60 % because the case measures 84 %
+    (8.27 of 9.88 minutes in the fine step) and no ordinary step comes near: over the
+    fixtures and test projects only one step trips it, a pocket that goes over the same
+    shape a second time (93.8 %), and the highest share among ordinary steps of 5 minutes
+    or more is 15 %. 5 minutes keeps it from speaking of a short step, whose waste costs
+    little.
+  - The project file stays version 12: `rest` has a default and is not written when
+    `false`, and an older app clears the whole pocket, the same material.
+  - Only "at the floor or not" is known of the stock. Material an earlier step cut partway is
+    cleared over its whole area, the first pass starting at the highest material the tool can
+    reach.
+  - The finishing pass goes only along the walls where the step clears material; roughing
+    leaves its allowance there as in a plain pocket. Where an earlier step cut to the wall
+    there is none.
+  - Its file says how thin material goes unseen on the stock at hand, twice the cell.
+- **Measured.** The fine step of the case, 9.99 minutes, takes 0.83 with `rest`, its
+  corners finished. A pocket tied to a model that went over a part a second time took 20.61
+  minutes and takes 1.48, the stock after it the same. On a 600 x 400 mm stock a tester's
+  large pocket took 0.76 minutes for 998. The brass job itself could not be run: its file is the
+  owner's and is not in the repo.
+- **The page**, after the owner looked at a mockup and asked for "material" in place of
+  "wood" in its words, the app cutting brass and aluminium too: a tick "Only what is left"
+  on the pocket's panel under its depths, with a "?" card and its picture; in the list a
+  mark "9 of 10 min in the air" on a step that says so, and "worked out without" with the
+  step's name on a pocket whose step above could not be made; the pocket's line ends
+  "only what is left". The words this change adds say material; the rest of the app's are
+  as they were.
+- **What a tester and a reviewer found**, mended with a test each: one small cut inside the
+  shapes had taken the finishing pass from the whole pocket; the single-step picture took
+  material for gone in corners no tool enters; a build lost from the cache while its
+  outcome was kept could be made on a later stock, for such a facing too. Left as they
+  are: a move that nicks one cell counts wholly as cutting, so the air is only ever said
+  too low; the list is slower to work out with such a pocket in a file, the steps above
+  it being simulated twice; a file keeps its old number in the cache after a reorder, as
+  before.
+- **Left.**
+  - The brass job's own time measured with the setting.
+  - Material an earlier step cut partway is not told from material untouched.
+  - A spring pass and the like are as they were.
