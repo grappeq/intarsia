@@ -3806,6 +3806,30 @@ mod tests {
         assert_eq!(after.against_kinds[k], against::THIN_ON_PART | against::THIN_TIED);
     }
 
+    /// A floor typed deeper than the part's is cut, and the check against
+    /// the part says what it cuts into, as of any tied step; typed shallower,
+    /// the material over the floor is what is left. If this fails, a depth
+    /// typed into the part is cut with no word of it.
+    #[test]
+    fn a_depth_typed_below_the_parts_floor_is_a_cut_into_the_part() {
+        let mut deep = tied_pocket("deep", 20, 0.0);
+        deep.from_model.as_mut().unwrap().depths = [(20, 5.0)].into();
+        let t = checked(&on_block(vec![deep]));
+        let went = &t.steps[0];
+        let cut = went.against[0].cut_into.expect("cut below the pocket's floor");
+        assert!((cut.most - 1.0).abs() < 1e-4, "{cut:?}");
+        let said = cut_into_said(went);
+        assert_eq!(said.len(), 1, "{:?}", went.warnings);
+        assert!(said[0].starts_with("Cuts into the part \"block.step\": up to 1 mm deep"), "{}", said[0]);
+        let mut short = tied_pocket("short", 20, 0.0);
+        short.from_model.as_mut().unwrap().depths = [(20, 3.0)].into();
+        let t = checked(&on_block(vec![short]));
+        assert_eq!(t.models[0].end.cut_into, None);
+        // Over the whole floor, and more in the corners a round bit leaves.
+        let left = t.models[0].end.left.expect("material left over the floor");
+        assert!(left.area > 250.0, "{left:?}");
+    }
+
     #[test]
     fn a_drawn_step_that_cuts_into_the_part_is_carried_as_drawn_and_is_no_warning() {
         // The test board's rectangle, from (5, 5) to (35, 25), over the block's top.

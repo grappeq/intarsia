@@ -3,10 +3,11 @@
 // the floors, and how far round the part a Pocket on its outline clears. In place of
 // the depth and start fields of a step cut to its own numbers.
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
-import { cutTable, cutsHeading, sayingsByShape, type CutsAnswer } from "../model/cuts";
+import { cutTable, cutsHeading, hotRowSelector, isHot, scrollToSee, ownWords, sayingsByShape, type CutsAnswer, type RowEnd } from "../model/cuts";
+import { deepestTyped, fieldTaken, fieldText, withDepth } from "../model/depths";
 import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
@@ -93,10 +94,25 @@ export function useChangedSteps(): ReadonlyMap<string, number> {
 
 /** The leave field, the margin and the rows. `said`: what the last files of the step said, for a mark beside a row they name. */
 export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts; said: string[] }) {
-  const { project, tools } = useApp();
+  const { project, tools, hovered } = useApp();
   const dispatch = useDispatch();
   // What a row pointed at last stays marked no longer than the card is shown.
   useEffect(() => () => dispatch({ type: "hoverTarget", target: null }), [dispatch]);
+  // A shape pointed at in the drawing brings its row into view, but not while the pointer is over the table itself. Only the
+  // panel's own scrolling box moves, never the page: in a narrow window the panel lies under the drawing, and the page moved
+  // would move the drawing from under the pointer.
+  const body = useRef<HTMLTableSectionElement>(null);
+  const overTable = useRef(false);
+  useEffect(() => {
+    if (!hovered || overTable.current) return;
+    const row = body.current?.querySelector<HTMLElement>(hotRowSelector(hovered));
+    const box = row ? scrollingBox(row) : null;
+    if (!row || !box) return;
+    const inside = box.getBoundingClientRect();
+    const top = inside.top + box.clientTop;
+    const to = scrollToSee(row.getBoundingClientRect(), { top, bottom: top + box.clientHeight }, box.scrollTop, ROW_MARGIN);
+    if (to !== null) box.scrollTop = to;
+  }, [hovered]);
   const tie = tieOf(step);
   if (!tie) return null;
   const design = project.design;
@@ -123,6 +139,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const open = takesMargin(step, design);
   // A row pointed at marks its shape, or its level, in the drawing and the 3D view.
   const point = (target: Target | null) => dispatch({ type: "hoverTarget", target });
+  // A depth typed for a shape, or taken out: the part's own typed again is none.
+  const typeDepth = (shape: number, depth: number | undefined, own: number | null) =>
+    dispatch({ type: "updateStep", id: step.id, update: (j) => withDepth(j, shape, depth, own) });
   const takeLevel = (shape: number, key: string) => {
     point(null);
     dispatch({
@@ -142,22 +161,35 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
         <HelpTip topic="fromModel" />
       </p>
       {table.rows.length > 0 && (
-        <table className={`cut-table${table.dim ? " dim" : ""}`} aria-busy={table.dim || undefined}>
+        <table
+          className={`cut-table model-cuts${table.rows.some((row) => row.end?.from) ? " with-from" : ""}${table.dim ? " dim" : ""}`}
+          aria-busy={table.dim || undefined}
+          onPointerEnter={() => (overTable.current = true)}
+          onPointerLeave={() => (overTable.current = false)}
+        >
           <thead>
             <tr>
               <th scope="col">Shape</th>
               <th scope="col">{table.heading ?? ""}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={body}>
             {table.rows.map((row) => {
               const notes = marks.get(row.shape) ?? [];
               return (
                 <Fragment key={row.shape}>
-                <tr className={[row.nothing || row.lost ? "off" : "", row.changed ? "changed" : "", row.unfit ? "warn" : ""].filter(Boolean).join(" ") || undefined} {...pointingAt(point, { shape: row.shape })}>
+                <tr
+                  data-shape={row.shape}
+                  className={[row.nothing || row.lost ? "off" : "", row.changed ? "changed" : "", row.unfit ? "warn" : "", isHot(hovered, row.shape) ? "hot" : ""].filter(Boolean).join(" ") || undefined}
+                  {...pointingAt(point, { shape: row.shape })}
+                >
                   <td>{row.shape}</td>
                   <td title={row.title}>
-                    {row.text}
+                    {row.end ? (
+                      <EndCell step={step} shape={row.shape} end={row.end} after={row.after} thickness={project.base.thickness} onType={typeDepth} />
+                    ) : (
+                      row.text
+                    )}
                     {notes.length > 0 && (
                       <span className="mark warn" title={notes.join("\n")}>
                         see below
@@ -169,7 +201,13 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
                 {levelRows(step, design, row.shape).map(({ key, area }) => {
                   const words = area ? levelWords(area, project.base.thickness) : "Level lost";
                   return (
-                    <tr key={key} className={`level-row${area ? "" : " off"}`} {...pointingAt(point, { shape: row.shape, key })}>
+                    <tr
+                      key={key}
+                      data-shape={row.shape}
+                      data-key={key}
+                      className={`level-row${area ? "" : " off"}${isHot(hovered, row.shape, key) ? " hot" : ""}`}
+                      {...pointingAt(point, { shape: row.shape, key })}
+                    >
                       <td />
                       <td title={area ? undefined : LEVEL_LOST}>
                         {words}
@@ -232,6 +270,86 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           {fmt(tie.leave)} mm on each floor · none on the outline or ways through
         </p>
       ) : null}
+    </>
+  );
+}
+
+/** Room kept round a row brought into view, px. */
+const ROW_MARGIN = 40;
+
+/** The nearest box round `el` that scrolls up and down, short of the page itself; null where only the page does. */
+function scrollingBox(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at && at !== document.body && at !== document.documentElement; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === "auto" || overflowY === "scroll") && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
+}
+
+/**
+ * A row's end: where it starts, as text, the depth in a field, then "mm" and its chip; of a depth typed, a mark and the button that
+ * gives the part's own back. What is typed is taken on Enter or on leaving the field, Escape puts it back; empty, or the part's own,
+ * is no depth typed. What is no depth is said under the row, and leaving the field puts back what the step holds.
+ */
+function EndCell({ step, shape, end, after, thickness, onType }: { step: Step; shape: number; end: RowEnd; after?: string; thickness: number; onType: (shape: number, depth: number | undefined, own: number | null) => void }) {
+  const shown = fieldText(end.value);
+  const [text, setText] = useState(shown);
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    setText(shown);
+    setRefused(null);
+  }, [shown]);
+  const revert = () => {
+    setText(shown);
+    setRefused(null);
+  };
+  // Enter, then leaving the field, takes it once: the second finds the step as typed, and does nothing.
+  const commit = (leaving: boolean) => {
+    const taken = fieldTaken(step, shape, text, shown, end.own, end.value, thickness, leaving);
+    setText(taken.text);
+    setRefused(taken.refused);
+    if (taken.change) onType(shape, taken.change.depth, end.own);
+  };
+  return (
+    <>
+    <span className="cut-end">
+      {/* Where it starts, in a slot of its own, so that every field of the table stands in one column. */}
+      <span className="from">{end.from}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        className={`cell-in depth-in${end.typed ? " typed" : ""}`}
+        value={text}
+        aria-label={`Shape ${shape}, depth in mm, at most ${fmt(deepestTyped(thickness))}`}
+        aria-invalid={refused !== null}
+        aria-describedby={refused !== null ? `depth-refused-${shape}` : undefined}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => commit(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit(false);
+          else if (e.key === "Escape") {
+            revert();
+            e.stopPropagation();
+          }
+        }}
+      />
+      <span>mm</span>
+      {end.chip && <span className={`chip${end.chip.warn ? " warn" : ""}`}>{end.chip.text}</span>}
+      {end.typed && (
+        <>
+          <span className="chip typed">typed</span>
+          <button type="button" className="link" onClick={() => onType(shape, undefined, end.own)} title="Take the part's depth again">
+            {ownWords(end.own)}
+          </button>
+        </>
+      )}
+      {after && <span className="was">{after}</span>}
+    </span>
+    {refused !== null && (
+      <span className="cut-refused" id={`depth-refused-${shape}`} role="alert">
+        {refused}
+      </span>
+    )}
     </>
   );
 }

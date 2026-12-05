@@ -89,18 +89,21 @@ export function pairWords(pair: readonly [number, number], through: boolean, sta
  * the whole of what it was, "was 2 to 5 mm", where the start moved too, each number to as many decimals as it takes to read
  * otherwise than now; with the sentence for its title. For a chamfer, whose numbers are its edge's and not those of its row,
  * "changed", the numbers in the title alone. Nothing for a cut as it was, nor for one that went through and goes through from
- * where it started, whatever the stock's thickness then and now.
+ * where it started, whatever the stock's thickness then and now: unless a depth typed has it end elsewhere past the bottom, now or
+ * then, which says what it went to then, "was 12.5", or "was through" as the part has it.
  */
 export function wasWords(cut: ShapeCut, type?: Task["type"]): { text: string; title: string } | null {
   if (!Array.isArray(cut.was)) return null;
   const [start, end] = cut.was;
   const through = cut.wasThrough === true;
+  // Right through then to a depth typed past the bottom: said by its number.
+  const past = through && cut.wasPast !== undefined;
   const sameStart = Math.abs(start - cut.start) <= 0.001 && !cut.nothingToCut;
-  if (sameStart && through && cut.through) return null;
-  const then = pairWords(cut.was, through, oldNumber(start, cut.start), oldNumber(end, endNow(cut)));
+  if (sameStart && through && cut.through && !past && !cut.part) return null;
+  const then = past ? `${start > 0.0005 ? `${oldNumber(start, cut.start)} to ` : ""}${oldNumber(end, endNow(cut))} mm, right through` : pairWords(cut.was, through, oldNumber(start, cut.start), oldNumber(end, endNow(cut)));
   const title = `When the step was last generated, this shape was cut ${then}${through ? "" : " below the surface"}: generate it again for files that cut it as it is now.`;
   if (type === "chamfer") return { text: "changed", title };
-  const text = sameStart ? (through ? "was through" : `was ${oldNumber(end, endNow(cut))}`) : `was ${then}`;
+  const text = sameStart ? (through && !past ? "was through" : `was ${oldNumber(end, endNow(cut))}`) : `was ${then}`;
   return { text, title };
 }
 
@@ -134,13 +137,17 @@ export function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string
 
 /**
  * For agents, the shapes of a tied step that cut otherwise than when it was last generated: each with what it was cut from and to
- * then, and what it is cut from and to now, null where it has nothing to cut now; "through" as the core says it.
+ * then, and what it is cut from and to now, null where it has nothing to cut now; "through" as the core says it, with `depth`
+ * where it went or goes through to a depth typed, past the bottom.
  */
 export function changedSinceBuilt(cuts: readonly ShapeCut[]) {
   return changedCuts(cuts).map((cut) => ({
     shape: cut.shape,
-    was: { from: r3(cut.was![0]), to: cut.wasThrough ? ("through" as const) : r3(cut.was![1]) },
-    now: cut.nothingToCut || cut.recorded === null ? null : { from: r3(cut.start), to: cut.through ? ("through" as const) : r3(endNow(cut)) },
+    was: { from: r3(cut.was![0]), to: cut.wasThrough ? ("through" as const) : r3(cut.was![1]), ...(cut.wasThrough && cut.wasPast !== undefined ? { depth: r3(cut.was![1]) } : {}) },
+    now:
+      cut.nothingToCut || cut.recorded === null
+        ? null
+        : { from: r3(cut.start), to: cut.through ? ("through" as const) : r3(endNow(cut)), ...(cut.through && cut.part ? { depth: r3(endNow(cut)) } : {}) },
   }));
 }
 

@@ -5,6 +5,7 @@ import type { Design, DesignRegion, PlacedModel } from "../core/types";
 import { stepPicked, type Picked, type Target } from "../model/levels";
 import { aimAt, aimWords, faceTable, facesOfMesh, offered, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
 import type { PartFace } from "../model/reader";
+import { capLooks, partColour, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
 import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
 import { useParts, useShownParts } from "../model/useOutlines";
@@ -13,8 +14,8 @@ import { useApp, useDispatch, type Action } from "../state/store";
 import { usePartTurns } from "./partTurns";
 import type { KeptCamera } from "./Viewer3D";
 
-/** The colour of a part: apart from the usual stock colours, as a thing that is not yet cut. */
-const PART = "#5b7ea3";
+/** The plain colour of a part where the page sets none: a neutral grey, far from the blue of what is picked. It stands in for another on a stock too near it. */
+const PART = PART_GREY.light;
 
 /** The colours of the rings, as the drawing's origin marker has them: X red, Y green, Z blue. The page's own where it sets them. */
 const AXIS_COLOURS: Record<Axis, [string, string]> = { x: ["--axis-x", "#c0392b"], y: ["--axis-y", "#1d8a4c"], z: ["--axis-z", "#2f5fd0"] };
@@ -30,6 +31,10 @@ interface Live {
   stepOpen: boolean;
   /** What is pointed at, from here, the card or the drawing. */
   hovered: Target | null;
+  /** The shapes of the open step that have nothing to cut: picked, they are not drawn as cut. */
+  nothing: ReadonlySet<number>;
+  /** The number tags of the open step's shapes. */
+  tags: readonly ShapeTag[];
   /** A part's shapes in the drawing. */
   regionsOf: (id: number) => DesignRegion[];
   /** A part's faces as its mesh has them, and its triangles in its file's axes, when its file is read. */
@@ -73,10 +78,17 @@ interface Props {
   color: string;
   /** Filled in as the camera is moved, and read when the view is set up again. */
   keepCamera?: KeptCamera;
+  /** The shapes of the open step that have nothing to cut. */
+  nothing?: ReadonlySet<number>;
+  /** The open step's shapes by number, to be tagged. */
+  tags?: readonly ShapeTag[];
 }
 
+const NO_SHAPES: ReadonlySet<number> = new Set();
+const NO_TAGS: readonly ShapeTag[] = [];
+
 /** The stock as a block that can be seen through, with the parts of the 3D models where they lie in it. Z is up from the stock's bottom. */
-export function Parts3D({ design, stock, color, keepCamera }: Props) {
+export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES, tags = NO_TAGS }: Props) {
   const models = design.models ?? [];
   const host = useRef<HTMLDivElement>(null);
   const [broken, setBroken] = useState(false);
@@ -103,6 +115,8 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     picked,
     stepOpen: active !== undefined,
     hovered,
+    nothing,
+    tags,
     regionsOf: (id) => design.regions.filter((region) => region.feature?.model === id),
     facesOf: (id) => {
       const model = models.find((one) => one.id === id);
@@ -134,7 +148,7 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.
-  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}|${live.current.levels}`;
+  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}|${live.current.levels}|${[...nothing].join(",")}|${tags.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}`;
   useEffect(() => view.current?.sync(), [looks, design.regions, read]);
   // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
   const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
@@ -163,8 +177,10 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     // its colour, so that what is picked of a part and what is pointed at are lit without the part being made anew.
     const partMeshes = new Map<number, THREE.Mesh>();
     // Read when it is used, so that a change of theme shows at the next change of look.
-    const selectColour = () => getComputedStyle(el).getPropertyValue("--select").trim() || "#2447b8";
-    const focusColour = () => getComputedStyle(el).getPropertyValue("--focus").trim() || "#e08a00";
+    const selectColour = () => pickedColour(getComputedStyle(el).getPropertyValue("--select").trim() || "#2447b8", color);
+    const focusColour = () => pointedColour(getComputedStyle(el).getPropertyValue("--focus").trim() || "#e08a00", color);
+    // The page's grey for a part, or a stand-in where the stock is too near it to tell them apart.
+    const plainColour = () => partColour(getComputedStyle(el).getPropertyValue("--part").trim() || PART, color);
     const select = selectColour();
     // By part: how each triangle is lit now (0 not, 1 picked, 2 pointed at), and the colours it was lit in.
     const lit = new Map<number, { looks: Uint8Array; colours: string }>();
@@ -211,8 +227,8 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     const paint = (id: number, mesh: THREE.Mesh) => {
       const now = live.current;
       const state = lit.get(id)!;
-      const [plain, chosen, pointed] = [new THREE.Color(PART), new THREE.Color(selectColour()), new THREE.Color(focusColour())];
-      const colours = `${selectColour()}|${focusColour()}`;
+      const [plain, chosen, pointed] = [new THREE.Color(plainColour()), new THREE.Color(selectColour()), new THREE.Color(focusColour())];
+      const colours = `${selectColour()}|${focusColour()}|${plainColour()}`;
       const count = state.looks.length;
       const want = new Uint8Array(count);
       if (now.editing) want.fill(now.chosen.has(id) ? 1 : 0);
@@ -223,8 +239,13 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
           const byAim = table.aims.map((one) => {
             const aim = offered(one, now.levels);
             if (!("target" in aim)) return 0;
-            const pointed = sameTarget(aim.target, now.hovered) || (now.hovered?.key === undefined && now.hovered?.shape === aim.target.shape) ? 2 : 0;
-            return pointed || (targetPicked(aim.target, now.picked, outline) ? 1 : 0);
+            const look = shapeLook({
+              pointed: sameTarget(aim.target, now.hovered) || (now.hovered?.key === undefined && now.hovered?.shape === aim.target.shape),
+              // Picked, with nothing to cut: the part's own colour; pointing at it still marks it.
+              picked: targetPicked(aim.target, now.picked, outline),
+              nothing: now.nothing.has(aim.target.shape),
+            });
+            return look === "pointed" ? 2 : look === "cut" ? 1 : 0;
           });
           for (let i = 0; i < count; i++) want[i] = byAim[table.of[i]];
         }
@@ -243,10 +264,84 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
       state.colours = colours;
       if (changed) attribute.needsUpdate = true;
     };
+    // A flat cap at the top of a picked or pointed hole or way through, which from above shows only thin walls. Not among the parts: the
+    // pointer goes through it to the part's faces, and picking is as it was.
+    const caps = new THREE.Group();
+    scene.add(caps);
+    const clearCaps = () => {
+      for (const child of [...caps.children]) {
+        caps.remove(child);
+        (child as THREE.Mesh).geometry?.dispose();
+        ((child as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
+      }
+    };
+    const drawCaps = () => {
+      clearCaps();
+      const now = live.current;
+      if (now.editing) return;
+      const [picked, pointed] = [selectColour(), focusColour()];
+      for (const part of shown.current) {
+        const found = pickOf(part.id);
+        if (!found) continue;
+        const bottom = partOutline(found.regions)?.feature?.floor ?? part.at[2];
+        const looks = capLooks(found.regions, bottom, (id): Look =>
+          shapeLook({ picked: now.picked.ids.includes(id), pointed: now.hovered?.shape === id && now.hovered.key === undefined, nothing: now.nothing.has(id) }),
+        );
+        for (const [id, look] of looks) {
+          const region = found.regions.find((r) => r.id === id)!;
+          const outline = new THREE.Shape(region.outer.map(([x, y]) => new THREE.Vector2(x, y)));
+          for (const hole of region.holes) outline.holes.push(new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y))));
+          const cap = new THREE.Mesh(
+            new THREE.ShapeGeometry(outline),
+            new THREE.MeshBasicMaterial({ color: look === "pointed" ? pointed : picked, transparent: true, opacity: look === "pointed" ? 0.9 : 0.6, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+          );
+          cap.position.z = shapeTop(region.feature!, now.thickness) + 0.02;
+          cap.renderOrder = 2;
+          cap.raycast = () => undefined;
+          caps.add(cap);
+        }
+      }
+    };
+    // The number tags of the open step's shapes, over the view: set where their shapes are on the screen at every draw, the same size at
+    // any zoom, with a small shape's beside it. They take no clicks.
+    const tagHost = document.createElement("div");
+    tagHost.className = "parts-3d-tags";
+    tagHost.setAttribute("aria-hidden", "true");
+    el.appendChild(tagHost);
+    let tagged: { tag: ShapeTag; node: HTMLDivElement }[] = [];
+    const makeTags = () => {
+      tagHost.replaceChildren();
+      const now = live.current;
+      tagged = now.editing
+        ? []
+        : now.tags.map((tag) => {
+            const node = document.createElement("div");
+            node.className = `parts-3d-tag${now.hovered?.shape === tag.id ? " hot" : ""}`;
+            node.textContent = tag.label;
+            tagHost.appendChild(node);
+            return { tag, node };
+          });
+    };
+    const placeTags = () => {
+      if (tagged.length === 0) return;
+      const [w, h] = [renderer.domElement.clientWidth, renderer.domElement.clientHeight];
+      const toScreen = (x: number, y: number, z: number) => {
+        const v = new THREE.Vector3(x, y, z).project(camera);
+        return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, behind: v.z > 1 };
+      };
+      for (const { tag, node } of tagged) {
+        const at = toScreen(tag.x, tag.y, tag.z);
+        const [ex, ey] = [toScreen(tag.x + tag.room, tag.y, tag.z), toScreen(tag.x, tag.y + tag.room, tag.z)];
+        const room = Math.max(Math.hypot(ex.x - at.x, ex.y - at.y), Math.hypot(ey.x - at.x, ey.y - at.y));
+        const spot = tagSpot({ x: at.x, y: at.y, room }, 9.5, at.x < w / 2 ? 1 : -1);
+        node.style.display = at.behind || w === 0 ? "none" : "";
+        node.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`;
+      }
+    };
     // The stock, seen through, with its edges drawn. Last, so that the parts show through it.
     const block = new THREE.BoxGeometry(Math.max(width, 1e-3), Math.max(depth, 1e-3), Math.max(thickness, 1e-3));
     block.translate(width / 2, depth / 2, thickness / 2);
-    const body = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.9 }));
+    const body = new THREE.Mesh(block, new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
     body.renderOrder = 1;
     scene.add(body);
     scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(block), new THREE.LineBasicMaterial({ color: getComputedStyle(el).color, transparent: true, opacity: 0.6 })));
@@ -269,7 +364,10 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
       controls.update();
       userMoved = true;
     }
-    const render = () => renderer.render(scene, camera);
+    const render = () => {
+      renderer.render(scene, camera);
+      placeTags();
+    };
     // Set below: the arrows are put where the camera now sees them.
     let onCamera: () => void = () => undefined;
     controls.addEventListener("change", () => {
@@ -329,6 +427,8 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
         material.emissive.set(selectColour());
         material.emissiveIntensity = chosen ? 0.3 : 0;
       }
+      drawCaps();
+      makeTags();
       clearGizmo();
       const box = now.ringsFor !== null ? boxOf(now.ringsFor) : undefined;
       if (box) {
@@ -594,6 +694,8 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
         if (Array.isArray(material)) material.forEach((m) => m.dispose());
         else material?.dispose();
       });
+      clearCaps();
+      tagHost.remove();
       renderer.dispose();
       // Given back at once: a browser holds only so many of these, and the scene is made anew with every change to a part.
       renderer.forceContextLoss();

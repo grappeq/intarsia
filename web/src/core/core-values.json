@@ -21,6 +21,9 @@
     }
   },
   "fromModel": {
+    "depths": {
+      "mostPast": 2.0
+    },
     "margin": {
       "default": 6.0,
       "max": 1000.0

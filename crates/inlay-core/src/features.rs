@@ -1485,6 +1485,7 @@ mod tests {
             side: Some(Side::Inside),
             width: None,
             nothing_to_cut: None,
+            part: None,
         };
         // On the outline, the material above the part's top from the surface
         // and the counterbore from the part's top as a whole disc; the hole

@@ -32,6 +32,8 @@
   --plug: #6f4a26;
   --select: #2447b8;
   --focus: #e08a00;
+  /* The plain colour of a part in the 3D view: a neutral grey, far from the blue of what is picked. */
+  --part: #b4b9c1;
   /* The work origin's axes in the drawing: X red, Y green, Z blue. */
   --axis-x: #c0392b;
   --axis-y: #187a42;
@@ -64,6 +66,7 @@
     --shape-edge: #e0cda6;
     --select: #8aa4f5;
     --focus: #ffb347;
+    --part: #6b727d;
     --axis-x: #ff8a7a;
     --axis-y: #7fd49a;
     --axis-z: #8aa4f5;
@@ -4990,6 +4993,62 @@ select.tool-number {
 .cut-table tr.warn td:last-child {
   color: var(--warn);
 }
+/* The cut of a step tied to the model: each row's end in a field, all in one column, with its chips; the row of the shape
+   pointed at, in the drawing or in the table, lit. */
+.cut-table.model-cuts tr {
+  scroll-margin: 40px;
+}
+.cut-table.model-cuts tr.hot td {
+  background: color-mix(in srgb, var(--focus) 22%, transparent);
+}
+.cut-table.model-cuts tr.hot td:first-child {
+  box-shadow: inset 3px 0 0 var(--focus);
+}
+.cut-table.model-cuts .cut-end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-style: normal;
+}
+.cut-table.model-cuts .cut-end .from {
+  display: none;
+}
+.cut-table.model-cuts.with-from .cut-end .from {
+  display: inline-block;
+  min-width: 4.5em;
+  text-align: right;
+}
+.cut-table.model-cuts input[type="text"].depth-in {
+  width: 4.8em;
+  text-align: right;
+}
+.cut-table.model-cuts input[type="text"].depth-in.typed {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.cut-table.model-cuts .chip {
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+.cut-table.model-cuts .chip.warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.cut-table.model-cuts .chip.typed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.cut-table.model-cuts .cut-end .was {
+  color: var(--warn);
+}
+/* Why what was typed in a row's field is no depth, under it. */
+.cut-table.model-cuts .cut-refused {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--warn);
+}
 /* A step's line whose shapes cut otherwise than when it was last generated. */
 .job .mark.changed {
   grid-column: 2;
@@ -5673,6 +5732,80 @@ button.export-show:focus-visible {
   stroke: var(--focus);
   stroke-width: 3;
   stroke-dasharray: none;
+}
+/* A shape of a step that takes its depths from the part. One with nothing to cut is picked but not cut: a dashed edge, no fill. */
+.region.tied:not(.nothing):not(.whole):not(.level):not(.hovered) {
+  fill-opacity: 0.7;
+}
+.region.tied:not(.nothing):not(.hovered) {
+  fill: var(--picked, var(--select));
+  stroke: var(--picked, var(--select));
+}
+.region.tied.nothing {
+  fill-opacity: 0;
+  stroke: var(--picked, var(--select));
+  stroke-width: 2.5;
+  stroke-dasharray: 6 4;
+}
+/* Pointed at, at a row of the step's panel or in the view: a shape of the step in the focus colour, whole, with a thick edge to be seen
+   on any stock; its dashes, if it is picked with nothing to cut, give way to the edge. */
+.region.tied.hovered,
+.region.tied.nothing.hovered {
+  fill: var(--pointed, var(--focus));
+  fill-opacity: 0.85;
+  stroke: var(--pointed, var(--focus));
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+.region.tied.hovered.whole,
+.region.tied.hovered.level {
+  fill-opacity: 0.4;
+}
+/* The number tags of the open step's shapes, over the drawing: clicks go through them. */
+.shape-tag circle {
+  fill: var(--surface);
+  stroke: var(--select);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.shape-tag text {
+  fill: var(--text);
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+.shape-tag.hot circle {
+  stroke: var(--focus);
+  stroke-width: 2.5;
+}
+/* The same in the 3D view: set over the canvas by the view, at the same size at any zoom. */
+.parts-3d-tags {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.parts-3d-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 19px;
+  height: 19px;
+  margin: -9.5px 0 0 -9.5px;
+  border: 1.5px solid var(--select);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+.parts-3d-tag.hot {
+  border-color: var(--focus);
 }
 /* A model's shape that is not in the part as it stands now: kept for the step that uses it, and cut by nothing. */
 .region.lost {

@@ -1062,6 +1062,12 @@ pub fn build_on(
             {
                 notes.push(unused);
             }
+            if let Some(short) = cuts
+                .as_ref()
+                .and_then(|cuts| crate::heights::cut_short(step, cuts))
+            {
+                notes.push(short);
+            }
             notes
         },
         program,
@@ -1704,10 +1710,9 @@ fn tied_bands(
             continue;
         }
         let start = cut.start;
-        let depth = match cut.depth {
-            Some(depth) if !cut.through => depth,
-            _ => thickness + through_cut,
-        };
+        // Right through as the part has it, the step's through cut past the
+        // bottom; or to a depth typed for the shape, through or not.
+        let depth = cut.depth.unwrap_or(thickness + through_cut);
         let side = cut.side.unwrap_or(Side::Inside);
         add_to_bands(&mut bands, cut.shape, regions, start, depth, cut.through, side, open_run, None);
     }
@@ -5257,11 +5262,29 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
                 .filter(|b| b.depth >= thickness)
                 .flat_map(|b| b.shapes.iter().copied())
                 .collect();
-            format!(
-                "{} cut right through the stock, as {} the part.",
-                crate::heights::capital(&crate::heights::shapes_named(&through, "is", "are")),
-                if through.len() == 1 { "it goes through" } else { "they go through" }
-            )
+            // Those with a depth typed are cut through as typed, whatever
+            // the part has.
+            let typed = ctx.step.from_model.as_ref().map(|tie| &tie.depths);
+            let (typed, own): (Vec<u32>, Vec<u32>) =
+                through.iter().partition(|id| typed.is_some_and(|d| d.contains_key(id)));
+            let said = |ids: &[u32], why: &str| {
+                format!(
+                    "{} cut right through the stock, {why}.",
+                    crate::heights::capital(&crate::heights::shapes_named(ids, "is", "are")),
+                )
+            };
+            match (own.is_empty(), typed.is_empty()) {
+                (_, true) => said(
+                    &own,
+                    if own.len() == 1 { "as it goes through the part" } else { "as they go through the part" },
+                ),
+                (true, false) => said(&typed, "to the depth typed"),
+                (false, false) => format!(
+                    "{} {}",
+                    said(&own, if own.len() == 1 { "as it goes through the part" } else { "as they go through the part" }),
+                    said(&typed, "to the depth typed")
+                ),
+            }
         } else {
             format!(
                 "The pocket is {} mm deep and the stock {} mm thick, so its shapes are cut right through as holes.",
@@ -6400,6 +6423,25 @@ fn contour(
         })
         .collect();
     let through = bands.iter().any(|b| b.through);
+    // How far past the stock's bottom a band right through goes: the step's
+    // through cut, or of a shape of the part, to the depth typed for it.
+    // A depth typed a hair short of the bottom still counts as through: it
+    // goes no distance past it.
+    let (thickness, through_cut) = (ctx.project.base.thickness, ctx.setup().through_cut);
+    let typed_of = move |band: &Band| tied && (band.depth - (thickness + through_cut)).abs() > 1e-9;
+    let past_of = move |band: &Band| {
+        if typed_of(band) {
+            (band.depth - thickness).max(0.0)
+        } else {
+            through_cut
+        }
+    };
+    let past = bands
+        .iter()
+        .filter(|b| b.through)
+        .map(past_of)
+        .fold(0.0, f64::max);
+    let typed_through = bands.iter().any(|b| b.through && typed_of(b));
     let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
     let engraving = chosen.is_some_and(|t| t.kind == ToolKind::VBit);
     let depth = ctx.depth;
@@ -6744,7 +6786,7 @@ fn contour(
                 feed: cutting.feed,
                 plunge: cutting.plunge,
                 tabs: tabbed(band).then_some(Tabs {
-                    height: tab_thickness + if band.through { setup.through_cut } else { 0.0 },
+                    height: tab_thickness + if band.through { past_of(band) } else { 0.0 },
                     width: setup.tab_width,
                     spacing: setup.tab_spacing,
                 }),
@@ -6854,10 +6896,16 @@ fn contour(
                 ));
             }
         }
-        ctx.before.push(format!(
-            "Put a spoilboard under the stock: the cut goes {} mm past its bottom.",
-            num(setup.through_cut)
-        ));
+        // A depth typed at the stock's thickness goes down to its bottom;
+        // the step's own through cut of 0 is said as it always was.
+        ctx.before.push(if past > 0.0 || !typed_through {
+            format!(
+                "Put a spoilboard under the stock: the cut goes {} mm past its bottom.",
+                num(past)
+            )
+        } else {
+            "Put a spoilboard under the stock: the cut goes down to its bottom.".into()
+        });
     }
     Some(Cut {
         tools: vec![ProgramTool {
@@ -6866,7 +6914,7 @@ fn contour(
         }],
         moves: path.finish(),
         pocket: regions,
-        through: if through { setup.through_cut } else { 0.0 },
+        through: if through { past } else { 0.0 },
         gone,
         lines: lines.to_vec(),
         cuttable,
@@ -18447,6 +18495,220 @@ pub(crate) mod tests {
             built.before[0],
             "Run this after the material above 2 mm is gone: shape 11 starts at the part's top."
         );
+    }
+
+    /// A depth typed for the part's outline, which the part has right
+    /// through, short of the stock's bottom: the contour ends there, leaves
+    /// no tabs, needs no spoilboard, and its notes say why. Typed past the
+    /// bottom: it goes right through to the depth typed, with its tabs, and
+    /// the spoilboard's word says how far past. If this fails, a contour
+    /// does not end where the user typed, or frees a part with no tabs.
+    #[test]
+    fn a_tied_contour_ends_at_the_depth_typed() {
+        let mut p = on_a_part(vec![tied_contour("c", vec![13], true)]);
+        tie_of(&mut p, "c").depths = [(13, 6.0)].into();
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        let deepest = cuts(built).iter().map(|q| q[2]).fold(0.0, f64::min);
+        assert!((deepest + 6.0).abs() < 1e-6, "{deepest}");
+        assert_eq!(built.stock.through, 0.0);
+        assert!(!built.before.iter().any(|b| b.contains("spoilboard") || b.contains("tape")), "{:?}", built.before);
+        assert!(built.notes.contains(
+            &"Shape 13 goes right through in the part, and is cut to the depth typed, short of the stock's bottom: not through, and with no tabs."
+                .to_string()
+        ), "{:?}", built.notes);
+        assert!(built
+            .notes
+            .contains(&"No tabs are left: they hold what is cut right through, and nothing is.".to_string()));
+        // Past the bottom: through to the depth typed, with the tabs the
+        // part's own depth gives, standing as thick as there.
+        tie_of(&mut p, "c").depths = [(13, 8.5)].into();
+        let past = preview_ok(&p, "c");
+        let own = preview_ok(&on_a_part(vec![tied_contour("c", vec![13], true)]), "c");
+        let deepest = cuts(&past.built).iter().map(|q| q[2]).fold(0.0, f64::min);
+        assert!((deepest + 8.5).abs() < 1e-6, "{deepest}");
+        assert!((past.built.stock.through - 0.5).abs() < 1e-9);
+        assert!(past
+            .built
+            .before
+            .contains(&"Put a spoilboard under the stock: the cut goes 0.5 mm past its bottom.".to_string()));
+        let tabs_of = |built: &Built| built.notes.iter().find(|n| n.contains(" tabs ")).cloned();
+        assert!(tabs_of(&past.built).is_some());
+        assert_eq!(tabs_of(&past.built), tabs_of(&own.built));
+        assert!(!past.built.notes.iter().any(|n| n.contains("depth typed")), "{:?}", past.built.notes);
+        assert_eq!(past.built.tabs.len(), own.built.tabs.len());
+        // The tabs stand as high above the stock's bottom as with the part's
+        // own depth: their tops 1 mm above it.
+        for preview in [&own, &past] {
+            assert!(!preview.built.tabs.is_empty());
+            for tab in &preview.built.tabs {
+                let top = sampled(preview, tab.at);
+                assert!((top + 7.0).abs() < 1e-3, "{top} at {:?}", tab.at);
+            }
+        }
+        // A pocket typed past the bottom on an area is cut right through,
+        // as typed, and its notes say so.
+        let mut q = on_a_part(vec![tied_pocket("p", vec![11], &["t-endmill"])]);
+        tie_of(&mut q, "p").depths = [(11, 8.3)].into();
+        let pocket = preview_ok(&q, "p");
+        let deepest = cuts(&pocket.built).iter().map(|q| q[2]).fold(0.0, f64::min);
+        assert!((deepest + 8.3).abs() < 1e-6, "{deepest}");
+        assert!(pocket.built.notes.contains(&"Shape 11 is cut right through the stock, to the depth typed.".to_string()), "{:?}", pocket.built.notes);
+        assert!(pocket
+            .built
+            .before
+            .contains(&"Put a spoilboard under the stock: the pocket goes 0.3 mm past its bottom.".to_string()));
+        // And short of its floor, to the depth typed, with nothing deeper.
+        tie_of(&mut q, "p").depths = [(11, 4.0)].into();
+        let pocket = preview_ok(&q, "p");
+        let deepest = cuts(&pocket.built).iter().map(|q| q[2]).fold(0.0, f64::min);
+        assert!((deepest + 4.0).abs() < 1e-6, "{deepest}");
+        assert!(no_deeper_than(&pocket, &[(area_of(&q, 11), 4.0)], 0.3) > 1000);
+        // Typed at the stock's thickness: right through, down to its bottom.
+        tie_of(&mut p, "c").depths = [(13, 8.0)].into();
+        let bottom = preview_ok(&p, "c");
+        assert_eq!(bottom.built.stock.through, 0.0);
+        assert!(bottom
+            .built
+            .before
+            .contains(&"Put a spoilboard under the stock: the cut goes down to its bottom.".to_string()), "{:?}", bottom.built.before);
+        assert_eq!(bottom.built.tabs.len(), own.built.tabs.len());
+        // A through cut of 0 and no depth typed: said as it always was.
+        let mut zero = on_a_part(vec![tied_contour("c", vec![13], true)]);
+        zero.setup.through_cut = 0.0;
+        let zero = preview_ok(&zero, "c");
+        assert!(zero
+            .built
+            .before
+            .contains(&"Put a spoilboard under the stock: the cut goes 0 mm past its bottom.".to_string()), "{:?}", zero.built.before);
+        // Typed a hair short of the bottom, it is through and goes no
+        // distance past it: its tabs stand as high as ever.
+        tie_of(&mut p, "c").depths = [(13, 8.0 - 5e-7)].into();
+        let hair = preview_ok(&p, "c");
+        assert_eq!(hair.built.stock.through, 0.0);
+        assert_eq!(hair.built.tabs.len(), own.built.tabs.len());
+        for tab in &hair.built.tabs {
+            assert!((sampled(&hair, tab.at) + 7.0).abs() < 1e-3);
+        }
+    }
+
+    /// A depth typed is judged to the thousandth of a mm the G-code gives
+    /// it: a hair past the bottom is either through to the thousandth past
+    /// it, or down to the bottom, and the file, its simulation and its notes
+    /// say the same. If this fails, a file cuts deeper than the stock the
+    /// simulation thinks is gone, or a note says "0 mm past".
+    #[test]
+    fn a_depth_typed_is_judged_to_the_thousandth_the_file_gives() {
+        let mut p = on_a_part(vec![tied_contour("c", vec![13], true)]);
+        for (typed, past) in [(8.0006, 0.001), (8.0004, 0.0), (8.0005, f64::NAN)] {
+            tie_of(&mut p, "c").depths = [(13, typed)].into();
+            let got = preview_ok(&p, "c");
+            let through = got.built.stock.through;
+            if !past.is_nan() {
+                assert!((through - past).abs() < 1e-12, "{typed}: {through}");
+            }
+            let deepest = cuts(&got.built).iter().map(|q| q[2]).fold(0.0, f64::min);
+            assert!((deepest + 8.0 + through).abs() < 1e-9, "{typed}: {deepest}, {through}");
+            let spoilboard = got.built.before.iter().find(|b| b.starts_with("Put a spoilboard")).unwrap();
+            if through > 0.0 {
+                assert_eq!(spoilboard, &format!("Put a spoilboard under the stock: the cut goes {} mm past its bottom.", num(through)));
+                assert_ne!(num(through), "0");
+            } else {
+                assert_eq!(spoilboard, "Put a spoilboard under the stock: the cut goes down to its bottom.");
+            }
+        }
+    }
+
+    /// Two shapes of one contour right through, one to a depth typed 1.5 mm
+    /// past the bottom (the lifted part's outline, 20) and one as the part
+    /// has it (the first part's outline, 13): each keeps its tabs as
+    /// high above the bottom, the spoilboard's word takes the larger, and
+    /// so does the stock. With no through cut set, a depth typed past the
+    /// bottom still goes past it. If this fails, a tab is cut thinner on a
+    /// deeper shape, or the spoilboard's word is too small.
+    #[test]
+    fn shapes_through_to_different_depths_keep_their_tabs() {
+        let mut p = on_a_part(vec![tied_contour("c", vec![13, 20], true)]);
+        tie_of(&mut p, "c").depths = [(20, 9.5)].into();
+        let got = preview_ok(&p, "c");
+        assert!((got.built.stock.through - 1.5).abs() < 1e-9);
+        assert!(got
+            .built
+            .before
+            .contains(&"Put a spoilboard under the stock: the cut goes 1.5 mm past its bottom.".to_string()), "{:?}", got.built.before);
+        let (lifted, outline) = (area_of(&p, 20), area_of(&p, 13));
+        let on = |area: &Region, at: Point| area.distance_to_boundary(at) < 3.0;
+        assert!(got.built.tabs.iter().any(|t| on(&lifted, t.at)), "no tab on the lifted part");
+        assert!(got.built.tabs.iter().any(|t| on(&outline, t.at)), "no tab on the outline");
+        let deepest = |area: &Region| {
+            cuts(&got.built).iter().filter(|q| on(area, [q[0], q[1]])).map(|q| q[2]).fold(0.0, f64::min)
+        };
+        assert!((deepest(&lifted) + 9.5).abs() < 1e-6 && (deepest(&outline) + 8.2).abs() < 1e-6);
+        for tab in &got.built.tabs {
+            let top = sampled(&got, tab.at);
+            assert!((top + 7.0).abs() < 1e-3, "{top} at {:?}", tab.at);
+        }
+        // No through cut of the step's own, and a depth typed past the bottom.
+        let mut zero = on_a_part(vec![tied_contour("c", vec![13], true)]);
+        zero.setup.through_cut = 0.0;
+        tie_of(&mut zero, "c").depths = [(13, 8.5)].into();
+        let zero = preview_ok(&zero, "c");
+        assert!((zero.built.stock.through - 0.5).abs() < 1e-9);
+        assert!(zero
+            .built
+            .before
+            .contains(&"Put a spoilboard under the stock: the cut goes 0.5 mm past its bottom.".to_string()));
+        assert!(!zero.built.tabs.is_empty());
+        for tab in &zero.built.tabs {
+            assert!((sampled(&zero, tab.at) + 7.0).abs() < 1e-3);
+        }
+    }
+
+    /// Generated through to a depth typed, 8.5 in 8 mm stock, then the
+    /// stock made 9 mm thick: the cut is no longer through, keeps no tabs,
+    /// and its notes say what changed. If this fails, a part is freed with
+    /// no tabs unsaid, or tabs are cut on a cut that frees nothing.
+    #[test]
+    fn a_depth_typed_through_is_not_through_in_thicker_stock() {
+        let mut p = on_a_part(vec![tied_contour("c", vec![13], true)]);
+        tie_of(&mut p, "c").depths = [(13, 8.5)].into();
+        tie_of(&mut p, "c").built = [(13, [0.0, 8.5])].into();
+        tie_of(&mut p, "c").built_stock = Some(8.0);
+        assert!(preview_ok(&p, "c").built.notes.iter().all(|n| !n.starts_with("Since it was last generated")));
+        p.base.thickness = 9.0;
+        let cut = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap().remove(0);
+        assert!(!cut.through && cut.depth == Some(8.5), "{cut:?}");
+        let got = preview_ok(&p, "c");
+        assert!(got.built.tabs.is_empty());
+        assert_eq!(got.built.stock.through, 0.0);
+        let since = got.built.notes.iter().find(|n| n.starts_with("Since it was last generated")).unwrap();
+        assert!(since.contains("the stock is 9 mm thick, was 8; shape 13 no longer goes right through: it is cut 8.5 mm deep"), "{since}");
+        assert!(got.built.notes.iter().any(|n| n.contains("not through, and with no tabs")), "{:?}", got.built.notes);
+    }
+
+    /// A V-bit in a tied contour: refused where one shape is typed through,
+    /// whatever another is typed, and not where both are typed short. If
+    /// this fails, a V-bit is sent down through the stock.
+    #[test]
+    fn a_v_bit_is_refused_a_shape_typed_through() {
+        let mut p = on_a_part(vec![tied_contour("c", vec![13, 12], false)]);
+        p.tools[1].cutting = vec![CuttingSettings::new(Material::HARDWOOD, 12000, 500.0, 150.0, 0.2, 1.0)];
+        if let Task::Contour { tool_id, .. } = &mut p.steps[0].task {
+            *tool_id = Some("t-vbit".into());
+        }
+        tie_of(&mut p, "c").depths = [(13, 3.0), (12, 8.0)].into();
+        let said = build(&p, "c", Part::Pocket).unwrap_err();
+        assert!(said.iter().any(|e| e.contains("is a V-bit, which does not cut through the stock")), "{said:?}");
+        tie_of(&mut p, "c").depths = [(13, 3.0), (12, 6.0)].into();
+        let said = build(&p, "c", Part::Pocket).err().unwrap_or_default();
+        assert!(!said.iter().any(|e| e.contains("does not cut through")), "{said:?}");
+    }
+
+    fn preview_ok(p: &Project, id: &str) -> Preview {
+        let preview = preview(p, id, Part::Pocket).unwrap();
+        assert_eq!(preview.problems, [], "{id}");
+        preview
     }
 
     /// The outline of a part lifted off the stock's bottom ends at the

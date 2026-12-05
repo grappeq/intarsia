@@ -1056,6 +1056,10 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
         .from_model
         .as_ref()
         .map_or(thickness, |f| inlay_core::heights::built_in(f, thickness));
+    // Where a cut ends, mm below the surface: right through as the part has
+    // it, the step's through cut past the bottom.
+    let through_cut = project::Setup::of(&project, step).through_cut;
+    let end = |depth: Option<f64>, through: bool| depth.or(through.then_some(thickness + through_cut));
     Ok(Some(
         match inlay_core::heights::shape_cuts(&project, step) {
             Ok(cuts) => {
@@ -1066,7 +1070,13 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
                         CutSince {
                             recorded: cut.recorded(thickness),
                             was_through: was.is_some_and(|w| inlay_core::heights::went_through(w, then)),
+                            // Past the bottom then: to a depth typed.
+                            was_past: was
+                                .map(|w| w[1] - then)
+                                .filter(|past| *past > inlay_core::heights::SAME_CUT),
                             was,
+                            end: end(cut.depth, cut.through),
+                            part_end: cut.part.as_ref().and_then(|part| end(part.depth, part.through)),
                             cut,
                         }
                     })
@@ -1081,7 +1091,11 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
 /// A cut as [`step_cuts`] gives it: with what the page writes into
 /// `fromModel.built` at a Generate, null for a cut with nothing to cut, and
 /// what `built` held of it where that differs, with whether that went
-/// right through the stock it was taken in.
+/// right through the stock it was taken in, and how far past its bottom, to
+/// a depth typed; where it ends, mm below the
+/// surface, a cut right through as the part has it the step's through cut
+/// past the bottom, and of one with a depth typed, where the part alone
+/// ends it.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CutSince<'a> {
@@ -1092,6 +1106,12 @@ struct CutSince<'a> {
     was: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     was_through: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    was_past: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    part_end: Option<f64>,
 }
 
 /// Both parts of a V-carve inlay simulated and fitted together.
@@ -1617,9 +1637,43 @@ mod tests {
         assert_eq!(
             answer("m-pocket")["cuts"],
             serde_json::json!([
-                { "shape": 13, "start": 0.0, "depth": 14.5, "through": false, "side": "inside", "recorded": [0.0, 14.5] },
-                { "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside", "recorded": [14.5, 18.0] },
+                { "shape": 13, "start": 0.0, "depth": 14.5, "through": false, "side": "inside", "recorded": [0.0, 14.5], "end": 14.5 },
+                { "shape": 12, "start": 14.5, "depth": null, "through": true, "side": "inside", "recorded": [14.5, 18.0], "end": 18.2 },
             ])
+        );
+        // A depth typed: the cut ends there, and the part's own end is
+        // beside it. The way through typed short is not through; typed past
+        // the bottom it is, to the depth typed. Either is not what was
+        // generated, right through as the part has it.
+        let typed = |depth: f64| -> serde_json::Value {
+            let mut typed = project.clone();
+            typed.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap().depths =
+                [(12, depth)].into();
+            let json = serde_json::to_string(&typed).unwrap();
+            serde_json::from_str::<serde_json::Value>(&step_cuts_of(&json, "m-pocket").unwrap().unwrap()).unwrap()["cuts"][1].clone()
+        };
+        assert_eq!(
+            typed(16.0),
+            serde_json::json!({ "shape": 12, "start": 14.5, "depth": 16.0, "through": false, "side": "inside", "recorded": [14.5, 16.0],
+                  "end": 16.0, "part": { "depth": null, "through": true }, "partEnd": 18.2,
+                  "was": [14.5, 18.0], "wasThrough": true })
+        );
+        // Generated so, and typed deeper since: it went right through, 0.5
+        // past the bottom.
+        let mut since = project.clone();
+        let tie = since.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap();
+        tie.depths = [(12, 19.0)].into();
+        tie.built.insert(12, [14.5, 18.5]);
+        let json = serde_json::to_string(&since).unwrap();
+        let cut: serde_json::Value = serde_json::from_str(&step_cuts_of(&json, "m-pocket").unwrap().unwrap()).unwrap();
+        assert_eq!(cut["cuts"][1]["was"], serde_json::json!([14.5, 18.5]));
+        assert_eq!(cut["cuts"][1]["wasThrough"], true);
+        assert_eq!(cut["cuts"][1]["wasPast"], 0.5);
+        assert_eq!(
+            typed(18.5),
+            serde_json::json!({ "shape": 12, "start": 14.5, "depth": 18.5, "through": true, "side": "inside", "recorded": [14.5, 18.5],
+                  "end": 18.5, "part": { "depth": null, "through": true }, "partEnd": 18.2,
+                  "was": [14.5, 18.0], "wasThrough": true })
         );
 
         // What it cut when last generated, where that is otherwise now: in

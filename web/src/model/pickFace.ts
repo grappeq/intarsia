@@ -159,6 +159,32 @@ function outside(shape: { outer: Ring; holes?: Ring[] }, x: number, y: number): 
   return Math.min(fromRing(shape.outer, x, y), ...holes.map((hole) => fromRing(hole, x, y)));
 }
 
+/**
+ * Which piece each triangle of a run is of, by its place in the run: triangles that share an edge (two corners, as the mesh gives
+ * them, to a thousandth of a mm) are one piece. Numbered from 0.
+ */
+export function pieces(mesh: Float32Array, first: number, count: number): number[] {
+  const parent = Array.from({ length: count }, (_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const key = (i: number, k: number) => `${Math.round(mesh[(first + i) * 9 + k * 3] * 1000)},${Math.round(mesh[(first + i) * 9 + k * 3 + 1] * 1000)},${Math.round(mesh[(first + i) * 9 + k * 3 + 2] * 1000)}`;
+  const seen = new Map<string, number>();
+  for (let i = 0; i < count; i++) {
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [key(i, k), key(i, (k + 1) % 3)];
+      const edge = a < b ? `${a}|${b}` : `${b}|${a}`;
+      const other = seen.get(edge);
+      if (other === undefined) seen.set(edge, i);
+      else parent[find(i)] = find(other);
+    }
+  }
+  const number = new Map<number, number>();
+  return parent.map((_, i) => {
+    const root = find(i);
+    if (!number.has(root)) number.set(root, number.size);
+    return number.get(root)!;
+  });
+}
+
 /** A face as the table works with it: its run of the mesh's triangles, and which way they look out, by its surface where known. */
 interface Run {
   first: number;
@@ -260,15 +286,38 @@ export function faceTable(part: PartPick): FaceTable {
       fill({ reason: zHigh <= bottom + LEVEL ? REASONS.underside : REASONS.unreachable });
       continue;
     }
-    // A flat face looking up: each triangle where it lies, for a face may lie on two levels.
+    // A flat face looking up: each triangle where it lies, for a face may lie on two levels. But a triangle is judged by its centroid,
+    // and the long thin triangles of a face with holes have theirs off the shape the drawing has (the mesh's hole is coarser than the
+    // drawing's ring): one such triangle would be a face of its own, seen as a streak. So the triangles that touch along an edge are
+    // one piece, and a piece is what most of its area is.
     if (up / total > 0.9 && (run.plane || run.count === 1 || !part.faces?.length)) {
+      const alone: number[] = [];
       for (let i = run.first; i < run.first + run.count; i++) {
         const [x, y, z] = centroid(part.mesh, i);
         const [px, py, pz] = [x + dx, y + dy, z + dz];
         const own = shapes.find((region) => Math.abs(region.feature!.floor - pz) <= LEVEL && outside(region, px, py) <= BESIDE);
         const aim: Aim = own ? { target: { shape: own.id } } : (levelAt(px, py, pz, BESIDE) ?? { reason: pz >= part.thickness - LEVEL ? REASONS.nothingAbove : REASONS.noLevel });
-        of[i] = aimOf(aim);
+        alone.push(aimOf(aim));
       }
+      const piece = pieces(part.mesh, run.first, run.count);
+      // A triangle that found a level keeps it, as a face over two adjacent levels has each where it lies. One that found none is
+      // what most of its piece is, by the levels the piece's other triangles found, or by the reasons where they found none.
+      const weights = new Map<number, [Map<number, number>, Map<number, number>]>();
+      alone.forEach((n, k) => {
+        const found = "target" in aims[n];
+        const both = weights.get(piece[k]) ?? [new Map<number, number>(), new Map<number, number>()];
+        const votes = both[found ? 0 : 1];
+        votes.set(n, (votes.get(n) ?? 0) + Math.hypot(...wound(part.mesh, run.first + k)));
+        weights.set(piece[k], both);
+      });
+      const chosen = new Map<number, number>();
+      for (const [which, both] of weights) {
+        const votes = both[0].size > 0 ? both[0] : both[1];
+        let [best, most] = [0, -1];
+        for (const [n, weight] of votes) if (weight > most) [best, most] = [n, weight];
+        chosen.set(which, best);
+      }
+      alone.forEach((n, k) => (of[run.first + k] = "target" in aims[n] ? n : chosen.get(piece[k])!));
       continue;
     }
     // Any other face, by the most of its area: a few of its triangles, spread along it, say where it lies.

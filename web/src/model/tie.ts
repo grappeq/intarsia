@@ -142,11 +142,24 @@ export function withoutLost(step: Step, design: Design | null): Step {
 
 const named = (list: number[]) => (list.length === 1 ? `Shape ${list[0]}` : `Shapes ${list.join(", ")}`);
 
-/** The step's shapes of a part that go right through the stock: its outline and ways through, where the part stands on the bottom. */
-export function throughShapes(step: Pick<Step, "regionIds">, design: Design | null): number[] {
+/**
+ * The step's shapes of a part that go right through the stock: its outline and ways through, where the part stands on the bottom.
+ * With the stock's `thickness`, a shape with a depth typed goes through where that depth is at the thickness or past it, whatever
+ * the part has.
+ */
+export function throughShapes(step: Pick<Step, "regionIds" | "task">, design: Design | null, thickness?: number): number[] {
   if (!design) return [];
   const kind = shapeKinds(design);
-  const through = new Set(design.regions.filter((r) => kind(r) === "model" && r.feature!.floor <= 1e-6).map((r) => r.id));
+  const typed = thickness === undefined ? {} : (tieOf(step)?.depths ?? {});
+  const through = new Set(
+    design.regions
+      .filter((r) => kind(r) === "model")
+      .filter((r) => {
+        const depth = typed[String(r.id)];
+        return depth !== undefined ? depth >= thickness! - 1e-6 : r.feature!.floor <= 1e-6;
+      })
+      .map((r) => r.id),
+  );
   return step.regionIds.filter((id) => through.has(id));
 }
 
@@ -154,9 +167,9 @@ export function throughShapes(step: Pick<Step, "regionIds">, design: Design | nu
  * Why a contour tied to the model cannot be cut with `tool`, in words, or null: a V-bit does not cut right through the stock, and
  * a tied contour has no depth to give it instead.
  */
-export function vbitProblem(step: Step, design: Design | null, tool: { kind: string } | undefined): string | null {
+export function vbitProblem(step: Step, design: Design | null, tool: { kind: string } | undefined, thickness?: number): string | null {
   if (step.task.type !== "contour" || !isTied(step) || tool?.kind !== "v_bit") return null;
-  const through = throughShapes(step, design);
+  const through = throughShapes(step, design, thickness);
   if (through.length === 0) return null;
   const one = through.length === 1;
   return `${named(through)} ${one ? "goes" : "go"} right through the stock, which a V-bit does not cut: choose an end mill, or take ${one ? "it" : "them"} out.`;

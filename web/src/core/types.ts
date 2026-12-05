@@ -503,7 +503,13 @@ export interface FromModel {
    * outline without an entry has all its levels cleared; an entry is never empty. A key no area has is a level lost, cut by nothing.
    */
   levels?: Record<string, string[]>;
-  /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through. */
+  /**
+   * Of a Pocket or a Contour: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in place of
+   * where the part has it end; nothing is left above it. At or past the stock's thickness the cut goes right through, to the depth
+   * typed, at most 2 mm past the bottom. Not for a Pocket on a part's outline, a drilling or a chamfer. Never empty. Since version 14.
+   */
+  depths?: Record<string, number>;
+  /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it. */
   built?: Record<string, [number, number]>;
   /** The stock's thickness, mm, when `built` was written: what tells, with it, whether an old cut went right through. */
   builtStock?: number;
@@ -515,7 +521,7 @@ export interface ShapeCut {
   start: number;
   /** Null where it has no depth of its own: a cut right through the stock, and a chamfer on drawn shapes, which its bit gives. Null alone does not say that a cut goes through: `through` does. */
   depth: number | null;
-  /** What says that the cut goes right through the stock, `throughCut` past its bottom; `depth` is then null. */
+  /** What says that the cut goes right through the stock: `throughCut` past its bottom where `depth` is null, else to `depth`, a depth typed at or past the stock's thickness. */
   through: boolean;
   /** Which side of the shape's outline the tool runs on, for a step to which it matters. */
   side?: Side;
@@ -532,6 +538,14 @@ export interface ShapeCut {
   was?: [number, number];
   /** Where there is a `was`: the old cut went right through the stock as it was then. Missing for false. */
   wasThrough?: boolean;
+  /** Where the old cut went right through: how far past the stock's bottom it went, mm, to a depth typed. Missing for none past it. */
+  wasPast?: number;
+  /** Of a shape with a depth typed for it (`fromModel.depths`), whose `depth` is that depth: what the part alone cuts of it. */
+  part?: { depth: number | null; through: boolean; nothing?: boolean };
+  /** Where the cut ends, mm below the surface: a cut right through as the part has it `throughCut` past the bottom. Of a step tied to the model; missing for a cut with no depth of its own. */
+  end?: number;
+  /** Of a shape with a depth typed: where the part alone ends its cut, as `end` says it. */
+  partEnd?: number;
 }
 
 /** The shapes cleared to a flat floor. */

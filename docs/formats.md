@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 13 and the tool library format at version 3. They may still change until the
+is at version 14 and the tool library format at version 3. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -235,7 +235,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 13,
+  "formatVersion": 14,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -247,7 +247,14 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 13** is the current one. A tab placed (`tabsAt`) and a stretch kept free
+**Version 14** is the current one. A pocket or a contour that takes its depths from the
+part may have a depth typed for a shape (`fromModel.depths`), where the shape's cut ends in
+place of where the part has it end: see "A step tied to the model" below. Nothing in an
+older file changes: every shape in it is cut to the part's depth, as a shape without an
+entry is. The version is raised so that an older app refuses a file whose shapes it would
+cut to the part's depth and not the one typed.
+
+Version 13: a tab placed (`tabsAt`) and a stretch kept free
 (`tabsFree`) may be on a hole of a shape as well as on its outer outline: each says which
 ring it is on with `ring`, 0 for the outer outline and left out of the file then, k for the
 shape's k-th hole, counted from 1 in the order of its `holes`; its places are on that
@@ -605,7 +612,7 @@ models themselves, in a section beside `project`:
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 13,
+  "formatVersion": 14,
   "project": { "…": "as above" },
   "models": [
     { "fingerprint": "9f86d0…", "name": "bracket.step", "step": "SVNPLTEwMzAzLTIxOw…" }
@@ -903,7 +910,8 @@ A pocket, contour, chamfer or drilling with `fromModel` in its `task` is tied to
 its shapes are a model's, and it cuts each from the top to the floor that the shape's
 `feature` gives, made into depths below the stock's surface (`start` = thickness - `top`, 0
 where `top` is missing; depth = thickness - `floor`). A floor within 0.000001 mm of the
-stock's bottom is cut right through, `throughCut` past it. A drilling goes down to the
+stock's bottom is cut right through, `throughCut` past it. A depth typed for a shape
+(`depths`) ends its cut in place of the floor. A drilling goes down to the
 point of a hole that ends in one. The side a contour or chamfer runs on is the shape's:
 inside an area or a hole, outside an outline, the `side` of an edge; a chamfer is as wide as
 its edge. The `depth`, `startDepth`, `side` and `width` typed into the task are kept and not
@@ -915,8 +923,9 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 | `leave` | Material left above each floor by a pocket, a contour or a drilling, mm, 0 to 10; for a drilling, above the point of a hole that ends in one. A cut right through goes through all the same, and so do a part's outline and a way through it, which go to the part's bottom; a chamfer, which shapes its edge whole, does not use it. Where a step asks for `leave` and some of its shapes are cut so, the build carries one note for the step, naming how much was asked for and those shapes, since nothing is left on them: material is left there by a drawn shape with a depth of its own. Default 0; not written when 0. |
 | `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. With `levels` picked on the outline, only beside the edges where the picked levels open to the side run out to the outline, down to the lowest of those levels, and none where no picked level is open. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `levels` | Of a pocket on a part's outline: the levels it clears, by the outline's shape id, each the `key` of an area the outline keeps, at most 10000 to an outline, none blank or longer than 255 characters: `{ "13": ["area@15.00,0.00,-7.00"] }`. An outline without an entry has all its levels cleared. An entry with no keys is read as none, and never written. A key that no area of the outline has is a level lost, as a shape not in the model's new file is: it is cut by nothing, and the step says so; where none of an outline's picked levels is left, the outline has nothing to cut. A level picked without the level its `top` is the floor of is cut from the stock's surface, unless a step before it in the list, tied to the model and not suppressed, clears down to that floor; then from its `top`, as with all levels picked. Entries for shapes the step does not hold mean nothing. Not written when empty. |
-| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
-| `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
+| `depths` | Of a pocket or a contour: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in place of where the part has it end: `{ "13": 16.5 }`. It is taken to the thousandth of a mm, as the G-code writes it, before anything is judged of it. Where the cut starts stays the part's, and `leave` is not left above it. At or past the stock's thickness the cut goes right through, to the depth typed, and takes the tabs, the spoilboard and the rest of any cut right through; the spoilboard's word says how far past the bottom it goes. A cut the part has right through, typed shorter, is not through and leaves no tabs, and the file's notes say so. A depth typed at or above where the cut starts leaves the shape nothing to cut, said as any such shape is. A floor typed below the part's cuts into the part, which the check against the part says, as of any step tied to the model. In the file each is a number more than 0 and at most 100000; the build refuses one more than 2 mm past the stock's bottom (the most `throughCut` may be; both to the thousandth), one for a pocket on a part's outline, whose levels are each cleared to their own floor, and any for a drilling or a chamfer, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 14. Not written when empty. |
+| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
+| `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there, or past it, went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
 
 A step tied to the model with none of these is written `"fromModel": {}`.
 
@@ -925,8 +934,9 @@ Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` 
 a step tied to the model unless every shape of it is a model's, each is of a kind the
 operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface; a chamfer: edges;
 a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
-higher than the stock's surface, a cut right through begins above the stock's bottom, and
-`leave` leaves something of each to cut. In any step it refuses a `lost` shape, a shape of
+higher than the stock's surface, a cut right through begins above the stock's bottom,
+each depth typed is one the step takes (see `depths`), and `leave` leaves something of each
+to cut. In any step it refuses a `lost` shape, a shape of
 a part that does not fit in the stock or is no longer in the drawing, a part's shape in a
 drawing that is scaled or mirrored, which would be scaled with it, and a model's shape in
 an inlay, which is for drawn shapes.

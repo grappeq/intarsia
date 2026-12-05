@@ -405,3 +405,70 @@ describe("whether the drawing is looked at in 3D", () => {
     expect(solidShown({ ...now, editSolid: true })).toBe(true);
   });
 });
+
+describe("a flat face with holes, in thin fan triangles", () => {
+  const up: P3 = [0, 0, 1];
+  const [cx, cy, r] = [50, 30, 19];
+  /** The mesh's hole is coarse, an octagon; the drawing's ring for it is fine, so that the chords of the one lie in the other's hole. */
+  const octagon: P3[] = Array.from({ length: 8 }, (_, k) => [cx + r * Math.cos((k * Math.PI) / 4), cy + r * Math.sin((k * Math.PI) / 4), 6]);
+  const fine: Ring = Array.from({ length: 64 }, (_, k) => [cx + r * Math.cos((k * Math.PI) / 32), cy + r * Math.sin((k * Math.PI) / 32)]);
+  function plate(): { pick: PartPick; count: number } {
+    const tris: P3[][] = [];
+    for (let k = 0; k < 8; k++) {
+      const [a, b] = [octagon[k], octagon[(k + 1) % 8]];
+      const mid = [(a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cy];
+      const len = Math.hypot(mid[0], mid[1]);
+      // A thin triangle on the chord, its tip 3 mm out; and a long one out to the plate's edge.
+      tris.push(tri(a, b, [cx + mid[0] + (mid[0] / len) * 3, cy + mid[1] + (mid[1] / len) * 3, 6], up));
+      const out: P3 = [Math.min(100, Math.max(0, cx + (mid[0] / len) * 80)), Math.min(60, Math.max(0, cy + (mid[1] / len) * 80)), 6];
+      tris.push(tri(a, b, out, up));
+    }
+    const mesh = new Float32Array(tris.flat(2));
+    const outline: DesignRegion = { id: 1, layer: 1, outer: square(0, 0, 100, 60), holes: [], feature: { model: 1, key: "o", kind: "outline", floor: 0, areas: [{ key: "area@top", outer: square(0, 0, 100, 60), holes: [fine], floor: 6 }] } };
+    return { pick: { mesh, at: [0, 0, 0], faces: [{ kind: "plane", first: 0, count: tris.length, reversed: false, normal: up, area: 1, meets: [] }], file: mesh, regions: [outline], thickness: 12 }, count: tris.length };
+  }
+
+  it("is one target over all its triangles, the thin ones along a hole's edge as the big ones", () => {
+    const { pick, count } = plate();
+    const table = faceTable(pick);
+    const aims = Array.from({ length: count }, (_, i) => aimAt(table, i));
+    for (const aim of aims) expect(aim).toEqual({ target: { shape: 1 } });
+  });
+
+  it("keeps two apart pieces of one flat face on their own levels", () => {
+    const { pick, count } = plate();
+    // A piece that touches no other, on the far side of the plate and inside no area but a second one.
+    const far: P3[][] = [tri([200, 0, 6], [210, 0, 6], [200, 10, 6], up)];
+    const mesh = new Float32Array([...pick.mesh, ...far.flat(2)]);
+    const outline = pick.regions[0];
+    const second: FlatArea = { key: "area@second", outer: square(195, 0, 215, 15), floor: 6 };
+    const regions = [{ ...outline, feature: { ...outline.feature!, areas: [...outline.feature!.areas!, second] } }];
+    const table = faceTable({ ...pick, mesh, file: mesh, faces: [{ kind: "plane", first: 0, count: count + 1, reversed: false, normal: up, area: 1, meets: [] }], regions });
+    expect(aimAt(table, 0)).toEqual({ target: { shape: 1, key: "area@top" } });
+    expect(aimAt(table, count)).toEqual({ target: { shape: 1, key: "area@second" } });
+  });
+});
+
+describe("a flat face over two adjacent levels at the same height", () => {
+  it("is each level where its triangles lie, in one piece as it is", () => {
+    const up: P3 = [0, 0, 1];
+    const tris = flat(0, 0, 40, 10, 6, up);
+    const mesh = new Float32Array(tris.flat(2));
+    // Two triangles whose centroids lie in the left level, then in the right one: the rectangle cut along its diagonal and its middle.
+    const left: FlatArea = { key: "area@left", outer: square(0, 0, 20, 10), floor: 6 };
+    const right: FlatArea = { key: "area@right", outer: square(20, 0, 40, 10), floor: 6 };
+    const split = [tri([0, 0, 6], [20, 0, 6], [20, 10, 6], up), tri([0, 0, 6], [20, 10, 6], [0, 10, 6], up), tri([20, 0, 6], [40, 0, 6], [40, 10, 6], up), tri([20, 0, 6], [40, 10, 6], [20, 10, 6], up)];
+    const all = new Float32Array(split.flat(2));
+    expect(mesh.length).toBeGreaterThan(0);
+    const pick: PartPick = {
+      mesh: all,
+      at: [0, 0, 0],
+      faces: [{ kind: "plane", first: 0, count: 4, reversed: false, normal: up, area: 1, meets: [] }],
+      file: all,
+      regions: [{ id: 1, layer: 1, outer: square(0, 0, 40, 10), holes: [], feature: { model: 1, key: "o", kind: "outline", floor: 0, areas: [left, right] } }],
+      thickness: 12,
+    };
+    const table = faceTable(pick);
+    expect([0, 1, 2, 3].map((i) => aimAt(table, i))).toEqual([{ target: { shape: 1, key: "area@left" } }, { target: { shape: 1, key: "area@left" } }, { target: { shape: 1, key: "area@right" } }, { target: { shape: 1, key: "area@right" } }]);
+  });
+});

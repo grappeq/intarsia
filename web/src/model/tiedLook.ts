@@ -1,0 +1,191 @@
+// How the shapes of a step tied to a part (its depths from the part) look in the Design tab's drawing and in 3D: which are cut and
+// which have nothing to cut, the plain colour of the part, where a number tag goes, and which shapes get a cap at their top in 3D to
+// be seen from above. Free of the window, the view and the core, so that it can be tested.
+
+import type { Design, DesignRegion, Feature, Ring, ShapeCut } from "../core/types";
+import { deltaE, isHexColour } from "../util/colour";
+
+/** How a shape of a tied step is drawn: not picked, picked and cut, picked with nothing to cut, or pointed at (which wins). */
+export type Look = "plain" | "cut" | "nothing" | "pointed";
+
+/** What the core says of a step's cuts, as far as this needs it. */
+export type CutsSaid = { cuts: Pick<ShapeCut, "shape" | "nothingToCut">[] } | { refused: string[] } | { failed: string } | null;
+
+/** The shapes the core says have nothing to cut. */
+export function nothingShapes(answer: CutsSaid): ReadonlySet<number> {
+  return answer && "cuts" in answer ? new Set(answer.cuts.filter((cut) => cut.nothingToCut).map((cut) => cut.shape)) : NO_SHAPES;
+}
+const NO_SHAPES: ReadonlySet<number> = new Set();
+
+/** How a shape is drawn: pointed at wins; a picked shape that has nothing to cut is not drawn as one that is cut. */
+export function shapeLook(shape: { picked: boolean; pointed: boolean; nothing: boolean }): Look {
+  if (shape.pointed) return "pointed";
+  if (!shape.picked) return "plain";
+  return shape.nothing ? "nothing" : "cut";
+}
+
+/** The plain colour of a part in 3D on the page's light and dark themes: a neutral grey, so that picked blue stands out from it. */
+export const PART_GREY = { light: "#b4b9c1", dark: "#6b727d" } as const;
+/** What stands in for it on a stock too near its grey: a dark grey, a light one, a mid one. */
+export const PART_STAND_INS = ["#4a4f58", "#e6e9ee", "#8e949d"] as const;
+/** How far the part's colour is from the stock's at least, as ΔE in Lab, where a colour that far is to be had. */
+export const PART_APART = 14;
+
+/** The part's plain colour over a stock of `stock`: `grey`, or the first stand-in far enough from the stock; the farthest where none is. */
+export function partColour(grey: string, stock: string): string {
+  const candidates = [grey, ...PART_STAND_INS];
+  const far = candidates.find((c) => deltaE(c, stock) >= PART_APART);
+  if (far !== undefined) return far;
+  return candidates.reduce((best, c) => (deltaE(c, stock) > deltaE(best, stock) ? c : best));
+}
+
+/** How far a point lies from a ring's edge, in its own units. */
+function fromEdge(ring: Ring, x: number, y: number): number {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[j];
+    const [bx, by] = ring[i];
+    const [dx, dy] = [bx - ax, by - ay];
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return best;
+}
+function within(ring: Ring, x: number, y: number): boolean {
+  let in_ = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) in_ = !in_;
+  }
+  return in_;
+}
+
+/** The most points of a ring that a tag's place is worked out from. */
+export const MOST_POINTS = 240;
+
+/** What stands in for the pointed colour on a stock too near it: a magenta, a teal, a near-black, a near-white. */
+export const POINTED_STAND_INS = ["#c2188b", "#0f8a7a", "#1c2330", "#f4f4f4"] as const;
+/** What stands in for the picked colour on a stock too near it: a bright blue, a deep indigo, a near-white. */
+export const PICKED_STAND_INS = ["#0a7cff", "#2a1f8f", "#f4f4f4"] as const;
+/** How far a mark's colour is from the stock's at least, as ΔE in Lab, where a colour that far is to be had. */
+export const MARK_APART = 45;
+
+/**
+ * The colour a mark (pointed at, picked) is drawn in over a stock: `colour` where it is far enough from the stock, else the first
+ * stand-in that is, else the farthest of them. `colour` itself where either cannot be read as #rrggbb.
+ */
+export function markColour(colour: string, stock: string, standIns: readonly string[]): string {
+  if (!isHexColour(colour) || !isHexColour(stock)) return colour;
+  const candidates = [colour, ...standIns];
+  const far = candidates.find((c) => deltaE(c, stock) >= MARK_APART);
+  if (far !== undefined) return far;
+  return candidates.reduce((best, c) => (deltaE(c, stock) > deltaE(best, stock) ? c : best));
+}
+export const pointedColour = (focus: string, stock: string): string => markColour(focus, stock, POINTED_STAND_INS);
+export const pickedColour = (select: string, stock: string): string => markColour(select, stock, PICKED_STAND_INS);
+
+/** A ring with no more than `MOST_POINTS` of its points, evenly spread. */
+export function thinned(ring: Ring): Ring {
+  if (ring.length <= MOST_POINTS) return ring;
+  const step = ring.length / MOST_POINTS;
+  return Array.from({ length: MOST_POINTS }, (_, i) => ring[Math.floor(i * step)]);
+}
+
+/**
+ * The point within a shape (its outer ring less its holes) that lies farthest from every edge, and how far that is: where a
+ * number tag fits best. Found on a grid, then on a finer one round the best of it.
+ */
+export function insidePoint(whole: { outer: Ring; holes?: Ring[] }): { x: number; y: number; room: number } {
+  // A ring of thousands of points is thinned for this: a tag needs its place to a fraction of a tag's size, not to the edge's last bump.
+  const shape = { outer: thinned(whole.outer), holes: (whole.holes ?? []).map(thinned) };
+  const rings = [shape.outer, ...shape.holes];
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of shape.outer) [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)];
+  let best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: -Infinity };
+  const room = (x: number, y: number) => {
+    if (!within(shape.outer, x, y) || shape.holes.some((h) => within(h, x, y))) return -Infinity;
+    let least = Infinity;
+    for (const r of rings) least = Math.min(least, fromEdge(r, x, y));
+    return least;
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    const n = 24;
+    for (let i = 0; i <= n; i++) {
+      for (let j = 0; j <= n; j++) {
+        const [x, y] = [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * j) / n];
+        const r = room(x, y);
+        if (r > best.room) best = { x, y, room: r };
+      }
+    }
+    const [wx, wy] = [(x1 - x0) / 8, (y1 - y0) / 8];
+    [x0, x1, y0, y1] = [best.x - wx, best.x + wx, best.y - wy, best.y + wy];
+  }
+  return { x: best.x, y: best.y, room: Math.max(best.room, 0) };
+}
+
+/**
+ * Where a number tag goes: on the shape where there is room for it (its `room`, the distance to the nearest edge, is over
+ * `fits` of the tag's radius), else beside it, `side` (1 to the right, -1 to the left) of the shape's own box, clear of it. All in
+ * the one unit, the tag's radius `tag` too.
+ */
+export function tagSpot(shape: { x: number; y: number; room: number }, tag: number, side: 1 | -1, fits = 1.2): { x: number; y: number; beside: boolean } {
+  if (shape.room >= tag * fits) return { x: shape.x, y: shape.y, beside: false };
+  return { x: shape.x + side * (shape.room + tag * 1.3), y: shape.y, beside: true };
+}
+
+/** A tag of the open step: the shape's number, where it lies in the stock (mm, Y up), at what height, and how roomy it is there. */
+export interface ShapeTag {
+  id: number;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  room: number;
+}
+
+/** The height of a shape's top face, mm above the stock's bottom: where its tag and its cap are. */
+export function shapeTop(feature: Feature, thickness: number): number {
+  if (feature.kind === "outline") return Math.max(...(feature.areas ?? []).map((a) => a.floor), feature.floor);
+  return feature.top ?? Math.max(thickness, feature.floor);
+}
+
+/** The place of a tag, kept for each shape as the drawing has it: worked out again only for a shape that is another object. */
+const spots = new WeakMap<object, { x: number; y: number; room: number }>();
+
+/** The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing and not lost. */
+export function tagsOf(regionIds: readonly number[], design: Design | null, thickness: number): ShapeTag[] {
+  const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
+  const out: ShapeTag[] = [];
+  for (const id of regionIds) {
+    const region = regions.get(id);
+    if (!region?.feature || region.feature.lost || region.open) continue;
+    // The ring that is most of the shape: an outline's is its outer ring, less the holes.
+    let spot = spots.get(region);
+    if (!spot) spots.set(region, (spot = insidePoint(region)));
+    out.push({ id, label: String(id), x: spot.x, y: spot.y, z: shapeTop(region.feature, thickness), room: spot.room });
+  }
+  return out;
+}
+
+/**
+ * Whether a shape shows only thin walls from above, so that a flat cap at its top is drawn for it when picked or pointed at: a
+ * round hole or any shape that goes right through the part, down to its bottom. `bottom`: the part's lowest height.
+ */
+export function needsCap(region: Pick<DesignRegion, "feature">, bottom: number): boolean {
+  const f = region.feature;
+  if (!f || f.lost || (f.kind !== "area" && f.kind !== "hole")) return false;
+  return f.hole?.end === "through" || f.floor <= bottom + 0.02;
+}
+
+/** What each shape of a part is drawn with as a cap, by id: the cap's look where it has one. */
+export function capLooks(regions: readonly DesignRegion[], bottom: number, looks: (id: number) => Look): Map<number, Look> {
+  const out = new Map<number, Look>();
+  for (const region of regions) {
+    if (!needsCap(region, bottom)) continue;
+    const look = looks(region.id);
+    if (look === "cut" || look === "pointed") out.set(region.id, look);
+  }
+  return out;
+}

@@ -7,6 +7,8 @@ import { fmt } from "../state/model";
 import { shapeKinds } from "./tie";
 import { bitAngle } from "./features";
 import { wasWords } from "./built";
+import { takesDepth } from "./depths";
+import type { Target } from "./levels";
 
 const mm = (value: number) => fmt(Math.round(value * 100) / 100);
 
@@ -23,6 +25,24 @@ export interface CutRow {
   changed?: boolean;
   /** Of an edge: no bit of the tool list cuts it, or the step's bit does not and another would. */
   unfit?: boolean;
+  /** Of a shape that takes a depth typed: its end in a field, in place of `text`. */
+  end?: RowEnd;
+  /** What follows the field, where there is one: what it was when last generated, as `text` adds it. */
+  after?: string;
+}
+
+/** The end of a row's cut, for a field: "6 to [11] mm", then a chip, and of a depth typed, a mark and the part's own beside it. */
+export interface RowEnd {
+  /** Where the cut starts, before the field, where that is below the surface: "6 to". */
+  from?: string;
+  /** The number in the field, mm below the top: the depth typed, else where the part ends the cut. */
+  value: number;
+  /** After "mm": "through", "not through" where the part goes through and the depth typed does not, or "nothing to cut". */
+  chip?: { text: string; warn?: boolean };
+  /** A depth is typed for the shape. */
+  typed: boolean;
+  /** Where the part alone ends the cut, mm: what the button gives back, and what typed again is no depth typed. Null where it has nothing to cut. */
+  own: number | null;
 }
 
 /** What a row of an edge adds of the bits that cut it: see `edgeFit`. */
@@ -56,15 +76,60 @@ export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["
   return {
     ...row,
     text: [row.text, ...added.map((one) => one.text)].join(", "),
+    ...(row.end ? { after: added.map((one) => one.text).join(", ") } : {}),
     title: [row.title, ...added.map((one) => one.title)].filter((t) => t).join(" "),
     ...(was ? { changed: true } : {}),
     ...(fit ? { unfit: true } : {}),
   };
 }
 
+/** The end of a row of a Pocket or a Contour, for its field: see `RowEnd`. Undefined where the core did not say where the cut ends. */
+export function rowEnd(cut: ShapeCut): RowEnd | undefined {
+  const typed = cut.part !== undefined;
+  const value = typed ? cut.depth : cut.nothingToCut ? null : cut.end;
+  if (value === null || value === undefined) return undefined;
+  const own = typed ? (cut.part!.nothing ? null : (cut.partEnd ?? null)) : value;
+  const chip = cut.nothingToCut
+    ? { text: "nothing to cut", warn: true }
+    : cut.through
+      ? { text: "through" }
+      : cut.part?.through
+        ? { text: "not through", warn: true }
+        : undefined;
+  return { ...(cut.start > 0.005 ? { from: `${mm(cut.start)} to` } : {}), value, ...(chip ? { chip } : {}), typed, own };
+}
+
+/** What the button of a row with a depth typed says: the part's own depth, which it gives back. */
+export const ownWords = (own: number | null): string => (own === null ? "Part's: none" : `Part's: ${mm(own)}`);
+
+/** True where the row of `shape`, or of its level `key`, is the one pointed at, in the drawing or in the table. */
+export function isHot(hovered: Target | null, shape: number, key?: string): boolean {
+  return hovered !== null && hovered.shape === shape && hovered.key === key;
+}
+
+/** Which row of the cut table the target pointed at is: its shape's own row, or that of its level. */
+export function hotRowSelector(hovered: Target): string {
+  return `tr[data-shape="${hovered.shape}"]${hovered.key === undefined ? ":not([data-key])" : `[data-key=${JSON.stringify(hovered.key)}]`}`;
+}
+
+/**
+ * Where a scrolling box is to be scrolled to so that a row in it is seen whole, with `margin` round it, moving it as little as it
+ * takes: its `scrollTop` then, or null where the row is seen already. Tops and bottoms as on the screen, the box's inside its edges.
+ * A row higher than the box is brought to its top.
+ */
+export function scrollToSee(row: { top: number; bottom: number }, box: { top: number; bottom: number }, scrollTop: number, margin = 0): number | null {
+  const above = box.top - (row.top - margin);
+  const below = row.bottom + margin - box.bottom;
+  const higher = row.bottom - row.top + 2 * margin > box.bottom - box.top;
+  if (above > 0.5 || (higher && above < -0.5)) return Math.max(0, scrollTop - above);
+  if (below > 0.5 && !higher) return scrollTop + below;
+  return null;
+}
+
 function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number): CutRow {
   const shape = cut.shape;
-  if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true };
+  const end = takesDepth(type, feature) ? rowEnd(cut) : undefined;
+  if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true, ...(end ? { end } : {}) };
   const top = feature ? Math.max(0, thickness - (feature.top ?? thickness)) : cut.start;
   const raised = top - cut.start > 0.005 ? `Starts ${mm(top - cut.start)} mm above the part's material: what may be left on the floor round it.` : undefined;
   if (type === "chamfer") {
@@ -90,7 +155,14 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
     }
     return { shape, text: `${size}, ${heightsWords(cut)}`, ...titled(raised) };
   }
-  return { shape, text: heightsWords(cut), ...titled(type === "contour" && cut.side ? `The tool runs ${cut.side} its outline.` : undefined, raised) };
+  const typed = end?.typed ? (cut.through ? `Cut right through to ${mm(end.value)} mm, the depth typed.` : `Cut to ${mm(end.value)} mm, the depth typed.`) : undefined;
+  const short = end?.chip?.text === "not through" ? "The part goes right through here: cut short of the stock's bottom, it is not cut free, and has no tabs." : undefined;
+  return {
+    shape,
+    text: heightsWords(cut),
+    ...titled(type === "contour" && cut.side ? `The tool runs ${cut.side} its outline.` : undefined, raised, typed, short),
+    ...(end ? { end } : {}),
+  };
 }
 
 /**
@@ -149,9 +221,9 @@ export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design 
   };
 }
 
-/** How deep the deepest of the cuts goes, mm below the surface, a cut right through past the bottom by `throughCut`: what a tool has to reach. Null for none. */
+/** How deep the deepest of the cuts goes, mm below the surface, a cut right through past the bottom by `throughCut`, or to the depth typed: what a tool has to reach. Null for none. */
 export function deepestCut(cuts: readonly ShapeCut[], thickness: number, throughCut: number): number | null {
-  const depths = cuts.filter((cut) => !cut.nothingToCut).map((cut) => (cut.through ? thickness + throughCut : cut.depth)).filter((depth): depth is number => depth !== null);
+  const depths = cuts.filter((cut) => !cut.nothingToCut).map((cut) => cut.depth ?? (cut.through ? thickness + throughCut : null)).filter((depth): depth is number => depth !== null);
   return depths.length > 0 ? Math.max(...depths) : null;
 }
 

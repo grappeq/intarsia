@@ -993,22 +993,32 @@ browser keeps it so until you switch back. In the drawing the levels lie over th
 outline, each deeper one on top of the one round it: click one to pick it, or the outline's line for the whole
 part. Pointing at a row of a step's card lights its shape or level in both.
 
+The part is a plain grey, so that what is picked shows in blue against it. With a step open
+that takes its depths from the part, each picked shape carries a small tag with its number, the
+number its row has. A tag takes no clicks, and a small hole has its tag beside it. A picked
+shape with something to cut is blue. One with nothing to cut is picked but not cut: in the
+drawing a dashed edge and no fill, in 3D the part's own grey. Pointing at a row, or at a shape,
+fills it whole in orange, and in 3D a hole or a way through shows a flat cap at its top, orange
+when pointed at and blue when picked and cut, to be seen from above.
+
 Only a pocket takes levels. With a contour, a chamfer or a drilling open, a level is the
 whole part.
 
 Click a part's surfaces into a pocket, a contour, a chamfer or a drilling, or pick them
 and choose the operation: the step then takes its **depths from the part**. Each shape
-is cut from its own top to its own floor, and there is no depth or start to type. The
-panel shows a row to a shape, from where to where it is cut, in mm below the surface:
+is cut from its own top to its own floor, and there is no start to type; a depth is typed
+only for a shape you want to end elsewhere (below). The panel shows a row to a shape, from
+where to where it is cut, in mm below the surface:
 
 - for a pocket on the outline, from the top of its highest level to its deepest floor:
   it clears all the material above the part, level by level, and never below its surface.
   With some levels picked, it clears those alone, each listed under the outline, and leaves
   the others standing. A level picked without the level round it is cleared from the
   stock's surface, unless a step before it clears that level;
-- "6 to 11 mm"; the outline of a contour and the ways through go down to the part's bottom, which is
-  "through" where the part stands on the stock's bottom, and a depth where it is lifted
-  off it. A contour leaves its tabs on what it cuts right through;
+- "6 to 11 mm": where it starts, then its end in a field;
+- the outline of a contour and the ways through: "through" where the part stands on the
+  stock's bottom, the field showing where the cut really ends ("12.2 mm through"), and a
+  depth where the part is lifted off it. A contour leaves tabs on what it cuts through;
 - for a drilling the hole's width and how it ends, "Ø 6, through"; for a chamfer the edge's
   width and the V-bit that cuts it, "1.5 mm, V-bit 90°";
 - a row whose start lies above the part's material, where material may be left on the floor round
@@ -1021,6 +1031,19 @@ panel shows a row to a shape, from where to where it is cut, in mm below the sur
   "changed", with what it was when you point at it. The step's line in the list says
   "changed" too. A shape added to the step since, or one that had nothing to cut then and
   has a cut now, is not marked: there is nothing it was.
+
+To end a shape of a pocket or a contour elsewhere, type a depth in its row's field:
+
+- Enter, or leaving the field, takes it, and the row says **typed**.
+- **Part's: 12.2** gives the part's depth back; typing that number does too.
+- The cut still starts where the part has it; nothing is left above a depth typed.
+- At or past the stock's thickness, up to 2 mm past, it goes right through, with tabs.
+- A way through typed shorter says **not through**: no tabs, and the file says so.
+- Below the part's floor it cuts into the part; the stock step by step says so.
+- Depths go to the thousandth of a mm, as the G-code does.
+- A depth typed stays as typed when the part is moved, turned or lifted: check it then.
+- Not for a pocket on the outline, a drilling or a chamfer.
+- Pointing at a shape in the drawing lights its row and brings it into view.
 
 Each time you or an agent ask for a tied step's files, the project keeps what each of its
 shapes was cut from and to, and the stock's thickness: **Generate** in the step's panel,

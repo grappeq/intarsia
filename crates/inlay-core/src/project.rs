@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 13;
+pub const PROJECT_FORMAT_VERSION: u32 = 14;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -30,6 +30,7 @@ const MIGRATIONS: &[Migration] = &[
     facing_stop,
     placed_tabs,
     hole_tabs,
+    typed_depths,
 ];
 
 /// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
@@ -76,6 +77,17 @@ fn placed_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String>
 /// fixtures and its test if another change takes 13 first.
 fn hole_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 13.into();
+    Ok(file)
+}
+
+/// Version 13 to 14. A pocket or a contour that takes its depths from the
+/// part may have a depth typed for a shape (`fromModel.depths`), where the
+/// shape's cut ends in place of the part's. Nothing in an older file
+/// changes: every shape in it is cut to the part's depth, as a shape without
+/// an entry is. The version is raised so that an older app refuses a file
+/// whose shapes it would cut to the part's depth and not the one typed.
+fn typed_depths(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 14.into();
     Ok(file)
 }
 
@@ -1817,8 +1829,9 @@ pub struct Step {
     pub task: Task,
     /// A pocket, contour, chamfer or drilling tied to the model: it cuts
     /// each of its shapes, a model's, from the top to the floor the model
-    /// gives it, and the depths typed into its task are kept and not used.
-    /// Missing for a step that cuts to its own numbers.
+    /// gives it, or to a depth typed for the shape ([`FromModel::depths`]),
+    /// and the depths typed into its task are kept and not used. Missing
+    /// for a step that cuts to its own numbers.
     pub from_model: Option<FromModel>,
 }
 
@@ -1931,6 +1944,17 @@ pub struct FromModel {
         deserialize_with = "FromModel::levels_named"
     )]
     pub levels: BTreeMap<u32, Vec<String>>,
+    /// Of a pocket or a contour: by shape id, the depth typed for the shape,
+    /// mm below the stock's top, where its cut ends in place of where the
+    /// part has it end. Where the cut starts stays the part's, and nothing is
+    /// left above a floor typed. At or past the stock's thickness the cut
+    /// goes right through, to the depth typed, at most
+    /// [`FromModel::MOST_PAST`] past the bottom. Not for a pocket on a part's
+    /// outline, whose levels are each cleared to their own floor, a drilling
+    /// or a chamfer: a build refuses it there. Entries for shapes the step
+    /// does not hold mean nothing. Since version 14.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub depths: BTreeMap<u32, f64>,
     /// What each shape was cut as when the step was last generated, by the
     /// shape's id: where its cut started and where it ended, mm below the
     /// surface, the stock's thickness for a cut right through. Entries for
@@ -1966,6 +1990,7 @@ impl Default for FromModel {
             leave: 0.0,
             margin: Self::MARGIN,
             levels: BTreeMap::new(),
+            depths: BTreeMap::new(),
             built: BTreeMap::new(),
             built_stock: None,
         }
@@ -1982,6 +2007,29 @@ impl FromModel {
 
     /// The widest margin, mm: [`crate::model::MOST_MARGIN`].
     pub const MOST_MARGIN: f64 = crate::model::MOST_MARGIN;
+
+    /// How far past the stock's bottom a depth typed may go, mm: as far as
+    /// a cut right through may ([`Setup::HIGHEST`]).
+    pub const MOST_PAST: f64 = Setup::HIGHEST.through_cut;
+
+    /// The depth typed for shape `shape`, where one is, to the thousandth of
+    /// a mm the G-code gives it: see [`FromModel::depths`]. Judged so,
+    /// whether it goes through, how far past the bottom and the file agree.
+    pub fn depth_of(&self, shape: u32) -> Option<f64> {
+        self.depths.get(&shape).map(|&depth| Self::to_thousandths(depth))
+    }
+
+    /// A depth to the thousandth of a mm, as the G-code writes it; the page
+    /// rounds a depth typed the same way.
+    pub fn to_thousandths(depth: f64) -> f64 {
+        (depth * 1000.0).round() / 1000.0
+    }
+
+    /// The deepest a depth may be typed in stock `thickness` mm thick, to
+    /// the thousandth: a depth typed is refused only past it.
+    pub fn deepest_typed(thickness: f64) -> f64 {
+        Self::to_thousandths(thickness + Self::MOST_PAST)
+    }
 
     fn default_margin() -> f64 {
         Self::MARGIN
@@ -2030,6 +2078,15 @@ impl FromModel {
             }
         }
         let most = PlacedModel::MOST_LENGTH;
+        // Held to the stock's thickness by the build alone, so that a file
+        // whose stock was made thinner since still opens.
+        for (shape, depth) in &self.depths {
+            if !(depth.is_finite() && *depth > 0.0 && *depth <= most) {
+                return Err(format!(
+                    "the depth typed for shape {shape} must be more than 0 mm, at most 100000 mm"
+                ));
+            }
+        }
         if self.built_stock.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
             return Err("the stock's thickness when last generated must be greater than 0".into());
         }
@@ -2516,6 +2573,7 @@ pub fn values_for_screens() -> serde_json::Value {
         },
         "fromModel": {
             "margin": { "default": FromModel::MARGIN, "max": FromModel::MOST_MARGIN },
+            "depths": { "mostPast": FromModel::MOST_PAST },
         },
         "log": {
             "minutes": { "max": crate::tools::CutResult::MOST_MINUTES },
@@ -4473,6 +4531,7 @@ pub(crate) mod tests {
                     leave: 0.5,
                     margin: 0.0,
                     levels: BTreeMap::new(),
+                    depths: BTreeMap::new(),
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
                     built_stock: None,
                 },
@@ -4664,6 +4723,7 @@ pub(crate) mod tests {
                     leave: 0.5,
                     margin: 0.0,
                     levels: BTreeMap::new(),
+                    depths: BTreeMap::new(),
                     built: [(12, [14.5, 18.0]), (13, [0.0, 14.5])].into(),
                     built_stock: None,
                 },
@@ -6177,6 +6237,95 @@ pub(crate) mod tests {
         }
     }
 
+    /// A contour that takes its depths from the part with a depth typed for
+    /// two of its shapes: the outline, which the part has right through, cut
+    /// short of the bottom, and the lifted part's outline cut right through,
+    /// past the bottom.
+    pub(crate) fn sample_with_depths() -> Project {
+        let mut project = sample_with_outline_shapes();
+        let contour = project.steps.iter_mut().find(|s| s.id == "m-contour").unwrap();
+        contour.from_model.as_mut().unwrap().depths = [(13, 16.5), (20, 18.5)].into();
+        project
+    }
+
+    /// Version 14 lets a depth be typed for a shape of a step that takes its
+    /// depths from the part (`fromModel.depths`). The fixtures load as the
+    /// samples and are written back as they were; a version 13 file is
+    /// written back the same but for the version, and every shape in it is
+    /// cut as the part has it. The one test of this version, with its
+    /// migration and fixtures: to renumber it, rename the fixtures and the
+    /// numbers here.
+    #[test]
+    fn version_14_fixtures_load_and_are_what_version_13_becomes() {
+        for (v14, sample, v13) in [
+            (
+                include_str!("../tests/fixtures/project-v14.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v13.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v14-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v13-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v14-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v13-model-shapes.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v14-levels.json"),
+                sample_with_levels(),
+                Some(include_str!("../tests/fixtures/project-v13-levels.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v14-tabs.json"),
+                sample_with_placed_tabs(),
+                Some(include_str!("../tests/fixtures/project-v13-tabs.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v14-hole-tabs.json"),
+                sample_with_hole_tabs(),
+                Some(include_str!("../tests/fixtures/project-v13-hole-tabs.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v14-depths.json"),
+                sample_with_depths(),
+                None,
+            ),
+        ] {
+            assert!(v14.contains("\"formatVersion\": 14"));
+            let project = project_from_file_json(v14).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v14.replace("\"formatVersion\": 14", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            if let Some(v13) = v13 {
+                assert_eq!(v13.replace("\"formatVersion\": 13", "\"formatVersion\": 14").trim(), v14.trim());
+                assert_eq!(project_from_file_json(v13).unwrap(), sample);
+                assert!(!v14.contains("\"depths\""));
+            }
+        }
+        // Only the steps with a depth typed write one, by shape id.
+        let text = include_str!("../tests/fixtures/project-v14-depths.json");
+        assert_eq!(text.matches("\"depths\"").count(), 1, "{text}");
+        assert!(text.contains("\"depths\": {
+              \"13\": 16.5,
+              \"20\": 18.5
+            }"), "{text}");
+        // A depth must be a number above 0.
+        for bad in ["0.0", "-1.0", "\"16\""] {
+            let text = text.replacen("\"13\": 16.5", &format!("\"13\": {bad}"), 1);
+            assert!(project_from_file_json(&text).is_err(), "{bad}");
+        }
+        // A file whose stock was made thinner since still opens: the build
+        // says what is too deep.
+        let mut thin = sample_with_depths();
+        thin.base.thickness = 10.0;
+        assert_eq!(project_from_file_json(&project_to_file_json(&thin)).unwrap(), thin);
+    }
+
     /// The places are kept as they are given, and refused only where they
     /// are not numbers or are less than 0: a place on a shape the step no
     /// longer cuts, or past the end of its outline, is left for the build
@@ -6562,6 +6711,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-hole-tabs.json"),
             project_to_file_json(&sample_with_hole_tabs()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-depths.json"),
+            project_to_file_json(&sample_with_depths()),
         )
         .unwrap();
         std::fs::write(

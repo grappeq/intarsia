@@ -23,7 +23,7 @@ export function shownFor(state: Pick<AppState, "output" | "project">, step: Step
 /** What the step still lacks before its files can be made, as its panel says it; null when nothing. */
 export function filesMissing(state: Pick<AppState, "tools" | "project" | "lists">, step: Step): string | null {
   const every = [...state.tools, ...state.project.tools.filter((t) => !state.tools.some((own) => own.id === t.id))];
-  return missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project)) ?? missingSettings(step, every, state.lists, state.project);
+  return missingFor(step, state.project.design, (id) => resolveTool(id, state.tools, state.project), state.project.base.thickness) ?? missingSettings(step, every, state.lists, state.project);
 }
 
 /**

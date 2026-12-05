@@ -6,7 +6,7 @@ import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectio
 import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
 import { boxPath, outlinePath } from "../model/outline";
 import { shapeLabel } from "../model/features";
-import { isLevelPicked, levelLabel, levelsOf, stepPicked, wholePartOf, type Picked } from "../model/levels";
+import { isLevelPicked, levelLabel, levelsOf, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
@@ -17,6 +17,9 @@ import type { KeptCamera } from "./Viewer3D";
 import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { inkOn } from "../util/colour";
+import { tieOf } from "../model/tie";
+import { pickedColour, pointedColour, shapeLook, tagSpot, tagsOf } from "../model/tiedLook";
+import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
@@ -193,6 +196,30 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // An outline of which only some levels are picked is not marked itself: its levels are.
   const inPart = (id: number) => levelsShown && picked.ids.includes(id) && picked.levels[String(id)] !== undefined;
   const stock = stockColor(project, lists);
+  // A step that takes its depths from the part: its shapes show which are cut and which have nothing to cut, and carry their numbers.
+  const tied = active && !arranging && tieOf(active) !== undefined ? active : undefined;
+  const nothing = useNothingToCut(tied, tied !== undefined);
+  const tiedIds = useMemo(() => new Set(tied?.regionIds ?? []), [tied]);
+  /** The class of a shape of a tied step: ` tied`, with ` nothing` for one that has nothing to cut. */
+  const tiedLook = (id: number) => (tiedIds.has(id) ? ` tied${shapeLook({ picked: true, pointed: false, nothing: nothing.has(id) }) === "nothing" ? " nothing" : ""}` : "");
+  // The colours of what is pointed at and picked, with a stand-in where the stock is drawn too near them, read from the page's own.
+  const [marks, setMarks] = useState<{ pointed: string; picked: string } | null>(null);
+  useEffect(() => {
+    const read = () => {
+      const style = svg.current && getComputedStyle(svg.current);
+      const [focus, select] = [style?.getPropertyValue("--focus").trim(), style?.getPropertyValue("--select").trim()];
+      if (focus && select) setMarks({ pointed: pointedColour(focus, stock), picked: pickedColour(select, stock) });
+    };
+    read();
+    const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
+    scheme?.addEventListener?.("change", read);
+    return () => scheme?.removeEventListener?.("change", read);
+  }, [stock]);
+  // What depends on the step is its shapes' numbers, not the step: a typed depth does not work the tags out again.
+  const tiedKey = tied ? tied.regionIds.join(",") : "";
+  const tags = useMemo(() => (tied ? tagsOf(tied.regionIds, design, project.base.thickness) : []), [tiedKey, design.regions, project.base.thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While a step is open, pointing at a shape in the drawing points at its row, as it does in the 3D view.
+  const pointAt = (target: Target) => (active && !arranging ? pointingAt((t) => dispatch({ type: "hoverTarget", target: t }), target) : {});
   // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.
   const placing = tabMode !== null && !arranging && active !== undefined && modeOffered(active.task, tabMode) ? tabMode : null;
   // Each layer's line colour on this stock.
@@ -692,7 +719,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                   ? "Drawing, being edited. Click a shape to select it, drag it to move it."
                   : "Drawing. Click a shape to select it."
         }
-        style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT) } as React.CSSProperties}
+        style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT), ...(marks ? { "--pointed": marks.pointed, "--picked": marks.picked } : {}) } as React.CSSProperties}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -791,7 +818,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}`}
+              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id)}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -801,6 +828,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               role="button"
               aria-label={label}
               aria-pressed={selected || inActive}
+              {...pointAt({ shape: id })}
               // While arranging, presses and releases on the drawing do the selecting.
               onClick={arranging || placing ? undefined : (e) => click(e.shiftKey)}
               onKeyDown={(e) => {
@@ -826,12 +854,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                     data-level={key}
                     d={regionPath({ ...region, outer: area.outer, holes: area.holes ?? [] }, design)}
                     fillRule="evenodd"
-                    className={`region level${on ? (active ? " active used" : " selected") : ""}${hovered?.shape === id && hovered.key === key ? " hovered" : ""}`}
+                    className={`region level${on ? (active ? " active used" : " selected") : ""}${hovered?.shape === id && hovered.key === key ? " hovered" : ""}${tiedLook(id)}`}
                     transform={along(id, part)}
                     tabIndex={0}
                     role="button"
                     aria-label={levelText}
                     aria-pressed={on}
+                    {...pointAt({ shape: id, key })}
                     onClick={pick}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -860,6 +889,24 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           );
         })}
         </g>
+        {pixel > 0 && tags.length > 0 && (
+          // The open step's shapes by their numbers, as the panel's rows have them: clicks go through. At any zoom the same size on the
+          // screen; a small shape has its tag beside it.
+          <g className="shape-tags" aria-hidden="true" pointerEvents="none">
+            {tags.map((tag) => {
+              const r = 8.5 * pixel;
+              const spot = tagSpot({ x: tag.x, y: height - tag.y, room: tag.room }, r, tag.x < width / 2 ? 1 : -1);
+              return (
+                <g key={tag.id} className={`shape-tag${hovered?.shape === tag.id ? " hot" : ""}${spot.beside ? " beside" : ""}`}>
+                  <circle cx={spot.x} cy={spot.y} r={r} />
+                  <text x={spot.x} y={spot.y} style={{ fontSize: 10.5 * pixel }}>
+                    {tag.label}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        )}
         {cuttable.length > 0 && (
           <g className="cuttable" aria-label="The outline that will be cut">
             {cuttable.map((ring, i) => (
@@ -1047,7 +1094,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         )}
       </svg>
       {solid && hasModels && (
-        <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} />
+        <Parts3D design={design} stock={[design.width * design.scale, design.height * design.scale, project.base.thickness]} color={stock} keepCamera={camera.current} nothing={nothing} tags={tags} />
       )}
       <LayersPanel design={design} />
       {menu && design.regions.some((r) => r.id === menu.region) && <ShapeMenu design={design} x={menu.x} y={menu.y} region={menu.region} close={() => setMenu(null)} />}

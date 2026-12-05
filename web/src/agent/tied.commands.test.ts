@@ -35,6 +35,14 @@ vi.mock("../core/client", () => ({
             { shape: 12, start: 11, depth: null, through: true, side: "inside", recorded: [11, 18] },
           ],
         });
+      // A depth typed for the way through, short of the bottom, and for the pocket past it.
+      if (stepId === "typed")
+        return Promise.resolve({
+          cuts: [
+            { shape: 11, start: 6, depth: 19, through: true, side: "inside", end: 19, part: { depth: 11, through: false }, partEnd: 11 },
+            { shape: 12, start: 11, depth: 15, through: false, side: "inside", end: 15, part: { depth: null, through: true }, partEnd: 18.2 },
+          ],
+        });
       if (stepId === "broken") return Promise.reject(new Error('operation "Pocket 1": depth must be greater than 0'));
       if (stepId === "refused") return Promise.resolve({ refused: ["1 of its shapes is not in the part's new STEP file (shape 14): take it out, or choose another."] });
       return Promise.resolve({
@@ -97,6 +105,12 @@ function app(steps: Step[] = []): Host & { now(): AppState } {
     apply: async (action: Action) => (state = reducer(state, action)),
   };
 }
+
+/** A step's tie to the model as the page holds it. */
+const tieOfHost = (host: Host & { now(): AppState }, id: string) => {
+  const task = host.now().project.steps.find((s) => s.id === id)?.task;
+  return task && "fromModel" in task ? task.fromModel : undefined;
+};
 
 async function run(host: Host, name: string, input: Record<string, unknown>): Promise<Record<string, any>> {
   try {
@@ -204,10 +218,10 @@ describe("an agent changing a tied step", () => {
     for (const margin of [-1, 1000.5, NaN, "6"]) {
       expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin } } })).refused).toBe("task.fromModel.margin must be a number from 0 to 1000.");
     }
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave and margin.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave and margin.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave, margin and depths.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave, margin and depths.");
     expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin }, or null.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin, depths }, or null.");
   });
 
   it("is refused an untie while it is on a model's shapes, and ties a step on drawn shapes to the model only on a model's shapes", async () => {
@@ -226,6 +240,73 @@ describe("an agent changing a tied step", () => {
     expect(now.became).toBe("tied to the model");
     // And drawn ones again untie it.
     expect("fromModel" in (await run(host, "step_update", { id: "d", shapeIds: [0] })).step.task).toBe(false);
+  });
+
+  it("types a depth for a shape of a pocket or a contour, merged over those there, and gives the part's back with null", async () => {
+    const host = app([{ ...tied(), regionIds: [11, 12] }]);
+    const typed = await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "12": 9 } } } });
+    expect(typed.step.task.fromModel).toEqual({ built: { "11": [6, 11] }, depths: { "12": 9 } });
+    const more = await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "11": 10.5 } } } });
+    expect(more.step.task.fromModel.depths).toEqual({ "12": 9, "11": 10.5 });
+    // Through, to 2 mm past the bottom of the stock 18 thick.
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "12": 20 } } } })).step.task.fromModel.depths).toEqual({ "12": 20, "11": 10.5 });
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "12": null } } } })).step.task.fromModel.depths).toEqual({ "11": 10.5 });
+    expect("depths" in (await run(host, "step_update", { id: "p", task: { fromModel: { depths: null } } })).step.task.fromModel).toBe(false);
+    // Taken out with its shape.
+    await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "12": 9, "11": 8 } } } });
+    expect((await run(host, "step_update", { id: "p", shapeIds: [11] })).step.task.fromModel.depths).toEqual({ "11": 8 });
+    expect((await run(host, "project_get", {})).steps[0].task.fromModel.depths).toEqual({ "11": 8 });
+    // Told of the cut, with the depth typed and where the part alone ends it.
+    const typedHost = app([{ ...tied(), id: "typed", regionIds: [11, 12], task: { ...tied().task, fromModel: { depths: { "11": 19, "12": 15 } } } as Step["task"] }]);
+    expect((await run(typedHost, "project_get", {})).steps[0].cuts).toEqual([
+      { shape: 11, from: 6, to: "through", end: 19, typed: 19, partTo: 11 },
+      { shape: 12, from: 11, to: 15, end: 15, typed: 15, partTo: "through" },
+    ]);
+    // Kept to the thousandth, as the page keeps it and the core judges it.
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "11": 9.0004 } } } })).step.task.fromModel.depths).toEqual({ "11": 9 });
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "11": 20.0004 } } } })).step.task.fromModel.depths).toEqual({ "11": 20 });
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { depths: { "11": 20.0006 } } } })).refused).toMatch(/^The depth typed for shape 11 must be/);
+  });
+
+  it("keeps no depth typed that is where the part ends the cut, as the page keeps none", async () => {
+    // The core says the part ends shape 12 through, at 18.2, and shape 11 at 11.
+    const host = app([{ ...tied(), id: "typed", regionIds: [11, 12], task: { ...tied().task, fromModel: {} } as Step["task"] }]);
+    const own = await run(host, "step_update", { id: "typed", task: { fromModel: { depths: { "12": 18.2, "11": 9 } } } });
+    expect(own.step.task.fromModel.depths).toEqual({ "11": 9 });
+    const both = await run(host, "step_update", { id: "typed", task: { fromModel: { depths: { "11": 11.0004 } } } });
+    expect("depths" in both.step.task.fromModel).toBe(false);
+    // Where the core cannot say, what is typed is kept.
+    const broken = app([{ ...tied(), id: "broken", regionIds: [11], task: { ...tied().task, fromModel: {} } as Step["task"] }]);
+    expect((await run(broken, "step_update", { id: "broken", task: { fromModel: { depths: { "11": 11 } } } })).step.task.fromModel.depths).toEqual({ "11": 11 });
+  });
+
+  it("is refused a depth where none is taken, out of range, or for a shape it does not hold", async () => {
+    const chamfer: Step = { ...newStep("chamfer", [11], [], initial.project.setup), id: "c" };
+    const host = app([{ ...tied(), regionIds: [11, 13] }, { ...chamfer, task: { ...chamfer.task, fromModel: {} } as Step["task"] }]);
+    const depths = (id: string, depths: unknown) => run(host, "step_update", { id, task: { fromModel: { depths } } });
+    expect((await depths("p", { "11": 20.5 })).refused).toBe("The depth typed for shape 11 must be a number more than 0 and at most 20 mm, 2 mm past the stock's bottom.");
+    for (const bad of [0, -1, "9", NaN])
+      expect((await depths("p", { "11": bad })).refused).toBe("task.fromModel.depths.11 must be a depth in mm, more than 0 and at most 2 mm past the stock's bottom, or null for the part's own.");
+    expect((await depths("p", { "12": 9 })).refused).toBe("Shape 12 is not among the step's shapes: name it in shapeIds too.");
+    expect((await depths("p", { "13": 9 })).refused).toBe(
+      "Shape 13 is the part's outline, and a pocket on it clears each level to its own floor: pick the levels to clear, with levels.",
+    );
+    // A shape's id other than as the file has it, which the file would not read.
+    for (const id of ["11.0", "+11", "011", " 11"]) {
+      expect((await depths("p", { [id]: 9 })).refused, id).toBe(`"${id}" is not a shape id: give each shape's id as a whole number, as "12".`);
+      expect((await run(host, "step_add", { type: "pocket", shapeIds: [11], task: { fromModel: { depths: { [id]: 9 } } } })).refused, id).toBe(
+        `"${id}" is not a shape id: give each shape's id as a whole number, as "12".`,
+      );
+    }
+    // "__proto__" as an agent's JSON gives it: refused, not lost.
+    const proto = JSON.parse('{"depths":{"__proto__":5}}') as { depths: unknown };
+    expect((await depths("p", proto.depths)).refused).toBe(`"__proto__" is not a shape id: give each shape's id as a whole number, as "12".`);
+    expect((await depths("p", [9])).refused).toBe('task.fromModel.depths must be an object of depths in mm by shape id, as { "12": 9 }, or null.');
+    expect((await depths("c", { "11": 3 })).refused).toBe(
+      "task.fromModel.depths is for a pocket or a contour: a drilling takes each hole's depth from the part, and a chamfer shapes each edge as the part has it.",
+    );
+    // Nothing was kept of what was refused.
+    expect("depths" in (tieOfHost(host, "p") ?? {})).toBe(false);
   });
 
   it("keeps the typed numbers it does not use to the rules the core holds them to, so that the project is never locked", async () => {

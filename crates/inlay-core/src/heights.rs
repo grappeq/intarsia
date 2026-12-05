@@ -4,7 +4,9 @@
 //! step tied to the model ([`Step::from_model`]) cuts each of its shapes, a
 //! model's, from the top to the floor that the model gives that shape: the
 //! heights of its [`Feature`], measured from the stock's bottom, made into
-//! depths below the stock's surface.
+//! depths below the stock's surface. A depth typed for a shape
+//! ([`crate::project::FromModel::depths`]) takes the place of where the
+//! model has its cut end.
 
 use std::collections::BTreeMap;
 
@@ -38,8 +40,9 @@ pub struct ShapeCut {
     /// as its width takes its bit. Which of the two is said by `through`:
     /// None alone does not say that a cut goes through.
     pub depth: Option<f64>,
-    /// What says that the cut goes right through the stock, the step's
-    /// `throughCut` past its bottom. Its `depth` is then None.
+    /// What says that the cut goes right through the stock: the step's
+    /// `throughCut` past its bottom where its `depth` is None, or to its
+    /// `depth`, a depth typed at or past the stock's thickness.
     pub through: bool,
     /// Which side of the shape's outline the tool runs on, for a step to
     /// which it matters.
@@ -53,6 +56,26 @@ pub struct ShapeCut {
     /// nothing else to cut.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nothing_to_cut: Option<String>,
+    /// Of a shape with a depth typed for it
+    /// ([`crate::project::FromModel::depths`]), where its `depth` is that
+    /// depth: what the part alone would cut of it. None for every other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<PartCut>,
+}
+
+/// Where the part alone ends the cut of a shape that has a depth typed for
+/// it: see [`ShapeCut::part`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartCut {
+    /// As [`ShapeCut::depth`]: None for a cut right through.
+    pub depth: Option<f64>,
+    /// It goes right through the stock, the step's `throughCut` past its
+    /// bottom.
+    pub through: bool,
+    /// The part alone has nothing to cut of it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub nothing: bool,
 }
 
 impl ShapeCut {
@@ -83,17 +106,20 @@ pub const SAME_CUT: f64 = 0.001;
 /// own. A shape that had a cut and has nothing to cut now differs.
 ///
 /// `then` is the stock's thickness `built` was taken in ([`built_in`]): a
-/// cut kept as ending there went right through, and a cut that went right
-/// through and goes through now has changed only where its start has.
+/// cut kept as ending there, or past it, went right through, and a cut that
+/// went right through and goes through now has changed only where its start
+/// has, or how far past the bottom it ends, which only a depth typed moves.
 pub fn was(cut: &ShapeCut, built: &BTreeMap<u32, [f64; 2]>, thickness: f64, then: f64) -> Option<[f64; 2]> {
     let before = *built.get(&cut.shape)?;
     match cut.recorded(thickness) {
         Some(now) => {
             let start = (now[0] - before[0]).abs() > SAME_CUT;
-            let changed = if cut.through && went_through(before, then) {
-                start
-            } else {
-                start || (now[1] - before[1]).abs() > SAME_CUT
+            let changed = match (cut.through, went_through(before, then)) {
+                (true, true) => start || ((now[1] - thickness) - (before[1] - then)).abs() > SAME_CUT,
+                // Through then and not now, or now and not then, is a
+                // change, at the same depth too: the stock's thickness moved.
+                (true, false) | (false, true) => true,
+                (false, false) => start || (now[1] - before[1]).abs() > SAME_CUT,
             };
             changed.then_some(before)
         }
@@ -108,9 +134,10 @@ pub fn built_in(from_model: &crate::project::FromModel, thickness: f64) -> f64 {
     from_model.built_stock.unwrap_or(thickness)
 }
 
-/// Whether a cut kept in `built` went right through a stock `then` thick.
+/// Whether a cut kept in `built` went right through a stock `then` thick:
+/// it ended at its bottom, or past it, to a depth typed.
 pub fn went_through(before: [f64; 2], then: f64) -> bool {
-    (before[1] - then).abs() <= SAME_CUT
+    before[1] >= then - SAME_CUT
 }
 
 /// How many shapes the note of what changed names before it sums up the
@@ -142,7 +169,15 @@ pub fn since_built(step: &Step, cuts: &[ShapeCut], thickness: f64) -> Option<Str
                 _ => None,
             };
             let through_before = went_through(before, then);
+            // How far past the stock's bottom a cut right through ends: 0 as
+            // the part has it, more to a depth typed.
+            let (past_now, past_then) = (now[1] - thickness, before[1] - then);
             let end = match (cut.through, through_before) {
+                (true, true) if (past_now - past_then).abs() > SAME_CUT => Some(match (past_now > SAME_CUT, past_then > SAME_CUT) {
+                    (true, true) => format!("is cut right through to {} mm, was {}", mm(now[1]), mm(before[1])),
+                    (true, false) => format!("is cut right through to {} mm, was through as the part has it", mm(now[1])),
+                    _ => format!("is cut right through as the part has it, was to {} mm", mm(before[1])),
+                }),
                 (true, false) => Some(format!("now goes right through, was {} mm deep", mm(before[1]))),
                 (false, true) => Some(format!("no longer goes right through: it is cut {} mm deep", mm(now[1]))),
                 (false, false) if (now[1] - before[1]).abs() > SAME_CUT => {
@@ -225,7 +260,12 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 if refused_whole(project, feature) {
                     continue;
                 }
-                to_the_model(project, step, id, feature, tied.leave, left_above(project, step, feature))
+                let typed = tied.depth_of(id);
+                if let Some(problem) = typed.and_then(|depth| typed_refused(project, step, id, feature, depth)) {
+                    problems.push(problem);
+                    continue;
+                }
+                to_the_model(project, step, id, feature, tied.leave, left_above(project, step, feature), typed)
             }
             // A drawn shape in a step tied to the model is among the refusals.
             (Some(_), None) => continue,
@@ -240,6 +280,35 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
         Ok(cuts)
     } else {
         Err(problems)
+    }
+}
+
+/// Why a depth typed for shape `id` is refused, in a sentence, or None
+/// where it is taken: a depth is typed only for a shape of a pocket or a
+/// contour, not for a pocket on the part's outline, whose levels are each
+/// cleared to their own floor; and it goes at most
+/// [`crate::project::FromModel::MOST_PAST`] past the stock's bottom.
+fn typed_refused(project: &Project, step: &Step, id: u32, feature: &Feature, depth: f64) -> Option<String> {
+    // Both to the thousandth, as the page has them: a depth is refused
+    // there only where it is here, and the sentence names it so.
+    let most = crate::project::FromModel::deepest_typed(project.base.thickness);
+    match step.task {
+        Task::Drill { .. } => Some(format!(
+            "A depth is typed for shape {id}, and a drilling takes each hole's depth from the part: take the depth typed out."
+        )),
+        Task::Chamfer { .. } => Some(format!(
+            "A depth is typed for shape {id}, and a chamfer shapes each edge as the part has it: take the depth typed out."
+        )),
+        Task::Pocket { .. } if feature.kind == FeatureKind::Outline => Some(format!(
+            "A depth is typed for shape {id}, the part's outline, and a pocket on it clears each level to its own floor: take the depth typed out, or pick the levels to clear."
+        )),
+        Task::Pocket { .. } | Task::Contour { .. } if depth > most + 1e-9 => Some(format!(
+            "The depth typed for shape {id}, {} mm, is more than {} mm past the stock's bottom: type at most {} mm.",
+            millimetres(depth),
+            millimetres(crate::project::FromModel::MOST_PAST),
+            millimetres(most)
+        )),
+        _ => None,
     }
 }
 
@@ -370,6 +439,7 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
         side: None,
         width: None,
         nothing_to_cut: None,
+        part: None,
     };
     match *task {
         Task::Pocket {
@@ -514,7 +584,7 @@ pub fn outline_areas(
             ..outline.clone()
         };
         let above = left_above(project, step, &feature);
-        let cut = to_the_model(project, step, shape, &feature, leave, above)?;
+        let cut = to_the_model(project, step, shape, &feature, leave, above, None)?;
         if cut.nothing_to_cut.is_some() {
             continue;
         }
@@ -582,6 +652,7 @@ fn outline_pocket(
         side: Some(Side::Inside),
         width: None,
         nothing_to_cut,
+        part: None,
     })
 }
 
@@ -614,7 +685,8 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let ids: Vec<u32> = cuts
         .iter()
-        .filter(|cut| cut.nothing_to_cut.is_none())
+        // A shape with a depth typed is cut to it, and none is left on it.
+        .filter(|cut| cut.nothing_to_cut.is_none() && cut.part.is_none())
         .filter(|cut| {
             let feature = regions
                 .iter()
@@ -641,12 +713,83 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
     ))
 }
 
+/// What a build says of a step tied to the model whose shapes the part cuts
+/// right through and that are cut short of the stock's bottom, to the depths
+/// typed for them: one note for the step, naming them. None where there is
+/// none.
+pub fn cut_short(step: &Step, cuts: &[ShapeCut]) -> Option<String> {
+    let ids: Vec<u32> = cuts
+        .iter()
+        .filter(|cut| cut.nothing_to_cut.is_none() && !cut.through)
+        .filter(|cut| cut.part.as_ref().is_some_and(|part| part.through))
+        .map(|cut| cut.shape)
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let tabs = matches!(step.task, Task::Contour { tabs: true, .. });
+    let one = ids.len() == 1;
+    Some(format!(
+        "{} right through in the part, and {} cut to the {} typed, short of the stock's bottom: not through{}.",
+        capital(&shapes_named(&ids, "goes", "go")),
+        if one { "is" } else { "are" },
+        if one { "depth" } else { "depths" },
+        if tabs { ", and with no tabs" } else { "" }
+    ))
+}
+
 /// A model's shape cut by a step tied to the model: from its top to its
-/// floor, less what is left above the floor. It starts `above` higher than
-/// its top, by the material that may be left above the floor its top is on.
-/// A pocket on the part's outline clears the areas it keeps: see
-/// [`outline_areas`].
+/// floor, less what is left above the floor, or to `typed`, a depth typed
+/// for it, with nothing left above it. It starts `above` higher than its
+/// top, by the material that may be left above the floor its top is on, and
+/// does so whatever depth is typed. A pocket on the part's outline clears
+/// the areas it keeps: see [`outline_areas`].
 fn to_the_model(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    feature: &Feature,
+    leave: f64,
+    above: f64,
+    typed: Option<f64>,
+) -> Result<ShapeCut, String> {
+    let own = part_cut(project, step, shape, feature, leave, above)?;
+    let Some(typed) = typed else {
+        return Ok(own);
+    };
+    let thickness = project.base.thickness;
+    let part = Some(PartCut {
+        depth: own.depth,
+        through: own.through,
+        nothing: own.nothing_to_cut.is_some(),
+    });
+    // A shape that begins at the stock's bottom has nothing to cut, however
+    // deep it is typed; it says the depth typed, which its row shows.
+    if own.start >= thickness - ON_THE_BOTTOM {
+        return Ok(ShapeCut {
+            depth: Some(typed),
+            part,
+            ..own
+        });
+    }
+    let nothing_to_cut = (typed <= own.start).then(|| {
+        format!(
+            "Shape {shape} has nothing to cut: the depth typed, {} mm, is not below where its cut starts, {} mm.",
+            millimetres(typed),
+            millimetres(own.start)
+        )
+    });
+    Ok(ShapeCut {
+        depth: Some(typed),
+        through: nothing_to_cut.is_none() && typed >= thickness - ON_THE_BOTTOM,
+        nothing_to_cut,
+        part,
+        ..own
+    })
+}
+
+/// What the part alone cuts of a model's shape: see [`to_the_model`].
+fn part_cut(
     project: &Project,
     step: &Step,
     shape: u32,
@@ -736,6 +879,7 @@ fn to_the_model(
         side,
         width,
         nothing_to_cut: Some(why),
+        part: None,
     };
     if feature.floor <= ON_THE_BOTTOM {
         // A cut right through has to begin above the stock's bottom.
@@ -753,6 +897,7 @@ fn to_the_model(
             side,
             width,
             nothing_to_cut: None,
+            part: None,
         });
     }
     // A drill goes down to the point of a hole that ends in one.
@@ -792,6 +937,7 @@ fn to_the_model(
         side,
         width,
         nothing_to_cut: None,
+        part: None,
     })
 }
 
@@ -957,6 +1103,7 @@ mod tests {
             side: None,
             width: None,
             nothing_to_cut: None,
+            part: None,
         }
     }
 
@@ -2017,5 +2164,229 @@ mod tests {
         let p = sample_with_model_shapes();
         let chamfer = cuts(&p, "m-chamfer");
         assert_eq!(chamfer[0].recorded(18.0), Some([12.0, 13.0]));
+    }
+
+    fn tie<'a>(project: &'a mut Project, id: &str) -> &'a mut FromModel {
+        step_mut(project, id).from_model.as_mut().unwrap()
+    }
+
+    fn typed(cut: ShapeCut, depth: Option<f64>, through: bool) -> ShapeCut {
+        ShapeCut {
+            part: Some(PartCut {
+                depth,
+                through,
+                nothing: false,
+            }),
+            ..cut
+        }
+    }
+
+    /// A depth typed for a shape of a pocket or a contour ends its cut there,
+    /// from where the part has it start, with nothing left above it; at or
+    /// past the stock's thickness it goes right through, to the depth typed;
+    /// a cut the part has right through, typed short, does not. If this
+    /// fails, a shape is not cut to the depth the user typed for it.
+    #[test]
+    fn a_depth_typed_ends_the_shapes_cut_where_it_is_typed() {
+        let mut p = sample_with_model_shapes();
+        // The pocket leaves 0.5 above each floor: 10 from 0 to 11.5, 11 from
+        // 11.5 to 14.5, 12 from 14.5 right through.
+        tie(&mut p, "m-pocket").depths = [(11, 13.0)].into();
+        let got = cuts(&p, "m-pocket");
+        assert_eq!(got[0], on(Side::Inside, cut(10, 0.0, 11.5)));
+        assert_eq!(got[1], typed(on(Side::Inside, cut(11, 11.5, 13.0)), Some(14.5), false));
+        assert_eq!(got[2], on(Side::Inside, through(12, 14.5)));
+        // Below the part's floor too, with nothing left above it: the check
+        // against the part says what it cuts into.
+        tie(&mut p, "m-pocket").depths = [(11, 16.0)].into();
+        assert_eq!(cuts(&p, "m-pocket")[1], typed(on(Side::Inside, cut(11, 11.5, 16.0)), Some(14.5), false));
+        // Past the stock's thickness, an area goes right through, to the
+        // depth typed.
+        tie(&mut p, "m-pocket").depths = [(11, 19.0)].into();
+        let past = &cuts(&p, "m-pocket")[1];
+        assert!(past.through && past.depth == Some(19.0), "{past:?}");
+        assert_eq!(past.recorded(18.0), Some([11.5, 19.0]));
+        // A way right through typed short is not through; typed at the
+        // thickness, or past it, it is, to the depth typed.
+        tie(&mut p, "m-pocket").depths = [(12, 16.0)].into();
+        assert_eq!(cuts(&p, "m-pocket")[2], typed(on(Side::Inside, cut(12, 14.5, 16.0)), None, true));
+        for depth in [18.0, 18.5, 20.0] {
+            tie(&mut p, "m-pocket").depths = [(12, depth)].into();
+            let got = &cuts(&p, "m-pocket")[2];
+            assert_eq!(
+                *got,
+                typed(ShapeCut { depth: Some(depth), ..on(Side::Inside, through(12, 14.5)) }, None, true),
+                "{depth}"
+            );
+        }
+        // At or above where the cut starts: nothing to cut, in words.
+        tie(&mut p, "m-pocket").depths = [(11, 11.5)].into();
+        let none = &cuts(&p, "m-pocket")[1];
+        assert_eq!(
+            none.nothing_to_cut.as_deref(),
+            Some("Shape 11 has nothing to cut: the depth typed, 11.5 mm, is not below where its cut starts, 11.5 mm.")
+        );
+        assert_eq!(none.recorded(18.0), None);
+        // A depth typed where the part has nothing to cut cuts it.
+        tie(&mut p, "m-pocket").leave = 4.0;
+        tie(&mut p, "m-pocket").depths = BTreeMap::new();
+        assert!(cuts(&p, "m-pocket")[1].nothing_to_cut.is_some());
+        tie(&mut p, "m-pocket").depths = [(11, 14.0)].into();
+        let cut11 = &cuts(&p, "m-pocket")[1];
+        assert_eq!((cut11.depth, cut11.nothing_to_cut.as_ref()), (Some(14.0), None));
+        assert!(cut11.part.as_ref().unwrap().nothing);
+        // A contour: the outline, right through in the part, typed short;
+        // the lifted part's outline typed through.
+        tie(&mut p, "m-contour").depths = [(13, 10.0), (20, 18.2)].into();
+        let got = cuts(&p, "m-contour");
+        assert_eq!(got[0], typed(on(Side::Outside, cut(13, 0.0, 10.0)), None, true));
+        assert_eq!(
+            got[1],
+            typed(ShapeCut { depth: Some(18.2), ..on(Side::Outside, through(20, 0.0)) }, Some(16.5), false)
+        );
+        // On the page, what the part has beside it.
+        let json = serde_json::to_value(&got[0]).unwrap();
+        assert_eq!(json["part"], serde_json::json!({ "depth": null, "through": true }));
+        assert!(serde_json::to_value(&cuts(&p, "m-pocket")[0]).unwrap().get("part").is_none());
+        // A shape that begins at the stock's bottom has nothing to cut,
+        // however deep it is typed; its row shows the depth typed.
+        let mut q = sample_with_model_shapes();
+        tie(&mut q, "m-pocket").leave = 0.0;
+        let feature = feature_mut(&mut q, 11);
+        (feature.top, feature.floor) = (Some(0.0), 0.0);
+        tie(&mut q, "m-pocket").depths = [(11, 19.0)].into();
+        let bottom = &cuts(&q, "m-pocket")[1];
+        assert!(bottom.nothing_to_cut.is_some(), "{bottom:?}");
+        assert_eq!((bottom.depth, bottom.through), (Some(19.0), false));
+        assert!(bottom.part.as_ref().unwrap().nothing);
+    }
+
+    /// A depth is typed only for a shape of a pocket or a contour, not for a
+    /// pocket on the part's outline, a drilling or a chamfer, and no more
+    /// than 2 mm past the stock's bottom: anything else is refused in a
+    /// sentence. An entry for a shape the step does not hold means nothing.
+    /// If this fails, a depth typed is quietly not cut, or cut too deep.
+    #[test]
+    fn a_depth_typed_where_none_is_taken_is_refused_in_words() {
+        let mut p = sample_with_model_shapes();
+        tie(&mut p, "m-drill").depths = [(14, 3.0)].into();
+        assert_eq!(
+            refused(&p, "m-drill"),
+            "A depth is typed for shape 14, and a drilling takes each hole's depth from the part: take the depth typed out."
+        );
+        tie(&mut p, "m-chamfer").depths = [(15, 3.0)].into();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            "A depth is typed for shape 15, and a chamfer shapes each edge as the part has it: take the depth typed out."
+        );
+        let mut outline = crate::project::tests::sample_with_outline_shapes();
+        tie(&mut outline, "m-pocket").depths = [(13, 3.0)].into();
+        assert_eq!(
+            refused(&outline, "m-pocket"),
+            "A depth is typed for shape 13, the part's outline, and a pocket on it clears each level to its own floor: take the depth typed out, or pick the levels to clear."
+        );
+        // 2 mm past the bottom of a stock 18 thick, and no further.
+        tie(&mut p, "m-contour").depths = [(13, 20.0)].into();
+        assert!(cuts(&p, "m-contour")[0].through);
+        tie(&mut p, "m-contour").depths = [(13, 20.5)].into();
+        assert_eq!(
+            refused(&p, "m-contour"),
+            "The depth typed for shape 13, 20.5 mm, is more than 2 mm past the stock's bottom: type at most 20 mm."
+        );
+        // To the thousandth the file gives: what rounds to the limit is at
+        // it, and what is refused is named as more than it.
+        tie(&mut p, "m-contour").depths = [(13, 20.0004)].into();
+        let at = &cuts(&p, "m-contour")[0];
+        assert_eq!((at.through, at.depth), (true, Some(20.0)));
+        tie(&mut p, "m-contour").depths = [(13, 20.0006)].into();
+        assert_eq!(
+            refused(&p, "m-contour"),
+            "The depth typed for shape 13, 20.001 mm, is more than 2 mm past the stock's bottom: type at most 20 mm."
+        );
+        // A hair past the thickness, to the thousandth past it.
+        tie(&mut p, "m-contour").depths = [(13, 18.0006)].into();
+        assert_eq!(cuts(&p, "m-contour")[0].depth, Some(18.001));
+        // Kept in the file all the same, for a stock made thicker again.
+        p.validate().unwrap();
+        // A shape the step does not hold.
+        tie(&mut p, "m-contour").depths = [(11, 3.0)].into();
+        assert_eq!(cuts(&p, "m-contour"), cuts(&sample_with_model_shapes(), "m-contour"));
+        // In the file, a depth is a number above 0.
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 200000.0] {
+            tie(&mut p, "m-contour").depths = [(13, bad)].into();
+            assert!(
+                p.validate().unwrap_err().contains("the depth typed for shape 13 must be more than 0 mm"),
+                "{bad}"
+            );
+        }
+    }
+
+    /// A depth typed counts in what changed since the step was last
+    /// generated: a cut right through that now ends elsewhere past the
+    /// bottom has changed, and is said so. If this fails, files made before
+    /// a depth was typed are not marked out of date.
+    #[test]
+    fn a_depth_typed_since_the_step_was_generated_is_a_change() {
+        let mut p = sample_with_model_shapes();
+        let since = |p: &Project| since_built(step_of(p, "m-pocket"), &cuts(p, "m-pocket"), 18.0);
+        assert_eq!(since(&p), None);
+        // Generated right through as the part has it; now typed past it.
+        tie(&mut p, "m-pocket").depths = [(12, 18.5)].into();
+        let cut12 = cuts(&p, "m-pocket")[2].clone();
+        let built = step_of(&p, "m-pocket").from_model.as_ref().unwrap().built.clone();
+        assert_eq!(was(&cut12, &built, 18.0, 18.0), Some([14.5, 18.0]));
+        assert_eq!(
+            since(&p).unwrap(),
+            "Since it was last generated: shape 12 is cut right through to 18.5 mm, was through as the part has it."
+        );
+        // Generated so, and typed deeper since.
+        tie(&mut p, "m-pocket").built.insert(12, [14.5, 18.5]);
+        assert_eq!(since(&p), None);
+        assert!(went_through([14.5, 18.5], 18.0));
+        tie(&mut p, "m-pocket").depths = [(12, 19.0)].into();
+        assert_eq!(since(&p).unwrap(), "Since it was last generated: shape 12 is cut right through to 19 mm, was 18.5.");
+        // The depth typed taken out.
+        tie(&mut p, "m-pocket").depths = BTreeMap::new();
+        assert_eq!(
+            since(&p).unwrap(),
+            "Since it was last generated: shape 12 is cut right through as the part has it, was to 18.5 mm."
+        );
+        // Typed short of the bottom.
+        tie(&mut p, "m-pocket").depths = [(12, 16.0)].into();
+        assert_eq!(
+            since(&p).unwrap(),
+            "Since it was last generated: shape 12 no longer goes right through: it is cut 16 mm deep."
+        );
+        // A blind cut typed otherwise.
+        tie(&mut p, "m-pocket").depths = [(11, 13.0)].into();
+        tie(&mut p, "m-pocket").built.insert(12, [14.5, 18.0]);
+        assert_eq!(since(&p).unwrap(), "Since it was last generated: shape 11 is cut 13 mm deep, was 14.5.");
+    }
+
+    /// What is left above the floors is not left on a shape with a depth
+    /// typed, and is not said of it; a cut the part has right through, typed
+    /// short of the bottom, is said once for the step. If this fails, the
+    /// notes of a file speak of a cut as the part has it, not as typed.
+    #[test]
+    fn the_notes_say_what_a_depth_typed_does() {
+        let mut p = sample_with_model_shapes();
+        let step = |p: &Project, id: &str| step_of(p, id).clone();
+        let said = leave_not_applied(&p, &step(&p, "m-pocket"), &cuts(&p, "m-pocket")).unwrap();
+        assert!(said.contains("none is left on shape 12"), "{said}");
+        tie(&mut p, "m-pocket").depths = [(12, 17.0)].into();
+        assert_eq!(leave_not_applied(&p, &step(&p, "m-pocket"), &cuts(&p, "m-pocket")), None);
+        assert_eq!(
+            cut_short(&step(&p, "m-pocket"), &cuts(&p, "m-pocket")).unwrap(),
+            "Shape 12 goes right through in the part, and is cut to the depth typed, short of the stock's bottom: not through."
+        );
+        tie(&mut p, "m-contour").depths = [(13, 10.0), (20, 3.0)].into();
+        assert_eq!(
+            cut_short(&step(&p, "m-contour"), &cuts(&p, "m-contour")).unwrap(),
+            "Shape 13 goes right through in the part, and is cut to the depth typed, short of the stock's bottom: not through, and with no tabs."
+        );
+        // Typed through, or none typed: nothing to say.
+        tie(&mut p, "m-contour").depths = [(13, 18.0)].into();
+        assert_eq!(cut_short(&step(&p, "m-contour"), &cuts(&p, "m-contour")), None);
+        assert_eq!(cut_short(&step(&p, "m-drill"), &cuts(&p, "m-drill")), None);
     }
 }

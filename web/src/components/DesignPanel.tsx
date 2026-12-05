@@ -655,8 +655,8 @@ function OpEditor({ step }: { step: Step }) {
   const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, project.base.thickness, setup.throughCut) : null;
   const reach = tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
   // A V-bit does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
-  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design).length > 0;
-  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project)) : null;
+  const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, project.base.thickness).length > 0;
+  const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), project.base.thickness) : null;
   // What the step's last files said, for the rows they name.
   const said = output.mine && !output.stale ? [...output.mine.errors, ...Object.values(output.mine.parts).flatMap((part) => part?.built.warnings ?? [])] : [];
   const label = STEP_LABELS[inlay.type];
