@@ -1,7 +1,10 @@
+import { useRef } from "react";
+import { core } from "../core/client";
 import type { Design, Project } from "../core/types";
 import { emptiedSteps, heldByPart, keepOnly, moveToLayer } from "../state/arrange";
 import { addLayer, layerOf, shapesOn } from "../state/layers";
 import { copySelection, deleteRefused, partsIn, planDelete, selectionWords } from "../state/arrangeParts";
+import { clearsOffsetLine, offsetAreas, offsetSelection } from "../state/offset";
 import { useApp, useDispatch } from "../state/store";
 
 /** Board left around the shapes that are kept by "Keep only", mm. */
@@ -13,8 +16,12 @@ const KEEP_MARGIN = 5;
  * menu a right click opens and from the list of layers.
  */
 export function useShapeActions(design: Design) {
-  const { project, selection, selectedParts, activeStepId } = useApp();
+  const { project, selection, selectedParts, activeStepId, activeLayer, notice } = useApp();
   const dispatch = useDispatch();
+  // The drawing as it is now, for an offset to hold what the core made against once it is done; and the line the last one said.
+  const latest = useRef(project.design);
+  latest.current = project.design;
+  const offsetSaid = useRef<string | null>(null);
 
   const editProject = (update: (p: Project) => Project, select?: number[], layer?: number, selectParts?: number[]) => dispatch({ type: "editDrawing", update, select, layer, selectParts });
   const say = (text: string) => dispatch({ type: "notice", notice: { kind: "info", text } });
@@ -61,6 +68,25 @@ export function useShapeActions(design: Design) {
     editProject((p) => keepOnly(p, selection, KEEP_MARGIN / design.scale));
   };
 
+  /** Why the selection cannot be offset, or null: an open line has no inside. */
+  const lines = offsetAreas(design, selection).lines;
+  const offsetRefused = none ? null : lines.length > 0 ? "An open line has no inside to offset" : null;
+
+  /**
+   * New shapes `distance` mm outside the selected ones, or inside them for less than 0, on the layer drawn on, then selected. The
+   * originals stay. One step to undo; where nothing comes of any, nothing changes and a line says so, which the next offset that
+   * says nothing takes away.
+   */
+  const offset = async (distance: number): Promise<void> => {
+    if (none || offsetRefused) return;
+    const done = await offsetSelection({ design, selection, distance, activeLayer, ask: (areas, delta) => core.call("offsetShapes", areas, delta), now: () => latest.current ?? null });
+    if (done.edit) editProject(done.edit.update, done.edit.select, done.edit.layer);
+    if (done.say) {
+      dispatch({ type: "notice", notice: done.say });
+      offsetSaid.current = done.say.text;
+    } else if (clearsOffsetLine(done, notice?.text, offsetSaid.current)) dispatch({ type: "notice", notice: null });
+  };
+
   /** Puts the selected shapes on a layer, which becomes the one that is drawn on. */
   const moveTo = (layer: number) => {
     if (none) return;
@@ -90,5 +116,5 @@ export function useShapeActions(design: Design) {
   const chosen = new Set(selection);
   const selectedOn = new Set(design.regions.filter((r) => chosen.has(r.id)).map(layerOf));
 
-  return { none, nothing, count, everything, refused, parts, remove, duplicate, keep, moveTo, moveToNew, selectLayer, selectedOn };
+  return { none, nothing, count, everything, refused, parts, remove, duplicate, keep, offset, offsetRefused, moveTo, moveToNew, selectLayer, selectedOn };
 }

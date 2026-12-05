@@ -11,7 +11,8 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /**
  * `margin` is null for a facing of the whole stock, which has none. `beyond`
- * is how far the tool cuts past the area: its radius. `start` is how deep
+ * is how far the tool cuts past the area, by where it stops (facingBeyond):
+ * 0 with the tool inside, null while not known. `start` is how deep
  * the first pass starts, where the wood above is gone already (dashed); it
  * goes with no wood above the surface.
  */
@@ -85,7 +86,7 @@ export function FacingDiagram({
           <g className={mark("margin")}>
             <path d={`M${right} ${surface - up - 11}V${surface - up - 5}M${right} ${surface - up - 8}H${right + reach}M${right + reach} ${surface - up - 11}V${surface - up - 5}`} />
             <text x={right + reach + 5} y={surface - up - 4}>
-              margin {fmt(margin ?? 0)}
+              beyond {fmt(margin ?? 0)}
             </text>
           </g>
         )}

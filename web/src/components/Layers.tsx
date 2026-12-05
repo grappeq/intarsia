@@ -8,7 +8,7 @@ import { LAYER_COLORS, LAYER_COLOR_NAMES, activeLayerOf, addLayer, changeLayer, 
 import { useApp, useDispatch } from "../state/store";
 import { ToolIcon } from "./icons";
 import { useShapeActions } from "./shapeActions";
-import { selectPartActions } from "../model/partCard";
+import { layerRowActions, selectPartActions } from "../model/partCard";
 import { greyedName, partGreyed, partsIn } from "../state/arrangeParts";
 import { Grip, useSortable } from "./sortable";
 
@@ -371,7 +371,14 @@ export function LayersPanel({ design }: { design: Design }) {
           const shapes = `${ids.length} shape${ids.length === 1 ? "" : "s"}`;
           return (
             <li key={layer.id} data-layer={layer.id} className={`${arranging && layer.id === active.id ? "active" : ""}${layer.hidden ? " hidden" : ""}`} {...(arranging ? sortable.row(i) : {})}>
-              <div className="layer-row">
+              <div
+                className="layer-row"
+                // Two clicks on a row select what it holds; not on its buttons, whose clicks are their own, but for the name's.
+                onDoubleClick={(e) => {
+                  if ((e.target as Element).closest("button:not(.layer-name), input")) return;
+                  layerRowActions(design, layer.id, { arranging, activeStepId }).forEach(dispatch);
+                }}
+              >
                 {arranging && <Grip {...sortable.grip(i, layer.name)} />}
                 {arranging && layers.length > 1 ? (
                   <button type="button" className="swatch-button" aria-expanded={colouring === layer.id} aria-label={`Colour of ${layer.name}`} title="Line colour" onClick={() => setColouring(colouring === layer.id ? null : layer.id)}>
@@ -408,9 +415,8 @@ export function LayersPanel({ design }: { design: Design }) {
                     type="button"
                     className="layer-name"
                     aria-pressed={layer.id === active.id}
-                    title={`${layer.name}: ${layer.id === active.id ? "new shapes go on this layer. Double-click to rename it." : "click to draw on this layer; double-click to rename it"}`}
+                    title={`${layer.name}: ${layer.id === active.id ? "new shapes go on this layer" : "click to draw on this layer"}; double-click to select its shapes; F2 renames it`}
                     onClick={() => dispatch({ type: "setActiveLayer", id: layer.id })}
-                    onDoubleClick={() => setRenaming(layer.id)}
                     onKeyDown={(e) => e.key === "F2" && setRenaming(layer.id)}
                   >
                     {layer.name}
@@ -420,14 +426,25 @@ export function LayersPanel({ design }: { design: Design }) {
                     type="button"
                     className="layer-name part-name"
                     aria-pressed={selectedParts.includes(model.id)}
-                    title={layer.hidden ? `${model.name}: hidden. Click to show and select it.` : `${model.name}: click to select the part; Shift-click adds it`}
+                    title={layer.hidden ? `${model.name}: hidden. Click to show and select it.` : `${model.name}: click to select the part; Shift-click adds it; double-click selects it alone`}
                     onClick={(e) => selectPartActions(design, model.id, { edit: false, add: e.shiftKey }).forEach(dispatch)}
                   >
                     <ToolIcon name="part" />
                     {model.name}
                   </button>
                 ) : (
-                  <span className={`layer-name${model ? " part-name" : ""}`} title={model ? `${model.name}: a part, its shapes written from its STEP file` : layer.name}>
+                  <span
+                    className={`layer-name${model ? " part-name" : ""}`}
+                    title={
+                      canSelect
+                        ? model
+                          ? `${model.name}: a part, its shapes written from its STEP file. Double-click to select the whole part.`
+                          : `${layer.name}: double-click to select its shapes`
+                        : model
+                          ? `${model.name}: a part, its shapes written from its STEP file`
+                          : layer.name
+                    }
+                  >
                     {model && <ToolIcon name="part" />}
                     {model ? model.name : layer.name}
                   </span>
@@ -450,6 +467,11 @@ export function LayersPanel({ design }: { design: Design }) {
                 ) : (
                   <button type="button" className={`layer-count${holds ? " holds" : ""}`} disabled={!canSelect} onClick={() => selectLayer(layer.id)} aria-label={`${shapes} on ${model ? model.name : layer.name}${holds ? ", some selected" : ""}. Select them.`} title={canSelect ? `Select the ${shapes} on this layer` : shapes}>
                     {ids.length}
+                  </button>
+                )}
+                {arranging && !part && renaming !== layer.id && (
+                  <button type="button" className="tool" onClick={() => setRenaming(layer.id)} aria-label={`Rename ${layer.name}`} title="Rename (F2)">
+                    <ToolIcon name="rename" />
                   </button>
                 )}
                 {arranging && !part && (

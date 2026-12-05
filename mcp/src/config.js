@@ -2,7 +2,7 @@
 // pairing token and the page's last command list in.
 
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -132,5 +132,66 @@ export function rememberCommands(commands, dir = configDir()) {
     writeFileSync(join(dir, "commands.json"), JSON.stringify(commands));
   } catch {
     // Not kept: the next start lists them once a page has connected.
+  }
+}
+
+/** How many projects' folders are kept; the ones used longest ago are dropped past it. */
+export const FOLDERS_KEPT = 300;
+
+/** The folders kept for projects, and whether the record is there but could not be read. */
+function readRecord(dir) {
+  let raw;
+  try {
+    raw = readFileSync(join(dir, "output-folders.json"), "utf8");
+  } catch {
+    return { folders: {}, unreadable: false };
+  }
+  try {
+    const kept = JSON.parse(raw);
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) throw new Error("not a record");
+    const folders = {};
+    for (const [id, entry] of Object.entries(kept)) {
+      if (entry && typeof entry.folder === "string" && entry.folder !== "") folders[id] = { folder: entry.folder, name: typeof entry.name === "string" ? entry.name : "", used: Number(entry.used) || 0 };
+    }
+    return { folders, unreadable: false };
+  } catch {
+    return { folders: {}, unreadable: true };
+  }
+}
+
+/** The folders kept for projects: `{ [projectId]: { folder, name, used } }`, empty when none are or the file cannot be read. */
+export function readFolders(dir = configDir()) {
+  return readRecord(dir).folders;
+}
+
+/**
+ * Keeps `folder` (an absolute path) for a project, or forgets the project's when `folder` is null. Answers
+ * `{ ok: true }` (with `setAside: true` when the record there could not be read and was moved to output-folders.json.bad
+ * instead of being written over), or `{ ok: false, why }` when the record could not be written: it is the caller's to say so, never to fail on.
+ */
+export function keepFolder(id, name, folder, dir = configDir(), now = Date.now()) {
+  try {
+    // Read just before the write, so that what another server kept in the meantime is not lost.
+    const { folders: all, unreadable } = readRecord(dir);
+    let setAside = false;
+    if (unreadable) {
+      renameSync(join(dir, "output-folders.json"), join(dir, "output-folders.json.bad"));
+      setAside = true;
+    }
+    if (folder === null) delete all[id];
+    else all[id] = { folder, name: name ?? "", used: now };
+    const ids = Object.keys(all);
+    if (ids.length > FOLDERS_KEPT) {
+      ids.sort((a, b) => all[b].used - all[a].used);
+      for (const old of ids.slice(FOLDERS_KEPT)) delete all[old];
+    }
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "output-folders.json");
+    const temp = `${file}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify(all, null, 1));
+    renameSync(temp, file);
+    return { ok: true, ...(setAside ? { setAside } : {}) };
+  } catch (e) {
+    return { ok: false, why: e?.message ?? String(e) };
   }
 }

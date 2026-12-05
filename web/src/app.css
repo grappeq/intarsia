@@ -760,6 +760,25 @@ input[aria-invalid="true"] {
   stroke: var(--focus);
   stroke-width: 3;
 }
+/* A level of a part's outline, while shapes are picked: its own area over the outline's, to be picked by itself for a Pocket. */
+.region.level {
+  fill-opacity: 0.1;
+  stroke-width: 0.75;
+  stroke-dasharray: 3 2;
+}
+.region.level:hover {
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+/* The outline's own line over its levels: not seen, wide enough to be clicked for the part whole. */
+.level-edge {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 10;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
 .region.owned {
   fill-opacity: 0.92;
 }
@@ -1111,17 +1130,58 @@ input[aria-invalid="true"] {
   stroke: var(--accent);
   stroke-width: 1;
 }
-.help-tabs {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 6;
+.help-wood.rest {
+  fill-opacity: 0.45;
 }
-.help-slot {
+.help-cut {
   fill: none;
   stroke: #3d2812;
-  stroke-width: 6.5;
-  stroke-dasharray: 21 4;
-  stroke-dashoffset: -2;
+  stroke-width: 3;
+}
+.help-cut.wide {
+  stroke-width: 6;
+}
+.help-bridge {
+  fill: none;
+  stroke: var(--maple);
+  stroke-width: 7;
+}
+.help-box {
+  fill: none;
+  stroke: #3d2812;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.help-cleared {
+  fill: var(--accent);
+  fill-opacity: 0.14;
+}
+.help-cleared.strong {
+  fill-opacity: 0.3;
+}
+/* On wood, which keeps its colour in the dark theme: the accent of the light one. */
+.help-dim.on-wood,
+.help-path.on-wood,
+.help-level.hot.on-wood {
+  stroke: #2447b8;
+}
+.help-floor {
+  fill: #c39d68;
+  stroke: #8a6a3c;
+  stroke-width: 1;
+}
+.help-level.hot {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+.help-flute {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+.help-pictures {
+  display: grid;
+  gap: 6px;
 }
 .help-glue {
   fill: var(--accent);
@@ -3124,6 +3184,19 @@ button.tl-row[aria-current="true"] {
   color: var(--muted);
   font-size: 12px;
 }
+/* A level picked of a part's outline, under its row: short, with its button to take it out. */
+.cut-table .level-row td {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 13px;
+}
+.cut-table .level-span {
+  color: var(--muted);
+}
+.cut-table .level-row .tool {
+  margin-left: 6px;
+  vertical-align: middle;
+}
 .cut-table tbody th {
   background: none;
   font-size: inherit;
@@ -4641,6 +4714,19 @@ ul.plain {
   stroke-width: 0.8;
   stroke-linejoin: round;
 }
+/* What a facing cuts, seen from above, and its tool at the end of a pass. */
+.pic-faced {
+  fill: var(--surface);
+  stroke: none;
+}
+.pic-tool {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+}
+.picture[aria-checked="true"] .pic-tool {
+  stroke: var(--accent);
+}
 
 /* The project's tools: each bit drawn under the number it goes by */
 .bit-shank {
@@ -5478,6 +5564,18 @@ button.export-show:focus-visible {
   pointer-events: none;
   stroke-dasharray: 2 3;
 }
+/* The outline's line over its levels, when the part whole is pointed at from outside the drawing. */
+.level-edge.hovered {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+/* A shape or a level pointed at outside the drawing, as at a row of a step's card. */
+.region.hovered,
+.region.layered.hovered {
+  stroke: var(--focus);
+  stroke-width: 3;
+  stroke-dasharray: none;
+}
 /* A model's shape that is not in the part as it stands now: kept for the step that uses it, and cut by nothing. */
 .region.lost {
   stroke-dasharray: 6 3;
@@ -5675,6 +5773,28 @@ button.layer-count.holds {
 .tool-menu .menu-items {
   left: 0;
   right: auto;
+}
+/* Offset's small form, under its button: the distance, which way, and the button that does it. */
+.offset-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(26 31 37 / 0.16);
+}
+.offset-pop .tabs button {
+  flex: 1;
+  padding: 3px 9px;
+}
+.arrange-tools .tool-row.numbers .offset-pop .unit {
+  display: inline;
 }
 .context-menu {
   position: fixed;

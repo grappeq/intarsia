@@ -7,7 +7,7 @@ import { cleanStatus } from "./fileStatus";
 const SAID_CHECKS: [string, string][] = [
   ["An open line is left out: only a contour can run along it.", "Open lines left out"],
   ["3 open lines are left out: only a contour can run along them.", "Open lines left out"],
-  ["About 12 mm of the design is too narrow for the plug to seat to its 2 mm engagement. These parts are marked on the drawing.", "Too narrow for the plug"],
+  ["About 12 mm of the design is too narrow for the plug to seat: it goes in by 2 mm. These parts are marked on the drawing.", "Too narrow for the plug"],
   ["Some of the shapes lie outside the stock, and the tool cuts there too. Keep clamps, stops and pins out of its way.", "Shapes outside the stock"],
   ['The flute length of "V-bit" is unknown, so the depth could not be checked against it.', "Flute length unknown"],
   ['"Ø6" (6 mm) is too wide to fit anywhere in the pocket, so it is not used.', "A tool is not used"],
@@ -80,8 +80,12 @@ const SAID_NOTES: [string, string][] = [
   ["The pocket is 6 mm deep and the stock 5 mm thick, so its shapes are cut right through as holes.", "Cut through"],
   ["The first 1 mm are cut above the stock's surface. The tool travels 6 mm above the surface.", "Above the surface"],
   ["The tool's centre goes to the edge of the area, so it cuts up to 3 mm beyond it.", "Past the area"],
-  ["The depth is that of the drill's point: the hole is full width down to 4.1 mm.", "Hole depth"],
-  ["The depth is that of the full width: the drill's point goes on to 5.9 mm.", "Hole depth"],
+  ["The tool's centre goes 1 mm past the edge of the area, so it cuts up to 4 mm beyond it.", "Past the area"],
+  ["The tool stays inside the area: nothing beyond it is cut, and its corners are left round to 3 mm.", "Inside the area"],
+  ["The tool stays on the stock: it leaves the stock's corners uncut, round to 3 mm.", "Inside the area"],
+  ["The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area.", "Inside the area"],
+  ["The depth is measured to the drill's point: the hole is full width down to 4.1 mm.", "Hole depth"],
+  ["The depth is measured to the full width: the drill's point goes on to 5.9 mm.", "Hole depth"],
   ["All 3 mm are cut above the stock's surface, and the cut ends 1 mm above it. The tool travels 9 mm above the surface.", "Above the surface"],
   ['"Ø3×12 Drill S3.175" drills 1 mm at a time, its depth per pass, and lifts out of the hole between to clear the chips.', "Pecking"],
   ['"60°" bevels 1.2 mm from one track, so this 3 mm bevel is cut in 3 layers, 6 times round each outline.', "Layers"],
@@ -130,7 +134,7 @@ describe("the kind of a file's message", () => {
     // A name with a colon of its own, or a long one, is taken off whole.
     const long = "A very long name for an outline that goes on and on past sixty letters";
     expect(bare("Step 1: Outline: Put a spoilboard under the stock.", ["Step 1: Outline"])).toBe("Put a spoilboard under the stock.");
-    expect(bare(`${long}: The depth is that of the full width.`, [long])).toBe("The depth is that of the full width.");
+    expect(bare(`${long}: The depth is measured to the full width.`, [long])).toBe("The depth is measured to the full width.");
     // The same sentence of two steps is said once.
     const twice = byKind(['Pocket 1: "T" finds nothing left to cut in the pocket, so it is not used.', 'Pocket: "T" finds nothing left to cut in the pocket, so it is not used.'], CHECKS, OTHER_CHECK, false, names);
     expect(twice).toHaveLength(1);
@@ -213,7 +217,7 @@ const TIED_CHECKS: [string, string][] = [
   ['No end mill of the step fits in shape 13, so it is not cut: the smallest, "Ø8", is 8 mm wide.', "No tool fits a shape"],
   ["Of shape 13, the part's outline, an area lies wholly under another part, so it is not cut. It is left out.", "Nothing to cut"],
   [`No end mill of the step fits in an area of shape 13, the part's outline, 5 mm deep, so it is not cut: the smallest, "Ø8", is 8 mm wide.`, "No tool fits a shape"],
-  [`The radius of "Ø6" is 3 mm, and the step's margin round shape 13, the part's outline, only 2 mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool.`, "Short of an open edge"],
+  [`The radius of "Ø6" is 3 mm, and Clear round the part is only 2 mm at shape 13, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.`, "Short of an open edge"],
   ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls. Write the part\'s shapes anew on its card for the tool, or choose a smaller one.', "Short of an open edge"],
   ['The radius of "Ø6" is 3 mm, and the stock\'s edge or another part leaves shape 10 less than that past the part\'s open edges: the tool leaves wood on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.', "Short of an open edge"],
   ['Shape 13 is a hole wider than "Ø3×12 Drill S3.175", which is 3 mm: it comes out 3 mm wide.', "Not drilled as wide as drawn"],

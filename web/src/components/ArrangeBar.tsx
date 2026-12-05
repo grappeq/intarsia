@@ -26,7 +26,8 @@ import { useApp, useDispatch } from "../state/store";
 import { ToolIcon, type ToolIconName } from "./icons";
 import { NumberField } from "./NumberField";
 import { useImportSvg } from "./DesignPanel";
-import { MoveToLayerButton } from "./Layers";
+import { MoveToLayerButton, focusSoon, useDismiss } from "./Layers";
+import { OFFSET_DEFAULT, OFFSET_MOST, OFFSET_WAY_DEFAULT, signedDistance, type OffsetWay } from "../state/offset";
 import { useShapeActions } from "./shapeActions";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
@@ -112,7 +113,7 @@ export function ArrangeBar({ design }: { design: Design }) {
   const resize = (fx: number, fy: number) => {
     if (box && parts.length === 0) edit((d) => stretchOnBoard(d, selection, fx, fy, at));
   };
-  const { count, everything, refused, remove, duplicate, keep } = useShapeActions(design);
+  const { count, everything, refused, remove, duplicate, keep, offset, offsetRefused } = useShapeActions(design);
   const none = selection.length === 0;
   const z = selectionZ(design, parts, thickness, zRef);
   const tall = selectionTall(design, parts);
@@ -356,8 +357,68 @@ export function ArrangeBar({ design }: { design: Design }) {
               Scale
             </button>
           </span>
+          <OffsetButton offset={offset} off={none} why={offsetRefused} />
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Offset, beside Scale: a button that opens a small form, the distance and which way, for new shapes outside or inside the
+ * selected ones. The originals stay. Greyed with why for a selection that holds a line.
+ */
+function OffsetButton({ offset, off, why }: { offset: (distance: number) => void; off: boolean; why: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [distance, setDistance] = useState(OFFSET_DEFAULT);
+  const [way, setWay] = useState<OffsetWay>(OFFSET_WAY_DEFAULT);
+  const inwards = way === "inwards";
+  const wrap = useRef<HTMLSpanElement>(null);
+  const back = () => focusSoon(() => wrap.current?.querySelector("button"));
+  useDismiss(wrap, open, (byKey) => {
+    setOpen(false);
+    if (byKey) back();
+  });
+  const shut = off || !!why;
+  return (
+    <span className="tool-menu" ref={wrap}>
+      <button
+        type="button"
+        className="tool"
+        disabled={shut}
+        aria-haspopup="dialog"
+        aria-expanded={open && !shut}
+        aria-label={greyedName("Offset", why)}
+        title={why ?? "Offset: new shapes a distance outside or inside the selected ones. The originals stay."}
+        onClick={() => setOpen(!open)}
+      >
+        <ToolIcon name="offset" />
+      </button>
+      {open && !shut && (
+        <div className="offset-pop" role="dialog" aria-label="Offset">
+          <NumberField label="Offset by" unit="mm" min={0.001} max={OFFSET_MOST} value={distance} help="offset" onChange={(v) => v !== undefined && setDistance(v)} />
+          <div className="tabs" role="group" aria-label="Which way">
+            <button type="button" aria-pressed={!inwards} title="The outline grows, holes shrink" onClick={() => setWay("outwards")}>
+              Outwards
+            </button>
+            <button type="button" aria-pressed={inwards} title="The outline shrinks, holes grow" onClick={() => setWay("inwards")}>
+              Inwards
+            </button>
+          </div>
+          <button
+            type="button"
+            className="primary"
+            title={`New shapes ${distance} mm ${inwards ? "inside" : "outside"} the selected ones, on the layer drawn on. The originals stay.`}
+            onClick={() => {
+              setOpen(false);
+              back();
+              offset(signedDistance(distance, way));
+            }}
+          >
+            Offset
+          </button>
+        </div>
+      )}
+    </span>
   );
 }

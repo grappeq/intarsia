@@ -3310,7 +3310,7 @@ loose inserts take tabs placed by hand and edges kept free of tabs.
     outline with no room for the tool between its tabs, are said too.
   - The drawing shows each tab in its true shape: the tab width is the narrowest, in the
     middle of the cut, and at the walls it is wider by the tool's diameter.
-- **Version.** The project file is version 10, an identity migration (`placed_tabs`): an
+- **Version.** The project file is version 12 (10 on the branch, before main took 10 and 11), an identity migration (`placed_tabs`): an
   older file opens unchanged. The version was raised so that an older app refuses a file
   rather than drop the places and cut without them.
 - **Found by the tester and the reviewer, and mended.** A tab could be put on an open
@@ -3330,7 +3330,7 @@ loose inserts take tabs placed by hand and edges kept free of tabs.
     works the tabs out and keeps them off `tabsFree`; `"hand"` leaves only the tabs of
     `tabsAt`, and an outline with none placed has none, which the build says ("No tabs are
     placed: nothing holds what the cut frees."). Each way keeps the other's list in the
-    file, unused, so switching loses nothing. No new version: version 10 is new on the
+    file, unused, so switching loses nothing. No new version: the version of placed tabs is new on the
     same branch, and the field joins it.
   - The rule "a worked-out tab near a placed one gives way" could no longer happen, and is
     gone with its tests. The G-code of every golden file is as it was.
@@ -3344,3 +3344,208 @@ loose inserts take tabs placed by hand and edges kept free of tabs.
     no tabs, has None and Evenly only, with no fields, so that tabs left on can be turned off.
   - Agent: `tabsBy` in `step_add`, `step_update`, `step_settings` and `project_get`; tabs
     placed unless by hand, and edges kept free by hand, are refused, saying what to set.
+
+### A shape offset by a distance (2026-12-04)
+
+From the job in brass: the agent worked a tool's path out outside the app, since the core's
+`geom/offset.rs` offset shapes and nothing offered it. Now the page's Offset and an agent's
+`shapes_offset` do.
+
+- **Built.**
+  - The core's `offset_each`: each region offset on its own by `offset`, so that two
+    shapes that grow into each other, or touch, are not made one. The page reaches it
+    through `offsetShapes` of the wasm and the worker.
+  - `addOffsets` in `state/arrange.ts` adds the pieces as new shapes, outlines
+    counter-clockwise and holes clockwise, and names the shapes nothing was left of;
+    `state/offset.ts` holds what the page and the agent share: the areas asked for, the
+    distance in the drawing's millimetres, the layer, and the line said.
+  - The page: an Offset button under Edit, beside W and H, with an icon of a shape and a
+    dashed outline round it. It opens a small form: **Offset by** in mm, 2 to start, with a
+    "?" and a picture; **Outwards** or **Inwards**; and **Offset**. The new shapes are
+    selected after. Greyed with why for a selection holding an open line.
+  - `shapes_offset`: `ids` and `distance`, mm on the stock, positive outwards, negative
+    inwards, at most 1000 mm. It answers the new shapes, each with `from`, the layer they
+    went on, `vanished` and `notOffset`. One undo step.
+- **Decided.**
+  - The originals stay, and the new shapes lie over what is there: no hole is cut for
+    them or in them. The drawing keeps its areas between outlines, so joining them as a
+    drawn outline joins would make a shape shrunk inwards a hole in its original, and a
+    step on the original would then cut only the ring left.
+  - A shape is offset as a filled area: outwards its outline grows and its holes shrink, a
+    hole that closes is gone; inwards the reverse. The holes are those the shape has, so a
+    plate's hole that a disc fills shrinks with the plate.
+  - Inwards, a shape that splits gives a shape for each piece; one of which nothing is left
+    gives none. The page says it in one line, "Nothing is left of the shape 2 mm in.";
+    the agent's answer names it in `vanished`. When nothing comes of any, nothing changes,
+    and the agent is refused. An open line is refused: it has no inside. A distance of 0
+    is refused.
+  - The new shapes go on the layer drawn on, the page's active layer, for the page and
+    the agent alike, whatever layer the original is on, by the owner's word. A hidden or
+    locked layer is refused in the words the drawing tools use.
+  - A model's shape may be offset by an agent: the original is not touched, and the new
+    shape is a drawn one that does not follow the part. Under Edit a part is selected as a
+    whole and its shapes are not, so the page offsets drawn shapes.
+  - Corners are round, as `offset.rs` makes them: where the outline moves away from a
+    corner, the corner of the new shape is an arc of the distance's radius, the outer
+    corners going outwards and the inner going inwards; the others stay sharp. An arc is
+    straight pieces within 0.005 mm of the true one.
+  - The distance is on the stock: a drawing scaled is offset by the distance over its scale.
+  - No new version of the project file: the new shapes are shapes like any other.
+- **What a tester and a reviewer found**, mended:
+  - Moving the original dug a hole into its offset: a circle grown 2 mm, the circle nudged
+    1 mm, and the new shape was a frame round it; so too an offset inwards moved inside its
+    original. Now a move, turn, resize or mirror cuts no hole into a shape the moved one
+    lay over whole, with no hole for it, before the edit (`lyingOver` in `arrange.ts`): an
+    offset and its original stay as they are while one moves about inside the other. Moved
+    out and back in, or a plain shape moved into another, the hole is cut as before.
+  - The page read the drawing, waited for the core and wrote: a shape moved or deleted
+    meanwhile was offset as it had been, and the ids selected came from the old drawing.
+    Now what came back is held against the drawing as it is (`offsetOutcome`): where a
+    shape is gone or its outline or holes differ, nothing changes and a line says so, for
+    the page and the agent. The page's update is made again against the drawing it is
+    given and writes only where its new shapes are those it selects (`offsetSelection`,
+    tried without the page).
+  - No upper limit: a distance of 1e200 made the core panic. The page and the agent take
+    at most 1000 mm either way, in the field, the command's schema and its description;
+    the core's `offset_each` refuses in words a distance past 100 000 mm, a point past
+    1 000 000 mm from the origin or a number that is none, which reaches the page as an
+    error, not a trap.
+  - A bowtie grown came to nothing, and the agent was told nothing was left of it, which
+    is untrue of growing. A shape that came to nothing is now told apart: nothing left
+    inwards (`vanished`), its outline crossing itself (looked for only then), or nothing
+    came of it; the agent's answer names the last two in `notOffset` with why, and the
+    page's line says it.
+  - The page's "Nothing is left…" stayed up after a later offset that came to something.
+    That offset now takes away the line an offset said, and no other: lines stay until
+    dismissed, as all of them do.
+  - The page's Offset was not tested: its flow, the form's start (2 mm, outwards), the sign
+    and the limit are in `state/offset.ts` and tried there.
+  - The agent's answer names the layer the new shapes went on, `layer`: with no layer
+    chosen that is the first that can be drawn on.
+- **Left.** `docs/api.md` is the server's and names no command of the page: it needed no
+  change.
+
+### An agent's files go where it said before (2026-12-04)
+
+- **Done.** A folder an agent gives to `gcode_export` or `project_save` is kept for the open
+  project by the MCP server, and later calls with no folder write there.
+  - Order: the call's folder, the project's kept folder, `--out`, the folder the server was
+    started in. A folder is kept only when at least one file was saved into it.
+  - `inlay_status` answers `outputFolder` as before and `outputFolderFrom` (`project`,
+    `--out` or `start folder`), with the open project's id and name when a page is connected.
+  - `output_folder_set`, a tool of the server's own, sets the open project's folder (made on
+    the first write, not when it is set) or clears it with no folder or `null`, and answers
+    what `inlay_status` does.
+  - `gcode_export` and `project_save` answer `project: { id, name }`, so that the server knows
+    which project a call belongs to without a second question to the page. The page's
+    `projects_list` (its `open`) serves `inlay_status` and `output_folder_set`, and an older
+    page's export.
+- **Decided.**
+  - Kept by the server, in its config folder beside the pairing token, in
+    `output-folders.json`: a project's id and an absolute folder, with the project's name and
+    when it was last used. Not in the project file: that is shared between computers and
+    people, and the path of one computer is wrong on another; and the page runs in a browser,
+    which has no folders. So no change to the project file's format.
+  - A project copied or renamed keeps its id and so its folder; a new project has none.
+    Entries of projects that no longer exist are not removed; the file keeps 300, the ones
+    used longest ago dropped.
+  - A kept folder that cannot be written to fails the call, naming the folder and saying to
+    give another or clear it. It is not replaced by `--out`: files in another place than the
+    agent was told would be worse than a failure.
+  - Keeping the folder never fails a call: if it cannot be kept, or the project is not known
+    (no page answered), the files are written and the answer says the folder was not
+    remembered.
+  - With no page, `inlay_status` and a call with no folder fall back to `--out` or the start
+    folder; `output_folder_set` is refused, for lack of a project to set it for.
+- **What a tester and a reviewer found.**
+  - `inlay_status` waited on the page, which runs one command at a time, so a long build held
+    it. The project lookup now waits 3 s; then the answer says the page is busy and takes the
+    project last seen (from an export or an earlier lookup), else `--out` or the start
+    folder. `output_folder_set` is refused with a word to try again. Opening another project
+    meanwhile would make the project last seen wrong, which the note says.
+  - A record that could not be read was silently written over: it is set aside as
+    `output-folders.json.bad` and the answer says so.
+  - A folder of only spaces made a folder of spaces: it is none given, and clears in
+    `output_folder_set`. Names with spaces stay as given.
+  - Tests added for a project with an empty name, a `..` in a folder, an absolute path and a
+    folder that is a file.
+  - Two servers writing at once: left. The record is read again just before each write, which
+    narrows the loss to the moment between read and rename; no lock. The README says a
+    folder may have to be given again.
+- **Left.** Two servers (several agents sharing one page) each read and write the file when
+  they need it; a write by one between another's read and write may be lost, which costs a
+  folder given again. The page shows nothing of the folder.
+
+### Where a facing's tool stops (2026-12-04)
+
+From the job in brass: a facing's tool ran its centre to the edge of the area, so it cut a
+radius beyond it, and nothing could keep it in.
+
+- **Built.**
+  - The facing's task has `stop`, `inside`, `edge` or `past`, and `stopPast`, mm, used with
+    `past`. Inside, the tool's area is the area itself, its centre one radius in; on the
+    edge, the area grown by the radius, as before; past, the rectangle grown by `stopPast`
+    and then by the radius. Raster and rings alike: both clear the centres they are given.
+  - The notes follow it: on the edge as before; past, "goes 1 mm past the edge of the area,
+    so it cuts up to 4 mm beyond it"; inside, that nothing beyond is cut and the corners are
+    left round to the tool's radius. Of the whole stock, the clamps line gives how far the
+    tool runs out, and inside there is none, but a note that the stock's corners are left.
+    Over wood above the surface, inside says in one line that the blank is left in the
+    corners and wherever it reaches beyond the area. The page files these notes as "Inside
+    the area".
+  - `facing_start`'s rectangle, which the list reads for what stands where a facing cuts
+    (`aboveAuto`, and what an earlier facing took down), is grown by `stopPast` past the
+    edge. The simulation's wood taken as gone, for a facing that starts below the surface,
+    is the reach of the tool's centres plus its radius.
+  - The page: "The tool stops", three pictures seen from above (the area dashed, what is cut
+    pale, the tool at the end of a pass with its centre marked), each with a tooltip of what
+    it does and what it is for; `PictureOption` has a `tip` beside `off`, which wins while
+    an option is greyed. Past the edge brings **Past by**, 1 mm to start, with a "?". One
+    line under it says how far beyond the area it cuts, and the section above follows it.
+    The step's line in the list says the stop when it is not on the edge.
+  - The agent: `step_settings` names `stop` and `stopPast` with their values, unit, limits
+    and default; `step_add` and `step_update` take them in `task`, `past` without a distance
+    getting 1, `edge` left out; `project_get` shows them as the task has them.
+- **Decided.**
+  - The names are the task's, `stop` and `stopPast`, as the roadmap put them: `side` is a
+    contour's word for which side of an outline, and a facing's area has no outline.
+  - On the edge is the default, and neither field is written then: a file without them cuts
+    the same G-code, which the golden builds hold. The project file is version 11 (see
+    below).
+  - `stopPast` is more than 0 and at most 50 mm with `past`; 50 is far more than a clean
+    edge needs and keeps a typo from sending the tool out over the machine. With the other
+    stops it is not used, and taken if 0 or more; the page drops it on leaving past, and an
+    agent's is kept until it gives null.
+  - Inside an area the tool does not fit in is an error of the build, naming the tool, its
+    width and the area's, and saying to let it stop on the edge or choose a smaller end mill.
+  - Inside over a glued-in plug's blank is allowed: the blank's wall is left, and said.
+- **What a tester and a reviewer found**, mended:
+  - The project file is version 11 after all (main took 10 for the levels of an outline before this was merged), by the rule in `formats.md`: an older app
+    would read a facing inside or past the edge without the fields and cut it on the edge, a
+    radius beyond the area. The migration from 9 changes nothing; the raise is the constant,
+    one migration, the four `project-v10*.json` fixtures, one paragraph of `formats.md` and
+    one test, so that it is renumbered easily if another branch takes 10 first.
+  - A facing inside its area was taken by the list, reasoned about without the stock, to
+    take down the whole of a blank it reached: a later facing taking its height from the
+    list then started below the wood left in the corners and beyond the area. Now a facing
+    inside lowers nothing there, and the later one starts higher, in the air, until the
+    timeline gives it what stands on the stock.
+  - `pocket`, what of the area a facing cuts, was the whole rectangle inside it too: it is
+    the area less its corners, round to the tool's radius. Nothing reports a fault from it
+    (the simulation's problems come from the moves); the drawing's dimensions read its
+    extent, which is the same.
+  - The agent stored `stopPast` 0 and then refused `stop` past, which was said to get 1; and
+    it kept a distance with another stop where the page drops it. Now past gets 1 when it has
+    no distance above 0, a distance given with another stop is refused, and one held is
+    dropped when the stop leaves past.
+  - A tool exactly as wide as the area was refused as too wide: within 0.001 mm it now cuts
+    one pass down the middle, its edge on the area's.
+  - Tests added: inside and past through the timeline, with what stands after, a facing
+    typed in too low after one inside, which is said, and a pocket in a faced floor; a
+    margin taken from the inlay with a stop; what each stop cuts of its area, with shapes
+    and of the whole stock, with no problem reported.
+  - Left: a facing past the edge is not checked against the machine's travel, as one on
+    the edge was not; the clamps line gives how far the tool runs out.
+- **Left.** Inside leaves the corners round; a pass round them with a smaller tool is not
+  offered. The section drawing is not to scale, so past and on the edge differ there only
+  in the number of the caption.

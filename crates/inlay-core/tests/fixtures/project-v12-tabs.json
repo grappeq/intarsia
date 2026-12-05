@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 10,
+  "formatVersion": 12,
   "kind": "project",
   "project": {
     "base": {
@@ -89,10 +89,6 @@
       ]
     },
     "name": "Coaster",
-    "rampAngles": {
-      "brass": 1.5,
-      "hardwood": 7.5
-    },
     "setup": {
       "cutOutBorder": 5.0,
       "finishAllowance": 0.1,
@@ -137,19 +133,6 @@
         "regionIds": [
           1
         ],
-        "setup": {
-          "cutOutBorder": 5.0,
-          "finishAllowance": 0.1,
-          "insertFitExtra": 0.5,
-          "plungeClearance": 1.0,
-          "rampAngle": 3.0,
-          "rampByMaterial": false,
-          "safeHeight": 5.0,
-          "tabSpacing": 40.0,
-          "tabThickness": 1.0,
-          "tabWidth": 4.0,
-          "throughCut": 0.2
-        },
         "task": {
           "allowance": 0.1,
           "clearingToolIds": [
@@ -162,7 +145,53 @@
           "pocketDepth": 2.5,
           "sawGap": 1.0,
           "tabs": true,
+          "tabsAt": [
+            {
+              "at": 1.25,
+              "shape": 1
+            }
+          ],
+          "tabsFree": [
+            {
+              "from": 2.5,
+              "shape": 1,
+              "to": 0.5
+            }
+          ],
           "type": "flat"
+        }
+      },
+      {
+        "id": "op1",
+        "material": "softwood",
+        "name": "Cut out",
+        "regionIds": [
+          0
+        ],
+        "task": {
+          "depth": null,
+          "side": "outside",
+          "tabs": true,
+          "tabsAt": [
+            {
+              "at": 0.5,
+              "shape": 0
+            },
+            {
+              "at": 2.0,
+              "shape": 0
+            }
+          ],
+          "tabsBy": "hand",
+          "tabsFree": [
+            {
+              "from": 3.0,
+              "shape": 0,
+              "to": 3.0
+            }
+          ],
+          "toolId": "t-endmill",
+          "type": "contour"
         }
       }
     ],

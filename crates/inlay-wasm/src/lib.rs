@@ -87,6 +87,45 @@ pub fn design_thumbnail(design_json: &str) -> Result<String, JsError> {
     Ok(to_json(&inlay_core::thumbnail::thumbnail(&design)))
 }
 
+/// An area of the drawing as the page gives it to be offset: an outline and
+/// its holes.
+#[derive(Debug, serde::Deserialize)]
+struct Area {
+    outer: Vec<[f64; 2]>,
+    #[serde(default)]
+    holes: Vec<Vec<[f64; 2]>>,
+}
+
+/// Each shape offset by `delta` mm on its own, as a filled area: positive
+/// outwards, negative inwards, with round corners. Takes `[{outer, holes}]`
+/// as JSON; returns, for each shape in turn, the pieces it gives,
+/// `[[{outer, holes}]]`: none for a shape of which nothing is left.
+#[wasm_bindgen(js_name = offsetShapes)]
+pub fn offset_shapes(shapes_json: &str, delta: f64) -> Result<String, JsError> {
+    offset_shapes_of(shapes_json, delta).map_err(|e| JsError::new(&e))
+}
+
+fn offset_shapes_of(shapes_json: &str, delta: f64) -> Result<String, String> {
+    let areas: Vec<Area> =
+        serde_json::from_str(shapes_json).map_err(|e| format!("Internal error: bad shapes data ({e})"))?;
+    let regions: Vec<inlay_core::geom::Region> = areas
+        .into_iter()
+        .map(|a| inlay_core::geom::Region::with_holes(a.outer, a.holes))
+        .collect();
+    let pieces: Vec<Vec<Outline>> = inlay_core::geom::offset::offset_each(&regions, delta)?
+        .into_iter()
+        .map(|each| {
+            each.into_iter()
+                .map(|region| Outline {
+                    outer: region.outer,
+                    holes: region.holes,
+                })
+                .collect()
+        })
+        .collect();
+    Ok(to_json(&pieces))
+}
+
 /// The fingerprint of a model's file, which it is kept and named by: the
 /// SHA-256 of its bytes as 64 digits of 0 to 9 and a to f.
 #[wasm_bindgen(js_name = modelFingerprint)]
@@ -221,6 +260,29 @@ fn match_features_of(old_json: &str, new_json: &str) -> Result<String, String> {
         })
         .collect();
     Ok(to_json(&inlay_core::matching::match_features(&old, &new)))
+}
+
+/// The levels a step picked on a part's outline, carried to the outline
+/// found anew: `picked_json` the step's keys for the outline
+/// (`fromModel.levels[id]`), `old_json` the areas the outline kept
+/// (`feature.areas`), `new_json` those of the new shape it was matched to.
+/// Returns the keys as a JSON array: each picked level's new key, or its
+/// own where it is not found again, which the step then says is lost. See
+/// `inlay_core::matching::carried_levels`.
+#[wasm_bindgen(js_name = carriedLevels)]
+pub fn carried_levels(picked_json: &str, old_json: &str, new_json: &str) -> Result<String, JsError> {
+    carried_levels_of(picked_json, old_json, new_json).map_err(|e| JsError::new(&e))
+}
+
+fn carried_levels_of(picked_json: &str, old_json: &str, new_json: &str) -> Result<String, String> {
+    use inlay_core::project::FlatArea;
+    let picked: Vec<String> =
+        serde_json::from_str(picked_json).map_err(|e| format!("Internal error: bad picked levels ({e})"))?;
+    let read = |json: &str, what: &str| -> Result<Vec<FlatArea>, String> {
+        serde_json::from_str(json).map_err(|e| format!("Internal error: bad {what} areas ({e})"))
+    };
+    let (old, new) = (read(old_json, "old")?, read(new_json, "new")?);
+    Ok(to_json(&inlay_core::matching::carried_levels(&picked, &old, &new)))
 }
 
 /// A placed model when its file has changed: `placed_json` its
@@ -1170,6 +1232,50 @@ mod tests {
         .concat()
     }
 
+    /// The page tells which face of a part the pointer is on by the
+    /// triangle it hits in the mesh: the mesh has to keep the file's
+    /// triangles in their order, each one the file's triangle placed, however
+    /// the part is stood, turned, moved and lifted.
+    #[test]
+    fn a_parts_mesh_keeps_its_triangles_in_the_files_order() {
+        let triangles = plate();
+        for placed in [
+            r#"{"id":1,"fingerprint":"f","name":"p","up":"+z","at":[0,0],"size":[10,10,2]}"#,
+            r#"{"id":1,"fingerprint":"f","name":"p","up":"+y","turn":90,"at":[30,40],"lift":2,"size":[10,2,10]}"#,
+            r#"{"id":1,"fingerprint":"f","name":"p","up":"-x","turn":33,"at":[5,5],"size":[2,10,10]}"#,
+        ] {
+            let mesh = model_mesh(&triangles, placed).unwrap();
+            assert_eq!(mesh.len(), triangles.len());
+            // Each triangle is the file's triangle of its place moved as a whole: its sides as long. The plate's triangles are of
+            // three sizes, in an order that a mesh in another order would not keep.
+            let sides = |t: &[f32]| {
+                let d = |a: usize, b: usize| ((t[a] - t[b]).powi(2) + (t[a + 1] - t[b + 1]).powi(2) + (t[a + 2] - t[b + 2]).powi(2)).sqrt();
+                [d(0, 3), d(3, 6), d(6, 0)]
+            };
+            for (placed_one, file_one) in mesh.chunks(9).zip(triangles.chunks(9)) {
+                let (a, b) = (sides(placed_one), sides(file_one));
+                assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4), "{placed}");
+            }
+        }
+    }
+
+    #[test]
+    fn shapes_offset_reach_the_page_one_list_of_pieces_each() {
+        let square = |x: f64| format!("{{\"outer\":[[{x},0],[{},0],[{},10],[{x},10]]}}", x + 10.0, x + 10.0);
+        let json = format!("[{},{}]", square(0.0), square(10.0));
+        let grown: serde_json::Value = serde_json::from_str(&offset_shapes_of(&json, 1.0).unwrap()).unwrap();
+        // Two squares side by side grow each by itself.
+        assert_eq!(grown.as_array().unwrap().len(), 2);
+        assert_eq!(grown[0].as_array().unwrap().len(), 1);
+        assert_eq!(grown[1].as_array().unwrap().len(), 1);
+        assert!(grown[0][0]["holes"].as_array().unwrap().is_empty());
+        let shrunk: serde_json::Value = serde_json::from_str(&offset_shapes_of(&json, -6.0).unwrap()).unwrap();
+        assert!(shrunk[0].as_array().unwrap().is_empty());
+        assert!(offset_shapes_of("nope", 1.0).unwrap_err().contains("bad shapes data"));
+        // A distance past what the offset holds is an error, not a trap.
+        assert!(offset_shapes_of(&json, 1e200).unwrap_err().contains("past the most there is"));
+    }
+
     #[test]
     fn a_models_areas_reach_the_page_as_the_core_has_them() {
         let model = ModelAreas::new(&plate());
@@ -1304,12 +1410,13 @@ mod tests {
         assert_eq!(shapes.len(), 1, "{shapes:#?}");
         let outline = &shapes[0]["feature"];
         assert_eq!((outline["kind"].as_str(), outline["floor"].as_f64()), (Some("outline"), Some(1.0)));
-        // The top, open to the side, and the recess, as the file has them.
+        // The top, open to the side, and the recess, as the file has them,
+        // each with its key in the axes of the part's file.
         assert_eq!(
             outline["areas"],
             serde_json::json!([
-                { "outer": [[20.0, 40.0], [20.0, 30.0], [30.0, 30.0], [30.0, 40.0]], "floor": 5.0, "open": true },
-                { "outer": [[23.0, 37.0], [23.0, 33.0], [27.0, 33.0], [27.0, 37.0]], "top": 5.0, "floor": 3.0 },
+                { "key": "area@5.00,5.00,4.00", "outer": [[20.0, 40.0], [20.0, 30.0], [30.0, 30.0], [30.0, 40.0]], "floor": 5.0, "open": true },
+                { "key": "area@5.00,5.00,2.00", "outer": [[23.0, 37.0], [23.0, 33.0], [27.0, 33.0], [27.0, 37.0]], "top": 5.0, "floor": 3.0 },
             ])
         );
         // What the core refuses, in words, and what is no model.
@@ -1359,6 +1466,23 @@ mod tests {
         assert_eq!(match_features_of(old, new).unwrap(), "[1,0]");
         assert_eq!(match_features_of(old, "[]").unwrap(), "[null,null]");
         assert!(match_features_of("{", new).unwrap_err().starts_with("Internal error: bad old shapes"));
+        // The levels a step picked, carried by key and by floor and overlap;
+        // one not found again kept as it was, lost.
+        let was = r#"[
+            {"key": "area@1.00,1.00,6.00", "outer": [[0, 0], [20, 0], [20, 10], [0, 10]], "floor": 6, "top": 10},
+            {"key": "area@9.00,9.00,4.00", "outer": [[30, 0], [50, 0], [50, 10], [30, 10]], "floor": 4, "top": 10, "open": true},
+            {"key": "area@5.00,5.00,2.00", "outer": [[60, 0], [70, 0], [70, 10], [60, 10]], "floor": 2, "top": 10}
+        ]"#;
+        let now = r#"[
+            {"key": "area@9.10,9.00,4.00", "outer": [[31, 0], [51, 0], [51, 10], [31, 10]], "floor": 4, "top": 10, "open": true},
+            {"key": "area@1.00,1.00,6.00", "outer": [[0, 0], [20, 0], [20, 10], [0, 10]], "floor": 6, "top": 10}
+        ]"#;
+        let picked = r#"["area@1.00,1.00,6.00", "area@9.00,9.00,4.00", "area@5.00,5.00,2.00"]"#;
+        assert_eq!(
+            carried_levels_of(picked, was, now).unwrap(),
+            r#"["area@1.00,1.00,6.00","area@9.10,9.00,4.00","area@5.00,5.00,2.00"]"#
+        );
+        assert!(carried_levels_of("{", was, now).unwrap_err().starts_with("Internal error: bad picked levels"));
         // A box 40 by 30 by 10 grown by 10 on its low side in x.
         let a_box = |x0: f32| -> Vec<f32> {
             let corners = [[x0, 0.0, 0.0], [40.0, 30.0, 10.0]];

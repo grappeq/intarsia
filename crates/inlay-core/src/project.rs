@@ -9,11 +9,11 @@ use crate::geom::{Point, Region, Ring};
 use crate::toolpath::P3;
 use std::collections::BTreeMap;
 
-use crate::tools::{validate_tools, CuttingSettings, Material, Profile, StepoverUnit, Tool};
+use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Material, Profile, StepoverUnit, Tool};
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 10;
+pub const PROJECT_FORMAT_VERSION: u32 = 12;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -26,16 +26,42 @@ const MIGRATIONS: &[Migration] = &[
     work_origin,
     outline_pockets,
     ramp_by_material,
+    level_keys,
+    facing_stop,
     placed_tabs,
 ];
 
-/// Version 9 to 10. A contour or a flat inlay may put tabs where they are
-/// wanted on its shapes' outlines (`tabsAt`) and keep stretches of them
-/// free of tabs (`tabsFree`). Nothing in an older file changes: the version
-/// is raised so that an older app refuses a file whose tabs it would put
-/// elsewhere.
-fn placed_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+/// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
+/// on an outline may clear only some of its levels (`fromModel.levels`).
+/// Nothing in an older file changes: an older step clears every level, as it
+/// did. Its areas are left without keys: a key is a point in the axes of the
+/// model's file, which the file does not hold, as it holds neither the
+/// model's triangles nor where their box lies in those axes. They are keyed
+/// when the part's shapes are worked out anew. The version is raised so that
+/// an older app refuses a pocket on some levels, which it would take for one
+/// on all of them.
+fn level_keys(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 10.into();
+    Ok(file)
+}
+
+/// Version 10 to 11. A facing says where its tool stops (`stop`, `stopPast`).
+/// An older file has no such field, and every facing in it stops on the
+/// edge, as the field's default does: nothing changes. The version is raised
+/// so that an older app refuses a facing that stops inside or past the edge,
+/// which it would cut on the edge, a radius beyond the area.
+fn facing_stop(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 11.into();
+    Ok(file)
+}
+
+/// Version 11 to 12. A contour or a flat inlay may put tabs where they are
+/// wanted on its shapes' outlines (`tabsAt`), keep stretches of them free of
+/// tabs (`tabsFree`), and say which of the two it goes by (`tabsBy`). Nothing
+/// in an older file changes: the version is raised so that an older app
+/// refuses a file whose tabs it would put elsewhere.
+fn placed_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 12.into();
     Ok(file)
 }
 
@@ -457,6 +483,14 @@ pub struct Project {
     /// setup's `ramp_angle`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ramp_angles: BTreeMap<String, f64>,
+    /// The project was made with the built-in ramp angles in force
+    /// ([`crate::tools::DEFAULT_RAMP_ANGLES`]): the page keeps in
+    /// `ramp_angles` the angle of each material it cuts, the library's own or
+    /// else the built-in one. A file without it is from before them: a
+    /// material the library gives no angle ramps at the setup's, as it did.
+    /// The core cuts from `ramp_angles` alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ramp_defaults: bool,
     /// How the stock is checked against the project's 3D models. Left out
     /// of the file while it is as usual.
     #[serde(default, skip_serializing_if = "Check::is_usual")]
@@ -1374,6 +1408,15 @@ pub struct Feature {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FlatArea {
+    /// Which level of the part it is, as a shape's key says which feature
+    /// it is: in the axes of the model's file, so that a step's picked
+    /// levels ([`FromModel::levels`]) are known again after the part is
+    /// moved, turned or lifted and its shapes are worked out anew. No two
+    /// areas of one outline have the same. Empty for an area written before
+    /// version 10, which the file alone cannot key: no step picks it until
+    /// the part's shapes are worked out anew.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     /// Outer boundary, counter-clockwise, mm, as the shapes' are.
     pub outer: Ring,
     /// Holes, clockwise: what rises above the floor inside the area.
@@ -1535,6 +1578,9 @@ impl Feature {
             return Err(format!("the areas its outline keeps have more than {} points", Self::MOST_AREA_POINTS));
         }
         for area in &self.areas {
+            if area.key.chars().count() > Self::MOST_KEY {
+                return Err(format!("an area of the outline has a key longer than {} characters", Self::MOST_KEY));
+            }
             if !within(area.floor, 0.0, most) {
                 return Err("an area's floor must be from 0 to 100000 mm above the stock's bottom".into());
             }
@@ -1844,11 +1890,27 @@ pub struct FromModel {
     /// Of a pocket on a part's outline: how wide a ring of the waste round
     /// the outline it clears as well, mm, down to the part's lowest area
     /// open to the waste, so that the tool runs out past the part's open
-    /// edges. 0 keeps the tool within the outline. Of a pocket on an area
+    /// edges. Where only some levels are cleared ([`FromModel::levels`]),
+    /// only beside those of them open to the waste, down to the lowest of
+    /// them, and none where none is. 0 keeps the tool within the outline.
+    /// Of a pocket on an area
     /// written open by an older app: 0 keeps the tool within the part, any
     /// other lets it run as far as the area was written.
     #[serde(default = "FromModel::default_margin", skip_serializing_if = "FromModel::is_default_margin")]
     pub margin: f64,
+    /// Of a pocket on a part's outline: the levels it clears, by the
+    /// outline's shape id, each the [`FlatArea::key`] of an area the outline
+    /// keeps. An outline without an entry has all its levels cleared, as a
+    /// pocket on it did before levels were picked. An entry without keys is
+    /// none: it is dropped as the file is read, and never written. A key no
+    /// area of the outline has is a level lost, as a shape is, and cuts
+    /// nothing. Entries for shapes the step does not hold mean nothing.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "FromModel::levels_named"
+    )]
+    pub levels: BTreeMap<u32, Vec<String>>,
     /// What each shape was cut as when the step was last generated, by the
     /// shape's id: where its cut started and where it ended, mm below the
     /// surface, the stock's thickness for a cut right through. Entries for
@@ -1883,6 +1945,7 @@ impl Default for FromModel {
         FromModel {
             leave: 0.0,
             margin: Self::MARGIN,
+            levels: BTreeMap::new(),
             built: BTreeMap::new(),
             built_stock: None,
         }
@@ -1908,15 +1971,43 @@ impl FromModel {
         *margin == Self::MARGIN
     }
 
+    /// The levels as the file names them, an entry without keys left out:
+    /// it would say neither that all levels are cleared nor which.
+    fn levels_named<'de, D>(reader: D) -> Result<BTreeMap<u32, Vec<String>>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut levels = BTreeMap::<u32, Vec<String>>::deserialize(reader)?;
+        levels.retain(|_, keys| !keys.is_empty());
+        Ok(levels)
+    }
+
+    /// The levels picked on the outline `shape`, or None where all of them
+    /// are cleared: see [`FromModel::levels`].
+    pub fn levels_of(&self, shape: u32) -> Option<&[String]> {
+        self.levels.get(&shape).map(Vec::as_slice).filter(|keys| !keys.is_empty())
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         if !(self.leave.is_finite() && (0.0..=Self::MOST_LEAVE).contains(&self.leave)) {
             return Err("the wood left above the floors must be from 0 to 10 mm".into());
         }
         if !(self.margin.is_finite() && (0.0..=Self::MOST_MARGIN).contains(&self.margin)) {
             return Err(format!(
-                "the margin round the part's outline must be from 0 to {} mm",
+                "clear round the part must be from 0 to {} mm",
                 Self::MOST_MARGIN
             ));
+        }
+        for (shape, keys) in &self.levels {
+            if keys.len() > Feature::MOST_AREAS {
+                return Err(format!("more than {} levels are picked on shape {shape}", Feature::MOST_AREAS));
+            }
+            if keys.iter().any(|key| key.trim().is_empty() || key.chars().count() > Feature::MOST_KEY) {
+                return Err(format!(
+                    "a level picked on shape {shape} has a key that is missing or longer than {} characters",
+                    Feature::MOST_KEY
+                ));
+            }
         }
         let most = PlacedModel::MOST_LENGTH;
         if self.built_stock.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
@@ -2170,6 +2261,15 @@ pub enum Task {
         /// default. Rings take no direction.
         #[serde(default, skip_serializing_if = "PassDirection::is_longer")]
         direction: PassDirection,
+        /// Where the tool stops at the edge of the area: inside it, its
+        /// centre on the edge, or its centre past it by `stop_past`. On the
+        /// edge by default, as before there was a choice.
+        #[serde(default, skip_serializing_if = "FacingStop::is_edge")]
+        stop: FacingStop,
+        /// How far past the edge of the area the tool's centre goes, mm,
+        /// when it stops past it. Not used otherwise.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        stop_past: f64,
         #[serde(default)]
         tool_id: Option<String>,
     },
@@ -2378,8 +2478,14 @@ pub fn values_for_screens() -> serde_json::Value {
         "chamfer": {
             "tipClearance": { "default": DEFAULT_TIP_CLEARANCE, "max": MAX_TIP_CLEARANCE },
         },
+        "facing": {
+            "stopPast": { "default": FacingStop::PAST, "max": FacingStop::MOST_PAST },
+        },
         "check": {
             "smallest": { "default": Check::SMALLEST, "range": Check::SMALLEST_RANGE },
+        },
+        "rampAngles": {
+            "defaults": DEFAULT_RAMP_ANGLES.iter().copied().collect::<BTreeMap<_, _>>(),
         },
         "fromModel": {
             "margin": { "default": FromModel::MARGIN, "max": FromModel::MOST_MARGIN },
@@ -2425,6 +2531,42 @@ pub enum PassDirection {
 impl PassDirection {
     fn is_longer(&self) -> bool {
         *self == PassDirection::Longer
+    }
+}
+
+/// Where a facing's tool stops at the edge of its area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FacingStop {
+    /// The tool stays inside the area, its edge on the area's edge: nothing
+    /// beyond it is cut, and its corners are left round.
+    Inside,
+    /// The tool's centre on the edge: the area is flat to its corners, and
+    /// the tool cuts its radius beyond it.
+    #[default]
+    Edge,
+    /// The tool's centre past the edge, by the facing's `stop_past`.
+    Past,
+}
+
+impl FacingStop {
+    /// The most a facing's tool may run past the edge of its area, mm.
+    pub const MOST_PAST: f64 = 50.0;
+    /// What a facing is given to run past the edge when it is first set to.
+    pub const PAST: f64 = 1.0;
+
+    fn is_edge(&self) -> bool {
+        *self == FacingStop::Edge
+    }
+
+    /// How far beyond the edge of the area the tool's centre goes, mm: less
+    /// than 0 inside it.
+    pub fn centre_beyond(self, past: f64, radius: f64) -> f64 {
+        match self {
+            FacingStop::Inside => -radius,
+            FacingStop::Edge => 0.0,
+            FacingStop::Past => past,
+        }
     }
 }
 
@@ -2754,15 +2896,15 @@ impl Task {
                 )?;
                 check(
                     plug_margin.is_finite() && plug_margin > 0.0,
-                    "plug margin must be greater than 0",
+                    "blank beyond the shapes must be greater than 0",
                 )?;
                 check(
                     plug_thickness.is_finite() && plug_thickness > 0.0,
-                    "plug blank thickness must be greater than 0",
+                    "blank thickness must be greater than 0",
                 )?;
                 check(
                     engagement_depth.is_finite() && engagement_depth > 0.0,
-                    "engagement depth must be greater than 0",
+                    "how far the plug goes in must be greater than 0",
                 )?;
                 check(
                     glue_gap.is_finite() && glue_gap >= 0.0,
@@ -2770,7 +2912,7 @@ impl Task {
                 )?;
                 check(
                     saw_gap.is_finite() && saw_gap > 0.0,
-                    "saw gap must be greater than 0",
+                    "gap for the saw must be greater than 0",
                 )
             }
             Task::Flat {
@@ -2788,7 +2930,7 @@ impl Task {
                 )?;
                 check(
                     saw_gap.is_finite() && saw_gap >= 0.0,
-                    "saw gap must be 0 or more",
+                    "gap for the saw must be 0 or more",
                 )?;
                 check(
                     insert_thickness.is_finite() && insert_thickness > 0.0,
@@ -2796,7 +2938,7 @@ impl Task {
                 )?;
                 check(
                     insert_margin.is_finite() && insert_margin > 0.0,
-                    "insert margin must be greater than 0",
+                    "the blank or board beyond the shapes must be greater than 0",
                 )?;
                 check(
                     pocket_depth.is_finite() && pocket_depth > 0.0,
@@ -2804,7 +2946,7 @@ impl Task {
                 )?;
                 check(
                     allowance.is_finite() && allowance >= 0.0,
-                    "allowance must be 0 or more",
+                    "gap all round must be 0 or more",
                 )
             }
             Task::Pocket {
@@ -2827,8 +2969,21 @@ impl Task {
                 depth,
                 start_depth,
                 margin,
+                stop,
+                stop_past,
                 ..
             } => {
+                check(
+                    stop != FacingStop::Past
+                        || (stop_past.is_finite()
+                            && stop_past > 0.0
+                            && stop_past <= FacingStop::MOST_PAST),
+                    "how far the tool goes past the edge must be more than 0 and at most 50 mm",
+                )?;
+                check(
+                    stop_past.is_finite() && stop_past >= 0.0,
+                    "how far the tool goes past the edge must be 0 or more",
+                )?;
                 check(
                     above.is_finite() && above >= 0.0,
                     "the wood above the surface must be 0 or more",
@@ -2847,7 +3002,7 @@ impl Task {
                 )?;
                 check(
                     margin.is_finite() && margin >= 0.0,
-                    "the margin must be 0 or more",
+                    "face beyond the shapes must be 0 or more",
                 )
             }
             Task::Contour {
@@ -2874,7 +3029,7 @@ impl Task {
             } => {
                 check(
                     width.is_finite() && width > 0.0,
-                    "chamfer width must be greater than 0",
+                    "bevel width must be greater than 0",
                 )?;
                 check(
                     start_depth.is_finite() && start_depth >= 0.0,
@@ -3356,6 +3511,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         }
     }
@@ -3499,6 +3655,8 @@ pub(crate) mod tests {
                 depth: 0.0,
                 margin: 9.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             },
         );
@@ -3584,6 +3742,8 @@ pub(crate) mod tests {
             depth,
             margin: 9.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: None,
         };
         proud.steps[3].task = facing(6.0, -0.2);
@@ -3693,6 +3853,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         };
         assert_eq!(
@@ -4268,6 +4429,7 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     margin: 0.0,
+                    levels: BTreeMap::new(),
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
                     built_stock: None,
                 },
@@ -4349,6 +4511,7 @@ pub(crate) mod tests {
             intersection(&region, std::slice::from_ref(&outline_13))
                 .into_iter()
                 .map(|piece| FlatArea {
+                    key: String::new(),
                     outer: piece.outer,
                     holes: piece.holes,
                     top,
@@ -4456,6 +4619,7 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     margin: 0.0,
+                    levels: BTreeMap::new(),
                     built: [(12, [14.5, 18.0]), (13, [0.0, 14.5])].into(),
                     built_stock: None,
                 },
@@ -4511,6 +4675,30 @@ pub(crate) mod tests {
                 },
             ),
         ]);
+        project
+    }
+
+    /// [`sample_with_outline_shapes`] as the app writes it from version 10:
+    /// the areas the outline keeps with their keys, and a pocket on the
+    /// outline that clears the pocket's level alone. The version 10 fixture
+    /// of levels.
+    pub(crate) fn sample_with_levels() -> Project {
+        let mut project = sample_with_outline_shapes();
+        let design = project.design.as_mut().unwrap();
+        let outline = design.regions.iter_mut().find(|r| r.id == 13).unwrap();
+        let areas = &mut outline.feature.as_mut().unwrap().areas;
+        areas[0].key = "area@20.00,0.00,-4.00".into();
+        areas[1].key = "area@15.00,0.00,-7.00".into();
+        let pocket = project.steps.iter().find(|s| s.id == "m-lost").unwrap().clone();
+        project.steps.push(Step {
+            id: "m-levels".into(),
+            name: "The pocket's level".into(),
+            from_model: Some(FromModel {
+                levels: [(13, vec!["area@15.00,0.00,-7.00".into()])].into(),
+                ..FromModel::default()
+            }),
+            ..pocket
+        });
         project
     }
 
@@ -4859,6 +5047,8 @@ pub(crate) mod tests {
                     start_depth: 0.0,
                     margin: 0.0,
                     margin_auto: false,
+                    stop: FacingStop::Edge,
+                    stop_past: 0.0,
                     pattern: Pattern::Raster,
                     direction: PassDirection::Longer,
                     tool_id: None,
@@ -4892,7 +5082,7 @@ pub(crate) mod tests {
             refused(
                 2,
                 &margin(v),
-                "operation \"m-pocket\": the margin round the part's outline must be from 0 to 1000 mm",
+                "operation \"m-pocket\": clear round the part must be from 0 to 1000 mm",
             );
         }
         with(2, &margin(0.0)).unwrap();
@@ -5303,6 +5493,103 @@ pub(crate) mod tests {
         assert!(text.contains("\"areas\"") && !text.contains("openEdges"));
     }
 
+    /// Version 10 keys the areas an outline keeps, and lets a pocket on the
+    /// outline pick its levels. A version 9 file is the same but for its
+    /// version, its areas without keys and its steps on every level; the
+    /// fixtures load as the samples and are written back as they were. If
+    /// this fails, an old project opens otherwise, or one with levels
+    /// picked loses them.
+    #[test]
+    fn version_10_fixtures_load_and_are_what_version_9_becomes() {
+        for (v10, sample, v9) in [
+            (
+                include_str!("../tests/fixtures/project-v10.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v9.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v9-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v10-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v9-model-shapes.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v10-levels.json"), sample_with_levels(), None),
+        ] {
+            assert!(v10.contains("\"formatVersion\": 10"));
+            let project = project_from_file_json(v10).unwrap();
+            assert_eq!(project, sample);
+            let now = v10.replace("\"formatVersion\": 10", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+            assert_eq!(project_to_file_json(&project).trim(), now.trim());
+            if let Some(v9) = v9 {
+                assert_eq!(v9.replace("\"formatVersion\": 9", "\"formatVersion\": 10").trim(), v10.trim());
+                assert_eq!(project_from_file_json(v9).unwrap(), sample);
+            }
+        }
+        // A version 9 file's areas have no key, and its steps no levels.
+        let v9 = project_from_file_json(include_str!("../tests/fixtures/project-v9-model-shapes.json")).unwrap();
+        let outline = v9.design.as_ref().unwrap().regions.iter().find(|r| r.id == 13).unwrap();
+        assert!(outline.feature.as_ref().unwrap().areas.iter().all(|a| a.key.is_empty()));
+        assert!(v9.steps.iter().filter_map(|s| s.from_model.as_ref()).all(|t| t.levels.is_empty()));
+        // The levels of the version 10 fixture, as written.
+        let text = include_str!("../tests/fixtures/project-v10-levels.json");
+        assert!(text.contains("\"key\": \"area@15.00,0.00,-7.00\""));
+        assert!(text.contains("\"levels\": {"));
+    }
+
+    /// A step's levels: an entry with no keys is none, dropped as the file
+    /// is read and never written; a key that is blank or too long is
+    /// refused, as an area's key that is too long is. If this fails, a step
+    /// with its last level taken off clears nothing or everything by
+    /// chance, or a file holds a level no area can have.
+    #[test]
+    fn a_steps_levels_are_read_written_and_checked() {
+        use serde_json::{json, Value};
+        let p = sample_with_levels();
+        let text = project_to_file_json(&p);
+        let mut file: Value = serde_json::from_str(&text).unwrap();
+        let tie = |file: &Value| file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "m-levels").unwrap()["task"]["fromModel"].clone();
+        assert_eq!(tie(&file)["levels"], json!({ "13": ["area@15.00,0.00,-7.00"] }));
+        let at = file["project"]["steps"].as_array().unwrap().iter().position(|s| s["id"] == "m-levels").unwrap();
+        file["project"]["steps"][at]["task"]["fromModel"]["levels"] = json!({ "13": [], "20": ["area@x"] });
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        let levels = &read.steps[at].from_model.as_ref().unwrap().levels;
+        assert_eq!(*levels, [(20, vec!["area@x".to_string()])].into());
+        assert_eq!(read.steps[at].from_model.as_ref().unwrap().levels_of(13), None);
+        file["project"]["steps"][at]["task"]["fromModel"]["levels"] = json!({ "13": [] });
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        assert!(read.steps[at].from_model.as_ref().unwrap().levels.is_empty());
+        assert!(!project_to_file_json(&read).contains("\"levels\""));
+        // Made by the core with no keys, it is none too.
+        let mut empty = p.clone();
+        empty.steps[at].from_model.as_mut().unwrap().levels = [(13, Vec::new())].into();
+        assert_eq!(empty.steps[at].from_model.as_ref().unwrap().levels_of(13), None);
+        // Keys blank or too long, and too many.
+        for (keys, ok) in [
+            (vec![" ".to_string()], false),
+            (vec!["k".repeat(256)], false),
+            (vec!["k".repeat(255)], true),
+            (vec!["k".to_string(); Feature::MOST_AREAS + 1], false),
+        ] {
+            let mut q = p.clone();
+            q.steps[at].from_model.as_mut().unwrap().levels = [(13, keys)].into();
+            assert_eq!(q.validate().is_ok(), ok);
+        }
+        let mut q = p.clone();
+        let outline = q.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 13).unwrap();
+        outline.feature.as_mut().unwrap().areas[0].key = "k".repeat(256);
+        assert!(q.validate().unwrap_err().contains("key longer than 255"));
+        // The step cuts the pocket's level alone, to its floor, 3 up, in a
+        // stock 18 thick: from its top, 6 up, and 0.5 higher, which
+        // m-pocket leaves on the floor its top is on.
+        let step = p.steps.iter().find(|s| s.id == "m-levels").unwrap();
+        let cuts = crate::heights::shape_cuts(&p, step).unwrap();
+        assert_eq!((cuts[0].start, cuts[0].depth), (11.5, Some(15.0)));
+    }
+
     /// A version 7 file's areas at flat heights, as its steps held them: if
     /// this fails, an old project opens with a step that lost its shapes,
     /// cuts what it did not, or no longer opens.
@@ -5565,6 +5852,10 @@ pub(crate) mod tests {
     /// version 8 file ramps at its own angle everywhere, as it did.
     #[test]
     fn version_9_fixtures_load_and_are_what_version_8_becomes() {
+        // Written again, but for the version, as it was.
+        let v9_now = |text: &str| {
+            text.replace("\"formatVersion\": 9", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"))
+        };
         for (v9, sample, v8) in [
             (
                 include_str!("../tests/fixtures/project-v9.json"),
@@ -5591,9 +5882,7 @@ pub(crate) mod tests {
             let project = project_from_file_json(v9).unwrap();
             assert_eq!(project, sample);
             assert!(project.setup.ramp_by_material);
-            // Written back as the current version, the same but for that.
-            let now = as_version_10(v9);
-            assert_eq!(project_to_file_json(&project).trim(), now.trim());
+            assert_eq!(project_to_file_json(&project).trim(), v9_now(v9).trim());
             if let Some(v8) = v8 {
                 let old = project_from_file_json(v8).unwrap();
                 assert!(!old.setup.ramp_by_material);
@@ -5601,7 +5890,7 @@ pub(crate) mod tests {
                 // Said to ramp by material again, it is the new file.
                 let mut again = old;
                 again.setup.ramp_by_material = true;
-                assert_eq!(project_to_file_json(&again).trim(), now.trim());
+                assert_eq!(project_to_file_json(&again).trim(), v9_now(v9).trim());
             }
         }
         let text = include_str!("../tests/fixtures/project-v9-ramps.json");
@@ -5610,10 +5899,58 @@ pub(crate) mod tests {
         assert!(!include_str!("../tests/fixtures/project-v9.json").contains("rampAngles"));
     }
 
-    /// The text of a version 9 file as version 10 writes it again: the same
-    /// but for the version.
-    fn as_version_10(v9: &str) -> String {
-        v9.replace("\"formatVersion\": 9", "\"formatVersion\": 10")
+    /// Version 11: a facing says where its tool stops. Its fixtures load as
+    /// the samples and are written back as they were, and are what a version
+    /// 10 file becomes; an older facing, which has no stop, stops on the
+    /// edge. The one test of this version, with its migration and fixtures.
+    #[test]
+    fn version_11_fixtures_load_and_are_what_version_10_becomes() {
+        for (v11, sample, v10) in [
+            (
+                include_str!("../tests/fixtures/project-v11.json"),
+                sample(),
+                include_str!("../tests/fixtures/project-v10.json"),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v11-model.json"),
+                sample_with_model(),
+                include_str!("../tests/fixtures/project-v10-model.json"),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v11-model-shapes.json"),
+                sample_with_outline_shapes(),
+                include_str!("../tests/fixtures/project-v10-model-shapes.json"),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v11-levels.json"),
+                sample_with_levels(),
+                include_str!("../tests/fixtures/project-v10-levels.json"),
+            ),
+        ] {
+            assert!(v11.contains("\"formatVersion\": 11"));
+            let project = project_from_file_json(v11).unwrap();
+            assert_eq!(project, sample);
+            // Written back as the current version, the same but for that.
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v11.replace("\"formatVersion\": 11", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            assert_eq!(project_from_file_json(v10).unwrap(), sample);
+            assert_eq!(v10.replace("\"formatVersion\": 10", "\"formatVersion\": 11").trim(), v11.trim());
+        }
+        // An older facing opens as stopping on the edge, and is written as the current version.
+        let mut file: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/project-v10.json")).unwrap();
+        file["project"]["steps"][0]["task"] = serde_json::json!({
+            "type": "facing", "above": 0.0, "depth": 0.5, "margin": 2.0, "pattern": "raster", "toolId": null
+        });
+        let read = project_from_file_json(&file.to_string()).unwrap();
+        assert!(matches!(
+            read.steps[0].task,
+            Task::Facing { stop: FacingStop::Edge, stop_past, .. } if stop_past == 0.0
+        ));
+        let text = project_to_file_json(&read);
+        assert!(text.contains(&format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")) && !text.contains("\"stop"), "{text}");
     }
 
     /// A contour and a flat inlay with tabs put where they are wanted and
@@ -5653,50 +5990,51 @@ pub(crate) mod tests {
         project
     }
 
-    /// Version 10 lets a contour and a flat inlay put tabs where they are
+    /// Version 12 lets a contour and a flat inlay put tabs where they are
     /// wanted and keep stretches free of them. The fixtures load as the
-    /// samples and are written back as they were; a version 9 file is
-    /// written back the same but for the version, and cuts as it did.
+    /// samples and are written back as they were; a version 11 file is
+    /// written back the same but for the version, and cuts as it did. The
+    /// one test of this version, with its migration and fixtures.
     #[test]
-    fn version_10_fixtures_load_and_are_what_version_9_becomes() {
-        for (v10, sample, v9) in [
+    fn version_12_fixtures_load_and_are_what_version_11_becomes() {
+        for (v12, sample, v11) in [
             (
-                include_str!("../tests/fixtures/project-v10.json"),
+                include_str!("../tests/fixtures/project-v12.json"),
                 sample(),
-                Some(include_str!("../tests/fixtures/project-v9.json")),
+                Some(include_str!("../tests/fixtures/project-v11.json")),
             ),
             (
-                include_str!("../tests/fixtures/project-v10-model.json"),
+                include_str!("../tests/fixtures/project-v12-model.json"),
                 sample_with_model(),
-                Some(include_str!("../tests/fixtures/project-v9-model.json")),
+                Some(include_str!("../tests/fixtures/project-v11-model.json")),
             ),
             (
-                include_str!("../tests/fixtures/project-v10-model-shapes.json"),
+                include_str!("../tests/fixtures/project-v12-model-shapes.json"),
                 sample_with_outline_shapes(),
-                Some(include_str!("../tests/fixtures/project-v9-model-shapes.json")),
+                Some(include_str!("../tests/fixtures/project-v11-model-shapes.json")),
             ),
             (
-                include_str!("../tests/fixtures/project-v10-ramps.json"),
-                sample_with_ramp_angles(),
-                Some(include_str!("../tests/fixtures/project-v9-ramps.json")),
+                include_str!("../tests/fixtures/project-v12-levels.json"),
+                sample_with_levels(),
+                Some(include_str!("../tests/fixtures/project-v11-levels.json")),
             ),
             (
-                include_str!("../tests/fixtures/project-v10-tabs.json"),
+                include_str!("../tests/fixtures/project-v12-tabs.json"),
                 sample_with_placed_tabs(),
                 None,
             ),
         ] {
-            assert!(v10.contains("\"formatVersion\": 10"));
-            let project = project_from_file_json(v10).unwrap();
+            assert!(v12.contains("\"formatVersion\": 12"));
+            let project = project_from_file_json(v12).unwrap();
             assert_eq!(project, sample);
-            assert_eq!(project_to_file_json(&project).trim(), v10.trim());
-            if let Some(v9) = v9 {
-                assert_eq!(as_version_10(v9).trim(), v10.trim());
-                assert_eq!(project_from_file_json(v9).unwrap(), sample);
-                assert!(!v10.contains("tabsAt") && !v10.contains("tabsFree") && !v10.contains("tabsBy"));
+            assert_eq!(project_to_file_json(&project).trim(), v12.trim());
+            if let Some(v11) = v11 {
+                assert_eq!(v11.replace("\"formatVersion\": 11", "\"formatVersion\": 12").trim(), v12.trim());
+                assert_eq!(project_from_file_json(v11).unwrap(), sample);
+                assert!(!v12.contains("tabsAt") && !v12.contains("tabsFree") && !v12.contains("tabsBy"));
             }
         }
-        let text = include_str!("../tests/fixtures/project-v10-tabs.json");
+        let text = include_str!("../tests/fixtures/project-v12-tabs.json");
         assert!(text.contains("\"tabsAt\": [\n            {\n              \"at\": 1.25,\n              \"shape\": 1\n            }\n          ]"), "{text}");
         assert!(text.contains("\"tabsFree\": [\n            {\n              \"from\": 2.5,\n              \"shape\": 1,\n              \"to\": 0.5\n            }\n          ]"), "{text}");
     }
@@ -5872,6 +6210,27 @@ pub(crate) mod tests {
         assert!(project_from_file_json(&file.to_string()).unwrap().setup.ramp_by_material);
     }
 
+    /// Whether the built-in ramp angles are in force is the project's own
+    /// say: a file without it, such as every one from before, is not, and
+    /// the flag is written only where it is.
+    #[test]
+    fn the_ramp_defaults_flag_is_kept_only_where_it_is_set() {
+        let old = project_from_file_json(include_str!("../tests/fixtures/project-v9-ramps.json")).unwrap();
+        assert!(!old.ramp_defaults);
+        assert!(!project_to_file_json(&old).contains("rampDefaults"));
+        let mut made = old.clone();
+        made.ramp_defaults = true;
+        let text = project_to_file_json(&made);
+        assert!(text.contains("\"rampDefaults\": true"), "{text}");
+        assert_eq!(project_from_file_json(&text).unwrap(), made);
+        // The core cuts from the copies alone: the flag changes no angle.
+        let setup = made.setup;
+        assert_eq!(
+            setup.ramp_angle_for(&made, &Material::new("titanium")),
+            setup.ramp_angle_for(&old, &Material::new("titanium"))
+        );
+    }
+
     /// Each material's angle where the setup ramps by material, and the
     /// setup's own for a material without one; the setup's own everywhere
     /// where it does not.
@@ -5922,14 +6281,13 @@ pub(crate) mod tests {
     /// A file from a newer version of the app is refused, not guessed at.
     #[test]
     fn a_newer_project_file_is_refused() {
-        let text = include_str!("../tests/fixtures/project-v10.json")
-            .replace("\"formatVersion\": 10", "\"formatVersion\": 11");
+        let newer = PROJECT_FORMAT_VERSION + 1;
+        let text = include_str!("../tests/fixtures/project-v9.json")
+            .replace("\"formatVersion\": 9", &format!("\"formatVersion\": {newer}"));
         assert!(matches!(
             project_from_file_json(&text),
-            Err(FileError::NewerVersion {
-                found: 11,
-                supported: 10
-            })
+            Err(FileError::NewerVersion { found, supported })
+                if found == newer && supported == PROJECT_FORMAT_VERSION
         ));
     }
 
@@ -6030,8 +6388,8 @@ pub(crate) mod tests {
         )
         .unwrap();
         std::fs::write(
-            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-ramps.json"),
-            project_to_file_json(&sample_with_ramp_angles()),
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-levels.json"),
+            project_to_file_json(&sample_with_levels()),
         )
         .unwrap();
         std::fs::write(

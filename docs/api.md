@@ -270,7 +270,7 @@ backup, as a tool's does.
 - `PATCH /api/<list>/<key>` takes `{token, patch}`, a merge patch as for a tool. The key
   cannot be changed, and what is patched is checked as when it is added. A material's
   `rampAngle` or `feedsAs` patched to `null` is taken off it: a material without a ramp
-  angle ramps at a project's own.
+  angle has the built-in one where the app knows the material by its key (the answers hold only what was set, never the built-in angles), and else ramps at a project's own.
 - `DELETE /api/<list>/<key>` answers `deleted`, the entry as it was. A material that a
   tool names, by a row, as one it is for or in a wear entry, and a profile a row is on,
   are not deleted: `422 invalid` names the tools, with their `ids`. Hardwood, softwood

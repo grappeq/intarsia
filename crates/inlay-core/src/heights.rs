@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::project::{
-    DesignRegion, Feature, FeatureKind, HoleEnd, HoleShape, ModelCheckKind, PlacedModel, Project,
-    Side, Step, Task,
+    DesignRegion, Feature, FeatureKind, FlatArea, HoleEnd, HoleShape, ModelCheckKind, PlacedModel,
+    Project, Side, Step, Task,
 };
 
 /// How far a floor may lie above the stock's bottom and still be on it, so
@@ -431,11 +431,56 @@ pub struct AreaCut {
     pub open: bool,
 }
 
+/// The areas of a part's outline, shape `shape`, that a pocket on it
+/// clears: those of the levels the step picked on it, or all of them where
+/// it picked none ([`crate::project::FromModel::levels`]).
+pub fn picked_areas<'a>(step: &Step, shape: u32, outline: &'a Feature) -> Vec<&'a FlatArea> {
+    match step.from_model.as_ref().and_then(|tie| tie.levels_of(shape)) {
+        Some(keys) => outline.areas.iter().filter(|area| keys.contains(&area.key)).collect(),
+        None => outline.areas.iter().collect(),
+    }
+}
+
+/// The levels the step picked on a part's outline, shape `shape`, that no
+/// area of the outline has: lost, as a shape not in the part's new file
+/// is, and cut by nothing. In the step's order, each once.
+pub fn lost_levels(step: &Step, shape: u32, outline: &Feature) -> Vec<String> {
+    let Some(keys) = step.from_model.as_ref().and_then(|tie| tie.levels_of(shape)) else {
+        return Vec::new();
+    };
+    let mut lost: Vec<String> = Vec::new();
+    for key in keys {
+        if !outline.areas.iter().any(|area| &area.key == key) && !lost.contains(key) {
+            lost.push(key.clone());
+        }
+    }
+    lost
+}
+
+/// What is said of the levels picked on shape `shape`, a part's outline,
+/// that are lost: "1 of the levels picked on shape 13, the part's outline,
+/// is not in the part's new STEP file: take it out, or choose another."
+pub fn lost_levels_said(shape: u32, lost: usize) -> String {
+    let (count, them, others) = match lost {
+        1 => ("1 of the levels picked on".to_string(), "it", "another"),
+        n => (format!("{n} of the levels picked on"), "them", "others"),
+    };
+    let verb = if lost == 1 { "is" } else { "are" };
+    format!(
+        "{count} shape {shape}, the part's outline, {verb} not in the part's new STEP file: take {them} out, or choose {others}."
+    )
+}
+
 /// What a pocket tied to the model clears of a part's outline, shape
-/// `shape`: each of the areas the outline keeps, from its top to its floor,
-/// less what is left above the floor, as a pocket on the area alone would.
-/// Those with nothing to cut are left out. Fails where an area begins above
-/// the stock's surface.
+/// `shape`: each of the areas the outline keeps, of the levels the step
+/// picked on it or of all where it picked none ([`picked_areas`]), from its
+/// top to its floor, less what is left above the floor, as a pocket on the
+/// area alone would. Those with nothing to cut are left out. Fails where an
+/// area begins above the stock's surface.
+///
+/// A level picked without the level round it starts where its wood really
+/// begins: at the stock's surface, unless a step before it in the list
+/// clears down to the floor its top is on ([`wood_above_gone`]).
 pub fn outline_areas(
     project: &Project,
     step: &Step,
@@ -444,10 +489,22 @@ pub fn outline_areas(
     leave: f64,
 ) -> Result<Vec<AreaCut>, String> {
     let mut out = Vec::new();
-    for area in &outline.areas {
+    let picked = picked_areas(step, shape, outline);
+    let some = step.from_model.as_ref().and_then(|tie| tie.levels_of(shape)).is_some();
+    for &area in &picked {
+        let top = match area.top {
+            Some(top)
+                if some
+                    && !picked.iter().any(|a| (a.floor - top).abs() <= ON_THE_BOTTOM)
+                    && !wood_above_gone(project, step, outline.model, top) =>
+            {
+                None
+            }
+            top => top,
+        };
         let feature = Feature {
             kind: FeatureKind::Area,
-            top: area.top,
+            top,
             floor: area.floor,
             open: None,
             hole: None,
@@ -489,9 +546,21 @@ fn outline_pocket(
     let areas = outline_areas(project, step, shape, feature, leave)?;
     let start = areas.iter().map(|a| a.start).fold(f64::INFINITY, f64::min);
     let depth = areas.iter().map(|a| a.depth).fold(f64::NEG_INFINITY, f64::max);
+    let picked = step.from_model.as_ref().and_then(|tie| tie.levels_of(shape)).is_some();
     let nothing_to_cut = if feature.areas.is_empty() {
         Some(format!(
             "Shape {shape}, the part's outline, has no flat floor above the part's bottom to clear down to."
+        ))
+    } else if picked && picked_areas(step, shape, feature).is_empty() {
+        Some(lost_levels_said(shape, lost_levels(step, shape, feature).len()))
+    } else if picked && areas.is_empty() && leave > 0.0 {
+        Some(format!(
+            "Leaving {} mm above the floors leaves nothing of the levels picked on shape {shape}, the part's outline, to cut.",
+            millimetres(leave)
+        ))
+    } else if picked && areas.is_empty() {
+        Some(format!(
+            "The levels picked on shape {shape}, the part's outline, have nothing to cut: no floor of them lies below its top."
         ))
     } else if areas.is_empty() && leave > 0.0 {
         Some(format!(
@@ -760,34 +829,55 @@ pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &
         (s.task.can_take_heights_from_the_model() && !matches!(s.task, Task::Chamfer { .. }))
             .then_some(tie.leave)
     };
-    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
-    // A pocket on the outline holds the floors of the areas it keeps.
-    let holds_the_floor = |s: &Step| {
-        let pocket = matches!(s.task, Task::Pocket { .. });
-        s.region_ids.iter().any(|id| {
-            regions
-                .iter()
-                .find(|r| r.id == *id)
-                .and_then(|r| r.feature.as_ref())
-                .is_some_and(|f| {
-                    let on = |floor: f64| (floor - top).abs() <= ON_THE_BOTTOM;
-                    f.model == feature.model
-                        && (on(f.floor)
-                            || (pocket
-                                && f.kind == FeatureKind::Outline
-                                && f.areas.iter().any(|a| on(a.floor))))
-                })
-        })
-    };
     let others = project
         .steps
         .iter()
-        .filter(|s| s.id != step.id && holds_the_floor(s))
+        .filter(|s| s.id != step.id && holds_the_floor(project, s, feature.model, top))
         .filter_map(leaves);
     leaves(step)
         .into_iter()
         .chain(others)
         .fold(0.0, f64::max)
+}
+
+/// Whether step `s` holds a shape of part `model` whose floor is at height
+/// `floor`: a pocket on the outline holds the floors of the areas it keeps,
+/// of the levels it picked alone where it picked some.
+fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool {
+    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    let pocket = matches!(s.task, Task::Pocket { .. });
+    let on = |at: f64| (at - floor).abs() <= ON_THE_BOTTOM;
+    s.region_ids.iter().any(|id| {
+        regions
+            .iter()
+            .find(|r| r.id == *id)
+            .and_then(|r| r.feature.as_ref())
+            .is_some_and(|f| {
+                f.model == model
+                    && (on(f.floor)
+                        || (pocket
+                            && f.kind == FeatureKind::Outline
+                            && picked_areas(s, *id, f).iter().any(|a| on(a.floor))))
+            })
+    })
+}
+
+/// Whether the wood of part `model` above the floor at height `floor` is
+/// gone before `step` runs: a step before it in the list, tied to the model,
+/// left in the files and clearing floors, holds that floor
+/// ([`holds_the_floor`]).
+fn wood_above_gone(project: &Project, step: &Step, model: u32, floor: f64) -> bool {
+    project
+        .steps
+        .iter()
+        .take_while(|s| s.id != step.id)
+        .filter(|s| {
+            s.from_model.is_some()
+                && !s.suppressed
+                && s.task.can_take_heights_from_the_model()
+                && !matches!(s.task, Task::Chamfer { .. })
+        })
+        .any(|s| holds_the_floor(project, s, model, floor))
 }
 
 /// "shape 3 is" or "shapes 3, 4 and 7 are", with the verb given for each.
@@ -1287,6 +1377,79 @@ mod tests {
         assert_eq!(cuts(&p, "m-drill")[0].start, 15.0);
     }
 
+    /// What step `step` clears of the outline, shape 13: each area's start
+    /// and depth, the deepest last.
+    fn levels_cut(p: &Project, step: &str) -> Vec<(f64, f64)> {
+        let outline = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == 13).unwrap();
+        let mut out: Vec<(f64, f64)> = outline_areas(p, step_of(p, step), 13, outline.feature.as_ref().unwrap(), 0.0)
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.start, a.depth))
+            .collect();
+        out.sort_by(|a, b| a.1.total_cmp(&b.1));
+        out
+    }
+
+    /// A level picked without the level round it starts at the stock's
+    /// surface: if this fails, the wood above it is never cleared, and the
+    /// tool is fed into it from where the part's next level up would be.
+    #[test]
+    fn a_nested_level_picked_alone_starts_where_its_wood_begins() {
+        use crate::project::tests::sample_with_levels;
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        // The pocket's level at 3 lies in the top level at 6, in stock 18.
+        // A pocket on the whole outline before it clears down to 6, and
+        // leaves 0.5 there: it starts 0.5 above 12, as ever.
+        let p = sample_with_levels();
+        assert_eq!(levels_cut(&p, "m-levels"), vec![(11.5, 15.0)]);
+        // Without it, and with the other pocket on the outline before it
+        // on the pocket's level too, from the surface, down to its floor and
+        // no lower.
+        let mut alone = p.clone();
+        alone.steps.retain(|s| s.id != "m-pocket");
+        step_mut(&mut alone, "m-lost").from_model.as_mut().unwrap().levels = [(13, vec![POCKET.into()])].into();
+        assert_eq!(levels_cut(&alone, "m-levels"), vec![(0.0, 15.0)]);
+        // So too where the pocket on the whole outline comes after, or is
+        // left out of the files.
+        let mut after = alone.clone();
+        let mut whole = step_of(&p, "m-pocket").clone();
+        after.steps.push(whole.clone());
+        assert_eq!(levels_cut(&after, "m-levels"), vec![(0.0, 15.0)]);
+        let mut left_out = alone.clone();
+        whole.suppressed = true;
+        left_out.steps.insert(0, whole);
+        assert_eq!(levels_cut(&left_out, "m-levels"), vec![(0.0, 15.0)]);
+        // With the level round it picked in the same step, from that one's
+        // floor, as before.
+        let mut both = alone.clone();
+        step_mut(&mut both, "m-levels").from_model.as_mut().unwrap().levels = [(13, vec![POCKET.into(), TOP.into()])].into();
+        assert_eq!(levels_cut(&both, "m-levels"), vec![(0.0, 12.0), (12.0, 15.0)]);
+        // A pocket before it on the top level alone clears down to 6 too.
+        let mut top_first = alone.clone();
+        step_mut(&mut top_first, "m-lost").from_model.as_mut().unwrap().levels = [(13, vec![TOP.into()])].into();
+        assert_eq!(levels_cut(&top_first, "m-levels"), vec![(12.0, 15.0)]);
+    }
+
+    /// Wood a pocket on some levels leaves is on its picked levels' floors
+    /// alone: if this fails, a shape on a floor it does not clear starts
+    /// above it, cutting air, by what it leaves elsewhere.
+    #[test]
+    fn a_pocket_on_some_levels_holds_only_their_floors() {
+        use crate::project::tests::sample_with_levels;
+        let mut p = sample_with_levels();
+        step_mut(&mut p, "m-drill").region_ids = vec![12];
+        // The way through starts on the floor at 3, 15 deep, which the
+        // pocket on the whole outline leaves 0.5 on.
+        assert_eq!(cuts(&p, "m-drill")[0].start, 14.5);
+        // Picking the top level alone, at 6, it leaves nothing at 3.
+        step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().levels = [(13, vec!["area@20.00,0.00,-4.00".into()])].into();
+        assert_eq!(cuts(&p, "m-drill")[0].start, 15.0);
+        // Picking the pocket's level, it does.
+        step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().levels = [(13, vec!["area@15.00,0.00,-7.00".into()])].into();
+        assert_eq!(cuts(&p, "m-drill")[0].start, 14.5);
+    }
+
     fn cuts_of(p: &Project, step: &str, shapes: Vec<u32>) -> Vec<ShapeCut> {
         let mut p = p.clone();
         step_mut(&mut p, step).region_ids = shapes;
@@ -1466,6 +1629,8 @@ mod tests {
             start_depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: crate::project::FacingStop::Edge,
+            stop_past: 0.0,
             pattern: crate::project::Pattern::Raster,
             direction: crate::project::PassDirection::Longer,
             tool_id: None,

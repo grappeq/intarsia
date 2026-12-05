@@ -26,7 +26,7 @@ use crate::ops::vcarve::{
 use crate::post::carvera;
 use crate::progress::{self, Stage};
 use crate::project::{
-    DrillDepth, FeatureKind, InsertStyle, Machine, OriginX, OriginY, OriginZ, PassDirection,
+    DrillDepth, FacingStop, FeatureKind, InsertStyle, Machine, OriginX, OriginY, OriginZ, PassDirection,
     Pattern, Project, Setup, Side, Step, Task, TabsBy, VcarveTuning,
 };
 use crate::sim::{self, HeightMap, ToolProfile};
@@ -164,7 +164,8 @@ pub struct Built {
     #[serde(skip)]
     pub interpreted: Interpreted,
     /// The part's outline in its own board's coordinates. For a flat pocket,
-    /// what the tool's edge can reach; for a V-carved pocket, the shapes; for
+    /// what the tool's edge can reach; for a facing, what of its area is cut,
+    /// which is all of it but where it stops inside; for a V-carved pocket, the shapes; for
     /// a plug, the mirrored shapes as they are at the engagement depth.
     #[serde(skip)]
     pub pocket: Vec<Region>,
@@ -678,6 +679,8 @@ pub fn build_with(
             _,
             Task::Facing {
                 above_auto,
+                stop,
+                stop_past,
                 tool_id,
                 ..
             },
@@ -705,6 +708,7 @@ pub fn build_with(
                     design.placed_size(),
                     above,
                     facing_margin(project, step),
+                    (*stop, *stop_past),
                     tool_id.as_deref(),
                 )
             }
@@ -930,7 +934,7 @@ pub fn build_with(
                 narrow.clear();
             } else {
                 ctx.warnings.push(format!(
-                    "About {} mm of the design is too narrow for the plug to seat to its {} mm engagement. These parts are marked on the drawing.",
+                    "About {} mm of the design is too narrow for the plug to seat: it goes in by {} mm. These parts are marked on the drawing.",
                     num(length.round()),
                     num(*engagement_depth)
                 ));
@@ -1520,7 +1524,7 @@ fn tied_bands(
             // The other parts stand where they stand: neither the areas nor
             // the ring go into them.
             let others = other_outlines(design, cut.shape);
-            let ring: Vec<Region> = if margin > 0.0 && areas.iter().any(|a| a.open) {
+            let mut ring: Vec<Region> = if margin > 0.0 && areas.iter().any(|a| a.open) {
                 offset(&own, margin)
                     .iter()
                     .flat_map(|r| difference(r, &own))
@@ -1529,6 +1533,16 @@ fn tied_bands(
             } else {
                 Vec::new()
             };
+            // Of some levels picked, the ring beside those open alone; the
+            // levels not picked are left as they stand, and the wood round
+            // them with them.
+            if tie.levels_of(cut.shape).is_some() && !ring.is_empty() {
+                ring = beside_open_edges(&ring, &own, &areas, margin);
+            }
+            let lost = crate::heights::lost_levels(step, cut.shape, feature);
+            if !lost.is_empty() {
+                warnings.push(crate::heights::lost_levels_said(cut.shape, lost.len()));
+            }
             let mut past = false;
             let mut left_out = false;
             let mut under_others = false;
@@ -1596,7 +1610,7 @@ fn tied_bands(
             if inside {
                 if outline.is_empty() {
                     errors.push(format!(
-                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or give the step a margin.",
+                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or set Clear round the part to more than 0.",
                         cut.shape
                     ));
                     continue;
@@ -1735,6 +1749,31 @@ fn add_to_bands(
             open: open_run.into_iter().collect(),
         }),
     }
+}
+
+/// How far past the outline an open area's edge is looked for, mm: more than
+/// the thinning of the area and of the outline, each written apart, leaves
+/// between them, and less than any wall the tool is to keep off.
+const OPEN_EDGE: f64 = 0.02;
+
+/// Of the ring of waste round a part's outline `own`, what lies beside the
+/// edges of the open `areas`, where they run out to the outline: within
+/// `margin` of where each crosses it. The ring beside a wall stays, as the
+/// wood above a level not cleared does.
+fn beside_open_edges(ring: &[Region], own: &[Region], areas: &[crate::heights::AreaCut], margin: f64) -> Vec<Region> {
+    let open: Vec<Region> = areas.iter().filter(|a| a.open).map(|a| a.region.clone()).collect();
+    let edges: Vec<Region> = offset(&open, OPEN_EDGE)
+        .iter()
+        .flat_map(|r| difference(r, own))
+        .collect();
+    if edges.is_empty() {
+        return Vec::new();
+    }
+    let near = offset(&edges, margin);
+    ring.iter()
+        .flat_map(|r| intersection(r, &near))
+        .filter(|r| r.area() > SLIVER_AREA)
+        .collect()
 }
 
 /// The outer edges of the outlines of every part in the drawing but the
@@ -3995,7 +4034,7 @@ fn flat_insert<'a>(
     let needed = tool.diameter + 1.0;
     if insert.margin < needed {
         ctx.errors.push(format!(
-            "The insert margin of {} mm is too small: \"{}\" needs {} mm around the shapes to cut them out.",
+            "The board beyond the shapes, {} mm, is too small: \"{}\" needs {} mm around the shapes to cut them out.",
             num(insert.margin),
             tool.name,
             num((needed * 10.0).ceil() / 10.0)
@@ -4344,7 +4383,7 @@ fn flat_backer(
     let needed = largest + 1.0;
     if insert.margin < needed {
         ctx.errors.push(format!(
-            "The insert margin of {} mm is too small: the tools need {} mm around the shapes.",
+            "The blank beyond the shapes, {} mm, is too small: the tools need {} mm around the shapes.",
             num(insert.margin),
             num((needed * 10.0).ceil() / 10.0)
         ));
@@ -4958,7 +4997,7 @@ fn vcarve_plug_cut(
     let needed = p.radius_at(plug.saw_gap) + 0.5;
     if plug.margin < needed {
         ctx.errors.push(format!(
-            "The plug margin of {} mm is too small: the V-bit needs {} mm around the shapes.",
+            "The blank beyond the shapes, {} mm, is too small: the V-bit needs {} mm around the shapes.",
             num(plug.margin),
             num((needed * 10.0).ceil() / 10.0)
         ));
@@ -5296,11 +5335,11 @@ fn open_edges_warning(ctx: &mut Context, bands: &[Band], tool: &Tool, radii: &[f
             let warning = match run.short_of(radius) {
                 None => continue,
                 Some(Short::Written) if run.margin => format!(
-                    "The radius of \"{}\" is {} mm, and the step's margin round shape {}, the part's outline, only {} mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool.",
+                    "The radius of \"{}\" is {} mm, and Clear round the part is only {} mm at shape {}, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.",
                     tool.name,
                     num(radius),
-                    run.shape,
-                    num(run.open)
+                    num(run.open),
+                    run.shape
                 ),
                 Some(Short::Written) => format!(
                     "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one.",
@@ -5434,6 +5473,25 @@ fn facing_rect(regions: &[Region], stock: (f64, f64), margin: f64) -> [f64; 4] {
     }
 }
 
+/// A rectangle grown by `by` on every side, or shrunk by less than 0.
+fn grown(rect: [f64; 4], by: f64) -> [f64; 4] {
+    [rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by]
+}
+
+/// How far past the edge of its area a facing's tool's centre goes, mm,
+/// when it stops past the edge; 0 when it stops on it or inside the area,
+/// and for any other step.
+fn facing_past(task: &Task) -> f64 {
+    match task {
+        Task::Facing {
+            stop: FacingStop::Past,
+            stop_past,
+            ..
+        } => *stop_past,
+        _ => 0.0,
+    }
+}
+
 /// How far beyond the rectangle around its shapes a facing reaches: its own
 /// margin, or, when it takes it from the inlays, the widest plug margin of
 /// the inlays its shapes belong to. 0 for any other step.
@@ -5474,7 +5532,8 @@ pub fn facing_margin(project: &Project, step: &Step) -> f64 {
 /// Where a facing cuts and where it starts: its rectangle on the stock, and
 /// how far above the surface its first pass begins. That height is the one
 /// the facing gives, or the one the list gives when it is to be taken from
-/// there. `None` for any other step.
+/// there. `None` for any other step. The rectangle is the area, grown by how
+/// far the tool's centre goes past its edge when it stops past it.
 pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)> {
     let design = project.design.as_ref()?;
     let index = project.steps.iter().position(|j| j.id == step_id)?;
@@ -5485,10 +5544,13 @@ pub fn facing_start(project: &Project, step_id: &str) -> Option<([f64; 4], f64)>
     else {
         return None;
     };
-    let rect = facing_rect(
-        &design.placed_regions(&step.region_ids),
-        design.placed_size(),
-        facing_margin(project, step),
+    let rect = grown(
+        facing_rect(
+            &design.placed_regions(&step.region_ids),
+            design.placed_size(),
+            facing_margin(project, step),
+        ),
+        facing_past(&step.task),
     );
     let above = if *above_auto {
         standing_in(project, index, rect)
@@ -5551,13 +5613,24 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
                     }
                 }
             }
+            // One whose tool stays inside its area leaves wood in its corners
+            // and beyond it: reasoned about without the stock, it is taken to
+            // lower nothing, so that a later cut starts in the air, not in
+            // what it left.
+            Task::Facing {
+                stop: FacingStop::Inside,
+                ..
+            } => {}
             Task::Facing {
                 depth, start_depth, ..
             } => {
-                let faced = facing_rect(
-                    &design.placed_regions(&step.region_ids),
-                    design.placed_size(),
-                    facing_margin(project, step),
+                let faced = grown(
+                    facing_rect(
+                        &design.placed_regions(&step.region_ids),
+                        design.placed_size(),
+                        facing_margin(project, step),
+                    ),
+                    facing_past(&step.task),
                 );
                 for (_, blank, height) in &mut standing {
                     // One that starts below the surface takes off nothing
@@ -5587,16 +5660,18 @@ fn standing_in(project: &Project, index: usize, rect: [f64; 4]) -> f64 {
 
 /// Facing: an area milled flat with an end mill, from `above` the stock's
 /// surface down to the step's depth below it. Without shapes the area is the
-/// whole stock; with shapes, the rectangle around them grown by `margin`. The
-/// tool's centre
-/// goes right to the edge of the area, so no wall is left around it above the
-/// surface.
+/// whole stock; with shapes, the rectangle around them grown by `margin`.
+/// Where the tool stops is `stop`, with how far past the edge it goes: on the
+/// edge, its centre goes right to the edge of the area, so no wall is left
+/// around it above the surface; inside, its edge does, and its corners are
+/// left round; past it, its centre goes that far beyond.
 fn facing(
     ctx: &mut Context,
     regions: &[Region],
     stock: (f64, f64),
     above: f64,
     margin: f64,
+    (stop, past): (FacingStop, f64),
     tool_id: Option<&str>,
 ) -> Option<Cut> {
     let depth = ctx.depth;
@@ -5625,11 +5700,45 @@ fn facing(
     // With shapes, the rectangle around them: a plug's blank is one, whatever
     // the shapes on it.
     let whole = regions.is_empty();
-    let [x0, y0, x1, y1] = facing_rect(regions, stock, margin);
+    let rect = facing_rect(regions, stock, margin);
+    let [x0, y0, x1, y1] = rect;
     let wanted = vec![Region::new(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]])];
-    // Cleared as an area one radius larger, the tool's centre covers `wanted`.
-    let where_to = centres(&offset(&wanted, radius), &[], tool.diameter);
+    // How far beyond the area the tool's centre goes, and its edge.
+    let centre_beyond = stop.centre_beyond(past, radius);
+    let reach = centre_beyond + radius;
+    let where_to = match stop {
+        // The tool's edge stays in the area.
+        FacingStop::Inside => {
+            let inside = centres(&wanted, &[], tool.diameter);
+            // An area as wide as the tool, give or take a thousandth, leaves
+            // its centre no room but a line: it is given that thousandth, for
+            // one pass down the middle.
+            const EXACT: f64 = 0.001;
+            if inside.is_empty() && (x1 - x0).min(y1 - y0) >= tool.diameter - EXACT {
+                centres(&offset(&wanted, EXACT), &[], tool.diameter)
+            } else {
+                inside
+            }
+        }
+        // Cleared as an area one radius larger, the tool's centre covers
+        // `wanted`, or the rectangle that far past it.
+        FacingStop::Edge => centres(&offset(&wanted, radius), &[], tool.diameter),
+        FacingStop::Past => {
+            let [a, b, c, d] = grown(rect, past);
+            let beyond = vec![Region::new(vec![[a, b], [c, b], [c, d], [a, d]])];
+            centres(&offset(&beyond, radius), &[], tool.diameter)
+        }
+    };
     if where_to.is_empty() {
+        if stop == FacingStop::Inside {
+            ctx.errors.push(format!(
+                "\"{}\" ({} mm) is too wide to stay inside the area, {} by {} mm. Let the tool stop on the edge, or choose a smaller end mill.",
+                tool.name,
+                num(tool.diameter),
+                num(x1 - x0),
+                num(y1 - y0)
+            ));
+        }
         return None;
     }
 
@@ -5677,16 +5786,34 @@ fn facing(
             )
         });
     }
-    if whole {
-        ctx.before.push(format!(
-            "Keep clamps below the surface or out of the way: the tool runs {} mm out over every edge of the stock.",
+    match (stop, whole) {
+        (FacingStop::Inside, true) => ctx.notes.push(format!(
+            "The tool stays on the stock: it leaves the stock's corners uncut, round to {} mm.",
             num(radius)
-        ));
-    } else {
-        ctx.notes.push(format!(
+        )),
+        (FacingStop::Inside, false) => ctx.notes.push(format!(
+            "The tool stays inside the area: nothing beyond it is cut, and its corners are left round to {} mm.",
+            num(radius)
+        )),
+        (_, true) => ctx.before.push(format!(
+            "Keep clamps below the surface or out of the way: the tool runs {} mm out over every edge of the stock.",
+            num(reach)
+        )),
+        (FacingStop::Edge, false) => ctx.notes.push(format!(
             "The tool's centre goes to the edge of the area, so it cuts up to {} mm beyond it.",
             num(radius)
-        ));
+        )),
+        (FacingStop::Past, false) => ctx.notes.push(format!(
+            "The tool's centre goes {} mm past the edge of the area, so it cuts up to {} mm beyond it.",
+            num(past),
+            num(reach)
+        )),
+    }
+    if stop == FacingStop::Inside && above > 0.0 {
+        ctx.notes.push(
+            "The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."
+                .into(),
+        );
     }
     Some(Cut {
         tools: vec![ProgramTool {
@@ -5696,8 +5823,26 @@ fn facing(
         moves,
         // Over the area and as far as the tool reaches beyond it, and a
         // little over for the grid the simulation runs on.
-        gone: (start > 0.0).then(|| Gone::over(&offset(&wanted, radius + 0.2), start)),
-        pocket: wanted,
+        gone: (start > 0.0).then(|| {
+            let reached = if stop == FacingStop::Edge {
+                offset(&wanted, radius + 0.2)
+            } else {
+                // Round the rectangle the tool's centre covers.
+                let [a, b, c, d] = grown(rect, centre_beyond);
+                offset(
+                    &[Region::new(vec![[a, b], [c, b], [c, d], [a, d]])],
+                    radius + 0.2,
+                )
+            };
+            Gone::over(&reached, start)
+        }),
+        // What of the area is cut: all of it on the edge and past it, and
+        // inside it, all but its corners, left round to the tool's radius.
+        pocket: if stop == FacingStop::Inside {
+            offset(&where_to, radius)
+        } else {
+            wanted
+        },
         ..Cut::default()
     })
 }
@@ -6867,12 +7012,12 @@ fn drill(
         let full = bottom - point;
         if full_width {
             ctx.notes.push(format!(
-                "The depth is that of the full width: the drill's point goes on to {} mm.",
+                "The depth is measured to the full width: the drill's point goes on to {} mm.",
                 cents(bottom)
             ));
         } else if full > start + 1e-9 {
             ctx.notes.push(format!(
-                "The depth is that of the drill's point: the {} full width down to {} mm.",
+                "The depth is measured to the drill's point: the {} full width down to {} mm.",
                 if holes.len() == 1 { "hole is" } else { "holes are" },
                 cents(full)
             ));
@@ -7879,6 +8024,7 @@ pub(crate) mod tests {
             machine: Machine::default(),
             setup: Setup::default(),
             ramp_angles: Default::default(),
+            ramp_defaults: false,
             check: Default::default(),
         }
     }
@@ -8143,7 +8289,7 @@ pub(crate) mod tests {
         if let Task::Flat { insert_margin, .. } = &mut p.steps[0].task {
             *insert_margin = 2.0;
         }
-        assert!(reasons(&p).contains("insert margin of 2 mm is too small"));
+        assert!(reasons(&p).contains("board beyond the shapes, 2 mm, is too small"));
         // Rectangle and L are 5 mm apart: fine for a 3.175 mm tool, not for 6.
         let mut p = project();
         p.tools[0].diameter = 6.0;
@@ -8715,7 +8861,7 @@ pub(crate) mod tests {
             *plug_margin = 1.0;
         }
         assert!(
-            reasons(&p).contains("plug margin of 1 mm is too small"),
+            reasons(&p).contains("blank beyond the shapes, 1 mm, is too small"),
             "{}",
             reasons(&p)
         );
@@ -9608,6 +9754,8 @@ pub(crate) mod tests {
                 depth: 0.5,
                 margin: 0.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             },
             from_model: None,
@@ -10351,6 +10499,8 @@ pub(crate) mod tests {
             depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         p.steps[0].region_ids = vec![];
@@ -10388,6 +10538,8 @@ pub(crate) mod tests {
             depth: 0.0,
             margin: 2.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         let built = build(&p, "j", Part::Pocket).unwrap();
@@ -10417,6 +10569,8 @@ pub(crate) mod tests {
             depth: -0.4,
             margin: 2.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         };
         let built = build(&proud, "j", Part::Pocket).unwrap();
@@ -10441,6 +10595,8 @@ pub(crate) mod tests {
             depth: 0.0,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         };
         assert!(build(&none, "j", Part::Pocket).unwrap_err()[0].contains("nothing to face"));
@@ -10928,6 +11084,8 @@ pub(crate) mod tests {
                     depth: 0.5,
                     margin: 0.0,
                     margin_auto: false,
+                    stop: FacingStop::Edge,
+                    stop_past: 0.0,
                     tool_id: Some("t-endmill".into()),
                 }),
                 vec![[8.0, 15.0], [32.0, 15.0]],
@@ -11088,6 +11246,8 @@ pub(crate) mod tests {
                 depth: 4.0,
                 margin: 2.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             });
             p.base.thickness = 10.0;
@@ -12368,7 +12528,7 @@ pub(crate) mod tests {
         let built = build(&p, "j", Part::Pocket).unwrap();
         assert!(built.warnings.iter().any(|w| w.contains("not a circle")), "{:?}", built.warnings);
         assert!(built.warnings.iter().all(|w| !w.contains("The depth is")), "{:?}", built.warnings);
-        assert!(built.notes.iter().any(|w| w.contains("The depth is that of")), "{:?}", built.notes);
+        assert!(built.notes.iter().any(|w| w.contains("The depth is measured to")), "{:?}", built.notes);
         assert!(built.notes.iter().all(|w| !w.contains("circle")), "{:?}", built.notes);
 
         // A chamfer asks for its edge to be cut first: something to do.
@@ -12665,6 +12825,8 @@ pub(crate) mod tests {
             depth: 0.0,
             margin: 3.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         };
         let ids = vec!["j".to_string(), "v".to_string()];
@@ -12937,6 +13099,8 @@ pub(crate) mod tests {
                 depth: 0.5,
                 margin: 0.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             });
             p.steps[0].region_ids = vec![];
@@ -12977,6 +13141,8 @@ pub(crate) mod tests {
             depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         let text = crate::project::project_to_file_json(&p);
@@ -13000,6 +13166,8 @@ pub(crate) mod tests {
                 depth: 0.5,
                 margin: 0.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 tool_id: Some("t-endmill".into()),
             });
             p.steps[0].region_ids = vec![];
@@ -13036,6 +13204,244 @@ pub(crate) mod tests {
             .filter(|s| !s.rapid && s.from[2] > 0.0 && s.to[2] < s.from[2])
             .count();
         assert_eq!(entries, 1);
+    }
+
+    /// A facing of the test rectangle with a 2 mm margin, 0.5 mm deep, its
+    /// tool stopping as asked.
+    fn stopping(stop: FacingStop, stop_past: f64, pattern: Pattern, above: f64) -> Project {
+        op_project(Task::Facing {
+            start_depth: 0.0,
+            pattern,
+            direction: PassDirection::Longer,
+            above,
+            above_auto: false,
+            depth: 0.5,
+            margin: 2.0,
+            margin_auto: false,
+            stop,
+            stop_past,
+            tool_id: Some("t-endmill".into()),
+        })
+    }
+
+    /// The lowest and highest X and Y the tool's centre cuts at.
+    fn centre_extent(built: &Built) -> [f64; 4] {
+        let mut e = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for q in cuts(built) {
+            e = [e[0].min(q[0]), e[1].min(q[1]), e[2].max(q[0]), e[3].max(q[1])];
+        }
+        e
+    }
+
+    fn near_rect(got: [f64; 4], wanted: [f64; 4]) -> bool {
+        got.iter().zip(wanted).all(|(g, w)| (g - w).abs() < 0.02)
+    }
+
+    #[test]
+    fn a_facings_tool_stops_inside_the_area_on_its_edge_or_past_it() {
+        // The area is 3..37 by 3..27; the end mill's radius is 1.5875.
+        let r = 3.175 / 2.0;
+        for pattern in [Pattern::Raster, Pattern::Offset] {
+            let built = |stop, past| build(&stopping(stop, past, pattern, 0.0), "j", Part::Pocket).unwrap();
+            let edge = built(FacingStop::Edge, 0.0);
+            let e = centre_extent(&edge);
+            assert!(near_rect(e, [3.0, 3.0, 37.0, 27.0]), "{pattern:?} on the edge: {e:?}");
+            assert!(edge.notes.iter().any(|n| n == "The tool's centre goes to the edge of the area, so it cuts up to 1.588 mm beyond it."));
+
+            let inside = built(FacingStop::Inside, 0.0);
+            let e = centre_extent(&inside);
+            assert!(near_rect(e, [3.0 + r, 3.0 + r, 37.0 - r, 27.0 - r]), "{pattern:?} inside: {e:?}");
+            assert!(inside.notes.iter().any(|n| n == "The tool stays inside the area: nothing beyond it is cut, and its corners are left round to 1.588 mm."));
+            assert!(!inside.notes.iter().any(|n| n.contains("beyond it.")), "{:?}", inside.notes);
+            // How far past the edge is only used past it.
+            assert_eq!(built(FacingStop::Inside, 4.0).gcode, inside.gcode);
+            assert_eq!(built(FacingStop::Edge, 4.0).gcode, edge.gcode);
+
+            let past = built(FacingStop::Past, 1.5);
+            let e = centre_extent(&past);
+            assert!(near_rect(e, [1.5, 1.5, 38.5, 28.5]), "{pattern:?} past: {e:?}");
+            assert!(past.notes.iter().any(|n| n == "The tool's centre goes 1.5 mm past the edge of the area, so it cuts up to 3.088 mm beyond it."));
+            for b in [&edge, &inside, &past] {
+                assert!(b.before.iter().all(|line| !line.contains("clamps")), "{:?}", b.before);
+            }
+        }
+        // In the floor of another, the wood above is taken as gone as far as
+        // the tool reaches, wherever it stops: the simulation finds the floor flat.
+        for (stop, past) in [(FacingStop::Inside, 0.0), (FacingStop::Edge, 0.0), (FacingStop::Past, 1.0)] {
+            let mut p = stopping(stop, past, Pattern::Offset, 0.0);
+            if let Task::Facing { start_depth, .. } = &mut p.steps[0].task {
+                *start_depth = 0.25;
+            }
+            let preview = preview(&p, "j", Part::Pocket).unwrap();
+            assert_eq!(preview.problems, [], "{stop:?}");
+            let low = preview.map.sample(20.0, 15.0).unwrap() as f64;
+            assert!((low + 0.5).abs() < 1e-3, "{stop:?} left at {low}");
+        }
+    }
+
+    #[test]
+    fn a_facing_of_the_whole_stock_says_how_far_its_tool_runs_out() {
+        let r = 3.175 / 2.0;
+        let whole = |stop, past| {
+            let mut p = stopping(stop, past, Pattern::Raster, 0.0);
+            p.steps[0].region_ids = vec![];
+            preview(&p, "j", Part::Pocket).unwrap()
+        };
+        let edge = whole(FacingStop::Edge, 0.0);
+        assert!(edge.built.before.iter().any(|l| l.contains("the tool runs 1.588 mm out over every edge")));
+        let past = whole(FacingStop::Past, 2.0);
+        assert!(near_rect(centre_extent(&past.built), [-2.0, -2.0, 62.0, 42.0]));
+        assert!(past.built.before.iter().any(|l| l.contains("the tool runs 3.588 mm out over every edge")));
+        // Inside, the tool stays on the stock: no clamp is in its way, and
+        // only the stock's corners are left.
+        let inside = whole(FacingStop::Inside, 0.0);
+        assert!(near_rect(centre_extent(&inside.built), [r, r, 60.0 - r, 40.0 - r]));
+        assert!(inside.built.before.iter().all(|l| !l.contains("clamps")), "{:?}", inside.built.before);
+        assert!(inside.built.notes.iter().any(|n| n == "The tool stays on the stock: it leaves the stock's corners uncut, round to 1.588 mm."));
+        let at = |x: f64, y: f64| inside.map.sample(x, y).unwrap() as f64;
+        assert!(at(0.2, 0.2).abs() < 1e-4, "the corner is cut: {}", at(0.2, 0.2));
+        for (x, y) in [(30.0, 0.2), (0.2, 20.0), (30.0, 20.0), (59.8, 39.8 - r)] {
+            assert!((at(x, y) + 0.5).abs() < 1e-3, "left at {} at {x}, {y}", at(x, y));
+        }
+        for p in [&edge, &inside, &past] {
+            assert_eq!(p.problems, []);
+        }
+    }
+
+    #[test]
+    fn a_facing_inside_an_area_its_tool_does_not_fit_in_is_refused() {
+        // The rectangle alone, 30 by 20 mm, and a 22 mm end mill.
+        let mut p = stopping(FacingStop::Inside, 0.0, Pattern::Raster, 0.0);
+        if let Task::Facing { margin, .. } = &mut p.steps[0].task {
+            *margin = 0.0;
+        }
+        let tool = p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap();
+        tool.diameter = 22.0;
+        let refused = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(
+            refused.contains("(22 mm) is too wide to stay inside the area, 30 by 20 mm. Let the tool stop on the edge, or choose a smaller end mill."),
+            "{refused}"
+        );
+        // On the edge it cuts.
+        if let Task::Facing { stop, .. } = &mut p.steps[0].task {
+            *stop = FacingStop::Edge;
+        }
+        assert!(build(&p, "j", Part::Pocket).is_ok());
+    }
+
+    #[test]
+    fn a_facing_inside_an_area_as_wide_as_its_tool_cuts_one_pass_down_the_middle() {
+        // The rectangle alone, 30 by 20 mm, and a 20 mm end mill.
+        let mut p = stopping(FacingStop::Inside, 0.0, Pattern::Raster, 0.0);
+        if let Task::Facing { margin, .. } = &mut p.steps[0].task {
+            *margin = 0.0;
+        }
+        p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap().diameter = 20.0;
+        let preview = preview(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        // Its centre along the middle, 15 to 25 in X at Y 15: its edge on the area's.
+        let e = centre_extent(&preview.built);
+        assert!(near_rect(e, [15.0, 15.0, 25.0, 15.0]), "{e:?}");
+        assert!(preview.built.notes.iter().any(|n| n.contains("stays inside the area")));
+        // A hair wider than the area is still refused.
+        p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap().diameter = 20.01;
+        let refused = build(&p, "j", Part::Pocket).unwrap_err().join(" | ");
+        assert!(refused.contains("(20.01 mm) is too wide to stay inside the area, 30 by 20 mm"), "{refused}");
+    }
+
+    /// What a facing cuts of its area: all of it on the edge and past it,
+    /// all but the corners inside it. The simulation finds no problem in any,
+    /// with shapes or of the whole stock.
+    #[test]
+    fn what_a_facing_cuts_of_its_area_is_true_for_each_stop() {
+        let r = 3.175 / 2.0;
+        let corners = (4.0 - std::f64::consts::PI) * r * r;
+        for whole in [false, true] {
+            // The area: 3..37 by 3..27 with shapes, the 60 by 40 stock without.
+            let area = if whole { 60.0 * 40.0 } else { 34.0 * 24.0 };
+            for (stop, past, cut) in [
+                (FacingStop::Edge, 0.0, area),
+                (FacingStop::Past, 2.0, area),
+                (FacingStop::Inside, 0.0, area - corners),
+            ] {
+                for pattern in [Pattern::Raster, Pattern::Offset] {
+                    let mut p = stopping(stop, past, pattern, 0.0);
+                    if whole {
+                        p.steps[0].region_ids = vec![];
+                    }
+                    let preview = preview(&p, "j", Part::Pocket).unwrap();
+                    assert_eq!(preview.problems, [], "{stop:?} {pattern:?} whole {whole}");
+                    let got: f64 = preview.built.pocket.iter().map(|q| q.area()).sum();
+                    assert!((got - cut).abs() < 0.05, "{stop:?} whole {whole}: {got} for {cut}");
+                    // Everything said to be cut is cut to the depth.
+                    for (x, y) in [(3.2, 15.0), (20.0, 15.0)] {
+                        let z = preview.map.sample(x, y).unwrap() as f64;
+                        assert!((z + 0.5).abs() < 1e-3, "{stop:?} whole {whole} at {x}, {y}: {z}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_facing_inside_over_wood_standing_above_says_what_it_leaves() {
+        let built = build(&stopping(FacingStop::Inside, 0.0, Pattern::Raster, 3.0), "j", Part::Pocket).unwrap();
+        assert!(built.notes.iter().any(|n| n == "The wood standing above the surface is left in the corners of the area, and wherever it reaches beyond the area."), "{:?}", built.notes);
+        for stop in [FacingStop::Edge, FacingStop::Past] {
+            let built = build(&stopping(stop, 1.0, Pattern::Raster, 3.0), "j", Part::Pocket).unwrap();
+            assert!(!built.notes.iter().any(|n| n.contains("is left in the corners")));
+        }
+        // The rectangle the list and the timeline read grows with the tool
+        // past the edge, and is the area otherwise.
+        let rect = |stop, past| facing_start(&stopping(stop, past, Pattern::Raster, 3.0), "j").unwrap().0;
+        assert_eq!(rect(FacingStop::Edge, 0.0), [3.0, 3.0, 37.0, 27.0]);
+        assert_eq!(rect(FacingStop::Inside, 0.0), [3.0, 3.0, 37.0, 27.0]);
+        assert_eq!(rect(FacingStop::Past, 1.5), [1.5, 1.5, 38.5, 28.5]);
+    }
+
+    #[test]
+    fn where_a_facing_stops_is_kept_in_the_file_only_when_it_is_not_on_the_edge() {
+        use crate::project::{project_from_file_json, project_to_file_json};
+        let edge = stopping(FacingStop::Edge, 0.0, Pattern::Raster, 0.0);
+        let text = project_to_file_json(&edge);
+        assert!(!text.contains("\"stop") && !text.contains("stopPast"), "{text}");
+        // An older file, with neither, cuts as it did: on the edge.
+        let read = project_from_file_json(&text).unwrap();
+        assert_eq!(read, edge);
+        for (stop, past, said) in [
+            (FacingStop::Inside, 0.0, "\"stop\": \"inside\""),
+            (FacingStop::Past, 2.5, "\"stopPast\": 2.5"),
+        ] {
+            let p = stopping(stop, past, Pattern::Raster, 0.0);
+            let text = project_to_file_json(&p);
+            assert!(text.contains(said), "{text}");
+            assert_eq!(project_from_file_json(&text).unwrap(), p);
+        }
+        // Said as the default, it builds the same file as said not at all.
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let task = value["project"]["steps"][0]["task"].as_object_mut().unwrap();
+        task.insert("stop".into(), "edge".into());
+        task.remove("stopPast");
+        let said = project_from_file_json(&value.to_string()).unwrap();
+        assert_eq!(
+            build(&said, "j", Part::Pocket).unwrap().gcode,
+            build(&edge, "j", Part::Pocket).unwrap().gcode
+        );
+    }
+
+    #[test]
+    fn how_far_a_facing_goes_past_the_edge_is_more_than_0_and_at_most_50_mm() {
+        let valid = |stop, past| stopping(stop, past, Pattern::Raster, 0.0).validate();
+        assert!(valid(FacingStop::Past, 0.01).is_ok());
+        assert!(valid(FacingStop::Past, 50.0).is_ok());
+        for past in [0.0, -1.0, 50.5, f64::NAN] {
+            let refused = valid(FacingStop::Past, past).unwrap_err();
+            assert!(refused.contains("past the edge must be more than 0 and at most 50 mm"), "{refused}");
+        }
+        // Kept while the tool stops elsewhere, but never below 0.
+        assert!(valid(FacingStop::Inside, 3.0).is_ok());
+        assert!(valid(FacingStop::Edge, 0.0).is_ok());
+        assert!(valid(FacingStop::Edge, -1.0).is_err());
     }
 
     #[test]
@@ -13699,7 +14105,7 @@ pub(crate) mod tests {
         assert!((lowest + 5.0 + point()).abs() < 1e-3, "{lowest}");
         let notes = built.notes.join(" | ");
         assert!(
-            notes.contains("The depth is that of the full width: the drill's point goes on to 5.9 mm."),
+            notes.contains("The depth is measured to the full width: the drill's point goes on to 5.9 mm."),
             "{notes}"
         );
         // The hole is as wide as the drill at the depth given.
@@ -14058,6 +14464,8 @@ pub(crate) mod tests {
             start_depth,
             margin,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             pattern,
             direction,
             tool_id: Some("t-endmill".into()),
@@ -14135,6 +14543,8 @@ pub(crate) mod tests {
                 start_depth: 0.0,
                 margin: 2.0,
                 margin_auto: true,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 pattern: Pattern::Raster,
                 direction: PassDirection::Longer,
                 tool_id: Some("t-endmill".into()),
@@ -17358,6 +17768,8 @@ pub(crate) mod tests {
                 start_depth: 0.0,
                 margin: 3.0,
                 margin_auto: false,
+                stop: FacingStop::Edge,
+                stop_past: 0.0,
                 pattern: Pattern::Raster,
                 direction: PassDirection::Longer,
                 tool_id: Some("t-six".into()),
@@ -17543,7 +17955,7 @@ pub(crate) mod tests {
         p.design.as_mut().unwrap().regions.retain(|r| r.id != 13);
         assert_eq!(
             build(&p, "p", Part::Pocket).unwrap_err(),
-            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or give the step a margin."]
+            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or set Clear round the part to more than 0."]
         );
         // Let past them, it is cut to the stock's edge.
         tie_of(&mut p, "p").margin = crate::project::FromModel::MARGIN;
@@ -18555,14 +18967,14 @@ pub(crate) mod tests {
                 .built
                 .warnings
                 .into_iter()
-                .filter(|w| w.contains("the step's margin round shape"))
+                .filter(|w| w.contains("Clear round the part is only"))
                 .collect::<Vec<_>>()
         };
         tie_of(&mut p, "p").margin = 2.0;
         assert_eq!(
             said(&p),
             [format!(
-                "The radius of \"Ø6 end mill\" is 3 mm, and the step's margin round shape {outline}, the part's outline, only 2 mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool."
+                "The radius of \"Ø6 end mill\" is 3 mm, and Clear round the part is only 2 mm at shape {outline}, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool."
             )]
         );
         // As wide as the radius, the tool's edge runs just past the part's:
@@ -18571,6 +18983,308 @@ pub(crate) mod tests {
             tie_of(&mut p, "p").margin = margin;
             assert_eq!(said(&p), Vec::<String>::new(), "{margin}");
         }
+    }
+
+    /// A plate 40 by 30 by 10 with a rebate from x = 30 on, its floor at 6,
+    /// open to three sides, and a closed pocket over 8 to 18 by 8 to 22,
+    /// its floor at 4. Of caps alone.
+    fn rebated_with_pocket() -> Vec<crate::model::Triangle> {
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down};
+        let mut part = Vec::new();
+        for [x0, y0, x1, y1] in [[0.0, 0.0, 30.0, 8.0], [0.0, 22.0, 30.0, 30.0], [0.0, 8.0, 8.0, 22.0], [18.0, 8.0, 30.0, 22.0]] {
+            part.extend(cap(&rect(x0, y0, x1, y1), 10.0));
+        }
+        part.extend(cap(&rect(8.0, 8.0, 18.0, 22.0), 4.0));
+        part.extend(cap(&rect(30.0, 0.0, 40.0, 30.0), 6.0));
+        part.extend(cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        part
+    }
+
+    /// [`rebated_with_pocket`] at (30, 30) in a stock as thick as it is
+    /// high, with a pocket on its outline and the part's map to check the
+    /// stock against: the project, the outline's id, the keys of the
+    /// rebate's level and the pocket's, and the maps.
+    fn rebated_pocketed() -> (Project, u32, String, String, crate::against::Maps) {
+        use crate::against::{Grid, Maps, ModelMap};
+        let part = rebated_with_pocket();
+        let (mut p, found) = with_features(&part, placing(0.0, [30.0, 30.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        let areas = &found[(outline - 100) as usize].feature.areas;
+        assert_eq!(areas.len(), 3, "{areas:#?}");
+        let key_at = |floor: f64| areas.iter().find(|a| (a.floor - floor).abs() < 1e-6).unwrap().key.clone();
+        let (rebate, pocket) = (key_at(6.0), key_at(4.0));
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+        let mut maps = Maps::default();
+        maps.keep(ModelMap::new(&part, &p.design.as_ref().unwrap().models[0], Grid::of(&p).unwrap(), 10.0).unwrap()).unwrap();
+        (p, outline, rebate, pocket, maps)
+    }
+
+    /// The step's levels picked on `outline`, with `margin`, built and
+    /// simulated, and checked against the part: nothing cut into it.
+    fn picked_preview(p: &mut Project, outline: u32, keys: &[&str], margin: f64, maps: &crate::against::Maps) -> Preview {
+        let tie = tie_of(p, "p");
+        tie.margin = margin;
+        tie.levels = if keys.is_empty() {
+            std::collections::BTreeMap::new()
+        } else {
+            [(outline, keys.iter().map(|k| k.to_string()).collect())].into()
+        };
+        p.validate().unwrap();
+        let preview = preview(p, "p", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, [], "{keys:?} {margin}");
+        let t = crate::timeline::timeline_with(p, &mut crate::timeline::Cache::default(), Some(maps)).unwrap();
+        assert_eq!(t.models[0].tied, None, "{keys:?} {margin}: the pocket cuts into the part");
+        preview
+    }
+
+    /// A pocket on the outline with one level picked clears that level
+    /// alone, down to its floor and no deeper; a closed level, with no ring
+    /// round the part whatever the margin. If this fails, a pocket picked
+    /// for one level clears the others, or the waste round the part.
+    #[test]
+    fn a_pocket_on_one_picked_level_clears_it_alone_to_its_floor() {
+        let (mut p, outline, rebate, pocket, maps) = rebated_pocketed();
+        let pocket_region = Region::new(square_ring(38.0, 38.0, 48.0, 52.0));
+        let rebate_region = Region::new(square_ring(60.0, 30.0, 70.0, 60.0));
+        for margin in [0.0, 6.0] {
+            let preview = picked_preview(&mut p, outline, &[&pocket], margin, &maps);
+            let inside = no_deeper_than(&preview, &[(pocket_region.clone(), 6.0)], 0.3);
+            assert!(inside > 50, "{inside}");
+            assert!((sampled(&preview, [43.0, 45.0]) + 6.0).abs() < 1e-3);
+            let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+            assert_eq!((cuts[0].start, cuts[0].depth), (0.0, Some(6.0)));
+        }
+        // The rebate alone, with no margin: it alone, to its floor 4 down.
+        let preview = picked_preview(&mut p, outline, &[&rebate], 0.0, &maps);
+        no_deeper_than(&preview, &[(rebate_region.clone(), 4.0)], 0.3);
+        assert!((sampled(&preview, [65.0, 45.0]) + 4.0).abs() < 1e-3);
+        let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+        assert_eq!((cuts[0].start, cuts[0].depth), (0.0, Some(4.0)));
+    }
+
+    /// The ring round the part, with some levels picked: beside the open
+    /// picked levels alone, down to the lowest of them, and none where no
+    /// picked level is open; with none picked, round the whole part as it
+    /// was. If this fails, a pocket on a rebate clears the waste on the far
+    /// side of the part, or not beside the rebate.
+    #[test]
+    fn the_ring_is_cleared_beside_the_open_picked_levels_alone() {
+        let (mut p, outline, rebate, pocket, maps) = rebated_pocketed();
+        let rebate_region = Region::new(square_ring(60.0, 30.0, 70.0, 60.0));
+        let own = Region::new(square_ring(30.0, 30.0, 70.0, 60.0));
+        for keys in [vec![rebate.as_str()], vec![rebate.as_str(), pocket.as_str()]] {
+            let preview = picked_preview(&mut p, outline, &keys, 6.0, &maps);
+            // Beside the rebate, on its three open sides, to its floor.
+            for q in [[73.0, 45.0], [65.0, 27.0], [65.0, 63.0], [58.0, 27.0]] {
+                assert!((sampled(&preview, q) + 4.0).abs() < 1e-3, "{keys:?} {q:?}: {}", sampled(&preview, q));
+            }
+            // Not beside the part's top, which is not picked.
+            for q in [[27.0, 45.0], [45.0, 27.0], [40.0, 63.0]] {
+                assert_eq!(sampled(&preview, q), 0.0, "{keys:?} {q:?}");
+            }
+            // Nothing outside the part further than the margin from the
+            // rebate, nor deeper than its floor.
+            let map = &preview.map;
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let q = map.centre(ix, iy);
+                    let z = map.at(ix, iy) as f64;
+                    if z > -1e-3 || own.contains(q) || own.distance_to_boundary(q) < 0.3 {
+                        continue;
+                    }
+                    assert!(-z <= 4.0 + 1e-3, "{keys:?}: cut to {z} at {q:?}");
+                    assert!(rebate_region.distance_to_boundary(q) <= 6.0 + 0.3, "{keys:?}: cut at {q:?}");
+                }
+            }
+        }
+        // The pocket alone is closed: no ring.
+        let preview = picked_preview(&mut p, outline, &[&pocket], 6.0, &maps);
+        for q in [[73.0, 45.0], [65.0, 27.0], [27.0, 45.0]] {
+            assert_eq!(sampled(&preview, q), 0.0, "{q:?}");
+        }
+        // None picked: the ring all round, down to the rebate's floor.
+        let preview = picked_preview(&mut p, outline, &[], 6.0, &maps);
+        for q in [[73.0, 45.0], [27.0, 45.0], [45.0, 27.0], [40.0, 63.0]] {
+            assert!((sampled(&preview, q) + 4.0).abs() < 1e-3, "{q:?}: {}", sampled(&preview, q));
+        }
+    }
+
+    /// A level picked that the outline no longer has is said, as a shape
+    /// lost is, and the others are cut; with none left, the step is
+    /// refused. If this fails, a step whose level went with a new file
+    /// cuts on without a word, or cuts what was not picked.
+    #[test]
+    fn a_level_picked_and_lost_is_said_and_the_rest_cut() {
+        let (mut p, outline, _, pocket, _) = rebated_pocketed();
+        let lost = "area@99.00,99.00,6.00".to_string();
+        tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()])].into();
+        let built = build(&p, "p", Part::Pocket).unwrap();
+        let said = format!("1 of the levels picked on shape {outline}, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+        assert!(built.warnings.contains(&said), "{:?}", built.warnings);
+        assert_eq!(crate::heights::lost_levels(&p.steps[0], outline, area_feature(&p, outline)), [lost.clone()]);
+        let preview = preview(&p, "p", Part::Pocket).unwrap();
+        assert!((sampled(&preview, [43.0, 45.0]) + 6.0).abs() < 1e-3);
+        assert_eq!(sampled(&preview, [65.0, 45.0]), 0.0);
+        // All of them lost: nothing to cut, and nothing else in the step.
+        tie_of(&mut p, "p").levels = [(outline, vec![lost, "area@1.00,1.00,1.00".into()])].into();
+        let refused = build(&p, "p", Part::Pocket).unwrap_err();
+        assert!(
+            refused.iter().any(|r| r.contains(&format!("2 of the levels picked on shape {outline}, the part's outline, are not in the part's new STEP file: take them out, or choose others."))),
+            "{refused:?}"
+        );
+        // The same step with the outline's levels unpicked cuts them all.
+        tie_of(&mut p, "p").levels = std::collections::BTreeMap::new();
+        assert!(build(&p, "p", Part::Pocket).is_ok());
+    }
+
+    /// A pocket on two parts' outlines, with levels of each lost, says each
+    /// outline's lost levels once: if this fails, a warning is said twice,
+    /// or not at all for one of them.
+    #[test]
+    fn a_lost_level_is_said_once_for_each_outline() {
+        let (mut p, outline, rebate, pocket, _) = rebated_pocketed();
+        let lost = "area@99.00,99.00,6.00".to_string();
+        let said = |shape: u32| format!("1 of the levels picked on shape {shape}, the part's outline, is not in the part's new STEP file: take it out, or choose another.");
+        let count = |texts: &[String], text: &str| texts.iter().filter(|t| t.contains(text)).count();
+        // Some left: a warning, once.
+        tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()])].into();
+        let built = build(&p, "p", Part::Pocket).unwrap();
+        assert_eq!(count(&built.warnings, &said(outline)), 1, "{:?}", built.warnings);
+        assert_eq!(count(&built.notes, &said(outline)), 0, "{:?}", built.notes);
+        // A second part's outline in the same pocket, with all its picked
+        // levels lost: said for it once, as what it has nothing to cut,
+        // and for the first once, as before.
+        let design = p.design.as_mut().unwrap();
+        let mut second = design.regions.iter().find(|r| r.id == outline).unwrap().clone();
+        let model = design.models[0].clone();
+        let other = crate::project::PlacedModel { id: model.id + 1, at: [model.at[0] + 0.0, model.at[1] + 45.0], ..model };
+        second.id = outline + 1000;
+        second.feature.as_mut().unwrap().model = other.id;
+        let shift = |ring: &mut Vec<[f64; 2]>| ring.iter_mut().for_each(|q| q[1] += 45.0);
+        shift(&mut second.outer);
+        second.holes.iter_mut().for_each(shift);
+        for area in &mut second.feature.as_mut().unwrap().areas {
+            shift(&mut area.outer);
+            area.holes.iter_mut().for_each(shift);
+        }
+        design.models.push(other);
+        design.regions.push(second);
+        p.steps[0].region_ids.push(outline + 1000);
+        tie_of(&mut p, "p").levels = [(outline, vec![pocket.clone(), lost.clone()]), (outline + 1000, vec![lost.clone()])].into();
+        let _ = rebate;
+        let built = build(&p, "p", Part::Pocket).unwrap();
+        let all: Vec<String> = built.warnings.iter().chain(built.notes.iter()).cloned().collect();
+        assert_eq!(count(&all, &said(outline)), 1, "{all:?}");
+        assert_eq!(count(&all, &said(outline + 1000)), 1, "{all:?}");
+    }
+
+    /// A counterbore at 4 in the floor of a rebate at 6, in a part 10 high
+    /// and stock as thick, picked alone, is cleared from the stock's
+    /// surface; with the rebate's level, from the rebate's floor, as before.
+    /// Either way nothing is cut into the part. If this fails, the wood above
+    /// a level picked alone is never cleared, and the tool is fed into it.
+    #[test]
+    fn a_nested_level_picked_alone_is_cleared_from_the_surface() {
+        use crate::against::{Grid, Maps, ModelMap};
+        use crate::geom::fixtures::rect;
+        use crate::model::fixtures::{cap, cap_down};
+        let mut part = Vec::new();
+        part.extend(cap(&rect(0.0, 0.0, 20.0, 30.0), 10.0));
+        for [x0, y0, x1, y1] in [[20.0, 0.0, 40.0, 10.0], [20.0, 20.0, 40.0, 30.0], [20.0, 10.0, 25.0, 20.0], [32.0, 10.0, 40.0, 20.0]] {
+            part.extend(cap(&rect(x0, y0, x1, y1), 6.0));
+        }
+        part.extend(cap(&rect(25.0, 10.0, 32.0, 20.0), 4.0));
+        part.extend(cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        let (mut p, found) = with_features(&part, placing(0.0, [30.0, 30.0]), 10.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        let areas = &found[(outline - 100) as usize].feature.areas;
+        let at = |floor: f64| areas.iter().find(|a| (a.floor - floor).abs() < 1e-6).unwrap();
+        assert_eq!(at(4.0).top, Some(6.0), "{areas:#?}");
+        let (rebate, bore) = (at(6.0).key.clone(), at(4.0).key.clone());
+        p.steps = vec![tied_pocket("p", vec![outline], &["t-endmill"])];
+        let mut maps = Maps::default();
+        maps.keep(ModelMap::new(&part, &p.design.as_ref().unwrap().models[0], Grid::of(&p).unwrap(), 10.0).unwrap()).unwrap();
+        let starts = |p: &Project| -> Vec<(f64, f64)> {
+            let mut out: Vec<(f64, f64)> = crate::heights::outline_areas(p, &p.steps[0], outline, area_feature(p, outline), 0.0)
+                .unwrap()
+                .into_iter()
+                .map(|a| (a.start, a.depth))
+                .collect();
+            out.sort_by(|a, b| a.1.total_cmp(&b.1));
+            out
+        };
+        picked_preview(&mut p, outline, &[&bore], 0.0, &maps);
+        assert_eq!(starts(&p), [(0.0, 6.0)]);
+        picked_preview(&mut p, outline, &[&rebate, &bore], 0.0, &maps);
+        assert_eq!(starts(&p), [(0.0, 4.0), (4.0, 6.0)]);
+    }
+
+    fn area_feature(p: &Project, id: u32) -> &crate::project::Feature {
+        p.design.as_ref().unwrap().regions.iter().find(|r| r.id == id).unwrap().feature.as_ref().unwrap()
+    }
+
+    /// A pocket on a part's outline with no level picked is made as it was
+    /// before levels could be picked, byte for byte, with no margin and
+    /// with one, of a file read as version 8 or 9 too. The hashes are of what
+    /// the app made then, at version 9. If this fails, a project made before
+    /// levels could be picked is cut otherwise.
+    #[test]
+    fn an_outline_pocket_with_no_level_picked_is_made_as_it_was() {
+        let kept = [
+            ("counterbore", "85abf81ea6d1640d65cc96f4dfc2a3975892ef5d1cd2ef233f8e57f060edd157", "469ce04e8c89656aa1ce6543f36d4e26599f38af8f296b0928aab1e29a665204"),
+            ("three nested", "67438bde09bc3a61ec5e14cf4b93e848a125e8cce7674ef7c490e0c3612c415b", "7184cc40a1069b4eb4455b3802a3a4e9aa8b309774ce112d6742cf75ff48e19a"),
+            ("stepped", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574", "7b61c996b553127bf1789f4ff836a387ed578ea323ae020fb2c3f4e10a568574"),
+            ("rebate", "5cc6b9864723dcf18c66cf48f5b0dace11dc5c9de8755f4932a40cccdca0891e", "ff63e43da28ee36e6894f7bcf1f0d6c375ccc897e58604de71edbbc796639e93"),
+            ("ell", "a60ef759ef6c32b2d4b90383ae24d5b07463628adb4367bb105350fe30c39c9a", "c70f1b01b4454548d3bc5bf576439ebc0128a2790afa61e6491a99eb0b19f6f0"),
+        ];
+        let mut made = Vec::new();
+        for (name, part, thickness) in parts_to_pocket().into_iter().filter(|(name, ..)| !name.starts_with("real")) {
+            let (mut p, found) = with_features(&part, placing(0.0, [15.0, 40.0]), thickness);
+            let design = p.design.as_mut().unwrap();
+            design.width = 120.0;
+            design.height = 120.0;
+            let outlines: Vec<u32> = (0..found.len())
+                .filter(|&i| found[i].feature.kind == FeatureKind::Outline)
+                .map(|i| 100 + i as u32)
+                .collect();
+            p.steps = vec![tied_pocket("p", outlines, &["t-six", "t-endmill"])];
+            // As a version 8 or 9 file has it, its areas without keys, and as
+            // the file of this version has it, each read: what is read of a
+            // file is cut, and its numbers may differ in their last bits from
+            // those worked out.
+            let text = crate::project::project_to_file_json(&p);
+            let mut p = crate::project::project_from_file_json(&text).unwrap();
+            assert!(text.contains("\"key\": \"area@"), "{name}");
+            let mut olds: Vec<Project> = [8, 9]
+                .into_iter()
+                .map(|version| {
+                    let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    old["formatVersion"] = version.into();
+                    for r in old["project"]["design"]["regions"].as_array_mut().unwrap() {
+                        let areas = r.get_mut("feature").and_then(|f| f.get_mut("areas")).and_then(|a| a.as_array_mut());
+                        for a in areas.into_iter().flatten() {
+                            assert!(a.as_object_mut().unwrap().remove("key").is_some(), "{name}");
+                        }
+                    }
+                    crate::project::project_from_file_json(&old.to_string()).unwrap()
+                })
+                .collect();
+            let mut hashes = Vec::new();
+            for margin in [0.0, 6.0] {
+                tie_of(&mut p, "p").margin = margin;
+                let text = golden_text(&preview(&p, "p", Part::Pocket));
+                for old in &mut olds {
+                    tie_of(old, "p").margin = margin;
+                    assert_eq!(golden_text(&preview(old, "p", Part::Pocket)), text, "{name} {margin}");
+                }
+                hashes.push(sha256_hex(text.as_bytes()));
+            }
+            made.push((name, hashes));
+        }
+        let made: Vec<String> = made.iter().map(|(name, h)| format!("{name} {} {}", h[0], h[1])).collect();
+        let kept: Vec<String> = kept.iter().map(|(name, a, b)| format!("{name} {a} {b}")).collect();
+        assert_eq!(made, kept);
     }
 
     /// The areas of a pocket on the outline lie on the base board as the
@@ -19937,6 +20651,8 @@ pub(crate) mod tests {
             depth: 0.5,
             margin: 0.0,
             margin_auto: false,
+            stop: FacingStop::Edge,
+            stop_past: 0.0,
             tool_id: Some("t-endmill".into()),
         });
         facing.steps[0].region_ids = vec![];

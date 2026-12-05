@@ -125,6 +125,7 @@ export function replacingTo(app: Host): Replacing {
     refit: (placed, before, after, body) => core.call("modelRefitted", placed, rangeOf(before.triangles, bodyRange(before, placed.body)), rangeOf(after.triangles, bodyRange(after, body))),
     features: (part, placed) => featuresNoted(part, placed).then((found) => (featureNotes.put(placed, found), found)),
     match: (old, found) => core.call("matchFeatures", old, found),
+    carryLevels: (picked, old, found) => core.call("carriedLevels", picked, old, found),
     project: () => app.state().project,
     change: bringing.change,
   };

@@ -122,8 +122,8 @@ pub fn features_with(
     faces: Option<&[PartFace]>,
     placed: &PlacedModel,
 ) -> Result<Features, String> {
-    let Every { found, open, mut notes, unreached, bottom } = every_shape(triangles, faces, placed)?;
-    let shapes = refused(kept_on_outlines(found, &open, bottom), &mut notes);
+    let Every { found, open, mut notes, unreached, bottom, extent } = every_shape(triangles, faces, placed)?;
+    let shapes = refused(kept_on_outlines(found, &open, bottom, placed, extent), &mut notes);
     Ok(Features {
         shapes,
         notes,
@@ -153,6 +153,9 @@ struct Every {
     unreached: f64,
     /// The part's bottom, mm above the stock's.
     bottom: f64,
+    /// The box round the triangles in the axes of the model's file, which
+    /// keys are taken in: see [`PlacedModel::unplace`].
+    extent: (P3, P3),
 }
 
 /// What [`features_with`] finds, every area at a flat height a shape of
@@ -175,6 +178,7 @@ fn every_shape(
         notes: Vec::new(),
         unreached: 0.0,
         bottom: 0.0,
+        extent: ([0.0; 3], [0.0; 3]),
     };
     let Some(extent) = model::extent(&triangles) else {
         return Ok(none());
@@ -416,6 +420,7 @@ fn every_shape(
         notes,
         unreached: seen.unreached,
         bottom,
+        extent,
     })
 }
 
@@ -424,7 +429,19 @@ fn every_shape(
 /// a flat floor both. `open` says of each shape whether it runs out to the
 /// part's edge. Keys are given before, so that a shape's key is the same
 /// whether the areas are shapes or not.
-fn kept_on_outlines(found: Vec<Found>, open: &[bool], bottom: f64) -> Vec<Found> {
+///
+/// Each area the outline keeps has the key of the area it is, where that
+/// lies in the outline in one piece, as it does but where two bodies meet.
+/// Where it is cut in several, each piece has the key of an area found at
+/// its own centre of area. A key that another area of the outline has
+/// already is told apart by a number, as [`every_shape`] tells keys apart.
+fn kept_on_outlines(
+    found: Vec<Found>,
+    open: &[bool],
+    bottom: f64,
+    placed: &PlacedModel,
+    extent: (P3, P3),
+) -> Vec<Found> {
     let flat = |f: &Found| f.feature.kind == FeatureKind::Area && f.feature.floor > bottom + LEVEL;
     let areas: Vec<(&Found, bool)> = found
         .iter()
@@ -439,21 +456,43 @@ fn kept_on_outlines(found: Vec<Found>, open: &[bool], bottom: f64) -> Vec<Found>
                 return Vec::new();
             }
             let within = std::slice::from_ref(&outline.region);
-            areas
-                .iter()
-                .flat_map(|(area, open)| {
-                    intersection(&area.region, within)
-                        .into_iter()
-                        .filter(|piece| piece.area() >= FLOOR_AREA)
-                        .map(move |piece| FlatArea {
-                            outer: piece.outer,
-                            holes: piece.holes,
-                            top: area.feature.top,
-                            floor: area.feature.floor,
-                            open: *open,
-                        })
-                })
-                .collect()
+            let mut keys: Vec<String> = Vec::new();
+            let mut kept = Vec::new();
+            for (area, open) in &areas {
+                let pieces: Vec<Region> = intersection(&area.region, within)
+                    .into_iter()
+                    .filter(|piece| piece.area() >= FLOOR_AREA)
+                    .collect();
+                let whole = pieces.len() == 1;
+                for piece in pieces {
+                    let key = if whole {
+                        area.feature.key.clone()
+                    } else {
+                        let at = centre_of(&piece.outer).map_or_else(
+                            || {
+                                let (low, high) = bounds(std::slice::from_ref(&piece));
+                                [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0]
+                            },
+                            |(at, _)| at,
+                        );
+                        key_at(FeatureKind::Area, at, area.feature.floor, None, None, placed, extent)
+                    };
+                    let key = (1..)
+                        .map(|n| if n == 1 { key.clone() } else { format!("{key}#{n}") })
+                        .find(|k| !keys.contains(k))
+                        .expect("a key not taken");
+                    keys.push(key.clone());
+                    kept.push(FlatArea {
+                        key,
+                        outer: piece.outer,
+                        holes: piece.holes,
+                        top: area.feature.top,
+                        floor: area.feature.floor,
+                        open: *open,
+                    });
+                }
+            }
+            kept
         })
         .collect();
     found
@@ -586,8 +625,22 @@ fn key_of(shape: &Shape, placed: &PlacedModel, extent: (P3, P3)) -> String {
         let (low, high) = bounds(std::slice::from_ref(&shape.region));
         [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0]
     };
-    let [x, y, z] = placed.unplace([at[0], at[1], shape.floor], extent);
-    let kind = match shape.kind {
+    key_at(shape.kind, at, shape.floor, shape.hole.as_ref(), shape.edge.as_ref(), placed, extent)
+}
+
+/// The key of a shape of this kind whose centre of area, as it lies in the
+/// stock, is `at`, at height `floor`: see [`key_of`].
+fn key_at(
+    kind: FeatureKind,
+    at: Point,
+    floor: f64,
+    hole: Option<&HoleShape>,
+    edge: Option<&EdgeShape>,
+    placed: &PlacedModel,
+    extent: (P3, P3),
+) -> String {
+    let [x, y, z] = placed.unplace([at[0], at[1], floor], extent);
+    let kind = match kind {
         FeatureKind::Area => "area",
         FeatureKind::Outline => "outline",
         FeatureKind::Hole => "hole",
@@ -600,10 +653,10 @@ fn key_of(shape: &Shape, placed: &PlacedModel, extent: (P3, P3)) -> String {
         hundredths(y),
         hundredths(z)
     );
-    if let Some(hole) = &shape.hole {
+    if let Some(hole) = hole {
         key.push_str(&format!("/d{}", hundredths(hole.diameter)));
     }
-    if let Some(edge) = &shape.edge {
+    if let Some(edge) = edge {
         match edge.radius {
             Some(radius) => key.push_str(&format!("/r{}", hundredths(radius))),
             None => key.push_str(&format!("/w{}", hundredths(edge.width))),
@@ -955,6 +1008,141 @@ mod tests {
             let keys_here: Vec<String> = said(&here).into_iter().map(|s| s.0).collect();
             assert_ne!(keys_over, keys_here);
         }
+    }
+
+    /// Of each outline, by its key, the keys of the levels it keeps, with
+    /// their floors to a thousandth, sorted.
+    fn level_keys(shapes: &[Found]) -> Vec<(String, Vec<(String, i64)>)> {
+        let mut out: Vec<(String, Vec<(String, i64)>)> = shapes
+            .iter()
+            .filter(|s| s.feature.kind == FeatureKind::Outline)
+            .map(|s| {
+                let lift = s.feature.floor;
+                let mut keys: Vec<(String, i64)> = s
+                    .feature
+                    .areas
+                    .iter()
+                    .map(|a| (a.key.clone(), ((a.floor - lift) * 1e3).round() as i64))
+                    .collect();
+                keys.sort();
+                (s.feature.key.clone(), keys)
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// The parts with levels, for the tests of their keys.
+    fn parts_with_levels() -> Vec<Vec<Triangle>> {
+        vec![
+            counterbore(true),
+            counterbore(false),
+            pocket_with_island(9.0),
+            pocket_with_island(10.0),
+            rebate(),
+            undercut(),
+            plate_with_pocket(),
+        ]
+    }
+
+    #[test]
+    fn the_levels_an_outline_keeps_are_keyed_alike_however_the_part_is_moved_turned_or_lifted() {
+        // Were a level's key to change with a move, a turn about Z, or the
+        // quarter turns that bring a side up again, a step would lose the
+        // levels picked on it each time the part is placed anew.
+        for part in parts_with_levels() {
+            for up in Up::ALL {
+                let here = level_keys(&features(&part, &placing(up, 0.0, [0.0, 0.0], 0.0)).unwrap());
+                if up == Up::PlusZ {
+                    assert!(here.iter().any(|(_, keys)| !keys.is_empty()), "{up:?}: no levels");
+                }
+                for (turn, at, lift) in [
+                    (90.0, [5.0, 5.0], 0.0),
+                    (180.0, [12.5, 30.0], 0.0),
+                    (-90.0, [3.0, 40.0], 2.5),
+                    (270.0, [0.0, 0.0], 0.0),
+                    (37.0, [100.0, 20.0], 1.0),
+                    (-123.0, [3.0, 4.0], 0.0),
+                ] {
+                    let there = level_keys(&features(&part, &placing(up, turn, at, lift)).unwrap());
+                    assert_eq!(there, here, "{up:?} {turn} {at:?} {lift}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_levels_of_an_outline_have_keys_of_their_own() {
+        // Were two levels of one outline keyed alike, picking the one would
+        // pick the other with it.
+        for part in parts_with_levels().into_iter().chain([hill(30.0, 12)]) {
+            for placed in [as_it_is(), placing(Up::MinusY, 37.0, [10.0, 20.0], 1.5)] {
+                for outline in features(&part, &placed).unwrap() {
+                    let mut keys: Vec<&str> = outline.feature.areas.iter().map(|a| a.key.as_str()).collect();
+                    assert!(keys.iter().all(|k| k.starts_with("area@")), "{keys:?}");
+                    keys.sort();
+                    let all = keys.len();
+                    keys.dedup();
+                    assert_eq!(keys.len(), all, "{keys:?}");
+                }
+            }
+        }
+        // A level found in one piece has the key of the area it is.
+        let every = found(&pocket_with_island(9.0), &as_it_is());
+        let written = features(&pocket_with_island(9.0), &as_it_is()).unwrap();
+        let outline = written.iter().find(|s| s.feature.kind == FeatureKind::Outline).unwrap();
+        for area in &outline.feature.areas {
+            let it = at(&every, FeatureKind::Area, area.floor);
+            assert_eq!(area.key, it.feature.key);
+        }
+    }
+
+    #[test]
+    fn an_area_the_outline_cuts_in_two_is_two_levels_each_keyed_at_its_own_middle() {
+        // A level the outline keeps in two pieces: were they keyed alike,
+        // a step could not pick the one without the other.
+        let placed = as_it_is();
+        let extent = ([0.0, 0.0, 0.0], [40.0, 30.0, 10.0]);
+        let feature = |key: &str, kind: FeatureKind, floor: f64, top: Option<f64>| Feature {
+            model: 7,
+            key: key.into(),
+            kind,
+            top,
+            floor,
+            open: None,
+            hole: None,
+            edge: None,
+            lost: false,
+            areas: Vec::new(),
+        };
+        // An outline like a U, and an area across both its arms.
+        let u = Region::new(vec![
+            [0.0, 0.0],
+            [40.0, 0.0],
+            [40.0, 30.0],
+            [30.0, 30.0],
+            [30.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 30.0],
+            [0.0, 30.0],
+        ]);
+        let shapes = vec![
+            Found {
+                region: u,
+                feature: feature("outline@20.00,15.00,0.00", FeatureKind::Outline, 0.0, None),
+            },
+            Found {
+                region: Region::new(rect(0.0, 20.0, 40.0, 30.0)),
+                feature: feature("area@20.00,25.00,6.00", FeatureKind::Area, 6.0, Some(10.0)),
+            },
+        ];
+        let kept = kept_on_outlines(shapes, &[false, true], 0.0, &placed, extent);
+        assert_eq!(kept.len(), 1, "{kept:#?}");
+        let keys: Vec<&str> = kept[0].feature.areas.iter().map(|a| a.key.as_str()).collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(sorted, ["area@35.00,25.00,6.00", "area@5.00,25.00,6.00"]);
+        assert!(kept[0].feature.areas.iter().all(|a| a.open && a.top == Some(10.0)));
     }
 
     #[test]

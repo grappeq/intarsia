@@ -276,6 +276,8 @@ export interface Feature {
 
 /** An area of a part at a flat height, kept by its outline: what lies within it, with its floor, its top and whether it is open to the side. */
 export interface FlatArea {
+  /** Which level of the part it is, in the axes of the model's file, unique among the outline's areas: what a step's `levels` name. Missing for an area written before version 10, until the part's shapes are worked out anew. */
+  key?: string;
   outer: Ring;
   holes?: Ring[];
   /** Where its wood begins: the floor of the area round it. Missing for the stock's surface. */
@@ -473,8 +475,13 @@ export type Side = "outside" | "inside" | "on";
 export interface FromModel {
   /** Wood left above each floor, mm, 0 to 10. A cut right through goes through all the same. Absent: 0. */
   leave?: number;
-  /** Of a Pocket on the part's outline: how far round the outline it clears, mm, 0 to 1000, down to the part's lowest level open to the side; 0 keeps within the outline. Absent: 6. */
+  /** Of a Pocket on the part's outline: how far round the outline it clears, mm, 0 to 1000, down to the part's lowest level open to the side, or with `levels`, beside the picked ones open to the side, down to the lowest of them; 0 keeps within the outline. Absent: 6. */
   margin?: number;
+  /**
+   * Of a Pocket on a part's outline: the levels it clears, by the outline's shape id, each the `key` of an area the outline keeps. An
+   * outline without an entry has all its levels cleared; an entry is never empty. A key no area has is a level lost, cut by nothing.
+   */
+  levels?: Record<string, string[]>;
   /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through. */
   built?: Record<string, [number, number]>;
   /** The stock's thickness, mm, when `built` was written: what tells, with it, whether an old cut went right through. */
@@ -544,8 +551,15 @@ export interface FacingOp {
   pattern: Pattern;
   /** Which way side-to-side passes run. Absent: along the longer side of the area. */
   direction?: PassDirection;
+  /** Where the tool stops at the edge of the area: inside it, its centre on the edge, or its centre past it by `stopPast`. Absent: on the edge. */
+  stop?: FacingStop;
+  /** How far past the edge the tool's centre goes, mm, with `stop` past: more than 0, at most 50. Absent: 0. */
+  stopPast?: number;
   toolId: string | null;
 }
+
+/** Where a facing's tool stops at the edge of its area: its edge on the area's edge, its centre on it, or its centre past it. */
+export type FacingStop = "inside" | "edge" | "past";
 
 /** A cut along the outlines of the shapes. */
 export interface ContourOp {
@@ -707,6 +721,8 @@ export interface Project {
   toolNumbers?: Record<string, number>;
   /** By material: copies of the tool library's ramp angles for the materials the project cuts, so it opens the same anywhere. */
   rampAngles?: Record<Material, number>;
+  /** Made with the built-in ramp angles in force: `rampAngles` then holds an angle for each material the project cuts that has one. Older projects have not, and a material without an angle of the user's ramps at the setup's. */
+  rampDefaults?: boolean;
   /** Copies of the toolpath profiles the steps' row choices name. */
   profiles?: Profile[];
   /** The stock: the board the pockets and other operations are cut into. Its outline is the design's page. */

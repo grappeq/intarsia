@@ -31,7 +31,7 @@ describe("dimensionMarks", () => {
 
   it("gives a plug blank's margin once when it is the same all round", () => {
     const { marks, outlines } = dimensionMarks(built({ shapes: [8, 8, 92, 72] }));
-    expect(marks.slice(3).map((m) => m.text)).toEqual(["margin 8", "margin 8"]);
+    expect(marks.slice(3).map((m) => m.text)).toEqual(["blank beyond 8", "blank beyond 8"]);
     expect(outlines).toEqual([{ rect: [8, 8, 92, 72], text: "shapes 84 × 64", labelInside: true }]);
   });
 
@@ -47,7 +47,7 @@ describe("dimensionMarks", () => {
 
   it("measures a cut-out plug's border, cut and margin from the plug", () => {
     const { marks, outlines } = dimensionMarks(built({ piece: [9, 9, 91, 71], cutWidth: 3.175, shapes: [15, 15, 85, 65] }));
-    expect(marks.slice(3).map((m) => m.text)).toEqual(["border 9", "margin 6", "cut 3.175"]);
+    expect(marks.slice(3).map((m) => m.text)).toEqual(["border 9", "blank beyond 6", "cut 3.175"]);
     expect(outlines.map((o) => o.text)).toEqual(["plug 82 × 62", "shapes 70 × 50"]);
     // The cut lies just outside the plug, below the middle of the shapes.
     expect(marks[5].a).toEqual([50, 9 - 3.175, 0]);

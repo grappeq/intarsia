@@ -230,21 +230,15 @@ ones first.
 
 Done of it on 2026-12-04: a file says its origin in its header, and Z0 on the bed is told
 before a run; an agent sees and sets a step's own setup; the build says when `leave` does
-nothing; an agent corrects an entry of a row's log.
+nothing; an agent corrects an entry of a row's log; a shape is offset by a distance, in the
+page and by an agent; a folder an agent gives for its files is kept for the project; a
+facing's tool stops inside the area, on its edge or past it by an amount.
 
 - **The server corrects an entry of a row's log.** The page and an agent can; the
   server's route only adds one.
 - **An agent and the app's defaults.** An agent sets a step's own setup. The defaults a
   new step starts from are the browser's, and the project's setup, which only steps of
   old files fall back on, has no command.
-- **A shape offset by a distance**, as a command of the page and of an agent. The core's
-  `geom/offset.rs` does it and nothing offers it; the agent worked a tool's path out
-  outside the app.
-- **Where an agent's files go, kept with the project.** They go to the folder the agent
-  was started in, or `--out`, so a folder was given on every call.
-- **Where facing stops.** The tool's centre runs to the edge of the area, so it cuts a
-  radius past it. To do: a choice of the tool inside, its centre on the edge, or past it
-  by an amount.
 - **A tab put where it is wanted, for the cut that frees a plug's blank.** A contour and a
   flat inlay of loose inserts take tabs placed on an edge and edges kept free. The cut
   that frees the blank of a V-carve plug, or of a flat inlay on a backer, is a rectangle
@@ -271,8 +265,8 @@ To decide:
   thick along both ends of a plate. A first part of it: the flip as a step done by hand,
   the stock carried over it, and what still joins a part to the bar said after the last
   step.
-- **A ramp angle for each material, and a helix into pockets and holes.** The angle is
-  one number of the project or the step, so brass and wood share it. There is no helix.
+- **A helix into pockets and holes.** The tool ramps in along a line, at an angle each
+  material may have of its own since 2026-12-04; there is no helix.
 - **A contour beside a ring one tool wide** is told "a rapid move goes through the
   stock", rightly: the finishing allowance puts the first lap 0.1 mm outside the ring.
   Either the message says why, or the move between laps looks at the stock.

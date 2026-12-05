@@ -7,16 +7,21 @@ import { useEffect, useState, type ReactNode } from "react";
 import { core } from "../core/client";
 import type { Attention, CuttingSettings, Material, Tool, ToolKind, ToolLists } from "../core/types";
 import { rowStatus, type CutValues, type Pick } from "../state/feedsView";
-import { COATINGS, CUTTING_KINDS, TOOL_KIND_LABELS, allMaterials, displayName, fmt, goesTo, stepToolIds, makeraWarnings, materialLabel, radiusMismatch, rowLabel, today } from "../state/model";
+import { COATINGS, CUT_FIELDS, CUTTING_KINDS, TOOL_KIND_LABELS, allMaterials, displayName, fmt, goesTo, stepToolIds, makeraWarnings, materialLabel, radiusMismatch, rowLabel, today } from "../state/model";
 import { message, useApp } from "../state/store";
 import { LogList, LogResult, ResultMark, RowFacts, Ruler, StatusTag, SuggestionSlot, entryFor, percentOf, round6, rowKey, startPick, useEntry, valuesOf } from "./RowInsight";
 import { Num, Text } from "./Cells";
 import { ToolDrawing } from "./ToolDrawing";
+import { HelpTip } from "./HelpTip";
+import type { HelpTopic } from "./help";
 
 type Inventory = NonNullable<Tool["inventory"]>;
 type Source = NonNullable<Tool["source"]>;
 type WearEntry = NonNullable<Inventory["log"]>[number];
 type VerifyItem = NonNullable<Tool["verify"]>[number];
+
+/** The cutting table's stepdown column, named as the cut fields name it. */
+const STEPDOWN = CUT_FIELDS.find((f) => f.key === "stepdown")!;
 
 /** How many things differ between the tool as saved and as edited: fields, and cells of cutting rows. */
 function changes(saved: Tool, draft: Tool): number {
@@ -295,6 +300,7 @@ export function ToolCard(props: {
           {(editing || tool.shoulderLength !== undefined) && (
             <Fact
               label="Shoulder"
+              help="shoulder"
               value={mm(tool.shoulderLength)}
               edit={editing && <Num label="Shoulder length" unit="mm" min={0.001} optional value={tool.shoulderLength} onChange={(n) => set({ shoulderLength: n })} hint="= flute length" />}
             />
@@ -362,9 +368,11 @@ export function ToolCard(props: {
                   <th className="num">
                     Plunge <small>mm/min</small>
                   </th>
-                  <th className="num">Stepover</th>
                   <th className="num">
-                    Depth <small>mm</small>
+                    Stepover <HelpTip topic="stepover" />
+                  </th>
+                  <th className="num">
+                    {STEPDOWN.label} <HelpTip topic="stepdown" /> <small>mm</small>
                   </th>
                   {passes && (
                     <th className="num" title="Radial passes to cut the thread">
@@ -598,10 +606,13 @@ function Block(props: { title: string; count?: string; children: ReactNode }) {
 }
 
 /** A label and its value; while the sheet is edited, the field that changes it. */
-function Fact(props: { label: string; value: ReactNode; edit?: ReactNode }) {
+function Fact(props: { label: string; value: ReactNode; edit?: ReactNode; help?: HelpTopic }) {
   return (
     <div className="fact">
-      <dt>{props.label}</dt>
+      <dt>
+        {props.label}
+        {props.help && <> <HelpTip topic={props.help} /></>}
+      </dt>
       <dd>{props.edit || props.value}</dd>
     </div>
   );
@@ -878,7 +889,7 @@ function CutLine(props: {
           </span>
         </td>
         <td className="num">
-          <Num label="Depth per pass, mm" min={0.001} value={row.stepdown} onChange={(n) => n !== undefined && set({ stepdown: n })} />
+          <Num label={`${STEPDOWN.label}, mm`} min={0.001} value={row.stepdown} onChange={(n) => n !== undefined && set({ stepdown: n })} />
         </td>
         {props.passes && (
           <td className="num">

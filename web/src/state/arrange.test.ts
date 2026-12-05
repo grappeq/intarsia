@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Project, Ring } from "../core/types";
 import {
+  addOffsets,
+  addShape,
   boxOf,
   duplicateShapes,
   emptiedSteps,
@@ -211,6 +213,94 @@ describe("copying", () => {
     const outerCopy = d.regions.find((r) => ids.includes(r.id) && r.outer.length === 4 && boxOf([r])![2] - boxOf([r])![0] === 60)!;
     expect(boxOf([outerCopy])).toEqual([75, 10, 135, 50]);
     expect(sorted(partOf(d, outerCopy.id))).toEqual(sorted(ids));
+  });
+});
+
+describe("offsetting", () => {
+  it("adds each piece as a new shape beside the originals, which stay as they were", () => {
+    const before = design();
+    // The plate grown, the ring split in two, the disc gone.
+    const grown = { outer: square(8, 8, 72, 52), holes: [hole(22, 22, 38, 38)] };
+    const halves = [
+      { outer: square(21, 21, 29, 39), holes: [] },
+      { outer: square(31, 21, 39, 39), holes: [] },
+    ];
+    const { design: d, made, vanished } = addOffsets(before, [0, 1, 2], [[grown], halves, []], 0);
+    expect(made).toEqual([
+      { id: 4, from: 0 },
+      { id: 5, from: 1 },
+      { id: 6, from: 1 },
+    ]);
+    expect(vanished).toEqual([2]);
+    expect(d.regions.slice(0, 4)).toEqual(before.regions);
+    expect(shape(d, 4).holes).toHaveLength(1);
+    // Nothing is cut for them, and nothing in them: none fills a hole or holds another.
+    expect(partOf(d, 4)).toEqual([4]);
+    expect(partOf(d, 0)).toEqual(partOf(before, 0));
+  });
+
+  it("leaves an offset outwards whole when its original is moved inside it", () => {
+    const { design: d } = addOffsets(design(), [3], [[{ outer: square(78, 8, 122, 52), holes: [] }]], 0);
+    for (const moved of [moveShapes(d, [3], 1, 0), rotateShapes(d, [3], 10), scaleShapes(d, [3], 1.02, "left"), mirrorShapes(d, [3], "x")]) {
+      expect(shape(moved, 4).holes).toEqual([]);
+      expect(partOf(moved, 4)).toEqual([4]);
+    }
+  });
+
+  it("leaves the original whole when an offset inwards is moved inside it, and cuts the hole once it was out and comes back", () => {
+    const { design: d } = addOffsets(design(), [3], [[{ outer: square(82, 12, 118, 48), holes: [] }]], 0);
+    const nudged = moveShapes(d, [4], 1, 0);
+    expect(shape(nudged, 3).holes).toEqual([]);
+    const out = moveShapes(nudged, [4], 60, 0);
+    expect(shape(out, 3).holes).toEqual([]);
+    const back = moveShapes(out, [4], -60, 0);
+    expect(shape(back, 3).holes).toHaveLength(1);
+  });
+
+  it("still cuts a hole for a plain shape moved into another", () => {
+    const { design: d, id } = addShape(design(), square(125, 20, 128, 25));
+    expect(shape(d, 3).holes).toEqual([]);
+    const moved = moveShapes(d, [id], -30, 0);
+    expect(shape(moved, 3).holes).toHaveLength(1);
+  });
+
+  it("puts outlines counter-clockwise and holes clockwise, whichever way they came", () => {
+    const backwards = { outer: [...square(0, 0, 10, 10)].reverse(), holes: [square(2, 2, 4, 4)] };
+    const { design: d } = addOffsets(design(), [3], [[backwards]], 0);
+    expect(shape(d, 4).outer).toEqual(square(0, 0, 10, 10));
+    expect(shape(d, 4).holes[0]).toEqual(hole(2, 2, 4, 4));
+  });
+
+  it("changes nothing when nothing is left of any", () => {
+    const before = design();
+    const out = addOffsets(before, [2, 3], [[], []], 0);
+    expect(out.design).toBe(before);
+    expect(out.vanished).toEqual([2, 3]);
+  });
+
+  it("puts what comes of any shape on the layer given, what comes of a part's shape as a drawn shape, and nothing on a part's layer", () => {
+    const before: Design = {
+      ...design(),
+      layers: [
+        { id: 0, name: "Layer 1" },
+        { id: 2, name: "Layer 2" },
+        { id: 7, name: "Part", model: 1 },
+      ],
+      models: [{ id: 1, fingerprint: "f".repeat(64), name: "part.step", up: "+z", at: [80, 10], size: [40, 40, 5] }],
+      regions: [
+        ...design().regions.slice(0, 3),
+        { id: 3, layer: 2, outer: square(80, 10, 120, 50), holes: [] },
+        { id: 4, layer: 7, outer: square(80, 10, 120, 50), holes: [], feature: { model: 1, key: "outline", kind: "outline", floor: 0 } },
+      ],
+    };
+    const piece = { outer: square(79, 9, 121, 51), holes: [] };
+    const { design: d } = addOffsets(before, [3, 4], [[piece], [piece]], 0);
+    expect(shape(d, 5).layer).toBeUndefined();
+    expect(shape(d, 6).layer).toBeUndefined();
+    expect(shape(d, 6).feature).toBeUndefined();
+    const { design: up } = addOffsets(before, [0], [[piece]], 2);
+    expect(shape(up, 5).layer).toBe(2);
+    expect(addOffsets(before, [3], [[piece]], 7).design).toBe(before);
   });
 });
 

@@ -28,6 +28,7 @@ vi.mock("../model/live", () => ({
       const j = found.findIndex((f) => f.feature.key === o.feature.key);
       return j < 0 ? null : j;
     }),
+    carryLevels: async (picked) => picked,
     project: () => app.state().project,
     change: async (update) => (await app.apply({ type: "editDrawing", update })).project,
   }),

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Design, PlacedModel } from "../core/types";
+import type { Design, DesignRegion, PlacedModel } from "../core/types";
+import { stepPicked, type Picked, type Target } from "../model/levels";
+import { aimAt, aimWords, faceTable, facesOfMesh, offered, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
+import type { PartFace } from "../model/reader";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
 import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
-import { useShownParts } from "../model/useOutlines";
+import { useParts, useShownParts } from "../model/useOutlines";
 import { partPickable } from "../state/arrangeParts";
 import { useApp, useDispatch, type Action } from "../state/store";
 import { usePartTurns } from "./partTurns";
@@ -19,6 +22,23 @@ const AXIS_COLOURS: Record<Axis, [string, string]> = { x: ["--axis-x", "#c0392b"
 /** What the scene reads of the page while it lives, set anew with each draw of the component. */
 interface Live {
   editing: boolean;
+  /** While shapes are picked: the levels of a part can be picked, with no step open or a Pocket. */
+  levels: boolean;
+  /** What is picked: the open step's shapes and levels, or the selection's. */
+  picked: Picked;
+  /** A step is open. */
+  stepOpen: boolean;
+  /** What is pointed at, from here, the card or the drawing. */
+  hovered: Target | null;
+  /** A part's shapes in the drawing. */
+  regionsOf: (id: number) => DesignRegion[];
+  /** A part's faces as its mesh has them, and its triangles in its file's axes, when its file is read. */
+  facesOf: (id: number) => { faces?: PartFace[]; file: Float32Array } | undefined;
+  /** The drawing's shapes, all of them: when they are others, a part's table of faces is worked out again. */
+  allRegions: readonly DesignRegion[];
+  /** A part's file as read, and its body: when they are others, its table is worked out again. */
+  fileOf: (id: number) => { part: object; body: number | undefined } | undefined;
+  thickness: number;
   pickable: (id: number) => boolean;
   /** The part whose rings are drawn: one part alone selected while the drawing is edited. */
   ringsFor: number | null;
@@ -66,8 +86,12 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
   shown.current = parts;
   const [width, depth, thickness] = stock;
 
-  const { arranging } = useApp();
+  const { arranging, project, selection, selectedLevels, activeStepId, hovered } = useApp();
   const dispatch = useDispatch();
+  // The parts as the reader made them: their faces, to tell what each face of a part in the view is.
+  const read = useParts(models);
+  const active = project.steps.find((j) => j.id === activeStepId);
+  const picked: Picked = active ? stepPicked(active) : { ids: selection, levels: selectedLevels };
   const turns = usePartTurns(design);
   const tip = useRef<HTMLDivElement>(null);
   const view = useRef<Scene | null>(null);
@@ -75,6 +99,28 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
   const live = useRef<Live>(null as unknown as Live);
   live.current = {
     editing: arranging,
+    levels: !arranging && (!active || active.task.type === "pocket"),
+    picked,
+    stepOpen: active !== undefined,
+    hovered,
+    regionsOf: (id) => design.regions.filter((region) => region.feature?.model === id),
+    facesOf: (id) => {
+      const model = models.find((one) => one.id === id);
+      const part = model && read.get(model.fingerprint);
+      if (!model || !part) return undefined;
+      try {
+        return facesOfMesh(part, model.body);
+      } catch {
+        return undefined;
+      }
+    },
+    allRegions: design.regions,
+    fileOf: (id) => {
+      const model = models.find((one) => one.id === id);
+      const part = model && read.get(model.fingerprint);
+      return model && part ? { part, body: model.body } : undefined;
+    },
+    thickness: project.base.thickness,
     pickable: (id) => partPickable(design, id),
     ringsFor,
     chosen: new Set(arranging ? turns.parts : []),
@@ -86,9 +132,10 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     after: (id, axis, sign) => partAfterTurn(design, id, axis, sign, turns.at, turns.zRef),
     writing: turns.isWriting,
   };
-  // A change of selection, or of why X and Y are greyed, is drawn without making the scene anew.
-  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}`;
-  useEffect(() => view.current?.sync(), [looks]);
+  // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
+  // without making the scene anew.
+  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}|${live.current.levels}`;
+  useEffect(() => view.current?.sync(), [looks, design.regions, read]);
   // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
   const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
   useEffect(() => view.current?.settle(), [design.models, writingNow]);
@@ -112,20 +159,90 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     scene.add(sun);
 
-    // The parts, solid. Each is kept by its model's number, to be coloured as selected and to be told by a click.
+    // The parts, solid. Each is kept by its model's number, to be coloured as selected and to be told by a click. Each triangle has
+    // its colour, so that what is picked of a part and what is pointed at are lit without the part being made anew.
     const partMeshes = new Map<number, THREE.Mesh>();
     // Read when it is used, so that a change of theme shows at the next change of look.
     const selectColour = () => getComputedStyle(el).getPropertyValue("--select").trim() || "#2447b8";
+    const focusColour = () => getComputedStyle(el).getPropertyValue("--focus").trim() || "#e08a00";
     const select = selectColour();
+    // By part: how each triangle is lit now (0 not, 1 picked, 2 pointed at), and the colours it was lit in.
+    const lit = new Map<number, { looks: Uint8Array; colours: string }>();
+    const meshOf = new Map<number, { triangles: Float32Array; at: [number, number, number] }>();
     for (const part of shown.current) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(part.triangles, 3));
+      geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(part.triangles.length), 3));
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: PART, emissive: select, emissiveIntensity: 0, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, flatShading: true }));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, emissive: select, emissiveIntensity: 0, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide, flatShading: true }));
       mesh.position.set(...part.at);
       scene.add(mesh);
       partMeshes.set(part.id, mesh);
+      meshOf.set(part.id, { triangles: part.triangles, at: part.at });
+      lit.set(part.id, { looks: new Uint8Array(part.triangles.length / 9).fill(255), colours: "" });
     }
+    // What each face of a part is picked as, worked out when first wanted and again when the part's shapes or faces change.
+    const tables = tableCache((id) => {
+      const mesh = meshOf.get(id);
+      if (!mesh) return undefined;
+      const regions = live.current.regionsOf(id);
+      const faces = live.current.facesOf(id);
+      // Faces of another body than the mesh shows are none of its.
+      const fits = faces !== undefined && faces.file.length === mesh.triangles.length;
+      const table = faceTable({ mesh: mesh.triangles, at: mesh.at, ...(fits ? { faces: faces.faces, file: faces.file } : {}), regions, thickness: live.current.thickness });
+      return { regions, outline: partOutline(regions)?.id, table };
+    });
+    /** A part's table, with its shapes and outline: asked for at every move of the pointer, and made only when what it is of changes. */
+    const pickOf = (id: number): PickTable | undefined => {
+      const mesh = meshOf.get(id);
+      if (!mesh) return undefined;
+      const now = live.current;
+      const file = now.fileOf(id);
+      return tables(id, { all: now.allRegions, file: file?.part, body: file?.body, thickness: now.thickness, mesh: mesh.triangles });
+    };
+    const tableOf = (id: number): FaceTable | undefined => pickOf(id)?.table;
+    /** What a triangle of a part is picked as, as it is offered now: a level stands for the part whole where levels are not picked. */
+    const aimOf = (id: number, triangle: number): Aim | null => {
+      const table = tableOf(id);
+      const aim = table ? aimAt(table, triangle) : null;
+      return aim && offered(aim, live.current.levels);
+    };
+    /** Each triangle of a part lit as it is to be: all of it while it is selected in Edit; while picking, what is picked and pointed at. */
+    const paint = (id: number, mesh: THREE.Mesh) => {
+      const now = live.current;
+      const state = lit.get(id)!;
+      const [plain, chosen, pointed] = [new THREE.Color(PART), new THREE.Color(selectColour()), new THREE.Color(focusColour())];
+      const colours = `${selectColour()}|${focusColour()}`;
+      const count = state.looks.length;
+      const want = new Uint8Array(count);
+      if (now.editing) want.fill(now.chosen.has(id) ? 1 : 0);
+      else {
+        const table = tableOf(id);
+        if (table) {
+          const outline = pickOf(id)?.outline;
+          const byAim = table.aims.map((one) => {
+            const aim = offered(one, now.levels);
+            if (!("target" in aim)) return 0;
+            const pointed = sameTarget(aim.target, now.hovered) || (now.hovered?.key === undefined && now.hovered?.shape === aim.target.shape) ? 2 : 0;
+            return pointed || (targetPicked(aim.target, now.picked, outline) ? 1 : 0);
+          });
+          for (let i = 0; i < count; i++) want[i] = byAim[table.of[i]];
+        }
+      }
+      const attribute = mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
+      const out = attribute.array as Float32Array;
+      const again = state.colours !== colours;
+      let changed = false;
+      for (let i = 0; i < count; i++) {
+        if (!again && want[i] === state.looks[i]) continue;
+        const c = want[i] === 2 ? pointed : want[i] === 1 ? chosen : plain;
+        for (let k = 0; k < 3; k++) out.set([c.r, c.g, c.b], i * 9 + k * 3);
+        state.looks[i] = want[i];
+        changed = true;
+      }
+      state.colours = colours;
+      if (changed) attribute.needsUpdate = true;
+    };
     // The stock, seen through, with its edges drawn. Last, so that the parts show through it.
     const block = new THREE.BoxGeometry(Math.max(width, 1e-3), Math.max(depth, 1e-3), Math.max(thickness, 1e-3));
     block.translate(width / 2, depth / 2, thickness / 2);
@@ -208,7 +325,7 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
       for (const [id, mesh] of partMeshes) {
         const material = mesh.material as THREE.MeshStandardMaterial;
         const chosen = now.editing && now.chosen.has(id);
-        material.color.set(chosen ? selectColour() : PART);
+        paint(id, mesh);
         material.emissive.set(selectColour());
         material.emissiveIntensity = chosen ? 0.3 : 0;
       }
@@ -262,28 +379,52 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
 
     // What is under the pointer: an arrow first, since it is drawn over the part, then a part.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null } => {
+    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number } => {
       const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return { handle: null, part: null };
+      if (rect.width === 0 || rect.height === 0) return { handle: null, part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
       if (gizmo.visible) {
         const hit = raycaster.intersectObjects(handles.map((h) => h.mesh), false)[0];
-        if (hit) return { handle: handles.find((h) => h.mesh === hit.object) ?? null, part: null };
+        if (hit) return { handle: handles.find((h) => h.mesh === hit.object) ?? null, part: null, triangle: -1 };
       }
       const hit = raycaster.intersectObjects([...partMeshes.values()], false)[0];
       const part = hit ? ([...partMeshes].find(([, mesh]) => mesh === hit.object)?.[0] ?? null) : null;
-      return { handle: null, part };
+      // The triangle hit, by its place in the part's mesh, which is the file's order: what tells the face.
+      return { handle: null, part, triangle: hit?.faceIndex ?? -1 };
+    };
+    // What the pointer is on while shapes are picked, and whether this view said so to the page.
+    let pointedHere = false;
+    const point = (target: Target | null) => {
+      if (sameTarget(target, live.current.hovered) && (target !== null || !pointedHere)) return;
+      if (target === null && !pointedHere) return;
+      pointedHere = target !== null;
+      live.current.dispatch({ type: "hoverTarget", target });
     };
 
     const hover = (e: PointerEvent) => {
-      const { handle, part } = turning ? { handle: null, part: null } : look(e);
+      const { handle, part, triangle } = turning ? { handle: null, part: null, triangle: -1 } : look(e);
       const canvas = renderer.domElement;
-      canvas.style.cursor = handle ? (handle.off ? "not-allowed" : "pointer") : part !== null && live.current.editing && live.current.pickable(part) ? "pointer" : "";
+      const now = live.current;
+      // While shapes are picked: what the face under the pointer is picked as, or why it is none.
+      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle) : null;
+      if (!now.editing) point(aim && "target" in aim ? aim.target : null);
+      canvas.style.cursor = handle
+        ? handle.off
+          ? "not-allowed"
+          : "pointer"
+        : part !== null && now.editing && now.pickable(part)
+          ? "pointer"
+          : aim
+            ? "target" in aim
+              ? "pointer"
+              : "not-allowed"
+            : "";
       const words = tip.current;
+      const said = handle ? (handle.off ?? turnLabel(handle.axis, handle.sign)) : aim && part !== null ? aimWords(aim, pickOf(part)?.regions ?? [], now.model(part)?.name, now.thickness, "target" in aim && targetPicked(aim.target, now.picked, pickOf(part)?.outline)) : null;
       if (words) {
-        words.hidden = !handle;
-        if (handle) {
-          words.textContent = handle.off ?? turnLabel(handle.axis, handle.sign);
+        words.hidden = said === null;
+        if (said !== null) {
+          words.textContent = said;
           const rect = el.getBoundingClientRect();
           words.style.left = `${e.clientX - rect.left + 14}px`;
           words.style.top = `${e.clientY - rect.top + 14}px`;
@@ -305,6 +446,7 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     };
     const onLeave = () => {
       cancelAnimationFrame(moveFrame);
+      point(null);
       renderer.domElement.style.cursor = "";
       if (tip.current) tip.current.hidden = true;
       if (hovered) hovered.material.color.copy(hovered.base);
@@ -380,12 +522,24 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     const onUp = (e: PointerEvent) => {
       const ended = press.up(e.pointerId, e.clientX, e.clientY);
       if (!ended || turning) return;
-      const { handle, part } = look(e);
+      const { handle, part, triangle } = look(e);
       if (handle) {
         if (!ended.moved && !handle.off && live.current.editing) turn(handle);
         return;
       }
-      const action = pickAction({ moved: ended.moved, hit: part, add: e.shiftKey || e.ctrlKey || e.metaKey, editing: live.current.editing, pickable: live.current.pickable });
+      const now = live.current;
+      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle) : null;
+      const outline = part !== null ? pickOf(part)?.outline : undefined;
+      const face = { aim, picked: aim !== null && "target" in aim && targetPicked(aim.target, now.picked, outline), stepOpen: now.stepOpen, outline };
+      const action = pickAction({ moved: ended.moved, hit: part, add: e.shiftKey, take: e.ctrlKey || e.metaKey, editing: now.editing, pickable: now.pickable, face });
+      if (action) now.dispatch(action);
+    };
+    // Two clicks on a part while shapes are picked take it whole, by its outline, with all its levels.
+    const onDouble = (e: MouseEvent) => {
+      if (live.current.editing || turning) return;
+      const { handle, part } = look(e);
+      if (handle || part === null || !live.current.pickable(part)) return;
+      const action = wholeAction(live.current.regionsOf(part));
       if (action) live.current.dispatch(action);
     };
     const canvas = renderer.domElement;
@@ -394,6 +548,7 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
     canvas.addEventListener("pointerdown", onDown);
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointercancel", onCancel);
+    canvas.addEventListener("dblclick", onDouble);
     // A change of the page's colours shows at once.
     const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
     scheme?.addEventListener?.("change", sync);
@@ -425,6 +580,7 @@ export function Parts3D({ design, stock, color, keepCamera }: Props) {
       if (pending) window.clearTimeout(pending.check);
       scheme?.removeEventListener?.("change", sync);
       canvas.removeEventListener("pointercancel", onCancel);
+      canvas.removeEventListener("dblclick", onDouble);
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("pointerdown", onDown);

@@ -55,7 +55,7 @@ from this computer there (see `--app`).
 |---|---|---|
 | `--app <url>` | `INLAY_MCP_APP` | The inlay-cam page to open and to let connect. Default: the hosted app. A page on this computer (`localhost`, `127.0.0.1`) may always connect |
 | `--port <number>` | `INLAY_MCP_PORT` | The port on `127.0.0.1` the page connects to. Default 7391 |
-| `--out <folder>` | `INLAY_MCP_OUT` | Where exported files are written unless a call names a folder. Default: the folder the agent was started in |
+| `--out <folder>` | `INLAY_MCP_OUT` | Where exported files are written unless a call names a folder or the open project has a kept one (see Where files go). Default: the folder the agent was started in |
 | | `INLAY_MCP_TOKEN` | A pairing token of your own, in place of the one kept in the config folder |
 | `--pair` | | Print the port, the token and a pairing link, and exit |
 
@@ -71,12 +71,13 @@ or `~/.config/inlay-cam-mcp` elsewhere.
 
 ## The tools
 
-The server has three tools of its own:
+The server has four tools of its own:
 
 | Tool | What |
 |---|---|
-| `inlay_status` | Whether a page is connected, which commands it has, where files are written, and the pairing link |
+| `inlay_status` | Whether a page is connected, which commands it has, where files are written now and where that comes from, the open project, and the pairing link |
 | `inlay_open` | Opens the app paired with this server, and waits for it to connect |
+| `output_folder_set` | Sets or clears the folder the open project's files go to, without exporting |
 | `inlay_run` | Runs any of the page's commands by name |
 
 Every command of the connected page is a tool beside them. The page says which it has when
@@ -97,10 +98,13 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `drawing_import` | An SVG or DXF drawing, text or binary, from disk onto the stock; `joinGap` joins wider gaps |
 | `shape_add` | A circle, rectangle, ellipse, polygon or outline |
 | `shapes_move`, `shapes_rotate`, `shapes_scale`, `shapes_mirror`, `shapes_duplicate`, `shapes_remove` | Shapes, by id |
+| `shapes_offset` | New shapes a distance outside or inside shapes, at most 1000 mm, corners round, on the layer the page draws on, which the answer names; the originals stay |
 | `history_undo`, `history_redo` | The drawing's undo history |
 | `tools_list`, `tool_get` | The user's tools and their cutting rows, to read |
 | `tool_log_cut` | What came of a real cut, logged with a cutting row; with `entry`, an entry of the log corrected in place |
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
+| `materials_list` | The materials with their ramp angles, the user's own or the built-in ones, and which ones the open project cuts |
+| `material_ramp_set` | The ramp angles of several materials set, or taken away (a built-in material then has its built-in angle again), once the user allows it |
 | `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
 | `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand; `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
@@ -122,8 +126,50 @@ themselves are in `web/src/agent/commands.ts`.
   never takes an entry out. Both check the tool and the list as the
   tool sheet does, take a dry run, and are saved as the user's own changes are: on a
   server, through the same merge with changes made elsewhere.
+- **Ramp angles are the user's own too.** `materials_list` reads the materials' ramp angles;
+  `material_ramp_set` sets or takes away several at once, only when the user allows it in
+  the page, which names each change. They matter to steps that ramp by material, and files
+  made before are out of date where a material the project cuts changed. Materials have
+  built-in angles that the library never holds; a project made before them keeps its own
+  rule, which `materials_list` says.
 - **A file the simulation found problems in** is not written by `gcode_export` unless asked
   for, and is named in its answer.
+
+## Where files go
+
+`gcode_export` and `project_save` write to, in this order:
+
+1. The `folder` of the call, absolute or relative to `--out` (or the folder the agent was
+   started in).
+2. The folder kept for the open project.
+3. `--out`.
+4. The folder the agent was started in.
+
+A folder given in a call that saved at least one file is kept for the open project, so the
+next call needs none. `inlay_status` answers `outputFolder` and `outputFolderFrom`
+(`project`, `--out` or `start folder`) and the open project's id and name.
+`output_folder_set` sets the project's folder (made when the first file is written) or
+clears it, with no folder or `null`.
+
+- **Kept here, not in the project.** The folders are in `output-folders.json` in the
+  server's config folder, beside the pairing token, as the project's id and an absolute
+  folder. The project file goes between computers and people, and one computer's folder is
+  wrong on another; the page runs in a browser, which has no folders. A project copied or
+  renamed keeps its id and so its folder; a new project has none. At most 300 are kept,
+  the ones used longest ago dropped.
+- **The server asks the page which project is open** (`projects_list`) for `inlay_status`
+  and `output_folder_set`; an export answers the project's id and name itself. With no page,
+  or none that answers, the folder is `--out` or the start folder.
+- **A kept folder that cannot be written to** fails the call, with `outputFolderProblem`
+  naming it and saying to give another folder or clear it. It is not replaced by another.
+- **A page busy with a long build** answers the project lookup late: `inlay_status` waits
+  3 s, then says so in `outputFolderNote` and uses the project last seen, else `--out` or
+  the start folder; `output_folder_set` is refused until the build is done.
+- **A record that cannot be read** is set aside as `output-folders.json.bad` and a new one
+  begun, which the answer says. With several servers on one config folder, a folder may
+  have to be given again.
+- **Keeping the folder never fails a call.** If it cannot be kept, the files are written
+  all the same and the answer says the folder was not remembered.
 
 ## Several agents
 

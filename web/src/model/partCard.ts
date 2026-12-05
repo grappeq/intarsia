@@ -5,7 +5,9 @@
 // sloped or curved faces, the outline, the other shapes together, and the parts it overlaps together.
 
 import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
-import { changeLayer, pickable } from "../state/layers";
+import { changeLayer, layersOf, pickable, shapesOn } from "../state/layers";
+import { partsLayer } from "../state/arrange";
+import { wholePartOf } from "./levels";
 import { partLayer } from "./features";
 import type { Action } from "../state/store";
 import { hasAgainst } from "./againstSeen";
@@ -420,6 +422,24 @@ export function partWhere(model: Pick<PlacedModel, "up" | "turn" | "at" | "lift"
     ...(turn !== 0 ? [`turned ${said(turn)}°`] : []),
     lift > 0 ? `${said(lift)} mm off the bottom` : "on the bottom",
   ].join(" · ");
+}
+
+/**
+ * What a double click on a row of the layers does, `layer` the row's: a part's row takes the part whole, as its own click does while
+ * the drawing is edited, and while shapes are picked its outline with all its levels; a row of drawn shapes selects them all, as its
+ * count does. Nothing where that count could not: a hidden layer, a locked one while the drawing is edited, or with a step open,
+ * where a click puts a shape into it.
+ */
+export function layerRowActions(design: Design, layer: number, now: { arranging: boolean; activeStepId: string | null }): Action[] {
+  const row = layersOf(design).find((one) => one.id === layer);
+  const ids = shapesOn(design, layer);
+  const part = partsLayer(design, layer);
+  if (!row || now.activeStepId !== null) return [];
+  const model = part ? design.models?.find((one) => one.id === row.model) : undefined;
+  if (now.arranging && model) return selectPartActions(design, model.id, { edit: false });
+  if (ids.length === 0 || row.hidden || (now.arranging && row.locked && !part)) return [];
+  const whole = model && !now.arranging ? wholePartOf(design, ids[0]) : null;
+  return [{ type: "setSelection", ids: whole !== null ? [whole] : ids }];
 }
 
 /**

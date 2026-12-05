@@ -4,7 +4,7 @@
 // found again and says what it lost. Beside bringModel (bring.ts), as free of
 // the window, the reader, the store and the core, which it is given.
 
-import type { FoundShape, PlacedModel, Project, Ring, Feature } from "../core/types";
+import type { DesignRegion, FlatArea, FoundShape, PlacedModel, Project, Ring, Feature } from "../core/types";
 import { modelBox } from "../state/arrange";
 import { fmt, normaliseDesign } from "../state/model";
 import { bodyCount, bodySize } from "./bodies";
@@ -13,6 +13,7 @@ import { carrying, isMatching, NEAR, sameStanding, shapesOf, withMatched, type R
 import type { Found } from "./notes";
 import { carriable, stoodSize, turnedTo } from "./place";
 import type { ReadPart } from "./reader";
+import { stepsWithLevelsCarried } from "./levels";
 
 /** What replacing a part's file works with. */
 export interface Replacing {
@@ -32,10 +33,33 @@ export interface Replacing {
   features(part: ReadPart, placed: PlacedModel): Promise<Found>;
   /** The core's matching of a part's present shapes to its new ones: see `matchFeatures`. */
   match(old: { outer: Ring; holes: Ring[]; feature: Feature }[], found: FoundShape[]): Promise<(number | null)[]>;
+  /** The core's levels of an outline's new areas that levels `picked` of its old ones are, a key no new area is kept: see `carriedLevels`. */
+  carryLevels(picked: string[], old: FlatArea[], found: FlatArea[]): Promise<string[]>;
   /** The open project as it is now. */
   project(): Project;
   /** Changes the open project as one step of its drawing, and answers with it as it then is. */
   change(update: (project: Project) => Project): Promise<Project>;
+}
+
+/**
+ * By the id of each outline of the part found again, the key of each of its levels to the key of the new file's level that is it, as
+ * the core matches them: by key, else by height and place. Every level of the outline, not only those picked when the file was
+ * brought, so that the steps are carried as they are when the change is made. A level not found again keeps its key, and is lost.
+ */
+async function keysCarried(to: Replacing, old: DesignRegion[], matches: (number | null)[], found: FoundShape[]): Promise<Map<number, Map<string, string>>> {
+  const out = new Map<number, Map<string, string>>();
+  for (const [i, region] of old.entries()) {
+    const j = matches[i];
+    if (j === null || region.feature?.kind !== "outline") continue;
+    const levels = [...new Set((region.feature.areas ?? []).map((area) => area.key).filter((key): key is string => !!key))];
+    const by = new Map<string, string>();
+    for (const key of levels) {
+      const [now] = await to.carryLevels([key], region.feature.areas ?? [], found[j].feature.areas ?? []);
+      if (now !== undefined && now !== key) by.set(key, now);
+    }
+    if (by.size > 0) out.set(region.id, by);
+  }
+  return out;
 }
 
 /** What came of bringing a new version of a part's file. */
@@ -173,6 +197,7 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
     found.shapes,
   );
   if (!isMatching(matches, old.length, found.shapes.length)) throw new Error("The core's matching of the part's shapes is not one to its shapes: nothing was changed.");
+  const keys = await keysCarried(to, old, matches, found.shapes);
 
   // The project as it is now: the part as it was asked about, or moved, turned or lifted since, with its shapes as they were.
   let made: { placed: PlacedModel; what: Rematched } | null = null;
@@ -191,7 +216,8 @@ export async function replaceModel(file: { name: string; bytes: Uint8Array }, mo
     });
     const { design, what } = withMatched(placed, modelId, matches, moved, now.steps);
     made = { placed: next, what };
-    return { ...now, design };
+    // A step keeps the levels it picked of an outline found again, as the new file has them.
+    return { ...now, design, steps: stepsWithLevelsCarried(now.steps, keys) };
   });
   const done = made as { placed: PlacedModel; what: Rematched } | null;
   if (!done || after.design?.models?.find((model) => model.id === modelId)?.fingerprint !== fingerprint)

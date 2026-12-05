@@ -718,7 +718,7 @@ Each place that assumes one depth, and how it changes:
 | `plain_pocket` | `start >= depth` and `start >= thickness` per band. Through notes and the spoilboard line are said once, from the deepest band; `cuts_loose` uses the union of the through bands; the "mm² not cut" warning is summed; `Gone::over(offset(band, 0.2), band.start)` per band. |
 | `contour` | Tracks per region with the band's side; `follow(...)` per band with its own `ProfileParams`, which gives the moves of one call over the same parts, since `follow` keeps nothing between parts. V-bit radius, reach and `tab_thickness` per band. "Shapes too close" stays global. `freed()` uses the rings of through bands only. `Gone` per band. `Cut.through` is the largest. |
 | `chamfer` | Per shape: start, width (`edge.width`, or the task's for drawn shapes) and side. `edge_plan` once per distinct width; `follow_depths` per track with its start; the `bottom >= thickness` check per shape; `Gone::beside` and `Gone::over` per shape. The "Run this after the edge" line is said for the deepest, the layers note per width. |
-| `drill` | `Hole` gains start, bottom and through. Flute reach, shank and shoulder checks per hole (the deepest decides); "the depth is that of the point" notes per distinct depth; `Gone` per hole. Two shapes with one centre are one hole, the deeper kept. |
+| `drill` | `Hole` gains start, bottom and through. Flute reach, shank and shoulder checks per hole (the deepest decides); "the depth is measured to the drill's point" notes per distinct depth; `Gone` per hole. Two shapes with one centre are one hole, the deeper kept. |
 | `chamfer_plan` (wasm `chamferPlan`, the panel's diagram) | For drawn chamfers only; a tied chamfer's panel shows each shape's facts. |
 | `Built.stock.through` | The largest over the bands. |
 | Simulation, time, timeline, `join`, G-code comments | Unchanged: they follow from the moves. |
@@ -1681,6 +1681,20 @@ of (a) to (g) are settled.
 - **(g) Parts that overlap.** Not answered, and so built as proposed: a check on both
   cards with the area, and nothing is refused. Not proposed: the steps of parts that
   overlap are refused.
+
+### Picking surfaces, 2026-12-04
+
+Decided and built on 2026-12-04:
+
+- **Levels are picked one by one again.** Since version 8 a pocket on a part's outline
+  cleared every level. Now it may clear only some (`fromModel.levels`, version 10). The
+  levels stay inside the outline, as its `areas`, and are no shapes of their own.
+- **A level is known by its geometry.** Its key is a point in the axes of the model's
+  file, as a shape's is. So it is known again after a move, a turn, a lift or a new
+  version of the file. A key no area has is a level lost, as a lost shape is.
+- **Faces in 3D are mapped at view time.** Each face of the part is matched to a level, a
+  shape or the outline by its geometry when the view is drawn. No face numbers are
+  stored, in the project or anywhere else.
 
 ## In every stage
 

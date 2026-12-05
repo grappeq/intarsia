@@ -11,6 +11,8 @@
 // is closed when the outline is deleted or leaves. What lies inside an
 // outline and is not given with it stays where it is, and gets its hole in
 // whatever is around it afterwards. Outlines given together move together.
+// A shape that lies wholly over another with no hole for it, as an offset
+// and its original do, stays so while it is moved about inside it.
 //
 // All of this holds within a layer. Shapes on different layers lie on top of
 // each other whole: neither is a hole in the other, whatever lies inside what.
@@ -220,29 +222,56 @@ function closeHoles(design: Design, chosen: Set<number>): Design {
   };
 }
 
+/** True when `shape` lies wholly in the wood of `around` and swallows none of its holes: where a hole would be cut for it. */
+function fitsIn(shape: DesignRegion, around: DesignRegion): boolean {
+  const box = ringBox(shape.outer);
+  const b = ringBox(around.outer);
+  if (box[0] < b[0] || box[1] < b[1] || box[2] > b[2] || box[3] > b[3]) return false;
+  if (!shape.outer.every((p) => inArea(p, around))) return false;
+  return !around.holes.some((h) => h.some((p) => inRing(p, shape.outer)));
+}
+
+/**
+ * For each of the chosen shapes, the shapes of its layer it lies wholly over
+ * with no hole cut for it, as an offset lies over its original and the
+ * original under an offset outwards. Moved, turned, resized or mirrored, a
+ * shape cuts no hole into one of these: it lay over it whole before, and
+ * stays so while it stays inside.
+ */
+function lyingOver(design: Design, chosen: Set<number>): Map<number, Set<number>> {
+  const fixed = heldByPart(design);
+  const out = new Map<number, Set<number>>();
+  for (const shape of design.regions) {
+    if (!chosen.has(shape.id) || shape.open || fixed(shape)) continue;
+    for (const around of design.regions) {
+      if (around.id === shape.id || around.open || fixed(around) || chosen.has(around.id) || on(around) !== on(shape)) continue;
+      if (fitsIn(shape, around)) out.set(shape.id, (out.get(shape.id) ?? new Set()).add(around.id));
+    }
+  }
+  return out;
+}
+
 /**
  * Cuts a hole for each of the given shapes into the shape of its layer it
  * now lies wholly inside, if there is one. A shape that only partly covers
  * another is left as it is: shapes may lie on top of each other. With
- * `into`, only those shapes are looked at for the one around.
+ * `into`, only those shapes are looked at for the one around; `over` names,
+ * for a shape, those it is cut into none of.
  */
-function openHoles(design: Design, moved: number[], chosen: Set<number>, into?: Set<number>): Design {
+function openHoles(design: Design, moved: number[], chosen: Set<number>, into?: Set<number>, over?: Map<number, Set<number>>): Design {
   const fixed = heldByPart(design);
   let regions = design.regions;
   for (const id of moved) {
     const shape = regions.find((r) => r.id === id);
     // An open line cuts no hole, and none is cut into it; nor a model's shape.
     if (!shape || shape.open || fixed(shape)) continue;
-    const box = ringBox(shape.outer);
     let best: DesignRegion | null = null;
     for (const around of regions) {
       if (around.open || fixed(around) || chosen.has(around.id) || on(around) !== on(shape) || (into && !into.has(around.id))) continue;
-      const b = ringBox(around.outer);
-      if (box[0] < b[0] || box[1] < b[1] || box[2] > b[2] || box[3] > b[3]) continue;
+      if (over?.get(id)?.has(around.id)) continue;
       // Every point of the outline in the other's wood, and none of the
       // other's holes swallowed.
-      if (!shape.outer.every((p) => inArea(p, around))) continue;
-      if (around.holes.some((h) => h.some((p) => inRing(p, shape.outer)))) continue;
+      if (!fitsIn(shape, around)) continue;
       if (!best || Math.abs(signedArea(around.outer)) < Math.abs(signedArea(best.outer))) best = around;
     }
     if (!best) continue;
@@ -265,6 +294,7 @@ function chosenBox(design: Design, chosen: Set<number>): Box | null {
 function transform(design: Design, ids: number[], f: (p: Point) => Point, flips: boolean): Design {
   const chosen = pick(design, ids);
   if (chosen.size === 0) return design;
+  const over = lyingOver(design, chosen);
   const freed = release(design, chosen);
   const moved = tops(freed.design, chosen);
   const closed = closeHoles(freed.design, chosen);
@@ -280,7 +310,7 @@ function transform(design: Design, ids: number[], f: (p: Point) => Point, flips:
       return { ...r, outer: ring(r.outer), holes: r.holes.map(ring) };
     });
   const regions = mapped(f, closed.regions);
-  return settle(openHoles({ ...closed, regions }, moved, chosen), freed.left);
+  return settle(openHoles({ ...closed, regions }, moved, chosen, undefined, over), freed.left);
 }
 
 export function moveShapes(design: Design, ids: number[], dx: number, dy: number): Design {
@@ -408,6 +438,52 @@ export function duplicateShapes(design: Design, ids: number[], gap: number): { d
   const copied = new Set(copies.map((c) => c.id));
   const added = { ...design, regions: [...design.regions, ...copies] };
   return { design: openHoles(added, tops(added, copied), copied), ids: [...copied] };
+}
+
+/** A piece of an offset, as the core gives it: an outline and its holes. */
+export interface OffsetPiece {
+  outer: Ring;
+  holes: Ring[];
+}
+
+/**
+ * Adds what an offset made as new shapes: `pieces` holds, for each shape of
+ * `from` in turn, the pieces the core made of it. Each piece is a drawn
+ * shape that belongs to no inlay, on `layer`, the layer drawn on, whatever
+ * layer its original is on; one from a model's shape does not follow the
+ * part. A part's layer takes nothing drawn: given one, nothing is added. The
+ * new shapes lie over what is there: no hole is cut for them and none in
+ * them, so the originals and every other shape stay as they were. Gives the
+ * design, each new shape with the one it came from, and the shapes of which
+ * nothing was left.
+ */
+export function addOffsets(
+  design: Design,
+  from: number[],
+  pieces: OffsetPiece[][],
+  layer: number,
+): { design: Design; made: { id: number; from: number }[]; vanished: number[] } {
+  if (partsLayer(design, layer)) return { design, made: [], vanished: [] };
+  let next = design.regions.reduce((max, r) => Math.max(max, r.id), -1) + 1;
+  const made: { id: number; from: number }[] = [];
+  const vanished: number[] = [];
+  const added: DesignRegion[] = [];
+  from.forEach((id, i) => {
+    const source = design.regions.find((r) => r.id === id);
+    const each = pieces[i] ?? [];
+    if (!source || each.length === 0) {
+      if (source) vanished.push(id);
+      return;
+    }
+    for (const piece of each) {
+      // Outlines run counter-clockwise, holes clockwise.
+      const outer = signedArea(piece.outer) < 0 ? [...piece.outer].reverse() : piece.outer;
+      const holes = piece.holes.map((h) => (signedArea(h) > 0 ? [...h].reverse() : h));
+      added.push({ id: next, ...(layer !== 0 ? { layer } : {}), outer, holes });
+      made.push({ id: next++, from: id });
+    }
+  });
+  return { design: added.length > 0 ? { ...design, regions: [...design.regions, ...added] } : design, made, vanished };
 }
 
 /**

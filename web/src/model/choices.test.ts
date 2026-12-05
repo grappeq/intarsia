@@ -13,7 +13,7 @@ describe("after a part is in: what the choices say", () => {
   it("says where a part is: click the part's shapes, and what each operation takes", () => {
     const design = drawing([region(1, true)], true);
     expect(hasPart(design)).toBe(true);
-    expect(newJobHint(design, [])).toBe("Click the part's shapes: the outline for a Pocket or a Contour, round holes for Drilling.");
+    expect(newJobHint(design, [])).toBe("Click the part where it is to be cut: a level for a Pocket, double-click for the whole part, the outside for a Contour, round holes for Drilling. Shift adds, Ctrl takes away.");
   });
 
   it("says as before where there is no part, and what is selected once something is", () => {

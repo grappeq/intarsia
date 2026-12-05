@@ -184,6 +184,13 @@ const ARRANGE_ICONS = {
       <path d="M13 4.5V4a1.5 1.5 0 0 0-1.5-1.5h-7A1.5 1.5 0 0 0 3 4v7a1.5 1.5 0 0 0 1.5 1.5H5" />
     </>
   ),
+  // A shape, and a second outline the same distance all round it, its corners round.
+  offset: (
+    <>
+      <rect x="6.5" y="6.5" width="7" height="7" rx="1" fill="currentColor" fillOpacity="0.3" />
+      <rect x="2.5" y="2.5" width="15" height="15" rx="5" strokeDasharray="2.4 2" />
+    </>
+  ),
   keep: (
     <>
       <rect x="6" y="6" width="8" height="8" rx="1" fill="currentColor" fillOpacity="0.3" />
@@ -206,6 +213,13 @@ const ARRANGE_ICONS = {
     <>
       <path d="M3 17l1-4.2L13.8 3 17 6.2 7.2 16z" />
       <path d="M11.6 5.2l3.2 3.2" />
+    </>
+  ),
+  // A name being typed: a field, and the text cursor in it.
+  rename: (
+    <>
+      <path d="M9.5 6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h5.5M15.5 6h.5a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 16 14h-.5" />
+      <path d="M12.5 3.5v13M10.5 3.5h4M10.5 16.5h4" />
     </>
   ),
   rectangle: <rect x="2.5" y="5" width="15" height="10" rx="1.5" fill="currentColor" fillOpacity="0.16" />,

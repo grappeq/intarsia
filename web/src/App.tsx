@@ -21,6 +21,7 @@ import { SettingsView } from "./components/SettingsView";
 import { FolderGate } from "./components/StorageView";
 import { Viewer3D } from "./components/Viewer3D";
 import { useShownParts } from "./model/useOutlines";
+import { useLevelKeys } from "./model/useLevelKeys";
 import { useFileActions } from "./state/files";
 import { readFile } from "./util/files";
 import {
@@ -128,6 +129,8 @@ function DesignView() {
   // The parts of the 3D models, for the stock in 3D, and asked for only when that is what is looked at. The hook stands here,
   // before anything else is decided, as a hook has to.
   const { parts: stockParts } = useShownParts(project.design?.models, stage === "pocket");
+  // The levels of a part kept before they had keys get them once its file is at hand, so that they can be picked.
+  useLevelKeys();
   if (!project.design) return <StartGuide />;
 
   const step = project.steps.find((j) => j.id === activeStepId);

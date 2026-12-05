@@ -7,6 +7,7 @@
 import type { Design, PlacedModel } from "../core/types";
 import { partBox, partTurnedInPlace, turnSelection, type ZRef } from "../state/arrangeParts";
 import type { Shown } from "./shown";
+import { faceAction, type Aim, type PickedBy } from "./pickFace";
 
 export type Axis = "x" | "y" | "z";
 export type V3 = [number, number, number];
@@ -126,18 +127,32 @@ export function isClick(down: { x: number; y: number }, up: { x: number; y: numb
 }
 
 /** What a click on the view of the parts does to the selection. */
-export type PickAction = { type: "clickPart"; id: number; add: boolean } | { type: "setSelection"; ids: number[] };
+export type PickAction = { type: "clickPart"; id: number; add: boolean } | { type: "setSelection"; ids: number[] } | PickedBy;
 
 /**
- * What a click does, or null for nothing. Only while the drawing is edited: while shapes are picked a part is not selected. A click
- * on a part that can be selected selects it, or with Shift, Ctrl or Meta adds it to the selection or takes it away; a click on
- * nothing, or on the stock, clears the selection, but not with one of those keys, so that a slip does not lose it. `hit` is the
- * part under the pointer, or null; a click that was a drag of the view does nothing.
+ * What a click does, or null for nothing. `hit` is the part under the pointer, or null; a click that was a drag of the view does
+ * nothing. While the drawing is edited a click on a part that can be selected selects it, or with Shift, Ctrl or Meta (`add` or
+ * `take`) adds it to the selection or takes it away; a click on nothing, or on the stock, clears the selection, but not with one of
+ * those keys, so that a slip does not lose it. While shapes are picked a part is not selected: what the face under the pointer is
+ * picked as is clicked, `face` (see `faceAction`), on a part that can be picked.
  */
-export function pickAction(click: { moved: boolean; hit: number | null; add: boolean; editing: boolean; pickable: (id: number) => boolean }): PickAction | null {
-  if (!click.editing || click.moved) return null;
-  if (click.hit === null) return click.add ? null : { type: "setSelection", ids: [] };
-  return click.pickable(click.hit) ? { type: "clickPart", id: click.hit, add: click.add } : null;
+export function pickAction(click: {
+  moved: boolean;
+  hit: number | null;
+  add: boolean;
+  take?: boolean;
+  editing: boolean;
+  pickable: (id: number) => boolean;
+  face?: { aim: Aim | null; picked: boolean; stepOpen: boolean; outline?: number };
+}): PickAction | null {
+  if (click.moved) return null;
+  const take = click.take ?? false;
+  if (!click.editing) {
+    if (!click.face || (click.hit !== null && !click.pickable(click.hit))) return null;
+    return faceAction({ ...click.face, onPart: click.hit !== null, add: click.add, take });
+  }
+  if (click.hit === null) return click.add || take ? null : { type: "setSelection", ids: [] };
+  return click.pickable(click.hit) ? { type: "clickPart", id: click.hit, add: click.add || take } : null;
 }
 
 /** Why a ring cannot be turned, or null: Z follows its own rule, X and Y are greyed as the toolbar's buttons are. */

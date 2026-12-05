@@ -1,13 +1,13 @@
 import { useState } from "react";
 import type { MaterialInfo } from "../core/types";
 import { FEED_MATERIALS, allMaterials, isBuiltInMaterial, materialKey } from "../state/model";
-import { parseRampAngle, withRampAngle } from "../state/ramp";
+import { defaultRampAngle, parseRampAngle, rampAngleChanged, withRampAngle } from "../state/ramp";
 import { useApp, useDispatch } from "../state/store";
 import { NameField, PageHead } from "./Cells";
 import { HelpTip } from "./HelpTip";
 
-/** A material's ramp angle, degrees: blank for none. Taken when it is a plain number in range; marked until it is mended otherwise, and Escape puts the old one back. */
-function RampCell({ label, value, onChange }: { label: string; value: number | undefined; onChange: (v: number | undefined) => void }) {
+/** A material's ramp angle, degrees: blank for none, or for the built-in one, which shows greyed as the placeholder. Taken when it is a plain number in range; marked until it is mended otherwise, and Escape puts the old one back. */
+function RampCell({ label, value, fallback, onChange }: { label: string; value: number | undefined; fallback: number | undefined; onChange: (v: number | undefined) => void }) {
   const shown = value === undefined ? "" : String(value);
   const [text, setText] = useState(shown);
   const [seen, setSeen] = useState(shown);
@@ -23,10 +23,10 @@ function RampCell({ label, value, onChange }: { label: string; value: number | u
       aria-label={`Ramp angle of ${label}`}
       aria-invalid={bad}
       title={bad ? "A number from 0 to 45, or blank for none" : undefined}
-      placeholder="none"
+      placeholder={fallback === undefined ? "none" : String(fallback)}
       value={text}
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => !bad && (n ?? undefined) !== value && onChange(n ?? undefined)}
+      onBlur={() => !bad && rampAngleChanged(value, n) && onChange(n ?? undefined)}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") setText(shown);
@@ -91,7 +91,7 @@ export function MaterialsPage() {
                   Key <HelpTip topic="materialKey" />
                 </th>
                 <th>
-                  Suggestions as <HelpTip topic="materialFeedsAs" />
+                  Suggest feeds as for <HelpTip topic="materialFeedsAs" />
                 </th>
                 <th className="num">
                   Ramp <HelpTip topic="materialRampAngle" />
@@ -134,7 +134,7 @@ export function MaterialsPage() {
                       )}
                     </td>
                     <td className="num">
-                      <RampCell label={label} value={info?.rampAngle} onChange={(v) => setMaterials(withRampAngle(own, key, v))} />
+                      <RampCell label={label} value={info?.rampAngle} fallback={defaultRampAngle(key)} onChange={(v) => setMaterials(withRampAngle(own, key, v))} />
                     </td>
                     {makera && <td>{info?.cam?.name ?? <span className="muted">—</span>}</td>}
                     {makera && <td>{info?.studio?.length ? info.studio.map((s) => s.name).join(", ") : <span className="muted">—</span>}</td>}
