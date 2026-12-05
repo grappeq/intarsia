@@ -912,7 +912,7 @@ pub fn build_with(
                 narrow.clear();
             } else {
                 ctx.warnings.push(format!(
-                    "About {} mm of the design is too narrow for the plug to seat to its {} mm engagement. These parts are marked on the drawing.",
+                    "About {} mm of the design is too narrow for the plug to seat: it goes in by {} mm. These parts are marked on the drawing.",
                     num(length.round()),
                     num(*engagement_depth)
                 ));
@@ -1584,7 +1584,7 @@ fn tied_bands(
             if inside {
                 if outline.is_empty() {
                     errors.push(format!(
-                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or give the step a margin.",
+                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or set Clear round the part to more than 0.",
                         cut.shape
                     ));
                     continue;
@@ -4008,7 +4008,7 @@ fn flat_insert<'a>(
     let needed = tool.diameter + 1.0;
     if insert.margin < needed {
         ctx.errors.push(format!(
-            "The insert margin of {} mm is too small: \"{}\" needs {} mm around the shapes to cut them out.",
+            "The board beyond the shapes, {} mm, is too small: \"{}\" needs {} mm around the shapes to cut them out.",
             num(insert.margin),
             tool.name,
             num((needed * 10.0).ceil() / 10.0)
@@ -4325,7 +4325,7 @@ fn flat_backer(
     let needed = largest + 1.0;
     if insert.margin < needed {
         ctx.errors.push(format!(
-            "The insert margin of {} mm is too small: the tools need {} mm around the shapes.",
+            "The blank beyond the shapes, {} mm, is too small: the tools need {} mm around the shapes.",
             num(insert.margin),
             num((needed * 10.0).ceil() / 10.0)
         ));
@@ -4920,7 +4920,7 @@ fn vcarve_plug_cut(
     let needed = p.radius_at(plug.saw_gap) + 0.5;
     if plug.margin < needed {
         ctx.errors.push(format!(
-            "The plug margin of {} mm is too small: the V-bit needs {} mm around the shapes.",
+            "The blank beyond the shapes, {} mm, is too small: the V-bit needs {} mm around the shapes.",
             num(plug.margin),
             num((needed * 10.0).ceil() / 10.0)
         ));
@@ -5258,11 +5258,11 @@ fn open_edges_warning(ctx: &mut Context, bands: &[Band], tool: &Tool, radii: &[f
             let warning = match run.short_of(radius) {
                 None => continue,
                 Some(Short::Written) if run.margin => format!(
-                    "The radius of \"{}\" is {} mm, and the step's margin round shape {}, the part's outline, only {} mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool.",
+                    "The radius of \"{}\" is {} mm, and Clear round the part is only {} mm at shape {}, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.",
                     tool.name,
                     num(radius),
-                    run.shape,
-                    num(run.open)
+                    num(run.open),
+                    run.shape
                 ),
                 Some(Short::Written) => format!(
                     "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves wood on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one.",
@@ -6677,12 +6677,12 @@ fn drill(
         let full = bottom - point;
         if full_width {
             ctx.notes.push(format!(
-                "The depth is that of the full width: the drill's point goes on to {} mm.",
+                "The depth is measured to the full width: the drill's point goes on to {} mm.",
                 cents(bottom)
             ));
         } else if full > start + 1e-9 {
             ctx.notes.push(format!(
-                "The depth is that of the drill's point: the {} full width down to {} mm.",
+                "The depth is measured to the drill's point: the {} full width down to {} mm.",
                 if holes.len() == 1 { "hole is" } else { "holes are" },
                 cents(full)
             ));
@@ -7950,7 +7950,7 @@ pub(crate) mod tests {
         if let Task::Flat { insert_margin, .. } = &mut p.steps[0].task {
             *insert_margin = 2.0;
         }
-        assert!(reasons(&p).contains("insert margin of 2 mm is too small"));
+        assert!(reasons(&p).contains("board beyond the shapes, 2 mm, is too small"));
         // Rectangle and L are 5 mm apart: fine for a 3.175 mm tool, not for 6.
         let mut p = project();
         p.tools[0].diameter = 6.0;
@@ -8513,7 +8513,7 @@ pub(crate) mod tests {
             *plug_margin = 1.0;
         }
         assert!(
-            reasons(&p).contains("plug margin of 1 mm is too small"),
+            reasons(&p).contains("blank beyond the shapes, 1 mm, is too small"),
             "{}",
             reasons(&p)
         );
@@ -11571,7 +11571,7 @@ pub(crate) mod tests {
         let built = build(&p, "j", Part::Pocket).unwrap();
         assert!(built.warnings.iter().any(|w| w.contains("not a circle")), "{:?}", built.warnings);
         assert!(built.warnings.iter().all(|w| !w.contains("The depth is")), "{:?}", built.warnings);
-        assert!(built.notes.iter().any(|w| w.contains("The depth is that of")), "{:?}", built.notes);
+        assert!(built.notes.iter().any(|w| w.contains("The depth is measured to")), "{:?}", built.notes);
         assert!(built.notes.iter().all(|w| !w.contains("circle")), "{:?}", built.notes);
 
         // A chamfer asks for its edge to be cut first: something to do.
@@ -13145,7 +13145,7 @@ pub(crate) mod tests {
         assert!((lowest + 5.0 + point()).abs() < 1e-3, "{lowest}");
         let notes = built.notes.join(" | ");
         assert!(
-            notes.contains("The depth is that of the full width: the drill's point goes on to 5.9 mm."),
+            notes.contains("The depth is measured to the full width: the drill's point goes on to 5.9 mm."),
             "{notes}"
         );
         // The hole is as wide as the drill at the depth given.
@@ -16986,7 +16986,7 @@ pub(crate) mod tests {
         p.design.as_mut().unwrap().regions.retain(|r| r.id != 13);
         assert_eq!(
             build(&p, "p", Part::Pocket).unwrap_err(),
-            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or give the step a margin."]
+            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or set Clear round the part to more than 0."]
         );
         // Let past them, it is cut to the stock's edge.
         tie_of(&mut p, "p").margin = crate::project::FromModel::MARGIN;
@@ -17950,14 +17950,14 @@ pub(crate) mod tests {
                 .built
                 .warnings
                 .into_iter()
-                .filter(|w| w.contains("the step's margin round shape"))
+                .filter(|w| w.contains("Clear round the part is only"))
                 .collect::<Vec<_>>()
         };
         tie_of(&mut p, "p").margin = 2.0;
         assert_eq!(
             said(&p),
             [format!(
-                "The radius of \"Ø6 end mill\" is 3 mm, and the step's margin round shape {outline}, the part's outline, only 2 mm: the tool leaves wood on the part where its open edges meet its walls. Make the margin at least as wide as the radius, or choose a smaller tool."
+                "The radius of \"Ø6 end mill\" is 3 mm, and Clear round the part is only 2 mm at shape {outline}, the part's outline: the tool leaves wood on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool."
             )]
         );
         // As wide as the radius, the tool's edge runs just past the part's:

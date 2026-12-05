@@ -86,7 +86,7 @@ export function FacingDiagram({
           <g className={mark("margin")}>
             <path d={`M${right} ${surface - up - 11}V${surface - up - 5}M${right} ${surface - up - 8}H${right + reach}M${right + reach} ${surface - up - 11}V${surface - up - 5}`} />
             <text x={right + reach + 5} y={surface - up - 4}>
-              margin {fmt(margin ?? 0)}
+              beyond {fmt(margin ?? 0)}
             </text>
           </g>
         )}

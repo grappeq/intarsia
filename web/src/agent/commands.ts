@@ -654,10 +654,10 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
 
 /** What each setting of a step means, for step_settings. From the data model (core/types.ts). */
 const SETTING_NOTES: Record<string, string> = {
-  engagementDepth: "How deep the plug's walls engage the pocket's.",
-  glueGap: "Space left under the plug for glue.",
+  engagementDepth: "How deep the plug's walls engage the pocket's. On the page: Plug goes in by.",
+  glueGap: "Space left under the plug for glue. On the page: Glue gap.",
   sawGap:
-    "Space between the stock's surface and the plug's backer, where the saw runs.",
+    "Space between the stock's surface and the plug's backer, where the saw runs. On the page: Gap for the saw.",
   clearingToolIds:
     "Flat end mills that clear the area, in the order they are used. A list of tool ids.",
   vbitToolId: "The V-bit that cuts the walls. A tool id.",
@@ -665,8 +665,8 @@ const SETTING_NOTES: Record<string, string> = {
     "The tool that cuts. A tool id: a flat end mill, for a contour a flat end mill or a V-bit (which engraves a line as wide as its depth makes it, and takes a depth and no tabs: named without them, it gets a depth of 1 mm or what it reaches, and none), for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
   cutOut: "Cut the finished plug out of a larger board.",
   tabs: "Hold the part to its board with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove. Their width, spacing and thickness are not settings of task: they are the step's setup (tabWidth, tabSpacing, tabThickness).",
-  plugMargin: "Width of blank left around the shapes on the plug.",
-  plugThickness: "Thickness of the plug's blank.",
+  plugMargin: "Width of blank left around the shapes on the plug. On the page: Blank beyond the shapes.",
+  plugThickness: "Thickness of the plug's blank. On the page: Blank thickness.",
   relief:
     "Cut back the tips of the plug's narrow ridges by the glue gap, so they cannot hold it up.",
   floorRidge:
@@ -676,11 +676,11 @@ const SETTING_NOTES: Record<string, string> = {
   trimDepth:
     "How far below the surface the fit check judges the finished face. Default 0.1.",
   pocketDepth: "Depth of the pocket.",
-  allowance: "Clearance between insert and pocket, per side.",
+  allowance: "Gap all round between insert and pocket: half is taken off the insert and half added to the pocket. On the page: Gap all round.",
   insertStyle:
     '"loose": pieces cut right through their board; mirrored, to go in face down, where an end mill wider than the smallest has to cut them out. "backer": one mirrored plug on a backer.',
-  insertThickness: "Thickness of the board the insert is cut from.",
-  insertMargin: "Width of board left around the shapes on the insert's board.",
+  insertThickness: "Thickness of the board the insert is cut from. On the page: Insert thickness (loose pieces) or Plug board thickness (one plug).",
+  insertMargin: "Width of board left around the shapes on the insert's board. On the page: Board beyond the shapes (loose pieces) or Blank beyond the shapes (one plug).",
   depth:
     "How deep the cut goes below the surface. Contour: null cuts right through the stock. Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up.",
   startDepth:
@@ -690,15 +690,15 @@ const SETTING_NOTES: Record<string, string> = {
   direction: 'Which way raster passes run: "longer" (default), "x" or "y".',
   side: 'Which side of the outline the tool runs on: "outside", "inside", or for a contour "on". A contour with an open line among its shapes runs on the line for all of them, whatever this says, and its build warns of it. For a chamfer: the side the wood has been cut away on.',
   above: "Facing: wood standing above the surface that is milled away first.",
-  aboveAuto: "Facing: take `above` from what was glued in before it.",
-  margin: "Facing: how far beyond the box around its shapes the area reaches.",
-  marginAuto: "Facing: take the margin from the inlays its shapes belong to.",
+  aboveAuto: "Facing: take `above` from what was glued in before it. On the page: Start on the wood left above the surface.",
+  margin: "Facing: how far beyond the box around its shapes the area reaches. On the page: Face beyond the shapes.",
+  marginAuto: "Facing: take the margin from the inlays its shapes belong to. On the page: Same as the inlay's plug blank.",
   stop:
     'Facing: where the tool stops at the edge of the area. "inside": its edge on the area\'s edge, so nothing beyond the area is cut and the corners are left round to its radius; an area it does not fit in is refused by the build. "edge" (default): its centre on the edge, so the area is flat to its corners and the tool cuts its radius beyond it. "past": its centre stopPast mm beyond the edge, cutting that and its radius beyond.',
   stopPast:
     'Facing with stop "past": how far past the edge of the area the tool\'s centre goes, mm, more than 0 and at most 50. 1 when stop is "past" without a distance above 0. With stop "past" only: given with another stop it is refused, and it is dropped when stop leaves "past".',
   width:
-    "Chamfer: width of the bevel seen from above. A corner-rounding bit cuts its own radius.",
+    "Chamfer: width of the bevel seen from above. A corner-rounding bit cuts its own radius. On the page: Bevel width.",
   tipClearance:
     "Chamfer: how far a V-bit's tip is kept beyond the edge. Default 0.2.",
   depthOf:

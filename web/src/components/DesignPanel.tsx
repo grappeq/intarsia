@@ -91,6 +91,7 @@ import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, FACING_STOP_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
 import { GenerateBar, Results, useOutput } from "./OutputPanel";
 import { rampLine } from "../state/ramp";
+import { FIELD, insertMarginField, SAME_AS_PLUG_BLANK, START_ON_WOOD_LEFT } from "./fieldLabels";
 import { CutOutFields, EntryFields, HeightFields, TabFields } from "./SetupFields";
 import { ExportList } from "./Export";
 import { ProgressLine } from "./Progress";
@@ -753,7 +754,7 @@ function OpEditor({ step }: { step: Step }) {
               )}
               {inlay.type === "chamfer" && resolveTool(inlay.toolId, tools, project)?.kind === "v_bit" && (
                 <NumberField
-                  label="Tip clearance"
+                  {...FIELD.tipClearance}
                   unit="mm"
                   min={0}
                   max={MAX_TIP_CLEARANCE}
@@ -852,7 +853,7 @@ function OpEditor({ step }: { step: Step }) {
                 {inlay.type === "contour" && <TabFields setup={setup} onChange={setSetup} />}
                 <div className="row setup-row">
                   <NumberField
-                    label="Cut past the bottom"
+                    {...FIELD.throughCut}
                     unit="mm"
                     min={SETUP_LIMITS.throughCut[0]}
                     max={SETUP_LIMITS.throughCut[1]}
@@ -1068,8 +1069,8 @@ function HandEditor({ step }: { step: Step }) {
                   onChange={(v) => v !== undefined && dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: { ...task, leave: v } }) })}
                   hint={
                     inlay && isInlay(inlay.task) && (inlay.task.startDepth ?? 0) > 0
-                      ? `At most what the saw can leave: the inlay's saw gap less the ${fmt(inlay.task.startDepth ?? 0)} mm its pocket lies down, ${fmt(sawRoom(inlay.task))} mm.`
-                      : "At most what the saw can leave: the inlay's saw gap."
+                      ? `At most what the saw can leave: the inlay's gap for the saw less the ${fmt(inlay.task.startDepth ?? 0)} mm its pocket lies down, ${fmt(sawRoom(inlay.task))} mm.`
+                      : "At most what the saw can leave: the inlay's gap for the saw."
                   }
                 />
               </div>
@@ -1155,7 +1156,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
             onChange(e.target.checked ? { aboveAuto: true, startDepth: undefined } : { aboveAuto: undefined, ...byHandFacing(height ?? inlay.above, inlay.depth) })
           }
         />
-        Take the start from the wood the list leaves above the surface
+        {START_ON_WOOD_LEFT}
       </label>
       <div className="row">
         <NumberField
@@ -1170,7 +1171,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
         />
         {/* The cut cannot end above where it starts. */}
         <NumberField label="Depth below the surface" unit="mm" min={facingDepthMin(listed, height, start, above)} value={inlay.depth} onChange={(v) => v !== undefined && onChange({ depth: v })} help="facingDepth" onFocusChange={mark("depth")} />
-        {!whole && <NumberField label="Margin" unit="mm" min={0} value={margin} disabled={follows} onChange={(v) => v !== undefined && onChange({ margin: v })} onFocusChange={mark("margin")} />}
+        {!whole && <NumberField {...FIELD.facingMargin} unit="mm" min={0} value={margin} disabled={follows} onChange={(v) => v !== undefined && onChange({ margin: v })} onFocusChange={mark("margin")} />}
       </div>
       {start > 0 && (listed || inlay.above > 0) ? (
         // Only a file written elsewhere has both: typing the start, or ticking the box, keeps one.
@@ -1186,7 +1187,7 @@ function FacingFields({ step, inlay, onChange }: { step: Step; inlay: FacingOp; 
             // By hand, the field starts from what the inlay gave.
             onChange={(e) => onChange(e.target.checked ? { marginAuto: true } : { marginAuto: undefined, margin: fromInlay })}
           />
-          Take the margin from the inlay's plug
+          {SAME_AS_PLUG_BLANK}
         </label>
       )}
       <PictureChoice label="The tool stops" value={stop} onChange={setStop} options={facingStops(whole).map((option) => ({ ...option, picture: FACING_STOP_PICTURES[option.value] }))} />
@@ -1348,7 +1349,7 @@ function DrillFields({ step, inlay, onChange }: { step: Step; inlay: DrillOp; on
       </div>
       {inlay.depth !== null && tool?.kind !== "flat_end" && (
         <PictureChoice
-          label="The depth is that of"
+          label="Depth measured to"
           value={fullWidth ? "full_width" : "point"}
           onChange={(of: "point" | "full_width") => onChange({ depthOf: of === "full_width" ? "full_width" : undefined })}
           options={[
@@ -1543,9 +1544,9 @@ function ChamferFields({ step, inlay, onChange }: { step: Step; inlay: ChamferOp
       <div className="row">
         {bit?.kind !== "corner_round" && (
           <>
-            <NumberField label="Width" unit="mm" min={0.01} value={inlay.width} onChange={(v) => v !== undefined && onChange({ width: v })} onFocusChange={mark("width")} />
+            <NumberField {...FIELD.bevelWidth} unit="mm" min={0.01} value={inlay.width} onChange={(v) => v !== undefined && onChange({ width: v })} onFocusChange={mark("width")} />
             <NumberField
-              label="Tip clearance"
+              {...FIELD.tipClearance}
               unit="mm"
               min={0}
               max={MAX_TIP_CLEARANCE}
@@ -1571,9 +1572,9 @@ function ChamferFields({ step, inlay, onChange }: { step: Step; inlay: ChamferOp
 /** The numbers of a V-carve inlay that are seldom changed: closed until asked for, and marked when one is not the usual. */
 function FinerPoints({ inlay, onChange }: { inlay: VcarveInlay; onChange: (change: Partial<VcarveInlay>) => void }) {
   const fields = [
-    { key: "floorRidge", label: "Ridges on the floor, at most" },
-    { key: "reliefKeep", label: "Relief stays below the face by" },
-    { key: "trimDepth", label: "Fit check judges the face at" },
+    { key: "floorRidge", label: FIELD.floorRidge.label },
+    { key: "reliefKeep", label: FIELD.reliefKeep.label },
+    { key: "trimDepth", label: FIELD.trimDepth.label },
   ] as const;
   const changed = fields.some((f) => inlay[f.key] !== undefined);
   return (
@@ -1671,23 +1672,17 @@ function StepEditor({ step }: { step: InlayStep }) {
           <InlayDiagram inlay={inlay} halfAngle={halfAngle} hot={hot} short={short !== null} />
           {inlay.type === "vcarve" ? (
             <div className="row">
-              <NumberField label="Engagement" unit="mm" min={0.01} value={inlay.engagementDepth} onChange={(v) => v !== undefined && setInlay({ engagementDepth: v })} onFocusChange={mark("engagement")} />
-              <NumberField label="Glue gap" unit="mm" min={0} value={inlay.glueGap} onChange={(v) => v !== undefined && setInlay({ glueGap: v })} onFocusChange={mark("glue")} />
-              <NumberField label="Saw gap" unit="mm" min={0.01} value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
+              <NumberField {...FIELD.engagement} unit="mm" min={0.01} value={inlay.engagementDepth} onChange={(v) => v !== undefined && setInlay({ engagementDepth: v })} onFocusChange={mark("engagement")} />
+              <NumberField {...FIELD.glueGap} unit="mm" min={0} value={inlay.glueGap} onChange={(v) => v !== undefined && setInlay({ glueGap: v })} onFocusChange={mark("glue")} />
+              <NumberField {...FIELD.sawGap} unit="mm" min={0.01} value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
             </div>
           ) : (
             <>
               <div className="row">
                 <NumberField label="Pocket depth" unit="mm" min={0.01} value={inlay.pocketDepth} onChange={(v) => v !== undefined && setInlay({ pocketDepth: v })} onFocusChange={mark("pocket")} />
-                <NumberField label={inlay.insertStyle === "backer" ? "Plug board" : "Insert thickness"} unit="mm" min={0.01} value={inlay.insertThickness} onChange={(v) => v !== undefined && setInlay({ insertThickness: v })} onFocusChange={mark("insert")} />
-                <NumberField label="Fit allowance" unit="mm" min={0} value={inlay.allowance} onChange={(v) => v !== undefined && setInlay({ allowance: v })} />
+                <NumberField {...(inlay.insertStyle === "backer" ? FIELD.plugBoard : FIELD.insertThickness)} unit="mm" min={0.01} value={inlay.insertThickness} onChange={(v) => v !== undefined && setInlay({ insertThickness: v })} onFocusChange={mark("insert")} />
+                <NumberField {...FIELD.allowance} unit="mm" min={0} value={inlay.allowance} onChange={(v) => v !== undefined && setInlay({ allowance: v })} />
               </div>
-              <p className="hint">
-                The allowance is the gap all round: half comes off the insert, half is added to the pocket.{" "}
-                {inlay.insertStyle === "backer"
-                  ? "The plug board must be thicker than the pocket depth plus the saw gap, so that a backer is left."
-                  : "The insert is cut right through a board of the thickness given."}
-              </p>
             </>
           )}
           {short && (
@@ -1699,12 +1694,12 @@ function StepEditor({ step }: { step: InlayStep }) {
               </span>
               {short.sawGap !== null && (
                 <button type="button" onClick={() => setInlay({ sawGap: short.sawGap! })}>
-                  Set saw gap to {fmt(short.sawGap)}
+                  Set the gap for the saw to {fmt(short.sawGap)}
                 </button>
               )}
               {reaches && (
                 <button type="button" onClick={() => setInlay(inlay.type === "flat" ? { insertThickness: short.board } : { plugThickness: short.board })}>
-                  Set {inlay.type === "flat" ? "plug board" : "thickness"} to {fmt(short.board)}
+                  Set {inlay.type === "flat" ? "plug board thickness" : "blank thickness"} to {fmt(short.board)}
                 </button>
               )}
             </p>
@@ -1792,8 +1787,8 @@ function StepEditor({ step }: { step: InlayStep }) {
             <summary>{inlay.type === "vcarve" ? "Plug blank and cut-out" : "Insert: pieces or plug, board, cut-out"}</summary>
             {inlay.type === "vcarve" ? (
               <div className="row">
-                <NumberField label="Thickness" unit="mm" min={0.01} value={inlay.plugThickness} onChange={(v) => v !== undefined && setInlay({ plugThickness: v })} onFocusChange={mark("insert")} />
-                <NumberField label="Margin" unit="mm" min={0.01} value={inlay.plugMargin} onChange={(v) => v !== undefined && setInlay({ plugMargin: v })} />
+                <NumberField {...FIELD.plugThickness} unit="mm" min={0.01} value={inlay.plugThickness} onChange={(v) => v !== undefined && setInlay({ plugThickness: v })} onFocusChange={mark("insert")} />
+                <NumberField {...FIELD.blankMargin} unit="mm" min={0.01} value={inlay.plugMargin} onChange={(v) => v !== undefined && setInlay({ plugMargin: v })} />
               </div>
             ) : (
               <>
@@ -1818,9 +1813,9 @@ function StepEditor({ step }: { step: InlayStep }) {
                   </span>
                 </label>
                 <div className="row">
-                  <NumberField label="Margin" unit="mm" min={0.01} value={inlay.insertMargin} onChange={(v) => v !== undefined && setInlay({ insertMargin: v })} />
+                  <NumberField {...insertMarginField(inlay.insertStyle)} unit="mm" min={0.01} value={inlay.insertMargin} onChange={(v) => v !== undefined && setInlay({ insertMargin: v })} />
                   {inlay.insertStyle === "backer" && (
-                    <NumberField label="Saw gap" unit="mm" min={0} value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
+                    <NumberField {...FIELD.sawGap} unit="mm" min={0} value={inlay.sawGap} onChange={(v) => v !== undefined && setInlay({ sawGap: v })} onFocusChange={mark("saw")} />
                   )}
                 </div>
               </>
@@ -1850,8 +1845,8 @@ function StepEditor({ step }: { step: InlayStep }) {
                     {plug
                       ? inlay.cutOut
                         ? "The whole plug is cut out as one piece, round the edge of its blank, after it is carved."
-                        : "The file carves the plug into a blank cut to size beforehand: the shapes' outer size plus the margin on every side."
-                      : "The insert board is the shapes' outer size plus the margin on every side."}{" "}
+                        : "The file carves the plug into a blank cut to size beforehand: the shapes' outer size plus that much on every side."
+                      : "The insert board is the shapes' outer size plus that much on every side."}{" "}
                     {!inlay.tabs && (!plug || inlay.cutOut) ? "Without tabs it comes loose on the last pass: hold it down with tape." : ""}
                   </p>
                 </>

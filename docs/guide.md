@@ -263,7 +263,7 @@ by name, such as oak or acrylic, then give your tools cutting settings for it. A
 can be renamed at any time, and deleted (the × at the right) once no cutting settings,
 tool or part of the open project uses it. Materials that came with an imported tool list
 are here too, with the materials of the Makera apps they are tied to. For a material of
-your own, "Suggestions as" says which known material it cuts like, so that a tool's sheet
+your own, "Suggest feeds as for" says which known material it cuts like, so that a tool's sheet
 can suggest starting values for it and place its rows.
 
 The app's toolpaths have only been proven in wood. A part in any other material builds
@@ -272,7 +272,7 @@ with a warning that says so: check its simulation with care and cut a test piece
 **Profiles**: a profile names one kind of toolpath, such as a finishing pass or a slot, so
 that a tool can keep a further cutting row tuned for it beside its plain one. You need
 none to cut. The page adds, renames and deletes them; deleting one also deletes its rows
-from your tools, after asking. "Suggestions start at" and the four marks under "Cut"
+from your tools, after asking. "Suggested feeds start at" and the four marks under "Cut"
 (ramped, lubricated, full width, adaptive) only say where the suggestion on a tool's
 sheet begins for the profile's rows. A profile marked **Adaptive** is for other CAM
 programs: this app has no such toolpath and does not cut with its rows. A profile's name
@@ -579,9 +579,9 @@ colours. Colours change nothing in the files.
 The pocket and the plug both have sloped walls cut with a V-bit, so corners stay sharp.
 The plug is glued in face down and its backer is sawn off.
 
-- **Engagement**: how deep the plug goes into the pocket.
+- **Plug goes in by**: how deep the plug goes into the pocket.
 - **Glue gap**: space left under the plug.
-- **Saw gap**: space between the board's surface and the plug's backer, for the saw.
+- **Gap for the saw**: space between the board's surface and the plug's backer, for the saw.
 - **Start depth**: for a pocket cut into a surface below the stock's, such as the floor of
   an earlier pocket or facing. The pocket is cut as it would be at the top, that much
   lower; the plug is cut as before. The wood above must be gone over the plug's blank,
@@ -590,11 +590,11 @@ The plug is glued in face down and its backer is sawn off.
 - **End mills for the flat floor**: optional. They clear the flat floor before the V-bit,
   which is much quicker than the V-bit alone.
 
-Parts of the design too narrow for the plug to reach the engagement depth are marked red
+Parts of the design too narrow for the plug to reach the depth the plug goes in by are marked red
 on the drawing after generating.
 
 **Relieve the plug's narrow ridges and corner edges** is ticked for a new inlay. Where a
-shape is narrower than the V-bit is wide at the engagement depth, the plug has a ridge that
+shape is narrower than the V-bit is wide at the depth the plug goes in by, the plug has a ridge that
 comes to a point and fills the pocket's groove to the bottom. The same happens along the
 edge that runs into every corner. There is no room for glue under such a point, and a bit
 with a tip flat cuts the groove a little shallower than the point is high, so the point
@@ -610,9 +610,9 @@ one is not the usual:
 - *Ridges on the floor, at most* (0.1 mm): on a flat floor only the V-bit's tip cuts, so
   its passes are put close enough to leave ridges no higher than this, whatever stepover
   its cutting settings give. The file says when it does. Lower is smoother and slower.
-- *Relief stays below the face by* (0.5 mm): how close to the finished face a relief cut
+- *Keep relief below the face by* (0.5 mm): how close to the finished face a relief cut
   may come.
-- *Fit check judges the face at* (0.1 mm): how far below the surface the fit check looks
+- *Sanded off after glue-up* (0.1 mm): how far below the surface the fit check looks
   for gaps, which is about what sanding takes off once the plug is in.
 
 ### Flat inlay
@@ -627,8 +627,8 @@ through the board. What it leaves in the inward corners further down stands abov
 surface. "Sharp corners: extra depth" in the clearances (0.5 mm) sets how much
 deeper than the pocket the shorter end mills go.
 
-- **Pocket depth** and **fit allowance**. The allowance is the gap all round: half comes
-  off the insert and half is added to the pocket.
+- **Pocket depth** and **gap all round**: half of it comes off the insert and half is
+  added to the pocket.
 - **Start depth**, as for a V-carve inlay: the pocket cut into a lower surface. The wood
   above must be gone over the plug's blank, or over loose inserts. Where a tool of loose
   inserts would come down past the drawing, as into an inside corner rounded off for the
@@ -650,7 +650,7 @@ tool. A tool that fits nowhere, or has nothing left to cut, is left out of the f
 ### Cutting the plug out
 
 A V-carve plug, or a flat inlay's plug, is carved into a blank the size of the shapes plus
-the margin. Under "Plug blank and cut-out" you can instead have the file cut the plug out
+the blank beyond the shapes. Under "Plug blank and cut-out" you can instead have the file cut the plug out
 of a larger board as its last step, as one piece, with or without tabs. The file then says
 how large the board must be.
 
@@ -658,7 +658,7 @@ how large the board must be.
 - Without tabs it comes loose on the last pass: hold it down with tape.
 - Either way the cut goes 0.2 mm past the bottom of the board. Put a spoilboard under it.
 - The end mills clear the floor out over the plug's edge, into the border, which is waste.
-  So a margin narrower than an end mill is still cleared by it and not left to a smaller
+  So a blank beyond the shapes narrower than an end mill is still cleared by it and not left to a smaller
   tool or the V-bit, and no thin wall of wood is left standing along the edge. The board
   the file asks for allows for this.
 - **End mill for the cut-out**: left alone, the largest of the inlay's end mills that
@@ -686,7 +686,7 @@ defaults" returns to them. The app's own values are in brackets.
   it is about to cut, at this slope, and back and forth where the path is too short. Set 0
   to plunge straight down. V-bits, corner-rounding bits and drillings are not affected: they
   plunge, or start in the air.
-  **By material** (on by default) lets each file ramp at the angle of the material it cuts:
+  **Ramp angle by material** (on by default) lets each file ramp at the angle of the material it cuts:
   metals want a shallow angle, wood a steeper one. Set a material's angle under Settings,
   Materials. Each material the app knows by name has a built-in angle, shown greyed until you
   type one: wood, epoxy tooling and plastic 5°, Bakelite 4°, circuit board, carbon fibre and
@@ -801,7 +801,7 @@ what is picked, and a drag moves the view.
   and the tip from the surface.
 
   The *depth* is that of the drill's point, so the hole is full width a little less deep;
-  the picture says how deep. "The depth is that of" changes that to *the full width*: the
+  the picture says how deep. "Depth measured to" changes that to *the full width*: the
   hole is then as wide as the drill down to the depth, as a pin or a screw needs, and the
   point goes on below by its own length. An end mill has no point, and no such choice.
 
@@ -827,12 +827,12 @@ what is picked, and a drag moves the view.
   inside contour with an end mill.
 - **Facing**: mills an area flat with an end mill. Without shapes that is the whole stock,
   and the tool runs out over every edge. With shapes it is the rectangle around them plus
-  a margin. Give a *depth below the surface* to flatten the stock, and *start above the
+  the *Face beyond the shapes*. Give a *depth below the surface* to flatten the stock, and *start above the
   surface* to remove what stands on it, such as a glued-in plug. With a start above the
   surface, the depth may be less than 0: the cut then ends that far above the surface. A
   start under 0 begins the facing below the surface instead, for one in the floor of
   another: nothing is cut above it, and the wood there must be gone over the area. The
-  panel draws it in section: where the cut starts, what comes off, and the margin. The tool goes side to side in straight passes;
+  panel draws it in section: where the cut starts, what comes off, and what it reaches beyond the shapes. The tool goes side to side in straight passes;
   "The passes run" chooses along the longer side of the area (the fewest turns), left and
   right along X, or to and from the front along Y, which matters for the look of a faced
   surface in wood. "The tool's path" can make it go in rings instead.
@@ -970,10 +970,10 @@ later. Nothing is left on the outline or the ways through: they go to the part's
 and the build says so in a note when a step asks for wood and has such shapes. To leave
 wood there, draw a shape with its own depth.
 A chamfer leaves nothing, and has no such field. A pocket on the outline has a
-**Margin**, 6 mm unless you change it: a ring that wide round the outline is cleared too,
+**Clear round the part**, 6 mm unless you change it: a ring that wide round the outline is cleared too,
 down to the part's lowest level open to the side, so that the tool runs on past the open
-edges into the waste. With some levels picked, the ring is cleared only within the
-margin of where a picked level runs out to the outline, down to the deepest such level;
+edges into the waste. With some levels picked, the ring is cleared only within that
+far of where a picked level runs out to the outline, down to the deepest such level;
 there is none where no picked level runs out to it. Make it at least the tool's radius, or the file says the tool
 leaves wood where the open edges meet the walls. 0 keeps the tool within the outline, as
 where another part or a clamp lies beside it. The pocket keeps off the other parts, and the ring
@@ -990,7 +990,7 @@ drilling.
 A project from before, whose pockets held the part's areas, opens with each such pocket on
 the whole outline. A pocket that held only some levels, say only a counterbore, then
 clears every level above the part, and a second such pocket on the same part, after it,
-finds nothing left to cut. Its margin is as far as its own open areas ran into the waste,
+finds nothing left to cut. Its *Clear round the part* is as far as its own open areas ran into the waste,
 or 0 where it held none open.
 
 A project from before levels could be picked takes them as the whole part until the
@@ -1062,7 +1062,7 @@ facing will take off. Its **Add** adds a facing to the list as an operation of i
 inlay's name, over the inlay's shapes and in its wood, and opens it. It goes in after the
 inlay's glue-up when the list has one, else at the end:
 
-- *Take the start from the wood the list leaves above the surface* is ticked. The height the cut starts at
+- *Start on the wood left above the surface* is ticked. The height the cut starts at
   is then how far the plug stands above the stock by the inlay's own numbers, as long as
   the inlay's glue-up is above the facing in the list; it follows when the inlay changes.
   That is the number the panel shows. The facing's files, its own and its part of a file
@@ -1072,8 +1072,8 @@ inlay's glue-up when the list has one, else at the end:
   saw left.
 - *Depth below the surface* is 0, so the cut ends flush with the stock. A depth under 0
   stops that far above the surface: -0.2 leaves the plug 0.2 mm proud, to sand flush.
-- *Take the margin from the inlay's plug* is ticked: the margin is the plug's own, so that
-  the area is the plug's blank, and stays so when the inlay's margin is changed. Untick
+- *Same as the inlay's plug blank* is ticked: the *Face beyond the shapes* is the plug's own, so that
+  the area is the plug's blank, and stays so when the inlay's *Blank beyond the shapes* is changed. Untick
   it to type another.
 
 Choose its end mill and generate its file like any other operation's; run it once the
@@ -1108,7 +1108,7 @@ inlay deletes its glue-up with it.
 that has its glue-up in the list; it asks which plug in the same way, and the inlay's
 panel offers it too. It goes in after the
 glue-up. Its one number is how far above the surface the saw leaves the plug standing,
-which starts at the inlay's saw gap: the most the saw can leave. From that step on the
+which starts at the inlay's gap for the saw: the most the saw can leave. From that step on the
 backer is gone, with all of the blank around the shapes, and the plug stands that high.
 
 A glue-up is also where the machine stops, so no file goes across one: what is cut before
@@ -1301,7 +1301,7 @@ lines up to the first one that changed are taken as they came out, so a change n
 end of the list is quick, and one at its top does everything anew.
 
 Glued-in wood is drawn as a body of its own, underside included: a backer stands off the
-stock by the saw gap, and the stock shows under its edge. Apart from where a facing starts, the cuts are
+stock by the gap for the saw, and the stock shows under its edge. Apart from where a facing starts, the cuts are
 the ones the lines make on their own: nothing else is recalculated for the wood that is
 on the stock.
 
@@ -1351,7 +1351,7 @@ Tick **Show dimensions**, above the 3D view, to measure the part. All numbers ar
   zeroed: at the point you chose, on the board's top face, or on its underside when Z0 is on
   the bed.
 - On the surface: the extent of the shapes and what is left around them. On a plug that is
-  its margin; on the base board, the distance to each edge.
+  the blank beyond the shapes; on the base board, the distance to each edge.
 - A plug cut out of a larger board also shows its own size, the border of board left
   around it and the width of the cut that frees it.
 - Point at the board to read the position under the cursor and the depth of the simulated

@@ -3,6 +3,7 @@
 
 import type { Setup } from "../core/types";
 import { SETUP_LIMITS } from "../state/model";
+import { FIELD } from "./fieldLabels";
 import { HelpTip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 
@@ -67,7 +68,7 @@ export function EntryFields({ setup, onChange, finish = true, ramps }: Props & {
     <>
       <div className="row setup-row">
         <NumberField
-          label={setup.rampByMaterial ? "Ramp angle, others" : "Ramp angle"}
+          label={setup.rampByMaterial ? "Ramp angle, other materials" : "Ramp angle"}
           unit="°"
           min={SETUP_LIMITS.rampAngle[0]}
           max={SETUP_LIMITS.rampAngle[1]}
@@ -90,7 +91,7 @@ export function EntryFields({ setup, onChange, finish = true, ramps }: Props & {
       <div className="check-row">
         <label className="check">
           <input type="checkbox" checked={setup.rampByMaterial} onChange={(e) => onChange({ rampByMaterial: e.target.checked })} />
-          By material
+          Ramp angle by material
         </label>
         <HelpTip topic="rampByMaterial" />
       </div>
@@ -104,7 +105,7 @@ export function CutOutFields({ setup, onChange, fitted = false }: Props & { fitt
   return (
     <div className="row setup-row">
       <NumberField
-        label="Cut past the bottom"
+        {...FIELD.throughCut}
         unit="mm"
         min={SETUP_LIMITS.throughCut[0]}
         max={SETUP_LIMITS.throughCut[1]}
@@ -113,7 +114,7 @@ export function CutOutFields({ setup, onChange, fitted = false }: Props & { fitt
         
       />
       <NumberField
-        label="Board around a cut-out plug"
+        {...FIELD.cutOutBorder}
         unit="mm"
         min={SETUP_LIMITS.cutOutBorder[0]}
         max={SETUP_LIMITS.cutOutBorder[1]}

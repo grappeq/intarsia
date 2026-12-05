@@ -80,7 +80,7 @@ export function ProfilesPage() {
                   <th>Name</th>
                   <th>Note</th>
                   <th>
-                    Suggestions start at <HelpTip topic="profileStart" />
+                    Suggested feeds start at <HelpTip topic="profileStart" />
                   </th>
                   <th>
                     Cut <HelpTip topic="profileCut" />

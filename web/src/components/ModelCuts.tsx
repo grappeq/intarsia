@@ -15,6 +15,7 @@ import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, 
 import { ToolIcon } from "./icons";
 import { fmt } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
+import { FIELD } from "./fieldLabels";
 import { HelpTip } from "./HelpTip";
 import { NumberField } from "./NumberField";
 
@@ -214,7 +215,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           )}
           {open && (
             <NumberField
-              label="Margin"
+              label={FIELD.clearRound.label}
               unit="mm"
               min={0}
               max={MOST_MARGIN}

@@ -1082,17 +1082,58 @@ input[aria-invalid="true"] {
   stroke: var(--accent);
   stroke-width: 1;
 }
-.help-tabs {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 6;
+.help-wood.rest {
+  fill-opacity: 0.45;
 }
-.help-slot {
+.help-cut {
   fill: none;
   stroke: #3d2812;
-  stroke-width: 6.5;
-  stroke-dasharray: 21 4;
-  stroke-dashoffset: -2;
+  stroke-width: 3;
+}
+.help-cut.wide {
+  stroke-width: 6;
+}
+.help-bridge {
+  fill: none;
+  stroke: var(--maple);
+  stroke-width: 7;
+}
+.help-box {
+  fill: none;
+  stroke: #3d2812;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.help-cleared {
+  fill: var(--accent);
+  fill-opacity: 0.14;
+}
+.help-cleared.strong {
+  fill-opacity: 0.3;
+}
+/* On wood, which keeps its colour in the dark theme: the accent of the light one. */
+.help-dim.on-wood,
+.help-path.on-wood,
+.help-level.hot.on-wood {
+  stroke: #2447b8;
+}
+.help-floor {
+  fill: #c39d68;
+  stroke: #8a6a3c;
+  stroke-width: 1;
+}
+.help-level.hot {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+.help-flute {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+.help-pictures {
+  display: grid;
+  gap: 6px;
 }
 .help-glue {
   fill: var(--accent);

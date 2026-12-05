@@ -20,6 +20,51 @@ function Frame(props: { children: ReactNode }) {
   );
 }
 
+/** A measure between two heights at `x`: a line with a tick at each end, and its name beside it, level with its middle. `onWood` where it lies on wood, which is as light in the dark theme as in the light one. */
+function Rise(props: { x: number; from: number; to: number; label?: string; left?: boolean; onWood?: boolean }) {
+  const { x, from, to } = props;
+  return (
+    <>
+      <path className={`help-dim${props.onWood ? " on-wood" : ""}`} d={`M${x - 3} ${from}H${x + 3}M${x} ${from}V${to}M${x - 3} ${to}H${x + 3}`} />
+      {props.label && (
+        <text className={`help-text${props.onWood ? " on-wood" : ""}`} x={props.left ? x - 7 : x + 7} y={(from + to) / 2} textAnchor={props.left ? "end" : "start"} dominantBaseline="central">
+          {props.label}
+        </text>
+      )}
+    </>
+  );
+}
+
+/** A measure between two places at `y`: a line with a tick at each end, and its name over its middle, under it, or to its right. */
+function Span(props: { y: number; from: number; to: number; label?: string; place?: "above" | "below" | "right"; onWood?: boolean }) {
+  const { y, from, to, place = "above" } = props;
+  const at =
+    place === "right"
+      ? ({ x: to + 7, y, dominantBaseline: "central" } as const)
+      : place === "below"
+        ? ({ x: (from + to) / 2, y: y + 7, textAnchor: "middle", dominantBaseline: "hanging" } as const)
+        : ({ x: (from + to) / 2, y: y - 7, textAnchor: "middle" } as const);
+  return (
+    <>
+      <path className={`help-dim${props.onWood ? " on-wood" : ""}`} d={`M${from} ${y - 3}V${y + 3}M${from} ${y}H${to}M${to} ${y - 3}V${y + 3}`} />
+      {props.label && (
+        <text className={`help-text${props.onWood ? " on-wood" : ""}`} {...at}>
+          {props.label}
+        </text>
+      )}
+    </>
+  );
+}
+
+/** Words in a picture, centred on a point. */
+function Word(props: { x: number; y: number; children: string; onWood?: boolean; anchor?: "start" | "middle" | "end" }) {
+  return (
+    <text className={`help-text${props.onWood ? " on-wood" : ""}`} x={props.x} y={props.y} textAnchor={props.anchor ?? "middle"} dominantBaseline="central">
+      {props.children}
+    </text>
+  );
+}
+
 /** From the side: the tool rises to the travel height, crosses over a clamp, and comes down. */
 const TRAVEL = (
   <Frame>
@@ -97,15 +142,151 @@ const SHARP = (
   </Frame>
 );
 
-/** From above: the cut round a part, with bridges of wood left across it. */
+/** The tabs' three numbers: from above, a cut round a part with bridges across it, one's width and the spacing of two; from the side, the bridge left at the bottom of the cut, and its thickness. */
 const TABS = (
+  <span className="help-pictures">
+    <Frame>
+      <rect className="help-wood" x="0" y="0" width="160" height="90" />
+      <rect className="help-cut wide" x="20" y="26" width="120" height="50" rx="8" />
+      <path className="help-bridge" d="M50 26H60M100 26H110M50 76H60M100 76H110" />
+      <Span y={13} from={50} to={60} label="width" place="right" onWood />
+      <Span y={42} from={55} to={105} label="spacing" place="below" onWood />
+      <Word x={80} y={66} onWood>
+        from above
+      </Word>
+    </Frame>
+    <Frame>
+      <path className="help-wood" d="M0 30H68V58H92V30H160V70H0Z" />
+      <rect className="help-steel" x="68" y="0" width="24" height="58" />
+      <Rise x={101} from={58} to={70} label="thickness" onWood />
+      <Word x={6} y={81} anchor="start">
+        from the side
+      </Word>
+    </Frame>
+  </span>
+);
+
+/**
+ * From above, what lies beyond an inlay's shapes: the blank they are carved
+ * into or the board they are cut from, that far beyond their box on every
+ * side; or, for a plug cut out of a larger board, the board left beyond the cut.
+ */
+function beyond(which: "blank" | "board" | "border") {
+  if (which === "border")
+    return (
+      <Frame>
+        <rect className="help-wood" x="2" y="2" width="156" height="86" />
+        <rect className="help-cut" x="24" y="24" width="112" height="42" rx="2" />
+        <circle className="help-plug" cx="64" cy="47" r="10" />
+        <rect className="help-plug" x="84" y="37" width="30" height="20" rx="3" />
+        <Span y={45} from={138} to={158} onWood />
+        <Rise x={80} from={68} to={88} onWood />
+        <Word x={8} y={11} anchor="start" onWood>
+          board
+        </Word>
+        <Word x={30} y={32} anchor="start" onWood>
+          plug
+        </Word>
+      </Frame>
+    );
+  return (
+    <Frame>
+      <rect className="help-wood" x="21" y="8" width="117" height="74" />
+      <rect className="help-box" x="43" y="30" width="73" height="30" />
+      <circle className="help-plug" cx="58" cy="45" r="15" />
+      <rect className="help-plug" x="86" y="32" width="30" height="26" rx="4" />
+      <Span y={45} from={116} to={138} onWood />
+      <Rise x={79.5} from={60} to={82} onWood />
+      <Word x={26} y={16} anchor="start" onWood>
+        {which}
+      </Word>
+    </Frame>
+  );
+}
+
+/** In section, a part inside its stock: the wood above it shaded, and one pocket measured from its own top to its own floor. */
+const PART_DEPTHS = (
+  <Frame>
+    <path className="help-cleared" d="M16 12H144V64H122V38H98V54H46V26H16Z" />
+    <path className="help-wood" d="M16 80V26H46V54H98V38H122V64H144V80Z" />
+    <rect className="help-level" x="16" y="12" width="128" height="68" />
+    <Rise x={82} from={26} to={54} label="depth" left />
+    <Word x={72} y={68} onWood>
+      the part
+    </Word>
+    <Word x={20} y={19} anchor="start">
+      stock
+    </Word>
+  </Frame>
+);
+
+/** In section, a part standing in its stock with a ring cleared beside it, the tool in the ring and the ring's width measured. */
+const CLEAR_ROUND = (
+  <Frame>
+    <path className="help-wood rest" d="M0 26H34V62H126V26H160V84H0Z" />
+    <path className="help-wood" d="M54 26H106V84H54Z" />
+    <rect className="help-steel" x="108" y="0" width="16" height="62" />
+    <Span y={16} from={34} to={54} label="this far" />
+    <Word x={80} y={56} onWood>
+      the part
+    </Word>
+  </Frame>
+);
+
+/**
+ * In section, a V-carved plug in its pocket, relieved at its point: the face
+ * as it is judged, a little below the surface where sanding takes it, or the
+ * line the relief stays below.
+ */
+function face(which: "sanded" | "relief") {
+  const y = which === "sanded" ? 41 : 58;
+  return (
+    <Frame>
+      <path className="help-wood" d="M4 34H48L80 84L112 34H156V90H4Z" />
+      <path className="help-plug" d="M18 8H142V28H116L89 70H71L44 28H18Z" />
+      <circle className="help-glue" cx="80" cy="77" r="3" />
+      {which === "sanded" && <rect className="help-cleared strong" x="4" y="34" width="152" height="7" />}
+      <path className="help-level hot on-wood" d={`M4 ${y}H156`} />
+      <Rise x={144} from={34} to={y} onWood />
+      <Word x={10} y={which === "sanded" ? 52 : 68} anchor="start" onWood>
+        {which === "sanded" ? "sanded" : "relief"}
+      </Word>
+    </Frame>
+  );
+}
+
+/** In section, a tool one pass deep in the wood, the pass's depth measured. */
+const STEPDOWN = (
+  <Frame>
+    <path className="help-wood" d="M0 28H62V50H160V90H0Z" />
+    <rect className="help-steel" x="62" y="0" width="26" height="50" />
+    <path className="help-level" d="M88 28H160" />
+    <Rise x={99} from={28} to={50} label="stepdown" />
+  </Frame>
+);
+
+/** From above, two passes side by side in an area being cleared, the distance between them measured. */
+const STEPOVER = (
   <Frame>
     <rect className="help-wood" x="0" y="0" width="160" height="90" />
-    <rect className="help-tabs" x="25" y="20" width="110" height="50" rx="8" />
-    <rect className="help-slot" x="25" y="20" width="110" height="50" rx="8" pathLength="100" />
-    <text className="help-text on-wood" x="80" y="49" textAnchor="middle">
-      from above
-    </text>
+    <rect className="help-floor" x="14" y="22" width="132" height="46" rx="14" />
+    <path className="help-path on-wood" d="M28 36H132M28 54H116" />
+    <circle className="help-steel" cx="116" cy="54" r="13" />
+    <Rise x={40} from={36} to={54} label="stepover" onWood />
+  </Frame>
+);
+
+/** From the side, an end mill: its shank, the body below it down to the tip, and the part of the body that has flutes. */
+const SHOULDER = (
+  <Frame>
+    <rect className="help-steel" x="62" y="0" width="36" height="26" />
+    <rect className="help-steel" x="70" y="26" width="20" height="58" />
+    <path className="help-flute" d="M70 52H90M70 62L90 56M70 70L90 64M70 78L90 72M70 84L90 80" />
+    <Rise x={58} from={26} to={84} label="shoulder" left />
+    <Rise x={102} from={52} to={84} label="flutes" />
+    <Word x={105} y={13} anchor="start">
+      shank
+    </Word>
   </Frame>
 );
 
@@ -174,23 +355,19 @@ const START = (
   </Frame>
 );
 
-/** In section, a facing's start either side of the surface: on a plug standing on it, and in a floor already cut lower. */
-const FACING_START = (
+/** In section, a facing over a glued-in plug: its start measured up from the stock's surface to the plug's top, its depth down from the surface to where it ends. */
+const FACING_SPAN = (
   <Frame>
-    <path className="help-wood" d="M0 40H76V90H0Z" />
-    <rect className="help-plug" x="46" y="24" width="18" height="16" />
-    <path className="help-dim" d="M66 24H72M69 24V40M66 40H72" />
-    <path className="help-wood" d="M84 40H96V54H148V40H160V90H84Z" />
-    <path className="help-dim" d="M117 40H123M120 40V54M117 54H123" />
-    <path className="help-level" d="M0 40H160" />
-    <text className="help-text" x="2" y="36">
+    <path className="help-wood" d="M0 46H160V90H0Z" />
+    <rect className="help-cleared" x="46" y="22" width="66" height="36" />
+    <rect className="help-plug" x="56" y="22" width="40" height="24" />
+    <path className="help-level" d="M0 46H160" />
+    <path className="help-level" d="M112 22H126" />
+    <path className="help-level hot on-wood" d="M46 58H126" />
+    <Rise x={122} from={22} to={46} label="start" />
+    <Rise x={122} from={46} to={58} label="depth" onWood />
+    <text className="help-text" x="4" y="41">
       surface
-    </text>
-    <text className="help-text" x="40" y="14">
-      start 2
-    </text>
-    <text className="help-text" x="100" y="30">
-      start −1
     </text>
   </Frame>
 );
@@ -232,14 +409,14 @@ export const HELP = {
   plungeClearance: { title: "Plunge from", text: "The tool drops fast to this height above wood already cut, then goes down at the plunge feed.", picture: PLUNGE },
   rampAngle: {
     title: "Ramp angle",
-    text: "An end mill goes down into the material along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected. With By material on, this is the angle for a material that has none of its own: in a project made before the built-in angles, that includes a built-in material with none of yours.",
+    text: "An end mill goes down into the material along its path at this slope. 0 plunges straight down. V-bits and corner-rounding bits are not affected. With Ramp angle by material on, this is the angle for a material that has none of its own: in a project made before the built-in angles, that includes a built-in material with none of yours.",
     picture: RAMP,
   },
-  rampByMaterial: { title: "By material", text: "Each file ramps at the angle set for the material it cuts, under Settings, Materials. Each material has a built-in angle until you give it one: wood 5°, aluminium, brass and copper 2°, titanium 1°. Off, every file ramps at the ramp angle." },
+  rampByMaterial: { title: "Ramp angle by material", text: "Each file ramps at the angle set for the material it cuts, under Settings, Materials. Each material has a built-in angle until you give it one: wood 5°, aluminium, brass and copper 2°, titanium 1°. Off, every file ramps at the ramp angle." },
   materialRampAngle: { title: "Ramp angle", text: "How steeply an end mill goes down into this material, in degrees from level, 0 to 45. The grey number is the built-in angle: a number you type replaces it, and blank brings it back. A material of your own has none until you give it one, and then the setup's own ramp angle is used. Projects made before the built-in angles keep ramping at the setup's angle." },
   finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },
-  cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut." },
+  cutOutBorder: { title: "Board around a cut-out plug", text: "Left on every side, beyond the cut.", picture: beyond("border") },
   insertFitExtra: {
     title: "Sharp corners: extra depth",
     text: "The long end mill that cuts these inserts out leaves their inward corners too round for the pocket. The short end mills sharpen them from the face down to the pocket's depth plus this much. Further up the corners stay round, above the surface.",
@@ -251,6 +428,20 @@ export const HELP = {
     picture: TABS,
   },
 
+  // The depths, gaps and blank of an inlay, and a chamfer's bevel: named in fieldLabels.ts.
+  engagement: { title: "Plug goes in by", text: "How deep the plug goes into the pocket." },
+  glueGap: { title: "Glue gap", text: "Room left under the plug at the bottom of the pocket, for glue." },
+  sawGap: { title: "Gap for the saw", text: "Space left between the surface and the plug's backer once the plug is glued in: where the saw goes to cut the backer off." },
+  allowance: { title: "Gap all round", text: "The gap all round between insert and pocket: half comes off the insert, half is added to the pocket." },
+  plugBoard: { title: "Plug board thickness", text: "The board the plug is cut from. Thicker than the pocket depth plus the gap for the saw, so that a backer is left." },
+  insertThickness: { title: "Insert thickness", text: "The insert is cut right through a board this thick." },
+  plugThickness: { title: "Blank thickness", text: "The thickness of the blank the plug is carved into. Thicker than how far the plug goes in plus the gap for the saw, so that a backer is left." },
+  boardMargin: { title: "Board beyond the shapes", text: "The insert board is the shapes' outer size plus this much on every side.", picture: beyond("board") },
+  blankMargin: { title: "Blank beyond the shapes", text: "The blank is the shapes' outer size plus this much on every side.", picture: beyond("blank") },
+  facingMargin: { title: "Face beyond the shapes", text: "How far past the box round its shapes the facing reaches, on every side." },
+  tipClearance: { title: "Tip clearance", text: "How far out from the edge the V-bit's tip runs. More takes the bit deeper, so it cuts higher up its flutes, and needs more room beside the edge." },
+  bevelWidth: { title: "Bevel width", text: "The width of the bevel seen from above." },
+
   // A V-carve inlay.
   relief: {
     title: "Relieving the plug",
@@ -258,8 +449,8 @@ export const HELP = {
     picture: RELIEF,
   },
   floorRidge: { title: "Ridges on the floor", text: "Between the V-bit's passes on a flat floor. Lower is smoother and takes longer.", picture: RIDGES },
-  reliefKeep: { title: "Relief stays below the face", text: "Lower relieves more of a narrow ridge, and may show after sanding." },
-  trimDepth: { title: "Where the fit check judges the face", text: "Below the surface: about what you sand off once the plug is in." },
+  reliefKeep: { title: "Keep relief below the face", text: "Lower relieves more of a narrow ridge, and may show after sanding.", picture: face("relief") },
+  trimDepth: { title: "Sanded off after glue-up", text: "About what you sand off once the plug is in. The fit check judges the face this far below the surface.", picture: face("sanded") },
 
   // Other operations, and steps done by hand.
   chamferPasses: {
@@ -294,7 +485,7 @@ export const HELP = {
   facingStart: {
     title: "Start above the surface",
     text: "Where the first pass begins, measured from the stock's surface. Above 0: on wood standing on the surface, such as a glued-in plug. Under 0: below the surface, where the wood above is already gone. 0: at the surface.",
-    picture: FACING_START,
+    picture: FACING_SPAN,
   },
   inlayStart: {
     title: "Start depth",
@@ -304,26 +495,33 @@ export const HELP = {
   fromModel: {
     title: "Depths from the part",
     text: "Each shape is cut from its own top to its own floor, as the part has them: no depth to type. A Pocket on the outline clears all the wood above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, the depths go with it.",
+    picture: PART_DEPTHS,
   },
   leaveAbove: {
     title: "Leave above the floors",
     text: "Wood left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through. 0 cuts each floor as the part has it.",
   },
   margin: {
-    title: "Margin",
+    title: "Clear round the part",
     text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, or with some levels picked, beside those of them open to the side, down to the lowest, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
+    picture: CLEAR_ROUND,
   },
-  facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the wood proud." },
+  facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the wood proud.", picture: FACING_SPAN },
   facingStopPast: {
     title: "Past by",
     text: "How far past the edge of the area the tool's centre goes, more than 0 and at most 50 mm. The tool cuts this and its own radius beyond the area: with a 6 mm tool and 1 mm, 4 mm. For a clean edge all round, where the wood beyond may be cut.",
   },
   byHand: { title: "A step done by hand", text: "Its place in the list is what counts: the steps below it find the stock as this one leaves it. Drag it in the list to move it." },
 
+  // A tool's sheet.
+  stepover: { title: "Stepover", text: "How far apart the passes lie where the tool clears an area. Less cuts lighter, leaves a smoother floor and takes longer.", picture: STEPOVER },
+  stepdown: { title: "Stepdown", text: "How deep each pass goes. A deeper cut is made in several passes of this depth.", picture: STEPDOWN },
+  shoulder: { title: "Shoulder", text: "From the tip to where the body widens to the shank. Left blank, it is the flute length.", picture: SHOULDER },
+
   // Settings: the columns of the materials and profiles.
   materialKey: { title: "Key", text: "What files call the material. It never changes, also when the material is renamed." },
   materialFeedsAs: {
-    title: "Suggestions as",
+    title: "Suggest feeds as for",
     text: "Which material the feeds model takes it for, so that a tool's sheet can suggest starting values and place its rows. It changes nothing else.",
   },
   
@@ -332,7 +530,7 @@ export const HELP = {
     text: "New shapes this far outside or inside the selected ones, on the layer drawn on. The originals stay. Outwards the outline grows and holes shrink; inwards the outline shrinks and holes grow. Corners it moves away from come out round. A shape too thin for the distance inwards leaves nothing.",
     picture: OFFSET,
   },
-  profileStart: { title: "Suggestions start at", text: "The stop the suggestion on a tool's sheet begins at for this profile's rows. It changes no row and no file." },
+  profileStart: { title: "Suggested feeds start at", text: "The level the suggestion on a tool's sheet begins at for this profile's rows. It changes no row and no file." },
   profileCut: { title: "Cut", text: "How this profile's rows are cut, which shapes what is suggested for them. It changes no row and no file." },
   
 } satisfies Record<string, HelpEntry>;

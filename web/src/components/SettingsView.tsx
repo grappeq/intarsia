@@ -339,8 +339,8 @@ function DefaultsPage() {
             </Row>
           ))}
           {group.title === "Entry and finishing" && (
-            <Row label="By material" what={HELP.rampByMaterial.text}>
-              <input type="checkbox" aria-label="Ramp by material" checked={defaults.rampByMaterial} onChange={(e) => set({ rampByMaterial: e.target.checked })} />
+            <Row label="Ramp angle by material" what={HELP.rampByMaterial.text}>
+              <input type="checkbox" aria-label="Ramp angle by material" checked={defaults.rampByMaterial} onChange={(e) => set({ rampByMaterial: e.target.checked })} />
             </Row>
           )}
         </Rows>

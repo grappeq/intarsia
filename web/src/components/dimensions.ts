@@ -65,11 +65,11 @@ export function dimensionMarks(built: Built): { marks: Mark[]; outlines: Outline
   };
   if (shapes) {
     outlines.push({ rect: shapes, text: `shapes ${mm(shapes[2] - shapes[0])} × ${mm(shapes[3] - shapes[1])}`, labelInside: true });
-    // On a plug the space around the shapes is its margin; on the base board it is the distance to the edge.
+    // On a plug the space around the shapes is the blank beyond them; on the base board it is the distance to the edge.
     const [left, bottom, right, top] = [shapes[0] - frame[0], shapes[1] - frame[1], frame[2] - shapes[2], frame[3] - shapes[3]];
     // Shapes may lie over the board's edge: the distance is then how far beyond it they go, and is said so.
     const name = (signed: number) =>
-      built.part === "plug" ? (d: number) => `margin ${mm(d)}` : (d: number) => (signed < 0 ? `${mm(d)} over edge` : `${mm(d)} to edge`);
+      built.part === "plug" ? (d: number) => `blank beyond ${mm(d)}` : (d: number) => (signed < 0 ? `${mm(d)} over edge` : `${mm(d)} to edge`);
     along([frame[0], midY, 0], [shapes[0], midY, 0], name(left));
     cut();
     // A plug that is cut out has its cut measured below the shapes; the margin there is the one on the left.

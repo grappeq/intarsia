@@ -1,4 +1,5 @@
 import type { TrueInlay } from "../core/types";
+import { FIELD } from "./fieldLabels";
 import { backerOf, fmt } from "../state/model";
 
 /** The numbers the picture marks: named as the fields that set them, so that the one being typed in can be marked out. */
@@ -120,8 +121,8 @@ export function InlayDiagram({ inlay, halfAngle, hot = null, short = false }: { 
             items={[
               backerDimension(leftOver, yTop, yBacker, short),
               ...(drop > 0 ? [{ of: "start" as const, from: y0 - drop, to: y0, label: `Start depth ${fmt(start)}`, shift: 10 }] : []),
-              { of: "saw", from: yBacker, to: y0, label: `Saw gap ${fmt(inlay.sawGap)}` },
-              { of: "engagement", from: y0, to: yTip, label: `Engagement ${fmt(inlay.engagementDepth)}` },
+              { of: "saw", from: yBacker, to: y0, label: `${FIELD.sawGap.label} ${fmt(inlay.sawGap)}` },
+              { of: "engagement", from: y0, to: yTip, label: `${FIELD.engagement.label} ${fmt(inlay.engagementDepth)}` },
               { of: "glue", from: yTip, to: yFloor, label: `Glue gap ${fmt(inlay.glueGap)}` },
             ]}
           />
@@ -161,7 +162,7 @@ export function InlayDiagram({ inlay, halfAngle, hot = null, short = false }: { 
             items={[
               backerDimension(leftOver, yTop, yBacker, short),
               ...(drop > 0 ? [{ of: "start" as const, from: y0 - drop, to: y0, label: `Start depth ${fmt(start)}`, shift: 10 }] : []),
-              { of: "saw", from: yBacker, to: y0, label: `Saw gap ${fmt(inlay.sawGap)}` },
+              { of: "saw", from: yBacker, to: y0, label: `${FIELD.sawGap.label} ${fmt(inlay.sawGap)}` },
               { of: "pocket", from: y0, to: yFloor, label: `Pocket ${fmt(inlay.pocketDepth)} deep` },
             ]}
           />

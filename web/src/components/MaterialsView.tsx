@@ -91,7 +91,7 @@ export function MaterialsPage() {
                   Key <HelpTip topic="materialKey" />
                 </th>
                 <th>
-                  Suggestions as <HelpTip topic="materialFeedsAs" />
+                  Suggest feeds as for <HelpTip topic="materialFeedsAs" />
                 </th>
                 <th className="num">
                   Ramp <HelpTip topic="materialRampAngle" />

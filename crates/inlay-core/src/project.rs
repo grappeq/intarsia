@@ -1918,7 +1918,7 @@ impl FromModel {
         }
         if !(self.margin.is_finite() && (0.0..=Self::MOST_MARGIN).contains(&self.margin)) {
             return Err(format!(
-                "the margin round the part's outline must be from 0 to {} mm",
+                "clear round the part must be from 0 to {} mm",
                 Self::MOST_MARGIN
             ));
         }
@@ -2685,15 +2685,15 @@ impl Task {
                 )?;
                 check(
                     plug_margin.is_finite() && plug_margin > 0.0,
-                    "plug margin must be greater than 0",
+                    "blank beyond the shapes must be greater than 0",
                 )?;
                 check(
                     plug_thickness.is_finite() && plug_thickness > 0.0,
-                    "plug blank thickness must be greater than 0",
+                    "blank thickness must be greater than 0",
                 )?;
                 check(
                     engagement_depth.is_finite() && engagement_depth > 0.0,
-                    "engagement depth must be greater than 0",
+                    "how far the plug goes in must be greater than 0",
                 )?;
                 check(
                     glue_gap.is_finite() && glue_gap >= 0.0,
@@ -2701,7 +2701,7 @@ impl Task {
                 )?;
                 check(
                     saw_gap.is_finite() && saw_gap > 0.0,
-                    "saw gap must be greater than 0",
+                    "gap for the saw must be greater than 0",
                 )
             }
             Task::Flat {
@@ -2719,7 +2719,7 @@ impl Task {
                 )?;
                 check(
                     saw_gap.is_finite() && saw_gap >= 0.0,
-                    "saw gap must be 0 or more",
+                    "gap for the saw must be 0 or more",
                 )?;
                 check(
                     insert_thickness.is_finite() && insert_thickness > 0.0,
@@ -2727,7 +2727,7 @@ impl Task {
                 )?;
                 check(
                     insert_margin.is_finite() && insert_margin > 0.0,
-                    "insert margin must be greater than 0",
+                    "the blank or board beyond the shapes must be greater than 0",
                 )?;
                 check(
                     pocket_depth.is_finite() && pocket_depth > 0.0,
@@ -2735,7 +2735,7 @@ impl Task {
                 )?;
                 check(
                     allowance.is_finite() && allowance >= 0.0,
-                    "allowance must be 0 or more",
+                    "gap all round must be 0 or more",
                 )
             }
             Task::Pocket {
@@ -2791,7 +2791,7 @@ impl Task {
                 )?;
                 check(
                     margin.is_finite() && margin >= 0.0,
-                    "the margin must be 0 or more",
+                    "face beyond the shapes must be 0 or more",
                 )
             }
             Task::Contour {
@@ -2818,7 +2818,7 @@ impl Task {
             } => {
                 check(
                     width.is_finite() && width > 0.0,
-                    "chamfer width must be greater than 0",
+                    "bevel width must be greater than 0",
                 )?;
                 check(
                     start_depth.is_finite() && start_depth >= 0.0,
@@ -4856,7 +4856,7 @@ pub(crate) mod tests {
             refused(
                 2,
                 &margin(v),
-                "operation \"m-pocket\": the margin round the part's outline must be from 0 to 1000 mm",
+                "operation \"m-pocket\": clear round the part must be from 0 to 1000 mm",
             );
         }
         with(2, &margin(0.0)).unwrap();
