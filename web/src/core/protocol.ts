@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary, ToolsYamlImport } from "./types";
+import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -18,7 +18,6 @@ export interface CoreApi {
   importSvg(text: string, sourceName: string, gap?: number): SvgImport;
   /** Reads a DXF drawing, text or binary, from its bytes. `gap` as for an SVG. */
   importDxf(bytes: Uint8Array, sourceName: string, gap?: number): SvgImport;
-  importToolsYaml(text: string): ToolsYamlImport;
   /** Reads a project file of any supported format version. */
   projectFromFile(text: string): Project;
   /** Validates the project and returns the file text. */
@@ -82,8 +81,6 @@ export interface CoreApi {
   libraryFromFile(text: string): ToolLibrary;
   /** Validates the tools and what they refer to, and returns the file text. */
   libraryToFile(library: ToolLibrary): string;
-  /** Validates the library and returns it as a tooling-library tools.yaml. */
-  libraryToToolsYaml(library: ToolLibrary): string;
   /** A starting point for a tool's cutting settings in a material. Its status says whether there are values, and whether to trust them. */
   suggestFeeds(tool: Tool, material: string, options: FeedOptions): FeedSuggestion;
   /** The suggestion at each of the five stops, gentlest first. */

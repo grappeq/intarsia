@@ -3549,3 +3549,43 @@ radius beyond it, and nothing could keep it in.
 - **Left.** Inside leaves the corners round; a pass round them with a smaller tool is not
   offered. The section drawing is not to scale, so past and on the edge differ there only
   in the number of the caption.
+
+### tools.yaml is no longer read or written (2026-12-05)
+
+The owner: the tooling library, the old app, is phased out, so nothing reads the file any
+more.
+
+- **Removed.**
+  - The reader and writer `import/tools_yaml.rs` with its tests, and the `serde_yaml_ng`
+    dependency.
+  - The two wasm calls, `importToolsYaml` and `libraryToToolsYaml`.
+  - The page's two menu items, the button of the empty tool list, and the drop of a .yaml,
+    which now gets the answer for a file the app does not read.
+  - The server's `/api/export/tools.yaml`, and its entry in `/api/export`.
+  - The section of `formats.md`.
+- **Kept, and why.**
+  - The byte-for-byte fixtures of the Makera and Fusion libraries. They never needed the
+    reader: only the way to make them again went, and with it the test's switch that wrote
+    the YAML. They stay as what the tooling library's generators wrote.
+  - The starter set's ignored test that made `starter-tools.json` from a YAML is gone; the
+    JSON is edited itself now.
+  - The `tp_` rule for profile keys, since keys in files in use have it.
+  - The warning for a corner-rounding bit's radius, reworded, since the Makera and Fusion
+    libraries are written from the diameters.
+  - The tool file, its format version unchanged.
+- **For a user with a `tools.yaml`**: the guide says to build the app as it was at commit
+  `8302a5e`, import it there, export a tool file and import that here.
+- **What a tester and a reviewer found.** No bug, and no test of the removed file that
+  held what stays: each rule it touched in `tools.rs` and the export has a test of its own.
+  - Mended: the guide said the starter set's materials are tied to the Makera apps'. Bakelite
+    has no material in Makera CAM, and a material the list had before keeps its own entry
+    when the set is added: the guide says so now.
+  - Mended: the guide named the image of that commit, which nobody checked is kept. It
+    names the commit alone.
+  - Left: the line under a tool's settings still says the app cannot write the libraries of
+    other programs yet, which was wrong before this; the Tools tab's texts are another
+    change's. Only its words about a `tools.yaml` went.
+  - Left: the starter set's JSON and the export fixtures cannot be made again from a YAML.
+    The JSON is the source now, and the fixtures are a record of the tooling library's bytes.
+  - Not tried: the page in a browser. The menu and the drop were read in the source, and
+    the page builds.

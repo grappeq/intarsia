@@ -232,8 +232,8 @@ describe("files brought in together", () => {
 
   it("are taken in order: what is neither drawing nor model, then the drawings, then the models", () => {
     const names = (files: { name: string }[]) => files.map((f) => f.name);
-    const { others, drawings, models } = inOrder(["part.step", "logo.svg", "job.task.json", "lid.STP", "frame.dxf", "tools.yaml"].map((name) => ({ name })));
-    expect(names(others)).toEqual(["job.task.json", "tools.yaml"]);
+    const { others, drawings, models } = inOrder(["part.step", "logo.svg", "job.task.json", "lid.STP", "frame.dxf", "notes.txt"].map((name) => ({ name })));
+    expect(names(others)).toEqual(["job.task.json", "notes.txt"]);
     expect(names(drawings)).toEqual(["logo.svg", "frame.dxf"]);
     expect(names(models)).toEqual(["part.step", "lid.STP"]);
     expect(inOrder([])).toEqual({ others: [], drawings: [], models: [] });

@@ -71,7 +71,7 @@ export interface Tool {
   coating?: string;
   style?: string;
   note?: string;
-  /** Longer remarks, of any number of lines: in a tools.yaml, the comment lines above the tool. */
+  /** Longer remarks, of any number of lines. */
   description?: string;
   recommendedFor?: Material[];
   /** The Makera libraries the tool goes into. Absent means both. */
@@ -755,16 +755,6 @@ export interface ImportReport {
 export interface SvgImport {
   design: Design;
   report: ImportReport;
-}
-
-/** A whole tools.yaml. The tools' ids are empty; the caller assigns them. */
-export interface ToolsYamlImport extends ToolLibrary {
-  /** Tools the app cannot hold as written, and why. */
-  skipped: { name: string; reason: string }[];
-  /** Comment lines that were directly above a tool and are now in its note. */
-  commentsMoved: number;
-  /** Comment lines that were not kept. */
-  commentsDropped: number;
 }
 
 export interface BuildStats {

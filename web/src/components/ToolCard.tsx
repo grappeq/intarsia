@@ -246,7 +246,7 @@ export function ToolCard(props: {
           <textarea
             className="description-input"
             aria-label="Description"
-            placeholder="Longer remarks, of any length. In a tools.yaml these are the comment lines above the tool."
+            placeholder="Longer remarks, of any length."
             rows={Math.min(8, Math.max(2, (tool.description ?? "").split("\n").length))}
             value={tool.description ?? ""}
             onChange={(e) => set({ description: e.target.value.trim() === "" ? undefined : e.target.value })}
@@ -797,7 +797,7 @@ function ToolSettings(props: { tool: Tool; saved: Tool; editing: boolean; isNew:
         )}
       </dl>
       <p className="block-line muted">
-        The number and "goes to" are for the libraries of other programs, which this app cannot write yet. They are kept, and written to a tools.yaml.
+        The number and "goes to" are for the libraries of other programs, which this app cannot write yet. They are kept.
       </p>
       {!props.isNew && (
         <p className="block-line">

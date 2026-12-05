@@ -189,7 +189,7 @@ its text to `/api/library`. The file it replaces is backed up in turn.
 | A cut | `POST /api/tools/<tool>/rows/<row>/log` | A dated result, kept with the row's numbers |
 | Feeds model | `GET /api/tools/<tool>/suggestions` | Computed numbers for a row |
 | Overview | `GET /api/attention` | Failed and unconfirmed rows, things to check |
-| Other programs | `GET /api/export/<kind>` | Makera CAM, Makera Studio, Fusion 360, `tools.yaml`, made on the spot |
+| Other programs | `GET /api/export/<kind>` | Makera CAM, Makera Studio, Fusion 360, made on the spot |
 | History | `GET /api/backups` | The backups kept, and each as a file |
 | Projects | `GET, PUT, DELETE /api/projects/<id>` | One project file each; `If-Match` on a `PUT` |
 | Folders | `PATCH /api/projects/<id>`, `/api/folders` | Filing a project renames its file; folders are made, renamed and taken away |

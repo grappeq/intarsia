@@ -413,8 +413,7 @@ pub struct Tool {
     /// One line about the whole tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// Longer remarks, of any number of lines. In a `tools.yaml` these are
-    /// the comment lines directly above the tool.
+    /// Longer remarks, of any number of lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Materials the tool suits.
@@ -1348,13 +1347,6 @@ mod tests {
             l.materials.iter().map(|m| (m.key.key().to_string(), m.ramp_angle)).collect()
         };
         let want = angles(&library);
-        let text = crate::import::tools_yaml::write_tools_yaml(&library);
-        assert_eq!(text.matches("ramp_angle").count(), 2, "{text}");
-        let read = crate::import::tools_yaml::import_tools_yaml(&text).unwrap().library;
-        let got = angles(&read);
-        for (key, angle) in &want {
-            assert_eq!(got.iter().find(|(k, _)| k == key).map(|(_, a)| *a), Some(*angle), "{key}");
-        }
         let json = library_to_file_json(&library);
         assert_eq!(json.matches("\"rampAngle\"").count(), 2, "{json}");
         let back = library_from_file_json(&json).unwrap();

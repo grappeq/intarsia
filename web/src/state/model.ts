@@ -1460,8 +1460,8 @@ export function materialKey(label: string, taken: Material[]): Material {
 
 /**
  * A key for a new profile, made from its name: lowercase letters and digits
- * joined by "_", at most 40 characters, and not one already taken. A key a
- * YAML reader would take for a number or a truth value gets "tp_" in front.
+ * joined by "_", at most 40 characters, and not one already taken. A key that
+ * reads as a number or a truth value gets "tp_" in front.
  */
 export function profileKey(label: string, taken: string[]): string {
   let base = label
@@ -1564,15 +1564,16 @@ export const OUTCOMES: Record<NonNullable<CutResult["outcome"]>, { mark: string;
 
 /**
  * For a corner-rounding bit whose radius is not what its body and tip
- * diameters give, what to know: a tools.yaml keeps the diameters only, so
- * through one the radius comes back as they give it. Null otherwise.
+ * diameters give, what to know: the libraries for other programs are written
+ * from the diameters, so in Fusion 360 the radius would be as they give it.
+ * Null otherwise.
  */
 export function radiusMismatch(tool: Tool): string | null {
   if (tool.kind !== "corner_round" || tool.cornerRadius === undefined) return null;
   const tip = tool.tipDiameter ?? 0;
   const given = Math.round(((tool.diameter - tip) / 2) * 1000) / 1000;
   if (Math.abs(given - tool.cornerRadius) <= 0.005) return null;
-  return `The corner radius, ${fmt(tool.cornerRadius)} mm, is not what the body and tip diameters give: (${fmt(tool.diameter)} − ${fmt(tip)}) / 2 = ${fmt(given)} mm. A tools.yaml keeps the diameters only, so written to one and read back, the radius would be ${fmt(given)} mm.`;
+  return `The corner radius, ${fmt(tool.cornerRadius)} mm, is not what the body and tip diameters give: (${fmt(tool.diameter)} − ${fmt(tip)}) / 2 = ${fmt(given)} mm. The libraries for other programs are written from the diameters, so in Fusion 360 the radius would be ${fmt(given)} mm.`;
 }
 
 /** Today as YYYY-MM-DD, by the clock of this computer. */
@@ -1614,7 +1615,7 @@ function effectiveRows(rows: RowRef[]): Map<Material, string | undefined> {
  * as the tooling library does it: "CAM · Studio (4 materials)", "Studio
  * only", "Fusion 360 only". A profile row reaches the Makera apps only when
  * its material has no plain row. Null when no material is tied to a Makera
- * material, which a list gets by importing a tools.yaml.
+ * material, which a list gets from the starter set or an imported tool file.
  */
 export function goesTo(tool: Tool, row: RowRef, lists: ToolLists): string | null {
   if (!mapped(lists)) return null;

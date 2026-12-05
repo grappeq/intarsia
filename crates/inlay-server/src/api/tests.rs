@@ -519,11 +519,8 @@ fn suggestions_are_the_feeds_models() {
 fn the_libraries_for_other_programs_are_what_the_core_writes() {
     let served = served();
     let library = served.library();
-    let yaml = served.send("GET", "/api/export/tools.yaml", &[], b"");
-    assert_eq!(
-        yaml.body,
-        tools_yaml::write_tools_yaml(&library).into_bytes()
-    );
+    // A tools.yaml is no longer written.
+    assert_eq!(served.send("GET", "/api/export/tools.yaml", &[], b"").status, 404);
     let cam = served.send("GET", "/api/export/cam", &[], b"");
     assert_eq!(
         cam.body,
@@ -544,6 +541,13 @@ fn the_libraries_for_other_programs_are_what_the_core_writes() {
     assert_eq!(summary["exports"][0]["tools"], 0);
     assert_eq!(summary["exports"][2]["kind"], "fusion");
     assert_eq!(summary["exports"][2]["tools"], 50);
+    let kinds: Vec<&str> = summary["exports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["cam", "studio", "fusion"]);
     assert_eq!(served.get("/api/export/other").0, 404);
 }
 

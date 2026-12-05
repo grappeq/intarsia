@@ -3,8 +3,8 @@
 //!
 //! The tools are Makera's own bits, the ones the Makera apps have built in:
 //! the Essential Milling Bit Set and what else Makera sells for a 1/8"
-//! collet. Their details are in `data/starter-tools.json`, taken from the
-//! tooling library's `tools.yaml`, where sizes, lengths, coatings and flute
+//! collet. Their details are in `data/starter-tools.json`, first taken from the
+//! tooling library's list, where sizes, lengths, coatings and flute
 //! counts were checked against the Makera store and the bits themselves.
 //! What is still a guess there is marked on the tool as to be checked.
 //!
@@ -70,7 +70,7 @@ pub fn library() -> ToolLibrary {
 mod tests {
     use super::*;
     use crate::project::Machine;
-    use crate::tools::{library_to_file_json, Material};
+    use crate::tools::Material;
 
     #[test]
     fn the_starter_set_is_a_sound_library_of_makeras_bits_and_presets() {
@@ -118,34 +118,6 @@ mod tests {
             (10000, 1000.0, 300.0, 1.0)
         );
         assert!((row.stepover - 2.0).abs() < 1e-3);
-    }
-
-    /// Makes `data/starter-tools.json` from a `tools.yaml` holding the tools
-    /// and nothing of their owner's: `STARTER_YAML=<file> cargo test starter
-    /// -- --ignored write`.
-    #[test]
-    #[ignore]
-    fn write_the_starter_tools() {
-        let Some(path) = std::env::var_os("STARTER_YAML") else {
-            return;
-        };
-        let text = std::fs::read_to_string(path).unwrap();
-        let read = crate::import::tools_yaml::import_tools_yaml(&text).unwrap();
-        assert_eq!(read.skipped, []);
-        let mut library = read.library;
-        library.profiles.clear();
-        for (i, tool) in library.tools.iter_mut().enumerate() {
-            tool.id = format!("starter-{:02}", i + 1);
-            // A row on a profile is its owner's, not Makera's.
-            tool.cutting.retain(|row| row.profile.is_none());
-            tool.inventory = None;
-            if let Some(source) = &mut tool.source {
-                source.invoice = None;
-            }
-        }
-        library.validate().unwrap();
-        let out = concat!(env!("CARGO_MANIFEST_DIR"), "/data/starter-tools.json");
-        std::fs::write(out, library_to_file_json(&library)).unwrap();
     }
 
     /// Prints the set as a table, with what the feeds model says of each

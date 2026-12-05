@@ -1,8 +1,9 @@
 //! A tool list written for other programs: the libraries of Makera CAM and
 //! Makera Studio (`.tlslibrary`) and of Fusion 360 (`.json`). They are made
-//! as the tooling library makes them from a `tools.yaml` of the same tools,
-//! byte for byte; `tests/fixtures/export-*` hold what its generators wrote
-//! for a made-up list.
+//! as the tooling library's own generators made them, byte for byte:
+//! `tests/fixtures/export-*` hold what they wrote for a made-up list while
+//! that program was in use. They are kept as they are and hold this app to
+//! those bytes; they cannot be made again from here.
 
 pub mod fusion;
 pub mod makera;
@@ -595,17 +596,13 @@ mod tests {
         )
     }
 
-    /// The fixtures are what the tooling library's own generators write for
-    /// the `tools.yaml` this app writes for the made-up list. To make them
-    /// again: run this test with `INLAY_EXPORT_YAML_OUT=path` to get that
-    /// file, then the tooling library's generators on it.
+    /// The fixtures are what the tooling library's own generators wrote for
+    /// the same made-up list while that program was in use. They are kept as
+    /// they are and hold this app to those bytes; they cannot be made again
+    /// from here.
     #[test]
     fn the_libraries_are_the_tooling_librarys_byte_for_byte() {
         let library = fixture();
-        if let Ok(out) = std::env::var("INLAY_EXPORT_YAML_OUT") {
-            std::fs::write(out, crate::import::tools_yaml::write_tools_yaml(&library)).unwrap();
-            return;
-        }
         let (cam, cam_warnings) = makera::build_cam(&library).unwrap();
         let bytes = makera::write(&cam);
         assert!(

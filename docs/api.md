@@ -111,7 +111,7 @@ ids. `<row>` names a cutting row: its material's key for the plain row, or
 | DELETE | `/api/<list>/<key>` | `{token}`, or none with `If-Match` | Deletes one no tool needs |
 | GET | `/api/attention` | | What wants looking at, worst first |
 | GET | `/api/export` | | What each library for another program would hold |
-| GET | `/api/export/<kind>` | | A library as a file: `tools.yaml`, `cam`, `studio`, `fusion` |
+| GET | `/api/export/<kind>` | | A library as a file: `cam`, `studio`, `fusion` |
 | GET | `/api/backups` | | The backups kept, newest first |
 | GET | `/api/backups/<name>` | | One backup: a tool file |
 | GET | `/api/projects` | | The projects kept, last written first, and the folders they are filed in |
@@ -408,6 +408,6 @@ the server says a model is or is not lacking, it means kept in this sense.
 ### `GET /api/export` and `GET /api/export/<kind>`
 
 The libraries for other programs, made from the tool file as it is at that moment; nothing
-is kept on the server. `/api/export` answers, for each of `cam`, `studio`, `fusion` and
-`tools.yaml`, how many tools and settings it would hold and the warnings of writing it.
+is kept on the server. `/api/export` answers, for each of `cam`, `studio` and
+`fusion`, how many tools and settings it would hold and the warnings of writing it.
 `/api/export/<kind>` answers the file itself, as the app's own export menu writes it.

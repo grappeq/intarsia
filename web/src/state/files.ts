@@ -131,22 +131,6 @@ export function useFileActions() {
     info([`Opened ${file.name}${clash ? " as a copy" : ""}.`, unpackedText(report, db.modelsWhere())].filter(Boolean).join(" "));
   }
 
-  async function importToolsYaml(file: TextFile) {
-    const result = await core.call("importToolsYaml", file.text);
-    const merged = mergeTools(tools, result.tools);
-    dispatch({ type: "setTools", tools: merged.tools, lists: mergeLists(lists, result) });
-    dispatch({ type: "setView", view: "settings", page: "tools" });
-    const reasons = new Map<string, number>();
-    for (const s of result.skipped) reasons.set(s.reason, (reasons.get(s.reason) ?? 0) + 1);
-    const skipped = [...reasons].map(([reason, n]) => `${n} × ${reason}`).join("; ");
-    const lines = (n: number) => `${n} comment line${n === 1 ? "" : "s"}`;
-    const comments =
-      result.commentsMoved + result.commentsDropped === 0
-        ? ""
-        : ` ${lines(result.commentsMoved)} above tools ${result.commentsMoved === 1 ? "was" : "were"} kept as their remarks; ${lines(result.commentsDropped)} elsewhere ${result.commentsDropped === 1 ? "was" : "were"} dropped.`;
-    info(summary(file.name, merged.added, merged.updated) + (result.skipped.length ? ` Left out ${result.skipped.length}: ${skipped}.` : "") + comments);
-  }
-
   async function importToolLibrary(file: TextFile) {
     const library = await core.call("libraryFromFile", file.text);
     const merged = mergeTools(tools, library.tools);
@@ -204,7 +188,6 @@ export function useFileActions() {
     const name = file.name.toLowerCase();
     if (isDrawing(file)) return importSvg(file);
     if (isModel(file)) return importModel(file);
-    if (name.endsWith(".yaml") || name.endsWith(".yml")) return importToolsYaml(file);
     if (name.endsWith(".tlslibrary")) return takeMakeraValues(file);
     if (name.endsWith(".json")) {
       let kind: unknown;
@@ -215,7 +198,7 @@ export function useFileActions() {
       }
       return kind === "tool-library" ? importToolLibrary(file) : openProject(file);
     }
-    throw new Error(`${file.name} is not a file this app reads. It takes SVG and DXF drawings, STEP models, project and tool files (.json), tools.yaml, and Makera exports (.tlslibrary) to take values from.`);
+    throw new Error(`${file.name} is not a file this app reads. It takes SVG and DXF drawings, STEP models, project and tool files (.json), and Makera exports (.tlslibrary) to take values from.`);
   }
 
   /** Wraps an action so that a failure is shown to the user. */
@@ -247,7 +230,6 @@ export function useFileActions() {
       await importAll(files).catch(fail);
     },
     openProject: guarded(openProject),
-    importToolsYaml: guarded(importToolsYaml),
     importToolLibrary: guarded(importToolLibrary),
     addStarterSet: () => addStarterSet(true).catch(fail),
     /** The same, staying on the view it is asked from. */

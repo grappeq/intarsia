@@ -108,9 +108,12 @@ not own.
 
 **Import and export**, at the foot of the list, brings in and saves whole tool lists. A
 tool file is this app's own: your tools, materials and profiles, to keep or to move to
-another browser. A `tools.yaml` is the tooling library's list; its layout, and what is and
-is not kept, is in [formats.md](formats.md#toolsyaml). Either can also be dropped onto the
-window. An imported tool with the name of one you have replaces it.
+another browser. It can also be dropped onto the window. An imported tool with the name of
+one you have replaces it.
+
+A `tools.yaml` of the old tooling library is no longer read: build the app as it was at
+commit `8302a5e`, which still reads one, import it there, export a tool file and import
+that here.
 
 The same menu writes your tools for other programs. After each, the app says what the
 file holds and what to know about it.
@@ -121,8 +124,10 @@ file holds and what to know about it.
   first. A tool goes to the apps ticked under its Tool settings, "Goes to". Each app gets
   one setting per material: the plain row, or for want of one the first row on a profile,
   which the export warns about since the app may run it as a full slot. A material only
-  goes where it is tied to one of the app's own materials, which it is after a `tools.yaml`
-  with those ties was imported; materials added here have none. Makera CAM cannot read a
+  goes where it is tied to one of the app's own materials, which
+  the materials that come with the starter set are, where the app has such a material, and
+  those of an imported tool file that has the ties; materials added here have none, and one
+  you had before keeps its own. Makera CAM cannot read a
   file with a byte of value 13 in it: a feed of 13 mm/min is written as 12, with a note,
   and what cannot be moved that way is refused with the reason.
 - **Export for Fusion 360** writes a `.json` tool library with every tool, each cutting
@@ -162,7 +167,7 @@ hold the pointer over one for the numbers. Clicking a line opens it:
 - what its numbers come to: the chip per tooth with the band it should stay in, the speed
   at the edge, and the power a full-width cut would take, with the same warnings in full;
 - where the row goes when the list is written for the Makera apps, once your materials
-  are tied to theirs (they are after a `tools.yaml` is imported);
+  are tied to theirs (those that come with the starter set are);
 - its **field log**: the latest result and the entries behind it. A result counts only for
   the numbers it was cut at: change the row and it is untested again. "Correct" beside an
   entry changes its result, words or date, and gives an entry recorded without numbers the
@@ -172,7 +177,7 @@ hold the pointer over one for the numbers. Clicking a line opens it:
   kept at once.
 
 A tool's **remarks**, when it has any, are folded under its name: longer notes of any
-length, which in a `tools.yaml` are the comment lines above the tool.
+length.
 
 Under **Stock and source**, "A cutter broke or wore out…" notes the loss and takes one off
 the count on hand; such an entry can be corrected or removed too. **Tool settings**, folded
@@ -238,7 +243,7 @@ field had is kept, and comes back when you leave it.
 - A **corner-rounding bit** (fillet bit) rounds an edge over. It is used by the chamfer
   operation only. Give the radius it cuts and the diameter across its tip, below the
   rounded edge. Its sheet warns when the radius is not half the body less the tip, since
-  a `tools.yaml` keeps the two diameters only.
+  the libraries for other programs are written from the two diameters.
 - **Flute length** is the deepest the tool can cut. The app refuses a cut deeper than
   that. Leave it empty if unknown and the app warns instead.
 - **Tip flat diameter** of a V-bit: measure it. A bit sold as pointed often has a flat of

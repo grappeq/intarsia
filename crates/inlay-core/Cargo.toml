@@ -11,7 +11,6 @@ boostvoronoi = "0.12.1"
 i_overlay = "9.1.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-serde_yaml_ng = "0.10.0"
 sha2 = "0.10"
 usvg = { version = "0.50.0", default-features = false }
 

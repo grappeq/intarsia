@@ -1,7 +1,6 @@
 # File formats
 
-The app writes two kinds of file of its own, both JSON. It reads SVG and DXF drawings, and
-reads and writes a `tools.yaml` tool list.
+The app writes two kinds of file of its own, both JSON. It reads SVG and DXF drawings.
 
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
@@ -136,7 +135,7 @@ write it back so, refuses it instead.
 | `number` | no, later | The tool number other CAM programs list it under. |
 | `coating`, `style` | no, later | The coating, and a word or two that sets the tool apart from others of its size. |
 | `note` | no, later | One line about the whole tool. |
-| `description` | no, later | Longer remarks, of any number of lines. In a `tools.yaml` these are the comment lines directly above the tool. |
+| `description` | no, later | Longer remarks, of any number of lines. |
 | `recommendedFor` | no, later | Keys of the materials the tool suits. Each once. |
 | `apps` | no, later | The Makera libraries the tool goes into: `cam`, `studio`, both or none. Missing means both. |
 | `fusionType` | no, later | `chamfer_mill` or `radius_mill`: the Fusion 360 tool type of a V-bit, when it was chosen by hand. |
@@ -161,7 +160,7 @@ full-width slot included. It can have one more row per material for each toolpat
 | `feed` | Feed rate while cutting sideways, mm/min. |
 | `plunge` | Feed rate while cutting straight down, mm/min. |
 | `stepover` | Sideways distance between passes, mm. Not larger than `diameter`. For a V-bit it spaces the passes over a flat floor, and the app uses less when this would leave ridges over 0.1 mm. |
-| `stepoverUnit` | Later. `mm` or `percent`: the unit the stepover was entered in, and is shown and written to a `tools.yaml` in. The value in `stepover` is mm either way. Missing means `mm`. |
+| `stepoverUnit` | Later. `mm` or `percent`: the unit the stepover was entered in and is shown in. The value in `stepover` is mm either way. Missing means `mm`. |
 | `stepdown` | Depth per pass, mm. |
 | `passes` | Later. Thread mill: radial passes to cut the thread. |
 | `log` | Later. What happened when the row was used, in the order written: see below. |
@@ -1010,86 +1009,13 @@ Both are written by `tools/make_test_drawings.py`, which works the expected numb
 from the geometry. The tests in `crates/inlay-core/src/import/corpus_tests.rs` import
 every drawing, build every kind of inlay from its largest shapes, and simulate a few.
 
-## `tools.yaml`
-
-`tools.yaml` is the tool list of `cnc-tooling-library`, a separate project of the author's
-that is not published. Reading and writing it is of use to others only as a way to move
-tools through a YAML file laid out as below; "the tooling library" means that project.
-
-Read and written by `crates/inlay-core/src/import/tools_yaml.rs`.
-
-### Reading
-
-The whole file is read: every tool, cutting row, material, toolpath profile and group.
-
-- An unknown key, a key written twice, a missing value or a `format_version` other than 1
-  stops the import, with the place in the file. So does a row for a material or a
-  toolpath the file does not list, and two tools with one name.
-- A tool this app cannot hold as it is written is left out and named with the reason, and
-  the rest come in. The one known case is a `v_bit` without a `tip_diameter`: the tooling
-  library's default, the body diameter, is not a V shape.
-- Comment lines directly above a tool, with no empty line between, become its
-  `description`, line for line. Other comments cannot be kept and are dropped. The import
-  reports how many of each.
-
-| `tools.yaml` | Becomes | Notes |
-|---|---|---|
-| `materials.<key>` | a material with that `key` | `cam` and `studio` as they are. One `studio` record or a list of them. `ramp_angle` becomes `rampAngle`, 0 to 45; missing means none. |
-| `toolpaths.<key>` | a profile with that `key` | `label`, `note`, `level`, `ramping`, `adaptive`, `lubricated`, `slot`. |
-| `groups[]` | `groups` | `path`, `ids`. |
-| `tools[].name`, `group`, `number`, `coating`, `style`, `note`, `apps`, `ids`, `source`, `inventory`, `verify` | the fields of the same name | `recommended_for` becomes `recommendedFor`, `size_note` becomes `sizeNote`. |
-| `tools[].type` | `kind` | `flat_end`, `ball_end`, `drill`, `thread_mill` as they are. `v_bit` becomes `v_bit` or `corner_round`: see the next row. |
-| `tools[].fusion.type` | `fusionType`, and `kind` | A `v_bit` with `radius mill` is a corner-rounding cutter and becomes `corner_round`. Without this key, so does a `v_bit` whose name contains "fillet", "corner round" or "radius" and whose tip is narrower than its body, as the tooling library itself decides. Its `cornerRadius` is half of what `diameter` exceeds `tip_diameter` by, since the file has no key for it. |
-| `geometry.diameter` | `diameter` | Required. |
-| `geometry.tip_diameter` | `tipDiameter` | Always kept for a V-bit and a corner-rounding bit. For other kinds, only when it differs from `diameter`, which is the tooling library's default. |
-| `geometry.tip_angle` | `tipAngle` | 0 or missing means none. Kept on every kind, the 60 the Makera apps store on end mills included. |
-| `geometry.flute_length`, `length`, `flutes`, `thread_diameter`, `pitch`, `drill_diameter`, `studio_unknown_1` | the fields of the same name | 0 or missing means unknown or not set. |
-| `geometry.shoulder_length` | `shoulderLength` | Left out when it equals the flute length, its default. |
-| `geometry.shank_diameter` | `shankDiameter` | Defaults to `diameter`. |
-| `cutting[]` | `cutting` | `material`, `rpm`, `feed`, `plunge`, `stepdown`, `passes`, `log`, `ids`, `cam_flag`, `cam_extra`, `modified` as they are. `toolpath` becomes `profile`. |
-| `cutting[].stepover_mm` or `stepover_pct` | `stepover`, `stepoverUnit` | Exactly one of the two. Percent is turned into mm from `diameter`, to six decimals, and remembered as percent. The same holds for a log entry's `at`. |
-
-Imported tools get new ids. A tool with the same name as one already in the list replaces
-it and keeps the existing id. Materials, profiles and groups replace those of the same key
-or path, and new ones are added.
-
-### Writing
-
-"Export tools.yaml" on the Tools page writes the tool list in the same format: one key per
-line, in the order the tooling library's description gives them. Reading the written file
-gives the same tools, rows, materials, profiles and groups.
-
-- A tool's `description` is written as comment lines directly above it. There are no
-  other comments.
-- Every tool is written with a `group`: one without is written under its kind ("End
-  mills", "V-bits"), since the format requires one, and reads back with that group.
-- A corner-rounding bit whose name does not say what it is gets `fusion: {type: radius
-  mill}`, and a `tip_angle` of 90 when it has none, so that it reads back as one.
-- A value equal to its default is left out: an unknown length, a shank as wide as the
-  body, a shoulder equal to the flute length.
-- Text that a YAML reader of any version could take for a number, a date or a truth value
-  is put in double quotes. Dates and times always are.
-- A stepover entered in percent is written as `stepover_pct`, to three decimals.
-- A corner-rounding bit is written as a `v_bit`; its radius is not written. A radius that
-  was changed in the app to something other than half of body minus tip does not survive.
-- A material's `rampAngle` is written as `ramp_angle`, after its records, and only when it
-  has one. The tooling library must know the key to read such a file.
-- A material's `label` and `feedsAs` are not written: the format has no key for them. A material without a
-  record in either Makera app is written as `<key>: {}`, which the tooling library does
-  not accept until the material is given a record there.
-
-The author's real `tools.yaml` is never part of this repository. The tests use a made-up
-file that holds every key. `INLAY_TOOLS_YAML=path cargo test -p inlay-core real_tools_yaml`
-reads a real file from outside the repository, checks that it comes back the same when
-written and read again, and with `INLAY_TOOLS_YAML_OUT=path` keeps the written file, to
-run the tooling library's own checks on it.
-
 ## Libraries for other programs
 
-Written from the tool list by `inlay-core::export`. They are made as the tooling library
-makes them from the `tools.yaml` of the same tools, byte for byte: the fixtures
-`crates/inlay-core/tests/fixtures/export-*` are what its generators wrote for the made-up
-list `export-library.json`, and the tests require the same bytes.
+Written from the tool list by `inlay-core::export`. They are made as the tooling library's
+own generators made them, byte for byte: the fixtures
+`crates/inlay-core/tests/fixtures/export-*` are what those generators wrote for the made-up
+list `export-library.json` while that program was in use. They are kept as they are and
+hold the app to those bytes; they cannot be made again from here.
 
 ### Makera CAM and Makera Studio (`.tlslibrary`)
 

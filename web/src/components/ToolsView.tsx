@@ -136,7 +136,7 @@ function LibraryMenu() {
       dispatch({ type: "notice", notice: { kind: "error", text: message(e) } });
     }
   };
-  const save = (name: string, call: "libraryToFile" | "libraryToToolsYaml", mime?: string) => guard(async () => downloadText(name, await core.call(call, library), mime));
+  const save = (name: string, call: "libraryToFile") => guard(async () => downloadText(name, await core.call(call, library)));
   const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
   const makera = (app: "cam" | "studio") =>
@@ -188,10 +188,8 @@ function LibraryMenu() {
         items={[
           { label: "Add the starter set", hint: "50 bits with cutting settings. Tools you have are left alone.", run: actions.addStarterSet },
           { label: "Import a tool file…", hint: "A file this app exported.", run: async () => actions.importToolLibrary(await pickTextFile(".json,application/json")) },
-          { label: "Import a tools.yaml…", hint: "From the tooling library.", run: async () => actions.importToolsYaml(await pickTextFile(".yaml,.yml")) },
           { label: "Take values from a Makera export…", hint: "Sizes and cutting values changed in Makera CAM or Studio.", disabled: none, run: takeValues },
           { label: "Export a tool file", hint: "Everything here, to keep or move.", disabled: none, run: save("tools.task-tools.json", "libraryToFile") },
-          { label: "Export a tools.yaml", hint: "For the tooling library.", disabled: none, run: save("tools.yaml", "libraryToToolsYaml", "text/yaml") },
           { label: "Export for Makera CAM", hint: "A .tlslibrary to import there.", disabled: none, run: makera("cam") },
           { label: "Export for Makera Studio", hint: "A .tlslibrary to import there.", disabled: none, run: makera("studio") },
           { label: "Export for Fusion 360", hint: "One .json library with every tool.", disabled: none, run: fusion(false) },
@@ -616,7 +614,6 @@ export function ToolsArea() {
             <div className="row center">
               {addMenu(true)}
               <button onClick={actions.addStarterSet}>Add the starter set</button>
-              <button onClick={async () => actions.importToolsYaml(await pickTextFile(".yaml,.yml"))}>Import a tools.yaml…</button>
               <button onClick={async () => actions.importToolLibrary(await pickTextFile(".json,application/json"))}>Import a tool file…</button>
             </div>
           </div>

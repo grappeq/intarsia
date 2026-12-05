@@ -12,7 +12,7 @@ describe("keys made from names", () => {
     expect(materialKey("Dąb", [])).toBe("dab");
   });
 
-  it("never gives a key a YAML reader would take for something else", () => {
+  it("never gives a key that reads as a number or a truth value", () => {
     expect(profileKey("2024", [])).toBe("tp_2024");
     expect(profileKey("Yes", [])).toBe("tp_yes");
     expect(profileKey("!!!", [])).toBe("profile");

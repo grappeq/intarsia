@@ -15,7 +15,6 @@ use std::time::SystemTime;
 
 use inlay_core::export::{fusion, makera};
 use inlay_core::feeds;
-use inlay_core::import::tools_yaml;
 use inlay_core::naming::display_name;
 use inlay_core::project::Design;
 use inlay_core::thumbnail::thumbnail;
@@ -197,7 +196,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("DELETE", "/api/groups/<path>", "Delete a group entry; its tools stay in the group. {token, dryRun?, diff?}"),
     ("GET", "/api/attention", "What wants looking at in the tool list, worst first."),
     ("GET", "/api/export", "What each library for another program would hold, with its warnings."),
-    ("GET", "/api/export/<kind>", "A library as a file: tools.yaml, cam, studio, fusion."),
+    ("GET", "/api/export/<kind>", "A library as a file: cam, studio, fusion."),
     ("GET", "/api/backups", "The backups kept, newest first."),
     ("GET", "/api/backups/<name>", "One backup: a tool file, to PUT back to /api/library."),
     ("GET", "/api/projects", "The projects kept, last written first: {id, name, modified, folder, steps}, and the folders they are filed in."),
@@ -729,21 +728,15 @@ impl Api {
         let studio = json!({ "kind": "studio", "for": "Makera Studio", "path": "/api/export/studio", "tools": tools, "settings": settings, "warnings": warnings });
         let built = fusion::build_fusion(&library);
         let fusion = json!({ "kind": "fusion", "for": "Fusion 360", "path": "/api/export/fusion", "tools": built.tools, "settings": built.presets, "warnings": built.warnings });
-        let yaml = json!({ "kind": "tools.yaml", "for": "the tooling library", "path": "/api/export/tools.yaml", "tools": library.tools.len() });
         Ok(Response::json(
             200,
-            &json!({ "token": loaded.token, "exports": [cam, studio, fusion, yaml] }),
+            &json!({ "token": loaded.token, "exports": [cam, studio, fusion] }),
         ))
     }
 
     fn export(&self, kind: &str) -> Answer {
         let (_, library) = self.current()?;
         Ok(match kind {
-            "tools.yaml" => Response::file(
-                "application/yaml; charset=utf-8",
-                "tools.yaml",
-                tools_yaml::write_tools_yaml(&library).into_bytes(),
-            ),
             "cam" => {
                 let (built, _) = makera::build_cam(&library)
                     .map_err(|e| Refusal::new(422, "export_failed", e))?;
@@ -768,7 +761,7 @@ impl Api {
             ),
             _ => {
                 return Err(Refusal::not_found(format!(
-                "There is no export \"{kind}\": tools.yaml, cam, studio and fusion are the four."
+                "There is no export \"{kind}\": cam, studio and fusion are the three."
             )))
             }
         })

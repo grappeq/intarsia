@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use inlay_core::build;
 use inlay_core::feeds;
-use inlay_core::import::{dxf, svg, tools_yaml};
+use inlay_core::import::{dxf, svg};
 use inlay_core::model::{Model, Triangle};
 use inlay_core::project::{self, Project};
 use inlay_core::tools::{self, Tool, ToolLibrary};
@@ -50,15 +50,6 @@ pub fn import_svg(text: &str, source_name: &str, gap: Option<f64>) -> Result<Str
 #[wasm_bindgen(js_name = importDxf)]
 pub fn import_dxf(bytes: &[u8], source_name: &str, gap: Option<f64>) -> Result<String, JsError> {
     dxf::import_dxf_bytes(bytes, source_name, gap.unwrap_or(0.0))
-        .map(|v| to_json(&v))
-        .map_err(err)
-}
-
-/// Imports a tooling-library `tools.yaml`. Returns `ToolsYamlImport` as
-/// JSON; the tools have empty ids.
-#[wasm_bindgen(js_name = importToolsYaml)]
-pub fn import_tools_yaml(text: &str) -> Result<String, JsError> {
-    tools_yaml::import_tools_yaml(text)
         .map(|v| to_json(&v))
         .map_err(err)
 }
@@ -376,14 +367,6 @@ pub fn library_to_file(library_json: &str) -> Result<String, JsError> {
     let library: ToolLibrary = from_json(library_json, "tool library")?;
     library.validate().map_err(err)?;
     Ok(tools::library_to_file_json(&library))
-}
-
-/// Validates a tool library and writes it as a tooling-library `tools.yaml`.
-#[wasm_bindgen(js_name = libraryToToolsYaml)]
-pub fn library_to_tools_yaml(library_json: &str) -> Result<String, JsError> {
-    let library: ToolLibrary = from_json(library_json, "tool library")?;
-    library.validate().map_err(err)?;
-    Ok(tools_yaml::write_tools_yaml(&library))
 }
 
 /// A tool list as a library for Makera CAM (`app` = `cam`) or Makera Studio

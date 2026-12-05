@@ -671,8 +671,9 @@ describe("radiusMismatch", () => {
     expect(radiusMismatch(rounder(10, 4, 3))).toBeNull();
     expect(radiusMismatch({ ...rounder(10, 4, 1), kind: "flat_end" })).toBeNull();
   });
-  it("says what the radius would come back as through a tools.yaml", () => {
+  it("says what the radius would be in Fusion 360", () => {
     expect(radiusMismatch(rounder(10, 4, 2))).toContain("would be 3 mm");
+    expect(radiusMismatch(rounder(10, 4, 2))).not.toMatch(/yaml/i);
   });
 });
 

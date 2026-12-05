@@ -110,8 +110,7 @@ function Shell() {
       )}
       {dragging && (
         <div className="drop-hint">
-          Drop SVG or DXF drawings, STEP models, a project or tool file,
-          tools.yaml, or a Makera export
+          Drop SVG or DXF drawings, STEP models, a project or tool file, or a Makera export
         </div>
       )}
     </div>

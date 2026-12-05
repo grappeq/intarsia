@@ -44,7 +44,7 @@ export function MaterialsPage() {
   const materials = allMaterials(lists);
   const own = lists.materials ?? [];
   const setMaterials = (next: MaterialInfo[]) => dispatch({ type: "setTools", tools, lists: { ...lists, materials: next } });
-  // The Makera apps' own materials are only known from an imported tools.yaml.
+  // The Makera apps' own materials come with the starter set or an imported tool file.
   const makera = own.some((m) => m.cam !== undefined || (m.studio?.length ?? 0) > 0);
 
   const rows = (key: string) => tools.reduce((n, t) => n + t.cutting.filter((c) => c.material === key).length, 0);
