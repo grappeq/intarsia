@@ -1170,6 +1170,29 @@ card names what it cannot give: an
 edge bevelled along part of its length ("2 bevels along part of an edge: not cut"), which no chamfer cuts; the area of
 faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 sloped faces: not cut by this app yet"), which this version of the app does not cut.
 
+A sharp level edge all the way round, which the model neither bevels nor rounds, is a
+**plain edge**: the rim of a hole, a way through or a pocket, or the part's top edge. It is a
+shape too, named with its side and how deep its line lies ("plain edge, inside, 3 mm down"),
+for a chamfer to bevel:
+
+- It shows only while a chamfer is open. With another step open, none, or in Edit, it is not
+  drawn, numbered or picked, and a click on a hole's ring takes the hole.
+- With a chamfer open, click its ring in the drawing, or in 3D the wall under it or the flat
+  face at its rim. In 3D a picked plain edge is drawn as a ring line at its height.
+- Only a chamfer takes one. A pocket, a contour or a drilling on it is refused, in the panel
+  and to an agent.
+- The chamfer's **Width for plain edges**, under its heading, is the width each plain edge is
+  bevelled to. A row's own field types another for that edge: it says **typed**, and
+  **Step's: 1** gives the step's width back. The field says the most it may be.
+- The bevel's slope is the V-bit's, 45° while none is chosen. A corner-rounding bit rounds
+  each plain edge to its radius: the row says "plain edge, r 3" and has no field, and the
+  step's field is greyed, with why.
+- A plain edge's bevel is asked for: the stock step by step counts no cut into the part for
+  it, and the file's notes say once which plain edges were bevelled, how wide.
+- A part's card and Layers do not count plain edges among its shapes.
+- A part whose shapes were written before plain edges were found says **No plain edges yet**:
+  **Write the shapes anew**, under **Its file**, finds them.
+
 **New version of the file…**, under **Its file** with the part selected in Edit, brings a changed STEP file of it. The part
 keeps its side up, turn, lift and body, and is placed so that the file's origin stays where
 it was on the stock; where the new file has no such body, the part is all of it, and the

@@ -9,7 +9,13 @@ import { withShapeTakenOut } from "./levels";
 import { withTie } from "./tie";
 import {
   MOST_WIDTH,
+  ownWidth,
+  PLAIN_ROUNDED,
+  plainField,
   ROUNDED,
+  stepWidth,
+  widthsAfter,
+  withOwnWidthsPruned,
   takesWidth,
   widthCut,
   widthMost,
@@ -136,7 +142,7 @@ describe("a bevel's width typed for an edge of a chamfer", () => {
     expect(widthsProblem(tied("chamfer", [17], { "17": 2 }), design)).toBeNull();
     expect(widthsProblem(tied("pocket", [11], { "11": 2 }), design)).toBe("Only a chamfer takes a bevel's width typed.");
     expect(widthsProblem(tied("chamfer", [17], { "18": 2 }), design)).toBe("Shape 18 is not among the step's shapes: name it in shapeIds too.");
-    expect(widthsProblem(tied("chamfer", [11], { "11": 2 }), design)).toBe("Shape 11 is not a part's edge: a width is typed for a bevelled edge only.");
+    expect(widthsProblem(tied("chamfer", [11], { "11": 2 }), design)).toBe("Shape 11 is not a part's edge: a width is typed for a bevelled or plain edge only.");
     expect(widthsProblem(tied("chamfer", [18], { "18": 2 }), design)).toBe("Shape 18 is rounded: a rounding is as wide as its bit's radius, and takes no width typed.");
     expect(widthsProblem(tied("chamfer", [17], { "17": 0.0004 }), design)).toBe("The width typed for shape 17 must be a number more than 0 and at most 100000 mm.");
     expect(widthsProblem(tied("chamfer", [17], { "017": 2 }), design)).toBe('"017" is not a shape id: give each shape\'s id as a whole number, as "12".');
@@ -147,5 +153,77 @@ describe("a bevel's width typed for an edge of a chamfer", () => {
     expect(widthsOf(withOwnWidthsDropped(step, design))).toEqual({});
     const kept = tied("chamfer", [17], { "17": 2 });
     expect(withOwnWidthsDropped(kept, design)).toBe(kept);
+  });
+});
+
+describe("the width of a chamfer's plain edges", () => {
+  const plain = (extra: Partial<Feature> = {}): Feature => ({ model: 1, key: "p", kind: "edge", floor: 10, top: 10, edge: { side: "inside", width: 0 }, ...extra });
+  /** The bevel (17) and the rounding (18) of `design`, and plain edges 20 and 21, 21 lost. */
+  const drawing: Design = { ...design, regions: [...design.regions, { id: 20, outer: [], holes: [], feature: plain() }, { id: 21, outer: [], holes: [], feature: plain({ lost: true }) }] };
+  const chamfer = (regionIds: number[], width: number, widths?: Record<string, number>): Step => {
+    const step = tied("chamfer", regionIds, widths);
+    return { ...step, task: { ...step.task, width } as Step["task"] };
+  };
+
+  it("is the step's own, to the thousandth, where none is typed for one; a bevelled edge's is the part's", () => {
+    const step = chamfer([17, 20], 1.0004);
+    expect(stepWidth(step)).toBe(1);
+    expect(stepWidth(tied("pocket", [11]))).toBeUndefined();
+    expect(ownWidth(step, plain().edge!)).toBe(1);
+    expect(ownWidth(step, edge().edge!)).toBe(1.5);
+    expect(widthCut(step, 20, plain().edge!)).toBe(1);
+    expect(widthCut(chamfer([20], 1, { "20": 2.5 }), 20, plain().edge!)).toBe(2.5);
+  });
+
+  it("typed as the step's own is none kept, and dropped when the step's changes to it", () => {
+    const step = chamfer([20], 1);
+    expect(widthsOf(withWidth(step, 20, 1, ownWidth(step, plain().edge!)))).toEqual({});
+    const typed = withWidth(step, 20, 2, ownWidth(step, plain().edge!));
+    expect(widthsOf(typed)).toEqual({ "20": 2 });
+    expect(widthsOf(withOwnWidthsDropped(typed, drawing))).toEqual({ "20": 2 });
+    const same = { ...typed, task: { ...typed.task, width: 2 } as Step["task"] };
+    expect(widthsOf(withOwnWidthsDropped(same, drawing))).toEqual({});
+  });
+
+  it("may be typed for a plain edge, held to the bit's slope only where that slope is known", () => {
+    expect(widthsProblem(chamfer([20], 1, { "20": 3 }), drawing)).toBeNull();
+    // 2 mm below the top of stock 12 thick, at 45°: the foot reaches the bottom 10 mm in.
+    expect(widthsProblem(chamfer([20], 1, { "20": 11 }), drawing, 12)).toBeNull();
+    expect(widthsProblem(chamfer([20], 1, { "20": 11 }), drawing, 12, 45)).toBe("The width typed for shape 20, 11 mm, would take its bevel's foot below the stock's bottom: type at most 10 mm.");
+    expect(widthsProblem(chamfer([20], 1, { "20": 11 }), drawing, 12, null)).toBeNull();
+    expect(widthsProblem(chamfer([20], 1, { "20": 0 }), drawing)).toBe(`The width typed for shape 20 must be a number more than 0 and at most ${MOST_WIDTH} mm.`);
+    expect(widthsProblem(chamfer([11], 1, { "11": 2 }), drawing)).toBe("Shape 11 is not a part's edge: a width is typed for a bevelled or plain edge only.");
+  });
+
+  it("typed, are held again when the step's width or bit changes: one now the step's is dropped, one now too wide is said", () => {
+    const typed = chamfer([20], 1, { "20": 2 });
+    // The step's width made 2: the width typed is the step's own now.
+    const widened = { ...typed, task: { ...typed.task, width: 2 } as Step["task"] };
+    expect(widthsOf(widthsAfter(widened, drawing, 12, 45).step)).toEqual({});
+    expect(widthsAfter(widened, drawing, 12, 45).problem).toBeNull();
+    const project = { ...newProject(), design: drawing, steps: [widened, typed] };
+    expect(withOwnWidthsPruned(project).steps.map(widthsOf)).toEqual([{}, { "20": 2 }]);
+    expect(withOwnWidthsPruned({ ...project, steps: [typed] })).toEqual({ ...project, steps: [typed] });
+    // 11 mm, 2 mm below the top of stock 12 thick: none at a rounding, too wide at 45°.
+    const wide = chamfer([20], 1, { "20": 11 });
+    expect(widthsAfter(wide, drawing, 12, null).problem).toBeNull();
+    expect(widthsAfter(wide, drawing, 12, 45).problem).toBe("The width typed for shape 20, 11 mm, would take its bevel's foot below the stock's bottom: type at most 10 mm.");
+  });
+
+  it("has a field of the step's own only for a tied chamfer holding a plain edge not lost, as wide at most as the core says", () => {
+    const cuts = [
+      { shape: 17, widest: 4 },
+      { shape: 20, widthFrom: "step" as const, widest: 9.5 },
+      { shape: 22, widthFrom: "step" as const, widest: 3 },
+    ];
+    expect(plainField(chamfer([17, 20], 1), drawing, cuts, false)).toEqual({ most: 9.5, off: null });
+    expect(plainField(chamfer([17, 20], 1), drawing, null, false)).toEqual({ most: null, off: null });
+    // A plain edge with a width of its own typed does not hold the step's.
+    expect(plainField(chamfer([20], 1, { "20": 2 }), drawing, [{ shape: 20, widthFrom: "row", widest: 9.5 }], false)).toEqual({ most: null, off: null });
+    expect(plainField(chamfer([17, 20], 1), drawing, cuts, true)).toEqual({ most: 9.5, off: PLAIN_ROUNDED });
+    expect(plainField(chamfer([17], 1), drawing, cuts, false)).toBeNull();
+    expect(plainField(chamfer([21], 1), drawing, cuts, false)).toBeNull();
+    expect(plainField({ ...newStep("chamfer", [20], [], setup) }, drawing, cuts, false)).toBeNull();
+    expect(plainField(chamfer([20], 1), null, cuts, false)).toBeNull();
   });
 });

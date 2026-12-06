@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 15;
+pub const PROJECT_FORMAT_VERSION: u32 = 16;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -32,6 +32,7 @@ const MIGRATIONS: &[Migration] = &[
     hole_tabs,
     typed_depths,
     typed_widths,
+    plain_edges,
 ];
 
 /// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
@@ -115,6 +116,80 @@ fn typed_widths(mut file: serde_json::Value) -> Result<serde_json::Value, String
         }
         if let Some(tied) = task.get_mut("fromModel").and_then(Value::as_object_mut) {
             tied.remove("depths");
+        }
+    }
+    Ok(file)
+}
+
+/// Version 15 to 16. A chamfer that takes its numbers from the part may
+/// hold a part's plain edge, sharp in the model (an `edge` with a `width`
+/// of 0 and neither an angle nor a radius), and bevel it to the width typed
+/// for it (`fromModel.widths`) or else to its own `width`. A chamfer of an
+/// older file holds none, as its build refused one. A pocket or a contour
+/// that takes its numbers from the part may: a file written while plain
+/// edges were found and before only a chamfer took them, when a contour took
+/// one. No step but a chamfer cuts a plain edge now, and its build would
+/// refuse the step whole: each such step lets go of its plain edges, with
+/// what it holds of them (`fromModel` depths, levels, widths and what they
+/// were last generated as, tabs put on them or kept off them), so that it
+/// cuts as it did before. The rest is unchanged. The version is raised so
+/// that an older app refuses a file whose chamfer it would refuse for a
+/// shape it does not cut.
+fn plain_edges(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+    file["formatVersion"] = 16.into();
+    let Some(project) = file.get_mut("project") else {
+        return Ok(file);
+    };
+    // The plain edges of the drawing, by id: an `edge` with a width of 0,
+    // and neither an angle nor a radius.
+    let plain: Vec<u64> = project
+        .get("design")
+        .and_then(|d| d.get("regions"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|region| {
+            let feature = &region["feature"];
+            let edge = &feature["edge"];
+            feature["kind"].as_str() == Some("edge")
+                && edge.is_object()
+                && edge.get("width").and_then(Value::as_f64).is_none_or(|w| w == 0.0)
+                && edge.get("angle").is_none_or(Value::is_null)
+                && edge.get("radius").is_none_or(Value::is_null)
+        })
+        .filter_map(|region| region["id"].as_u64())
+        .collect();
+    if plain.is_empty() {
+        return Ok(file);
+    }
+    let is_plain = |id: &Value| id.as_u64().is_some_and(|id| plain.contains(&id));
+    let key_plain = |key: &String| key.parse::<u64>().is_ok_and(|id| plain.contains(&id));
+    let steps = project.get_mut("steps").and_then(Value::as_array_mut);
+    for step in steps.into_iter().flatten() {
+        let Some(task) = step.get("task") else {
+            continue;
+        };
+        if task.get("type").and_then(Value::as_str) == Some("chamfer") || !task.get("fromModel").is_some_and(Value::is_object) {
+            continue;
+        }
+        if let Some(ids) = step.get_mut("regionIds").and_then(Value::as_array_mut) {
+            ids.retain(|id| !is_plain(id));
+        }
+        let Some(task) = step.get_mut("task").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        if let Some(tied) = task.get_mut("fromModel").and_then(Value::as_object_mut) {
+            for each in ["depths", "levels", "widths", "built"] {
+                if let Some(map) = tied.get_mut(each).and_then(Value::as_object_mut) {
+                    map.retain(|key, _| !key_plain(key));
+                }
+            }
+        }
+        for each in ["tabsAt", "tabsFree"] {
+            if let Some(places) = task.get_mut(each).and_then(Value::as_array_mut) {
+                places.retain(|place| !is_plain(&place["shape"]));
+            }
         }
     }
     Ok(file)
@@ -6451,6 +6526,129 @@ pub(crate) mod tests {
         let drill = project.steps.iter_mut().find(|s| s.id == "m-drill").unwrap();
         drill.from_model.as_mut().unwrap().depths = [(14, 16.6)].into();
         project
+    }
+
+    /// [`sample_with_widths`] as the app writes it from version 16: a plain
+    /// edge of the first part (17), round the rim of the hole right through
+    /// the pocket's floor, in the chamfer with the bevel round the part's
+    /// top, a width typed for it. The version 16 fixture of plain edges.
+    pub(crate) fn sample_with_plain_edges() -> Project {
+        let mut project = sample_with_widths();
+        let design = project.design.as_mut().unwrap();
+        let mut rim = design.regions.iter().find(|r| r.id == 12).unwrap().clone();
+        rim.id = 17;
+        let feature = rim.feature.as_mut().unwrap();
+        feature.key = "edge@15.00,3.00,-12.00/plain-in".into();
+        feature.kind = FeatureKind::Edge;
+        (feature.top, feature.floor, feature.hole) = (Some(3.0), 3.0, None);
+        feature.edge = Some(EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        design.regions.push(rim);
+        let chamfer = project.steps.iter_mut().find(|s| s.id == "m-chamfer").unwrap();
+        chamfer.region_ids = vec![15, 17];
+        chamfer.from_model.as_mut().unwrap().widths.insert(17, 0.8);
+        project
+    }
+
+    /// Version 16 lets a chamfer that takes its numbers from the part hold a
+    /// plain edge. The fixtures load as the samples and are written back as
+    /// they were; a version 15 file is written back the same but for the
+    /// version. The one test of this version, with its migration and
+    /// fixtures: to renumber it, rename the fixtures and the numbers here.
+    #[test]
+    fn version_16_fixtures_load_and_are_what_version_15_becomes() {
+        for (v16, sample, v15) in [
+            (include_str!("../tests/fixtures/project-v16.json"), sample(), Some(include_str!("../tests/fixtures/project-v15.json"))),
+            (include_str!("../tests/fixtures/project-v16-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v15-model.json"))),
+            (
+                include_str!("../tests/fixtures/project-v16-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v15-model-shapes.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v16-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v15-levels.json"))),
+            (include_str!("../tests/fixtures/project-v16-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v15-tabs.json"))),
+            (
+                include_str!("../tests/fixtures/project-v16-hole-tabs.json"),
+                sample_with_hole_tabs(),
+                Some(include_str!("../tests/fixtures/project-v15-hole-tabs.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v16-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v15-depths.json"))),
+            (include_str!("../tests/fixtures/project-v16-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v15-widths.json"))),
+            (include_str!("../tests/fixtures/project-v16-plain-edges.json"), sample_with_plain_edges(), None),
+        ] {
+            assert!(v16.contains("\"formatVersion\": 16"));
+            let project = project_from_file_json(v16).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v16.replace("\"formatVersion\": 16", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            if let Some(v15) = v15 {
+                assert_eq!(v15.replace("\"formatVersion\": 15", "\"formatVersion\": 16").trim(), v16.trim());
+                assert_eq!(project_from_file_json(v15).unwrap(), sample);
+                assert!(!v16.contains("plain-"));
+            }
+        }
+        // The plain edge as the file has it: no width, angle or radius of
+        // its own, its top and floor one, and its width typed in the chamfer.
+        let text = include_str!("../tests/fixtures/project-v16-plain-edges.json");
+        let file: serde_json::Value = serde_json::from_str(text).unwrap();
+        let rim = file["project"]["design"]["regions"].as_array().unwrap().iter().find(|r| r["id"] == 17).unwrap();
+        assert_eq!(rim["feature"]["edge"], serde_json::json!({ "side": "inside", "width": 0.0 }));
+        assert_eq!((rim["feature"]["top"].clone(), rim["feature"]["floor"].clone()), (serde_json::json!(3.0), serde_json::json!(3.0)));
+        let chamfer = file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "m-chamfer").unwrap();
+        assert_eq!(chamfer["task"]["fromModel"]["widths"], serde_json::json!({ "15": 1.25, "17": 0.8 }));
+        // And it is cut so.
+        let project = project_from_file_json(text).unwrap();
+        let step = project.steps.iter().find(|s| s.id == "m-chamfer").unwrap();
+        let cuts = crate::heights::shape_cuts(&project, step).unwrap();
+        assert_eq!((cuts[1].shape, cuts[1].width, cuts[1].width_from), (17, Some(0.8), Some(crate::heights::WidthFrom::Row)));
+    }
+
+    /// A version 15 file written while a contour took a plain edge, before
+    /// only a chamfer did, opens: its contour and pocket that take their
+    /// numbers from the part let go of the plain edge, with all they held of
+    /// it, and cut as they did; the chamfer's plain edge and its width stay.
+    #[test]
+    fn a_version_15_contour_or_pocket_lets_go_of_its_plain_edges() {
+        use serde_json::json;
+        let text = include_str!("../tests/fixtures/project-v16-plain-edges.json").replace("\"formatVersion\": 16", "\"formatVersion\": 15");
+        let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for step in file["project"]["steps"].as_array_mut().unwrap() {
+            match step["id"].as_str().unwrap() {
+                "m-contour" => {
+                    step["regionIds"] = json!([13, 17, 20]);
+                    step["task"]["fromModel"] = json!({ "depths": { "17": 5.0 }, "built": { "17": [3.0, 5.0] } });
+                    step["task"]["tabsAt"] = json!([{ "shape": 17, "at": 0.5 }]);
+                    step["task"]["tabsFree"] = json!([{ "shape": 17, "from": 0.1, "to": 0.2 }]);
+                }
+                "m-pocket" => {
+                    step["regionIds"] = json!([17, 13, 12]);
+                    step["task"]["fromModel"]["levels"] = json!({ "17": ["level"] });
+                    step["task"]["fromModel"]["widths"] = json!({ "17": 1.0 });
+                    step["task"]["fromModel"]["built"]["17"] = json!([3.0, 3.0]);
+                }
+                _ => {}
+            }
+        }
+        let older = serde_json::to_string_pretty(&file).unwrap();
+        // Read as it was, the contour would be refused for the plain edge.
+        let as_it_was: Project = serde_json::from_value(file["project"].clone()).unwrap();
+        let contour = as_it_was.steps.iter().find(|s| s.id == "m-contour").unwrap();
+        assert!(crate::heights::shape_cuts(&as_it_was, contour).unwrap_err().iter().any(|e| e.contains("Shape 17 is a plain edge")));
+
+        let project = project_from_file_json(&older).unwrap();
+        assert_eq!(project, sample_with_plain_edges());
+        let chamfer = project.steps.iter().find(|s| s.id == "m-chamfer").unwrap();
+        assert_eq!(chamfer.region_ids, vec![15, 17]);
+        for id in ["m-contour", "m-pocket"] {
+            crate::heights::shape_cuts(&project, project.steps.iter().find(|s| s.id == id).unwrap()).unwrap();
+        }
+        // A file with no plain edge is left as it was but for its version.
+        let none = include_str!("../tests/fixtures/project-v15-widths.json");
+        assert_eq!(
+            plain_edges(serde_json::from_str(none).unwrap()).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&none.replace("\"formatVersion\": 15", "\"formatVersion\": 16")).unwrap()
+        );
     }
 
     /// Version 15 lets a bevel's width be typed for an edge of a chamfer that

@@ -9,7 +9,7 @@
 import type { Design, FoundShape, PlacedModel } from "../core/types";
 import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
-import { carrying, sameStanding, shapesOf } from "./features";
+import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
 import type { ReadPart } from "./reader";
 
 /** What the core answers when it works out a part's shapes: the shapes, and what it found that is none. */
@@ -26,6 +26,8 @@ export interface Noted {
   holes: string[];
   /** The area not reached from above, mm², where the core said it: see `Found`. */
   unreached?: number;
+  /** The keys of the plain edges the core finds of the part (`plainOf`). Missing where not known. */
+  plain?: string[];
 }
 
 /** What the notes depend on: the part's file, body and side up. A move, a turn or a lift only moves where they say a hole is. */
@@ -34,6 +36,11 @@ export const standingKey = (model: PlacedModel): string => [model.fingerprint, m
 /** The round holes among shapes, as "key:end", for telling whether the drawing has them as the core now tells them apart. */
 export function holesOf(shapes: readonly { feature?: FoundShape["feature"] }[]): string[] {
   return shapes.filter((shape) => shape.feature?.hole).map((shape) => `${shape.feature!.key}:${shape.feature!.hole!.end}`);
+}
+
+/** The keys of the plain edges among shapes: what tells whether the drawing has the part's plain edges as the core now finds them. */
+export function plainOf(shapes: readonly { feature?: FoundShape["feature"] }[]): string[] {
+  return shapes.filter((shape) => isPlainEdge(shape.feature)).map((shape) => shape.feature!.key);
 }
 
 const mm = (value: number) => fmt(Math.round(value * 100) / 100);
@@ -55,7 +62,7 @@ export function carryNotes(notes: readonly string[], from: PlacedModel, to: Plac
  * were not worked out in this visit. `put` keeps what was worked out when its shapes were written.
  */
 export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) {
-  const known = new Map<string, { placed: PlacedModel; notes: string[]; holes: string[]; unreached?: number } | { failed: string }>();
+  const known = new Map<string, { placed: PlacedModel; notes: string[]; holes: string[]; plain: string[]; unreached?: number } | { failed: string }>();
   const asked = new Map<string, Promise<void>>();
   let looks = 0;
   const hearers = new Set<() => void>();
@@ -65,7 +72,7 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
   };
 
   function put(model: PlacedModel, found: Found): void {
-    known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(found.shapes), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
+    known.set(standingKey(model), { placed: model, notes: found.notes, holes: holesOf(found.shapes), plain: plainOf(found.shapes), ...(found.unreached !== undefined ? { unreached: found.unreached } : {}) });
     told();
   }
 
@@ -75,7 +82,7 @@ export function createFeatureNotes(ask: (model: PlacedModel) => Promise<Found>) 
     get(model: PlacedModel): Noted | undefined {
       const one = known.get(standingKey(model));
       if (!one || "failed" in one) return undefined;
-      return { notes: carryNotes(one.notes, one.placed, model), holes: one.holes, ...(one.unreached !== undefined ? { unreached: one.unreached } : {}) };
+      return { notes: carryNotes(one.notes, one.placed, model), holes: one.holes, plain: one.plain, ...(one.unreached !== undefined ? { unreached: one.unreached } : {}) };
     },
     /** Works out a part's notes when nothing is known of them: once for a file, body and side up. Null when there is nothing to wait for. */
     ask(model: PlacedModel): Promise<void> | null {
@@ -110,6 +117,21 @@ export function holesBehind(noted: Noted, design: Design, modelId: number): bool
   const written = new Set(holesOf(shapesOf(design, modelId)));
   return noted.holes.some((hole) => !written.has(hole));
 }
+
+/**
+ * True when the core finds plain edges of a part and the drawing has none of them: its shapes were written before the app found plain
+ * edges, and a chamfer has none to take until they are written anew.
+ */
+export function plainBehind(noted: Noted, design: Design, modelId: number): boolean {
+  if (!noted.plain || noted.plain.length === 0) return false;
+  return !shapesOf(design, modelId).some((region) => isPlainEdge(region.feature));
+}
+
+/** What the card says of a part whose shapes have no plain edges yet: its mark, and the sentence behind it. */
+export const PLAIN_BEHIND = {
+  text: "No plain edges yet",
+  title: "Its shapes were written before the app found a part's plain edges, its sharp rims, which a chamfer can bevel. Write the shapes anew for them.",
+} as const;
 
 /** A mark on a part's card: a few words, with the core's sentences behind them. */
 export interface NoteMark {

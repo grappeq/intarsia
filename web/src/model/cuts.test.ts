@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Feature, ShapeCut, Step } from "../core/types";
-import { cutRow, cutsHeading, cutTable, deepestCut, heightsWords, sayingsByShape, shapeRow, shapesNamed } from "./cuts";
+import { cutRow, cutsHeading, cutTable, deepestCut, heightsWords, ownWords, sayingsByShape, shapeRow, shapesNamed, widestMost } from "./cuts";
 
 const cut = (extra: Partial<ShapeCut>): ShapeCut => ({ shape: 13, start: 0, depth: 5, through: false, ...extra });
 const feature = (extra: Partial<Feature> = {}): Feature => ({ model: 1, key: "k", kind: "area", floor: 7, ...extra });
@@ -47,19 +47,19 @@ describe("what a tied step cuts of a shape, in a row", () => {
       shape: 13,
       text: "1.5 mm, V-bit 90°",
       title: "The material is cut away outside it. A bevel 45° off upright, as a V-bit of 90° cuts it.",
-      width: { value: 1.5, typed: false, own: 1.5, rounded: false, rest: "V-bit 90°", most: { most: 18, by: "bottom" } },
+      width: { value: 1.5, typed: false, own: 1.5, ownIs: "Part's", rounded: false, rest: "V-bit 90°", most: { most: 18, by: "bottom" } },
     });
     expect(cutRow(cut({ width: 2, depth: null }), feature({ kind: "edge", edge: { side: "outside", width: 2, angle: 30 } }), "chamfer", 18).text).toBe("2 mm, V-bit 60°");
     const round = cutRow(cut({ start: 2, width: 3, depth: null }), feature({ kind: "edge", top: 16, edge: { side: "inside", width: 3, radius: 3 } }), "chamfer", 18);
     expect(round.text).toBe("r 3, 2 mm down");
-    expect(round.width).toEqual({ value: 3, typed: false, own: 3, rounded: true, rest: "r 3, 2 mm down" });
+    expect(round.width).toEqual({ value: 3, typed: false, own: 3, ownIs: "Part's", rounded: true, rest: "r 3, 2 mm down" });
   });
 
   it("of a bevel with a width typed, is as wide as typed, says so, and wider than the part's says it is asked for", () => {
     const bevel = feature({ kind: "edge", edge: { side: "outside", width: 1.5, angle: 45 } });
     const wider = cutRow(cut({ start: 1, width: 2.9, depth: null, side: "outside" }), bevel, "chamfer", 18);
     expect(wider.text).toBe("2.9 mm, V-bit 90°, 1 mm down");
-    expect(wider.width).toEqual({ value: 2.9, typed: true, own: 1.5, rounded: false, rest: "V-bit 90°, 1 mm down", most: { most: 17, by: "bottom" } });
+    expect(wider.width).toEqual({ value: 2.9, typed: true, own: 1.5, ownIs: "Part's", rounded: false, rest: "V-bit 90°, 1 mm down", most: { most: 17, by: "bottom" } });
     expect(wider.title).toContain("Cut 2.9 mm wide, the width typed, wider than the part's 1.5: asked for, and no cut into the part.");
     const narrower = cutRow(cut({ width: 1, depth: null }), bevel, "chamfer", 18);
     expect(narrower.width).toMatchObject({ value: 1, typed: true, own: 1.5 });
@@ -238,5 +238,52 @@ describe("the heading over a step's rows", () => {
     expect(cutsHeading("contour", ["a", "b"])).toBe('Depths from "a" and "b".');
     expect(cutsHeading("drill", [])).toBe("Depths from the part.");
     expect(cutsHeading("chamfer", ["part.step"])).toBe('Edges from "part.step".');
+  });
+});
+
+describe("the row of a chamfer's plain edge", () => {
+  const plain = feature({ kind: "edge", floor: 15, top: 15, edge: { side: "inside", width: 0 } });
+
+  it("bevels it to the step's width, in a field the step's width gives back, and says how far down it lies", () => {
+    const row = cutRow(cut({ start: 3, depth: null, width: 1, widthFrom: "step", widest: 15, side: "inside" }), plain, "chamfer", 18, null, 200, 1);
+    expect(row).toEqual({
+      shape: 13,
+      text: "plain edge, 1 mm, 3 mm down",
+      title: "A plain edge: the material is cut away inside it. Bevelled 1 mm wide, the step's width for plain edges: asked for, and no cut into the part.",
+      width: { before: "plain edge", value: 1, typed: false, own: 1, ownIs: "Step's", rounded: false, rest: "3 mm down", most: { most: 15, by: "bottom" } },
+    });
+  });
+
+  it("bevels it to a width typed for it, with the step's beside to take again", () => {
+    const row = cutRow(cut({ start: 0, depth: null, width: 2.5, widthFrom: "row", side: "outside" }), { ...plain, floor: 18, top: 18 }, "chamfer", 18, null, 200, 1);
+    expect(row.text).toBe("plain edge, 2.5 mm");
+    expect(row.title).toBe("A plain edge: the material is cut away outside it. Bevelled 2.5 mm wide, the width typed for it: asked for, and no cut into the part.");
+    expect(row.width).toEqual({ before: "plain edge", value: 2.5, typed: true, own: 1, ownIs: "Step's", rounded: false, rest: "" });
+    expect(ownWords(row.width!.own, row.width!.ownIs)).toBe("Step's: 1");
+    expect(ownWords(1.5)).toBe("Part's: 1.5");
+  });
+
+  it("rounded by a corner-rounding bit, says the bit's radius and has no field", () => {
+    const row = cutRow(cut({ start: 3, depth: null, width: 3, widthFrom: "bit", side: "inside" }), plain, "chamfer", 18, null, 200, 1);
+    expect(row).toEqual({ shape: 13, text: "plain edge, r 3, 3 mm down", title: "A plain edge: the material is cut away inside it. Rounded to the bit's radius, 3 mm: a width typed for it is not used." });
+  });
+
+  it("while its cut is not known, says it is a plain edge, its side and how far down it lies", () => {
+    const drawing = { ...design, regions: [...design.regions, { id: 16, layer: 1, outer: [], holes: [], feature: plain }] };
+    expect(shapeRow(16, drawing, 18)).toEqual({ shape: 16, text: "plain edge", title: "A plain edge, inside, 3 mm down." });
+  });
+
+  it("is held to the most the core says, by the stock where that is the stock's longer side", () => {
+    expect(widestMost(12.5, 200)).toEqual({ most: 12.5, by: "bottom" });
+    expect(widestMost(200, 200)).toEqual({ most: 200, by: "stock" });
+    expect(widestMost(150.123, 150.1234)).toEqual({ most: 150.123, by: "stock" });
+    expect(widestMost(5, Infinity)).toEqual({ most: 5, by: "bottom" });
+  });
+
+  it("takes the chamfer's width from its task in the table", () => {
+    const step = { regionIds: [16], task: { type: "chamfer", width: 1.2 } } as unknown as Step;
+    const drawing = { ...design, regions: [...design.regions, { id: 16, layer: 1, outer: [], holes: [], feature: plain }] };
+    const table = cutTable(step, drawing, { cuts: [cut({ shape: 16, start: 3, depth: null, widthFrom: "step", width: 1.2 })] }, true, 18);
+    expect(table.rows[0].width).toMatchObject({ value: 1.2, own: 1.2, typed: false, ownIs: "Step's" });
   });
 });

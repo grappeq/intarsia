@@ -16,6 +16,7 @@ use crate::project::{
     DesignRegion, Feature, FeatureKind, FlatArea, HoleEnd, HoleShape, ModelCheckKind, PlacedModel,
     Project, Side, Step, Task,
 };
+use crate::tools::ToolKind;
 
 /// How far a floor may lie above the stock's bottom and still be on it, so
 /// that a cut to it goes right through the stock: what the rounding of a
@@ -61,6 +62,57 @@ pub struct ShapeCut {
     /// depth: what the part alone would cut of it. None for every other.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<PartCut>,
+    /// Of a part's plain edge in a chamfer: whose its `width` is. None for
+    /// every other shape, whose width, where it has one, is the part's or
+    /// the one typed for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width_from: Option<WidthFrom>,
+}
+
+/// Whose a plain edge's width is, in a chamfer tied to the part: see
+/// [`ShapeCut::width_from`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WidthFrom {
+    /// The width typed for it, its row's own ([`crate::project::FromModel::widths`]).
+    Row,
+    /// The step's own width, where none is typed for it.
+    Step,
+    /// A corner-rounding bit's radius, which it is rounded to whatever width
+    /// is typed.
+    Bit,
+}
+
+/// How a chamfer's bit shapes a part's plain edge, which has no bevel or
+/// rounding of its own to follow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlainCut {
+    /// Bevelled at this angle off upright, degrees: a V-bit's half angle,
+    /// or 45 where no V-bit is chosen yet.
+    Bevel(f64),
+    /// Rounded to this radius, mm: a corner-rounding bit's.
+    Round(f64),
+}
+
+/// How step `step`'s bit shapes a part's plain edge: see [`PlainCut`].
+pub fn plain_cut(project: &Project, step: &Step) -> PlainCut {
+    let Task::Chamfer { tool_id, .. } = &step.task else {
+        return PlainCut::Bevel(45.0);
+    };
+    let tool = tool_id.as_deref().and_then(|id| project.tools.iter().find(|t| t.id == id));
+    match tool {
+        Some(t) if t.kind == ToolKind::CornerRound && t.corner_radius.is_some_and(|r| r > 0.0) => {
+            PlainCut::Round(t.corner_radius.unwrap_or(0.0))
+        }
+        Some(t) if t.kind == ToolKind::VBit => PlainCut::Bevel(t.tip_angle.unwrap_or(90.0) / 2.0),
+        _ => PlainCut::Bevel(45.0),
+    }
+}
+
+/// Whether a model's shape is a plain edge: sharp, with no bevel or
+/// rounding of its own ([`crate::edges::is_plain`]).
+pub fn is_plain_edge(feature: &Feature) -> bool {
+    feature.kind == FeatureKind::Edge && feature.edge.as_ref().is_some_and(crate::edges::is_plain)
 }
 
 /// Where the part alone ends the cut of a shape that has a depth typed for
@@ -264,7 +316,7 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 let width = tied.width_of(id);
                 let refused = typed
                     .and_then(|depth| typed_refused(project, step, id, feature, depth))
-                    .or_else(|| width.and_then(|width| width_refused(step, id, feature, width)));
+                    .or_else(|| width.and_then(|width| width_refused(project, step, id, feature, width)));
                 if let Some(problem) = refused {
                     problems.push(problem);
                     continue;
@@ -280,7 +332,12 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                         (Some(w), Some(angle)) => width_past_the_stock(project, id, w, angle, cut.start).map_or(Ok(cut), Err),
                         _ => Ok(cut),
                     })
-                    .map(|cut| ShapeCut { width: width.or(cut.width), depth: cut.depth.map(foot), ..cut })
+                    // A plain edge's width is worked out with its cut: the
+                    // row's, the step's or its bit's.
+                    .map(|cut| match cut.width_from {
+                        Some(_) => cut,
+                        None => ShapeCut { width: width.or(cut.width), depth: cut.depth.map(foot), ..cut },
+                    })
             }
             // A drawn shape in a step tied to the model is among the refusals.
             (Some(_), None) => continue,
@@ -288,6 +345,8 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
         };
         match cut {
             Ok(cut) => cuts.push(cut),
+            // Said once, where several plain edges take the step's width.
+            Err(problem) if problems.contains(&problem) => {}
             Err(problem) => problems.push(problem),
         }
     }
@@ -326,17 +385,22 @@ fn typed_refused(project: &Project, step: &Step, id: u32, feature: &Feature, dep
 
 /// Why a bevel's width typed for shape `id` is refused, in a sentence, or
 /// None where it is taken: a width is typed only for an edge of a chamfer
-/// that is bevelled, not rounded, which is as wide as its bit's radius; and
-/// it is more than 0 to the thousandth. A shape a chamfer does not cut is
+/// that is bevelled or plain, not rounded, which is as wide as its bit's
+/// radius; and it is more than 0 to the thousandth. A plain edge's width is
+/// not used while a corner-rounding bit is chosen, which rounds it to its
+/// own radius, and is no refusal then. A shape a chamfer does not cut is
 /// refused as such, and not for its width.
-fn width_refused(step: &Step, id: u32, feature: &Feature, width: f64) -> Option<String> {
+fn width_refused(project: &Project, step: &Step, id: u32, feature: &Feature, width: f64) -> Option<String> {
     if !matches!(step.task, Task::Chamfer { .. }) {
         return Some(format!(
             "A bevel's width is typed for shape {id}, and only a chamfer takes one: take the width typed out."
         ));
     }
     let edge = feature.edge.filter(|_| feature.kind == FeatureKind::Edge)?;
-    if edge.angle.is_none() {
+    if crate::edges::is_plain(&edge) && matches!(plain_cut(project, step), PlainCut::Round(_)) {
+        return None;
+    }
+    if edge.angle.is_none() && !crate::edges::is_plain(&edge) {
         return Some(format!(
             "A bevel's width is typed for shape {id}, which is rounded: a rounding is as wide as its bit's radius. Take the width typed out."
         ));
@@ -359,16 +423,7 @@ pub fn widest_bevel(thickness: f64, start: f64, angle: f64, longest: f64) -> f64
 /// degrees off upright, would pass the stock's bottom, or it is wider than
 /// the stock. Compared to the thousandth, as the page does.
 fn width_past_the_stock(project: &Project, id: u32, width: f64, angle: f64, start: f64) -> Option<String> {
-    let thickness = project.base.thickness;
-    let longest = project.design.as_ref().map_or(f64::INFINITY, |d| {
-        let (w, h) = d.placed_size();
-        w.max(h)
-    });
-    let most = widest_bevel(thickness, start, angle, longest);
-    if crate::asked::thousandths(width) <= crate::asked::thousandths(most) {
-        return None;
-    }
-    let below = (thickness - start).max(0.0) * angle.to_radians().tan() <= longest;
+    let (below, most) = too_wide(project, width, angle, start)?;
     Some(if below {
         format!(
             "The width typed for shape {id}, {} mm, would take its bevel's foot below the stock's bottom: type at most {} mm.",
@@ -378,6 +433,47 @@ fn width_past_the_stock(project: &Project, id: u32, width: f64, angle: f64, star
     } else {
         format!(
             "The width typed for shape {id}, {} mm, is wider than the stock: type at most {} mm.",
+            millimetres(width),
+            millimetres(most)
+        )
+    })
+}
+
+/// Of a bevel `width` mm wide, its top `start` mm down and `angle` degrees
+/// off upright, too wide to be cut ([`widest_bevel`], to the thousandth):
+/// whether its foot would pass the stock's bottom, else it is wider than the
+/// stock, and the most it may be. None where it may be cut.
+fn too_wide(project: &Project, width: f64, angle: f64, start: f64) -> Option<(bool, f64)> {
+    let thickness = project.base.thickness;
+    let longest = project.design.as_ref().map_or(f64::INFINITY, |d| {
+        let (w, h) = d.placed_size();
+        w.max(h)
+    });
+    let most = widest_bevel(thickness, start, angle, longest);
+    if crate::asked::thousandths(width) <= crate::asked::thousandths(most) {
+        return None;
+    }
+    Some(((thickness - start).max(0.0) * angle.to_radians().tan() <= longest, most))
+}
+
+/// Why the step's own width, `width` mm, cannot bevel shape `id`, a plain
+/// edge with no width typed for it, `angle` degrees off upright from its top
+/// `start` mm down, in a sentence, or None: as [`width_past_the_stock`] for
+/// a width typed, and less than a thousandth.
+fn step_width_refused(project: &Project, id: u32, width: f64, angle: f64, start: f64) -> Option<String> {
+    if crate::asked::thousandths(width) <= 0 {
+        return Some("The step's width is less than 0.001 mm: type more than 0 mm.".into());
+    }
+    let (below, most) = too_wide(project, width, angle, start)?;
+    Some(if below {
+        format!(
+            "The step's width, {} mm, would take the foot of the bevel on shape {id}, a plain edge, below the stock's bottom: type at most {} mm, or a width for that shape alone.",
+            millimetres(width),
+            millimetres(most)
+        )
+    } else {
+        format!(
+            "The step's width, {} mm, is wider than the stock: type at most {} mm.",
             millimetres(width),
             millimetres(most)
         )
@@ -560,6 +656,7 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
         width: None,
         nothing_to_cut: None,
         part: None,
+        width_from: None,
     };
     match *task {
         Task::Pocket {
@@ -773,6 +870,7 @@ fn outline_pocket(
         width: None,
         nothing_to_cut,
         part: None,
+        width_from: None,
     })
 }
 
@@ -943,19 +1041,21 @@ impl Tied {
     }
 
     /// Whether a step of this kind cuts a part's shape of kind `kind`,
-    /// `round` where it is a round hole or an area with one. A pocket clears
-    /// what is inside a shape, which of an edge is the part itself, and of
-    /// the outline the areas it keeps; a contour goes round any; a drilling
-    /// takes round holes, and would go down through the middle of anything
-    /// else; a chamfer has nothing to shape but an edge. Nothing cuts a
+    /// `round` where it is a round hole or an area with one, `plain` where it
+    /// is a plain edge, sharp, with no bevel or rounding of its own. A pocket
+    /// clears what is inside a shape, which of an edge is the part itself,
+    /// and of the outline the areas it keeps; a contour goes round any but a
+    /// plain edge, which is only a line on the part's top; a drilling takes
+    /// round holes, and would go down through the middle of anything else; a
+    /// chamfer has nothing to shape but an edge, plain or not. Nothing cuts a
     /// sloped or curved face yet. The one rule: the page reads it from the
     /// screens' values ([`cut_kinds_for_screens`]).
-    pub fn cuts(self, kind: FeatureKind, round: bool) -> bool {
+    pub fn cuts(self, kind: FeatureKind, round: bool, plain: bool) -> bool {
         use FeatureKind::{Area, Edge, Hole, Outline, Surface};
         match (self, kind) {
             (_, Surface) => false,
             (Tied::Pocket, kind) => matches!(kind, Outline | Area | Hole),
-            (Tied::Contour, _) => true,
+            (Tied::Contour, kind) => !(plain && kind == Edge),
             (Tied::Chamfer, kind) => kind == Edge,
             (Tied::Drill, kind) => round && matches!(kind, Area | Hole),
         }
@@ -964,25 +1064,28 @@ impl Tied {
 
 /// The shapes of a part each kind of step tied to it cuts, for the screens:
 /// by step type, the kinds of shape it cuts, as the file names them, with
-/// "area_with_hole" for an area that has a round hole. As [`Tied::cuts`]
-/// says it, every kind asked of it.
+/// "area_with_hole" for an area that has a round hole and "edge_plain" for a
+/// plain edge, "edge" being one bevelled or rounded. As [`Tied::cuts`] says
+/// it, every kind asked of it.
 pub fn cut_kinds_for_screens() -> serde_json::Value {
     use FeatureKind::{Area, Edge, Hole, Outline, Surface};
-    // Each kind as a shape has it: a hole is always round, an area may be.
+    // Each kind as a shape has it: a hole is always round, an area may be,
+    // an edge may be plain.
     let shapes = [
-        ("outline", Outline, false),
-        ("area", Area, false),
-        ("area_with_hole", Area, true),
-        ("hole", Hole, true),
-        ("edge", Edge, false),
-        ("surface", Surface, false),
+        ("outline", Outline, false, false),
+        ("area", Area, false, false),
+        ("area_with_hole", Area, true, false),
+        ("hole", Hole, true, false),
+        ("edge", Edge, false, false),
+        ("edge_plain", Edge, false, true),
+        ("surface", Surface, false, false),
     ];
     Tied::ALL
         .iter()
         .map(|tied| {
             let kinds: Vec<&str> = shapes
                 .iter()
-                .filter(|(_, kind, round)| tied.cuts(*kind, *round))
+                .filter(|(_, kind, round, plain)| tied.cuts(*kind, *round, *plain))
                 .map(|(name, ..)| *name)
                 .collect();
             (tied.name().to_string(), serde_json::json!(kinds))
@@ -1005,7 +1108,9 @@ fn part_cut(
         return outline_pocket(project, step, shape, feature, leave);
     }
     let round = feature.kind == FeatureKind::Hole || feature.hole.is_some();
+    let plain = is_plain_edge(feature);
     let (what, side) = match feature.kind {
+        FeatureKind::Edge if plain => ("a plain edge", feature.edge.map(|edge| edge.side)),
         FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. }) => {
             ("an area with no round hole", Some(Side::Inside))
         }
@@ -1026,7 +1131,7 @@ fn part_cut(
         Task::Drill { .. } => "drilling",
         _ => "step",
     };
-    let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round));
+    let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round, plain));
     // What is left above the floors is for a pocket, a contour and a
     // drilling: a chamfer shapes its edge whole. And it is for floors: a
     // shape whose floor is the part's own bottom, its outline or a way
@@ -1060,6 +1165,9 @@ fn part_cut(
         start if start < AT_THE_SURFACE => 0.0,
         start => start,
     };
+    if plain {
+        return plain_edge_cut(project, step, shape, start, side);
+    }
     let width = match step.task {
         Task::Chamfer { .. } => feature.edge.map(|edge| edge.width),
         _ => None,
@@ -1073,6 +1181,7 @@ fn part_cut(
         width,
         nothing_to_cut: Some(why),
         part: None,
+        width_from: None,
     };
     if feature.floor <= ON_THE_BOTTOM {
         // A cut right through has to begin above the stock's bottom.
@@ -1091,6 +1200,7 @@ fn part_cut(
             width,
             nothing_to_cut: None,
             part: None,
+            width_from: None,
         });
     }
     // A drill goes down to the point of a hole that ends in one.
@@ -1131,7 +1241,120 @@ fn part_cut(
         width,
         nothing_to_cut: None,
         part: None,
+        width_from: None,
     })
+}
+
+/// A part's plain edge, shape `shape`, in a chamfer: its top `start` mm
+/// down, its material on `side`. A V-bit bevels it at its own angle, 45°
+/// where none is chosen yet, as wide as the width typed for it or, where
+/// none is, the step's own width; a corner-rounding bit rounds it to its
+/// radius, whatever width is typed. Its foot is as deep below its top as the
+/// bevel's width over the tangent of its angle, or the rounding's radius:
+/// what is recorded of it, so that a width changed is a change. Has nothing
+/// to cut less than a thousandth above the stock's bottom. Fails where the
+/// width would take the bevel's foot below the stock's bottom, or is wider
+/// than the stock, where the bit's radius would take the rounding's foot
+/// below it, and where the edge is too near the bottom for any bevel at the
+/// bit's angle.
+fn plain_edge_cut(project: &Project, step: &Step, shape: u32, start: f64, side: Option<Side>) -> Result<ShapeCut, String> {
+    let thickness = project.base.thickness;
+    let typed = step.from_model.as_ref().and_then(|tied| tied.width_of(shape));
+    let own = match step.task {
+        Task::Chamfer { width, .. } => crate::project::FromModel::to_thousandths(width),
+        _ => 0.0,
+    };
+    // At the stock's bottom there is no material below the edge: no bevel
+    // and no rounding, and no width to say, which no number would mend.
+    if crate::asked::thousandths(thickness - start) <= 0 {
+        return Ok(ShapeCut {
+            shape,
+            start,
+            depth: Some(thickness),
+            through: false,
+            side,
+            width: None,
+            nothing_to_cut: Some(format!("Shape {shape} has nothing to cut: it is a plain edge at the stock's bottom.")),
+            part: None,
+            width_from: None,
+        });
+    }
+    let (width, from, down) = match plain_cut(project, step) {
+        PlainCut::Round(radius) => {
+            // To the thousandth, as a bevel's foot is judged.
+            if crate::asked::thousandths(start + radius) > crate::asked::thousandths(thickness) {
+                return Err(format!(
+                    "The bit's corner radius, {} mm, would take the foot of the rounding on shape {shape}, a plain edge, below the stock's bottom, {} mm below the edge: choose a bit of a smaller radius.",
+                    millimetres(radius),
+                    millimetres(thickness - start)
+                ));
+            }
+            (radius, WidthFrom::Bit, radius)
+        }
+        PlainCut::Bevel(angle) => {
+            let (width, from) = match typed {
+                Some(width) => (width, WidthFrom::Row),
+                None => (own, WidthFrom::Step),
+            };
+            // Too near the bottom for a bevel a thousandth wide: no width
+            // typed would do, and "at most 0 mm" would say one might.
+            let longest = project.design.as_ref().map_or(f64::INFINITY, |d| {
+                let (w, h) = d.placed_size();
+                w.max(h)
+            });
+            if widest_bevel(thickness, start, angle, longest) <= 0.0 {
+                return Err(format!(
+                    "Shape {shape}, a plain edge, is {} mm above the stock's bottom: too near it for a bevel 0.001 mm wide at the bit's angle.",
+                    millimetres(thickness - start)
+                ));
+            }
+            // A width typed is judged as any bevel's typed is, in
+            // `shape_cuts`, where it is refused as less than a thousandth.
+            let refused = match from {
+                WidthFrom::Row => width_past_the_stock(project, shape, width, angle, start),
+                _ => step_width_refused(project, shape, width, angle, start),
+            };
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
+            (width, from, width / angle.to_radians().tan())
+        }
+    };
+    Ok(ShapeCut {
+        shape,
+        start,
+        depth: Some(start + down),
+        through: false,
+        side,
+        width: Some(width),
+        nothing_to_cut: None,
+        part: None,
+        width_from: Some(from),
+    })
+}
+
+/// The widest a bevel's width may be typed for a chamfer's edge `cut`, mm to
+/// the thousandth ([`widest_bevel`]): of a bevelled edge at its own angle, of
+/// a plain edge at the step's V-bit's, 45° where none is chosen yet. None
+/// for a step that is no chamfer, for a rounded edge, for a plain edge
+/// while a corner-rounding bit is chosen, which takes no width, and for a
+/// shape with nothing to cut.
+pub fn widest_typed(project: &Project, step: &Step, cut: &ShapeCut) -> Option<f64> {
+    if !matches!(step.task, Task::Chamfer { .. }) || step.from_model.is_none() || cut.nothing_to_cut.is_some() {
+        return None;
+    }
+    let feature = project.design.as_ref()?.regions.iter().find(|r| r.id == cut.shape)?.feature.as_ref()?;
+    let edge = feature.edge.filter(|_| feature.kind == FeatureKind::Edge)?;
+    let angle = match (edge.angle, plain_cut(project, step)) {
+        (Some(angle), _) => angle,
+        (None, PlainCut::Bevel(angle)) if crate::edges::is_plain(&edge) => angle,
+        _ => return None,
+    };
+    let longest = project.design.as_ref().map_or(f64::INFINITY, |d| {
+        let (w, h) = d.placed_size();
+        w.max(h)
+    });
+    Some(widest_bevel(project.base.thickness, cut.start, angle, longest))
 }
 
 /// How much higher than its top a model's shape is to start: the most material
@@ -1249,7 +1472,7 @@ pub(crate) fn capital(text: &str) -> String {
 }
 
 /// A length as it is said: to a thousandth, without zeros that say nothing.
-fn millimetres(value: f64) -> String {
+pub(crate) fn millimetres(value: f64) -> String {
     let text = format!("{value:.3}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -1272,17 +1495,22 @@ mod tests {
     #[test]
     fn the_shapes_each_tied_step_cuts_are_one_table_for_the_core_and_the_page() {
         use FeatureKind::{Area, Edge, Hole, Outline, Surface};
-        assert!(Tied::Pocket.cuts(Outline, false) && Tied::Pocket.cuts(Area, false) && Tied::Pocket.cuts(Hole, true));
-        assert!(!Tied::Pocket.cuts(Edge, false));
-        assert!(Tied::Contour.cuts(Edge, false) && Tied::Contour.cuts(Outline, false));
-        assert!(Tied::Chamfer.cuts(Edge, false) && !Tied::Chamfer.cuts(Outline, false) && !Tied::Chamfer.cuts(Hole, true));
-        assert!(Tied::Drill.cuts(Hole, true) && Tied::Drill.cuts(Area, true));
-        assert!(!Tied::Drill.cuts(Area, false) && !Tied::Drill.cuts(Outline, false) && !Tied::Drill.cuts(Edge, false));
+        assert!(Tied::Pocket.cuts(Outline, false, false) && Tied::Pocket.cuts(Area, false, false) && Tied::Pocket.cuts(Hole, true, false));
+        assert!(!Tied::Pocket.cuts(Edge, false, false) && !Tied::Pocket.cuts(Edge, false, true));
+        assert!(Tied::Contour.cuts(Edge, false, false) && Tied::Contour.cuts(Outline, false, false));
+        assert!(Tied::Chamfer.cuts(Edge, false, false) && !Tied::Chamfer.cuts(Outline, false, false) && !Tied::Chamfer.cuts(Hole, true, false));
+        assert!(Tied::Drill.cuts(Hole, true, false) && Tied::Drill.cuts(Area, true, false));
+        assert!(!Tied::Drill.cuts(Area, false, false) && !Tied::Drill.cuts(Outline, false, false) && !Tied::Drill.cuts(Edge, false, false));
+        // A plain edge: a chamfer's alone.
+        assert!(Tied::Chamfer.cuts(Edge, false, true));
+        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
+            assert!(!tied.cuts(Edge, false, true), "{tied:?}");
+        }
         for tied in Tied::ALL {
-            assert!(!tied.cuts(Surface, false), "{tied:?}");
+            assert!(!tied.cuts(Surface, false, false), "{tied:?}");
         }
         let table = cut_kinds_for_screens();
-        assert_eq!(table["chamfer"], serde_json::json!(["edge"]));
+        assert_eq!(table["chamfer"], serde_json::json!(["edge", "edge_plain"]));
         assert_eq!(table["drill"], serde_json::json!(["area_with_hole", "hole"]));
         assert_eq!(table["pocket"], serde_json::json!(["outline", "area", "area_with_hole", "hole"]));
         assert_eq!(table["contour"], serde_json::json!(["outline", "area", "area_with_hole", "hole", "edge"]));
@@ -1318,6 +1546,7 @@ mod tests {
             width: None,
             nothing_to_cut: None,
             part: None,
+            width_from: None,
         }
     }
 
@@ -2722,5 +2951,289 @@ mod tests {
         tie(&mut p, "m-contour").depths = [(13, 18.0)].into();
         assert_eq!(cut_short(&step(&p, "m-contour"), &cuts(&p, "m-contour")), None);
         assert_eq!(cut_short(&step(&p, "m-drill"), &cuts(&p, "m-drill")), None);
+    }
+
+    /// The sample with shape 17, a plain edge round the rim of the hole right
+    /// through the pocket's floor (12), 3 mm up, 15 below the surface of a
+    /// stock 18 thick, its material outside it; the chamfer, with its V-bit
+    /// of 60 degrees and its width of 1, on it alone.
+    fn with_a_plain_rim() -> Project {
+        let mut p = sample_with_model_shapes();
+        let design = p.design.as_mut().unwrap();
+        let mut rim = design.regions.iter().find(|r| r.id == 12).unwrap().clone();
+        rim.id = 17;
+        let f = rim.feature.as_mut().unwrap();
+        f.key = "edge@15.00,3.00,-12.00/plain-in".into();
+        f.kind = FeatureKind::Edge;
+        (f.top, f.floor, f.hole) = (Some(3.0), 3.0, None);
+        f.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        design.regions.push(rim);
+        step_mut(&mut p, "m-chamfer").region_ids = vec![17];
+        p.tools.push(crate::tools::fixtures::fillet_bit());
+        p.validate().unwrap();
+        p
+    }
+
+    fn set_chamfer(p: &mut Project, set: impl FnOnce(&mut f64, &mut Option<String>)) {
+        if let Task::Chamfer { width, tool_id, .. } = &mut step_mut(p, "m-chamfer").task {
+            set(width, tool_id);
+        }
+    }
+
+    /// A plain edge is a chamfer's alone: a contour, a pocket and a drilling
+    /// refuse it as a shape they do not cut, with a depth typed for it or
+    /// without. If this fails, a contour runs round a line on the part's top
+    /// as if it were a wall, or a drilling down its middle.
+    #[test]
+    fn a_plain_edge_is_refused_by_all_but_a_chamfer() {
+        let mut p = with_a_plain_rim();
+        assert!(cuts(&p, "m-chamfer")[0].nothing_to_cut.is_none());
+        for (id, operation) in [("m-contour", "contour"), ("m-pocket", "pocket"), ("m-drill", "drilling")] {
+            step_mut(&mut p, id).region_ids = vec![17];
+            let said = format!("Shape 17 is a plain edge, which a {operation} with depths from the part does not cut.");
+            assert_eq!(refused(&p, id), said, "{id}");
+            tie(&mut p, id).depths = [(17, 16.0)].into();
+            assert_eq!(refused(&p, id), said, "{id}, with a depth typed");
+        }
+        // A bevelled edge is still a contour's, and still "an edge" to a pocket.
+        step_mut(&mut p, "m-contour").region_ids = vec![15];
+        assert!(shape_cuts(&p, step_of(&p, "m-contour")).is_ok());
+        step_mut(&mut p, "m-pocket").region_ids = vec![15];
+        tie(&mut p, "m-pocket").depths = BTreeMap::new();
+        assert_eq!(refused(&p, "m-pocket"), "Shape 15 is an edge, which a pocket with depths from the part does not cut.");
+    }
+
+    /// A plain edge in a chamfer is bevelled from its top, on its side, as
+    /// wide as the width typed for it or else the step's own, at the angle
+    /// of the step's V-bit, 45 degrees where none is chosen: its foot as much
+    /// below its top as the width over the tangent of that, which is what is
+    /// recorded of it, so that a width changed since it was generated is
+    /// said. Whose the width is, is told. If this fails, a plain edge is cut
+    /// to another width than its row or its step says, or a width changed
+    /// leaves its file marked up to date.
+    #[test]
+    fn a_plain_edge_is_bevelled_to_its_rows_width_or_else_the_steps() {
+        let mut p = with_a_plain_rim();
+        let tan30 = 30f64.to_radians().tan();
+        let own = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!((own.start, own.side, own.width, own.width_from), (15.0, Some(Side::Inside), Some(1.0), Some(WidthFrom::Step)));
+        assert!((own.depth.unwrap() - (15.0 + 1.0 / tan30)).abs() < 1e-9, "{own:?}");
+        assert!(!own.through && own.part.is_none() && own.nothing_to_cut.is_none());
+        let json = serde_json::to_value(&own).unwrap();
+        assert_eq!((json["width"].clone(), json["widthFrom"].clone()), (serde_json::json!(1.0), serde_json::json!("step")));
+        // The row's own, to the thousandth.
+        tie(&mut p, "m-chamfer").widths = [(17, 0.5004)].into();
+        let row = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!((row.width, row.width_from), (Some(0.5), Some(WidthFrom::Row)));
+        assert!((row.depth.unwrap() - (15.0 + 0.5 / tan30)).abs() < 1e-9);
+        assert_eq!(serde_json::to_value(&row).unwrap()["widthFrom"], "row");
+        // A bevelled edge tells none.
+        assert!(serde_json::to_value(&cuts(&sample_with_model_shapes(), "m-chamfer")[0]).unwrap().get("widthFrom").is_none());
+        // No V-bit chosen yet: at 45 degrees.
+        tie(&mut p, "m-chamfer").widths = BTreeMap::new();
+        set_chamfer(&mut p, |_, tool| *tool = None);
+        assert!((cuts(&p, "m-chamfer")[0].depth.unwrap() - 16.0).abs() < 1e-9);
+        // Recorded as any cut with a foot: a width changed since is said.
+        set_chamfer(&mut p, |_, tool| *tool = Some("t-vbit".into()));
+        let recorded = own.recorded(18.0).unwrap();
+        assert_eq!(recorded[0], 15.0);
+        tie(&mut p, "m-chamfer").built = [(17, recorded)].into();
+        let since = |p: &Project| since_built(step_of(p, "m-chamfer"), &cuts(p, "m-chamfer"), 18.0);
+        assert_eq!(since(&p), None);
+        set_chamfer(&mut p, |width, _| *width = 0.5);
+        assert_eq!(
+            since(&p).unwrap(),
+            format!("Since it was last generated: shape 17 is cut {} mm deep, was {}.", millimetres(15.0 + 0.5 / tan30), millimetres(15.0 + 1.0 / tan30))
+        );
+        set_chamfer(&mut p, |width, _| *width = 1.0);
+        tie(&mut p, "m-chamfer").widths = [(17, 1.2)].into();
+        assert!(since(&p).unwrap().starts_with("Since it was last generated: shape 17 is cut "), "{:?}", since(&p));
+    }
+
+    /// The widest a plain edge's bevel may be is as of any bevel, at the
+    /// V-bit's angle, 45 degrees where none is chosen: its foot no lower than
+    /// the stock's bottom. A width typed past it is refused as one typed for
+    /// a bevel; the step's own past it, in words that name the step's width;
+    /// the step's of less than a thousandth too, once for the step. If this
+    /// fails, a plain edge's bevel runs its bit's tip through the stock's
+    /// bottom, or the page lets a width be typed that the build refuses.
+    #[test]
+    fn a_plain_edges_width_is_held_to_the_stock() {
+        let mut p = with_a_plain_rim();
+        let tan30 = 30f64.to_radians().tan();
+        let most = widest_bevel(18.0, 15.0, 30.0, f64::INFINITY);
+        assert!((most - 3.0 * tan30).abs() < 0.001);
+        let cut = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!(widest_typed(&p, step_of(&p, "m-chamfer"), &cut), Some(most));
+        tie(&mut p, "m-chamfer").widths = [(17, most)].into();
+        assert!(shape_cuts(&p, step_of(&p, "m-chamfer")).is_ok());
+        tie(&mut p, "m-chamfer").widths = [(17, most + 0.001)].into();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            format!("The width typed for shape 17, {} mm, would take its bevel's foot below the stock's bottom: type at most {} mm.", millimetres(most + 0.001), millimetres(most))
+        );
+        tie(&mut p, "m-chamfer").widths = BTreeMap::new();
+        set_chamfer(&mut p, |width, _| *width = 2.0);
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            format!("The step's width, 2 mm, would take the foot of the bevel on shape 17, a plain edge, below the stock's bottom: type at most {} mm, or a width for that shape alone.", millimetres(most))
+        );
+        // A width for that shape alone is taken.
+        tie(&mut p, "m-chamfer").widths = [(17, 1.0)].into();
+        assert!(shape_cuts(&p, step_of(&p, "m-chamfer")).is_ok());
+        // At 45 degrees with no V-bit: 3 mm.
+        tie(&mut p, "m-chamfer").widths = BTreeMap::new();
+        set_chamfer(&mut p, |width, tool| (*width, *tool) = (1.0, None));
+        assert_eq!(widest_typed(&p, step_of(&p, "m-chamfer"), &cuts(&p, "m-chamfer")[0]), Some(3.0));
+        // A bevelled edge's at its own angle; a rounded one takes none.
+        let q = sample_with_model_shapes();
+        let bevel = cuts(&q, "m-chamfer")[0].clone();
+        assert_eq!(widest_typed(&q, step_of(&q, "m-chamfer"), &bevel), Some(widest_bevel(18.0, bevel.start, 45.0, 75.0)));
+        // The step's width of less than a thousandth, said once for two
+        // plain edges.
+        let design = p.design.as_mut().unwrap();
+        let mut other = design.regions.iter().find(|r| r.id == 17).unwrap().clone();
+        other.id = 18;
+        other.feature.as_mut().unwrap().key.push_str("#2");
+        design.regions.push(other);
+        step_mut(&mut p, "m-chamfer").region_ids = vec![17, 18];
+        set_chamfer(&mut p, |width, _| *width = 0.0004);
+        assert_eq!(refused(&p, "m-chamfer"), "The step's width is less than 0.001 mm: type more than 0 mm.");
+    }
+
+    /// A corner-rounding bit rounds a plain edge to its own radius: its
+    /// width is the bit's, and told so, and a width typed for its row is not
+    /// used, and not refused; the most a width may be is not asked. If this
+    /// fails, a rounding bit is planned to a bevel's width, or a width typed
+    /// for a row keeps the step from being built while the bit is chosen.
+    #[test]
+    fn a_corner_rounding_bit_rounds_a_plain_edge_to_its_radius() {
+        let mut p = with_a_plain_rim();
+        set_chamfer(&mut p, |_, tool| *tool = Some("t-fillet".into()));
+        tie(&mut p, "m-chamfer").widths = [(17, 0.5)].into();
+        let cut = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!((cut.width, cut.width_from, cut.depth), (Some(3.0), Some(WidthFrom::Bit), Some(18.0)));
+        assert_eq!(serde_json::to_value(&cut).unwrap()["widthFrom"], "bit");
+        assert_eq!(widest_typed(&p, step_of(&p, "m-chamfer"), &cut), None);
+        assert_eq!(plain_cut(&p, step_of(&p, "m-chamfer")), PlainCut::Round(3.0));
+        // Not even a width rounded to nothing is refused while the bit is
+        // chosen: it is not used.
+        tie(&mut p, "m-chamfer").widths = [(17, 0.0004)].into();
+        assert!(shape_cuts(&p, step_of(&p, "m-chamfer")).is_ok());
+    }
+
+    /// A corner-rounding bit whose radius would take the rounding's foot
+    /// below the stock's bottom is refused for the shape, with the step's
+    /// other numbers, in words that name the bit, as no width typed would
+    /// mend it; its foot at the bottom, to the thousandth, is not. If this
+    /// fails, the step's numbers say a foot below the stock and only its
+    /// build refuses it.
+    #[test]
+    fn a_corner_rounding_bit_too_large_for_a_plain_edge_is_refused() {
+        let mut p = with_a_plain_rim();
+        set_chamfer(&mut p, |_, tool| *tool = Some("t-fillet".into()));
+        // 3 mm up: its foot, 3 mm below it, on the bottom.
+        assert_eq!(cuts(&p, "m-chamfer")[0].depth, Some(18.0));
+        let f = feature_mut(&mut p, 17);
+        (f.top, f.floor) = (Some(2.5), 2.5);
+        p.validate().unwrap();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            "The bit's corner radius, 3 mm, would take the foot of the rounding on shape 17, a plain edge, below the stock's bottom, 2.5 mm below the edge: choose a bit of a smaller radius."
+        );
+        // A width typed changes nothing of it.
+        tie(&mut p, "m-chamfer").widths = [(17, 0.5)].into();
+        assert!(refused(&p, "m-chamfer").starts_with("The bit's corner radius, 3 mm,"));
+        // Within a thousandth of the bottom is on it.
+        let f = feature_mut(&mut p, 17);
+        (f.top, f.floor) = (Some(2.9996), 2.9996);
+        p.validate().unwrap();
+        assert!(shape_cuts(&p, step_of(&p, "m-chamfer")).is_ok());
+        // A V-bit there is held by its width, as before.
+        set_chamfer(&mut p, |_, tool| *tool = Some("t-vbit".into()));
+        tie(&mut p, "m-chamfer").widths = BTreeMap::new();
+        assert!(shape_cuts(&p, step_of(&p, "m-chamfer")).is_ok());
+    }
+
+    /// A plain edge at the stock's bottom, or past it, has nothing below it
+    /// to bevel or round: it has nothing to cut, said so, and takes no width,
+    /// whatever bit, and whatever width the step or its row has. One too near
+    /// the bottom for a bevel a thousandth wide at the V-bit's angle is
+    /// refused in words that say so, not as one to type at most 0 mm for.
+    /// If this fails, the step is refused with "type at most 0 mm", which no
+    /// number typed mends.
+    #[test]
+    fn a_plain_edge_at_the_stocks_bottom_has_nothing_to_cut() {
+        let mut p = with_a_plain_rim();
+        let at = |p: &mut Project, height: f64| {
+            let f = feature_mut(p, 17);
+            (f.top, f.floor) = (Some(height), height);
+            p.validate().unwrap();
+        };
+        let said = "Shape 17 has nothing to cut: it is a plain edge at the stock's bottom.";
+        for height in [0.0, 0.0004] {
+            at(&mut p, height);
+            for (tool, width) in [("t-vbit", None), ("t-vbit", Some(1.0)), ("t-fillet", None)] {
+                set_chamfer(&mut p, |_, t| *t = Some(tool.into()));
+                tie(&mut p, "m-chamfer").widths = width.map(|w| (17, w)).into_iter().collect();
+                let cut = cuts(&p, "m-chamfer")[0].clone();
+                assert_eq!(cut.nothing_to_cut.as_deref(), Some(said), "{height} {tool} {width:?}");
+                assert_eq!(widest_typed(&p, step_of(&p, "m-chamfer"), &cut), None);
+                let step = step_of(&p, "m-chamfer");
+                assert_eq!(crate::asked::plain_said(&p, step), None);
+                assert!(crate::asked::bevels_of(&p, step).is_empty());
+            }
+        }
+        // Just above it, too near for any bevel at 30 degrees off upright.
+        at(&mut p, 0.0016);
+        set_chamfer(&mut p, |_, t| *t = Some("t-vbit".into()));
+        tie(&mut p, "m-chamfer").widths = BTreeMap::new();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            "Shape 17, a plain edge, is 0.002 mm above the stock's bottom: too near it for a bevel 0.001 mm wide at the bit's angle."
+        );
+        // High enough for a thousandth: the width is held as any is.
+        at(&mut p, 0.002);
+        assert!(refused(&p, "m-chamfer").ends_with("type at most 0.001 mm, or a width for that shape alone."));
+    }
+
+    /// A bevel the model has since taken off, its shape matched to the plain
+    /// edge left on its rim: a chamfer holding it bevels it to the width
+    /// typed for its row, or else the step's, at its V-bit's angle; what it
+    /// cut when last generated, as the part's bevel, is told as changed; and
+    /// it is said as a plain edge, not as a bevel typed wider or narrower.
+    /// If this fails, a chamfer whose edge the model made sharp loses it, or
+    /// keeps cutting it as the bevel the model no longer has.
+    #[test]
+    fn a_bevel_the_model_made_sharp_is_cut_as_a_plain_edge() {
+        let mut p = sample_with_model_shapes();
+        let was = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!((was.start, was.depth), (12.0, Some(13.0)));
+        tie(&mut p, "m-chamfer").built = [(15, was.recorded(18.0).unwrap())].into();
+        tie(&mut p, "m-chamfer").widths = [(15, 1.25)].into();
+        let f = feature_mut(&mut p, 15);
+        f.floor = 6.0;
+        f.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None });
+        f.key = "edge@20.00,6.00,-10.00/plain-out".into();
+        p.validate().unwrap();
+        let tan30 = 30f64.to_radians().tan();
+        let now = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!((now.start, now.width, now.width_from), (12.0, Some(1.25), Some(WidthFrom::Row)));
+        assert!((now.depth.unwrap() - (12.0 + 1.25 / tan30)).abs() < 1e-9);
+        assert_eq!(
+            since_built(step_of(&p, "m-chamfer"), &cuts(&p, "m-chamfer"), 18.0).unwrap(),
+            format!("Since it was last generated: shape 15 is cut {} mm deep, was 13.", millimetres(12.0 + 1.25 / tan30))
+        );
+        let step = step_of(&p, "m-chamfer");
+        assert_eq!(crate::asked::wider_said(&p, step), None);
+        assert_eq!(crate::asked::narrower_said(&p, step), None);
+        assert_eq!(
+            crate::asked::plain_said(&p, step).unwrap(),
+            "Shape 15 is a plain edge of the part, bevelled 1.25 mm wide as typed: the check against the part takes that as asked for."
+        );
+        assert_eq!(crate::asked::bevels_of(&p, step).iter().map(|b| (b.shape, b.width, b.angle, b.top)).collect::<Vec<_>>(), [(15, 1.25, 30.0, 12.0)]);
+        // No width typed: the step's own.
+        tie(&mut p, "m-chamfer").widths = BTreeMap::new();
+        assert_eq!((cuts(&p, "m-chamfer")[0].width, cuts(&p, "m-chamfer")[0].width_from), (Some(1.0), Some(WidthFrom::Step)));
     }
 }

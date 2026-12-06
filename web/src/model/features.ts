@@ -26,6 +26,23 @@ export function shapesOf(design: Design, modelId: number): DesignRegion[] {
   return design.regions.filter((region) => region.feature?.model === modelId);
 }
 
+/**
+ * The shapes of a part as its card and Layers count them: not its plain edges, which show only while a chamfer is open, so that the
+ * count of a part's shapes is what it was before plain edges were found.
+ */
+export function countedShapes(regions: readonly DesignRegion[]): DesignRegion[] {
+  return regions.filter((region) => !isPlainEdge(region.feature));
+}
+
+/** How many shapes a drawing has, as the page and an agent count them (`countedShapes`): not the parts' plain edges. 0 for none. */
+export const shapeCountOf = (design: Pick<Design, "regions"> | null | undefined): number => (design ? countedShapes(design.regions).length : 0);
+
+/** Of the shapes `ids`, those counted (`countedShapes`): not a part's plain edges. */
+export function countedIds(design: Pick<Design, "regions">, ids: readonly number[]): number[] {
+  const plain = new Set(design.regions.filter((region) => isPlainEdge(region.feature)).map((region) => region.id));
+  return ids.filter((id) => !plain.has(id));
+}
+
 /** True when two placings are of the same part standing the same way, so that one's shapes are the other's carried: the same file, body and side up. */
 export function sameStanding(a: PlacedModel, b: PlacedModel): boolean {
   return a.fingerprint === b.fingerprint && a.body === b.body && a.up === b.up;
@@ -275,6 +292,21 @@ const mm = (value: number) => fmt(Math.round(value * 100) / 100);
 export const bitAngle = (edge: { angle?: number }): number | undefined => (edge.angle !== undefined ? 2 * edge.angle : undefined);
 
 /**
+ * True for a part's plain edge: a sharp level edge all round a ring at one height, which the model neither bevels nor rounds, an edge
+ * of no width with neither an angle nor a radius (`is_plain_edge` in the core's heights.rs). Only a chamfer cuts one, to a width typed.
+ */
+export function isPlainEdge(feature: Pick<Feature, "kind" | "edge"> | undefined | null): boolean {
+  const edge = feature?.edge;
+  return feature?.kind === "edge" && edge !== undefined && edge.width === 0 && edge.angle === undefined && edge.radius === undefined;
+}
+
+/** How deep a line lies below the surface of stock `thickness` mm thick, `at` mm above its bottom: "3 mm down", or "at the top". */
+const downWords = (at: number, thickness: number): string => {
+  const down = thickness - at;
+  return Math.abs(down) < 0.005 ? "at the top" : down > 0 ? `${mm(down)} mm down` : `${mm(-down)} mm above the stock`;
+};
+
+/**
  * What a shape of a part is, in a few words, for its label in the drawing: "on bracket.step, floor 4 mm deep". Depths are below the
  * surface of stock `thickness` mm thick.
  */
@@ -291,7 +323,10 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
   // An edge: a bevel's width and the V-bit that cuts it, or a rounding's radius, the side the material is cut away on, and its foot.
   const edge = feature.edge;
   const bit = edge ? bitAngle(edge) : undefined;
-  const edged = edge
+  // A plain edge has no bevel, width or foot of its own: only its side and how deep its line lies.
+  const edged = edge && isPlainEdge(feature)
+    ? `plain edge, ${edge.side}, ${downWords(feature.floor, thickness)}`
+    : edge
     ? `${bit !== undefined ? `bevel ${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge.radius !== undefined ? `rounded r ${mm(edge.radius)}` : `edge ${mm(edge.width)} wide`}, ${edge.side}, foot ${through ? "at the bottom" : deep}`
     : undefined;
   const what = pointed

@@ -314,7 +314,10 @@ export interface HoleShape {
   tip?: number;
 }
 
-/** A bevel or rounding along a level edge of a model's part: where the material is cut away, its width seen from above, and a bevel's angle off upright (degrees) or a rounding's radius, one of the two. */
+/**
+ * A bevel or rounding along a level edge of a model's part: where the material is cut away, its width seen from above, and a bevel's
+ * angle off upright (degrees) or a rounding's radius, one of the two. A plain edge, sharp, has a width of 0 and neither (`isPlainEdge`).
+ */
 export interface EdgeShape {
   side: "outside" | "inside";
   width: number;
@@ -532,8 +535,20 @@ export interface ShapeCut {
   through: boolean;
   /** Which side of the shape's outline the tool runs on, for a step to which it matters. */
   side?: Side;
-  /** For a chamfer: how wide its bevel is seen from above. */
+  /** For a chamfer: how wide its bevel is seen from above; of a plain edge rounded by a corner-rounding bit, the bit's radius. */
   width?: number;
+  /**
+   * Of a part's plain edge in a chamfer tied to the model: whose its `width` is. "row": typed for it (`fromModel.widths`); "step": the
+   * task's own `width`, where none is typed; "bit": a corner-rounding bit's radius, which it is rounded to, any width typed unused.
+   * Missing for every other shape.
+   */
+  widthFrom?: "row" | "step" | "bit";
+  /**
+   * Of a chamfer's edge tied to the model that takes a width, bevelled or plain: the most its width may be typed, mm to the thousandth,
+   * its foot no lower than the stock's bottom and no wider than the stock (`heights::widest_typed`). Missing for a rounded edge, for a
+   * plain edge while a corner-rounding bit is chosen, and for other steps.
+   */
+  widest?: number;
   /** Of a shape of a step tied to the model that has nothing to cut, why, in words. The step leaves it out with a warning. */
   nothingToCut?: string;
   /**

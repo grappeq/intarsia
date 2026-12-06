@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Ring } from "../core/types";
 import { deltaE } from "../util/colour";
 import coreValues from "../core/core-values.json";
-import { capLooks, edgeLineStyle, edgeSpot, givesWay, givingWay, markColour, MARK_APART, pickedColour, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "./tiedLook";
+import { capLooks, edgeLineStyle, edgeSpot, givesWay, givingWay, kindOf, markColour, MARK_APART, pickedColour, plainEdgeRefused, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, rimLooks, shapeHidden, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, takesPlainEdges, tiedClass } from "./tiedLook";
 
 const circle = (cx: number, cy: number, r: number): Ring => Array.from({ length: 48 }, (_, k) => [cx + r * Math.cos((k * Math.PI) / 24), cy + r * Math.sin((k * Math.PI) / 24)]);
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -253,7 +253,7 @@ describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
   });
 
   it("the kinds each step cuts are the core's table, not a copy of its rule", () => {
-    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole"] });
+    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole"] });
     // An area with a round hole is told from one without.
     expect(stepCutsShape("drill", { kind: "area", hole: { diameter: 3, end: "flat" } })).toBe(true);
     expect(stepCutsShape("drill", { kind: "area" })).toBe(false);
@@ -300,5 +300,81 @@ describe("the shapes alike to a picked one, pointed at together by the button th
     for (const sink of sinks) expect(givesWay(sink, { type: "chamfer", regionIds: [12] }, false)).toBe(false);
     const holes = [7, 9, 11].map((id) => hole(id, 10 * id, 10, 1.7));
     for (const one of holes) expect(givesWay(one, { type: "drill", regionIds: [12] }, false)).toBe(false);
+  });
+});
+
+describe("a part's plain edges", () => {
+  // A plain edge is a sharp rim no bevel or rounding: an edge of no width, no angle and no radius, its line at one height.
+  const rim = (id: number, cx: number, cy: number, r: number, over: object = {}): DesignRegion => ({ id, layer: 1, outer: circle(cx, cy, r), holes: [], feature: { model: 1, key: `plain${id}`, kind: "edge", floor: 6, top: 6, edge: { side: "inside", width: 0 }, ...over } });
+  const plain = rim(5, 30, 30, 10);
+  const bevel: DesignRegion = { id: 6, layer: 1, outer: circle(70, 30, 3), holes: [], feature: { model: 1, key: "b", kind: "edge", floor: 5, top: 6, edge: { side: "inside", width: 1, angle: 45 } } };
+  const through = hole(2, 30, 30, 10);
+  const drawing = { ...design, regions: [...design.regions, plain, bevel] } as Design;
+
+  it("are a kind of their own in the core's table, which a chamfer alone cuts", () => {
+    expect(kindOf(plain.feature!)).toBe("edge_plain");
+    expect(kindOf(bevel.feature!)).toBe("edge");
+    expect(kindOf({ kind: "edge", edge: { side: "inside", width: 0, radius: 2 } })).toBe("edge");
+    expect(["chamfer", "contour", "pocket", "drill"].map((type) => stepCutsShape(type, plain.feature!))).toEqual([true, false, false, false]);
+    expect(["chamfer", "contour", "pocket", "drill", "facing", "toString"].map(takesPlainEdges)).toEqual([true, false, false, false, false, false]);
+  });
+
+  it("are hidden but while a chamfer is open, and always while the drawing is edited", () => {
+    const hidden = (open: { type: string } | undefined, arranging = false) => shapeHidden(plain.feature, open, arranging);
+    expect([hidden({ type: "chamfer" }), hidden({ type: "pocket" }), hidden({ type: "contour" }), hidden({ type: "drill" }), hidden({ type: "facing" }), hidden(undefined)]).toEqual([false, true, true, true, true, true]);
+    expect(hidden({ type: "chamfer" }, true)).toBe(true);
+    // No other shape is ever hidden.
+    for (const other of [bevel, through, plate]) expect([shapeHidden(other.feature, undefined, true), shapeHidden(other.feature, { type: "drill" }, false)]).toEqual([false, false]);
+    expect(shapeHidden(undefined, undefined, false)).toBe(false);
+  });
+
+  it("take the pointer from the hole they rim with a chamfer open, and give it to the hole with anything else", () => {
+    const chamfer = { type: "chamfer", regionIds: [] };
+    const drill = { type: "drill", regionIds: [] };
+    expect([givesWay(plain, chamfer, false), givesWay(through, chamfer, false)]).toEqual([false, true]);
+    expect([givesWay(plain, drill, false), givesWay(through, drill, false)]).toEqual([true, false]);
+    expect([givesWay(plain, { type: "pocket", regionIds: [] }, false), givesWay(plain, undefined, false), givesWay(plain, chamfer, true)]).toEqual([true, true, true]);
+    // A drilling that holds one, as an old file might, still does not show it.
+    expect(givesWay(plain, { type: "drill", regionIds: [5] }, false)).toBe(true);
+  });
+
+  it("give way in 3D too with no step open, where nothing else does", () => {
+    const yields = givingWay(drawing.regions, undefined, false);
+    expect([yields(5), yields(2), yields(6), yields(99)]).toEqual([true, false, false, false]);
+    expect(givingWay(drawing.regions, undefined, true)(5)).toBe(true);
+    expect(givingWay(drawing.regions, { type: "chamfer", regionIds: [] }, false)(5)).toBe(false);
+    expect(givingWay(design.regions, undefined, false)(2)).toBe(false);
+  });
+
+  it("carry no number but while a chamfer is open", () => {
+    expect(tagsOf([5, 6], drawing, 12).map((tag) => tag.id)).toEqual([6]);
+    expect(tagsOf([5, 6], drawing, 12, { type: "drill" }).map((tag) => tag.id)).toEqual([6]);
+    expect(tagsOf([5, 6], drawing, 12, { type: "chamfer" }).map((tag) => tag.id).sort()).toEqual([5, 6]);
+  });
+
+  it("are drawn as a ring line in 3D where picked and cut or pointed at, with a chamfer open", () => {
+    const others = rim(7, 70, 30, 3, { lost: true });
+    const lit = rim(8, 50, 50, 3);
+    const regions = [plain, lit, others, bevel];
+    const looks = (id: number): Look => (id === 5 ? "cut" : id === 8 ? "pointed" : id === 7 ? "cut" : "plain");
+    expect([...rimLooks(regions, { type: "chamfer" }, looks)]).toEqual([
+      [5, "cut"],
+      [8, "pointed"],
+    ]);
+    expect(rimLooks(regions, { type: "drill" }, looks).size).toBe(0);
+    expect(rimLooks(regions, undefined, looks).size).toBe(0);
+    expect(rimLooks(regions, { type: "chamfer" }, () => "plain").size).toBe(0);
+  });
+
+  it("are refused by a pocket, a contour or a drilling tied to the part, in the core's words", () => {
+    const step = (type: string, regionIds: number[]) => ({ task: { type }, regionIds }) as unknown as Parameters<typeof plainEdgeRefused>[0];
+    expect(plainEdgeRefused(step("pocket", [2, 5]), drawing)).toBe("Shape 5 is a plain edge, which a pocket with depths from the part does not cut.");
+    expect(plainEdgeRefused(step("contour", [5]), drawing)).toBe("Shape 5 is a plain edge, which a contour with depths from the part does not cut.");
+    expect(plainEdgeRefused(step("drill", [5]), drawing)).toBe("Shape 5 is a plain edge, which a drilling with depths from the part does not cut.");
+    expect(plainEdgeRefused(step("chamfer", [5, 6]), drawing)).toBeNull();
+    expect(plainEdgeRefused(step("pocket", [2, 6]), drawing)).toBeNull();
+    expect(plainEdgeRefused(step("facing", [5]), drawing)).toBeNull();
+    expect(plainEdgeRefused(step("pocket", [7]), { regions: [rim(7, 0, 0, 1, { lost: true })] })).toBeNull();
+    expect(plainEdgeRefused(step("pocket", [5]), null)).toBeNull();
   });
 });

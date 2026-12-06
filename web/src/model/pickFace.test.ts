@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DesignRegion, FlatArea, PlacedModel, Ring } from "../core/types";
-import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
+import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, RIM_CLICK, rimGrid, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
 import { givingWay } from "./tiedLook";
 import { pickAction } from "./turnRings";
 import { keptPickView, pickIn3d, solidShown } from "../state/solidView";
@@ -735,5 +735,196 @@ describe("a face of a shape the open step cannot cut, in 3D", () => {
     expect(wholeAction(pick.regions, yieldsTo(pick, "chamfer", [1]))).toEqual({ type: "clickWholePart", shape: 1, sure: true });
     expect(wholeAction(pick.regions, yieldsTo(pick, "pocket"))).toEqual({ type: "clickWholePart", shape: 1, sure: true });
     expect(wholeAction(pick.regions, yieldsTo(pick, "contour"))).toEqual({ type: "clickWholePart", shape: 1, sure: true });
+  });
+});
+
+describe("a part's plain edge in 3D", () => {
+  // A plate 20 by 20 and 10 high, its top at the stock's, a hole 6 wide right through at (10, 10): its top a ring round the hole, in
+  // triangles from the hole's eight corners to the plate's four. Its plain edges: the hole's rim (3) and the plate's top edge (4).
+  const C = 10;
+  const corners: [number, number][] = [[0, 0], [20, 0], [20, 20], [0, 20]];
+  const octagon = (z: number): P3[] => Array.from({ length: 8 }, (_, k) => [C + 3 * Math.cos((k * Math.PI) / 4), C + 3 * Math.sin((k * Math.PI) / 4), z]);
+  const nearest = (x: number, y: number) => corners.reduce((best, c, j) => (Math.hypot(c[0] - x, c[1] - y) < Math.hypot(corners[best][0] - x, corners[best][1] - y) ? j : best), 0);
+
+  function plate(regions?: (all: DesignRegion[]) => DesignRegion[]): { pick: PartPick; names: string[] } {
+    const up: P3 = [0, 0, 1];
+    const top = octagon(10);
+    const low = octagon(0);
+    // The ring round the hole: each side of the octagon to the plate's corner nearest it, and a triangle of two corners where that changes.
+    const ring: P3[][] = [];
+    const across: P3[][] = [];
+    for (let k = 0; k < 8; k++) {
+      const [a, b] = [top[k], top[(k + 1) % 8]];
+      const j = nearest((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      ring.push(tri(a, b, [...corners[j], 10] as P3, up));
+      const next = nearest((b[0] + top[(k + 2) % 8][0]) / 2, (b[1] + top[(k + 2) % 8][1]) / 2);
+      if (next !== j) across.push(tri(b, [...corners[j], 10] as P3, [...corners[next], 10] as P3, up));
+    }
+    const made: Made[] = [
+      { name: "ring", kind: "plane", out: up, normal: up, tris: ring },
+      { name: "across", kind: "plane", out: up, normal: up, tris: across },
+      { name: "front", kind: "plane", out: [0, -1, 0], normal: [0, -1, 0], tris: quad([0, 0, 0], [20, 0, 0], [20, 0, 10], [0, 0, 10], [0, -1, 0]) },
+      { name: "right", kind: "plane", out: [1, 0, 0], normal: [1, 0, 0], tris: quad([20, 0, 0], [20, 20, 0], [20, 20, 10], [20, 0, 10], [1, 0, 0]) },
+      { name: "back", kind: "plane", out: [0, 1, 0], normal: [0, 1, 0], tris: quad([0, 20, 0], [20, 20, 0], [20, 20, 10], [0, 20, 10], [0, 1, 0]) },
+      { name: "left", kind: "plane", out: [-1, 0, 0], normal: [-1, 0, 0], tris: quad([0, 0, 0], [0, 20, 0], [0, 20, 10], [0, 0, 10], [-1, 0, 0]) },
+      {
+        name: "wall",
+        kind: "cylinder",
+        out: (p) => [C - p[0], C - p[1], 0],
+        axis: up,
+        at: [C, C, 0],
+        reversed: true,
+        tris: top.flatMap((a, k) => quad(a, top[(k + 1) % 8], low[(k + 1) % 8], low[k], [C - (a[0] + top[(k + 1) % 8][0]) / 2, C - (a[1] + top[(k + 1) % 8][1]) / 2, 0])),
+      },
+    ];
+    const mesh: number[] = [];
+    const faces: PartFace[] = [];
+    const names: string[] = [];
+    for (const face of made) {
+      const first = mesh.length / 9;
+      for (const t of face.tris) {
+        for (const p of t) mesh.push(...p);
+        names.push(face.name);
+      }
+      faces.push({ kind: face.kind, first, count: face.tris.length, reversed: face.reversed ?? false, area: 1, meets: [], ...(face.normal ? { normal: face.normal } : {}), ...(face.axis ? { axis: face.axis } : {}), ...(face.at ? { at: face.at } : {}) });
+    }
+    const hole: Ring = octagon(0).map(([x, y]) => [x, y]);
+    const all: DesignRegion[] = [
+      { id: 1, layer: 1, outer: square(0, 0, 20, 20), holes: [hole], feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: [{ key: "area@top", outer: square(0, 0, 20, 20), holes: [hole], floor: 10 } as FlatArea] } },
+      { id: 2, layer: 1, outer: hole, holes: [], feature: { model: 1, key: "hole@0", kind: "hole", floor: 0, top: 10, hole: { diameter: 6, end: "through" } } },
+      { id: 3, layer: 1, outer: hole, holes: [], feature: { model: 1, key: "plain@hole", kind: "edge", floor: 10, top: 10, edge: { side: "inside", width: 0 } } },
+      { id: 4, layer: 1, outer: square(0, 0, 20, 20), holes: [], feature: { model: 1, key: "plain@top", kind: "edge", floor: 10, top: 10, edge: { side: "outside", width: 0 } } },
+    ];
+    return { pick: { mesh: new Float32Array(mesh), at: [0, 0, 0], faces, file: new Float32Array(mesh), regions: regions ? regions(all) : all, thickness: 10 }, names };
+  }
+  const yieldsTo = (pick: PartPick, type?: string, regionIds: number[] = []) => givingWay(pick.regions, type ? { type, regionIds } : undefined, false);
+  const aims = (pick: PartPick, names: string[], yields: (shape: number) => boolean) => {
+    const table = faceTable(pick);
+    return names.map((name, i) => [name, aimOffered(table, i, false, yields)] as const);
+  };
+
+  it("with a chamfer open, is what a click on the wall under it takes, wherever on the wall", () => {
+    const { pick, names } = plate();
+    const said = aims(pick, names, yieldsTo(pick, "chamfer"));
+    for (const [name, aim] of said) {
+      if (name === "wall") expect(aim, name).toEqual({ target: { shape: 3 } });
+      if (["front", "right", "back", "left"].includes(name)) expect(aim, name).toEqual({ target: { shape: 4 } });
+    }
+  });
+
+  it("with a chamfer open, is what a click on the level face near its ring takes, and a click farther off is what the face is without it", () => {
+    const { pick, names } = plate();
+    const { pick: bare } = plate((all) => all.filter((r) => r.id !== 3 && r.id !== 4));
+    const [table, without] = [faceTable(pick), faceTable(bare)];
+    const [yields, yieldsBare] = [yieldsTo(pick, "chamfer"), yieldsTo(bare, "chamfer")];
+    const onHole = (p: P3) => Math.abs(Math.hypot(p[0] - C, p[1] - C) - 3) < 1e-3;
+    const onSide = (p: P3, q: P3) => [0, 1].some((a) => [0, 20].some((v) => Math.abs(p[a] - v) < 1e-6 && Math.abs(q[a] - v) < 1e-6));
+    let [near, far] = [0, 0];
+    names.forEach((name, i) => {
+      if (name !== "ring" && name !== "across") return;
+      const c = [0, 1, 2].map((k) => Array.from(pick.mesh.slice(i * 9 + k * 3, i * 9 + k * 3 + 3)) as P3);
+      for (let k = 0; k < 3; k++) {
+        const [p, q, r] = [c[k], c[(k + 1) % 3], c[(k + 2) % 3]];
+        // Just in from the middle of a side on a ring: within reach of that ring, and no other.
+        const at: P3 = [0, 1, 2].map((a) => 0.97 * ((p[a] + q[a]) / 2) + 0.03 * r[a]) as P3;
+        const shape = onHole(p) && onHole(q) ? 3 : onSide(p, q) ? 4 : null;
+        if (shape === null) continue;
+        expect(aimOffered(table, i, false, yields, at), `${name} ${i} near`).toEqual({ target: { shape } });
+        near++;
+      }
+      // Its middle lies farther than the reach from both rings: as without them, the plate's top, at the stock's surface.
+      const middle: P3 = [0, 1, 2].map((a) => (c[0][a] + c[1][a] + c[2][a]) / 3) as P3;
+      expect(Math.min(Math.abs(Math.hypot(middle[0] - C, middle[1] - C) - 3), middle[0], middle[1], 20 - middle[0], 20 - middle[1])).toBeGreaterThan(RIM_CLICK);
+      expect(aimOffered(table, i, false, yields, middle), `${name} ${i} far`).toEqual(aimOffered(without, i, false, yieldsBare, middle));
+      expect(aimOffered(table, i, false, yields, middle)).toEqual({ reason: REASONS.nothingAbove });
+      // Without where the pointer is, a level face is not taken as a rim.
+      expect(aimOffered(table, i, false, yields)).toEqual(aimOffered(without, i, false, yieldsBare));
+      far++;
+    });
+    expect([near > 8, far > 8]).toEqual([true, true]);
+  });
+
+  it("with a drilling, a pocket, a contour or no step open, is passed over: every face is as it is without plain edges", () => {
+    const { pick, names } = plate();
+    const { pick: bare } = plate((all) => all.filter((r) => r.id !== 3 && r.id !== 4));
+    expect(faceTable(bare).rim).toBeUndefined();
+    for (const type of ["drill", "pocket", "contour", undefined]) {
+      expect(aims(pick, names, yieldsTo(pick, type)), String(type)).toEqual(aims(bare, names, yieldsTo(bare, type)));
+    }
+    // A drilling takes the hole by its wall, as without them.
+    expect(aims(pick, names, yieldsTo(pick, "drill")).find(([name]) => name === "wall")![1]).toEqual({ target: { shape: 2 } });
+  });
+
+  it("is never what a face is lit as: the table's own aims are as without plain edges", () => {
+    const { pick } = plate();
+    const { pick: bare } = plate((all) => all.filter((r) => r.id !== 3 && r.id !== 4));
+    const [table, without] = [faceTable(pick), faceTable(bare)];
+    for (let i = 0; i < table.of.length; i++) expect(aimAt(table, i), `triangle ${i}`).toEqual(aimAt(without, i));
+  });
+
+  it("lost, is not there to be picked", () => {
+    const { pick, names } = plate((all) => all.map((r) => (r.id === 3 ? { ...r, feature: { ...r.feature!, lost: true } } : r)));
+    const said = aims(pick, names, yieldsTo(pick, "chamfer"));
+    expect(said.find(([name]) => name === "wall")![1]).not.toEqual({ target: { shape: 3 } });
+  });
+
+  it("beside a bevel, leaves the bevel's face its edge's", () => {
+    const { pick, names } = placed();
+    const regions = [...pick.regions, { id: 9, layer: 1, outer: ring8(0).map(([x, y]) => [x, y] as [number, number]), holes: [], feature: { model: 1, key: "plain@low", kind: "edge" as const, floor: 6, top: 6, edge: { side: "inside" as const, width: 0 } } }];
+    const withPlain = { ...pick, regions };
+    const table = faceTable(withPlain);
+    const yields = givingWay(regions, { type: "chamfer", regionIds: [] }, false);
+    names.forEach((name, i) => {
+      if (name === "bevel") expect(aimOffered(table, i, false, yields)).toEqual({ target: { shape: 3 } });
+      if (name === "wall") expect(aimOffered(table, i, false, yields)).toEqual({ target: { shape: 9 } });
+    });
+  });
+});
+
+describe("a part with many plain edges", () => {
+  // 400 holes' rims, 48 sides each, on a top of 40 000 triangles at their height: measuring every corner against every ring, as at
+  // first, is two thousand million segments.
+  const rims: DesignRegion[] = Array.from({ length: 400 }, (_, n) => {
+    const [cx, cy] = [5 + 10 * (n % 20), 5 + 10 * Math.floor(n / 20)];
+    const ring: Ring = Array.from({ length: 48 }, (_, k) => [cx + 3 * Math.cos((k * Math.PI) / 24), cy + 3 * Math.sin((k * Math.PI) / 24)]);
+    return { id: 10 + n, layer: 1, outer: ring, holes: [], feature: { model: 1, key: `plain@${n}`, kind: "edge", floor: 10, top: 10, edge: { side: "inside", width: 0 } } };
+  });
+
+  it("finds the rim near a point by measuring only the segments near it", () => {
+    const grid = rimGrid(rims, 1.5);
+    let found = 0;
+    for (let x = 0.25; x < 200; x += 0.5)
+      for (let y = 0.25; y < 200; y += 2.5) {
+        const region = grid.near(x, y, 10, 1.5);
+        if (region) {
+          found++;
+          const n = region.id - 10;
+          const [cx, cy] = [5 + 10 * (n % 20), 5 + 10 * Math.floor(n / 20)];
+          expect(Math.abs(Math.hypot(x - cx, y - cy) - 3)).toBeLessThanOrEqual(1.5 + 0.01);
+        }
+      }
+    const asked = 400 * 80;
+    expect(found).toBeGreaterThan(0);
+    // Every ring at that height has 400 × 48 segments: a point is measured against a few dozen at most.
+    expect(grid.measured / asked).toBeLessThan(40);
+    // At another height, none is measured.
+    const before = grid.measured;
+    expect(grid.near(5, 2, 4, 1.5)).toBeUndefined();
+    expect(grid.measured).toBe(before);
+  });
+
+  it("is quick to make the table of", () => {
+    const up: P3 = [0, 0, 1];
+    const mesh: number[] = [];
+    for (let x = 0; x < 200; x++) for (let y = 0; y < 100; y++) for (const t of flat(x, 2 * y, x + 1, 2 * y + 2, 10, up)) for (const p of t) mesh.push(...p);
+    const count = mesh.length / 9;
+    const outline: DesignRegion = { id: 1, layer: 1, outer: square(0, 0, 200, 200), holes: [], feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: [{ key: "area@top", outer: square(0, 0, 200, 200), floor: 10 }] } };
+    const start = performance.now();
+    const table = faceTable({ mesh: new Float32Array(mesh), at: [0, 0, 0], faces: [{ kind: "plane", first: 0, count, reversed: false, area: 1, meets: [], normal: up }], file: new Float32Array(mesh), regions: [outline, ...rims], thickness: 12 });
+    const took = performance.now() - start;
+    expect(count).toBe(40000);
+    expect(table.rimFlat?.some((v) => v === 1)).toBe(true);
+    // Generous: the first way took many seconds.
+    expect(took).toBeLessThan(3000);
   });
 });

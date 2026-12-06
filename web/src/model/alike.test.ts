@@ -254,3 +254,26 @@ describe("where the focus goes when a row is taken out", () => {
     expect(focusOnRender(focusWhenChanged(null, step, after), after)).toEqual({ row: null });
   });
 });
+
+describe("plain edges alike", () => {
+  const plain = (id: number, side: "inside" | "outside" = "inside", size = 4, extra: Partial<Feature> = {}) => region(id, { kind: "edge", edge: { side, width: 0 }, ...extra }, square(id * 20, 0, size));
+
+  it("are of the same side, size of outline and height, and never alike to a bevelled edge", () => {
+    expect(isAlike(plain(1), plain(2))).toBe(true);
+    expect(isAlike(plain(1), plain(2, "outside"))).toBe(false);
+    expect(isAlike(plain(1), plain(2, "inside", 5))).toBe(false);
+    // At another height: its bevel reaches another depth, and may be another width at most.
+    expect(isAlike(plain(1), plain(2, "inside", 4, { floor: 5, top: 5 }))).toBe(false);
+    expect(isAlike(plain(1, "inside", 4, { floor: 5, top: 5 }), plain(2, "inside", 4, { floor: 5.005, top: 5.005 }))).toBe(true);
+    expect(isAlike(plain(1), edge(2, 0.001, { side: "inside" }))).toBe(false);
+    expect(isAlike(plain(1), edge(2, 1, { side: "inside" }))).toBe(false);
+    expect(isAlike(plain(1), region(2, { kind: "edge", edge: { side: "inside", width: 0, radius: 1 } }))).toBe(false);
+  });
+
+  it("are offered in a chamfer, and are not added to a drilling", () => {
+    const d = design([plain(1), plain(2), plain(3), edge(4, 1), hole(5)]);
+    expect([...alikeOffers(tied("chamfer", [1, 4]), d)]).toEqual([[1, [2, 3]]]);
+    expect(alikeToAdd(tied("chamfer", [1]), d, 1)).toEqual([2, 3]);
+    expect(alikeToAdd(tied("drill", [1]), d, 1)).toEqual([]);
+  });
+});

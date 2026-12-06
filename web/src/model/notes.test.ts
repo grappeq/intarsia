@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Design, FoundShape, PlacedModel, Step } from "../core/types";
 import { carried, featureWords, shapeLabel, shapesOf, withFeatures } from "./features";
-import { NOTE_KINDS, carryNotes, createFeatureNotes, holesBehind, holesOf, noteMarks, standingKey, withSetAside, type Found } from "./notes";
+import { NOTE_KINDS, carryNotes, createFeatureNotes, holesBehind, holesOf, noteMarks, plainBehind, plainOf, standingKey, withSetAside, type Found } from "./notes";
 import { cutRow } from "./cuts";
 import { liftedTo, movedBy, turnedTo, withModel } from "./place";
 import counterbore from "./fixtures/found-counterbore.json";
@@ -66,7 +66,7 @@ describe("the notes of the parts, kept for the visit", () => {
   it("are kept by file, body and side up, and carried to where a part of them lies", () => {
     const notes = createFeatureNotes(async () => found([]));
     notes.put(part(), found([CLOSED]));
-    expect(notes.get(movedBy(part(), 5, -2))).toEqual({ notes: ["A round hole 6 mm wide at (25, 18) lies closed inside the part: it is not reached."], holes: ["hole@30.00,20.00,5.00/d4.00:point"] });
+    expect(notes.get(movedBy(part(), 5, -2))).toEqual({ notes: ["A round hole 6 mm wide at (25, 18) lies closed inside the part: it is not reached."], holes: ["hole@30.00,20.00,5.00/d4.00:point"], plain: [] });
     expect(notes.get({ ...part(), up: "-z" })).toBeUndefined();
     expect(notes.get({ ...part(), body: 1 })).toBeUndefined();
     expect(standingKey(part())).not.toBe(standingKey({ ...part(), fingerprint: "b".repeat(64) }));
@@ -241,5 +241,27 @@ describe("a level edge of a part, as the drawing names it", () => {
   it("is a chamfer's row in the same words", () => {
     expect(cutRow({ shape: 4, start: 2, depth: 4, through: false, side: "outside", width: 2 }, edge({ angle: 45 }), "chamfer", 12).text).toBe("2 mm, V-bit 90°, 2 mm down");
     expect(cutRow({ shape: 4, start: 0, depth: 3, through: false, side: "inside", width: 3 }, edge({ side: "inside", width: 3, radius: 3 }), "chamfer", 12).text).toBe("r 3");
+  });
+});
+
+describe("a part's plain edges as the core now finds them", () => {
+  const design = (): Design => ({ sourceName: "", width: 100, height: 80, scale: 1, mirror: false, regions: [], models: [part({ size: through.placed.size as [number, number, number] })] });
+  const old = shapes(through.withFaces);
+  const rim: FoundShape = { outer: old[2].outer, holes: [], feature: { model: 1, key: "plain@outside@10.00", kind: "edge", floor: 10, top: 10, edge: { side: "outside", width: 0 } } };
+  const bevel: FoundShape = { outer: old[2].outer, holes: [], feature: { model: 1, key: "edge@b", kind: "edge", floor: 9, top: 10, edge: { side: "outside", width: 1, angle: 45 } } };
+
+  it("are the keys of the plain edges alone", () => {
+    expect(plainOf([...old, rim, bevel])).toEqual(["plain@outside@10.00"]);
+    expect(plainOf(old)).toEqual([]);
+  });
+
+  it("are said to be missing where the core finds some and the drawing's shapes of the part have none", () => {
+    const noted = { notes: [], holes: [], plain: plainOf([...old, rim]) };
+    const written = withFeatures(design(), 1, old, []);
+    expect(plainBehind(noted, written, 1)).toBe(true);
+    expect(plainBehind(noted, withFeatures(written, 1, [...old, rim], []), 1)).toBe(false);
+    // A part with none, or notes from before plain edges were found, says nothing.
+    expect(plainBehind({ notes: [], holes: [], plain: [] }, written, 1)).toBe(false);
+    expect(plainBehind({ notes: [], holes: [] }, written, 1)).toBe(false);
   });
 });

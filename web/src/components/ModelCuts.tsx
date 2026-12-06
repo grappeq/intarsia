@@ -8,7 +8,7 @@ import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
 import { cutTable, cutsHeading, hotRowSelector, isHot, scrollToSee, ownWords, sayingsByShape, type CutsAnswer, type RowEnd, type RowWidth } from "../model/cuts";
 import { deepestTyped, fieldTaken, fieldText, withDepth } from "../model/depths";
-import { MOST_WIDTH, widthTaken, withWidth } from "../model/widths";
+import { MOST_WIDTH, plainField, widthTaken, withWidth } from "../model/widths";
 import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
@@ -145,6 +145,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
       ? (feature: Feature | undefined, cut: { width?: number }) => edgeFit(feature?.edge && { ...feature.edge, width: cut.width ?? feature.edge.width }, tools, chosen, project.base.material)
       : undefined;
   const table = cutTable(step, design, known.answer, known.fresh, project.base.thickness, fitOf);
+  // The step's own width, for the plain edges it holds that have none typed: its field, the most it may be, and why it is not used.
+  const plain = plainField(step, design, known.answer && "cuts" in known.answer ? known.answer.cuts : null, chosen?.kind === "corner_round" && (chosen.cornerRadius ?? 0) > 0);
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
   const parts = [...new Set(step.regionIds.map((id) => regions.get(id)?.feature?.model).filter((m): m is number => m !== undefined))]
     .map((id) => design?.models?.find((m) => m.id === id)?.name)
@@ -194,9 +196,25 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
         {cutsHeading(step.task.type, parts)}
         <HelpTip topic="fromModel" />
       </p>
+      {plain && step.task.type === "chamfer" && (
+        <div className="row">
+          <NumberField
+            {...FIELD.plainWidth}
+            unit="mm"
+            min={0.001}
+            max={plain.most ?? MOST_WIDTH}
+            value={step.task.width}
+            deferred
+            disabled={plain.off !== null}
+            hint={plain.off ?? undefined}
+            onChange={(v) => v !== undefined && dispatch({ type: "updateStep", id: step.id, update: (j) => (j.task.type === "chamfer" ? { ...j, task: { ...j.task, width: v } } : j) })}
+          />
+          <span />
+        </div>
+      )}
       {table.rows.length > 0 && (
         <table
-          className={`cut-table model-cuts${table.rows.some((row) => row.end?.from) ? " with-from" : ""}${table.dim ? " dim" : ""}`}
+          className={`cut-table model-cuts${table.rows.some((row) => row.end?.from || row.width?.before) ? " with-from" : ""}${table.dim ? " dim" : ""}`}
           aria-busy={table.dim || undefined}
           onPointerEnter={() => (overTable.current = true)}
           onPointerLeave={() => (overTable.current = false)}
@@ -443,14 +461,20 @@ function WidthCell({ step, shape, width, after, onType }: { step: Step; shape: n
   return (
     <>
       <span className="cut-end">
-        <span className="from" />
+        <span className="from">{width.before}</span>
         <span className="cut-field">
         <input
           type="text"
           inputMode="decimal"
           className={`cell-in depth-in${width.typed ? " typed" : ""}`}
           value={text}
-          title={width.rounded ? "A rounding is as wide as its bit's radius." : "The bevel's width seen from above, mm: wider than the part's is asked for, and no cut into the part."}
+          title={
+            width.rounded
+              ? "A rounding is as wide as its bit's radius."
+              : width.ownIs === "Step's"
+                ? "The bevel's width seen from above, mm, for this edge alone: the step's width for plain edges until one is typed."
+                : "The bevel's width seen from above, mm: wider than the part's is asked for, and no cut into the part."
+          }
           aria-label={`Shape ${shape}, bevel width in mm, at most ${fmt(width.most?.most ?? MOST_WIDTH)}`}
           aria-invalid={refused !== null}
           aria-describedby={refused !== null ? `width-refused-${shape}` : undefined}
@@ -468,8 +492,8 @@ function WidthCell({ step, shape, width, after, onType }: { step: Step; shape: n
         {width.typed && <span className="chip typed">typed</span>}
         </span>
         {width.typed && (
-          <button type="button" className="link" onClick={() => onType(shape, undefined, width.own)} title="Take the part's width again">
-            {ownWords(width.own)}
+          <button type="button" className="link" onClick={() => onType(shape, undefined, width.own)} title={width.ownIs === "Step's" ? "Take the step's width again" : "Take the part's width again"}>
+            {ownWords(width.own, width.ownIs)}
           </button>
         )}
         {width.rest && <span className="was">{width.rest}</span>}

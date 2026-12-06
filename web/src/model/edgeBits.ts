@@ -38,6 +38,20 @@ export function chosenBit(toolId: string | null, project: Pick<Project, "tools">
   return project.tools.find((t) => t.id === toolId) ?? tools.find((t) => t.id === toolId);
 }
 
+/** How a chamfer's bit shapes a part's plain edge, which has no bevel or rounding of its own: bevelled at an angle off upright, or rounded to a radius. */
+export type PlainCut = { bevel: number } | { round: number };
+
+/**
+ * How the step's bit, `toolId`, shapes a plain edge, as the core has it (`plain_cut` in heights.rs): a corner-rounding bit with a
+ * radius rounds it to that radius; a V-bit bevels it at half its tip angle (90° where it has none); no bit, or another, at 45°.
+ */
+export function plainCutOf(toolId: string | null, project: Pick<Project, "tools">, tools: readonly Tool[]): PlainCut {
+  const bit = chosenBit(toolId, project, tools);
+  if (bit?.kind === "corner_round" && (bit.cornerRadius ?? 0) > 0) return { round: bit.cornerRadius! };
+  if (bit?.kind === "v_bit") return { bevel: (bit.tipAngle ?? 90) / 2 };
+  return { bevel: 45 };
+}
+
 /** The bit an edge needs, in a few words: "V-bit of 60°", "bit of r 2". */
 const needed = (edge: EdgeShape) => (edge.angle !== undefined ? `V-bit of ${deg(2 * edge.angle)}°` : `bit of r ${mm(edge.radius!)}`);
 
@@ -52,7 +66,8 @@ function cutBy(tool: Tool): string {
  * What a row of an edge says of the bits that cut it, or nothing where all is well. Where the tool list, `tools`, has no bit that
  * cuts it, "no V-bit of 60°" or "no bit of r 2"; where it has one but none with a row for the stock's `material`, so; where the
  * step's bit, `chosen`, as the core sees it (`chosenBit`), does not cut it and one of the list with such a row does, which one.
- * Each with its sentence. Nothing for an edge that is neither a bevel nor a rounding, and nothing more while no bit is chosen.
+ * Each with its sentence. Nothing for an edge that is neither a bevel nor a rounding, as a plain edge, which any V-bit bevels and any
+ * corner-rounding bit rounds; and nothing more while no bit is chosen.
  */
 export function edgeFit(edge: EdgeShape | undefined, tools: readonly Tool[], chosen: Tool | null | undefined, material: Material): FitWords | null {
   if (!edge || (edge.angle === undefined && edge.radius === undefined)) return null;

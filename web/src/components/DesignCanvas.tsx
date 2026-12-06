@@ -18,7 +18,7 @@ import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { inkOn } from "../util/colour";
 import { tieOf } from "../model/tie";
-import { edgeLineStyle, givesWay, pickedColour, pointedColour, shapeLook, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
+import { edgeLineStyle, givesWay, pickedColour, shapeHidden, pointedColour, shapeLook, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
@@ -174,6 +174,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // With one layer of drawn shapes the lines are drawn in the ink of the stock, as ever; with more, each layer has its colour. A part's
   // layer does not count: placing a part does not change the colours of what is drawn.
   const layered = layers.filter((layer) => !partsLayer(design, layer.id)).length > 1;
+  // A part's plain edges are drawn only while a step that cuts them, a chamfer, is open (`shapeHidden`): with the step's type.
+  const openType = arranging ? undefined : project.steps.find((j) => j.id === activeStepId)?.task.type;
   const paths = useMemo(() => {
     const list = layersOf(design);
     const place = new Map(list.map((layer, i) => [layer.id, { layer, depth: i }]));
@@ -181,11 +183,11 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       design.regions
         // A line has no area: it is drawn last of its layer, over the shapes it crosses.
         .map((region) => ({ id: region.id, open: region.open === true, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
-        .filter((shape) => !shape.layer.hidden)
+        .filter((shape) => !shape.layer.hidden && !shapeHidden(shape.feature, openType === undefined ? undefined : { type: openType }, arranging))
         // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
         .sort((a, b) => b.depth - a.depth || b.area - a.area)
     );
-  }, [design]);
+  }, [design, openType, arranging]);
   const owners = useMemo(() => regionOwners(project.steps), [project.steps]);
   const active = project.steps.find((j) => j.id === activeStepId);
   // A plain operation uses shapes without owning them; they are marked while it is open.
@@ -227,7 +229,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // The shapes pointed at whole beside them, as at the button that adds the shapes alike, are tagged too while they are pointed at.
   const tagged = tied ? taggedShapes(tied.regionIds, hovered) : [];
   const tiedKey = tagged.join(",");
-  const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness), [tiedKey, design.regions, project.base.thickness]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness, tied && { type: tied.task.type }), [tiedKey, design.regions, project.base.thickness, tied?.task.type]); // eslint-disable-line react-hooks/exhaustive-deps
   // While a step is open, pointing at a shape in the drawing points at its row, as it does in the 3D view.
   const pointAt = (target: Target) => (active && !arranging ? pointingAt((t) => dispatch({ type: "hoverTarget", target: t }), target) : {});
   // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.

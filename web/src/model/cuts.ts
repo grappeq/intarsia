@@ -5,7 +5,7 @@
 import type { Design, Feature, ShapeCut, Step, Task } from "../core/types";
 import { fmt } from "../state/model";
 import { shapeKinds } from "./tie";
-import { bitAngle } from "./features";
+import { bitAngle, isPlainEdge } from "./features";
 import { wasWords } from "./built";
 import { sameDepth, takesDepth, toThousandths } from "./depths";
 import { widthMost, type WidthMost } from "./widths";
@@ -50,14 +50,21 @@ export interface RowEnd {
   own: number | null;
 }
 
-/** The width of a chamfer's edge, for a field: "[1.5] mm", a chip and the part's own where a width is typed, then the rest of the row. */
+/**
+ * The width of a chamfer's edge, for a field: "[1.5] mm", a chip and the part's own where a width is typed, then the rest of the row.
+ * Of a plain edge: "plain edge" before it, and the step's width in place of the part's.
+ */
 export interface RowWidth {
-  /** The number in the field, mm seen from above: the width typed, else the part's. */
+  /** What comes before the field, where anything does: "plain edge". */
+  before?: string;
+  /** The number in the field, mm seen from above: the width typed, else the part's, or of a plain edge the step's. */
   value: number;
   /** A width is typed for the edge. */
   typed: boolean;
-  /** The part's own width: what the button gives back, and what typed again is no width typed. */
+  /** The part's own width, or of a plain edge the step's: what the button gives back, and what typed again is no width typed. */
   own: number;
+  /** Whose `own` is: "Part's", or "Step's" for a plain edge. */
+  ownIs: "Part's" | "Step's";
   /** A rounding, as wide as its bit's radius: the field refuses a width. */
   rounded: boolean;
   /** What follows "mm": the bit that cuts it, and how far down it starts. */
@@ -89,8 +96,8 @@ const titled = (...titles: (string | undefined)[]) => {
  * it does where a step leaves material on the floor round the shape, says so in its title, and by how much. A cut that is not as when
  * the step was last generated says what it was ("was 5"); `fit`, of an edge, what of the bits of the tool list cuts it.
  */
-export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null, longest = Infinity): CutRow {
-  const row = rowOf(cut, feature, type, thickness, longest);
+export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null, longest = Infinity, stepWidth?: number): CutRow {
+  const row = rowOf(cut, feature, type, thickness, longest, stepWidth);
   const was = wasWords(cut, type);
   const added = [was, fit ?? null].filter((one): one is FitWords => one !== null);
   if (added.length === 0) return row;
@@ -120,8 +127,16 @@ export function rowEnd(cut: ShapeCut): RowEnd | undefined {
   return { ...(cut.start > 0.005 ? { from: `${mm(cut.start)} to` } : {}), value, ...(chip ? { chip } : {}), typed, own };
 }
 
-/** What the button of a row with a depth typed says: the part's own depth, which it gives back. */
-export const ownWords = (own: number | null): string => (own === null ? "Part's: none" : `Part's: ${mm(own)}`);
+/** What the button of a row with a depth or a width typed says: the part's own, which it gives back; of a plain edge's width, the step's. */
+export const ownWords = (own: number | null, whose: "Part's" | "Step's" = "Part's"): string => (own === null ? `${whose}: none` : `${whose}: ${mm(own)}`);
+
+/**
+ * The most a bevel may be typed as the core says it (`ShapeCut.widest`), with what holds it there: the stock's longer side, `longest`,
+ * where the most is that, else the stock's bottom.
+ */
+export function widestMost(widest: number, longest: number): WidthMost {
+  return { most: widest, by: Number.isFinite(longest) && widest >= Math.floor(longest * 1000 + 1e-6) / 1000 - 1e-9 ? "stock" : "bottom" };
+}
 
 /** True where the row of `shape`, or of its level `key`, is the one pointed at, in the drawing or in the table. */
 export function isHot(hovered: Target | null, shape: number, key?: string): boolean {
@@ -147,12 +162,13 @@ export function scrollToSee(row: { top: number; bottom: number }, box: { top: nu
   return null;
 }
 
-function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, longest: number): CutRow {
+function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, longest: number, stepWidth?: number): CutRow {
   const shape = cut.shape;
   const end = takesDepth(type, feature) ? rowEnd(cut) : undefined;
   if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true, ...(end ? { end } : {}) };
   const top = feature ? Math.max(0, thickness - (feature.top ?? thickness)) : cut.start;
   const raised = top - cut.start > 0.005 ? `Starts ${mm(top - cut.start)} mm above the part's material: what may be left on the floor round it.` : undefined;
+  if (type === "chamfer" && isPlainEdge(feature)) return plainRow(cut, longest, raised, stepWidth);
   if (type === "chamfer") {
     const edge = feature?.edge;
     // As wide as it is cut: the width typed, else the part's.
@@ -172,7 +188,8 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
           own: edge.width,
           rounded: edge.angle === undefined,
           rest: [edge.angle === undefined ? how : bit !== undefined ? how : undefined, down].filter(Boolean).join(", "),
-          ...(edge.angle !== undefined ? { most: widthMost(thickness, cut.start, edge.angle, longest) } : {}),
+          ownIs: "Part's",
+          ...(edge.angle !== undefined ? { most: cut.widest !== undefined ? widestMost(cut.widest, longest) : widthMost(thickness, cut.start, edge.angle, longest) } : {}),
         }
       : undefined;
     return {
@@ -222,6 +239,39 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
 }
 
 /**
+ * The row of a chamfer's plain edge: "plain edge", the width it is bevelled to in a field, the step's (`stepWidth`) until one is typed
+ * for it, then how far down it lies. Rounded by a corner-rounding bit, the bit's radius and no field: "plain edge, r 3".
+ */
+function plainRow(cut: ShapeCut, longest: number, raised: string | undefined, stepWidth?: number): CutRow {
+  const shape = cut.shape;
+  const down = cut.start > 0.005 ? `${mm(cut.start)} mm down` : undefined;
+  const side = cut.side ? `A plain edge: the material is cut away ${cut.side} it.` : "A plain edge.";
+  if (cut.widthFrom === "bit") {
+    const radius = cut.width ?? 0;
+    return {
+      shape,
+      text: ["plain edge", `r ${mm(radius)}`, down].filter(Boolean).join(", "),
+      ...titled(side, `Rounded to the bit's radius, ${mm(radius)} mm: a width typed for it is not used.`, raised),
+    };
+  }
+  const value = cut.width ?? stepWidth ?? 0;
+  const typed = cut.widthFrom === "row";
+  const own = stepWidth ?? value;
+  const field: RowWidth = {
+    before: "plain edge",
+    value,
+    typed,
+    own,
+    ownIs: "Step's",
+    rounded: false,
+    rest: down ?? "",
+    ...(cut.widest !== undefined ? { most: widestMost(cut.widest, longest) } : {}),
+  };
+  const how = typed ? `Bevelled ${mm(value)} mm wide, the width typed for it: asked for, and no cut into the part.` : `Bevelled ${mm(value)} mm wide, the step's width for plain edges: asked for, and no cut into the part.`;
+  return { shape, text: ["plain edge", `${mm(value)} mm`, down].filter(Boolean).join(", "), ...titled(side, how, raised), width: field };
+}
+
+/**
  * The row of a shape while the core's cuts are not known, or the core refuses the step as a whole: what the shape is, and nothing
  * that could be read as what is cut of it.
  */
@@ -233,6 +283,7 @@ export function shapeRow(shape: number, design: Design | null, thickness: number
   if (is === "orphan") return { shape, text: "part gone", title: "Its part is no longer in the drawing: cut by nothing." };
   const feature = region.feature!;
   if (feature.lost) return { shape, text: "lost", title: "Not in the part as it stands now: cut by nothing.", lost: true };
+  if (isPlainEdge(feature)) return { shape, text: "plain edge", title: `A plain edge, ${feature.edge!.side}, ${mm(Math.max(0, thickness - feature.floor))} mm down.` };
   return { shape, text: "—", title: `The part's floor here: ${feature.floor <= 1e-6 ? "through the stock" : `${mm(thickness - feature.floor)} mm below the surface`}.` };
 }
 
@@ -264,7 +315,7 @@ export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design 
       heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "mm below the top",
       rows: answer.cuts.map((cut) => {
         const feature = regions.get(cut.shape)?.feature;
-        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature, cut), longest);
+        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature, cut), longest, step.task.type === "chamfer" ? step.task.width : undefined);
       }),
       dim,
       said: [],

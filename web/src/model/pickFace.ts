@@ -7,7 +7,7 @@
 
 import type { DesignRegion, FlatArea, Ring } from "../core/types";
 import { bodyRange } from "./bodies";
-import { shapeLabel } from "./features";
+import { isPlainEdge, shapeLabel } from "./features";
 import { isLevelPicked, isWhole, keysOf, levelLabel, pointedWhole, sameTargets, targetShapes, type Picked, type Target } from "./levels";
 import type { PartFace, ReadPart } from "./reader";
 
@@ -63,6 +63,100 @@ export interface FaceTable {
    * the level, as it would be without the edge. What it is picked as while the open step cannot cut the edge. Missing for none.
    */
   under?: Int32Array;
+  /**
+   * By triangle, which of `aims` is the plain edge it stands for, -1 for none: an upright wall whose top is a plain edge's line and
+   * lies on its ring (a hole's, a pocket's or the outer wall, an island's), or a level face at that height that touches the ring. A
+   * plain edge has no faces of its own: what is picked as it while a step that cuts it is open. Missing for none.
+   */
+  rim?: Int32Array;
+  /**
+   * By triangle, 1 where `rim` is of a level face: such a face is picked as a plain edge only by a click on it near the ring
+   * (`rimPicked`), for a face can run far from the rim its corner touches. Missing for none.
+   */
+  rimFlat?: Uint8Array;
+  /** Of the plain edges, the one whose line lies at height `z` nearest (x, y) in plan, within `reach`: its place in `aims`, or -1. */
+  rimNear?: (x: number, y: number, z: number, reach: number) => number;
+}
+
+/** How far a wall may lie from a plain edge's ring in plan and be the wall under it, mm: a coarse mesh's walls are chords of the ring. */
+const RIM_WALL = 0.5;
+/**
+ * How near a plain edge's ring a click on a level face at its height must be, in plan, to pick it, mm: the face's triangles near
+ * the ring are marked for it, and a click on one farther off is what the face is without it.
+ */
+export const RIM_CLICK = 1.5;
+/** The side of a cell of the grid the rings of plain edges are kept in, mm. */
+const RIM_CELL = 2;
+
+/** How far a point lies from the nearest of some rings' edges, mm. */
+function fromRings(rings: readonly Ring[], x: number, y: number): number {
+  let best = Infinity;
+  for (const ring of rings) best = Math.min(best, fromRing(ring, x, y));
+  return best;
+}
+
+/** A grid of the plain edges' rings, by segment, for the one near a point: only the segments near it are measured. */
+export interface RimGrid {
+  /** The plain edge whose line lies at height `z` nearest (x, y) in plan, within `reach` (at most the grid's `most`), or undefined. */
+  near(x: number, y: number, z: number, reach: number): DesignRegion | undefined;
+  /** How many segments were measured, all told: what a test counts the work by. */
+  measured: number;
+}
+
+/**
+ * The rings of `plains` in a grid, each segment in every cell within `most` of it, so that a point's own cell holds every segment
+ * within `most` of the point. A long segment is walked along, not boxed: a slanting one fills no square of cells.
+ */
+export function rimGrid(plains: readonly DesignRegion[], most: number): RimGrid {
+  const cells = new Map<number, number[]>();
+  const segments: number[] = [];
+  const owner: number[] = [];
+  const cellKey = (ix: number, iy: number) => (ix + 1048576) * 2097152 + (iy + 1048576);
+  const step = RIM_CELL / 2;
+  // A point within `most` of a segment lies within this of one of the samples along it, a step apart.
+  const half = most + step / 2;
+  plains.forEach((region, r) => {
+    for (const ring of [region.outer, ...(region.holes ?? [])]) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, ay] = ring[j];
+        const [bx, by] = ring[i];
+        const s = owner.push(r) - 1;
+        segments.push(ax, ay, bx, by);
+        const samples = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+        for (let k = 0; k <= samples; k++) {
+          const [px, py] = [ax + ((bx - ax) * k) / samples, ay + ((by - ay) * k) / samples];
+          for (let ix = Math.floor((px - half) / RIM_CELL); ix <= Math.floor((px + half) / RIM_CELL); ix++)
+            for (let iy = Math.floor((py - half) / RIM_CELL); iy <= Math.floor((py + half) / RIM_CELL); iy++) {
+              const key = cellKey(ix, iy);
+              let list = cells.get(key);
+              if (!list) cells.set(key, (list = []));
+              if (list[list.length - 1] !== s) list.push(s);
+            }
+        }
+      }
+    }
+  });
+  const grid: RimGrid = {
+    measured: 0,
+    near(x, y, z, reach) {
+      const list = cells.get(cellKey(Math.floor(x / RIM_CELL), Math.floor(y / RIM_CELL)));
+      if (!list) return undefined;
+      const within = Math.min(reach, most);
+      let [best, off] = [-1, Infinity];
+      for (const s of list) {
+        if (Math.abs(plains[owner[s]].feature!.floor - z) > LEVEL) continue;
+        grid.measured++;
+        const o = s * 4;
+        const [ax, ay, dx, dy] = [segments[o], segments[o + 1], segments[o + 2] - segments[o], segments[o + 3] - segments[o + 1]];
+        const length = dx * dx + dy * dy;
+        const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length));
+        const d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+        if (d <= within && d < off) [best, off] = [owner[s], d];
+      }
+      return best < 0 ? undefined : plains[best];
+    },
+  };
+  return grid;
 }
 
 /**
@@ -247,6 +341,7 @@ interface Run {
  * - the part's outer wall: the outline, the part whole;
  * - an inner wall, or a slope or fillet rising from a level's floor: the level at its foot;
  * - any other: nothing, with why.
+ * Beside that, `rim`: the plain edge an upright wall stands under, or a level face touches at its height (`FaceTable.rim`).
  */
 export function faceTable(part: PartPick): FaceTable {
   const count = part.mesh.length / 9;
@@ -260,9 +355,14 @@ export function faceTable(part: PartPick): FaceTable {
   };
   const of = new Uint32Array(count);
   const under = new Int32Array(count).fill(-1);
+  const rim = new Int32Array(count).fill(-1);
   const outline = part.regions.find((region) => region.feature?.kind === "outline" && !region.feature.lost);
   const others = part.regions.filter((region) => region !== outline && !region.feature?.lost && region.feature?.kind !== "outline");
-  const edges = others.filter((region) => region.feature?.kind === "edge");
+  // A plain edge has no band of its own: it is no face's edge, and only stands over the walls and floors at its ring.
+  const plains = others.filter((region) => isPlainEdge(region.feature));
+  const edges = others.filter((region) => region.feature?.kind === "edge" && !isPlainEdge(region.feature));
+  const grid = plains.length > 0 ? rimGrid(plains, Math.max(RIM_WALL, RIM_CLICK)) : undefined;
+  const rimFlat = new Uint8Array(count);
   const shapes = others.filter((region) => region.feature?.kind === "area" || region.feature?.kind === "hole");
   const areas: FlatArea[] = outline?.feature?.areas ?? [];
   const named9 = keysOf(outline).length > 0;
@@ -343,6 +443,22 @@ export function faceTable(part: PartPick): FaceTable {
         const own = shapes.find((region) => Math.abs(region.feature!.floor - pz) <= LEVEL && outside(region, px, py) <= BESIDE);
         const aim: Aim = own ? { target: { shape: own.id } } : (levelAt(px, py, pz, BESIDE) ?? { reason: pz >= part.thickness - LEVEL ? REASONS.nothingAbove : REASONS.noLevel });
         alone.push(aimOf(aim));
+        // A triangle with a corner within reach of a plain edge's ring, at its height, may be clicked at that rim: the click itself
+        // tells whether it is near enough, and to which (`rimPicked`). The table keeps, of two, the nearer by the triangle's middle.
+        if (grid) {
+          let best: { region: DesignRegion; off: number } | undefined;
+          for (let k = 0; k < 3; k++) {
+            const [cx, cy, cz] = corner(part.mesh, i, k);
+            const region = grid.near(cx + dx, cy + dy, cz + dz, RIM_CLICK);
+            if (!region || best?.region === region) continue;
+            const off = fromRings([region.outer, ...(region.holes ?? [])], px, py);
+            if (!best || off < best.off) best = { region, off };
+          }
+          if (best) {
+            rim[i] = aimOf({ target: { shape: best.region.id } });
+            rimFlat[i] = 1;
+          }
+        }
       }
       const piece = pieces(part.mesh, run.first, run.count);
       // A triangle that found a level keeps it, as a face over two adjacent levels has each where it lies. One that found none is
@@ -371,10 +487,19 @@ export function faceTable(part: PartPick): FaceTable {
     // Each sample votes twice: for what it is, an edge first, and for what lies under the edge, as it would be without it.
     const votes = new Map<number, number>();
     const below = new Map<number, number>();
+    // An upright wall whose top is a plain edge's line, on its ring: by the samples, the edge most of it lies under.
+    const rims = new Map<number, number>();
+    let sampled = 0;
     const step = Math.max(1, Math.floor(run.count / 32));
     for (let i = run.first; i < run.first + run.count; i += step) {
       const [x, y, z] = centroid(part.mesh, i);
       const [px, py, pz] = [x + dx, y + dy, z + dz];
+      if (wall && grid) {
+        const weight = Math.hypot(...wound(part.mesh, i));
+        sampled += weight;
+        const found = grid.near(px, py, zHigh, RIM_WALL);
+        if (found) rims.set(found.id, (rims.get(found.id) ?? 0) + weight);
+      }
       const edge = wall ? undefined : edgeAt(edges, px, py, pz, part.thickness);
       const own = shapeAt(shapes, px, py, pz);
       let aim: Aim | null = own ? { target: { shape: own.id } } : null;
@@ -397,6 +522,10 @@ export function faceTable(part: PartPick): FaceTable {
     of.fill(chosen, run.first, run.first + run.count);
     const picked = aims[chosen];
     if ("target" in picked && edges.some((edge) => edge.id === picked.target.shape)) under.fill(most(below), run.first, run.first + run.count);
+    // More than half of the wall under one plain edge's line is that edge's wall.
+    let [rimmed, rimWeight] = [-1, 0];
+    for (const [id, weight] of rims) if (weight > rimWeight) [rimmed, rimWeight] = [id, weight];
+    if (rimmed >= 0 && rimWeight > sampled / 2) rim.fill(aimOf({ target: { shape: rimmed } }), run.first, run.first + run.count);
     const said = aims[chosen];
     rising[rising.length - 1] = "reason" in said && (said.reason === REASONS.wall || said.reason === REASONS.slope);
   }
@@ -421,7 +550,24 @@ export function faceTable(part: PartPick): FaceTable {
     });
     if (!changed) break;
   }
-  return { of, aims, under };
+  if (!grid) return { of, aims, under };
+  const rimNear = (x: number, y: number, z: number, reach: number): number => {
+    const region = grid.near(x, y, z, reach);
+    return region ? aimOf({ target: { shape: region.id } }) : -1;
+  };
+  return { of, aims, under, rim, rimFlat, rimNear };
+}
+
+/**
+ * Which of `aims` a click on a triangle at `at` (in the stock, mm) is picked as for a plain edge, or -1: of a wall, the edge it stands
+ * under, wherever on it the click is; of a level face, the plain edge at the click's height whose ring is within `RIM_CLICK` of the
+ * click in plan, and none where the click is farther, or not given.
+ */
+export function rimPicked(table: FaceTable, triangle: number, at?: readonly [number, number, number]): number {
+  const rim = table.rim?.[triangle] ?? -1;
+  if (rim < 0 || !table.rimFlat?.[triangle]) return rim;
+  if (!at || !table.rimNear) return -1;
+  return table.rimNear(at[0], at[1], at[2], RIM_CLICK);
 }
 
 /** What a triangle of the mesh is picked as, or null for one the table has not. */
@@ -459,9 +605,12 @@ export function offered(aim: Aim, levels: boolean): Aim {
  * What a face is picked as while a step is open, from what the table says of it (`aim`, and `under` the edge, -1 for none): as it is
  * offered (`offered`); and where the open step cannot cut its shape and does not hold it, `yields` (`givesWay`, the drawing's rule),
  * what lies under it if that is one the step can cut, else nothing, with why. A shape the step holds never gives way, so that it can
- * be taken out.
+ * be taken out. Before all of it, the plain edge the face stands for (`rim`, -1 for none; `FaceTable.rim`), where it does not give
+ * way: a plain edge gives way unless a chamfer is open (`givesWay`, `shapeHidden`), and then it is what a click on its wall takes.
  */
-export function aimPassed(table: FaceTable, aim: number, under: number, levels: boolean, yields: (shape: number) => boolean): Aim {
+export function aimPassed(table: FaceTable, aim: number, under: number, levels: boolean, yields: (shape: number) => boolean, rim = -1): Aim {
+  const edge = rim >= 0 ? table.aims[rim] : undefined;
+  if (edge && "target" in edge && !yields(edge.target.shape)) return edge;
   const first = offered(table.aims[aim], levels);
   if (!("target" in first) || !yields(first.target.shape)) return first;
   const next = under >= 0 ? offered(table.aims[under], levels) : null;
@@ -469,10 +618,13 @@ export function aimPassed(table: FaceTable, aim: number, under: number, levels: 
   return { reason: REASONS.notCut };
 }
 
-/** What a triangle of the mesh is picked as while a step is open (`aimPassed`), or null for one the table has not. */
-export function aimOffered(table: FaceTable, triangle: number, levels: boolean, yields: (shape: number) => boolean = () => false): Aim | null {
+/**
+ * What a triangle of the mesh is picked as while a step is open (`aimPassed`), or null for one the table has not. `at`: where on it
+ * the pointer is, in the stock, mm, which tells whether a click on a level face is at a plain edge's rim (`rimPicked`).
+ */
+export function aimOffered(table: FaceTable, triangle: number, levels: boolean, yields: (shape: number) => boolean = () => false, at?: readonly [number, number, number]): Aim | null {
   if (triangle < 0 || triangle >= table.of.length) return null;
-  return aimPassed(table, table.of[triangle], table.under?.[triangle] ?? -1, levels, yields);
+  return aimPassed(table, table.of[triangle], table.under?.[triangle] ?? -1, levels, yields, rimPicked(table, triangle, at));
 }
 
 /** Whether a target is picked: a level picked, or with its part whole; the part whole by its outline; another shape picked. */

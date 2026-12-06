@@ -3,8 +3,9 @@
 //! as asked for and not as cut into the part.
 //!
 //! Now: a bevel of a chamfer tied to the model, typed wider than the part has
-//! it ([`bevels_of`]). Any other bevel cut by a width typed, along a part's
-//! plain edge too, is a [`Bevel`] as well, and is asked for the same way:
+//! it, and a part's plain edge bevelled or rounded by such a chamfer, the
+//! part having it 0 wide ([`bevels_of`]). Any other bevel cut by a width
+//! typed is a [`Bevel`] as well, and is asked for the same way:
 //! [`Asked::add`] takes it in, once the step that cuts it has cut, for the
 //! part the edge is of: which cells of the stock's grid it asks for, and how
 //! low the stock may stand at each, no lower than the bevel's slope nor than
@@ -15,7 +16,7 @@
 
 use crate::against::{Grid, ModelMap};
 use crate::geom::{point_segment_distance, Point, Region};
-use crate::heights::{capital, shape_cuts, shapes_named};
+use crate::heights::{capital, list_of_shapes, plain_cut, shape_cuts, shapes_named, PlainCut};
 use crate::project::{FeatureKind, Project, Side, Step, Task};
 use crate::sim::HeightMap;
 
@@ -71,10 +72,13 @@ impl Bevel {
 
 /// The bevels a step asks to be cut wider than the part has them: of a
 /// chamfer tied to the model, each edge bevelled (not rounded) with a width
-/// typed wider than the part's, to the thousandth ([`wider`]), where the
-/// step's shapes can be cut. Whether the step's file could be made is not
-/// asked here: the list asks only of one that was ([`Asked::add`]). In the
-/// step's order, each shape once.
+/// typed wider than the part's, to the thousandth ([`wider`]), and each
+/// plain edge, whose width the part has as 0: bevelled to its width, the
+/// row's or the step's, at the V-bit's angle, or rounded by a
+/// corner-rounding bit, which a bevel of 45° as wide as its radius holds;
+/// where the step's shapes can be cut. Whether the step's file could be made
+/// is not asked here: the list asks only of one that was ([`Asked::add`]),
+/// and no lower than it really cut. In the step's order, each shape once.
 pub fn bevels_of(project: &Project, step: &Step) -> Vec<Bevel> {
     let (Task::Chamfer { .. }, Some(tied), Some(design)) = (&step.task, step.from_model.as_ref(), project.design.as_ref()) else {
         return Vec::new();
@@ -97,8 +101,21 @@ pub fn bevels_of(project: &Project, step: &Step) -> Vec<Bevel> {
         else {
             continue;
         };
-        let (Some(width), Some(angle)) = (tied.width_of(cut.shape), edge.angle) else {
-            continue;
+        let (width, angle) = if crate::edges::is_plain(&edge) {
+            // As its cut has it: the width it is bevelled to, or the
+            // rounding's radius.
+            let Some(width) = cut.width else {
+                continue;
+            };
+            match plain_cut(project, step) {
+                PlainCut::Bevel(angle) => (width, angle),
+                PlainCut::Round(_) => (width, 45.0),
+            }
+        } else {
+            let (Some(width), Some(angle)) = (tied.width_of(cut.shape), edge.angle) else {
+                continue;
+            };
+            (width, angle)
         };
         if !wider(width, edge.width) {
             continue;
@@ -274,7 +291,7 @@ pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&M
 /// part has them, as typed, which the check against the part takes as asked
 /// for. None where it bevels none so.
 pub fn wider_said(project: &Project, step: &Step) -> Option<String> {
-    let ids: Vec<u32> = bevels_of(project, step).iter().map(|b| b.shape).collect();
+    let ids: Vec<u32> = bevels_of(project, step).iter().filter(|b| !is_plain(project, b.shape)).map(|b| b.shape).collect();
     if ids.is_empty() {
         return None;
     }
@@ -283,6 +300,59 @@ pub fn wider_said(project: &Project, step: &Step) -> Option<String> {
         "{} bevelled wider than the part has {}, to the width typed: the check against the part takes that as asked for.",
         capital(&shapes_named(&ids, "is", "are")),
         if one { "it" } else { "them" },
+    ))
+}
+
+/// Whether shape `shape` of the drawing is a part's plain edge.
+fn is_plain(project: &Project, shape: u32) -> bool {
+    project
+        .design
+        .iter()
+        .flat_map(|d| &d.regions)
+        .find(|r| r.id == shape)
+        .and_then(|r| r.feature.as_ref())
+        .is_some_and(crate::heights::is_plain_edge)
+}
+
+/// The line of a chamfer's file that says it shapes plain edges of the part,
+/// which the check against the part takes as asked for: "Shapes 8 and 9 are
+/// plain edges of the part, bevelled 1 mm wide as typed: the check against
+/// the part takes that as asked for." Edges of several widths are said each
+/// with its own; edges a corner-rounding bit rounds, with its radius. None
+/// where it shapes none.
+pub fn plain_said(project: &Project, step: &Step) -> Option<String> {
+    let bevels: Vec<Bevel> = bevels_of(project, step).into_iter().filter(|b| is_plain(project, b.shape)).collect();
+    if bevels.is_empty() {
+        return None;
+    }
+    let ids: Vec<u32> = bevels.iter().map(|b| b.shape).collect();
+    let mm = crate::heights::millimetres;
+    let how = match plain_cut(project, step) {
+        PlainCut::Round(radius) => format!("rounded to the bit's {} mm radius", mm(radius)),
+        PlainCut::Bevel(_) => {
+            // By width, in the order first met.
+            let mut widths: Vec<(i64, Vec<u32>)> = Vec::new();
+            for b in &bevels {
+                match widths.iter_mut().find(|(w, _)| *w == thousandths(b.width)) {
+                    Some((_, shapes)) => shapes.push(b.shape),
+                    None => widths.push((thousandths(b.width), vec![b.shape])),
+                }
+            }
+            if let [(width, _)] = widths.as_slice() {
+                format!("bevelled {} mm wide as typed", mm(*width as f64 / 1000.0))
+            } else {
+                let each: Vec<String> = widths
+                    .iter()
+                    .map(|(width, shapes)| format!("{} mm wide ({})", mm(*width as f64 / 1000.0), list_of_shapes(shapes)))
+                    .collect();
+                let (last, rest) = each.split_last().expect("two or more");
+                format!("bevelled as typed, {} and {last}", rest.join(", "))
+            }
+        }
+    };
+    Some(format!(
+        "{} of the part, {how}: the check against the part takes that as asked for.",
+        capital(&shapes_named(&ids, "is a plain edge", "are plain edges")),
     ))
 }
 

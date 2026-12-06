@@ -9,7 +9,8 @@ import type { Design, DesignRegion, PlacedModel, Project, Ring } from "../core/t
 import { removeModel } from "../model/place";
 import { changeLayer } from "./layers";
 import { copySelection, moveSelection } from "./arrangeParts";
-import { newProject } from "./model";
+import { newProject, newStep } from "./model";
+import { tieOf, withTie } from "../model/tie";
 import { initial as start, reducer, type Action, type AppState } from "./store";
 
 const FP = "a".repeat(64);
@@ -218,5 +219,48 @@ describe("a notice of the last change of the drawing", () => {
     expect(run(other, { type: "undoDrawing" }).notice?.text).toBe("Something else.");
     // Redo does not take it away either: there is nothing then of the change to be wrong.
     expect(run(said, { type: "redoDrawing" }).notice?.untilUndo).toBe(true);
+  });
+});
+
+describe("a part's plain edge", () => {
+  /** The drawing with a plain edge (5) rimming the bracket's shape 3, and the step of `type` open on `held`, tied to the part. */
+  function withPlain(type: "chamfer" | "drill" | null, held: number[] = []): AppState {
+    const state = opened(false);
+    const design = state.project.design!;
+    const plain: DesignRegion = { id: 5, layer: 1, outer: square(25, 35, 30, 40), holes: [], feature: { model: 1, key: "plain@5", kind: "edge", floor: 6, top: 6, edge: { side: "inside", width: 0 } } };
+    const steps = type ? [withTie(newStep(type, held, [], state.project.setup), {})] : [];
+    return { ...state, project: { ...state.project, design: { ...design, regions: [...design.regions, plain] }, steps }, activeStepId: steps[0]?.id ?? null };
+  }
+
+  it("is in no selection but while a chamfer is open", () => {
+    expect(run(withPlain(null), { type: "setSelection", ids: [3, 5] }).selection).toEqual([3]);
+    expect(run(withPlain("drill"), { type: "setSelection", ids: [3, 5] }).selection).toEqual([3]);
+    expect(run(withPlain("chamfer"), { type: "setSelection", ids: [3, 5] }).selection).toEqual([3, 5]);
+  });
+
+  it("is taken by a click with a chamfer open, and by none with a drilling open", () => {
+    expect(run(withPlain("chamfer"), { type: "clickRegion", id: 5 }).project.steps[0].regionIds).toEqual([5]);
+    const drilling = withPlain("drill");
+    expect(run(drilling, { type: "clickRegion", id: 5 })).toBe(drilling);
+    const none = withPlain(null);
+    expect(run(none, { type: "clickRegion", id: 5 })).toBe(none);
+  });
+
+  it("held by a step that does not show it, as an old file may have it, is taken out by a click", () => {
+    expect(run(withPlain("drill", [5]), { type: "clickRegion", id: 5 }).project.steps[0].regionIds).toEqual([]);
+  });
+
+  it("typed as wide as the chamfer's own width, when that width changes to it, is no width typed", () => {
+    const state = withPlain("chamfer", [5]);
+    const id = state.project.steps[0].id;
+    const typed = run(state, { type: "updateStep", id, update: (j) => withTie({ ...j, task: { ...j.task, width: 1 } as typeof j.task }, { widths: { "5": 2 } }) });
+    expect(tieOf(typed.project.steps[0])?.widths).toEqual({ "5": 2 });
+    const same = run(typed, { type: "updateStep", id, update: (j) => ({ ...j, task: { ...j.task, width: 2 } as typeof j.task }) });
+    expect(tieOf(same.project.steps[0])).toEqual({});
+  });
+
+  it("while the drawing is edited, selects its part as a whole", () => {
+    const state = run(withPlain(null), { type: "setArranging", on: true });
+    expect(picked(run(state, { type: "setSelection", ids: [5] }))).toEqual({ shapes: [], parts: [1] });
   });
 });

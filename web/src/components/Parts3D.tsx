@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import type { Design, DesignRegion, PlacedModel } from "../core/types";
 import { pointedWhole, stepPicked, type Picked, type Target } from "../model/levels";
 import { aimOffered, aimPassed, aimPointed, aimWords, faceTable, facesOfMesh, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
 import type { PartFace } from "../model/reader";
-import { capLooks, givingWay, partColour, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
+import { capLooks, givingWay, partColour, rimLooks, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
 import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
 import { useParts, useShownParts } from "../model/useOutlines";
@@ -29,6 +32,8 @@ interface Live {
   picked: Picked;
   /** A step is open. */
   stepOpen: boolean;
+  /** The open step's type, for the part's plain edges, which only a chamfer shows (`shapeHidden`). */
+  open: { type: string } | undefined;
   /** Whether a shape gives way to the pointer, the open step not cutting it, as in the drawing (`givesWay`): what lies under it is pointed at. */
   yields: (shape: number) => boolean;
   /** What is pointed at, from here, the card or the drawing. */
@@ -116,6 +121,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     levels: !arranging && (!active || active.task.type === "pocket"),
     picked,
     stepOpen: active !== undefined,
+    open: active && { type: active.task.type },
     yields: givingWay(design.regions, active && { type: active.task.type, regionIds: active.regionIds }, arranging),
     hovered,
     nothing,
@@ -224,9 +230,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
      * What a triangle of a part is picked as, as it is offered now: a level stands for the part whole where levels are not picked, and
      * a shape the open step cannot cut gives way to what lies under it, or to nothing.
      */
-    const aimOf = (id: number, triangle: number): Aim | null => {
+    const aimOf = (id: number, triangle: number, at?: readonly [number, number, number]): Aim | null => {
       const table = tableOf(id);
-      return table ? aimOffered(table, triangle, live.current.levels, live.current.yields) : null;
+      return table ? aimOffered(table, triangle, live.current.levels, live.current.yields, at) : null;
     };
     /** Each triangle of a part lit as it is to be: all of it while it is selected in Edit; while picking, what is picked and pointed at. */
     const paint = (id: number, mesh: THREE.Mesh) => {
@@ -282,13 +288,17 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     // pointer goes through it to the part's faces, and picking is as it was.
     const caps = new THREE.Group();
     scene.add(caps);
+    // The lines of the plain edges drawn, whose width is in pixels of the view: told its size when it changes.
+    const rimLines: LineMaterial[] = [];
     const clearCaps = () => {
       for (const child of [...caps.children]) {
         caps.remove(child);
         (child as THREE.Mesh).geometry?.dispose();
         ((child as THREE.Mesh).material as THREE.Material | undefined)?.dispose();
       }
+      rimLines.length = 0;
     };
+    const lineSize = () => new THREE.Vector2(Math.max(1, renderer.domElement.clientWidth), Math.max(1, renderer.domElement.clientHeight));
     const drawCaps = () => {
       clearCaps();
       const now = live.current;
@@ -313,6 +323,26 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
           cap.renderOrder = 2;
           cap.raycast = () => undefined;
           caps.add(cap);
+        }
+        // A plain edge picked and cut, or pointed at, has no faces of its own to light: its ring is drawn, a line at its height.
+        const rims = rimLooks(found.regions, now.open, (id): Look =>
+          shapeLook({ picked: now.picked.ids.includes(id), pointed: pointedWhole(now.hovered, id), nothing: now.nothing.has(id) }),
+        );
+        for (const [id, look] of rims) {
+          const region = found.regions.find((r) => r.id === id)!;
+          const z = region.feature!.floor + 0.02;
+          for (const ring of [region.outer, ...region.holes]) {
+            if (ring.length < 2) continue;
+            const geometry = new LineGeometry();
+            geometry.setPositions([...ring, ring[0]].flatMap(([x, y]) => [x, y, z]));
+            const material = new LineMaterial({ color: new THREE.Color(look === "pointed" ? pointed : picked).getHex(), linewidth: look === "pointed" ? 5 : 3.5, resolution: lineSize() });
+            const line = new Line2(geometry, material);
+            line.computeLineDistances();
+            line.renderOrder = 2;
+            line.raycast = () => undefined;
+            rimLines.push(material);
+            caps.add(line);
+          }
         }
       }
     };
@@ -493,7 +523,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     // What is under the pointer: an arrow first, since it is drawn over the part, then a part.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number } => {
+    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number; at?: [number, number, number] } => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return { handle: null, part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
@@ -503,8 +533,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       }
       const hit = raycaster.intersectObjects([...partMeshes.values()], false)[0];
       const part = hit ? ([...partMeshes].find(([, mesh]) => mesh === hit.object)?.[0] ?? null) : null;
-      // The triangle hit, by its place in the part's mesh, which is the file's order: what tells the face.
-      return { handle: null, part, triangle: hit?.faceIndex ?? -1 };
+      // The triangle hit, by its place in the part's mesh, which is the file's order: what tells the face; and where on it, in the
+      // stock, as the scene has it, which tells a click at a plain edge's rim.
+      return { handle: null, part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number] } : {}) };
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
     let pointedHere = false;
@@ -516,11 +547,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
 
     const hover = (e: PointerEvent) => {
-      const { handle, part, triangle } = turning ? { handle: null, part: null, triangle: -1 } : look(e);
+      const { handle, part, triangle, at } = turning ? { handle: null, part: null, triangle: -1, at: undefined } : look(e);
       const canvas = renderer.domElement;
       const now = live.current;
       // While shapes are picked: what the face under the pointer is picked as, or why it is none.
-      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle) : null;
+      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at) : null;
       if (!now.editing) point(aim && "target" in aim ? aim.target : null);
       canvas.style.cursor = handle
         ? handle.off
@@ -636,13 +667,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const onUp = (e: PointerEvent) => {
       const ended = press.up(e.pointerId, e.clientX, e.clientY);
       if (!ended || turning) return;
-      const { handle, part, triangle } = look(e);
+      const { handle, part, triangle, at } = look(e);
       if (handle) {
         if (!ended.moved && !handle.off && live.current.editing) turn(handle);
         return;
       }
       const now = live.current;
-      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle) : null;
+      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at) : null;
       const outline = part !== null ? pickOf(part)?.outline : undefined;
       const face = { aim, picked: aim !== null && "target" in aim && targetPicked(aim.target, now.picked, outline), stepOpen: now.stepOpen, outline };
       const action = pickAction({ moved: ended.moved, hit: part, add: e.shiftKey, take: e.ctrlKey || e.metaKey, editing: now.editing, pickable: now.pickable, face });
@@ -678,6 +709,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      for (const material of rimLines) material.resolution.copy(lineSize());
       if (!userMoved) frame();
       render();
     };

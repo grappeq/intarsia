@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Project, Step, Tool } from "../core/types";
-import { oneTrackAsk, oneTrackWidthsOf, widthsById, withOneTrackBit } from "./edgeBits";
+import { edgeFit, oneTrackAsk, oneTrackWidthsOf, plainCutOf, widthsById, withOneTrackBit } from "./edgeBits";
 
 const row = (material = "hardwood", profile?: string) => ({ material, rpm: 18000, feed: 1000, plunge: 300, stepover: 0.5, stepdown: 0.5, ...(profile ? { profile } : {}) });
 const vbit = (id: string, diameter: number, more: Partial<Tool> = {}): Tool => ({ id, name: `90° V Ø${diameter}`, kind: "v_bit", diameter, tipAngle: 90, shankDiameter: diameter, flutes: 2, cutting: [row()], ...more }) as unknown as Tool;
@@ -96,5 +96,28 @@ describe("a chamfer's note of a bevel cut in layers", () => {
     expect(withOneTrackBit([LAYERED], { task: { type: "pocket" } } as unknown as Pick<Step, "task">, project, list, new Map([["v6", 9]]))).toEqual([LAYERED]);
     expect(withOneTrackBit([LAYERED], chamfer("v6"), { ...project, tools: [] }, list, widths(chamfer("v6"), list))).toEqual([LAYERED]);
     expect(withOneTrackBit([LAYERED], chamfer(null), project, list, widths(chamfer(null), list))).toEqual([LAYERED]);
+  });
+});
+
+describe("a plain edge, which the part neither bevels nor rounds", () => {
+  const round = { id: "r3", name: "Round r3", kind: "corner_round", diameter: 12, cornerRadius: 3, shankDiameter: 6, flutes: 2, cutting: [row()] } as unknown as Tool;
+  const v60 = vbit("v60", 6, { tipAngle: 60 });
+  const plain = { side: "inside" as const, width: 0 };
+
+  it("is bevelled at half the V-bit's angle, rounded by a corner-rounding bit to its radius, and else at 45°", () => {
+    const list = { tools: [v60, round] };
+    expect(plainCutOf("v60", list, [])).toEqual({ bevel: 30 });
+    expect(plainCutOf("r3", list, [])).toEqual({ round: 3 });
+    expect(plainCutOf("v3", { tools: [] }, [small])).toEqual({ bevel: 45 });
+    expect(plainCutOf("v0", { tools: [vbit("v0", 6, { tipAngle: undefined })] }, [])).toEqual({ bevel: 45 });
+    expect(plainCutOf(null, list, [])).toEqual({ bevel: 45 });
+    expect(plainCutOf("gone", list, [])).toEqual({ bevel: 45 });
+    expect(plainCutOf("r0", { tools: [{ ...round, id: "r0", cornerRadius: 0 } as Tool] }, [])).toEqual({ bevel: 45 });
+  });
+
+  it("is fit by any V-bit and any corner-rounding bit: nothing is said of the bits", () => {
+    expect(edgeFit(plain, [v60], v60, "hardwood")).toBeNull();
+    expect(edgeFit(plain, [round], round, "hardwood")).toBeNull();
+    expect(edgeFit(plain, [], null, "hardwood")).toBeNull();
   });
 });

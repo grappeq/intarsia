@@ -2750,7 +2750,10 @@ fn tip_runs(runs: &[(u32, Side, f64, f64)]) -> String {
 /// A chamfer tied to the model: each edge shaped from its own top, as wide
 /// as the model has it, or as the width typed for it, and on its own side, with the step's V-bit or
 /// corner-rounding bit, which must be the edge's: a V-bit of the bevel's
-/// angle, a corner-rounding bit of the rounding's radius. The passes are
+/// angle, a corner-rounding bit of the rounding's radius. A plain edge, sharp
+/// in the model, takes any: a V-bit bevels it at its own angle, as wide as
+/// its row or the step says, and a corner-rounding bit rounds it to its
+/// radius ([`crate::heights::plain_cut`]). The passes are
 /// planned once for each width. Nothing is left above a floor: the edge is
 /// shaped whole.
 ///
@@ -3124,6 +3127,13 @@ fn chamfer_tied(
         // What a round bit leaves of the edge in the corners it cannot
         // reach into.
         if let Some(edge) = s.feature.edge {
+            // A plain edge has none of its own: the bevel or the rounding
+            // as the bit cuts it.
+            let edge = match crate::edges::is_plain(&edge) {
+                true if rounding => crate::project::EdgeShape { radius: Some(corner), ..edge },
+                true => crate::project::EdgeShape { angle: Some(half), ..edge },
+                false => edge,
+            };
             let edge = crate::project::EdgeShape { width: plan_width(s), ..edge };
             let (area, most) = left_in_corners(&s.region, side, &edge, &tracks, |rho| bit_lift(&shape_of_bit, rho));
             if area > SLIVER_AREA {
@@ -3232,6 +3242,7 @@ fn chamfer_tied(
     // check against the part as asked for.
     ctx.notes.extend(crate::asked::wider_said(project, ctx.step));
     ctx.notes.extend(crate::asked::narrower_said(project, ctx.step));
+    ctx.notes.extend(crate::asked::plain_said(project, ctx.step));
     // Beside each edge, room for the whole bit on its last track, down to
     // its tip; and over the shape, where its material begins below the surface:
     // on the material's side as far as the bevel and the bit's body over it
@@ -17260,6 +17271,234 @@ pub(crate) mod tests {
         assert_eq!(narrow.notes.iter().filter(|n| *n == narrower).count(), 1, "{:?}", narrow.notes);
         assert!(!narrow.notes.iter().any(|n| n.contains("bevelled wider")), "{:?}", narrow.notes);
         assert!(!a.notes.iter().chain(&b.notes).chain(&wide.notes).any(|n| n.contains("narrower")), "{:?}", a.notes);
+    }
+
+    /// `with_holes_and_edges`, with plain edges, sharp in the model: round
+    /// the rim of the flat hole at the part's top (40, at 25, 18, 3.175 mm
+    /// wide, 2 mm down), round the block on the lifted part (42, its top 0.5
+    /// mm down), round the counterbore's rim (44, at the part's top) and
+    /// round the rim of the hole right through the counterbore's floor (46,
+    /// at 15, 12, 3 mm wide, 5 mm down); and a drawn circle where the first
+    /// is (41).
+    fn with_plain_edges(steps: Vec<Step>) -> Project {
+        use crate::project::{EdgeShape, FeatureKind as Kind};
+        let mut p = with_holes_and_edges(steps);
+        let plain = |side: Side| EdgeShape { side, width: 0.0, angle: None, radius: None };
+        another_shape(&mut p, 30, 40, circle_ring([25.0, 18.0], 3.175), |f| {
+            f.kind = Kind::Edge;
+            (f.top, f.floor) = (Some(6.0), 6.0);
+            f.edge = Some(plain(Side::Inside));
+        });
+        another_shape(&mut p, 12, 46, circle_ring([15.0, 12.0], 3.0), |f| {
+            f.kind = Kind::Edge;
+            (f.top, f.floor) = (Some(3.0), 3.0);
+            f.edge = Some(plain(Side::Inside));
+        });
+        another_shape(&mut p, 33, 42, square_ring(52.0, 6.0, 68.0, 42.0), |f| {
+            f.floor = 7.5;
+            f.edge = Some(plain(Side::Outside));
+        });
+        another_shape(&mut p, 11, 44, square_ring(10.0, 8.0, 20.0, 16.0), |f| {
+            f.kind = Kind::Edge;
+            f.floor = 6.0;
+            f.edge = Some(plain(Side::Inside));
+        });
+        let mut drawn = region_mut(&mut p, 0).clone();
+        (drawn.id, drawn.outer, drawn.holes, drawn.feature) = (41, circle_ring([25.0, 18.0], 3.175), Vec::new(), None);
+        p.design.as_mut().unwrap().regions.push(drawn);
+        let steps = std::mem::take(&mut p.steps);
+        p.validate().unwrap();
+        p.steps = steps;
+        p
+    }
+
+    /// A chamfer on drawn shapes, as `tied_chamfer` is on the part's.
+    fn drawn_chamfer(id: &str, shapes: Vec<u32>, side: Side, width: f64, start_depth: f64, tool: &str) -> Step {
+        Step {
+            from_model: None,
+            task: Task::Chamfer {
+                side,
+                width,
+                start_depth,
+                tip_clearance: DEFAULT_TIP_CLEARANCE,
+                tool_id: Some(tool.into()),
+            },
+            ..tied_chamfer(id, shapes, tool)
+        }
+    }
+
+    /// A plain hole's rim at the part's top, with the step's width and no
+    /// width typed for it: the same moves as a chamfer drawn round a circle
+    /// of its size, from that top, inside, at that width; a width
+    /// typed for its row, the same as one drawn at that width. The file says
+    /// once that the check against the part takes the bevel as asked for. If
+    /// this fails, a plain edge is bevelled elsewhere, deeper or wider than
+    /// a chamfer drawn on it would be.
+    #[test]
+    fn a_plain_rim_is_bevelled_as_a_chamfer_drawn_round_it() {
+        let tied = with_plain_edges(vec![tied_chamfer("c", vec![40], "t-v90")]);
+        // The tied chamfer's own width is 3: its row's, 1.
+        let mut tied_one = tied.clone();
+        if let Task::Chamfer { width, .. } = &mut tied_one.steps[0].task {
+            *width = 1.0;
+        }
+        let drawn = |width: f64| with_plain_edges(vec![drawn_chamfer("c", vec![41], Side::Inside, width, 2.0, "t-v90")]);
+        let (a, b) = (build(&tied_one, "c", Part::Pocket).unwrap(), build(&drawn(1.0), "c", Part::Pocket).unwrap());
+        assert_eq!(a.gcode, b.gcode);
+        let said = "Shape 40 is a plain edge of the part, bevelled 1 mm wide as typed: the check against the part takes that as asked for.";
+        assert_eq!(a.notes.iter().filter(|n| *n == said).count(), 1, "{:?}", a.notes);
+        assert!(!a.notes.iter().any(|n| n.contains("wider than the part") || n.contains("narrower")), "{:?}", a.notes);
+        assert!(a.before.iter().any(|n| n.starts_with("Run this after shape 30 has been cut. The V-bit's tip runs 0.25 mm inside the outline of shape 40, ")), "{:?}", a.before);
+        // The row's own width, 0.6, over the step's 3.
+        let mut row = tied.clone();
+        tie_of(&mut row, "c").widths = [(40, 0.6)].into();
+        let (a, b) = (build(&row, "c", Part::Pocket).unwrap(), build(&drawn(0.6), "c", Part::Pocket).unwrap());
+        assert_eq!(a.gcode, b.gcode);
+        assert!(a.notes.iter().any(|n| n.starts_with("Shape 40 is a plain edge of the part, bevelled 0.6 mm wide as typed")), "{:?}", a.notes);
+        // Two of them at two widths: said in one line, each with its own.
+        let mut two = with_plain_edges(vec![tied_chamfer("c", vec![40, 42], "t-v90")]);
+        tie_of(&mut two, "c").widths = [(40, 0.6)].into();
+        let built = build(&two, "c", Part::Pocket).unwrap();
+        let said: Vec<&String> = built.notes.iter().filter(|n| n.contains("plain edge")).collect();
+        assert_eq!(
+            said,
+            ["Shapes 40 and 42 are plain edges of the part, bevelled as typed, 0.6 mm wide (shape 40) and 3 mm wide (shape 42): the check against the part takes that as asked for."],
+            "{:?}",
+            built.notes
+        );
+    }
+
+    /// A plain outer edge, the lifted part's block (42, its top 0.5 mm down),
+    /// bevelled by a V-bit to the width typed for its row: the same moves as
+    /// a chamfer drawn outside a square of the block's size, from that top,
+    /// at that width. If this fails, a plain outer edge is bevelled on the
+    /// wrong side of its line, or deeper or wider than one drawn.
+    #[test]
+    fn a_plain_outer_edge_is_bevelled_as_a_chamfer_drawn_outside_it() {
+        let mut tied = with_plain_edges(vec![tied_chamfer("c", vec![42], "t-v90")]);
+        tie_of(&mut tied, "c").widths = [(42, 1.2)].into();
+        let cut = crate::heights::shape_cuts(&tied, &tied.steps[0]).unwrap()[0].clone();
+        assert_eq!((cut.start, cut.side, cut.width), (0.5, Some(Side::Outside), Some(1.2)));
+        assert!((cut.depth.unwrap() - 1.7).abs() < 1e-9, "{cut:?}");
+        let built = build(&tied, "c", Part::Pocket).unwrap();
+        let mut drawn = tied.clone();
+        let mut block = region_mut(&mut drawn, 41).clone();
+        (block.id, block.outer) = (45, square_ring(52.0, 6.0, 68.0, 42.0));
+        drawn.design.as_mut().unwrap().regions.push(block);
+        drawn.steps = vec![drawn_chamfer("c", vec![45], Side::Outside, 1.2, 0.5, "t-v90")];
+        assert_eq!(build(&drawn, "c", Part::Pocket).unwrap().gcode, built.gcode);
+        assert!(
+            built.notes.contains(&"Shape 42 is a plain edge of the part, bevelled 1.2 mm wide as typed: the check against the part takes that as asked for.".to_string()),
+            "{:?}",
+            built.notes
+        );
+    }
+
+    /// Two plain edges at two heights in one chamfer, at one width: each
+    /// is bevelled from its own top to its own foot, the rim 2 mm down to
+    /// 3, the block 0.5 mm down to 1.5, as each is alone. If this fails, the
+    /// edges of one step are cut to one depth, one too deep or not at all.
+    #[test]
+    fn plain_edges_at_two_heights_each_get_their_own_foot() {
+        let mut p = with_plain_edges(vec![tied_chamfer("c", vec![40, 42], "t-v90")]);
+        tie_of(&mut p, "c").widths = [(40, 1.0), (42, 1.0)].into();
+        let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+        let feet: Vec<(u32, f64, String)> = cuts.iter().map(|c| (c.shape, c.start, crate::heights::millimetres(c.depth.unwrap()))).collect();
+        assert_eq!(feet, [(40, 2.0, "3".to_string()), (42, 0.5, "1.5".to_string())]);
+        let deepest = |b: &Built| ends(b).iter().map(|q| q[2]).fold(0.0, f64::min);
+        let alone = |id: u32| {
+            let mut q = p.clone();
+            q.steps[0].region_ids = vec![id];
+            build(&q, "c", Part::Pocket).unwrap()
+        };
+        let (both, rim, block) = (build(&p, "c", Part::Pocket).unwrap(), alone(40), alone(42));
+        assert!(deepest(&rim) < deepest(&block) - 1.4, "{} {}", deepest(&rim), deepest(&block));
+        assert!((deepest(&both) - deepest(&rim)).abs() < 1e-9);
+        // The block's deepest pass, outside the rim's reach, is no deeper
+        // than when it is cut alone.
+        let near_the_block = |b: &Built| {
+            ends(b).iter().filter(|q| q[0] > 45.0).map(|q| q[2]).fold(0.0, f64::min)
+        };
+        assert!((near_the_block(&both) - deepest(&block)).abs() < 1e-9, "{} {}", near_the_block(&both), deepest(&block));
+    }
+
+    /// A chamfer of edges the model bevels and one plain edge it cannot
+    /// bevel, its width typed past the stock's bottom: the whole step is
+    /// refused, with that edge's reason, and nothing is made of the others.
+    /// Pinned as it is: a step is made whole or not at all.
+    #[test]
+    fn a_chamfer_with_one_plain_edge_refused_is_refused_whole() {
+        let mut p = with_plain_edges(vec![tied_chamfer("c", vec![31, 33, 40], "t-v90")]);
+        tie_of(&mut p, "c").widths = [(40, 50.0)].into();
+        let refused = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap_err();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(refused[0].starts_with("The width typed for shape 40, 50 mm, would take its bevel's foot below the stock's bottom: type at most "), "{refused:?}");
+        let errors = build(&p, "c", Part::Pocket).unwrap_err();
+        assert!(errors.contains(&refused[0]), "{errors:?}");
+        // Without it, the others are made.
+        p.steps[0].region_ids = vec![31, 33];
+        assert!(build(&p, "c", Part::Pocket).is_ok());
+    }
+
+    /// A corner-rounding bit rounds a plain edge to its own radius, a width
+    /// typed for its row unused: the same file as without it, and the file
+    /// says the rounding as asked for. If this fails, a rounding bit is run
+    /// as for a bevel, or a width typed keeps it from being run.
+    #[test]
+    fn a_plain_edge_is_rounded_by_a_corner_rounding_bit() {
+        let p = with_plain_edges(vec![tied_chamfer("c", vec![42], "t-round2")]);
+        let preview = preview(&p, "c", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let built = &preview.built;
+        assert!(built.before.iter().any(|b| b.contains("The bit rounds the edge to its 2 mm radius")), "{:?}", built.before);
+        assert!(
+            built.notes.contains(&"Shape 42 is a plain edge of the part, rounded to the bit's 2 mm radius: the check against the part takes that as asked for.".to_string()),
+            "{:?}",
+            built.notes
+        );
+        // As a drawn chamfer with that bit round the block, from its top.
+        let mut drawn = p.clone();
+        let mut block = region_mut(&mut drawn, 41).clone();
+        (block.id, block.outer) = (45, square_ring(52.0, 6.0, 68.0, 42.0));
+        drawn.design.as_mut().unwrap().regions.push(block);
+        drawn.steps = vec![drawn_chamfer("c", vec![45], Side::Outside, 3.0, 0.5, "t-round2")];
+        assert_eq!(build(&drawn, "c", Part::Pocket).unwrap().gcode, built.gcode);
+        let mut typed = p.clone();
+        tie_of(&mut typed, "c").widths = [(42, 0.7)].into();
+        assert_eq!(build(&typed, "c", Part::Pocket).unwrap().gcode, built.gcode);
+    }
+
+    /// A plain rim on a counterbore's floor is shaped from that floor, and
+    /// a bit too wide for it is refused by the counterbore's wall, as for the
+    /// same rim bevelled in the model. If this fails, a plain edge's bit cuts
+    /// into a wall of the part round it.
+    #[test]
+    fn a_plain_rim_on_a_counterbores_floor_is_held_against_its_wall() {
+        use crate::project::EdgeShape;
+        let mut p = with_plain_edges(vec![tied_chamfer("c", vec![46], "t-v90-wide")]);
+        tie_of(&mut p, "c").widths = [(46, 1.0)].into();
+        assert_eq!(crate::heights::shape_cuts(&p, &p.steps[0]).unwrap()[0].start, 5.0);
+        let plain = build(&p, "c", Part::Pocket).unwrap_err();
+        assert!(plain.iter().any(|e| e.starts_with("Going round shape 46, \"90° V Ø12\" would cut into the wall of shape 11")), "{plain:?}");
+        let mut bevelled = p.clone();
+        tie_of(&mut bevelled, "c").widths.clear();
+        let f = region_mut(&mut bevelled, 46).feature.as_mut().unwrap();
+        f.floor = 2.0;
+        f.edge = Some(EdgeShape { side: Side::Inside, width: 1.0, angle: Some(45.0), radius: None });
+        let bevel = build(&bevelled, "c", Part::Pocket).unwrap_err();
+        assert!(bevel.iter().any(|e| e.starts_with("Going round shape 46, \"90° V Ø12\" would cut into the wall of shape 11")), "{bevel:?}");
+    }
+
+    /// What a round bit leaves of a plain edge's bevel in the corners it
+    /// cannot reach into is said, as of a bevel the part has. If this fails,
+    /// material stands in the corners of a chamfered sharp pocket without a
+    /// word.
+    #[test]
+    fn what_a_plain_edges_bevel_leaves_in_its_corners_is_said() {
+        let mut p = with_plain_edges(vec![tied_chamfer("c", vec![44], "t-v90")]);
+        tie_of(&mut p, "c").widths = [(44, 1.0)].into();
+        let built = build(&p, "c", Part::Pocket).unwrap();
+        assert!(built.warnings.iter().any(|w| w.contains("of the bevel of shape 44 is left in its corners")), "{:?}", built.warnings);
     }
 
     /// Several holes in one drilling: each from its own start to its own

@@ -498,6 +498,10 @@ export const HELP = {
   facingMargin: { title: "Face beyond the shapes", text: "How far past the box round its shapes the facing reaches, on every side." },
   tipClearance: { title: "Tip clearance", text: "How far out from the edge the V-bit's tip runs. More takes the bit deeper, so it cuts higher up its flutes, and needs more room beside the edge." },
   bevelWidth: { title: "Bevel width", text: "The width of the bevel seen from above." },
+  plainWidth: {
+    title: "Width for plain edges",
+    text: "How wide this chamfer bevels the part's plain edges, its sharp rims, seen from above: each one that has no width of its own typed in its row. A corner-rounding bit rounds them to its radius instead.",
+  },
   pocketRest: {
     title: "Only what is left",
     text: "The tool goes only where material still stands when the list gets to this step: what the steps above left. Change a step above and it is worked out again. A skin of material a few tenths of a millimetre thin along a wall is not seen; the file says how thin.",

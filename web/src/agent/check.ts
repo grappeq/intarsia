@@ -4,6 +4,7 @@
 import type { Compared, Found, PartChecked, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { againstColour, againstColours, legendScale, type AgainstKind } from "../components/against";
 import { unaccountedCut } from "../model/partCard";
+import { isPlainEdge } from "../model/features";
 import { partWords, type Named } from "../model/partName";
 import { smallestSaid } from "../model/smallest";
 import type { Timeline } from "../state/store";
@@ -18,7 +19,7 @@ export const OVERLAPS_MOST = 10;
 
 /** What the check's words mean, said once with the answer. */
 export const AGAINST_MEANING =
-  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of material left above the part, or a depth cut below it. A step tied to the model that took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A bevel a chamfer has typed wider than the part has it is asked for: the band it bevels on its own part, down to its slope and no lower than the chamfer cut, is not counted here at all; the chamfer's file says it once in its notes. A cut into another part or a wall of the part in that band still counts. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Material left is no error by itself: it is material no step has cut yet. Material left on sloped or curved faces cannot be cut yet. Held means the part is still joined to the stock by material there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; materialStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Material cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
+  "How the stock differs from each placed 3D part (againstModels, of the end of the list). Lengths are mm. A difference is a height of material left above the part, or a depth cut below it. A step tied to the model that took material out of a part (tookOutByStepTiedToTheModel) made a FAULT: report it to the user. A bevel a chamfer has typed wider than the part has it, or for a plain edge of the part, is asked for: the band it bevels on its own part, down to its slope and no lower than the chamfer cut, is not counted here at all; the chamfer's file says it once in its notes. A cut into another part or a wall of the part in that band still counts. A part cut loose (cutLooseByStep: a step cut it free of the stock and nothing holds it) is a FAULT too: report it to the user. A step on drawn shapes that did (tookOutByDrawnStep: an inlay, an engraving, a V-carve over the part) did what the user drew: say it, it is no fault. What a step took is the most it ever took, and a later step may have filled it again: cutIntoAtTheEnd is what stands below the part now, and a cut there that no step named accounts for (cutIntoWithNoStepKnown) is a FAULT too. Material left is no error by itself: it is material no step has cut yet. Material left on sloped or curved faces cannot be cut yet. Held means the part is still joined to the stock by material there: an outline or a way through that is stillHeld is not yet free, and notCut is held all along; materialStandsMmAboveBottom is measured up from the part's bottom, where depths elsewhere are below the stock's surface. Differences under smallestDifference are not told. Material cut free of the stock is not counted as left; a piece cut free is a check of its own on the step that frees it. Lists are cut to the worst, and the counts say what was left out.";
 
 /**
  * What a part is called in an answer: its name, and where it lies where another part of the project has the same name (two copies of
@@ -99,8 +100,13 @@ function shapeAs(s: ShapeJudged) {
   };
 }
 
-/** The shapes of a part: those cut counted, those not cut through listed worst first up to a bound, the rest counted, and by kind. */
-function shapesAs(shapes: ShapeJudged[]) {
+/**
+ * The shapes of a part: those cut counted, those not cut through listed worst first up to a bound, the rest counted, and by kind. Not
+ * its plain edges, which the check gives no cells of their own: a line on the part's top, no shape to cut or leave.
+ */
+export function shapesAs(all: ShapeJudged[], project: Pick<Project, "design">) {
+  const plain = new Set((project.design?.regions ?? []).filter((r) => isPlainEdge(r.feature)).map((r) => r.id));
+  const shapes = all.filter((s) => !plain.has(s.shape));
   const unfinished = shapes.filter((s) => s.verdict === "notCut" || s.verdict === "inPart");
   const byKind: Record<string, number> = {};
   for (const s of unfinished) byKind[s.kind] = (byKind[s.kind] ?? 0) + 1;
@@ -189,7 +195,7 @@ export function describeAgainst(result: StockTimeline, project: Project) {
         tookOutByDrawnStep: byStep(part.drawn, project),
         cutIntoAtTheEnd: foundAs(part.end?.cutInto),
         cutIntoWithNoStepKnown: foundAs(standing),
-        ...(part.shapes ? { shapes: shapesAs(part.shapes) } : {}),
+        ...(part.shapes ? { shapes: shapesAs(part.shapes, project) } : {}),
         overlaps: overlaps.slice(0, OVERLAPS_MOST).map((o) => {
           const other = o.models[0] === part.model ? o.models[1] : o.models[0];
           return { withModel: other, name: modelName(result, project, other), area: r3(o.area), at: [r3(o.at[0]), r3(o.at[1])] };

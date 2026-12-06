@@ -41,12 +41,13 @@ import { thumbOf } from "./thumbs";
 import { keepTabProject, readAddress, tabProject, useAddress } from "./address";
 import { applyRoute, projectAtStart, type Restore, type Route } from "./route";
 import { pickable } from "./layers";
+import { shapeHidden } from "../model/tiedLook";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
 import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
 import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import { withDepthsPruned } from "../model/depths";
-import { withWidthsPruned } from "../model/widths";
+import { withOwnWidthsPruned, withWidthsPruned } from "../model/widths";
 import {
   DEFAULT_DRAW_OPTIONS,
   type DrawOptions,
@@ -478,8 +479,9 @@ function withPlacesKept(before: AppState, next: AppState, action: Action): AppSt
  */
 function withBuiltKept(before: AppState, next: AppState, action: Action): AppState {
   if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
-  // And a step's levels, and depths and widths typed, to the shapes it holds, by the same reasoning.
-  const project = withWidthsPruned(withDepthsPruned(withLevelsPruned(withBuiltPruned(next.project))));
+  // And a step's levels, and depths and widths typed, to the shapes it holds, by the same reasoning; and a chamfer's widths typed
+  // to what they are not already: one typed for a plain edge as the step's width, when that width changes to it, is none.
+  const project = withOwnWidthsPruned(withWidthsPruned(withDepthsPruned(withLevelsPruned(withBuiltPruned(next.project)))));
   return project === next.project ? next : { ...next, project };
 }
 
@@ -615,7 +617,7 @@ function step(state: AppState, action: Action): AppState {
       const can = design ? pickable(design, state.arranging) : () => true;
       // While the drawing is edited a part's shapes stand for their part; while shapes are picked they are shapes like any other.
       // The shapes are selected whole: a part's outline with all its levels.
-      if (!state.arranging || !design) return { ...state, selection: action.ids.filter(can), selectedParts: [], selectedLevels: {} };
+      if (!state.arranging || !design) return { ...state, selection: action.ids.filter((id) => can(id) && !hiddenNow(state, id)), selectedParts: [], selectedLevels: {} };
       const split = splitShapes(design, action.ids);
       return selected(state, split.shapes.filter(can), partsKept(design, [...(action.parts ?? []), ...split.parts]));
     }
@@ -893,6 +895,8 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
   }
   const owner = regionOwners(state.project.steps).get(id);
   const active = state.project.steps.find((j) => j.id === state.activeStepId);
+  // A shape not shown, a plain edge with no chamfer open, is not there to be clicked; one the step holds can still be taken out.
+  if (hiddenNow(state, id) && !active?.regionIds.includes(id)) return state;
 
   // A step done by hand has no shapes of its own.
   if (active && isByHand(active.task)) return state;
@@ -942,6 +946,13 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     ? state.selection.filter((r) => r !== id)
     : [...state.selection, id];
   return { ...state, selection };
+}
+
+/** Whether shape `id` is hidden as the page stands (`shapeHidden`): a part's plain edge, with no chamfer open. */
+function hiddenNow(state: AppState, id: number): boolean {
+  const feature = state.project.design?.regions.find((r) => r.id === id)?.feature;
+  const open = state.project.steps.find((j) => j.id === state.activeStepId);
+  return shapeHidden(feature, open && { type: open.task.type }, state.arranging);
 }
 
 /** What a click on a level or on a part whole does to the step open: put into it or taken out, or why not, said. */

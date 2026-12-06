@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Design, PlacedModel } from "../core/types";
-import { partLayer, shapesOf } from "../model/features";
+import { countedShapes, partLayer, shapesOf } from "../model/features";
 import { featureNotes } from "../model/live";
 import { pickTextFiles } from "../util/files";
-import { holesBehind, noteMarks, type Noted } from "../model/notes";
+import { holesBehind, noteMarks, PLAIN_BEHIND, plainBehind, type Noted } from "../model/notes";
 import { CHECK_MARKS, unreadMark } from "../model/marks";
 import { useModelChecks } from "../model/useModelChecks";
 import { useOutlines } from "../model/useOutlines";
@@ -160,9 +160,10 @@ function CardLines({ card, busy, workOut, bring, go }: { card: Card; busy: boole
 
 /** A part's shapes in a line: how many, and how many are lost. */
 function ShapesLine({ design, model, noted, writing }: { design: Design; model: PlacedModel; noted?: Noted; writing: boolean }) {
+  // Not its plain edges, which only a chamfer shows: the count is as it was before they were found. A lost one a step holds is lost.
   const shapes = shapesOf(design, model.id);
   const lost = shapes.filter((region) => region.feature?.lost).length;
-  const count = shapes.length - lost;
+  const count = countedShapes(shapes).filter((region) => !region.feature?.lost).length;
   // A part of a project kept before parts had shapes has none until they are asked for: nothing is written by itself.
   const never = !partLayer(design, model.id);
   const mark = (text: string, title: string) => <Tip key={text} className="mark warn" mark={text} entry={{ title: text, text: title }} />;
@@ -171,6 +172,7 @@ function ShapesLine({ design, model, noted, writing }: { design: Design; model: 
       <span className="muted">{writing ? "Writing shapes…" : count === 0 ? "No shapes" : `${count} shape${count === 1 ? "" : "s"}`}</span>
       {lost > 0 && mark(`${lost} lost`, "Not in the part as it stands now, and used by a step: cut by nothing")}
       {!never && noted && holesBehind(noted, design, model.id) && mark("Holes not told apart", "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that.")}
+      {!never && noted && plainBehind(noted, design, model.id) && mark(PLAIN_BEHIND.text, PLAIN_BEHIND.title)}
       {(noted ? noteMarks(noted.notes) : []).map((m) => mark(m.text, m.title))}
     </p>
   );

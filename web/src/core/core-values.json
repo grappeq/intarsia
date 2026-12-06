@@ -23,7 +23,8 @@
   "fromModel": {
     "cuts": {
       "chamfer": [
-        "edge"
+        "edge",
+        "edge_plain"
       ],
       "contour": [
         "outline",

@@ -2,9 +2,10 @@
 // which have nothing to cut, the plain colour of the part, where a number tag goes, and which shapes get a cap at their top in 3D to
 // be seen from above. Free of the window, the view and the core, so that it can be tested.
 
-import type { Design, DesignRegion, Feature, Ring, ShapeCut } from "../core/types";
+import type { Design, DesignRegion, Feature, Ring, ShapeCut, Step } from "../core/types";
 import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
+import { isPlainEdge } from "./features";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
 /** How a shape of a tied step is drawn: not picked, picked and cut, picked with nothing to cut, or pointed at (which wins). */
@@ -190,13 +191,16 @@ export function edgeSpot(ring: Ring): { x: number; y: number; room: number } {
   return best;
 }
 
-/** The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing and not lost. */
-export function tagsOf(regionIds: readonly number[], design: Design | null, thickness: number): ShapeTag[] {
+/**
+ * The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing, not lost and not hidden with the step
+ * `open` (`shapeHidden`).
+ */
+export function tagsOf(regionIds: readonly number[], design: Design | null, thickness: number, open?: { type: string }): ShapeTag[] {
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
   const out: ShapeTag[] = [];
   for (const id of regionIds) {
     const region = regions.get(id);
-    if (!region?.feature || region.feature.lost || region.open) continue;
+    if (!region?.feature || region.feature.lost || region.open || shapeHidden(region.feature, open, false)) continue;
     // The ring that is most of the shape: an outline's is its outer ring, less the holes. An edge's tag is on its line.
     let spot = spots.get(region);
     if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpot(thinned(region.outer)) : insidePoint(region)));
@@ -229,29 +233,60 @@ export function edgeLineStyle(feature: Pick<Feature, "kind"> | undefined, look: 
 /**
  * The kinds of a part's shape each step that may take its depths from the part cuts, by step type, as the core has them
  * (`Tied::cuts` in heights.rs, written to core-values.json, which a test of the core holds to it): "area_with_hole" for an area
- * with a round hole.
+ * with a round hole, "edge_plain" for a plain edge, "edge" being one bevelled or rounded.
  */
 const CUT_KINDS: Readonly<Record<string, readonly string[]>> = coreValues.fromModel.cuts;
 
-/** A shape's kind as the core's table names it: an area with a round hole apart from one without. */
-const kindOf = (feature: Pick<Feature, "kind" | "hole">): string => (feature.kind === "area" && feature.hole !== undefined ? "area_with_hole" : feature.kind);
+/** A shape's kind as the core's table names it: an area with a round hole apart from one without, a plain edge apart from a bevelled one. */
+export const kindOf = (feature: Pick<Feature, "kind" | "hole" | "edge">): string =>
+  feature.kind === "area" && feature.hole !== undefined ? "area_with_hole" : isPlainEdge(feature) ? "edge_plain" : feature.kind;
 
 /**
  * Whether a step can cut a shape of a part, by its kind, as the core judges it: by the core's own table (`CUT_KINDS`). Any step
  * that never takes its depths from a part: true, for it says itself what it does with a part's shape.
  */
-export function stepCutsShape(type: string, feature: Pick<Feature, "kind" | "hole">): boolean {
+export function stepCutsShape(type: string, feature: Pick<Feature, "kind" | "hole" | "edge">): boolean {
   const kinds = Object.hasOwn(CUT_KINDS, type) ? CUT_KINDS[type] : undefined;
   return kinds === undefined || kinds.includes(kindOf(feature));
+}
+
+/** Whether a step of this type cuts a part's plain edges, by the core's table: a chamfer alone. */
+export const takesPlainEdges = (type: string): boolean => Object.hasOwn(CUT_KINDS, type) && CUT_KINDS[type].includes("edge_plain");
+
+/** What the core calls a step tied to the model in its sentences. */
+const OPERATION: Readonly<Record<string, string>> = { pocket: "pocket", contour: "contour", chamfer: "chamfer", drill: "drilling" };
+
+/**
+ * Why a step tied to the model cannot hold the plain edges it does, in the core's sentence, or null: a plain edge is a chamfer's alone
+ * ("Shape 17 is a plain edge, which a pocket with depths from the part does not cut."). A lost one is said as lost, elsewhere.
+ */
+export function plainEdgeRefused(step: Pick<Step, "task" | "regionIds">, design: Pick<Design, "regions"> | null | undefined): string | null {
+  const type = step.task.type;
+  if (!Object.hasOwn(CUT_KINDS, type) || takesPlainEdges(type)) return null;
+  const features = new Map((design?.regions ?? []).map((r) => [r.id, r.feature]));
+  const id = step.regionIds.find((one) => isPlainEdge(features.get(one)) && !features.get(one)?.lost);
+  return id === undefined ? null : `Shape ${id} is a plain edge, which a ${OPERATION[type] ?? type} with depths from the part does not cut.`;
+}
+
+/**
+ * Whether a part's shape is hidden: a plain edge, unless a step that cuts plain edges (a chamfer) is open, and always while the
+ * drawing is edited. A hidden shape is not drawn or numbered, in the drawing or in 3D, takes no pointer or click, is in no selection
+ * and is not counted among the part's shapes. The one rule, which each of them asks.
+ */
+export function shapeHidden(feature: Pick<Feature, "kind" | "edge"> | undefined, open: { type: string } | null | undefined, arranging: boolean): boolean {
+  if (!isPlainEdge(feature)) return false;
+  return arranging || !open || !takesPlainEdges(open.type);
 }
 
 /**
  * Whether a shape of the drawing gives way to the pointer while a step is open, so that a shape the step can cut, drawn in the same
  * place, is the one pointed at and clicked: a countersink's edge and its hole have one circle. A part's shape, not lost, that the
- * open step cannot cut and does not hold; never while the drawing is edited, and never a drawn shape.
+ * open step cannot cut and does not hold; never while the drawing is edited, and never a drawn shape. A hidden shape (`shapeHidden`)
+ * always does, open step or none: it is not there to be pointed at.
  */
 export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: { type: string; regionIds: readonly number[] } | undefined, arranging: boolean): boolean {
   const f = region.feature;
+  if (shapeHidden(f, step, arranging)) return true;
   if (!step || arranging || !f || f.lost || step.regionIds.includes(region.id)) return false;
   return !stepCutsShape(step.type, f);
 }
@@ -261,12 +296,27 @@ export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: { t
  * does: false for a shape the drawing has not.
  */
 export function givingWay(regions: readonly Pick<DesignRegion, "id" | "feature">[], step: { type: string; regionIds: readonly number[] } | undefined, arranging: boolean): (shape: number) => boolean {
-  if (!step || arranging) return () => false;
+  // With no step open, or the drawing edited, only a hidden shape gives way.
+  if ((!step || arranging) && !regions.some((region) => isPlainEdge(region.feature))) return () => false;
   const byId = new Map(regions.map((region) => [region.id, region]));
   return (shape) => {
     const region = byId.get(shape);
     return region !== undefined && givesWay(region, step, arranging);
   };
+}
+
+/**
+ * What each plain edge of a part is drawn with as a line in 3D, by id: the line's look, where it is picked and cut or pointed at. A
+ * plain edge has no faces of its own to light: its ring is drawn at the height of its line. None that is hidden with the step `open`.
+ */
+export function rimLooks(regions: readonly DesignRegion[], open: { type: string } | null | undefined, looks: (id: number) => Look): Map<number, Look> {
+  const out = new Map<number, Look>();
+  for (const region of regions) {
+    if (!isPlainEdge(region.feature) || region.feature!.lost || shapeHidden(region.feature, open, false)) continue;
+    const look = looks(region.id);
+    if (look === "cut" || look === "pointed") out.set(region.id, look);
+  }
+  return out;
 }
 
 /** What each shape of a part is drawn with as a cap, by id: the cap's look where it has one. */

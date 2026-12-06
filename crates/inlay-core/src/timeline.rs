@@ -4060,6 +4060,144 @@ mod tests {
         assert_ne!(kind(5.3, 20.0) & against::THIN_TIED, 0);
     }
 
+    /// The block with its pocket's rim (22) a plain edge, sharp, at the
+    /// block's top, as the part has it, and these steps.
+    fn on_block_with_a_plain_rim(steps: Vec<Step>) -> Project {
+        let mut p = on_block_with_a_rim(0.5, steps);
+        let design = p.design.as_mut().unwrap();
+        let rim = design.regions.iter_mut().find(|r| r.id == 22).unwrap().feature.as_mut().unwrap();
+        (rim.top, rim.floor) = (Some(10.0), 10.0);
+        rim.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        p.validate().unwrap();
+        p
+    }
+
+    /// A plain rim bevelled by a chamfer, to the step's width or its row's,
+    /// or rounded by a corner-rounding bit: the check against the part takes
+    /// it as asked for, silent, and the file says so once. A later step
+    /// cutting the band half a millimetre deeper than asked is a cut into
+    /// the part. If this fails, bevelling a sharp edge the user asked for is
+    /// told as a fault, or a cut past it is not.
+    #[test]
+    fn a_plain_rim_bevelled_is_asked_for_and_a_cut_deeper_is_not() {
+        let maps = block_maps();
+        let notes_of = |went: &StepRun| match went.part.as_deref() {
+            Some(Ok(built)) => built.notes.clone(),
+            other => panic!("{other:?}"),
+        };
+        for typed in [None, Some(1.5)] {
+            let p = on_block_with_a_plain_rim(vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(typed)]);
+            let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+            let went = &t.steps[1];
+            assert!(went.errors.is_empty(), "{typed:?}: {:?}", went.errors);
+            assert_eq!(went.against[0].cut_into, None, "{typed:?}: {:?}", went.warnings);
+            assert!(cut_into_said(went).is_empty(), "{typed:?}: {:?}", went.warnings);
+            assert_eq!(t.models[0].end.cut_into, None);
+            let wide = typed.unwrap_or(1.0);
+            let said = format!("Shape 22 is a plain edge of the part, bevelled {wide} mm wide as typed: the check against the part takes that as asked for.");
+            let notes = notes_of(went);
+            assert_eq!(notes.iter().filter(|n| **n == said).count(), 1, "{notes:?}");
+            assert!(!notes.iter().any(|n| n.contains("wider than the part") || n.contains("narrower")), "{notes:?}");
+        }
+        // A drawn chamfer after it, 1.5 wide, its foot 0.5 deeper than the 1
+        // asked: a cut into the part; 1 wide, none.
+        let drawn = |width: f64| {
+            let mut again = rim_chamfer(None);
+            again.id = "later".into();
+            again.from_model = None;
+            if let Task::Chamfer { width: w, .. } = &mut again.task {
+                *w = width;
+            }
+            again
+        };
+        for (width, deeper) in [(1.0, false), (1.5, true)] {
+            let p = on_block_with_a_plain_rim(vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(None), drawn(width)]);
+            let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+            assert_eq!(t.steps[1].against[0].cut_into, None, "{width}");
+            let later = &t.steps[2];
+            assert!(later.errors.is_empty(), "{:?}", later.errors);
+            let cut = later.against[0].cut_into;
+            assert_eq!(cut.is_some(), deeper, "{width}: {:?}", later.against[0]);
+            if let Some(cut) = cut {
+                assert!(cut.most > 0.3 && cut.most < 0.6, "{cut:?}");
+            }
+        }
+        // Rounded by a corner-rounding bit of 3 mm: asked as a bevel of 45
+        // degrees as wide as its radius holds it, and silent.
+        let mut p = on_block_with_a_plain_rim(vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(Some(0.4))]);
+        p.tools.push(crate::tools::fixtures::fillet_bit());
+        if let Task::Chamfer { tool_id, .. } = &mut p.steps[1].task {
+            *tool_id = Some("t-fillet".into());
+        }
+        let asked = crate::asked::bevels_of(&p, &p.steps[1]);
+        assert_eq!(asked.iter().map(|b| (b.shape, b.width, b.angle)).collect::<Vec<_>>(), [(22, 3.0, 45.0)]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "{:?}", went.warnings);
+        assert!(notes_of(went).contains(&"Shape 22 is a plain edge of the part, rounded to the bit's 3 mm radius: the check against the part takes that as asked for.".to_string()));
+    }
+
+    /// The block's outer edge a plain edge, sharp, its material inside it,
+    /// bevelled outside by a V-bit of 60 degrees to the width typed: the
+    /// check against the part takes the band outside the edge as asked for,
+    /// silent, and the file says so once. If this fails, bevelling the outer
+    /// edge of a part the user asked for is told as a fault, or its band is
+    /// taken on the wrong side of the edge.
+    #[test]
+    fn a_plain_outer_edge_bevelled_is_asked_for() {
+        let mut p = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0)]);
+        with_the_outer_edge(&mut p, 1.0, 45.0);
+        let edge = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 23).unwrap().feature.as_mut().unwrap();
+        (edge.top, edge.floor) = (Some(10.0), 10.0);
+        edge.key = "edge@23/plain-out".into();
+        edge.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None });
+        p.validate().unwrap();
+        p.steps.push(edges_chamfer(vec![23], &[(23, 1.5)], "t-v60"));
+        let cut = &crate::heights::shape_cuts(&p, &p.steps[1]).unwrap()[0];
+        assert_eq!((cut.start, cut.side, cut.width), (0.0, Some(Side::Outside), Some(1.5)));
+        let asked = crate::asked::bevels_of(&p, &p.steps[1]);
+        assert_eq!(asked.iter().map(|b| (b.shape, b.width, b.angle)).collect::<Vec<_>>(), [(23, 1.5, 30.0)]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&block_maps())).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "{:?}", went.warnings);
+        assert!(cut_into_said(went).is_empty(), "{:?}", went.warnings);
+        let notes = match went.part.as_deref() {
+            Some(Ok(built)) => built.notes.clone(),
+            other => panic!("{other:?}"),
+        };
+        let said = "Shape 23 is a plain edge of the part, bevelled 1.5 mm wide as typed: the check against the part takes that as asked for.";
+        assert_eq!(notes.iter().filter(|n| *n == said).count(), 1, "{notes:?}");
+        // In the picture: outside the edge, in the band, no cut.
+        let after = t.snapshots.last().unwrap();
+        let kind = |x: f64, y: f64| after.against_kinds[((y / t.cell) as usize) * t.nx + (x / t.cell) as usize];
+        assert_eq!(kind(5.3, 20.0) & (against::THIN_TIED | against::THIN_DRAWN), 0);
+    }
+
+    /// What a plain edge's bevel asks is asked of its own part only: another
+    /// part standing in its band is cut into, and said so. If this fails, a
+    /// part beside a sharp edge bevelled is cut into with no word.
+    #[test]
+    fn a_plain_rim_bevelled_asks_nothing_of_another_part_in_its_band() {
+        let mut p = on_block_with_a_plain_rim(vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(Some(2.5))]);
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [2.0, 4.0, 10.0],
+            ..part(2, "pin.step", [13.0, 18.0])
+        });
+        p.validate().unwrap();
+        let maps = maps_of(&p, &[(1, plate_with_pocket()), (2, plain_plate(2.0, 4.0, 10.0))]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "the block's band is asked");
+        let cut = went.against[1].cut_into.expect("the pin is cut into");
+        assert!(cut.most > 1.5, "{cut:?}");
+        let said = cut_into_said(went);
+        assert_eq!(said.len(), 1, "{:?}", went.warnings);
+        assert!(said[0].starts_with("Cuts into the part \"pin.step\""), "{}", said[0]);
+    }
+
     /// The block's map alone, for the list of `p`.
     fn block_maps() -> Maps {
         maps_of(&on_block(vec![]), &[(1, plate_with_pocket())])

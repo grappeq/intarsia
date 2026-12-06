@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 15 and the tool library format at version 3. They may still change until the
+is at version 16 and the tool library format at version 3. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -235,7 +235,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 15,
+  "formatVersion": 16,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -247,7 +247,18 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 15** is the current one. A chamfer that takes its numbers from the part may
+**Version 16** is the current one. A chamfer that takes its numbers from the part may
+hold a plain edge of the part, sharp in the model (an `edge` with a `width` of 0 and
+neither an angle nor a radius), and bevel it to the width typed for it (`fromModel.widths`)
+or else to its own `width`: see "A step tied to the model" below. No other step cuts a
+plain edge. An older file's chamfer holds none, as its build refused one; its pocket or
+contour that takes its numbers from the part may, if it was written while a contour took
+one. Such a step lets go of its plain edges as the file is read, with its entries for them
+in `fromModel` (`depths`, `levels`, `widths`, `built`) and its tabs on them (`tabsAt`,
+`tabsFree`), and cuts as it did. Nothing else changes. The version is raised so that an
+older app refuses a file whose chamfer it would refuse.
+
+Version 15: a chamfer that takes its numbers from the part may
 have a bevel's width typed for an edge (`fromModel.widths`), and a drilling a depth typed
 for a hole (`fromModel.depths`): see "A step tied to the model" below. An older file is
 cut as it was: every bevel in it is as wide as the part has it, and every hole drilled to
@@ -718,7 +729,7 @@ thickness changes none of them. Each is from 0 to 100000.
 |---|---|---|
 | `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
 | `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. |
-| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. `surface`: a face sloped or curved in height, which no operation cuts yet. |
+| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a face sloped or curved in height, which no operation cuts yet. |
 | `top` | no | Where its material begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | no | Of an area written before version 8 only: open to the side, and how far it runs into the waste past the part, mm, more than 0. Such an area of a tied pocket or contour runs into the waste unless the step's `margin` is 0. |
@@ -924,7 +935,11 @@ stock's bottom is cut right through, `throughCut` past it. A depth typed for a s
 (`depths`) ends its cut in place of the floor. A drilling goes down to the
 point of a hole that ends in one. The side a contour or chamfer runs on is the shape's:
 inside an area or a hole, outside an outline, the `side` of an edge; a chamfer is as wide as
-its edge, or as its width typed (`widths`). The `depth`, `startDepth`, `side` and `width` typed into the task are kept and not
+its edge, or as its width typed (`widths`). A plain edge, which has no width of its own, a
+chamfer bevels from its line's height at its V-bit's angle (45° where none is chosen yet),
+as wide as its width typed or else the task's own `width`, the foot as much below the top as
+that width over the tangent of the angle; a corner-rounding bit rounds it to its
+`cornerRadius`, any width typed for it unused (not refused) while that bit is chosen. The `depth`, `startDepth`, `side` and `width` typed into the task are kept and not
 used while it is tied, and are used again if `fromModel` is taken away. Any other step with
 `fromModel` is refused.
 
@@ -934,8 +949,8 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 | `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. With `levels` picked on the outline, only beside the edges where the picked levels open to the side run out to the outline, down to the lowest of those levels, and none where no picked level is open. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `levels` | Of a pocket on a part's outline: the levels it clears, by the outline's shape id, each the `key` of an area the outline keeps, at most 10000 to an outline, none blank or longer than 255 characters: `{ "13": ["area@15.00,0.00,-7.00"] }`. An outline without an entry has all its levels cleared. An entry with no keys is read as none, and never written. A key that no area of the outline has is a level lost, as a shape not in the model's new file is: it is cut by nothing, and the step says so; where none of an outline's picked levels is left, the outline has nothing to cut. A level picked without the level its `top` is the floor of is cut from the stock's surface, unless a step before it in the list, tied to the model and not suppressed, clears down to that floor; then from its `top`, as with all levels picked. Entries for shapes the step does not hold mean nothing. Not written when empty. |
 | `depths` | Of a pocket, a contour or a drilling: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in place of where the part has it end: `{ "13": 16.5 }`. It is taken to the thousandth of a mm, as the G-code writes it, before anything is judged of it. Where the cut starts stays the part's, and `leave` is not left above it. At or past the stock's thickness the cut goes right through, to the depth typed, and takes the tabs, the spoilboard and the rest of any cut right through; the spoilboard's word says how far past the bottom it goes. A cut the part has right through, typed shorter, is not through and leaves no tabs, and the file's notes say so. A depth typed at or above where the cut starts leaves the shape nothing to cut, said as any such shape is. A floor typed below the part's cuts into the part, which the check against the part says, as of any step tied to the model. Of a drilling (since version 15): a hole ending in a point is moved whole, the drill's point to the depth typed; a flat one has its floor there; a hole the part has right through has its full width end there, the point below it; typed at or past the stock's thickness any hole goes right through, its full width to the depth typed and the point past it. In the file each is a number more than 0 and at most 100000; the build refuses one more than 2 mm past the stock's bottom (the most `throughCut` may be; both to the thousandth), one for a pocket on a part's outline, whose levels are each cleared to their own floor, and any for a chamfer, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 14. Not written when empty. |
-| `widths` | Of a chamfer: by shape id, the bevel's width typed for an edge, mm seen from above, in place of the part's: `{ "15": 1.25 }`. It is taken to the thousandth of a mm before anything is judged of it. The bevel keeps its top and slope, and its foot on the edge's line goes as much deeper as it is wider; its passes, its layers, how deep the tip runs and the note of what to cut before follow it. A bevel typed wider than the part has it is asked for: once the chamfer has been made and cut, the check against the part takes its band, down to its slope but no lower than the chamfer really cut, as no cut into the edge's own part, and the file's notes say so once; a cut deeper than that, beside the band, into another part, or into a wall of the part standing above the bevel's top, is still a cut into a part, and a chamfer that could not be made asks nothing. A bevel typed narrower than the part has it leaves material of the part's bevel, which is no fault, and the file's notes say so once. The build refuses a width for a rounded edge, which is as wide as its bit's radius, one rounded to nothing, one whose foot would go below the stock's bottom or that is wider than the stock's longer side (both to the thousandth, the most said), and any for a step that is no chamfer. In the file each is a number more than 0 and at most 100000, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 15. Not written when empty. |
-| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface, the foot as much deeper as a width typed is wider. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
+| `widths` | Of a chamfer: by shape id, the bevel's width typed for an edge, mm seen from above, in place of the part's: `{ "15": 1.25 }`. It is taken to the thousandth of a mm before anything is judged of it. The bevel keeps its top and slope, and its foot on the edge's line goes as much deeper as it is wider; its passes, its layers, how deep the tip runs and the note of what to cut before follow it. A bevel typed wider than the part has it is asked for: once the chamfer has been made and cut, the check against the part takes its band, down to its slope but no lower than the chamfer really cut, as no cut into the edge's own part, and the file's notes say so once; a cut deeper than that, beside the band, into another part, or into a wall of the part standing above the bevel's top, is still a cut into a part, and a chamfer that could not be made asks nothing. A bevel typed narrower than the part has it leaves material of the part's bevel, which is no fault, and the file's notes say so once. Of a plain edge, which the part has as 0 wide, the width typed (or else the task's `width`) is what it is bevelled to, at the V-bit's angle: always asked for as a bevel typed wider is, and the file's notes say so once, as "Shapes 8 and 9 are plain edges of the part, bevelled 1 mm wide as typed: the check against the part takes that as asked for."; rounded by a corner-rounding bit, its band is asked as a bevel of 45° as wide as the radius, no lower than the bit really cut. The build refuses a width for a rounded edge, which is as wide as its bit's radius, one rounded to nothing, one whose foot would go below the stock's bottom or that is wider than the stock's longer side (both to the thousandth, the most said), and any for a step that is no chamfer. In the file each is a number more than 0 and at most 100000, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 15. Not written when empty. |
+| `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface, the foot as much deeper as a width typed is wider; of a plain edge, the foot its bevel or rounding has as cut, so that a width changed, the task's too, is a change. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
 | `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there, or past it, went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
 
 A step tied to the model with none of these is written `"fromModel": {}`.
@@ -943,11 +958,13 @@ A step tied to the model with none of these is written `"fromModel": {}`.
 Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` in
 `crates/inlay-core/src/heights.rs`. A shape named twice in a step is cut once. It refuses
 a step tied to the model unless every shape of it is a model's, each is of a kind the
-operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface; a chamfer: edges;
+operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface or a plain edge; a chamfer: edges, plain ones too;
 a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
 higher than the stock's surface, a cut right through begins above the stock's bottom,
-each depth typed is one the step takes (see `depths`), and `leave` leaves something of each
-to cut. In any step it refuses a `lost` shape, a shape of
+each depth typed is one the step takes (see `depths`), each width (see `widths`; of a plain
+edge with no width typed, the task's `width` is held to the same: more than 0 to the
+thousandth, its foot no lower than the stock's bottom, no wider than the stock), and `leave`
+leaves something of each to cut. In any step it refuses a `lost` shape, a shape of
 a part that does not fit in the stock or is no longer in the drawing, a part's shape in a
 drawing that is scaled or mirrored, which would be scaled with it, and a model's shape in
 an inlay, which is for drawn shapes.

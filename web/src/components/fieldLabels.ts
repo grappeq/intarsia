@@ -27,6 +27,7 @@ export const FIELD = {
   rest: { label: "Only what is left", help: "pocketRest" },
   tipClearance: { label: "Tip clearance", help: "tipClearance" },
   bevelWidth: { label: "Bevel width", help: "bevelWidth" },
+  plainWidth: { label: "Width for plain edges", help: "plainWidth" },
   floorRidge: { label: "Ridges on the floor, at most", help: "floorRidge" },
   reliefKeep: { label: "Keep relief below the face by", help: "reliefKeep" },
   trimDepth: { label: "Sanded off after glue-up", help: "trimDepth" },

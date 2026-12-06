@@ -7,7 +7,7 @@ import type { ImportReport } from "../core/types";
 import { host } from "../agent/host";
 import { bringModel, inOrder, isDrawingName, isModelName } from "../model/bring";
 import { bringingTo, lookAgain } from "../model/live";
-import { replaceWords } from "../model/features";
+import { replaceWords, shapeCountOf } from "../model/features";
 import { addStarter, mergeLists, mergeTools, newId } from "./model";
 import { message, useApp, useDispatch } from "./store";
 import type { InFile } from "../util/files";
@@ -72,7 +72,7 @@ export function useFileActions() {
           continue;
         }
         dispatch({ type: "addDrawing", design, replace: replace && read.length === 0 });
-        shapes += design.regions.length;
+        shapes += shapeCountOf(design);
         read.push(file.name);
       }
     } finally {

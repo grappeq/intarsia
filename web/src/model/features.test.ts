@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Design, Feature, FoundShape, PlacedModel, Project, Ring } from "../core/types";
-import { carried, carrying, featureWords, shapeLabel, isModelShape, movedFound, partLayer, replaceWords, shapesLost, shapesOf, withFeatures, withoutFeatures } from "./features";
+import { carried, carrying, countedIds, countedShapes, shapeCountOf, featureWords, isPlainEdge, shapeLabel, isModelShape, movedFound, partLayer, replaceWords, shapesLost, shapesOf, withFeatures, withoutFeatures } from "./features";
 import { modelBox } from "../state/arrange";
 import { writtenNotice } from "./rewrite";
 import { liftedTo, movedBy, removeModel, stoodOn, turnedTo, withModel, withoutModel } from "./place";
@@ -334,5 +334,40 @@ describe("a shape's label in the drawing", () => {
   it("says of a part's shape which part it is of and how deep it lies, in place of its layer", () => {
     expect(shapeLabel({ ...base, feature: feature("a", { floor: 8 }), partName: "bracket.step", layerName: "bracket.step" })).toBe("Shape 12, on bracket.step, floor 4 mm deep");
     expect(shapeLabel({ ...base, feature: feature("a", { floor: 8 }) })).toBe("Shape 12, on a part no longer there, floor 4 mm deep");
+  });
+});
+
+describe("a part's plain edge", () => {
+  const plain = (extra: Partial<Feature> = {}) => feature("p", { kind: "edge", floor: 9, top: 9, edge: { side: "inside", width: 0 }, ...extra });
+
+  it("is an edge of no width, with neither an angle nor a radius", () => {
+    expect(isPlainEdge(plain())).toBe(true);
+    expect(isPlainEdge(plain({ edge: { side: "outside", width: 0 } }))).toBe(true);
+    expect(isPlainEdge(plain({ edge: { side: "inside", width: 1, angle: 45 } }))).toBe(false);
+    expect(isPlainEdge(plain({ edge: { side: "inside", width: 0, angle: 45 } }))).toBe(false);
+    expect(isPlainEdge(plain({ edge: { side: "inside", width: 0, radius: 2 } }))).toBe(false);
+    expect(isPlainEdge(plain({ kind: "hole" }))).toBe(false);
+    expect(isPlainEdge(feature("a"))).toBe(false);
+    expect([isPlainEdge(undefined), isPlainEdge(null)]).toEqual([false, false]);
+  });
+
+  it("is named by its side and how deep its line lies, with no bevel or foot", () => {
+    expect(featureWords(plain(), "bracket.step", 12)).toBe("on bracket.step, plain edge, inside, 3 mm down");
+    expect(featureWords(plain({ floor: 12, top: 12, edge: { side: "outside", width: 0 } }), "bracket.step", 12)).toBe("on bracket.step, plain edge, outside, at the top");
+    expect(featureWords(plain({ floor: 13.5, top: 13.5 }), "bracket.step", 12)).toBe("on bracket.step, plain edge, inside, 1.5 mm above the stock");
+    expect(shapeLabel({ id: 17, open: false, locked: false, selected: false, thickness: 12, feature: plain(), partName: "X" })).toBe("Shape 17, on X, plain edge, inside, 3 mm down");
+  });
+
+  it("is not counted among the part's shapes on its card or in Layers", () => {
+    const regions = [
+      { id: 1, outer: square(0, 0, 10, 10), holes: [], feature: feature("a") },
+      { id: 2, outer: square(2, 2, 4, 4), holes: [], feature: plain() },
+      { id: 3, outer: square(5, 5, 6, 6), holes: [], feature: feature("e", { kind: "edge", edge: { side: "inside", width: 1, angle: 45 } }) },
+      { id: 4, outer: square(0, 0, 1, 1), holes: [] },
+    ];
+    expect(countedShapes(regions).map((r) => r.id)).toEqual([1, 3, 4]);
+    expect(countedIds({ regions }, [4, 2, 3, 9])).toEqual([4, 3, 9]);
+    expect(shapeCountOf({ regions })).toBe(3);
+    expect([shapeCountOf(null), shapeCountOf(undefined)]).toEqual([0, 0]);
   });
 });

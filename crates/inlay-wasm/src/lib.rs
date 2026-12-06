@@ -1087,6 +1087,7 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
                             was,
                             end: end(cut.depth, cut.through),
                             part_end: cut.part.as_ref().and_then(|part| end(part.depth, part.through)),
+                            widest: inlay_core::heights::widest_typed(&project, step, cut),
                             cut,
                         }
                     })
@@ -1105,7 +1106,8 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
 /// a depth typed; where it ends, mm below the
 /// surface, a cut right through as the part has it the step's through cut
 /// past the bottom, and of one with a depth typed, where the part alone
-/// ends it.
+/// ends it; and of a chamfer's edge that takes a width, bevelled or plain,
+/// the most its width may be typed (`heights::widest_typed`).
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CutSince<'a> {
@@ -1122,6 +1124,8 @@ struct CutSince<'a> {
     end: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     part_end: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    widest: Option<f64>,
 }
 
 /// Both parts of a V-carve inlay simulated and fitted together.
@@ -1742,6 +1746,37 @@ mod tests {
             said.starts_with("Internal error: bad project data"),
             "{said}"
         );
+    }
+
+    /// A chamfer's plain edge reaches the page with its width, whose it is,
+    /// and the most it may be typed; its bevelled edge with the most, and no
+    /// word of whose. If this fails, the page cannot say a plain edge's
+    /// width is the step's, or lets a width be typed the build refuses.
+    #[test]
+    fn a_plain_edges_width_reaches_the_page_with_whose_it_is() {
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v16-plain-edges.json");
+        let mut project = project::project_from_file_json(text).unwrap();
+        let answer = |project: &Project| -> serde_json::Value {
+            let json = serde_json::to_string(project).unwrap();
+            serde_json::from_str::<serde_json::Value>(&step_cuts_of(&json, "m-chamfer").unwrap().unwrap()).unwrap()["cuts"].clone()
+        };
+        // The V-bit of 60 degrees: the plain rim 15 mm down in a stock 18
+        // thick, its bevel's foot no lower than the bottom.
+        let tan30 = 30f64.to_radians().tan();
+        let most = ((3.0 * tan30) * 1000.0f64).floor() / 1000.0;
+        let cuts = answer(&project);
+        let rim = &cuts[1];
+        assert_eq!((rim["shape"].clone(), rim["width"].clone(), rim["widthFrom"].clone()), (17.into(), 0.8.into(), "row".into()));
+        assert_eq!((rim["start"].clone(), rim["widest"].clone()), (15.0.into(), most.into()));
+        let foot = 15.0 + 0.8 / tan30;
+        assert_eq!(rim["recorded"], serde_json::json!([15.0, foot]));
+        assert!(cuts[0].get("widthFrom").is_none(), "{}", cuts[0]);
+        assert!(cuts[0]["widest"].as_f64().is_some(), "{}", cuts[0]);
+        // No width typed for it: the step's own.
+        let chamfer = project.steps.iter_mut().find(|s| s.id == "m-chamfer").unwrap();
+        chamfer.from_model.as_mut().unwrap().widths.remove(&17);
+        let rim = answer(&project)[1].clone();
+        assert_eq!((rim["width"].clone(), rim["widthFrom"].clone()), (1.0.into(), "step".into()));
     }
 
     #[test]

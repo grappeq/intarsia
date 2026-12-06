@@ -9,6 +9,7 @@ import { useApp, useDispatch } from "../state/store";
 import { ToolIcon } from "./icons";
 import { useShapeActions } from "./shapeActions";
 import { layerRowActions, selectPartActions } from "../model/partCard";
+import { countedIds } from "../model/features";
 import { greyedName, partGreyed, partsIn } from "../state/arrangeParts";
 import { Grip, useSortable } from "./sortable";
 
@@ -360,7 +361,8 @@ export function LayersPanel({ design }: { design: Design }) {
       </header>
       <ul>
         {layers.map((layer, i) => {
-          const ids = shapesOn(design, layer.id);
+          // A part's plain edges are not listed or counted: they show only while a chamfer is open.
+          const ids = countedIds(design, shapesOn(design, layer.id));
           const holds = selectedOn.has(layer.id);
           // The selection can come here when some of it is elsewhere and the layer takes shapes.
           const part = partsLayer(design, layer.id);

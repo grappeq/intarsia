@@ -5,6 +5,8 @@ import type { Design, DesignRegion, Feature, Ring, Step } from "../core/types";
 import { pickable } from "../state/layers";
 import { chooseShape } from "./tie";
 import { levelRows } from "./levels";
+import { shapeHidden } from "./tiedLook";
+import { isPlainEdge } from "./features";
 
 /** How far two lengths may differ and still be one, mm. */
 export const ALIKE_MM = 0.01;
@@ -51,6 +53,8 @@ function measuresAlike(a: Measured, b: Measured): boolean {
     if (!x.edge || !y.edge) return false;
     if (x.edge.side !== y.edge.side || !near(x.edge.width, y.edge.width, ALIKE_MM)) return false;
     if (!same(x.edge.angle, y.edge.angle, ALIKE_DEG) || !same(x.edge.radius, y.edge.radius, ALIKE_MM)) return false;
+    // A plain edge has no width of its own: its line's height says how deep a bevel of it reaches and how wide it may be.
+    if (isPlainEdge(x) && !near(x.floor, y.floor, ALIKE_MM)) return false;
     return sameSize(a.size, b.size);
   }
   if (x.kind === "hole" || (x.kind === "area" && x.hole)) {
@@ -67,7 +71,7 @@ function measuresAlike(a: Measured, b: Measured): boolean {
 
 /**
  * Whether two shapes of one part are alike: of one kind and, of an edge, with the same bevel width, side and bit angle (or
- * rounding), and an outline of the same size; of a hole or a way through, with the same diameter, depth (or both right through) and
+ * rounding), and an outline of the same size, and of a plain edge its line at the same height; of a hole or a way through, with the same diameter, depth (or both right through) and
  * kind of bottom, and of an area with a hole its outline of the same size too. Any other kind is never alike, not even to itself.
  * Measures equal to 0.01 mm, angles to 0.01 degrees.
  */
@@ -105,11 +109,17 @@ export function alikeOf(regions: readonly DesignRegion[], id: number): number[] 
   return regions.flatMap((r) => (r.id === id ? [] : [measured(r)])).filter((m): m is Measured => m !== null && measuresAlike(of, m)).map((m) => m.id).sort((p, q) => p - q);
 }
 
-/** The shapes alike to `id` that a step could take in now: not yet picked, not on a hidden layer, and chosen by the same rule as a click. */
+/**
+ * The shapes alike to `id` that a step could take in now: not yet picked, not on a hidden layer, not hidden with this step open (a
+ * plain edge in a step that is no chamfer), and chosen by the same rule as a click.
+ */
 export function alikeToAdd(step: Step, design: Design | null | undefined, id: number, groups?: Map<number, number[]>): number[] {
   if (!design) return [];
   const can = pickable(design, false);
-  return (groups ? (groups.get(id) ?? []) : alikeOf(design.regions, id)).filter((other) => !step.regionIds.includes(other) && can(other) && "step" in chooseShape(step, design, other));
+  const features = new Map(design.regions.map((r) => [r.id, r.feature]));
+  return (groups ? (groups.get(id) ?? []) : alikeOf(design.regions, id)).filter(
+    (other) => !step.regionIds.includes(other) && can(other) && !shapeHidden(features.get(other), step.task, false) && "step" in chooseShape(step, design, other),
+  );
 }
 
 /**
