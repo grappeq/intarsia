@@ -105,6 +105,7 @@ const api: CoreApi = {
     }
   },
   facingStart: (project, stepId) => wasm.facingStart(JSON.stringify(project), stepId) ?? null,
+  oneTrackWidths: (tools, tipClearance) => JSON.parse(wasm.oneTrackWidths(JSON.stringify(tools), tipClearance)),
   chamferPlan: (project, stepId) => {
     const planned = wasm.chamferPlan(JSON.stringify(project), stepId);
     return planned ? JSON.parse(planned) : null;

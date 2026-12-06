@@ -1034,6 +1034,16 @@ pub fn chamfer_plan(project_json: &str, step_id: &str) -> Result<Option<String>,
     )
 }
 
+/// How wide a bevel each tool of `tools_json` cuts from one track, its tip
+/// `tip_clearance` clear of the edge, mm, as a chamfer judges it: a JSON
+/// array, in the tools' order, of a width or null for a tool that is no
+/// V-bit.
+#[wasm_bindgen(js_name = oneTrackWidths)]
+pub fn one_track_widths(tools_json: &str, tip_clearance: f64) -> Result<String, JsError> {
+    let tools: Vec<Tool> = from_json(tools_json, "tools")?;
+    Ok(to_json(&build::one_track_widths(&tools, tip_clearance)))
+}
+
 /// From where to where a step cuts each of its shapes, as JSON:
 /// `{"cuts": ShapeCut[]}`, or `{"refused": ["…"]}` with everything that keeps
 /// it from being cut as it is. `None` for a step not in the project.

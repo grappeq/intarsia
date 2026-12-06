@@ -3,9 +3,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Design, DesignRegion, PlacedModel } from "../core/types";
 import { pointedWhole, stepPicked, type Picked, type Target } from "../model/levels";
-import { aimAt, aimPointed, aimWords, faceTable, facesOfMesh, offered, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
+import { aimOffered, aimPassed, aimPointed, aimWords, faceTable, facesOfMesh, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
 import type { PartFace } from "../model/reader";
-import { capLooks, partColour, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
+import { capLooks, givingWay, partColour, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
 import { AXES, boxOfPart, handleSpots, partAfterTurn, partBox3, pickAction, pressTracker, ringOff, ringRadius, swingPose, TURN_MS, turnLabel, type Axis, type V3 } from "../model/turnRings";
 import { useParts, useShownParts } from "../model/useOutlines";
@@ -29,6 +29,8 @@ interface Live {
   picked: Picked;
   /** A step is open. */
   stepOpen: boolean;
+  /** Whether a shape gives way to the pointer, the open step not cutting it, as in the drawing (`givesWay`): what lies under it is pointed at. */
+  yields: (shape: number) => boolean;
   /** What is pointed at, from here, the card or the drawing. */
   hovered: Target | null;
   /** The shapes of the open step that have nothing to cut: picked, they are not drawn as cut. */
@@ -114,6 +116,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     levels: !arranging && (!active || active.task.type === "pocket"),
     picked,
     stepOpen: active !== undefined,
+    yields: givingWay(design.regions, active && { type: active.task.type, regionIds: active.regionIds }, arranging),
     hovered,
     nothing,
     tags,
@@ -148,7 +151,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
   };
   // A change of selection, of what is picked or pointed at, of the part's shapes or faces, or of why X and Y are greyed, is drawn
   // without making the scene anew.
-  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${[...nothing].join(",")}|${tags.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}`;
+  const looks = `${arranging}|${turns.parts.join(",")}|${ringsFor}|${turns.grey.turnXY}|${JSON.stringify(picked)}|${hovered?.shape}:${hovered?.key}:${(hovered?.also ?? []).join(",")}|${live.current.levels}|${active?.task.type}|${[...nothing].join(",")}|${tags.map((t) => `${t.id}@${t.x.toFixed(2)},${t.y.toFixed(2)},${t.z}`).join(";")}|${color}`;
   useEffect(() => view.current?.sync(), [looks, design.regions, read]);
   // A turn that has come to nothing, or is done being written, leaves the swung part to be put back, or to the scene made anew.
   const writingNow = ringsFor !== null && turns.alone ? turns.isWriting(turns.alone) : false;
@@ -217,11 +220,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       return tables(id, { all: now.allRegions, file: file?.part, body: file?.body, thickness: now.thickness, mesh: mesh.triangles });
     };
     const tableOf = (id: number): FaceTable | undefined => pickOf(id)?.table;
-    /** What a triangle of a part is picked as, as it is offered now: a level stands for the part whole where levels are not picked. */
+    /**
+     * What a triangle of a part is picked as, as it is offered now: a level stands for the part whole where levels are not picked, and
+     * a shape the open step cannot cut gives way to what lies under it, or to nothing.
+     */
     const aimOf = (id: number, triangle: number): Aim | null => {
       const table = tableOf(id);
-      const aim = table ? aimAt(table, triangle) : null;
-      return aim && offered(aim, live.current.levels);
+      return table ? aimOffered(table, triangle, live.current.levels, live.current.yields) : null;
     };
     /** Each triangle of a part lit as it is to be: all of it while it is selected in Edit; while picking, what is picked and pointed at. */
     const paint = (id: number, mesh: THREE.Mesh) => {
@@ -236,8 +241,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
         const table = tableOf(id);
         if (table) {
           const outline = pickOf(id)?.outline;
-          const byAim = table.aims.map((one) => {
-            const aim = offered(one, now.levels);
+          // By what a face is picked as and what lies under it, worked out once for each pair.
+          const lookOf = (n: number, under: number) => {
+            const aim = aimPassed(table, n, under, now.levels, now.yields);
             if (!("target" in aim)) return 0;
             const look = shapeLook({
               pointed: aimPointed(aim.target, now.hovered),
@@ -246,8 +252,16 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
               nothing: now.nothing.has(aim.target.shape),
             });
             return look === "pointed" ? 2 : look === "cut" ? 1 : 0;
-          });
-          for (let i = 0; i < count; i++) want[i] = byAim[table.of[i]];
+          };
+          const pairs = new Map<number, number>();
+          const across = table.aims.length + 1;
+          for (let i = 0; i < count; i++) {
+            const under = table.under?.[i] ?? -1;
+            const pair = table.of[i] * across + under + 1;
+            let look = pairs.get(pair);
+            if (look === undefined) pairs.set(pair, (look = lookOf(table.of[i], under)));
+            want[i] = look;
+          }
         }
       }
       const attribute = mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
@@ -639,7 +653,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       if (live.current.editing || turning) return;
       const { handle, part } = look(e);
       if (handle || part === null || !live.current.pickable(part)) return;
-      const action = wholeAction(live.current.regionsOf(part));
+      const action = wholeAction(live.current.regionsOf(part), live.current.yields);
       if (action) live.current.dispatch(action);
     };
     const canvas = renderer.domElement;

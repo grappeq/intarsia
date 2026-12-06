@@ -23,6 +23,7 @@ export const REASONS = {
   unnamed: "The part's levels are not named yet: they can be picked once its file is read.",
   wall: "This wall stands on no level of the part.",
   slope: "Nothing cuts a sloped face yet.",
+  notCut: "The open step does not cut this.",
 } as const;
 
 /** How far apart two heights may be to be one, mm. */
@@ -57,6 +58,11 @@ export interface PartPick {
 export interface FaceTable {
   of: Uint32Array;
   aims: Aim[];
+  /**
+   * By triangle, which of `aims` lies under the edge it is picked as, -1 for none: the face's own shape, the outline by its wall or
+   * the level, as it would be without the edge. What it is picked as while the open step cannot cut the edge. Missing for none.
+   */
+  under?: Int32Array;
 }
 
 /**
@@ -253,6 +259,7 @@ export function faceTable(part: PartPick): FaceTable {
     return n;
   };
   const of = new Uint32Array(count);
+  const under = new Int32Array(count).fill(-1);
   const outline = part.regions.find((region) => region.feature?.kind === "outline" && !region.feature.lost);
   const others = part.regions.filter((region) => region !== outline && !region.feature?.lost && region.feature?.kind !== "outline");
   const edges = others.filter((region) => region.feature?.kind === "edge");
@@ -361,24 +368,35 @@ export function faceTable(part: PartPick): FaceTable {
     // Any other face, by the most of its area: a few of its triangles, spread along it, say where it lies.
     const wall = upright / total > 0.9;
     const reach = wall ? BESIDE : BESIDE + Math.min(xHigh - xLow, yHigh - yLow);
+    // Each sample votes twice: for what it is, an edge first, and for what lies under the edge, as it would be without it.
     const votes = new Map<number, number>();
+    const below = new Map<number, number>();
     const step = Math.max(1, Math.floor(run.count / 32));
     for (let i = run.first; i < run.first + run.count; i += step) {
       const [x, y, z] = centroid(part.mesh, i);
       const [px, py, pz] = [x + dx, y + dy, z + dz];
       const edge = wall ? undefined : edgeAt(edges, px, py, pz, part.thickness);
-      const own = edge ?? shapeAt(shapes, px, py, pz);
+      const own = shapeAt(shapes, px, py, pz);
       let aim: Aim | null = own ? { target: { shape: own.id } } : null;
       // On the outline's outer edge: the part's outer wall.
       if (!aim && outline && fromRing(outline.outer, px, py) <= BESIDE) aim = { target: { shape: outline.id } };
       aim ??= levelAt(px, py, zLow, reach);
       aim ??= { reason: wall ? REASONS.wall : REASONS.slope };
-      const n = aimOf(aim);
-      votes.set(n, (votes.get(n) ?? 0) + Math.hypot(...wound(part.mesh, i)));
+      const weight = Math.hypot(...wound(part.mesh, i));
+      const n = edge ? aimOf({ target: { shape: edge.id } }) : aimOf(aim);
+      votes.set(n, (votes.get(n) ?? 0) + weight);
+      const m = aimOf(aim);
+      below.set(m, (below.get(m) ?? 0) + weight);
     }
-    let [chosen, most] = [0, -1];
-    for (const [n, weight] of votes) if (weight > most) [chosen, most] = [n, weight];
+    const most = (of: Map<number, number>) => {
+      let [chosen, heaviest] = [0, -1];
+      for (const [n, weight] of of) if (weight > heaviest) [chosen, heaviest] = [n, weight];
+      return chosen;
+    };
+    const chosen = most(votes);
     of.fill(chosen, run.first, run.first + run.count);
+    const picked = aims[chosen];
+    if ("target" in picked && edges.some((edge) => edge.id === picked.target.shape)) under.fill(most(below), run.first, run.first + run.count);
     const said = aims[chosen];
     rising[rising.length - 1] = "reason" in said && (said.reason === REASONS.wall || said.reason === REASONS.slope);
   }
@@ -403,7 +421,7 @@ export function faceTable(part: PartPick): FaceTable {
     });
     if (!changed) break;
   }
-  return { of, aims };
+  return { of, aims, under };
 }
 
 /** What a triangle of the mesh is picked as, or null for one the table has not. */
@@ -435,6 +453,26 @@ export function trianglesOf(table: FaceTable, target: Target): number[] {
  */
 export function offered(aim: Aim, levels: boolean): Aim {
   return "target" in aim && aim.target.key !== undefined && !levels ? { target: { shape: aim.target.shape } } : aim;
+}
+
+/**
+ * What a face is picked as while a step is open, from what the table says of it (`aim`, and `under` the edge, -1 for none): as it is
+ * offered (`offered`); and where the open step cannot cut its shape and does not hold it, `yields` (`givesWay`, the drawing's rule),
+ * what lies under it if that is one the step can cut, else nothing, with why. A shape the step holds never gives way, so that it can
+ * be taken out.
+ */
+export function aimPassed(table: FaceTable, aim: number, under: number, levels: boolean, yields: (shape: number) => boolean): Aim {
+  const first = offered(table.aims[aim], levels);
+  if (!("target" in first) || !yields(first.target.shape)) return first;
+  const next = under >= 0 ? offered(table.aims[under], levels) : null;
+  if (next && "target" in next && !yields(next.target.shape)) return next;
+  return { reason: REASONS.notCut };
+}
+
+/** What a triangle of the mesh is picked as while a step is open (`aimPassed`), or null for one the table has not. */
+export function aimOffered(table: FaceTable, triangle: number, levels: boolean, yields: (shape: number) => boolean = () => false): Aim | null {
+  if (triangle < 0 || triangle >= table.of.length) return null;
+  return aimPassed(table, table.of[triangle], table.under?.[triangle] ?? -1, levels, yields);
 }
 
 /** Whether a target is picked: a level picked, or with its part whole; the part whole by its outline; another shape picked. */
@@ -528,8 +566,11 @@ export function tableCache(make: (id: number) => PickTable | undefined): (id: nu
 /** The outline of a part, by its shapes: what takes the part whole. Undefined for a part without one, or whose outline is lost. */
 export const partOutline = (regions: readonly DesignRegion[]): DesignRegion | undefined => regions.find((region) => region.feature?.kind === "outline" && !region.feature.lost);
 
-/** What a double click on a part does while shapes are picked: the part whole, by its outline. Null for a part without one. */
-export function wholeAction(regions: readonly DesignRegion[]): { type: "clickWholePart"; shape: number; sure: true } | null {
+/**
+ * What a double click on a part does while shapes are picked: the part whole, by its outline. Null for a part without one, or whose
+ * outline the open step cannot cut and does not hold (`yields`).
+ */
+export function wholeAction(regions: readonly DesignRegion[], yields: (shape: number) => boolean = () => false): { type: "clickWholePart"; shape: number; sure: true } | null {
   const outline = partOutline(regions);
-  return outline ? { type: "clickWholePart", shape: outline.id, sure: true } : null;
+  return outline && !yields(outline.id) ? { type: "clickWholePart", shape: outline.id, sure: true } : null;
 }

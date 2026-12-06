@@ -4,6 +4,7 @@
 import type { Design, DesignRegion, Feature, Ring, Step } from "../core/types";
 import { pickable } from "../state/layers";
 import { chooseShape } from "./tie";
+import { levelRows } from "./levels";
 
 /** How far two lengths may differ and still be one, mm. */
 export const ALIKE_MM = 0.01;
@@ -149,13 +150,51 @@ export const alikeWords = (count: number, shape?: number): { label: string; titl
   aria: count === 1 ? `Add the 1 shape like shape ${shape}` : `Add the ${count} shapes like shape ${shape}`,
 });
 
-/**
- * Where the keyboard focus goes when the button it was on goes with a row taken out: the shape whose row comes next, else the one
- * before it, else null, for the panel's heading, when no row is left. `rows`: the shapes of the rows as they were.
- */
-export function focusAfterTakeOut(rows: readonly number[], taken: number): number | null {
-  const at = rows.indexOf(taken);
-  const left = rows.filter((id) => id !== taken);
-  if (left.length === 0) return null;
-  return at < 0 ? left[0] : (left[at] ?? left[left.length - 1]);
+/** A row of a tied step's table: a shape's own, or, with `key`, one of the levels picked of it. */
+export interface TableRow {
+  shape: number;
+  key?: string;
 }
+
+/** Whether two rows of the table are one. */
+export const sameRow = (a: TableRow, b: TableRow): boolean => a.shape === b.shape && a.key === b.key;
+
+/** The rows of a tied step's table, in order: each shape's own, then the levels picked of it. `shapes`: the shapes' rows, as the table has them. */
+export function tableRows(step: Step, design: Design | null | undefined, shapes: readonly number[]): TableRow[] {
+  return shapes.flatMap((shape) => [{ shape }, ...levelRows(step, design, shape).map(({ key }) => ({ shape, key }))]);
+}
+
+/** Whether `step` still has a row for `row`: its shape, or the level of its shape. */
+export function rowHeld(step: Step, design: Design | null | undefined, row: TableRow): boolean {
+  if (!step.regionIds.includes(row.shape)) return false;
+  return row.key === undefined || levelRows(step, design, row.shape).some(({ key }) => key === row.key);
+}
+
+/**
+ * Where the keyboard focus goes when the button it was on goes with a row taken out: the row that comes next and stays, else the
+ * one before it, else null, for the panel's heading, when no row is left. `rows`: the rows as they were; `held`: whether a row
+ * stays, as a shape's levels go with it and an outline goes with its last level. The row taken out never stays.
+ */
+export function focusAfterTakeOut(rows: readonly TableRow[], taken: TableRow, held: (row: TableRow) => boolean = () => true): TableRow | null {
+  const stays = (row: TableRow) => !sameRow(row, taken) && held(row);
+  const left = rows.filter(stays);
+  if (left.length === 0) return null;
+  const at = rows.findIndex((row) => sameRow(row, taken));
+  if (at < 0) return left[0];
+  return rows.slice(at + 1).find(stays) ?? left[left.length - 1];
+}
+
+/** Where the focus is to go once a change to a step is seen: `row` (null for the panel's heading), the step being `from` before it. */
+export interface FocusAfter {
+  row: TableRow | null;
+  from: Step;
+}
+
+/** The focus to move to `row` once the step is seen changed from `before` to `after`: none where the change changes nothing. */
+export const focusWhenChanged = (row: TableRow | null, before: Step, after: Step): FocusAfter | null => (after === before ? null : { row, from: before });
+
+/**
+ * What a render with `step` does with the focus waiting, `to`: moves it to its row where the step has changed since, and drops it
+ * either way, so that a change that changed nothing never moves the focus on a later render.
+ */
+export const focusOnRender = (to: FocusAfter | null, step: Step): { row: TableRow | null } | null => (to && to.from !== step ? { row: to.row } : null);

@@ -4,7 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { DesignRegion, FlatArea, PlacedModel, Ring } from "../core/types";
-import { aimAt, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
+import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
+import { givingWay } from "./tiedLook";
 import { pickAction } from "./turnRings";
 import { keptPickView, pickIn3d, solidShown } from "../state/solidView";
 import type { PartFace } from "./reader";
@@ -639,5 +640,100 @@ describe("the shapes pointed at together, as at the button that adds the shapes 
     expect(aimPointed({ shape: 1, key: "b" }, { shape: 1, key: "a" })).toBe(false);
     expect(aimPointed({ shape: 1 }, { shape: 1, key: "a" })).toBe(false);
     expect(aimPointed({ shape: 1 }, null)).toBe(false);
+  });
+});
+
+describe("a face of a shape the open step cannot cut, in 3D", () => {
+  // The drawing's rule, by the open step: `givingWay`, which asks `givesWay`.
+  const yieldsTo = (pick: PartPick, type: string, regionIds: number[] = []) => givingWay(pick.regions, { type, regionIds }, false);
+  /** What each face is picked as, by its name, with the step open: as it is offered and passed over. */
+  const passed = (pick: PartPick, names: string[], levels: boolean, yields: (shape: number) => boolean) => {
+    const table = faceTable(pick);
+    const out: Record<string, Aim | null> = {};
+    names.forEach((name, i) => (out[name] ??= aimOffered(table, i, levels, yields)));
+    return out;
+  };
+  const none: Aim = { reason: REASONS.notCut };
+
+  it("with a chamfer open, is passed over: the part whole, by its top or its outer wall, and a hole are nothing; its edges are its own", () => {
+    const { pick, names } = countersunk();
+    const aims = passed(pick, names, false, yieldsTo(pick, "chamfer"));
+    expect(aims.top).toEqual(none);
+    expect(aims["outer front"]).toEqual(none);
+    expect(aims["wall 6"]).toEqual(none);
+    expect(aims["bevel front"]).toEqual({ target: { shape: 0 } });
+    expect(aims["countersink 7"]).toEqual({ target: { shape: 7 } });
+    // The underside is no target either way, and says its own reason.
+    expect(aims.underside).toEqual({ reason: REASONS.underside });
+  });
+
+  it("with a drilling open, an edge is passed over and the hole is its own; with a pocket, a level is its own as before", () => {
+    const { pick, names } = countersunk();
+    const drilling = passed(pick, names, false, yieldsTo(pick, "drill"));
+    expect(drilling["wall 6"]).toEqual({ target: { shape: 6 } });
+    expect(drilling["bevel front"]).toEqual(none);
+    expect(drilling["countersink 7"]).not.toEqual({ target: { shape: 7 } });
+    expect(drilling.top).toEqual(none);
+    const pocket = passed(pick, names, true, yieldsTo(pick, "pocket"));
+    // The plate is of one level: its top is the part whole.
+    expect(pocket.top).toEqual({ target: { shape: 1 } });
+    expect(pocket["outer front"]).toEqual({ target: { shape: 1 } });
+    expect(pocket["wall 6"]).toEqual({ target: { shape: 6 } });
+    expect(pocket["bevel front"]).toEqual(none);
+    // With nothing open, nothing is passed over.
+    expect(passed(pick, names, true, () => false)["bevel front"]).toEqual({ target: { shape: 0 } });
+  });
+
+  it("with a pocket open, leaves its levels and shapes as they were: only an edge is passed over", () => {
+    const { pick } = placed();
+    const table = faceTable(pick);
+    const yields = givingWay(pick.regions, { type: "pocket", regionIds: [] }, false);
+    let levels = 0;
+    for (let i = 0; i < table.of.length; i++) {
+      const was = offered(aimAt(table, i)!, true);
+      const edge = "target" in was && pick.regions.find((r) => r.id === was.target.shape)?.feature?.kind === "edge";
+      if ("target" in was && was.target.key !== undefined) levels++;
+      expect(aimOffered(table, i, true, yields), `triangle ${i}`).toEqual(edge ? expect.anything() : was);
+    }
+    expect(levels).toBeGreaterThan(0);
+  });
+
+  it("is not passed over where the step holds the shape, so that a click takes it out", () => {
+    const { pick, names } = countersunk();
+    const aims = passed(pick, names, false, yieldsTo(pick, "chamfer", [1, 6]));
+    expect(aims.top).toEqual({ target: { shape: 1 } });
+    expect(aims["wall 6"]).toEqual({ target: { shape: 6 } });
+  });
+
+  it("is what lies under the edge where the step can cut that, and nothing where it cannot", () => {
+    // A face picked as edge 5, with hole 6 under it; another with the reason it is no target under it.
+    const table: FaceTable = { of: new Uint32Array([0, 0, 1]), aims: [{ target: { shape: 5 } }, { target: { shape: 6 } }, { reason: REASONS.slope }], under: new Int32Array([1, 2, -1]) };
+    const yields = (shape: number) => shape === 5;
+    expect(aimOffered(table, 0, false, yields)).toEqual({ target: { shape: 6 } });
+    expect(aimOffered(table, 1, false, yields)).toEqual(none);
+    expect(aimOffered(table, 2, false, yields)).toEqual({ target: { shape: 6 } });
+    expect(aimOffered(table, 0, false, () => false)).toEqual({ target: { shape: 5 } });
+    expect(aimOffered(table, 3, false, yields)).toBeNull();
+    // What lies under is passed over too where the step cannot cut it.
+    expect(aimOffered(table, 0, false, () => true)).toEqual(none);
+    expect(aimPassed(table, 0, 1, false, yields)).toEqual({ target: { shape: 6 } });
+  });
+
+  it("is told what lies under an edge only for a face picked as an edge", () => {
+    const { pick, names } = countersunk();
+    const table = faceTable(pick);
+    names.forEach((name, i) => {
+      const edgeFace = name.startsWith("bevel") || name.startsWith("countersink");
+      expect(table.under![i] >= 0, name).toBe(edgeFace);
+    });
+  });
+
+  it("twice: the part whole only where the open step can cut its outline, or holds it", () => {
+    const { pick } = countersunk();
+    expect(wholeAction(pick.regions, yieldsTo(pick, "chamfer"))).toBeNull();
+    expect(wholeAction(pick.regions, yieldsTo(pick, "drill"))).toBeNull();
+    expect(wholeAction(pick.regions, yieldsTo(pick, "chamfer", [1]))).toEqual({ type: "clickWholePart", shape: 1, sure: true });
+    expect(wholeAction(pick.regions, yieldsTo(pick, "pocket"))).toEqual({ type: "clickWholePart", shape: 1, sure: true });
+    expect(wholeAction(pick.regions, yieldsTo(pick, "contour"))).toEqual({ type: "clickWholePart", shape: 1, sure: true });
   });
 });

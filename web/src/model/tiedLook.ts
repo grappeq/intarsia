@@ -3,6 +3,7 @@
 // be seen from above. Free of the window, the view and the core, so that it can be tested.
 
 import type { Design, DesignRegion, Feature, Ring, ShapeCut } from "../core/types";
+import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
@@ -226,16 +227,22 @@ export function edgeLineStyle(feature: Pick<Feature, "kind"> | undefined, look: 
 }
 
 /**
- * Whether a step can cut a shape of a part, by its kind, as the core judges it (`part_cut` in heights.rs): a pocket an area, a hole
- * or the outline; a contour any; a chamfer an edge; a drilling a round hole, an area with a hole or a hole ending in a point. No step
- * cuts a sloped or curved face. Any other step: true, for it says itself what it does with a part's shape.
+ * The kinds of a part's shape each step that may take its depths from the part cuts, by step type, as the core has them
+ * (`Tied::cuts` in heights.rs, written to core-values.json, which a test of the core holds to it): "area_with_hole" for an area
+ * with a round hole.
+ */
+const CUT_KINDS: Readonly<Record<string, readonly string[]>> = coreValues.fromModel.cuts;
+
+/** A shape's kind as the core's table names it: an area with a round hole apart from one without. */
+const kindOf = (feature: Pick<Feature, "kind" | "hole">): string => (feature.kind === "area" && feature.hole !== undefined ? "area_with_hole" : feature.kind);
+
+/**
+ * Whether a step can cut a shape of a part, by its kind, as the core judges it: by the core's own table (`CUT_KINDS`). Any step
+ * that never takes its depths from a part: true, for it says itself what it does with a part's shape.
  */
 export function stepCutsShape(type: string, feature: Pick<Feature, "kind" | "hole">): boolean {
-  if (feature.kind === "surface") return type !== "pocket" && type !== "contour" && type !== "chamfer" && type !== "drill";
-  if (type === "pocket") return feature.kind === "area" || feature.kind === "hole" || feature.kind === "outline";
-  if (type === "chamfer") return feature.kind === "edge";
-  if (type === "drill") return (feature.kind === "area" || feature.kind === "hole") && (feature.kind === "hole" || feature.hole !== undefined);
-  return true;
+  const kinds = Object.hasOwn(CUT_KINDS, type) ? CUT_KINDS[type] : undefined;
+  return kinds === undefined || kinds.includes(kindOf(feature));
 }
 
 /**
@@ -247,6 +254,19 @@ export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: { t
   const f = region.feature;
   if (!step || arranging || !f || f.lost || step.regionIds.includes(region.id)) return false;
   return !stepCutsShape(step.type, f);
+}
+
+/**
+ * By shape id, whether it gives way to the pointer (`givesWay`), among `regions`, for the 3D view to pass over it as the drawing
+ * does: false for a shape the drawing has not.
+ */
+export function givingWay(regions: readonly Pick<DesignRegion, "id" | "feature">[], step: { type: string; regionIds: readonly number[] } | undefined, arranging: boolean): (shape: number) => boolean {
+  if (!step || arranging) return () => false;
+  const byId = new Map(regions.map((region) => [region.id, region]));
+  return (shape) => {
+    const region = byId.get(shape);
+    return region !== undefined && givesWay(region, step, arranging);
+  };
 }
 
 /** What each shape of a part is drawn with as a cap, by id: the cap's look where it has one. */

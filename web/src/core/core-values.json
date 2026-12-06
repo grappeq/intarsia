@@ -21,6 +21,28 @@
     }
   },
   "fromModel": {
+    "cuts": {
+      "chamfer": [
+        "edge"
+      ],
+      "contour": [
+        "outline",
+        "area",
+        "area_with_hole",
+        "hole",
+        "edge"
+      ],
+      "drill": [
+        "area_with_hole",
+        "hole"
+      ],
+      "pocket": [
+        "outline",
+        "area",
+        "area_with_hole",
+        "hole"
+      ]
+    },
     "depths": {
       "mostPast": 2.0
     },

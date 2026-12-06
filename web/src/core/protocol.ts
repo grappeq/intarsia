@@ -111,6 +111,8 @@ export interface CoreApi {
   previewPart(project: Project, stepId: string, part: Part): PocketPreview;
   /** For a facing: how far above the surface its first pass begins, as given or as the list gives it. Null for any other step. */
   facingStart(project: Project, stepId: string): number | null;
+  /** How wide a bevel each tool cuts from one track, its tip `tipClearance` clear of the edge, mm, in the tools' order: null for a tool that is no V-bit. */
+  oneTrackWidths(tools: Tool[], tipClearance: number): (number | null)[];
   /** For a chamfer: how its edge would be cut, pass by pass, or why it cannot be. Null for any other step. */
   chamferPlan(project: Project, stepId: string): { plan: EdgePlan } | { problem: string } | null;
   /**

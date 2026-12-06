@@ -6,15 +6,15 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
-import { cutTable, cutsHeading, hotRowSelector, isHot, scrollToSee, ownWords, sayingsByShape, type CutsAnswer, type RowEnd } from "../model/cuts";
+import { cutTable, cutsHeading, hotRowSelector, isHot, scrollToSee, ownWords, sayingsByShape, type CutsAnswer, type RowEnd, type RowWidth } from "../model/cuts";
 import { deepestTyped, fieldTaken, fieldText, withDepth } from "../model/depths";
+import { MOST_WIDTH, widthTaken, withWidth } from "../model/widths";
 import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
 import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, targetOf, withShapeTakenOut, type Target } from "../model/levels";
-import { alikeOffers, alikeWords, focusAfterTakeOut, withShapesAdded } from "../model/alike";
-import { ToolIcon } from "./icons";
+import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, rowHeld, tableRows, withShapesAdded, type FocusAfter } from "../model/alike";
 import { fmt } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { FIELD } from "./fieldLabels";
@@ -118,14 +118,15 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const design = project.design;
   // What a step can add of shapes alike: asked again only when what it depends on changes.
   const offers = useMemo(() => alikeOffers(step, design), [step.regionIds, step.task.type, tie !== undefined, design]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Where the focus goes once the button it was on is gone: a row's X by its shape, or the heading.
+  // Where the focus goes once the button it was on is gone: a row's X, of a shape or a level, or the heading.
   const heading = useRef<HTMLParagraphElement>(null);
-  const focusTo = useRef<{ shape: number | null } | null>(null);
+  const focusTo = useRef<FocusAfter | null>(null);
   useEffect(() => {
-    const to = focusTo.current;
-    if (!to) return;
+    // Used by the render that shows the step changed, or dropped: a change that changed nothing moves no focus later.
+    const to = focusOnRender(focusTo.current, step);
     focusTo.current = null;
-    const x = to.shape === null ? null : body.current?.querySelector<HTMLElement>(`tr[data-shape="${to.shape}"]:not([data-key]) .row-x`);
+    if (!to) return;
+    const x = to.row === null ? null : body.current?.querySelector<HTMLElement>(`${hotRowSelector(to.row)} .row-x`);
     (x ?? heading.current)?.focus();
   });
   if (!tie) return null;
@@ -138,7 +139,11 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   };
   // A chamfer's edges, held against the bits of the tool list and the step's own, as the core holds them when it builds the step.
   const chosen = step.task.type === "chamfer" ? chosenBit(step.task.toolId, project, tools) : undefined;
-  const fitOf = step.task.type === "chamfer" ? (feature: Feature | undefined) => edgeFit(feature?.edge, tools, chosen, project.base.material) : undefined;
+  // As wide as it is cut: the width typed, else the part's.
+  const fitOf =
+    step.task.type === "chamfer"
+      ? (feature: Feature | undefined, cut: { width?: number }) => edgeFit(feature?.edge && { ...feature.edge, width: cut.width ?? feature.edge.width }, tools, chosen, project.base.material)
+      : undefined;
   const table = cutTable(step, design, known.answer, known.fresh, project.base.thickness, fitOf);
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
   const parts = [...new Set(step.regionIds.map((id) => regions.get(id)?.feature?.model).filter((m): m is number => m !== undefined))]
@@ -155,28 +160,32 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // A depth typed for a shape, or taken out: the part's own typed again is none.
   const typeDepth = (shape: number, depth: number | undefined, own: number | null) =>
     dispatch({ type: "updateStep", id: step.id, update: (j) => withDepth(j, shape, depth, own) });
+  // A bevel's width typed for an edge, or taken out: the part's own typed again is none.
+  const typeWidth = (shape: number, width: number | undefined, own: number) =>
+    dispatch({ type: "updateStep", id: step.id, update: (j) => withWidth(j, shape, width, own) });
   // A shape taken out, as a click on it in the drawing takes it out, with what the step holds of it alone.
   const takeShape = (shape: number) => {
-    focusTo.current = { shape: focusAfterTakeOut(table.rows.map((row) => row.shape), shape) };
+    const rows = tableRows(step, design, table.rows.map((row) => row.shape));
+    focusTo.current = focusWhenChanged(focusAfterTakeOut(rows, { shape }, (row) => row.shape !== shape), step, withShapeTakenOut(step, design, shape));
     point(null);
     dispatch({ type: "updateStep", id: step.id, update: (j) => withShapeTakenOut(j, design, shape) });
   };
   // The shapes alike to a picked one, put in all at once, as clicks in the drawing put them in.
   const addShapes = (shape: number, ids: number[]) => {
-    focusTo.current = { shape };
+    focusTo.current = focusWhenChanged({ shape }, step, design ? withShapesAdded(step, design, ids) : step);
     point(null);
     dispatch({ type: "updateStep", id: step.id, update: (j) => (design ? withShapesAdded(j, design, ids) : j) });
   };
+  // A level taken out, with the outline where it was its last: the focus by the same rule as a shape's.
+  const levelTakenOut = (j: Step, shape: number, key: string): Step => {
+    const chosen = design ? chooseLevel(j, design, { shape, key }, "take") : null;
+    return chosen && "step" in chosen ? chosen.step : j;
+  };
   const takeLevel = (shape: number, key: string) => {
+    const after = levelTakenOut(step, shape, key);
+    focusTo.current = focusWhenChanged(focusAfterTakeOut(tableRows(step, design, table.rows.map((row) => row.shape)), { shape, key }, (row) => rowHeld(after, design, row)), step, after);
     point(null);
-    dispatch({
-      type: "updateStep",
-      id: step.id,
-      update: (j) => {
-        const chosen = design ? chooseLevel(j, design, { shape, key }, "take") : null;
-        return chosen && "step" in chosen ? chosen.step : j;
-      },
-    });
+    dispatch({ type: "updateStep", id: step.id, update: (j) => levelTakenOut(j, shape, key) });
   };
 
   return (
@@ -214,6 +223,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
                   <td title={row.title}>
                     {row.end ? (
                       <EndCell step={step} shape={row.shape} end={row.end} after={row.after} thickness={project.base.thickness} onType={typeDepth} />
+                    ) : row.width ? (
+                      <WidthCell step={step} shape={row.shape} width={row.width} after={row.after} onType={typeWidth} />
                     ) : (
                       row.text
                     )}
@@ -259,11 +270,12 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
                       <td title={area ? undefined : LEVEL_LOST}>
                         {words}
                         {area && <span className="level-span"> · {levelSpan(area, project.base.thickness)}</span>}
-                        <button type="button" className="tool quiet" onClick={() => takeLevel(row.shape, key)} aria-label={`Take ${words.toLowerCase()} out`} title="Take this level out">
-                          <ToolIcon name="remove" />
+                      </td>
+                      <td className="take-out">
+                        <button type="button" className="row-x" onClick={() => takeLevel(row.shape, key)} aria-label={`Take ${words.toLowerCase()} out`} title="Take this level out">
+                          ×
                         </button>
                       </td>
-                      <td className="take-out" />
                     </tr>
                   );
                 })}
@@ -363,11 +375,14 @@ function EndCell({ step, shape, end, after, thickness, onType }: { step: Step; s
     <span className="cut-end">
       {/* Where it starts, in a slot of its own, so that every field of the table stands in one column. */}
       <span className="from">{end.from}</span>
+      {/* The field, "mm" and its chips on one line: what comes before goes on the line above where the panel is narrow. */}
+      <span className="cut-field">
       <input
         type="text"
         inputMode="decimal"
         className={`cell-in depth-in${end.typed ? " typed" : ""}`}
         value={text}
+        title={end.title}
         aria-label={`Shape ${shape}, depth in mm, at most ${fmt(deepestTyped(thickness))}`}
         aria-invalid={refused !== null}
         aria-describedby={refused !== null ? `depth-refused-${shape}` : undefined}
@@ -383,13 +398,12 @@ function EndCell({ step, shape, end, after, thickness, onType }: { step: Step; s
       />
       <span>mm</span>
       {end.chip && <span className={`chip${end.chip.warn ? " warn" : ""}`}>{end.chip.text}</span>}
+      {end.typed && <span className="chip typed">typed</span>}
+      </span>
       {end.typed && (
-        <>
-          <span className="chip typed">typed</span>
-          <button type="button" className="link" onClick={() => onType(shape, undefined, end.own)} title="Take the part's depth again">
-            {ownWords(end.own)}
-          </button>
-        </>
+        <button type="button" className="link" onClick={() => onType(shape, undefined, end.own)} title="Take the part's depth again">
+          {ownWords(end.own)}
+        </button>
       )}
       {after && <span className="was">{after}</span>}
     </span>
@@ -398,6 +412,74 @@ function EndCell({ step, shape, end, after, thickness, onType }: { step: Step; s
         {refused}
       </span>
     )}
+    </>
+  );
+}
+
+/**
+ * A chamfer's row: its bevel's width in a field, then "mm", and of a width typed a chip and the button that gives the part's own
+ * back, then the bit and the rest. Taken as a depth field takes its text; a rounding refuses any width, said under the row as a
+ * width that is no number is.
+ */
+function WidthCell({ step, shape, width, after, onType }: { step: Step; shape: number; width: RowWidth; after?: string; onType: (shape: number, width: number | undefined, own: number) => void }) {
+  const shown = fmt(width.value);
+  const [text, setText] = useState(shown);
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    setText(shown);
+    setRefused(null);
+  }, [shown]);
+  const revert = () => {
+    setText(shown);
+    setRefused(null);
+  };
+  const edge = { angle: width.rounded ? undefined : 0, width: width.own };
+  const commit = (leaving: boolean) => {
+    const taken = widthTaken(step, shape, text, shown, edge, leaving, width.most);
+    setText(taken.text);
+    setRefused(taken.refused);
+    if (taken.change) onType(shape, taken.change.width, width.own);
+  };
+  return (
+    <>
+      <span className="cut-end">
+        <span className="from" />
+        <span className="cut-field">
+        <input
+          type="text"
+          inputMode="decimal"
+          className={`cell-in depth-in${width.typed ? " typed" : ""}`}
+          value={text}
+          title={width.rounded ? "A rounding is as wide as its bit's radius." : "The bevel's width seen from above, mm: wider than the part's is asked for, and no cut into the part."}
+          aria-label={`Shape ${shape}, bevel width in mm, at most ${fmt(width.most?.most ?? MOST_WIDTH)}`}
+          aria-invalid={refused !== null}
+          aria-describedby={refused !== null ? `width-refused-${shape}` : undefined}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => commit(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit(false);
+            else if (e.key === "Escape") {
+              revert();
+              e.stopPropagation();
+            }
+          }}
+        />
+        <span>mm</span>
+        {width.typed && <span className="chip typed">typed</span>}
+        </span>
+        {width.typed && (
+          <button type="button" className="link" onClick={() => onType(shape, undefined, width.own)} title="Take the part's width again">
+            {ownWords(width.own)}
+          </button>
+        )}
+        {width.rest && <span className="was">{width.rest}</span>}
+        {after && <span className="was">{after}</span>}
+      </span>
+      {refused !== null && (
+        <span className="cut-refused" id={`width-refused-${shape}`} role="alert">
+          {refused}
+        </span>
+      )}
     </>
   );
 }

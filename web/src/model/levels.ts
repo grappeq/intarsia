@@ -9,6 +9,7 @@ import { fmt } from "../state/model";
 import { pairWords } from "./built";
 import { movedFound, sameStanding } from "./features";
 import { depthsHeld } from "./depths";
+import { widthsHeld } from "./widths";
 import { chooseShape, tieOf, withTie, type Chosen } from "./tie";
 
 /** One level of a part: its outline's shape id, and the key of the area the outline keeps for it. */
@@ -281,14 +282,14 @@ export function levelLabel(level: { area: FlatArea; shape: number; partName?: st
 
 /**
  * The step with shape `id` taken out, as a click on it in the drawing takes it out, and with what the step holds for that shape
- * alone gone too: the depth typed for it and the levels picked of it. Also a shape the drawing no longer has. A step that is tied
+ * alone gone too: the depth or width typed for it and the levels picked of it. Also a shape the drawing no longer has. A step that is tied
  * stays tied when its last shape goes. The step itself where it does not hold the shape.
  */
 export function withShapeTakenOut(step: Step, design: Design | null | undefined, id: number): Step {
   if (!step.regionIds.includes(id)) return step;
   const chosen = design ? chooseShape(step, design, id) : null;
   const out = chosen && "step" in chosen && !chosen.step.regionIds.includes(id) ? chosen.step : { ...step, regionIds: step.regionIds.filter((r) => r !== id) };
-  return depthsHeld(withLevels(out, tieOf(out)?.levels ?? {}));
+  return widthsHeld(depthsHeld(withLevels(out, tieOf(out)?.levels ?? {})));
 }
 
 /** What a card's row does as it is pointed at or reached by the keyboard: its shape or level lit, and let go. */

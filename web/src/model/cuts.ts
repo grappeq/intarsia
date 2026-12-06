@@ -7,7 +7,8 @@ import { fmt } from "../state/model";
 import { shapeKinds } from "./tie";
 import { bitAngle } from "./features";
 import { wasWords } from "./built";
-import { takesDepth } from "./depths";
+import { sameDepth, takesDepth, toThousandths } from "./depths";
+import { widthMost, type WidthMost } from "./widths";
 import type { Target } from "./levels";
 
 const mm = (value: number) => fmt(Math.round(value * 100) / 100);
@@ -27,14 +28,18 @@ export interface CutRow {
   unfit?: boolean;
   /** Of a shape that takes a depth typed: its end in a field, in place of `text`. */
   end?: RowEnd;
+  /** Of a chamfer's edge: its bevel's width in a field, in place of `text`. */
+  width?: RowWidth;
   /** What follows the field, where there is one: what it was when last generated, as `text` adds it. */
   after?: string;
 }
 
 /** The end of a row's cut, for a field: "6 to [11] mm", then a chip, and of a depth typed, a mark and the part's own beside it. */
 export interface RowEnd {
-  /** Where the cut starts, before the field, where that is below the surface: "6 to". */
+  /** What comes before the field, where anything does: where the cut starts, "6 to", and of a hole its size, "Ø 3, tip". */
   from?: string;
+  /** What the field's number is, in a sentence, where the row's words do not say it: of a hole, which of its depths it is. */
+  title?: string;
   /** The number in the field, mm below the top: the depth typed, else where the part ends the cut. */
   value: number;
   /** After "mm": "through", "not through" where the part goes through and the depth typed does not, or "nothing to cut". */
@@ -43,6 +48,22 @@ export interface RowEnd {
   typed: boolean;
   /** Where the part alone ends the cut, mm: what the button gives back, and what typed again is no depth typed. Null where it has nothing to cut. */
   own: number | null;
+}
+
+/** The width of a chamfer's edge, for a field: "[1.5] mm", a chip and the part's own where a width is typed, then the rest of the row. */
+export interface RowWidth {
+  /** The number in the field, mm seen from above: the width typed, else the part's. */
+  value: number;
+  /** A width is typed for the edge. */
+  typed: boolean;
+  /** The part's own width: what the button gives back, and what typed again is no width typed. */
+  own: number;
+  /** A rounding, as wide as its bit's radius: the field refuses a width. */
+  rounded: boolean;
+  /** What follows "mm": the bit that cuts it, and how far down it starts. */
+  rest: string;
+  /** Of a bevel: the most it may be typed, its foot at the stock's bottom or as wide as the stock, as the core refuses it past that. */
+  most?: WidthMost;
 }
 
 /** What a row of an edge adds of the bits that cut it: see `edgeFit`. */
@@ -68,22 +89,22 @@ const titled = (...titles: (string | undefined)[]) => {
  * it does where a step leaves material on the floor round the shape, says so in its title, and by how much. A cut that is not as when
  * the step was last generated says what it was ("was 5"); `fit`, of an edge, what of the bits of the tool list cuts it.
  */
-export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null): CutRow {
-  const row = rowOf(cut, feature, type, thickness);
+export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null, longest = Infinity): CutRow {
+  const row = rowOf(cut, feature, type, thickness, longest);
   const was = wasWords(cut, type);
   const added = [was, fit ?? null].filter((one): one is FitWords => one !== null);
   if (added.length === 0) return row;
   return {
     ...row,
     text: [row.text, ...added.map((one) => one.text)].join(", "),
-    ...(row.end ? { after: added.map((one) => one.text).join(", ") } : {}),
+    ...(row.end || row.width ? { after: added.map((one) => one.text).join(", ") } : {}),
     title: [row.title, ...added.map((one) => one.title)].filter((t) => t).join(" "),
     ...(was ? { changed: true } : {}),
     ...(fit ? { unfit: true } : {}),
   };
 }
 
-/** The end of a row of a Pocket or a Contour, for its field: see `RowEnd`. Undefined where the core did not say where the cut ends. */
+/** The end of a row of a Pocket, a Contour or a drilling, for its field: see `RowEnd`. Undefined where the core did not say where the cut ends. */
 export function rowEnd(cut: ShapeCut): RowEnd | undefined {
   const typed = cut.part !== undefined;
   const value = typed ? cut.depth : cut.nothingToCut ? null : cut.end;
@@ -126,7 +147,7 @@ export function scrollToSee(row: { top: number; bottom: number }, box: { top: nu
   return null;
 }
 
-function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number): CutRow {
+function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, longest: number): CutRow {
   const shape = cut.shape;
   const end = takesDepth(type, feature) ? rowEnd(cut) : undefined;
   if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true, ...(end ? { end } : {}) };
@@ -134,26 +155,61 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
   const raised = top - cut.start > 0.005 ? `Starts ${mm(top - cut.start)} mm above the part's material: what may be left on the floor round it.` : undefined;
   if (type === "chamfer") {
     const edge = feature?.edge;
-    const width = edge?.width ?? cut.width;
+    // As wide as it is cut: the width typed, else the part's.
+    const width = cut.width ?? edge?.width;
     const bit = edge ? bitAngle(edge) : undefined;
-    const what = edge && bit !== undefined ? `${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : width !== undefined ? `${mm(width)} wide` : "edge";
+    const how = edge && bit !== undefined ? `V-bit ${mm(bit)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : undefined;
+    const down = cut.start > 0 ? `${mm(cut.start)} mm down` : undefined;
+    const what = edge && bit !== undefined && width !== undefined ? `${mm(width)} mm, ${how}` : how ?? (width !== undefined ? `${mm(width)} wide` : "edge");
     const slope = edge?.angle !== undefined ? `A bevel ${mm(edge.angle)}° off upright, as a V-bit of ${mm(bit!)}° cuts it.` : undefined;
-    return { shape, text: cut.start > 0 ? `${what}, ${mm(cut.start)} mm down` : what, ...titled(cut.side ? `The material is cut away ${cut.side} it.` : undefined, slope, raised) };
+    const typed = edge && width !== undefined && !sameDepth(width, edge.width);
+    // Wider to the thousandth, as the core judges it.
+    const wider = typed && toThousandths(width) > toThousandths(edge.width) ? `Cut ${mm(width)} mm wide, the width typed, wider than the part's ${mm(edge.width)}: asked for, and no cut into the part.` : typed ? `Cut ${mm(width)} mm wide, the width typed.` : undefined;
+    const field: RowWidth | undefined = edge && (edge.angle !== undefined || edge.radius !== undefined)
+      ? {
+          value: width ?? edge.width,
+          typed: Boolean(typed),
+          own: edge.width,
+          rounded: edge.angle === undefined,
+          rest: [edge.angle === undefined ? how : bit !== undefined ? how : undefined, down].filter(Boolean).join(", "),
+          ...(edge.angle !== undefined ? { most: widthMost(thickness, cut.start, edge.angle, longest) } : {}),
+        }
+      : undefined;
+    return {
+      shape,
+      text: down ? `${what}, ${down}` : what,
+      ...titled(cut.side ? `The material is cut away ${cut.side} it.` : undefined, slope, raised, wider),
+      ...(field ? { width: field } : {}),
+    };
   }
   if (type === "drill") {
     const hole = feature?.hole;
     const size = hole ? `Ø ${mm(hole.diameter)}` : "hole";
-    if (cut.through) return { shape, text: cut.start > 0 ? `${size}, ${mm(cut.start)} mm to through` : `${size}, through`, ...titled(raised) };
-    if (hole?.end === "point" && cut.depth !== null) {
+    const point = hole?.end === "point" && !cut.through;
+    const end = rowEnd(cut);
+    // Of a hole, what its number is: where the drill's point ends, its flat floor, or where its full width ends.
+    const field = end && {
+      ...end,
+      from: `${size}, ${cut.start > 0.005 ? `${mm(cut.start)} to` : "to"}${point ? " tip" : ""}`,
+      title: point
+        ? "Where the drill's point ends, mm below the top: the whole hole moves with it."
+        : hole?.end === "flat" && !cut.through
+          ? "Where the hole's floor is, mm below the top: the drill's point goes past it."
+          : "Where the hole's full width ends, mm below the top: the drill's point goes past it.",
+    };
+    const typedWords = end?.typed ? (cut.through ? `Drilled right through to ${mm(end.value)} mm, the depth typed.` : `Drilled to ${mm(end.value)} mm, the depth typed.`) : undefined;
+    if (cut.through) return { shape, text: cut.start > 0 ? `${size}, ${mm(cut.start)} mm to through` : `${size}, through`, ...titled(raised, typedWords), ...(field ? { end: field } : {}) };
+    if (point && cut.depth !== null) {
       // The number is where the point ends; the full width ends higher, at the bottom of the hole's cylinder.
-      const full = feature ? ` Full width to ${mm(thickness - feature.floor)} mm.` : "";
+      const full = feature && !end?.typed ? ` Full width to ${mm(thickness - feature.floor)} mm.` : "";
       return {
         shape,
-        text: `${size}${hole.angle !== undefined ? `, point ${mm(hole.angle)}°` : ""}, tip ${mm(cut.depth)} mm`,
-        title: `From ${mm(cut.start)} mm down to the point, ${mm(cut.depth)} mm deep.${full}${raised ? ` ${raised}` : ""}`,
+        text: `${size}${hole?.angle !== undefined ? `, point ${mm(hole.angle)}°` : ""}, tip ${mm(cut.depth)} mm`,
+        title: [`From ${mm(cut.start)} mm down to the point, ${mm(cut.depth)} mm deep.${full}`, raised, typedWords].filter(Boolean).join(" "),
+        ...(field ? { end: field } : {}),
       };
     }
-    return { shape, text: `${size}, ${heightsWords(cut)}`, ...titled(raised) };
+    return { shape, text: `${size}, ${heightsWords(cut)}`, ...titled(raised, typedWords), ...(field ? { end: field } : {}) };
   }
   const typed = end?.typed ? (cut.through ? `Cut right through to ${mm(end.value)} mm, the depth typed.` : `Cut to ${mm(end.value)} mm, the depth typed.`) : undefined;
   const short = end?.chip?.text === "not through" ? "The part goes right through here: cut short of the stock's bottom, it is not cut free, and has no tabs." : undefined;
@@ -198,16 +254,17 @@ export interface CutTable {
  * a row to a shape that says what the shape is, with the core's refusal, or what it said when it failed. `fresh`: the answer is for
  * the project as it is now.
  */
-export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design | null, answer: CutsAnswer | null, fresh: boolean, thickness: number, fitOf?: (feature: Feature | undefined) => FitWords | null): CutTable {
+export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design | null, answer: CutsAnswer | null, fresh: boolean, thickness: number, fitOf?: (feature: Feature | undefined, cut: ShapeCut) => FitWords | null): CutTable {
   const dim = answer !== null && !fresh;
   if (answer && "cuts" in answer) {
     const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
     const type = step.task.type;
+    const longest = design ? Math.max(design.width, design.height) * design.scale : Infinity;
     return {
       heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "mm below the top",
       rows: answer.cuts.map((cut) => {
         const feature = regions.get(cut.shape)?.feature;
-        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature));
+        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature, cut), longest);
       }),
       dim,
       said: [],

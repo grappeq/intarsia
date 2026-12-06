@@ -1,0 +1,515 @@
+//! What a step is asked to cut of a part beyond what the part has: material
+//! the user typed away, which the check of the stock against the part takes
+//! as asked for and not as cut into the part.
+//!
+//! Now: a bevel of a chamfer tied to the model, typed wider than the part has
+//! it ([`bevels_of`]). Any other bevel cut by a width typed, along a part's
+//! plain edge too, is a [`Bevel`] as well, and is asked for the same way:
+//! [`Asked::add`] takes it in, once the step that cuts it has cut, for the
+//! part the edge is of: which cells of the stock's grid it asks for, and how
+//! low the stock may stand at each, no lower than the bevel's slope nor than
+//! the step really cut. The check (`against::check_part`) counts a cell as
+//! cut into the part only below that: a cut deeper than the bevel typed, or
+//! than the step cut, or outside its band, or into another part, is still a
+//! cut into a part.
+
+use crate::against::{Grid, ModelMap};
+use crate::geom::{point_segment_distance, Point, Region};
+use crate::heights::{capital, shape_cuts, shapes_named};
+use crate::project::{FeatureKind, Project, Side, Step, Task};
+use crate::sim::HeightMap;
+
+/// A width in whole thousandths of a mm, as the file keeps a width typed
+/// and the page compares it: two widths are one where these are.
+pub fn thousandths(mm: f64) -> i64 {
+    (mm * 1000.0).round() as i64
+}
+
+/// Whether a width typed is wider than the part's own, to the thousandth.
+pub fn wider(typed: f64, own: f64) -> bool {
+    thousandths(typed) > thousandths(own)
+}
+
+/// A bevel cut along an edge to a width of the user's, in a section square
+/// to the edge as `ops::chamfer` plans it: from the edge's line, where the
+/// wall drops, into the material that stays, the bevel goes down from its
+/// top, `width` in, to `width` over the tangent of its angle below that, at
+/// the edge's line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bevel {
+    /// The shape whose edge it is.
+    pub shape: u32,
+    /// The part the edge is of, by its id among the drawing's models: the
+    /// one part it is asked of.
+    pub model: u32,
+    /// The edge's line, placed on the stock: the drawing's millimetres from
+    /// the stock's lower left corner.
+    pub region: Region,
+    /// Where the material is cut away: outside the region, the material
+    /// that stays being inside it, or inside it, the material outside.
+    pub side: Side,
+    /// How far below the stock's top the bevel starts, mm.
+    pub top: f64,
+    /// How wide it is seen from above, mm.
+    pub width: f64,
+    /// Its slope, degrees off upright.
+    pub angle: f64,
+}
+
+impl Bevel {
+    /// How low the bevel leaves the stock at `p`, in the stock's Z, the top
+    /// face at 0: on the side of the material that stays and within its
+    /// width of the edge's line, else None. The edge's line itself is the
+    /// bevel's foot.
+    pub fn floor_at(&self, p: Point) -> Option<f64> {
+        let staying = self.region.contains(p) == (self.side == Side::Outside);
+        let x = self.region.distance_to_boundary(p);
+        let tan = self.angle.to_radians().tan();
+        (staying && x <= self.width && tan > 0.0).then(|| -(self.top + (self.width - x) / tan))
+    }
+}
+
+/// The bevels a step asks to be cut wider than the part has them: of a
+/// chamfer tied to the model, each edge bevelled (not rounded) with a width
+/// typed wider than the part's, to the thousandth ([`wider`]), where the
+/// step's shapes can be cut. Whether the step's file could be made is not
+/// asked here: the list asks only of one that was ([`Asked::add`]). In the
+/// step's order, each shape once.
+pub fn bevels_of(project: &Project, step: &Step) -> Vec<Bevel> {
+    let (Task::Chamfer { .. }, Some(tied), Some(design)) = (&step.task, step.from_model.as_ref(), project.design.as_ref()) else {
+        return Vec::new();
+    };
+    let Ok(cuts) = shape_cuts(project, step) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Bevel> = Vec::new();
+    for cut in cuts {
+        if out.iter().any(|b| b.shape == cut.shape) || cut.nothing_to_cut.is_some() {
+            continue;
+        }
+        let Some((model, edge)) = design
+            .regions
+            .iter()
+            .find(|r| r.id == cut.shape)
+            .and_then(|r| r.feature.as_ref())
+            .filter(|f| f.kind == FeatureKind::Edge)
+            .and_then(|f| Some((f.model, f.edge?)))
+        else {
+            continue;
+        };
+        let (Some(width), Some(angle)) = (tied.width_of(cut.shape), edge.angle) else {
+            continue;
+        };
+        if !wider(width, edge.width) {
+            continue;
+        }
+        let Some(region) = design.placed_regions(&[cut.shape]).into_iter().next() else {
+            continue;
+        };
+        out.push(Bevel {
+            shape: cut.shape,
+            model,
+            region,
+            side: cut.side.unwrap_or(edge.side),
+            top: cut.start,
+            width,
+            angle,
+        });
+    }
+    out
+}
+
+/// What the steps so far asked of the parts: for each part asked of, by its
+/// model id, how low the stock may stand at each cell of the stock's grid,
+/// row by row from its lowest, NaN where nothing is asked.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Asked {
+    parts: Vec<(u32, Vec<f32>)>,
+}
+
+impl Asked {
+    /// The floors asked of part `model`, one a cell; empty where none is.
+    pub fn of(&self, model: u32) -> &[f32] {
+        self.parts.iter().find(|(m, _)| *m == model).map_or(&[], |(_, f)| &f[..])
+    }
+
+    /// Takes in `bevels`, cut by a step whose file was made, the stock as it
+    /// stands after that step being `stock`: each asks of its own part the
+    /// cells it reaches, down to its slope, but no lower than the stock
+    /// stands there now, what the step really cut, and only where the part
+    /// stands no higher than the bevel's top, `part` giving each part's map
+    /// by its model id: a wall of the part standing in the band is not the
+    /// face the bevel is cut from. Where several ask, the lowest.
+    pub fn add<'a>(&mut self, bevels: &[Bevel], stock: &HeightMap, part: impl Fn(u32) -> Option<&'a ModelMap>) {
+        let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny };
+        for bevel in bevels {
+            let k = match self.parts.iter().position(|(m, _)| *m == bevel.model) {
+                Some(k) => k,
+                None => {
+                    self.parts.push((bevel.model, vec![f32::NAN; grid.nx * grid.ny]));
+                    self.parts.len() - 1
+                }
+            };
+            floors(std::slice::from_ref(bevel), grid, Some(&stock.z), part(bevel.model), &mut self.parts[k].1);
+        }
+    }
+}
+
+/// How far above a bevel's top the part may stand where it is asked, mm:
+/// the face the bevel is cut from, as its map has it.
+const ON_THE_FACE: f32 = 0.01;
+
+/// Lowers `floors`, one a cell of `grid` row by row from its lowest, to how
+/// low each of `bevels` asks the stock to stand there (see
+/// [`Bevel::floor_at`]), raised to `cut` where given, the stock's heights
+/// after the step that cut them, and only where `part`, given, stands no
+/// higher than the bevel's top: the lowest asked, where several are. A cell
+/// none asks for is NaN, as `floors` starts; it is made so when it is not as
+/// long as the grid. Only the cells within a bevel's width of one of its
+/// edge's segments are looked at, so the cost follows the band, not the
+/// shape's area.
+pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&ModelMap>, floors: &mut Vec<f32>) {
+    if bevels.is_empty() {
+        return;
+    }
+    if floors.len() != grid.nx * grid.ny {
+        *floors = vec![f32::NAN; grid.nx * grid.ny];
+    }
+    if grid.nx == 0 || grid.ny == 0 {
+        return;
+    }
+    for bevel in bevels {
+        let tan = bevel.angle.to_radians().tan();
+        let width = bevel.width;
+        if !(tan > 0.0) || !(width >= 0.0) {
+            continue;
+        }
+        let segments: Vec<(Point, Point)> = bevel
+            .region
+            .rings()
+            .flat_map(|ring| {
+                let n = ring.len();
+                (0..n).map(move |i| (ring[i], ring[(i + 1) % n]))
+            })
+            .collect();
+        if segments.is_empty() {
+            continue;
+        }
+        // The cells of the grid from `lo` to `hi`, as columns or rows.
+        let first = |v: f64, n: usize| ((v / grid.cell).floor().max(0.0) as usize).min(n);
+        let span = |lo: f64, hi: f64, n: usize| (first(lo - width, n), (first(hi + width, n - 1) + 1).min(n));
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for &(a, _) in &segments {
+            lo = [lo[0].min(a[0]), lo[1].min(a[1])];
+            hi = [hi[0].max(a[0]), hi[1].max(a[1])];
+        }
+        let ((x0, x1), (y0, y1)) = (span(lo[0], hi[0], grid.nx), span(lo[1], hi[1], grid.ny));
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let w = x1 - x0;
+        // The distance of each cell near the edge's line to it, from the
+        // segments it lies near: within the width, the nearest of all.
+        let mut near = vec![f64::INFINITY; w * (y1 - y0)];
+        let mut touched: Vec<usize> = Vec::new();
+        for &(a, b) in &segments {
+            let (sx0, sx1) = span(a[0].min(b[0]), a[0].max(b[0]), grid.nx);
+            let (sy0, sy1) = span(a[1].min(b[1]), a[1].max(b[1]), grid.ny);
+            for iy in sy0.max(y0)..sy1.min(y1) {
+                for ix in sx0.max(x0)..sx1.min(x1) {
+                    let d = point_segment_distance(grid.centre(ix, iy), a, b);
+                    if d > width {
+                        continue;
+                    }
+                    let k = (iy - y0) * w + ix - x0;
+                    if near[k].is_infinite() {
+                        touched.push(k);
+                    }
+                    near[k] = near[k].min(d);
+                }
+            }
+        }
+        touched.sort_unstable();
+        // Which side of the line a cell is on, row by row: where the row's
+        // middle crosses the rings, as `Region::contains` counts them.
+        let mut row: Option<(usize, Vec<f64>)> = None;
+        for k in touched {
+            let (iy, ix) = (y0 + k / w, x0 + k % w);
+            let p = grid.centre(ix, iy);
+            if row.as_ref().is_none_or(|(at, _)| *at != iy) {
+                let y = p[1];
+                let mut xs: Vec<f64> = segments
+                    .iter()
+                    .filter(|(a, b)| (a[1] > y) != (b[1] > y))
+                    .map(|(a, b)| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+                    .collect();
+                xs.sort_unstable_by(f64::total_cmp);
+                row = Some((iy, xs));
+            }
+            let xs = &row.as_ref().expect("made above").1;
+            let inside = (xs.len() - xs.partition_point(|&x| x <= p[0])) % 2 == 1;
+            if inside != (bevel.side == Side::Outside) {
+                continue;
+            }
+            let at = iy * grid.nx + ix;
+            // A wall of the part standing above the bevel's top.
+            if part.and_then(|map| map.at(ix, iy).top).is_some_and(|top| top > -(bevel.top as f32) + ON_THE_FACE) {
+                continue;
+            }
+            let floor = (-(bevel.top + (width - near[k]) / tan)) as f32;
+            // No lower than the step cut.
+            let floor = match cut.and_then(|z| z.get(at)) {
+                Some(&z) => floor.max(z),
+                None => floor,
+            };
+            let here = &mut floors[at];
+            if here.is_nan() || floor < *here {
+                *here = floor;
+            }
+        }
+    }
+}
+
+/// The line of a chamfer's file that says it bevels edges wider than the
+/// part has them, as typed, which the check against the part takes as asked
+/// for. None where it bevels none so.
+pub fn wider_said(project: &Project, step: &Step) -> Option<String> {
+    let ids: Vec<u32> = bevels_of(project, step).iter().map(|b| b.shape).collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let one = ids.len() == 1;
+    Some(format!(
+        "{} bevelled wider than the part has {}, to the width typed: the check against the part takes that as asked for.",
+        capital(&shapes_named(&ids, "is", "are")),
+        if one { "it" } else { "them" },
+    ))
+}
+
+/// The shapes a chamfer tied to the model bevels narrower than the part has
+/// them, to a width typed, to the thousandth ([`wider`]), where the step's
+/// shapes can be cut: material of the part's own bevel is left there. In
+/// the step's order, each once.
+pub fn narrower_of(project: &Project, step: &Step) -> Vec<u32> {
+    let (Task::Chamfer { .. }, Some(tied), Some(design)) = (&step.task, step.from_model.as_ref(), project.design.as_ref()) else {
+        return Vec::new();
+    };
+    let Ok(cuts) = shape_cuts(project, step) else {
+        return Vec::new();
+    };
+    let mut out: Vec<u32> = Vec::new();
+    for cut in cuts {
+        if out.contains(&cut.shape) || cut.nothing_to_cut.is_some() {
+            continue;
+        }
+        let edge = design
+            .regions
+            .iter()
+            .find(|r| r.id == cut.shape)
+            .and_then(|r| r.feature.as_ref())
+            .filter(|f| f.kind == FeatureKind::Edge)
+            .and_then(|f| f.edge);
+        let narrower = edge.zip(tied.width_of(cut.shape)).is_some_and(|(edge, width)| edge.angle.is_some() && wider(edge.width, width));
+        if narrower {
+            out.push(cut.shape);
+        }
+    }
+    out
+}
+
+/// The line of a chamfer's file that says it bevels edges narrower than the
+/// part has them, as typed: material is left there, which is no fault. None
+/// where it bevels none so.
+pub fn narrower_said(project: &Project, step: &Step) -> Option<String> {
+    let ids = narrower_of(project, step);
+    if ids.is_empty() {
+        return None;
+    }
+    let one = ids.len() == 1;
+    Some(format!(
+        "{} bevelled narrower than the part has {}, to the width typed: material is left there.",
+        capital(&shapes_named(&ids, "is", "are")),
+        if one { "it" } else { "them" },
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A square 20 mm a side, its lower left at (10, 10): a part's outline,
+    /// the material inside it.
+    fn square() -> Region {
+        Region::new(vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]])
+    }
+
+    fn bevel(side: Side) -> Bevel {
+        Bevel {
+            shape: 7,
+            model: 1,
+            region: square(),
+            side,
+            top: 1.0,
+            width: 3.0,
+            angle: 45.0,
+        }
+    }
+
+    /// A bevel asks for the band of its width beside the edge's line, on the
+    /// side of the material that stays, down to its slope: at its foot on
+    /// the line as deep as it is wide, at its top as high as it starts, and
+    /// nothing past either. If this fails, the check takes a cut into the
+    /// part as asked for, or a bevel typed as cut into the part.
+    #[test]
+    fn a_bevel_asks_for_its_band_down_to_its_slope_and_nothing_else() {
+        let outside = bevel(Side::Outside);
+        // On the line: the foot, 1 + 3 deep.
+        assert!((outside.floor_at([10.0, 20.0]).unwrap() + 4.0).abs() < 1e-9);
+        // 1 mm in: 1 + 2 deep; 3 mm in, the top: 1 deep.
+        assert!((outside.floor_at([11.0, 20.0]).unwrap() + 3.0).abs() < 1e-9);
+        assert!((outside.floor_at([13.0, 20.0]).unwrap() + 1.0).abs() < 1e-9);
+        // Past its width, and on the side cut away: nothing asked.
+        assert_eq!(outside.floor_at([13.5, 20.0]), None);
+        assert_eq!(outside.floor_at([9.0, 20.0]), None);
+        // An edge whose material is cut away inside: the band is outside.
+        let inside = bevel(Side::Inside);
+        assert!((inside.floor_at([9.0, 20.0]).unwrap() + 3.0).abs() < 1e-9);
+        assert_eq!(inside.floor_at([11.0, 20.0]), None);
+        // Steeper: 60° off upright, as deep at the foot as 3 / tan 60°.
+        let steep = Bevel { angle: 60.0, ..bevel(Side::Outside) };
+        assert!((steep.floor_at([10.0, 20.0]).unwrap() + 1.0 + 3.0 / 60f64.to_radians().tan()).abs() < 1e-9);
+    }
+
+    /// The cells asked are those whose centre a bevel asks for, each at the
+    /// lowest asked; the rest are NaN. If this fails, cells are taken as
+    /// asked for that no bevel reaches, or one is missed.
+    #[test]
+    fn the_cells_asked_are_those_a_bevel_reaches_each_at_the_lowest() {
+        let grid = Grid { cell: 1.0, nx: 40, ny: 40 };
+        let mut asked = Vec::new();
+        floors(&[], grid, None, None, &mut asked);
+        assert!(asked.is_empty(), "nothing asked, nothing made");
+        floors(&[bevel(Side::Outside)], grid, None, None, &mut asked);
+        assert_eq!(asked.len(), 1600);
+        let at = |asked: &[f32], ix: usize, iy: usize| asked[iy * 40 + ix];
+        // Cell (10, 20) has its centre at 10.5: 0.5 in, 1 + 2.5 deep.
+        assert!((at(&asked, 10, 20) + 3.5).abs() < 1e-6);
+        assert!((at(&asked, 12, 20) + 1.5).abs() < 1e-6);
+        assert!(at(&asked, 13, 20).is_nan(), "3.5 in: past the width");
+        assert!(at(&asked, 9, 20).is_nan(), "beside the edge, cut away");
+        assert!(at(&asked, 20, 20).is_nan(), "the middle of the part");
+        assert_eq!(asked.iter().filter(|v| !v.is_nan()).count(), 20 * 20 - 14 * 14);
+        // A second bevel deeper over the same cells: the lowest holds.
+        floors(&[Bevel { top: 2.0, ..bevel(Side::Outside) }], grid, None, None, &mut asked);
+        assert!((at(&asked, 10, 20) + 4.5).abs() < 1e-6);
+    }
+
+    /// What is asked is asked of the edge's own part, and no lower than the
+    /// step really cut: where the stock stands higher after it, there; where
+    /// it was cut deeper than the slope, the slope. If this fails, a cut into
+    /// another part under the band, or below what the chamfer left, is
+    /// silent.
+    #[test]
+    fn what_is_asked_is_of_its_own_part_and_no_lower_than_was_cut() {
+        let grid = Grid { cell: 1.0, nx: 40, ny: 40 };
+        let mut stock = grid.block();
+        // The chamfer cut only half its slope at cell (10, 20), and past it at (11, 20).
+        stock.z[20 * 40 + 10] = -2.0;
+        stock.z[20 * 40 + 11] = -9.0;
+        let mut asked = Asked::default();
+        asked.add(&[bevel(Side::Outside)], &stock, |_| None);
+        assert!(asked.of(2).is_empty(), "nothing asked of another part");
+        let of = asked.of(1);
+        assert_eq!(of.len(), 1600);
+        assert!((of[20 * 40 + 10] + 2.0).abs() < 1e-6, "{}", of[20 * 40 + 10]);
+        // Centre 11.5: 1.5 in, 1 + 1.5 deep, the slope.
+        assert!((of[20 * 40 + 11] + 2.5).abs() < 1e-6, "{}", of[20 * 40 + 11]);
+        // Uncut: the stock's top, which asks nothing below the part.
+        assert_eq!(of[20 * 40 + 12], 0.0);
+        // Of a second part, kept apart.
+        asked.add(&[Bevel { model: 2, ..bevel(Side::Outside) }], &grid.block(), |_| None);
+        assert_eq!(asked.of(2)[20 * 40 + 10], 0.0);
+        assert!((asked.of(1)[20 * 40 + 10] + 2.0).abs() < 1e-6);
+    }
+
+    /// The floors, cell by cell, as `Bevel::floor_at` gives them over every
+    /// cell of the grid: the plain answer the band's walk must give.
+    fn floors_everywhere(bevels: &[Bevel], grid: Grid) -> Vec<f32> {
+        let mut out = vec![f32::NAN; grid.nx * grid.ny];
+        for bevel in bevels {
+            for iy in 0..grid.ny {
+                for ix in 0..grid.nx {
+                    if let Some(floor) = bevel.floor_at(grid.centre(ix, iy)) {
+                        let at = &mut out[iy * grid.nx + ix];
+                        if at.is_nan() || (floor as f32) < *at {
+                            *at = floor as f32;
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// An ellipse of `n` segments about (`cx`, `cy`), `a` by `b` across.
+    fn ellipse(cx: f64, cy: f64, a: f64, b: f64, n: usize) -> Region {
+        let outer = (0..n)
+            .map(|i| {
+                let t = i as f64 / n as f64 * std::f64::consts::TAU;
+                [cx + a / 2.0 * t.cos(), cy + b / 2.0 * t.sin()]
+            })
+            .collect();
+        Region::new(outer)
+    }
+
+    /// Walking the band near the edge's segments gives what every cell
+    /// asked of `floor_at` gives, a hole in the shape, both sides and a
+    /// curve with them. If this fails, the quick walk asks other cells, or
+    /// other floors, than the bevel does.
+    #[test]
+    fn the_band_walked_asks_what_every_cell_asked_does() {
+        let grid = Grid { cell: 0.25, nx: 160, ny: 140 };
+        let mut holed = square();
+        holed.holes.push(vec![[16.0, 26.0], [16.0, 24.0], [14.0, 24.0], [14.0, 26.0]]);
+        for bevels in [
+            vec![bevel(Side::Outside)],
+            vec![bevel(Side::Inside)],
+            vec![Bevel { region: holed.clone(), ..bevel(Side::Outside) }],
+            vec![Bevel { region: ellipse(20.0, 17.0, 19.0, 14.0, 40), angle: 30.0, ..bevel(Side::Inside) }, bevel(Side::Outside)],
+        ] {
+            let mut walked = Vec::new();
+            floors(&bevels, grid, None, None, &mut walked);
+            let plain = floors_everywhere(&bevels, grid);
+            let same = walked.iter().zip(&plain).all(|(a, b)| (a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-6);
+            assert!(same, "{bevels:?}");
+            assert!(walked.iter().any(|v| !v.is_nan()));
+        }
+    }
+
+    /// A bevel along a long curve, on a large stock at a fine cell, is asked
+    /// in a moment: the cost follows its band. If this fails, a chamfer of
+    /// a large round part holds up every pass of the list.
+    #[test]
+    fn a_long_curve_is_asked_in_a_moment() {
+        let grid = Grid { cell: 0.12, nx: (200.0 / 0.12) as usize, ny: (150.0 / 0.12) as usize };
+        let curve = Bevel { region: ellipse(100.0, 75.0, 190.0, 140.0, 400), width: 2.5, ..bevel(Side::Outside) };
+        let start = std::time::Instant::now();
+        let mut asked = Vec::new();
+        floors(&[curve], grid, None, None, &mut asked);
+        let took = start.elapsed();
+        assert!(asked.iter().filter(|v| !v.is_nan()).count() > 50_000);
+        assert!(took.as_secs_f64() < 1.5, "{took:?}");
+    }
+
+    /// A width typed is wider than the part's only by a thousandth or more,
+    /// as the page has it. If this fails, the page and the core disagree on
+    /// a width typed a hair over the part's.
+    #[test]
+    fn wider_is_told_to_the_thousandth() {
+        assert!(wider(1.501, 1.5));
+        assert!(!wider(1.5004, 1.5));
+        assert!(!wider(1.5, 1.5004));
+        assert!(wider(1.5006, 1.5));
+        assert_eq!(thousandths(2.9004), 2900);
+    }
+}

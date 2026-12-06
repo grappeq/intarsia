@@ -261,11 +261,26 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                     continue;
                 }
                 let typed = tied.depth_of(id);
-                if let Some(problem) = typed.and_then(|depth| typed_refused(project, step, id, feature, depth)) {
+                let width = tied.width_of(id);
+                let refused = typed
+                    .and_then(|depth| typed_refused(project, step, id, feature, depth))
+                    .or_else(|| width.and_then(|width| width_refused(step, id, feature, width)));
+                if let Some(problem) = refused {
                     problems.push(problem);
                     continue;
                 }
+                // A bevel's width typed: its top and slope stay, its foot
+                // goes as much deeper as it is wider.
+                let foot = |depth: f64| match (width, feature.edge.and_then(|e| e.angle.map(|a| (e.width, a)))) {
+                    (Some(w), Some((own, angle))) if angle > 0.0 => depth + (w - own) / angle.to_radians().tan(),
+                    _ => depth,
+                };
                 to_the_model(project, step, id, feature, tied.leave, left_above(project, step, feature), typed)
+                    .and_then(|cut| match (width, feature.edge.and_then(|e| e.angle)) {
+                        (Some(w), Some(angle)) => width_past_the_stock(project, id, w, angle, cut.start).map_or(Ok(cut), Err),
+                        _ => Ok(cut),
+                    })
+                    .map(|cut| ShapeCut { width: width.or(cut.width), depth: cut.depth.map(foot), ..cut })
             }
             // A drawn shape in a step tied to the model is among the refusals.
             (Some(_), None) => continue,
@@ -284,25 +299,22 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
 }
 
 /// Why a depth typed for shape `id` is refused, in a sentence, or None
-/// where it is taken: a depth is typed only for a shape of a pocket or a
-/// contour, not for a pocket on the part's outline, whose levels are each
-/// cleared to their own floor; and it goes at most
+/// where it is taken: a depth is typed only for a shape of a pocket, a
+/// contour or a drilling, not for a pocket on the part's outline, whose
+/// levels are each cleared to their own floor; and it goes at most
 /// [`crate::project::FromModel::MOST_PAST`] past the stock's bottom.
 fn typed_refused(project: &Project, step: &Step, id: u32, feature: &Feature, depth: f64) -> Option<String> {
     // Both to the thousandth, as the page has them: a depth is refused
     // there only where it is here, and the sentence names it so.
     let most = crate::project::FromModel::deepest_typed(project.base.thickness);
     match step.task {
-        Task::Drill { .. } => Some(format!(
-            "A depth is typed for shape {id}, and a drilling takes each hole's depth from the part: take the depth typed out."
-        )),
         Task::Chamfer { .. } => Some(format!(
             "A depth is typed for shape {id}, and a chamfer shapes each edge as the part has it: take the depth typed out."
         )),
         Task::Pocket { .. } if feature.kind == FeatureKind::Outline => Some(format!(
             "A depth is typed for shape {id}, the part's outline, and a pocket on it clears each level to its own floor: take the depth typed out, or pick the levels to clear."
         )),
-        Task::Pocket { .. } | Task::Contour { .. } if depth > most + 1e-9 => Some(format!(
+        Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } if depth > most + 1e-9 => Some(format!(
             "The depth typed for shape {id}, {} mm, is more than {} mm past the stock's bottom: type at most {} mm.",
             millimetres(depth),
             millimetres(crate::project::FromModel::MOST_PAST),
@@ -310,6 +322,114 @@ fn typed_refused(project: &Project, step: &Step, id: u32, feature: &Feature, dep
         )),
         _ => None,
     }
+}
+
+/// Why a bevel's width typed for shape `id` is refused, in a sentence, or
+/// None where it is taken: a width is typed only for an edge of a chamfer
+/// that is bevelled, not rounded, which is as wide as its bit's radius; and
+/// it is more than 0 to the thousandth. A shape a chamfer does not cut is
+/// refused as such, and not for its width.
+fn width_refused(step: &Step, id: u32, feature: &Feature, width: f64) -> Option<String> {
+    if !matches!(step.task, Task::Chamfer { .. }) {
+        return Some(format!(
+            "A bevel's width is typed for shape {id}, and only a chamfer takes one: take the width typed out."
+        ));
+    }
+    let edge = feature.edge.filter(|_| feature.kind == FeatureKind::Edge)?;
+    if edge.angle.is_none() {
+        return Some(format!(
+            "A bevel's width is typed for shape {id}, which is rounded: a rounding is as wide as its bit's radius. Take the width typed out."
+        ));
+    }
+    (width <= 0.0).then(|| format!("The width typed for shape {id} is less than 0.001 mm: type more than 0 mm."))
+}
+
+/// The widest a bevel may be typed, mm, down to the thousandth: from its
+/// top `start` mm below the stock's, `angle` degrees off upright, its foot
+/// no lower than the stock's bottom, `thickness` down, and no wider than
+/// the stock's longer side, `longest`. As the page has it.
+pub fn widest_bevel(thickness: f64, start: f64, angle: f64, longest: f64) -> f64 {
+    let tan = angle.to_radians().tan();
+    let most = ((thickness - start).max(0.0) * tan).min(longest).max(0.0);
+    (most * 1000.0 + 1e-6).floor() / 1000.0
+}
+
+/// Why a bevel's width typed for shape `id`, `width` mm, cannot be cut, in
+/// a sentence, or None: its foot, its top `start` mm down and `angle`
+/// degrees off upright, would pass the stock's bottom, or it is wider than
+/// the stock. Compared to the thousandth, as the page does.
+fn width_past_the_stock(project: &Project, id: u32, width: f64, angle: f64, start: f64) -> Option<String> {
+    let thickness = project.base.thickness;
+    let longest = project.design.as_ref().map_or(f64::INFINITY, |d| {
+        let (w, h) = d.placed_size();
+        w.max(h)
+    });
+    let most = widest_bevel(thickness, start, angle, longest);
+    if crate::asked::thousandths(width) <= crate::asked::thousandths(most) {
+        return None;
+    }
+    let below = (thickness - start).max(0.0) * angle.to_radians().tan() <= longest;
+    Some(if below {
+        format!(
+            "The width typed for shape {id}, {} mm, would take its bevel's foot below the stock's bottom: type at most {} mm.",
+            millimetres(width),
+            millimetres(most)
+        )
+    } else {
+        format!(
+            "The width typed for shape {id}, {} mm, is wider than the stock: type at most {} mm.",
+            millimetres(width),
+            millimetres(most)
+        )
+    })
+}
+
+/// The shapes of a step tied to the model that are typed to cut deeper
+/// than the part has them: a depth typed below where the part ends a cut
+/// that does not go right through. What they cut into the part is cut as
+/// typed, by the user's wish, and is still a cut into the part: said with
+/// what the check against the part finds, which it explains. (A bevel typed
+/// wider than the part's is asked for, and no cut into the part: see
+/// `asked`.) In the step's order; empty for none.
+pub fn typed_past_the_part(project: &Project, step: &Step) -> Vec<u32> {
+    if step.from_model.is_none() || !step.task.can_take_heights_from_the_model() {
+        return Vec::new();
+    }
+    let cuts = shape_cuts(project, step).unwrap_or_default();
+    let mut out = Vec::new();
+    for &id in &step.region_ids {
+        if out.contains(&id) {
+            continue;
+        }
+        let deeper = cuts.iter().find(|cut| cut.shape == id).is_some_and(|cut| {
+            cut.nothing_to_cut.is_none()
+                && cut.part.as_ref().is_some_and(|part| {
+                    !part.through && !part.nothing && part.depth.zip(cut.depth).is_some_and(|(own, typed)| typed > own + SAME_CUT)
+                })
+        });
+        if deeper {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// What is said, after what a step cuts into a part, of the shapes it is
+/// typed to cut more of than the part has ([`typed_past_the_part`]): that
+/// it is so cut as typed, by the user's wish, and how to have the part's
+/// own again. None where there is none.
+pub fn typed_past_said(project: &Project, step: &Step) -> Option<String> {
+    let ids = typed_past_the_part(project, step);
+    if ids.is_empty() {
+        return None;
+    }
+    let one = ids.len() == 1;
+    Some(format!(
+        "{} a depth typed deeper than the part has {}: cut as typed. Give {} the part's own again to keep to the part.",
+        capital(&shapes_named(&ids, "has", "have")),
+        if one { "it" } else { "them" },
+        if one { "it" } else { "them" },
+    ))
 }
 
 /// True for a model's shape that [`refusals`] refuses whatever its
@@ -788,6 +908,89 @@ fn to_the_model(
     })
 }
 
+/// A kind of step that may take its depths from the part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tied {
+    Pocket,
+    Contour,
+    Chamfer,
+    Drill,
+}
+
+impl Tied {
+    /// Every kind, in the order the screens' table lists them.
+    pub const ALL: [Tied; 4] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill];
+
+    /// The kind of a step's task, or None for one that is never tied.
+    pub fn of(task: &Task) -> Option<Tied> {
+        match task {
+            Task::Pocket { .. } => Some(Tied::Pocket),
+            Task::Contour { .. } => Some(Tied::Contour),
+            Task::Chamfer { .. } => Some(Tied::Chamfer),
+            Task::Drill { .. } => Some(Tied::Drill),
+            _ => None,
+        }
+    }
+
+    /// The step's type, as the file names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tied::Pocket => "pocket",
+            Tied::Contour => "contour",
+            Tied::Chamfer => "chamfer",
+            Tied::Drill => "drill",
+        }
+    }
+
+    /// Whether a step of this kind cuts a part's shape of kind `kind`,
+    /// `round` where it is a round hole or an area with one. A pocket clears
+    /// what is inside a shape, which of an edge is the part itself, and of
+    /// the outline the areas it keeps; a contour goes round any; a drilling
+    /// takes round holes, and would go down through the middle of anything
+    /// else; a chamfer has nothing to shape but an edge. Nothing cuts a
+    /// sloped or curved face yet. The one rule: the page reads it from the
+    /// screens' values ([`cut_kinds_for_screens`]).
+    pub fn cuts(self, kind: FeatureKind, round: bool) -> bool {
+        use FeatureKind::{Area, Edge, Hole, Outline, Surface};
+        match (self, kind) {
+            (_, Surface) => false,
+            (Tied::Pocket, kind) => matches!(kind, Outline | Area | Hole),
+            (Tied::Contour, _) => true,
+            (Tied::Chamfer, kind) => kind == Edge,
+            (Tied::Drill, kind) => round && matches!(kind, Area | Hole),
+        }
+    }
+}
+
+/// The shapes of a part each kind of step tied to it cuts, for the screens:
+/// by step type, the kinds of shape it cuts, as the file names them, with
+/// "area_with_hole" for an area that has a round hole. As [`Tied::cuts`]
+/// says it, every kind asked of it.
+pub fn cut_kinds_for_screens() -> serde_json::Value {
+    use FeatureKind::{Area, Edge, Hole, Outline, Surface};
+    // Each kind as a shape has it: a hole is always round, an area may be.
+    let shapes = [
+        ("outline", Outline, false),
+        ("area", Area, false),
+        ("area_with_hole", Area, true),
+        ("hole", Hole, true),
+        ("edge", Edge, false),
+        ("surface", Surface, false),
+    ];
+    Tied::ALL
+        .iter()
+        .map(|tied| {
+            let kinds: Vec<&str> = shapes
+                .iter()
+                .filter(|(_, kind, round)| tied.cuts(*kind, *round))
+                .map(|(name, ..)| *name)
+                .collect();
+            (tied.name().to_string(), serde_json::json!(kinds))
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 /// What the part alone cuts of a model's shape: see [`to_the_model`].
 fn part_cut(
     project: &Project,
@@ -816,24 +1019,14 @@ fn part_cut(
             ))
         }
     };
-    // What each operation tied to the model cuts. A pocket clears what is
-    // inside a shape, which of an edge is the part itself, and of the
-    // outline the areas it keeps (above); a drilling takes round holes, and
-    // would go down through the middle of anything else; a chamfer has
-    // nothing to shape but an edge.
-    let (operation, cuts) = match step.task {
-        Task::Pocket { .. } => (
-            "pocket",
-            matches!(feature.kind, FeatureKind::Area | FeatureKind::Hole),
-        ),
-        Task::Contour { .. } => ("contour", true),
-        Task::Chamfer { .. } => ("chamfer", feature.kind == FeatureKind::Edge),
-        Task::Drill { .. } => (
-            "drilling",
-            round && matches!(feature.kind, FeatureKind::Area | FeatureKind::Hole),
-        ),
-        _ => ("step", false),
+    let operation = match step.task {
+        Task::Pocket { .. } => "pocket",
+        Task::Contour { .. } => "contour",
+        Task::Chamfer { .. } => "chamfer",
+        Task::Drill { .. } => "drilling",
+        _ => "step",
     };
+    let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round));
     // What is left above the floors is for a pocket, a contour and a
     // drilling: a chamfer shapes its edge whole. And it is for floors: a
     // shape whose floor is the part's own bottom, its outline or a way
@@ -1072,6 +1265,27 @@ mod tests {
 
     fn step_of<'a>(project: &'a Project, id: &str) -> &'a Step {
         project.steps.iter().find(|s| s.id == id).unwrap()
+    }
+
+    /// Which shapes each kind of step tied to a part cuts, as the screens'
+    /// table gives it: the rule `part_cut` refuses by, and the page reads.
+    #[test]
+    fn the_shapes_each_tied_step_cuts_are_one_table_for_the_core_and_the_page() {
+        use FeatureKind::{Area, Edge, Hole, Outline, Surface};
+        assert!(Tied::Pocket.cuts(Outline, false) && Tied::Pocket.cuts(Area, false) && Tied::Pocket.cuts(Hole, true));
+        assert!(!Tied::Pocket.cuts(Edge, false));
+        assert!(Tied::Contour.cuts(Edge, false) && Tied::Contour.cuts(Outline, false));
+        assert!(Tied::Chamfer.cuts(Edge, false) && !Tied::Chamfer.cuts(Outline, false) && !Tied::Chamfer.cuts(Hole, true));
+        assert!(Tied::Drill.cuts(Hole, true) && Tied::Drill.cuts(Area, true));
+        assert!(!Tied::Drill.cuts(Area, false) && !Tied::Drill.cuts(Outline, false) && !Tied::Drill.cuts(Edge, false));
+        for tied in Tied::ALL {
+            assert!(!tied.cuts(Surface, false), "{tied:?}");
+        }
+        let table = cut_kinds_for_screens();
+        assert_eq!(table["chamfer"], serde_json::json!(["edge"]));
+        assert_eq!(table["drill"], serde_json::json!(["area_with_hole", "hole"]));
+        assert_eq!(table["pocket"], serde_json::json!(["outline", "area", "area_with_hole", "hole"]));
+        assert_eq!(table["contour"], serde_json::json!(["outline", "area", "area_with_hole", "hole", "edge"]));
     }
 
     fn step_mut<'a>(project: &'a mut Project, id: &str) -> &'a mut Step {
@@ -2185,6 +2399,131 @@ mod tests {
     /// from where the part has it start, with nothing left above it; at or
     /// past the stock's thickness it goes right through, to the depth typed;
     /// a cut the part has right through, typed short, does not. If this
+    /// A depth typed for a drilling's hole ends it there: of a hole that
+    /// ends in a point, where its point ends, as its row says it; at or past
+    /// the stock's thickness it goes right through. If this fails, a hole is
+    /// not drilled to the depth the user typed for it.
+    #[test]
+    fn a_depth_typed_for_a_hole_ends_its_drilling_there() {
+        let mut p = sample_with_model_shapes();
+        // Shape 14 starts 11.5 down, above its top by what may be left on the floor round it, and has its point 16.6 down, in a stock 18 thick.
+        let own = cuts(&p, "m-drill")[0].clone();
+        assert_eq!((own.start, own.depth), (11.5, Some(16.6)));
+        tie(&mut p, "m-drill").depths = [(14, 17.25)].into();
+        let typed = cuts(&p, "m-drill")[0].clone();
+        assert_eq!((typed.depth, typed.through), (Some(17.25), false));
+        assert_eq!(typed.part, Some(PartCut { depth: Some(16.6), through: false, nothing: false }));
+        tie(&mut p, "m-drill").depths = [(14, 19.0)].into();
+        assert_eq!(cuts(&p, "m-drill")[0].through, true);
+        tie(&mut p, "m-drill").depths = [(14, 20.5)].into();
+        assert_eq!(
+            refused(&p, "m-drill"),
+            "The depth typed for shape 14, 20.5 mm, is more than 2 mm past the stock's bottom: type at most 20 mm."
+        );
+        // At or above where it starts: nothing to cut.
+        tie(&mut p, "m-drill").depths = [(14, 11.0)].into();
+        assert!(cuts(&p, "m-drill")[0].nothing_to_cut.is_some());
+    }
+
+    /// A bevel's width typed for a chamfer's edge is the width it is cut to,
+    /// and refused for a rounding and for any other step. If this fails, a
+    /// bevel is not as wide as the user typed it, or a rounding is made
+    /// wider than its bit.
+    #[test]
+    fn a_width_typed_for_a_bevel_is_cut_and_refused_where_none_is_taken() {
+        let mut p = sample_with_model_shapes();
+        assert_eq!(cuts(&p, "m-chamfer")[0].width, Some(1.0));
+        let own = cuts(&p, "m-chamfer")[0].clone();
+        tie(&mut p, "m-chamfer").widths = [(15, 1.2504)].into();
+        assert_eq!(cuts(&p, "m-chamfer")[0].width, Some(1.25));
+        // Its top and slope stay; its foot goes as much deeper as it is
+        // wider, which is what is recorded of it when it is generated.
+        let angle = p.design.as_ref().unwrap().regions.iter().find(|r| r.id == 15).unwrap().feature.as_ref().unwrap().edge.unwrap().angle.unwrap();
+        let wider = cuts(&p, "m-chamfer")[0].clone();
+        assert_eq!(wider.start, own.start);
+        assert!((wider.depth.unwrap() - own.depth.unwrap() - 0.25 / angle.to_radians().tan()).abs() < 1e-9, "{wider:?} {own:?}");
+        // Wider than the part's: asked for, and no depth typed deeper.
+        assert!(typed_past_the_part(&p, step_of(&p, "m-chamfer")).is_empty());
+        let asked = crate::asked::bevels_of(&p, step_of(&p, "m-chamfer"));
+        assert_eq!(asked.iter().map(|b| (b.shape, b.width)).collect::<Vec<_>>(), [(15, 1.25)]);
+        assert_eq!(
+            crate::asked::wider_said(&p, step_of(&p, "m-chamfer")).unwrap(),
+            "Shape 15 is bevelled wider than the part has it, to the width typed: the check against the part takes that as asked for."
+        );
+        // Narrower is within the part: nothing asked.
+        tie(&mut p, "m-chamfer").widths = [(15, 0.5)].into();
+        assert!(crate::asked::bevels_of(&p, step_of(&p, "m-chamfer")).is_empty());
+        assert_eq!(crate::asked::wider_said(&p, step_of(&p, "m-chamfer")), None);
+        // It leaves material of the part's own bevel, which is said, and is no fault.
+        assert_eq!(
+            crate::asked::narrower_said(&p, step_of(&p, "m-chamfer")).unwrap(),
+            "Shape 15 is bevelled narrower than the part has it, to the width typed: material is left there."
+        );
+        // A thousandth off the part's is the part's own: said neither way.
+        tie(&mut p, "m-chamfer").widths = [(15, 1.0004)].into();
+        assert_eq!(crate::asked::narrower_said(&p, step_of(&p, "m-chamfer")), None);
+        assert_eq!(crate::asked::wider_said(&p, step_of(&p, "m-chamfer")), None);
+        // Its foot at most at the stock's bottom: from its top, the stock's
+        // thickness less where it starts, over the tangent of its slope.
+        let start = own.start;
+        let most = widest_bevel(p.base.thickness, start, angle, f64::INFINITY);
+        assert!((most - (p.base.thickness - start) * angle.to_radians().tan()).abs() < 0.001, "{most}");
+        tie(&mut p, "m-chamfer").widths = [(15, most)].into();
+        assert!((cuts(&p, "m-chamfer")[0].depth.unwrap() - p.base.thickness).abs() < 0.002, "{:?}", cuts(&p, "m-chamfer")[0]);
+        tie(&mut p, "m-chamfer").widths = [(15, most + 0.001)].into();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            format!("The width typed for shape 15, {} mm, would take its bevel's foot below the stock's bottom: type at most {} mm.", millimetres(most + 0.001), millimetres(most))
+        );
+        // No wider than the stock, however steep.
+        assert_eq!(widest_bevel(10.0, 0.0, 89.0, 300.0), 300.0);
+        let (w, h) = p.design.as_ref().unwrap().placed_size();
+        feature_mut(&mut p, 15).edge.as_mut().unwrap().angle = Some(89.99);
+        tie(&mut p, "m-chamfer").widths = [(15, w.max(h) + 1.0)].into();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            format!("The width typed for shape 15, {} mm, is wider than the stock: type at most {} mm.", millimetres(w.max(h) + 1.0), millimetres(w.max(h)))
+        );
+        feature_mut(&mut p, 15).edge.as_mut().unwrap().angle = Some(angle);
+        // A rounding is as wide as its bit's radius.
+        tie(&mut p, "m-chamfer").widths = [(15, 0.5), (22, 3.0)].into();
+        step_mut(&mut p, "m-chamfer").region_ids = vec![15, 22];
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            "A bevel's width is typed for shape 22, which is rounded: a rounding is as wide as its bit's radius. Take the width typed out."
+        );
+        // A width rounded to nothing.
+        tie(&mut p, "m-chamfer").widths = [(15, 0.0004)].into();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            "The width typed for shape 15 is less than 0.001 mm: type more than 0 mm."
+        );
+        // Another step takes none.
+        tie(&mut p, "m-drill").widths = [(14, 1.0)].into();
+        assert_eq!(
+            refused(&p, "m-drill"),
+            "A bevel's width is typed for shape 14, and only a chamfer takes one: take the width typed out."
+        );
+        // In the file, a width is a number above 0.
+        for bad in [0.0, -1.0, f64::NAN, 200000.0] {
+            tie(&mut p, "m-chamfer").widths = [(15, bad)].into();
+            assert!(p.validate().unwrap_err().contains("the width typed for shape 15 must be more than 0 mm"), "{bad}");
+        }
+    }
+
+    /// A depth typed deeper than where the part ends a blind cut is said to
+    /// be cut as typed; through, or shallower, it is not.
+    #[test]
+    fn a_depth_typed_deeper_than_the_parts_is_told_as_typed() {
+        let mut p = sample_with_model_shapes();
+        tie(&mut p, "m-drill").depths = [(14, 17.0)].into();
+        assert_eq!(typed_past_the_part(&p, step_of(&p, "m-drill")), [14]);
+        assert!(typed_past_said(&p, step_of(&p, "m-drill")).unwrap().starts_with("Shape 14 has a depth typed deeper than the part has it"));
+        tie(&mut p, "m-drill").depths = [(14, 16.0)].into();
+        assert!(typed_past_the_part(&p, step_of(&p, "m-drill")).is_empty());
+        assert!(typed_past_the_part(&p, step_of(&p, "m-chamfer")).is_empty());
+    }
+
     /// fails, a shape is not cut to the depth the user typed for it.
     #[test]
     fn a_depth_typed_ends_the_shapes_cut_where_it_is_typed() {
@@ -2269,11 +2608,6 @@ mod tests {
     #[test]
     fn a_depth_typed_where_none_is_taken_is_refused_in_words() {
         let mut p = sample_with_model_shapes();
-        tie(&mut p, "m-drill").depths = [(14, 3.0)].into();
-        assert_eq!(
-            refused(&p, "m-drill"),
-            "A depth is typed for shape 14, and a drilling takes each hole's depth from the part: take the depth typed out."
-        );
         tie(&mut p, "m-chamfer").depths = [(15, 3.0)].into();
         assert_eq!(
             refused(&p, "m-chamfer"),

@@ -74,16 +74,54 @@ export function edgeFit(edge: EdgeShape | undefined, tools: readonly Tool[], cho
   };
 }
 
+/** By tool id, how wide a bevel each V-bit cuts from one track at a step's tip clearance, mm, as the core works it out. */
+export type OneTrackWidths = ReadonlyMap<string, number>;
+
 /**
- * The widest bevel a V-bit cuts from one track, mm, as the core works it out (`one_track_width` in ops/chamfer.rs): as far up its
- * flank as its cutting edges reach, less the tip's clearance. 0 for any other tool.
+ * What the core is to be asked to name a V-bit in a chamfer's notes: the V-bits of the tool list and the project's tools, the list's
+ * first, of the step's bit's angle and not the bit itself, with a plain row for the stock's material; and the step's tip clearance.
+ * The core alone says how wide a bit bevels from one track (`oneTrackWidths`, `one_track_width` in ops/chamfer.rs). Null for a step
+ * that is no chamfer, whose bit is no V-bit, or where no bit could be named.
  */
-export function oneTrackWidth(tool: Tool, tipClearance: number): number {
-  if (tool.kind !== "v_bit") return 0;
-  const half = (((tool.tipAngle ?? 90) / 2) * Math.PI) / 180;
-  const flank = Math.max(0, tool.diameter / 2 - (tool.tipDiameter ?? 0) / 2) / Math.tan(half);
-  const reach = tool.fluteLength !== undefined ? Math.min(tool.fluteLength, flank) : flank;
-  return Math.max(0, reach * Math.tan(half) - tipClearance);
+export function oneTrackAsk(step: Pick<Step, "task">, project: Pick<Project, "tools" | "base">, tools: readonly Tool[]): { tools: Tool[]; tipClearance: number } | null {
+  if (step.task.type !== "chamfer") return null;
+  const bit = chosenBit(step.task.toolId, project, tools);
+  if (!bit || bit.kind !== "v_bit") return null;
+  const angle = bit.tipAngle ?? 90;
+  const every = [...tools, ...project.tools.filter((t) => !tools.some((own) => own.id === t.id))];
+  const could = every
+    .filter((t) => t.kind === "v_bit" && t.id !== bit.id && Math.abs((t.tipAngle ?? 90) - angle) < 0.5)
+    .filter((t) => t.cutting.some((row) => row.material === project.base.material && !row.profile));
+  return could.length > 0 ? { tools: could, tipClearance: step.task.tipClearance ?? DEFAULT_TIP_CLEARANCE } : null;
+}
+
+/** The core's widths, given in the order of the tools asked of, by tool id; a tool it gives none for is left out. */
+export function widthsById(tools: readonly Tool[], widths: readonly (number | null)[]): Map<string, number> {
+  const out = new Map<string, number>();
+  tools.forEach((tool, i) => {
+    const width = widths[i];
+    if (typeof width === "number" && Number.isFinite(width)) out.set(tool.id, width);
+  });
+  return out;
+}
+
+/** How the core is asked how wide each tool bevels from one track: `oneTrackWidths`. */
+export type AskWidths = (tools: Tool[], tipClearance: number) => Promise<(number | null)[]>;
+
+/** The one-track widths of each chamfer among `stepIds`, by step id, as the core gives them; a step it fails on, or that asks nothing, has none. */
+export async function oneTrackWidthsOf(stepIds: readonly string[], project: Pick<Project, "tools" | "base" | "steps">, tools: readonly Tool[], ask: AskWidths): Promise<Map<string, OneTrackWidths>> {
+  const out = new Map<string, OneTrackWidths>();
+  for (const id of new Set(stepIds)) {
+    const step = project.steps.find((j) => j.id === id);
+    const asked = step && oneTrackAsk(step, project, tools);
+    if (!asked) continue;
+    try {
+      out.set(id, widthsById(asked.tools, await ask(asked.tools, asked.tipClearance)));
+    } catch {
+      // Not named: the notes stay as the core wrote them.
+    }
+  }
+  return out;
 }
 
 /** What the core says of a bevel cut in layers: the bit, how wide the bevel is, and what follows, which may name a bit. */
@@ -93,27 +131,20 @@ const NAMED = / "(?:[^"]|"(?! would cut))*" would cut it from one track\./;
 
 /**
  * A chamfer's notes, with the V-bit named that would cut a bevel the core says is cut in layers from one track: the narrowest of the
- * tool list and the project's tools, of the step's bit's angle, with a plain row for the stock's material, that bevels that wide from
- * one track, as the core would name it (`one_track_bit` in build.rs). The core knows only the tools the project carries, which are
- * those its steps use, so it may name none, or a wider one than the list has. Its own naming stays where none of these fits, as at a
- * width it rounded in the note. The notes as they are for any other step.
+ * bits `oneTrackAsk` gives that bevels that wide from one track by `widths`, the core's (`oneTrackWidthsOf`), as the core would name
+ * it (`one_track_bit` in build.rs). The core knows only the tools the project carries, which are those its steps use, so it may name
+ * none, or a wider one than the list has. Its own naming stays where none of these fits, as at a width it rounded in the note, and
+ * while the widths are not known. The notes as they are for any other step.
  */
-export function withOneTrackBit(notes: readonly string[], step: Pick<Step, "task">, project: Pick<Project, "tools" | "base">, tools: readonly Tool[]): string[] {
-  if (step.task.type !== "chamfer") return [...notes];
-  const bit = chosenBit(step.task.toolId, project, tools);
-  if (!bit || bit.kind !== "v_bit") return [...notes];
-  const clearance = step.task.tipClearance ?? DEFAULT_TIP_CLEARANCE;
-  const angle = bit.tipAngle ?? 90;
-  const every = [...tools, ...project.tools.filter((t) => !tools.some((own) => own.id === t.id))];
+export function withOneTrackBit(notes: readonly string[], step: Pick<Step, "task">, project: Pick<Project, "tools" | "base">, tools: readonly Tool[], widths: OneTrackWidths | undefined): string[] {
+  const asked = widths && oneTrackAsk(step, project, tools);
+  if (!asked || step.task.type !== "chamfer") return [...notes];
+  const bit = chosenBit(step.task.toolId, project, tools)!;
   return notes.map((note) => {
     const said = LAYERS.exec(note);
     if (!said || said[2] !== bit.name) return note;
     const width = Number(said[3]);
-    const fits = every
-      .filter((t) => t.kind === "v_bit" && t.id !== bit.id && Math.abs((t.tipAngle ?? 90) - angle) < 0.5)
-      .filter((t) => t.cutting.some((row) => row.material === project.base.material && !row.profile))
-      .filter((t) => width <= oneTrackWidth(t, clearance))
-      .sort((a, b) => a.diameter - b.diameter);
+    const fits = asked.tools.filter((t) => width <= (widths.get(t.id) ?? -Infinity)).sort((a, b) => a.diameter - b.diameter);
     if (fits.length === 0) return note;
     return `${said[1]}${said[4].replace(NAMED, "")} "${fits[0].name}" would cut it from one track.`;
   });

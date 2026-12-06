@@ -46,6 +46,7 @@ import { chooseShape, tieOf } from "../model/tie";
 import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
 import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
 import { withDepthsPruned } from "../model/depths";
+import { withWidthsPruned } from "../model/widths";
 import {
   DEFAULT_DRAW_OPTIONS,
   type DrawOptions,
@@ -477,8 +478,8 @@ function withPlacesKept(before: AppState, next: AppState, action: Action): AppSt
  */
 function withBuiltKept(before: AppState, next: AppState, action: Action): AppState {
   if (next.project === before.project || action.type === "loaded" || action.type === "openProject") return next;
-  // And a step's levels and depths typed to the shapes it holds, by the same reasoning.
-  const project = withDepthsPruned(withLevelsPruned(withBuiltPruned(next.project)));
+  // And a step's levels, and depths and widths typed, to the shapes it holds, by the same reasoning.
+  const project = withWidthsPruned(withDepthsPruned(withLevelsPruned(withBuiltPruned(next.project))));
   return project === next.project ? next : { ...next, project };
 }
 

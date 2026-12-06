@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Design, DesignRegion, Ring } from "../core/types";
 import { deltaE } from "../util/colour";
-import { capLooks, edgeLineStyle, edgeSpot, givesWay, markColour, MARK_APART, pickedColour, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "./tiedLook";
+import coreValues from "../core/core-values.json";
+import { capLooks, edgeLineStyle, edgeSpot, givesWay, givingWay, markColour, MARK_APART, pickedColour, pointedColour, type Look, insidePoint, needsCap, nothingShapes, PART_APART, PART_GREY, partColour, shapeLook, shapeTop, stepCutsShape, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "./tiedLook";
 
 const circle = (cx: number, cy: number, r: number): Ring => Array.from({ length: 48 }, (_, k) => [cx + r * Math.cos((k * Math.PI) / 24), cy + r * Math.sin((k * Math.PI) / 24)]);
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -135,6 +136,16 @@ describe("what is left as it was", () => {
     expect(Number(rule.match(/stroke-width:\s*(\d+)/)?.[1])).toBeGreaterThanOrEqual(3);
     expect(css).toMatch(/\.region\.tied:not\(\.nothing\):not\(\.whole\):not\(\.level\):not\(\.hovered\)/);
   });
+
+  it("keeps a row's field, its mm and its chips on one line in the stylesheet, the words before it free to go above", async () => {
+    const fs: { readFileSync(path: URL, encoding: "utf8"): string } = await import("node:" + "fs");
+    const css = fs.readFileSync(new URL("../app.css", import.meta.url), "utf8");
+    const rule = css.match(/\.cut-table\.model-cuts \.cut-end \.cut-field\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("flex-wrap: nowrap");
+    expect(rule).toContain("white-space: nowrap");
+    const end = css.match(/\.cut-table\.model-cuts \.cut-end\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(end).toContain("flex-wrap: wrap");
+  });
 });
 
 describe("the colours of what is pointed at and picked, on any stock", () => {
@@ -230,6 +241,25 @@ describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
     expect(givesWay(sink, drill, true)).toBe(false);
     expect(givesWay({ id: 7, feature: { ...sink.feature!, lost: true } }, drill, false)).toBe(false);
     expect(givesWay({ id: 7, feature: undefined }, drill, false)).toBe(false);
+  });
+
+  it("the 3D view asks the same of a shape by its id, and nothing gives way with no step open or while arranging", () => {
+    const yields = givingWay(plates.regions, { type: "drill", regionIds: [6] }, false);
+    expect(plates.regions.map((r) => r.id).filter(yields)).toEqual(plates.regions.filter((r) => givesWay(r, { type: "drill", regionIds: [6] }, false)).map((r) => r.id));
+    expect(yields(7)).toBe(true);
+    expect(yields(404)).toBe(false);
+    expect(plates.regions.some((r) => givingWay(plates.regions, undefined, false)(r.id))).toBe(false);
+    expect(plates.regions.some((r) => givingWay(plates.regions, { type: "drill", regionIds: [] }, true)(r.id))).toBe(false);
+  });
+
+  it("the kinds each step cuts are the core's table, not a copy of its rule", () => {
+    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole"] });
+    // An area with a round hole is told from one without.
+    expect(stepCutsShape("drill", { kind: "area", hole: { diameter: 3, end: "flat" } })).toBe(true);
+    expect(stepCutsShape("drill", { kind: "area" })).toBe(false);
+    // A step that never takes its depths from a part, or a name the table has not as its own, cuts what it says.
+    expect(stepCutsShape("facing", { kind: "edge" })).toBe(true);
+    expect(stepCutsShape("toString", { kind: "edge" })).toBe(true);
   });
 });
 

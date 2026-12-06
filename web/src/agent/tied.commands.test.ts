@@ -43,6 +43,8 @@ vi.mock("../core/client", () => ({
             { shape: 12, start: 11, depth: 15, through: false, side: "inside", end: 15, part: { depth: null, through: true }, partEnd: 18.2 },
           ],
         });
+      // A chamfer with a bevel's width typed for its edge.
+      if (stepId === "bevel") return Promise.resolve({ cuts: [{ shape: 17, start: 0, depth: null, through: false, side: "outside", width: 2.9 }] });
       if (stepId === "broken") return Promise.reject(new Error('operation "Pocket 1": depth must be greater than 0'));
       if (stepId === "refused") return Promise.resolve({ refused: ["1 of its shapes is not in the part's new STEP file (shape 14): take it out, or choose another."] });
       return Promise.resolve({
@@ -56,7 +58,7 @@ vi.mock("../core/client", () => ({
   },
 }));
 
-import type { Design, Feature, PlacedModel, Project, Ring, Step, Tool } from "../core/types";
+import type { Design, DesignRegion, Feature, PlacedModel, Project, Ring, Step, Tool } from "../core/types";
 import { newStep } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { runCommand } from "./commands";
@@ -74,7 +76,7 @@ const endMill = { id: "m", name: "Ø6", kind: "flat_end", diameter: 6, shankDiam
 const vbit = { id: "v", name: "V", kind: "v_bit", diameter: 6, tipAngle: 90, shankDiameter: 6, flutes: 2, cutting: [] } as unknown as Tool;
 
 /** A stock 18 mm thick with a drawn square (0) and the part's shapes: the top area (10), a pocket (11), a way through (12), the outline (13) and a lost shape (14). */
-function app(steps: Step[] = []): Host & { now(): AppState } {
+function app(steps: Step[] = [], more: DesignRegion[] = []): Host & { now(): AppState } {
   const design: Design = {
     sourceName: "",
     width: 200,
@@ -89,6 +91,7 @@ function app(steps: Step[] = []): Host & { now(): AppState } {
       { id: 13, layer: 1, outer: square(20, 30, 100, 90), holes: [], feature: feature("outline@0", { kind: "outline", floor: 0, areas: [{ outer: square(20, 30, 100, 90), floor: 12, open: true }, { outer: square(40, 40, 60, 60), top: 12, floor: 7 }] }) },
       { id: 14, layer: 1, outer: square(70, 40, 80, 50), holes: [], feature: feature("area@gone", { lost: true }) },
       { id: 16, layer: 1, outer: square(85, 40, 88, 43), holes: [], feature: feature("hole@pin", { kind: "hole", floor: 2, top: 12, hole: { diameter: 3, end: "point", angle: 118, tip: 1.4 } }) },
+      ...more,
     ],
     layers: [
       { id: 0, name: "Layer 1" },
@@ -218,10 +221,10 @@ describe("an agent changing a tied step", () => {
     for (const margin of [-1, 1000.5, NaN, "6"]) {
       expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin } } })).refused).toBe("task.fromModel.margin must be a number from 0 to 1000.");
     }
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave, margin and depths.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave, margin and depths.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave, margin, depths and widths.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave, margin, depths and widths.");
     expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin, depths }, or null.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin, depths, widths }, or null.");
   });
 
   it("is refused an untie while it is on a model's shapes, and ties a step on drawn shapes to the model only on a model's shapes", async () => {
@@ -303,7 +306,7 @@ describe("an agent changing a tied step", () => {
     expect((await depths("p", proto.depths)).refused).toBe(`"__proto__" is not a shape id: give each shape's id as a whole number, as "12".`);
     expect((await depths("p", [9])).refused).toBe('task.fromModel.depths must be an object of depths in mm by shape id, as { "12": 9 }, or null.');
     expect((await depths("c", { "11": 3 })).refused).toBe(
-      "task.fromModel.depths is for a pocket or a contour: a drilling takes each hole's depth from the part, and a chamfer shapes each edge as the part has it.",
+      "task.fromModel.depths is for a pocket, a contour or a drilling: a chamfer shapes each edge from its own top, and takes a bevel's width in task.fromModel.widths.",
     );
     // Nothing was kept of what was refused.
     expect("depths" in (tieOfHost(host, "p") ?? {})).toBe(false);
@@ -417,5 +420,81 @@ describe("an agent told of a chamfer tied to the model", () => {
     expect(added.became).toBe("tied to the model");
     expect(added.step.task).not.toHaveProperty("side");
     expect(added.step.task).not.toHaveProperty("width");
+  });
+});
+
+describe("an agent typing a bevel's width for a chamfer, and a depth for a drilling", () => {
+  /** The part's top edge, a bevel 1.5 mm wide (17), and a rounded edge (18). */
+  const edges: DesignRegion[] = [
+    { id: 17, layer: 1, outer: square(20, 30, 100, 90), holes: [], feature: feature("edge@top", { kind: "edge", floor: 10.5, edge: { side: "outside", width: 1.5, angle: 45 } }) },
+    { id: 18, layer: 1, outer: square(40, 40, 60, 60), holes: [], feature: feature("edge@pocket", { kind: "edge", floor: 10, top: 12, edge: { side: "inside", width: 2, radius: 2 } }) },
+  ];
+  const chamfer = (id = "c"): Step => {
+    const made = newStep("chamfer", [17, 18], [], initial.project.setup);
+    return { ...made, id, task: { ...made.task, toolId: "v", fromModel: {} } as Step["task"] };
+  };
+
+  it("keeps a width typed to the thousandth, none that is the part's own, merges them, and drops one with its shape", async () => {
+    const host = app([chamfer()], edges);
+    const widths = async (w: unknown) => (await run(host, "step_update", { id: "c", task: { fromModel: { widths: w } } })).step?.task.fromModel.widths;
+    expect(await widths({ "17": 2.9004 })).toEqual({ "17": 2.9 });
+    // The part's own is none kept.
+    expect(await widths({ "17": 1.5 })).toBeUndefined();
+    expect(await widths({ "17": 1 })).toEqual({ "17": 1 });
+    expect(await widths({ "17": null })).toBeUndefined();
+    await widths({ "17": 2 });
+    expect((await run(host, "project_get", {})).steps[0].task.fromModel.widths).toEqual({ "17": 2 });
+    // Taken out with its shape.
+    expect("widths" in (await run(host, "step_update", { id: "c", shapeIds: [18] })).step.task.fromModel).toBe(false);
+  });
+
+  it("is refused a width for a rounded edge, one out of range, and any on a step that is no chamfer", async () => {
+    const pocket: Step = { ...newStep("pocket", [11], [], initial.project.setup), id: "p", task: { type: "pocket", depth: 2, pattern: "offset", clearingToolIds: ["m"], fromModel: {} } as Step["task"] };
+    const host = app([chamfer(), pocket], edges);
+    const refused = async (id: string, w: unknown) => (await run(host, "step_update", { id, task: { fromModel: { widths: w } } })).refused;
+    expect(await refused("c", { "18": 1 })).toBe("Shape 18 is rounded: a rounding is as wide as its bit's radius, and takes no width typed.");
+    for (const bad of [0, -1, "2", 100001]) expect(await refused("c", { "17": bad })).toBe("task.fromModel.widths.17 must be a width in mm, more than 0 and at most 100000, or null for the part's own.");
+    expect(await refused("c", { "11": 1 })).toBe("Shape 11 is not among the step's shapes: name it in shapeIds too.");
+    expect(await refused("p", { "11": 1 })).toBe("task.fromModel.widths is for a chamfer: a bevel's width by shape id.");
+    expect(await refused("c", [1])).toBe('task.fromModel.widths must be an object of widths in mm by shape id, as { "15": 2 }, or null.');
+    expect("widths" in (tieOfHost(host, "c") ?? {})).toBe(false);
+  });
+
+  it("is refused a width whose bevel's foot would pass the stock's bottom, or wider than the stock, as the core refuses it", async () => {
+    const host = app([chamfer()], edges);
+    const refused = async (w: number) => (await run(host, "step_update", { id: "c", task: { fromModel: { widths: { "17": w } } } })).refused;
+    // From the top of a stock 18 thick at 45°: 18 at most.
+    expect(await refused(18.001)).toBe("The width typed for shape 17, 18.001 mm, would take its bevel's foot below the stock's bottom: type at most 18 mm.");
+    expect(await refused(18)).toBeUndefined();
+    expect(tieOfHost(host, "c")?.widths).toEqual({ "17": 18 });
+  });
+
+  it("cannot change a chamfer with widths to another type, and keeps its widths", async () => {
+    const host = app([{ ...chamfer(), task: { ...chamfer().task, fromModel: { widths: { "17": 2 } } } as Step["task"] }], edges);
+    const answer = await run(host, "step_update", { id: "c", task: { type: "pocket" } });
+    // A step's type cannot change: the task's type is no setting of it.
+    expect(answer.refused).toMatch(/^task\.type is not a setting of a chamfer\./);
+    expect(host.now().project.steps[0].task.type).toBe("chamfer");
+    expect(tieOfHost(host, "c")?.widths).toEqual({ "17": 2 });
+  });
+
+  it("is refused widths for a chamfer on drawn shapes, plainly", async () => {
+    const drawn: Step = { ...newStep("chamfer", [0], [], initial.project.setup), id: "drawn" };
+    const host = app([drawn], edges);
+    const answer = await run(host, "step_update", { id: "drawn", task: { fromModel: { widths: { "0": 2 } } } });
+    expect(answer.refused).toBe("task.fromModel is for a model's shapes, and this step has drawn shapes: choose the model's shapes.");
+    expect(host.now().project.steps[0]).toEqual(drawn);
+  });
+
+  it("is told of a chamfer's cut its width as cut, and of one typed, the part's own", async () => {
+    const host = app([{ ...chamfer("bevel"), regionIds: [17], task: { ...chamfer().task, fromModel: { widths: { "17": 2.9 } } } as Step["task"] }], edges);
+    expect((await run(host, "project_get", {})).steps[0].cuts).toEqual([{ shape: 17, from: 0, to: null, width: 2.9, widthTyped: true, partWidth: 1.5 }]);
+  });
+
+  it("types a depth for a hole of a drilling", async () => {
+    const made = newStep("drill", [16], [], initial.project.setup);
+    const host = app([{ ...made, id: "d", task: { ...made.task, fromModel: {} } as Step["task"] }]);
+    expect((await run(host, "step_update", { id: "d", task: { fromModel: { depths: { "16": 15 } } } })).step.task.fromModel.depths).toEqual({ "16": 15 });
+    expect((await run(host, "step_update", { id: "d", task: { fromModel: { depths: { "16": 21 } } } })).refused).toMatch(/^The depth typed for shape 16 must be/);
   });
 });

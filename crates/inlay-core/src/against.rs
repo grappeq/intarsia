@@ -843,6 +843,26 @@ pub fn difference(z: f32, cell: &Cell, smallest: f64) -> Option<f32> {
     (cell.top.is_some() && z - highest >= least).then_some(z - highest)
 }
 
+/// A cell as the check takes it where the stock may stand down to `asked`
+/// there, by a step's asking (see `asked::floors`), NaN for none: its
+/// lowest no higher than that. So the stock down to it is no cut into the
+/// part, and below it is, as below the part; material left is told as before.
+pub fn as_asked(cell: Cell, asked: f32) -> Cell {
+    if asked.is_nan() {
+        return cell;
+    }
+    Cell {
+        lowest: cell.lowest.map(|lowest| lowest.min(asked)),
+        ..cell
+    }
+}
+
+/// The floor asked at a cell of the stock's map, by its place: NaN where
+/// `asked` is empty or asks nothing there.
+fn asked_at(asked: &[f32], at: usize) -> f32 {
+    asked.get(at).copied().unwrap_or(f32::NAN)
+}
+
 /// The most of a difference over cells, gathered cell by cell, with the
 /// cells where it is most.
 #[derive(Debug, Clone, Default)]
@@ -902,7 +922,7 @@ impl Gather {
 /// What the stock holds over a part: see [`Compared`]. None where the stock
 /// is not on the map's grid.
 pub fn compare(stock: &HeightMap, map: &ModelMap, smallest: f64) -> Option<Compared> {
-    map.grid().fits(stock).then(|| check_part(stock, map, smallest, None, None, |_, _, _| {}).0)
+    map.grid().fits(stock).then(|| check_part(stock, map, smallest, &[], None, None, |_, _, _| {}).0)
 }
 
 /// The stock's heights over a part's window, row by row from its lowest, to
@@ -928,7 +948,7 @@ pub fn cut_since(before: &[f32], stock: &HeightMap, map: &ModelMap, smallest: f6
     if !map.grid().fits(stock) || before.len() != map.window().w * map.window().h {
         return None;
     }
-    check_part(stock, map, smallest, Some(before), None, |cell, _, taken| {
+    check_part(stock, map, smallest, &[], Some(before), None, |cell, _, taken| {
         if taken {
             mark(cell)
         }
@@ -940,11 +960,14 @@ pub fn cut_since(before: &[f32], stock: &HeightMap, map: &ModelMap, smallest: f6
 /// `before`, what the step since took of it (see [`cut_since`]). `thin`
 /// gathers the cells into a thinned picture as [`thinned`] makes it. `each`
 /// is told each cell, by its place in the stock's map, whether it is cut
-/// into the part now, and whether the step took of it.
+/// into the part now, and whether the step took of it. `asked` is how low
+/// the stock may stand at each cell of its map by a step's asking (see
+/// [`as_asked`]), or empty for nowhere.
 pub fn check_part(
     stock: &HeightMap,
     map: &ModelMap,
     smallest: f64,
+    asked: &[f32],
     before: Option<&[f32]>,
     mut thin: Option<Thin<'_>>,
     mut each: impl FnMut(usize, bool, bool),
@@ -954,6 +977,7 @@ pub fn check_part(
     let bottom = map.bottom();
     for (k, (ix, iy, cell)) in map.cells().enumerate() {
         let at = iy * stock.nx + ix;
+        let cell = as_asked(cell, asked_at(asked, at));
         let z = stock.z[at].max(bottom);
         let d = difference(z, &cell, smallest);
         match d {
@@ -1067,6 +1091,7 @@ pub fn rethinned(
     stock: &HeightMap,
     parts: &[&ModelMap],
     cut_by: &[u8],
+    asked: &[&[f32]],
     smallest: f64,
     stride: usize,
     last: (&[f32], &[u8]),
@@ -1075,7 +1100,7 @@ pub fn rethinned(
     let stride = stride.max(1);
     let (dx, dy) = (stock.nx.div_ceil(stride), stock.ny.div_ceil(stride));
     if last.0.len() != dx * dy || last.1.len() != dx * dy {
-        return thinned(stock, parts, cut_by, smallest, stride);
+        return thinned(stock, parts, cut_by, asked, smallest, stride);
     }
     let (mut worst, mut kinds) = (last.0.to_vec(), last.1.to_vec());
     // The blocks the region reaches, and their cells.
@@ -1093,7 +1118,8 @@ pub fn rethinned(
         w: (bx1.saturating_sub(bx0)) * stride,
         h: (by1.saturating_sub(by0)) * stride,
     };
-    for map in parts.iter().filter(|map| map.grid().fits(stock)) {
+    for (k, map) in parts.iter().enumerate().filter(|(_, map)| map.grid().fits(stock)) {
+        let asked = asked.get(k).copied().unwrap_or(&[]);
         let bottom = map.bottom();
         let mut thin = Thin {
             worst: &mut worst,
@@ -1104,6 +1130,7 @@ pub fn rethinned(
         };
         for (ix, iy, cell) in map.cells_in(blocks) {
             let at = iy * stock.nx + ix;
+            let cell = as_asked(cell, asked_at(asked, at));
             let d = difference(stock.z[at].max(bottom), &cell, smallest);
             let by = thin.by(at);
             thin.add(ix, iy, &cell, d, by);
@@ -1118,14 +1145,17 @@ pub fn rethinned(
 /// step known before one by a drawn step, then the deeper), NaN off the parts and where
 /// nothing comes to `smallest`; and the block's byte, of the bits
 /// [`THIN_ON_PART`] and the rest. `cut_by` is the byte beside the stock, of
-/// [`CUT_BY_DRAWN`] and [`CUT_BY_TIED`], or empty for none known. Parts not
-/// on the stock's grid are passed over.
-pub fn thinned(stock: &HeightMap, parts: &[&ModelMap], cut_by: &[u8], smallest: f64, stride: usize) -> (Vec<f32>, Vec<u8>) {
+/// [`CUT_BY_DRAWN`] and [`CUT_BY_TIED`], or empty for none known; `asked`
+/// the floors asked of each part, in the order of `parts`, as
+/// [`check_part`] takes them, empty or short for none. Parts not on the
+/// stock's grid are passed over.
+pub fn thinned(stock: &HeightMap, parts: &[&ModelMap], cut_by: &[u8], asked: &[&[f32]], smallest: f64, stride: usize) -> (Vec<f32>, Vec<u8>) {
     let stride = stride.max(1);
     let (dx, dy) = (stock.nx.div_ceil(stride), stock.ny.div_ceil(stride));
     let mut worst = vec![f32::NAN; dx * dy];
     let mut kinds = vec![0u8; dx * dy];
-    for map in parts.iter().filter(|map| map.grid().fits(stock)) {
+    for (k, map) in parts.iter().enumerate().filter(|(_, map)| map.grid().fits(stock)) {
+        let asked = asked.get(k).copied().unwrap_or(&[]);
         let thin = Thin {
             worst: &mut worst,
             kinds: &mut kinds,
@@ -1133,7 +1163,7 @@ pub fn thinned(stock: &HeightMap, parts: &[&ModelMap], cut_by: &[u8], smallest: 
             stride,
             dx,
         };
-        check_part(stock, map, smallest, None, Some(thin), |_, _, _| {});
+        check_part(stock, map, smallest, asked, None, Some(thin), |_, _, _| {});
     }
     (worst, kinds)
 }
@@ -2359,6 +2389,65 @@ mod tests {
         judge(stock, map, 0.05, THICK, &[Shape { id: 7, feature, region }]).remove(0)
     }
 
+    /// Where a step asks for the stock to stand lower than the part, the
+    /// stock down to that floor is no cut into the part, in the check and
+    /// the picture alike, and nothing taken; deeper than the floor, or
+    /// beside the cells asked, it is. If this fails, what the user typed
+    /// away is told as a fault, or a cut past it is not.
+    #[test]
+    fn a_cut_to_the_floor_asked_is_none_into_the_part_and_one_past_it_is() {
+        let (map, mut stock) = rebate_and_stock(31.0);
+        let (nx, cell) = (stock.nx, stock.cell);
+        let before = heights_over(&stock, &map);
+        // A groove 1 mm into the higher step, from X 20 to 22.
+        let groove: Vec<usize> = (0..stock.ny)
+            .flat_map(|iy| (0..nx).map(move |ix| (ix, iy)))
+            .filter(|&(ix, iy)| {
+                let [x, y] = [(ix as f64 + 0.5) * cell, (iy as f64 + 0.5) * cell];
+                (20.0..22.0).contains(&x) && (10.0..20.0).contains(&y)
+            })
+            .map(|(ix, iy)| iy * nx + ix)
+            .collect();
+        for &at in &groove {
+            stock.z[at] = -9.0;
+        }
+        let checked = |stock: &HeightMap, asked: &[f32]| {
+            let mut marked = 0;
+            let (held, took) = check_part(stock, &map, 0.05, asked, Some(&before), None, |_, cut, _| marked += cut as usize);
+            (held.cut_into, took, marked)
+        };
+        let (cut, took, marked) = checked(&stock, &[]);
+        assert_eq!((cut.unwrap().most, took.unwrap().most), (1.0, 1.0));
+        assert_eq!(marked, groove.len());
+        // Asked down to 9.5 below the top over the groove: nothing.
+        let mut asked = vec![f32::NAN; stock.z.len()];
+        for &at in &groove {
+            asked[at] = -9.5;
+        }
+        assert_eq!(checked(&stock, &asked), (None, None, 0));
+        let (worst, kinds) = thinned(&stock, &[&map], &[], &[&asked], 0.05, 1);
+        assert!(groove.iter().all(|&at| worst[at].is_nan() && kinds[at] == THIN_ON_PART));
+        // Deeper than the floor asked: the half mm past it is a cut.
+        for &at in &groove {
+            stock.z[at] = -10.0;
+        }
+        let (cut, took, marked) = checked(&stock, &asked);
+        assert_eq!((cut.unwrap().most, took.unwrap().most), (0.5, 0.5));
+        assert_eq!(marked, groove.len());
+        // Asked over half the groove only: the rest is a cut.
+        for &at in &groove {
+            stock.z[at] = -9.0;
+            if (at % nx) as f64 * cell >= 21.0 {
+                asked[at] = f32::NAN;
+            }
+        }
+        let (cut, _, marked) = checked(&stock, &asked);
+        assert_eq!(cut.unwrap().most, 1.0);
+        assert!(marked > 0 && marked < groove.len(), "{marked}");
+        // A cell asked for keeps the material left on it as it was.
+        assert_eq!(as_asked(map.at(40, 30), -20.0).highest, map.at(40, 30).highest);
+    }
+
     #[test]
     fn places_are_the_material_that_hangs_together_the_largest_first_with_the_count_of_all() {
         let (map, mut stock) = rebate_and_stock(31.0);
@@ -2908,19 +2997,19 @@ mod tests {
         stock.z[10 * nx + 10] = -8.5;
         cut_by[10 * nx + 10] = CUT_BY_TIED;
         let dx = nx.div_ceil(4);
-        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, &[], 0.05, 4);
         assert_eq!((worst[2 * dx + 2], kinds[2 * dx + 2]), (-0.5, THIN_ON_PART | THIN_TIED));
         // And one by no step known, the same.
         cut_by[10 * nx + 10] = 0;
-        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, &[], 0.05, 4);
         assert_eq!((worst[2 * dx + 2], kinds[2 * dx + 2]), (-0.5, THIN_ON_PART));
         // Made again over a region, the same.
-        let last = thinned(&rebate_and_stock(31.0).1, &[&map], &[], 0.05, 4);
-        let again = rethinned(&stock, &[&map], &cut_by, 0.05, 4, (&last.0, &last.1), Window { x0: 9, y0: 10, w: 2, h: 1 });
+        let last = thinned(&rebate_and_stock(31.0).1, &[&map], &[], &[], 0.05, 4);
+        let again = rethinned(&stock, &[&map], &cut_by, &[], 0.05, 4, (&last.0, &last.1), Window { x0: 9, y0: 10, w: 2, h: 1 });
         assert_eq!((again.0[2 * dx + 2], again.1[2 * dx + 2]), (-0.5, THIN_ON_PART));
         // Two drawn cuts: the deeper.
         cut_by[10 * nx + 10] = CUT_BY_DRAWN;
-        let (worst, _) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        let (worst, _) = thinned(&stock, &[&map], &cut_by, &[], 0.05, 4);
         assert_eq!(worst[2 * dx + 2], -3.0);
     }
 
@@ -3028,7 +3117,7 @@ mod tests {
         stock.z[10 * nx + 14] = -6.0;
         let mut cut_by = vec![0u8; stock.z.len()];
         cut_by[11 * nx + 11] = CUT_BY_TIED;
-        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        let (worst, kinds) = thinned(&stock, &[&map], &cut_by, &[], 0.05, 4);
         let dx = nx.div_ceil(4);
         assert_eq!(worst.len(), dx * stock.ny.div_ceil(4));
         assert_eq!((worst[2 * dx + 2], kinds[2 * dx + 2]), (-1.0, THIN_ON_PART | THIN_TIED));
@@ -3039,13 +3128,13 @@ mod tests {
         assert!(worst[dx - 1].is_nan());
         assert_eq!(kinds[dx - 1], 0);
         // A cut whose step is not known; and a drawn step's.
-        let (_, kinds) = thinned(&stock, &[&map], &[], 0.05, 4);
+        let (_, kinds) = thinned(&stock, &[&map], &[], &[], 0.05, 4);
         assert_eq!(kinds[2 * dx + 2], THIN_ON_PART);
         cut_by[11 * nx + 11] = CUT_BY_DRAWN;
-        let (_, kinds) = thinned(&stock, &[&map], &cut_by, 0.05, 4);
+        let (_, kinds) = thinned(&stock, &[&map], &cut_by, &[], 0.05, 4);
         assert_eq!(kinds[2 * dx + 2], THIN_ON_PART | THIN_DRAWN);
         // Under the smallest difference said, nothing.
-        let (worst, _) = thinned(&stock, &[&map], &cut_by, 2.5, 4);
+        let (worst, _) = thinned(&stock, &[&map], &cut_by, &[], 2.5, 4);
         assert!(worst.iter().all(|d| d.is_nan()));
     }
 
@@ -3094,7 +3183,7 @@ mod tests {
         let parts = [&map, &lifted];
         let nx = stock.nx;
         let mut cut_by = vec![0u8; stock.z.len()];
-        let last = thinned(&stock, &parts, &cut_by, 0.05, 3);
+        let last = thinned(&stock, &parts, &cut_by, &[], 0.05, 3);
         // Cuts and material within a region that does not fall on whole blocks.
         let region = Window { x0: 7, y0: 11, w: 23, h: 9 };
         for iy in region.y0..region.y0 + region.h {
@@ -3103,8 +3192,8 @@ mod tests {
                 cut_by[iy * nx + ix] = if ix % 2 == 0 { CUT_BY_TIED } else { CUT_BY_DRAWN };
             }
         }
-        let whole = thinned(&stock, &parts, &cut_by, 0.05, 3);
-        let again = rethinned(&stock, &parts, &cut_by, 0.05, 3, (&last.0, &last.1), region);
+        let whole = thinned(&stock, &parts, &cut_by, &[], 0.05, 3);
+        let again = rethinned(&stock, &parts, &cut_by, &[], 0.05, 3, (&last.0, &last.1), region);
         let same = |a: &[f32], b: &[f32]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
         assert!(same(&again.0, &whole.0));
         assert_eq!(again.1, whole.1);
@@ -3115,12 +3204,12 @@ mod tests {
         // The rebate as cut, and the same lifted 2: the stock is 2 into the second.
         let (map, stock) = rebate_and_stock(31.0);
         let lifted = ModelMap::new(&rebate(), &placed(Up::PlusZ, 0.0, [1.0, 1.0], 2.0), map.grid(), THICK).unwrap();
-        let (alone, _) = thinned(&stock, &[&map], &[], 0.05, 4);
-        let (both, kinds) = thinned(&stock, &[&map, &lifted], &[], 0.05, 4);
+        let (alone, _) = thinned(&stock, &[&map], &[], &[], 0.05, 4);
+        let (both, kinds) = thinned(&stock, &[&map, &lifted], &[], &[], 0.05, 4);
         let dx = stock.nx.div_ceil(4);
         assert!(alone[5 * dx + 5].is_nan());
         assert_eq!((both[5 * dx + 5], kinds[5 * dx + 5]), (-2.0, THIN_ON_PART));
-        let (other_way, _) = thinned(&stock, &[&lifted, &map], &[], 0.05, 4);
+        let (other_way, _) = thinned(&stock, &[&lifted, &map], &[], &[], 0.05, 4);
         assert_eq!(other_way[5 * dx + 5], -2.0);
     }
 

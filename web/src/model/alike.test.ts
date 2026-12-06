@@ -5,7 +5,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 import type { Design, DesignRegion, Feature, Step, StepType } from "../core/types";
 import { newProject, newStep } from "../state/model";
 import { initial, reducer } from "../state/store";
-import { alikeGroups, alikeOf, alikeOffers, alikeToAdd, alikeWords, focusAfterTakeOut, isAlike, outlineSize, withShapesAdded } from "./alike";
+import { alikeGroups, alikeOf, alikeOffers, alikeToAdd, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, isAlike, outlineSize, rowHeld, tableRows, withShapesAdded } from "./alike";
 import { sameTargets, targetOf, targetShapes, withShapeTakenOut } from "./levels";
 import { isHot } from "./cuts";
 import { tieOf, withTie } from "./tie";
@@ -196,12 +196,61 @@ describe("the size of an outline", () => {
 });
 
 describe("where the focus goes when a row is taken out", () => {
+  const rows = (...ids: number[]) => ids.map((shape) => ({ shape }));
   it("is the next row, the one before for the last, and none when no row is left", () => {
-    expect(focusAfterTakeOut([4, 5, 6], 4)).toBe(5);
-    expect(focusAfterTakeOut([4, 5, 6], 5)).toBe(6);
-    expect(focusAfterTakeOut([4, 5, 6], 6)).toBe(5);
-    expect(focusAfterTakeOut([4], 4)).toBeNull();
-    expect(focusAfterTakeOut([], 4)).toBeNull();
-    expect(focusAfterTakeOut([4, 5], 9)).toBe(4);
+    expect(focusAfterTakeOut(rows(4, 5, 6), { shape: 4 })).toEqual({ shape: 5 });
+    expect(focusAfterTakeOut(rows(4, 5, 6), { shape: 5 })).toEqual({ shape: 6 });
+    expect(focusAfterTakeOut(rows(4, 5, 6), { shape: 6 })).toEqual({ shape: 5 });
+    expect(focusAfterTakeOut(rows(4), { shape: 4 })).toBeNull();
+    expect(focusAfterTakeOut([], { shape: 4 })).toBeNull();
+    expect(focusAfterTakeOut(rows(4, 5), { shape: 9 })).toEqual({ shape: 4 });
+  });
+
+  // A part's outline, shape 1, of three levels, with two picked, and a hole, shape 2.
+  const area = (key: string, floor: number) => ({ key, floor, outer: square(0, 0, 10 - floor) });
+  const levelled = design([region(1, { kind: "outline", floor: 0, areas: [area("a", 6), area("b", 3), area("c", 0)] }), hole(2)]);
+  const pocket = tied("pocket", [1, 2], { levels: { "1": ["a", "b"] } });
+
+  it("goes over the levels of a part as over its shapes: a level row has its place among the rows", () => {
+    const table = tableRows(pocket, levelled, [1, 2]);
+    expect(table).toEqual([{ shape: 1 }, { shape: 1, key: "a" }, { shape: 1, key: "b" }, { shape: 2 }]);
+    // The first level taken out: the next level gets the focus.
+    expect(focusAfterTakeOut(table, { shape: 1, key: "a" })).toEqual({ shape: 1, key: "b" });
+    // The last level: the next shape.
+    expect(focusAfterTakeOut(table, { shape: 1, key: "b" })).toEqual({ shape: 2 });
+    // A shape taken out takes its levels with it: the focus goes past them.
+    expect(focusAfterTakeOut(table, { shape: 1 }, (row) => row.shape !== 1)).toEqual({ shape: 2 });
+    expect(focusAfterTakeOut(table, { shape: 2 })).toEqual({ shape: 1, key: "b" });
+  });
+
+  it("goes past an outline that goes with its last level", () => {
+    const one = tied("pocket", [1, 2], { levels: { "1": ["a"] } });
+    const table = tableRows(one, levelled, [1, 2]);
+    const after = { ...one, regionIds: [2] };
+    expect(rowHeld(after, levelled, { shape: 1 })).toBe(false);
+    expect(rowHeld(after, levelled, { shape: 2 })).toBe(true);
+    expect(rowHeld(one, levelled, { shape: 1, key: "a" })).toBe(true);
+    expect(rowHeld(one, levelled, { shape: 1, key: "b" })).toBe(false);
+    expect(focusAfterTakeOut(table, { shape: 1, key: "a" }, (row) => rowHeld(after, levelled, row))).toEqual({ shape: 2 });
+    // The outline the last: the focus has nowhere to go but the heading.
+    const alone = tied("pocket", [1], { levels: { "1": ["a"] } });
+    expect(focusAfterTakeOut(tableRows(alone, levelled, [1]), { shape: 1, key: "a" }, (row) => rowHeld({ ...alone, regionIds: [] }, levelled, row))).toBeNull();
+  });
+
+  it("moves only once the step is seen changed, and a change that changes nothing moves it on no later render", () => {
+    const step = tied("pocket", [1, 2]);
+    const after = { ...step, regionIds: [2] };
+    // A change: the render that shows it moves the focus; one before it, the step as it was, drops it.
+    const waiting = focusWhenChanged({ shape: 2 }, step, after);
+    expect(waiting).toEqual({ row: { shape: 2 }, from: step });
+    expect(focusOnRender(waiting, after)).toEqual({ row: { shape: 2 } });
+    expect(focusOnRender(waiting, step)).toBeNull();
+    // Nothing changed: nothing waits, and nothing moves however the page renders after.
+    expect(focusWhenChanged({ shape: 2 }, step, step)).toBeNull();
+    expect(focusOnRender(null, after)).toBeNull();
+    // Taken out where it is not there: the same step, so no focus waits.
+    expect(focusWhenChanged(null, step, withShapeTakenOut(step, null, 9))).toBeNull();
+    // The heading, where no row is left.
+    expect(focusOnRender(focusWhenChanged(null, step, after), after)).toEqual({ row: null });
   });
 });

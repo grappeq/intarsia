@@ -3258,7 +3258,7 @@ button.tl-row[aria-current="true"] {
   color: var(--muted);
   font-size: 12px;
 }
-/* A level picked of a part's outline, under its row: short, with its button to take it out. */
+/* A level picked of a part's outline, under its row: short, with its X at the far right, as a shape's. */
 .cut-table .level-row td {
   padding-top: 2px;
   padding-bottom: 2px;
@@ -3266,10 +3266,6 @@ button.tl-row[aria-current="true"] {
 }
 .cut-table .level-span {
   color: var(--muted);
-}
-.cut-table .level-row .tool {
-  margin-left: 6px;
-  vertical-align: middle;
 }
 .cut-table tbody th {
   background: none;
@@ -5013,6 +5009,15 @@ select.tool-number {
 }
 .cut-table.model-cuts .cut-end .from {
   display: none;
+}
+/* The field, "mm" and its chips ("through", "typed") never part: in a narrow panel the words before the field go on the line
+   above, and the part's own and what it was below. */
+.cut-table.model-cuts .cut-end .cut-field {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 .cut-table.model-cuts.with-from .cut-end .from {
   display: inline-block;

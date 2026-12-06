@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Built, FitCheck, Step, Part, PocketPreview } from "../core/types";
 import { fmt, isInlay, missingFor, missingSettings, partName, partsOf, resolveTool } from "../state/model";
 import { stageMade } from "../state/route";
@@ -13,7 +13,8 @@ import { ProgressLine, Spinner, useTask } from "./Progress";
 import { needsStockCheck, stockAtActions, stockAtStep } from "../model/choices";
 import { useWorkOut } from "./Timeline";
 import { rapidLines } from "../model/rapid";
-import { withOneTrackBit } from "../model/edgeBits";
+import { oneTrackAsk, widthsById, withOneTrackBit, type OneTrackWidths } from "../model/edgeBits";
+import { core } from "../core/client";
 
 export { partName, partsOf };
 
@@ -276,6 +277,29 @@ function PartCard(props: { stepId: string; name: string; board: string; preview:
 }
 
 /**
+ * How wide a bevel the V-bits that could stand in for a chamfer's bit cut from one track, as the core says it, asked again when the
+ * bits or the step's tip clearance change. Undefined until the core answers, and where it fails or nothing is to be asked: the notes
+ * are then as the core wrote them, and a bit named once the answer comes.
+ */
+function useOneTrackWidths(step: Step | undefined, project: Parameters<typeof oneTrackAsk>[1], tools: Parameters<typeof oneTrackAsk>[2]): OneTrackWidths | undefined {
+  const asked = step ? oneTrackAsk(step, project, tools) : null;
+  const key = asked ? JSON.stringify(asked) : "";
+  const [known, setKnown] = useState<{ key: string; widths: OneTrackWidths } | null>(null);
+  useEffect(() => {
+    if (!asked) return;
+    let current = true;
+    core
+      .call("oneTrackWidths", asked.tools, asked.tipClearance)
+      .then((widths) => current && setKnown({ key, widths: widthsById(asked.tools, widths) }))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return known?.key === key && key !== "" ? known.widths : undefined;
+}
+
+/**
  * What a file asks of whoever runs it, and what is worth knowing about it:
  * what to check, open, then what to do and the notes, as marks. `checks`:
  * what its simulation found worth checking, after its own warnings. Of a
@@ -285,7 +309,8 @@ function PartCard(props: { stepId: string; name: string; board: string; preview:
 export function FileNotes({ built, checks, stepId }: { built: Built; checks?: string[]; stepId?: string }) {
   const { project, tools } = useApp();
   const step = stepId === undefined ? undefined : project.steps.find((s) => s.id === stepId);
-  const notes = step ? withOneTrackBit(built.notes, step, project, tools) : built.notes;
+  const widths = useOneTrackWidths(step, project, tools);
+  const notes = step ? withOneTrackBit(built.notes, step, project, tools, widths) : built.notes;
   return (
     <>
       <CheckLines texts={fileChecks(built.warnings, checks)} />
