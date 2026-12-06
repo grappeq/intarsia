@@ -3867,3 +3867,43 @@ entry in its field log: how long it ran, at what numbers, and which files it cam
 - **Left.** A run of the export tab's joined files is not covered. Hours run per row and wear build on these
   entries later. `runLog.ts` mirrors the core's choice of rows by hand; a change there, such
   as rest clearing, has to change it too.
+
+### 3D models go into Layers (2026-12-06)
+
+Each part was listed twice: as a card in the panel's **3D models**, and as its row in the
+Layers list over the drawing. The owner chose one list: the section went, and its row in
+Layers says what the card said.
+
+- **Built.**
+  - A part's row has a chevron before its swatch, which opens it on its size, where it lies
+    (`partWhere`), the marks of its shapes, what the core says of how it sits, the unread
+    mark, and the card's rows with their links, or "Not checked" with **Bring the file…**.
+    Facts and marks only: the sentences are on hover. Several rows may be open; a part that
+    comes to be the one selected has its row opened (`openOnSelect`, `model/partRow.ts`).
+  - Closed, a row with warnings has a dot of the warning colour, named by how many
+    (`partWarnings`); folded, the Layers button has one for all of them, and for a stock that
+    could not be worked out.
+  - The state of the stock, the same for every part, is said once at the foot of the list,
+    where the drawing has parts (`stockSaid`): "Stock not worked out", "Working out
+    cancelled", "Working out failed" and "Stock out of date", with the card's button and the
+    sentence behind. **Ignore differences under** moved there, behind **More**.
+  - The heading's **+** adds a part, and while the drawing is edited holds **New layer** too,
+    in a small menu. *Select it in the drawing* went: with no step open, a click on a part's
+    name opens Edit with the part selected, as the link did.
+  - **Details** on a part's line in the stock view and Export shows the drawing and asks the
+    list for the part (`partAsk`): it unfolds, opens the row and brings it into view, once it
+    is drawn. A part whose shapes were never written has a row of its own under the layers.
+- **Decided.**
+  - A row's dot counts only what its opened row shows: the state of the stock is the foot's.
+  - The list is drawn only over the drawing. Where the stage shows a step's pocket or plug in
+    3D, the fit or the stock step by step, the parts' rows are not to be seen; the stock view
+    and Export keep a line for each part, with **Details**.
+- **What a tester and a reviewer found, mended.** A long row of the card was centred, its "?"
+  on a line alone; where a part lies was cut short. The folded list's dot counts every
+  warning of every row (`foldSaid`). The "+" menu takes the keyboard as it opens, and its
+  arrows never reach the drawing (`menuButtonKey`). The chevron is named for what it does. An
+  ask from Details is dropped where its part is gone or no list took it within two seconds,
+  and opens the list without changing the owner's kept choice. "Writing shapes…" shows on a
+  closed row's count. A part selected alone has its row brought into view within the list.
+  The core's two sentences that sent the owner to the part's card name **Its file** in Edit.
+  What is said of the parts is worked out again only when what it reads changes.

@@ -1,5 +1,5 @@
 // How a placed part is named to the user or to an agent: by its name, and where two or more parts of the project share a name (two
-// copies of one file on a board), by where each lies, in the words the part's card uses for its place. Free of the window.
+// copies of one file on a board), by where each lies, in the words the part's row in the layers uses for its place. Free of the window.
 
 /** What a part's name and place come to here. */
 export interface Named {

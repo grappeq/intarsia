@@ -1,7 +1,7 @@
 // The parts whose shapes are being written through the core right now, for
-// the whole page: the part's card and the drawing's toolbar both grey what
-// waits for them. Not kept: it lasts as long as the writing does. Free of the
-// window, so that it can be tested.
+// the whole page: the part's row in the layers says so, and the drawing's
+// toolbar greys what waits for them. Not kept: it lasts as long as the
+// writing does. Free of the window, so that it can be tested.
 
 /**
  * What a part is known by in the list: its project and its model's id, since a model's ids begin again in every project, and a

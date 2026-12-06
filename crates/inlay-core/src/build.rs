@@ -1651,7 +1651,7 @@ fn tied_bands(
             if inside {
                 if outline.is_empty() {
                     errors.push(format!(
-                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or set Clear round the part to more than 0.",
+                        "Shape {} runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew (in Edit, with the part selected: Its file, Write the shapes anew), or set Clear round the part to more than 0.",
                         cut.shape
                     ));
                     continue;
@@ -5638,7 +5638,7 @@ fn open_edges_warning(ctx: &mut Context, bands: &[Band], tool: &Tool, radii: &[f
                     run.shape
                 ),
                 Some(Short::Written) => format!(
-                    "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves material on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one.",
+                    "The radius of \"{}\" is {} mm, and shape {} runs only {} mm past the part's open edges: the tool leaves material on the part where those edges meet its walls. Write the part's shapes anew for the tool (in Edit, with the part selected: Its file, Write the shapes anew), or choose a smaller one.",
                     tool.name,
                     num(radius),
                     run.shape,
@@ -18958,7 +18958,7 @@ pub(crate) mod tests {
                 .iter()
                 .filter(|w| w.contains("open edges"))
                 .collect::<Vec<_>>(),
-            ["The radius of \"Ø6 end mill\" is 3 mm, and shape 10 runs only 2 mm past the part's open edges: the tool leaves material on the part where those edges meet its walls. Write the part's shapes anew on its card for the tool, or choose a smaller one."]
+            ["The radius of \"Ø6 end mill\" is 3 mm, and shape 10 runs only 2 mm past the part's open edges: the tool leaves material on the part where those edges meet its walls. Write the part's shapes anew for the tool (in Edit, with the part selected: Its file, Write the shapes anew), or choose a smaller one."]
         );
         // The smallest of two takes the corners: of it alone it is not said.
         p.steps[0] = tied_pocket("p", vec![10], &["t-six", "t-endmill"]);
@@ -18987,7 +18987,7 @@ pub(crate) mod tests {
         p.design.as_mut().unwrap().regions.retain(|r| r.id != 13);
         assert_eq!(
             build(&p, "p", Part::Pocket).unwrap_err(),
-            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew on its card, or set Clear round the part to more than 0."]
+            ["Shape 10 runs past the part's open edges, and the step keeps the tool inside the part, but the part's outline is not in the drawing to keep it to: write the part's shapes anew (in Edit, with the part selected: Its file, Write the shapes anew), or set Clear round the part to more than 0."]
         );
         // Let past them, it is cut to the stock's edge.
         tie_of(&mut p, "p").margin = crate::project::FromModel::MARGIN;

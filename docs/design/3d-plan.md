@@ -1096,7 +1096,7 @@ beside 3.2b and 3.4a).
   `carried(design, before, after)`: rotation about the box, translation, z plus the change
   of lift on `top`, `floor` and `tip`; `featureMargin(tools)`; `isModelShape(r)`);
   `place.ts` (`withModel` carries, `withoutModel` drops shapes and layer); an async
-  `rewriteFeatures(app, modelId, change)` in `live.ts`, used by `bring.ts`, `ModelsPanel`
+  `rewriteFeatures(app, modelId, change)` in `live.ts`, used by `bring.ts`, `partFile.ts` (was `ModelsPanel`)
   (side up, body, "Write the shapes anew") and `model_place`; the guards in `arrange.ts`,
   `Layers.tsx`, `state/layers.ts` and `agent/commands.ts` (`model_place`, `model_remove`
   and the `shapes_*` refusals only); `DesignCanvas.tsx` for order and labels ("Shape 13,
@@ -1181,7 +1181,7 @@ fixes; after 3.4).
   part's card.
 - Changes: a new `edges.rs` for edge detection, the ring check, `unreached` and what is
   sloped or curved, sharing with `holes.rs` its reading of the faces and the solid;
-  `features.rs` writes the edges; chamfer's per-shape words; card notes in `ModelsPanel.tsx` and `DesignPanel.tsx`;
+  `features.rs` writes the edges; chamfer's per-shape words; card notes in `PartRow.tsx` (was `ModelsPanel.tsx`) and `DesignPanel.tsx`;
   `unreached` in `agent/commands.ts`.
 - Tests: `cargo test` (a 45 degree bevel all round outside and inside, a cone bevel round
   a hole, a rounding on a straight edge and on a curve, a partial bevel named, an
@@ -1197,7 +1197,7 @@ beside 3.5 and 3.6).
   `PlacedModel::refitted(old_triangles, new_triangles)` in `project.rs`, wasm
   `modelRefitted`; in the page
   `replaceModel()` beside `bringModel` in `bring.ts`, lost shapes kept or swept in
-  `withFeatures`, the lost rows and "Take out" in `ModelsPanel.tsx` and `DesignPanel.tsx`,
+  `withFeatures`, the lost rows and "Take out" in `PartRow.tsx` (was `ModelsPanel.tsx`) and `DesignPanel.tsx`,
   and `model_replace` in `agent/commands.ts` and `mcp/src/commands.json`.
 - Two shapes of one part may carry one key in a file, since the file does not refuse it:
   matching takes a key as a first guess, only where one old shape and one new have it, and
@@ -1380,7 +1380,7 @@ stage 4. Sizes are estimates of changed lines, with their tests.
 - **The 3D view colours by depth and by whose wood** (`Viewer3D.tsx` `buildStock`). It
   takes no number for each cell, has no legend but the tools', and says the height under
   the pointer only with "Show dimensions". A part is drawn over the wood, seen through.
-- **The part's card** (`ModelsPanel.tsx`) shows marks from `modelChecks`, which reads the
+- **The part's card** (`PartRow.tsx`, was `ModelsPanel.tsx`) shows marks from `modelChecks`, which reads the
   project alone, and from the notes that come with the shapes (`notes.ts`). What cannot
   be seen from above is one area for the part; which faces they are is worked out in
   `edges.rs` (`all_unreached`) and not handed on.
@@ -1429,8 +1429,8 @@ unless the project says otherwise, left out of the file while it is that, and no
 than 0.01 mm, since a part's curved faces are themselves read to 0.01 mm (`DEFLECTION`
 in the page's reader). On a level floor the heights are exact whatever the grid, so a
 finer number holds there; on a slope the nine cells give a cell's rise of slack, which
-the number does not take away. It is set in the panel's section of 3D models, and by an
-agent.
+the number does not take away. It is set at the foot of Layers (the panel's section of 3D
+models, until that went into Layers), and by an agent.
 
 **While the list is gone through.** `timeline_with` is given the maps of the project's
 parts and compares after every entry of the list, on the full grid:
@@ -1570,7 +1570,7 @@ model).
 
 - After it: a part's card says what the list came to, and the step that cut into a part
   is marked in the list and on its file.
-- Changes: `ModelsPanel.tsx` (the lines of the check, "Work it out" where there is
+- Changes: `PartRow.tsx`, was `ModelsPanel.tsx` (the lines of the check, "Work it out" where there is
   none, that the project has changed since, and the field for the smallest difference
   said); `noteKinds.ts`; `Timeline.tsx` (the
   step's mark and its sentence); `Export.tsx` and `fileStatus.ts`; the drawing lights

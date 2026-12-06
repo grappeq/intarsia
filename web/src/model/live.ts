@@ -81,7 +81,7 @@ async function featuresNoted(part: ReadPart, model: PlacedModel): Promise<Found>
 /** What the core found of the parts that is no shape, for their cards: kept for the visit, and asked for when a card wants them. */
 export const featureNotes = createFeatureNotes(async (model) => featuresNoted(await partOf(model.fingerprint), model));
 
-/** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's card. */
+/** The core's shapes of a part, placed as `model` says. What it found that is no shape is kept beside, for the part's row in the layers. */
 export async function featuresOf(part: ReadPart, model: PlacedModel): Promise<FoundShape[]> {
   const found = await featuresNoted(part, model);
   featureNotes.put(model, found);

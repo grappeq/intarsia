@@ -4,7 +4,7 @@ vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error(
 
 import type { Design, Found, Overlap, PartChecked, PlacedModel, Project, ShapeJudged, StockTimeline } from "../core/types";
 import { initial as start, reducer, type Action, type AppState } from "../state/store";
-import { cardOf, depth, detailsActions, endNote, goActions, partLines, partLinesFor, partWhere, quoted, selectPartActions, type Card, type CardLine } from "./partCard";
+import { cardOf, depth, detailsActions, endNote, goActions, layerRowActions, partLines, partLinesFor, partWhere, quoted, selectPartActions, type Card, type CardLine } from "./partCard";
 
 const found = (most: number, change: Partial<Found> = {}): Found => ({ most, at: [10, 20], area: 12, cells: 40, ...change });
 const model = { id: 1, name: "Block" } as unknown as PlacedModel;
@@ -502,7 +502,7 @@ describe("the one line of a part for the stock view and Export", () => {
       expect(got).toHaveLength(5);
       expect(got.slice(0, 2).map((l) => l.model)).toEqual([5, 7]);
       expect(got.slice(0, 4).map((l) => l.model)).toEqual([5, 7, 1, 2]);
-      expect(got[4]).toMatchObject({ model: -1, text: "3 more parts: see 3D models" });
+      expect(got[4]).toMatchObject({ model: -1, text: "3 more parts: see Layers" });
     });
 
     it("gives all of four or fewer", () => {
@@ -518,8 +518,8 @@ describe("the one line of a part for the stock view and Export", () => {
     expect(endNote(3, 3)).toBe("");
   });
 
-  it("goes to the card from its Details link: the panel's list and no step open", () => {
-    expect(detailsActions()).toEqual([{ type: "setPanelPage", page: "list" }, { type: "setActiveStep", id: null }]);
+  it("goes to the part's row in the layers from its Details link: the drawing shown, a step left open as it is", () => {
+    expect(detailsActions()).toEqual([{ type: "setStage", stage: "drawing" }]);
   });
 });
 
@@ -599,7 +599,7 @@ describe("where a part lies, in one line of its card", () => {
   });
 });
 
-describe("Select it in the drawing", () => {
+describe("a click on a part's name in the layers", () => {
   it("edits the drawing with the part alone selected, from picking shapes or from Edit with something else selected", () => {
     const part: PlacedModel = { id: 1, fingerprint: "a".repeat(64), name: "bracket.step", up: "+z", at: [20, 30], size: [40, 20, 6] };
     const design: Design = { sourceName: "", width: 100, height: 100, scale: 1, mirror: false, regions: [{ id: 1, outer: [[0, 0], [5, 0], [5, 5]], holes: [] }], models: [part] };
@@ -610,6 +610,18 @@ describe("Select it in the drawing", () => {
     expect(picked(selectPartActions(design, 1).reduce(reducer, editing))).toEqual([true, [], [1]]);
     // From the layers, already editing: Shift adds the part to what is selected.
     expect(picked(selectPartActions(design, 1, { edit: false, add: true }).reduce(reducer, editing))).toEqual([true, [1], [1]]);
+  });
+
+  it("ends a double click outside Edit with the part alone selected in Edit: the first click, the second, then the double click", () => {
+    const part: PlacedModel = { id: 1, fingerprint: "a".repeat(64), name: "bracket.step", up: "+z", at: [20, 30], size: [40, 20, 6] };
+    const shape = { id: 2, layer: 1, outer: [[20, 30], [60, 30], [60, 50]] as [number, number][], holes: [], feature: { model: 1, key: "k", kind: "outline" as const, floor: 0 } };
+    const design: Design = { sourceName: "", width: 100, height: 100, scale: 1, mirror: false, layers: [{ id: 0, name: "Layer 1" }, { id: 1, name: "bracket.step", locked: true, model: 1 }], regions: [shape], models: [part] };
+    const loaded = reducer(start, { type: "loaded", tools: [], lists: {}, home: "browser", machine: start.machine, defaults: start.defaults, project: { ...start.project, design }, projects: [], folders: [], route: null } as Action);
+    // Outside Edit the name edits the drawing with the part selected; in Edit, as the second click finds it, it selects it alone.
+    const first = selectPartActions(design, 1).reduce(reducer, loaded);
+    const second = selectPartActions(design, 1, { edit: false, add: false }).reduce(reducer, first);
+    const twice = layerRowActions(design, 1, { arranging: second.arranging, activeStepId: second.activeStepId }).reduce(reducer, second);
+    expect([twice.arranging, twice.selection, twice.selectedParts, twice.undo.length]).toEqual([true, [], [1], 0]);
   });
 
   it("shows a part whose layer is hidden, as the layer's eye does, and then selects it", () => {

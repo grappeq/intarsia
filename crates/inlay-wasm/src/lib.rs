@@ -200,7 +200,7 @@ pub fn model_features(
 }
 
 /// As [`model_features`], with what was found of the part that is no shape,
-/// for its card: `{"shapes": FoundShape[], "notes": ["…"], "unreached":
+/// for its row in the page's layers: `{"shapes": FoundShape[], "notes": ["…"], "unreached":
 /// mm²}`, the last how much of its faces cannot be reached from above, 0
 /// without faces.
 #[wasm_bindgen(js_name = modelFeaturesNoted)]
@@ -1536,7 +1536,7 @@ mod tests {
         let (with, notes, _) = model_features_of(&part, placed, faces).unwrap();
         assert_eq!(with.len(), 1);
         assert_eq!(notes, ["The part's faces do not fit its triangles, so its holes are told from its triangles alone."]);
-        // With notes, for the part's card.
+        // With notes, for the part's row in the page's layers.
         let noted: serde_json::Value =
             serde_json::from_str(&model_features_noted(&part, placed, Some(faces.into())).ok().unwrap()).unwrap();
         assert_eq!(noted["shapes"].as_array().unwrap().len(), 1);

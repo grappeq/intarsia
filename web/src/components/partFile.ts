@@ -1,7 +1,8 @@
 // What is done with a part's STEP file from the page: its shapes written anew,
 // another side up or another body through the core, and a new version of
-// the file. The same from the part's card and from the drawing's toolbar,
-// which both grey what waits for the file to be read or the shapes written.
+// the file. Done from the drawing's toolbar, which greys what waits for the
+// file to be read or the shapes written; the part's row in the layers says
+// when they are being written.
 
 import { useSyncExternalStore } from "react";
 import { host } from "../agent/host";

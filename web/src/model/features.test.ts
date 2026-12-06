@@ -358,7 +358,7 @@ describe("a part's plain edge", () => {
     expect(shapeLabel({ id: 17, open: false, locked: false, selected: false, thickness: 12, feature: plain(), partName: "X" })).toBe("Shape 17, on X, plain edge, inside, 3 mm down");
   });
 
-  it("is not counted among the part's shapes on its card or in Layers", () => {
+  it("is not counted among the part's shapes in Layers", () => {
     const regions = [
       { id: 1, outer: square(0, 0, 10, 10), holes: [], feature: feature("a") },
       { id: 2, outer: square(2, 2, 4, 4), holes: [], feature: plain() },

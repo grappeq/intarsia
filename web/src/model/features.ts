@@ -27,7 +27,7 @@ export function shapesOf(design: Design, modelId: number): DesignRegion[] {
 }
 
 /**
- * The shapes of a part as its card and Layers count them: not its plain edges, which show only while a chamfer is open, so that the
+ * The shapes of a part as Layers count them: not its plain edges, which show only while a chamfer is open, so that the
  * count of a part's shapes is what it was before plain edges were found.
  */
 export function countedShapes(regions: readonly DesignRegion[]): DesignRegion[] {

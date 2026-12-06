@@ -218,7 +218,7 @@ const TIED_CHECKS: [string, string][] = [
   ["Of shape 13, the part's outline, an area lies wholly under another part, so it is not cut. It is left out.", "Nothing to cut"],
   [`No end mill of the step fits in an area of shape 13, the part's outline, 5 mm deep, so it is not cut: the smallest, "Ø8", is 8 mm wide.`, "No tool fits a shape"],
   [`The radius of "Ø6" is 3 mm, and Clear round the part is only 2 mm at shape 13, the part's outline: the tool leaves material on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.`, "Short of an open edge"],
-  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves material on the part where those edges meet its walls. Write the part\'s shapes anew on its card for the tool, or choose a smaller one.', "Short of an open edge"],
+  ['The radius of "Ø6" is 3 mm, and shape 10 runs only 2 mm past the part\'s open edges: the tool leaves material on the part where those edges meet its walls. Write the part\'s shapes anew for the tool (in Edit, with the part selected: Its file, Write the shapes anew), or choose a smaller one.', "Short of an open edge"],
   ['The radius of "Ø6" is 3 mm, and the stock\'s edge or another part leaves shape 10 less than that past the part\'s open edges: the tool leaves material on the part where those edges meet its walls. Move the part further from them, or choose a smaller tool.', "Short of an open edge"],
   ['Shape 13 is a hole wider than "Ø3×12 Drill S3.175", which is 3 mm: it comes out 3 mm wide.', "Not drilled as wide as drawn"],
   ['Shapes 13 and 16 are holes wider than "Ø3", which is 3 mm: they come out 3 mm wide.', "Not drilled as wide as drawn"],

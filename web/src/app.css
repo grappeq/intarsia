@@ -681,32 +681,6 @@ input[aria-invalid="true"] {
 .canvas-zoom {
   z-index: 1;
 }
-/* The parts of the 3D models in the panel: one card to a part. */
-.model-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-.model-card:first-of-type {
-  border-top: 0;
-  padding-top: 0;
-}
-.model-marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-}
-.model-name {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .narrow line {
   stroke: #d21f3c;
   stroke-width: 3px;
@@ -5861,7 +5835,7 @@ button.export-show:focus-visible {
   text-align: center;
 }
 .layers {
-  width: 304px;
+  width: 320px;
   max-width: calc(100% - 8px);
   max-height: calc(100% - 34px);
   display: flex;
@@ -6836,7 +6810,7 @@ button.check-line[aria-expanded="true"] {
 .against-legend .swatch.ramp {
   width: 36px;
 }
-.model-rows,
+.part-rows,
 .part-lines {
   list-style: none;
   margin: 0;
@@ -6845,7 +6819,7 @@ button.check-line[aria-expanded="true"] {
   flex-direction: column;
   gap: 3px;
 }
-.model-rows li,
+.part-rows li,
 .part-lines li {
   display: flex;
   flex-wrap: wrap;
@@ -6855,9 +6829,6 @@ button.check-line[aria-expanded="true"] {
 .part-lines {
   margin: 4px 0;
   font-size: 13px;
-}
-.model-add {
-  margin: 0 0 6px;
 }
 
 /* Turning about X, Y and Z, where the drawing has a part: each pair of buttons after the axis it turns about. */
@@ -6892,14 +6863,100 @@ span.layer-count {
   line-height: 18px;
   color: var(--muted);
 }
-/* Where a part lies, on its card: one line, the whole of it on hover where the panel is too narrow. */
-.model-where {
-  margin: 2px 0;
-  /* A size smaller than the card's text, so that a part neither turned nor lifted fits the panel. */
+/* A part's row in the layers, opened: its size and where it lies, its marks, and the rows of its card, under its name. */
+.layers button.part-opener {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: 18px;
+  padding: 3px 0;
+}
+.layers .part-opener .icon {
+  width: 14px;
+  height: 14px;
+}
+/* Where a row has no chevron, a gap as wide, so that the swatches stand in a line. */
+.part-opener-gap {
+  flex: none;
+  width: 18px;
+}
+.part-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 8px 8px 30px;
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.part-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+/* Where a part lies: it wraps, no fact cut off. */
+.part-where {
+  overflow-wrap: anywhere;
+}
+/* A row of the card that runs over two lines: read from the left as the others are, its "?" at the foot of its last line, never on a line alone. */
+.part-rows li {
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  align-items: last baseline;
+}
+.part-rows li > button.link {
+  min-width: 0;
+  text-align: left;
+}
+.part-rows li > .help-mark {
+  flex: none;
+}
+.part-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+}
+/* A dot of the warning colour: a part with something to say, on its closed row and on the folded list. */
+.warn-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--warn-soft);
+}
+/* The foot of the layers, where the drawing has parts: the state of the stock, once, and the smallest difference said. */
+.layers-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.layers-stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+}
+.layers-foot details.more[open] > summary {
+  margin-bottom: 4px;
+}
+.layers-foot .field {
+  margin-bottom: 0;
+}
+/* The heading's "+", while the drawing is edited: its menu opens under it, toward the list. */
+.layers-add .menu-items {
+  left: auto;
+  right: 0;
+  min-width: 160px;
+  color: var(--text);
+  user-select: auto;
+  cursor: auto;
 }
 /* What a ring or an arrow of the 3D view says, by the pointer. */
 .parts-3d-tip {
