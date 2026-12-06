@@ -7,7 +7,6 @@ import { useApp, useDispatch } from "../state/store";
 import { keysFor } from "./editKeys";
 import { KeysHelp } from "./KeysHelp";
 import { NumberField } from "./NumberField";
-import { ModelsSection } from "./ModelsPanel";
 
 const mm = (v: number) => Math.round(v * 100) / 100;
 
@@ -75,8 +74,6 @@ export function ArrangePanel({ design }: { design: Design }) {
             <button onClick={() => edit((d) => trimBoard(d, margin / d.scale))}>Fit stock to shapes</button>
           </div>
         </section>
-
-        <ModelsSection design={design} heading="h3" />
 
         <section>
           <h3>Mouse and keys</h3>

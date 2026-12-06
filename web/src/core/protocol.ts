@@ -47,7 +47,7 @@ export interface CoreApi {
    */
   modelFeatures(fingerprint: string, placed: PlacedModel, range: [number, number] | null, part?: GivenPart): FoundShape[];
   /**
-   * As `modelFeatures`, with what the core found of the part that is no shape, in sentences for its card: a round hole that opens
+   * As `modelFeatures`, with what the core found of the part that is no shape, in sentences for its row in the layers: a round hole that opens
    * downward or lies closed inside the part, one at a slant, one whose bottom is not given, faces that do not fit the triangles.
    * The faces it is given are those of the body `range` names, `first` and `meets` counted from that body's first triangle and
    * face (`facesInRange`).

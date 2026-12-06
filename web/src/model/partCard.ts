@@ -1,5 +1,6 @@
 // What the list came to for one part, as its card says it: a few short facts, each only where there is something to say, and what
-// a click on each leads to. The sentences are on hover. Free of the window; the card (components/ModelsPanel.tsx) draws it.
+// a click on each leads to. The sentences are on hover. Free of the window; the part's row in the layers, opened
+// (components/PartRow.tsx), draws it.
 //
 // The most a card says is eight lines: a cut by a tied step, a cut by a drawn step, a cut no step is known for, material left, material on
 // sloped or curved faces, the outline, the other shapes together, and the parts it overlaps together.
@@ -385,7 +386,7 @@ export function partLines(timeline: { project: Project; result: StockTimeline | 
   if (out.length <= PART_LINES_MOST) return out;
   const ordered = [...out.filter((l) => l.tone === "check"), ...out.filter((l) => l.tone !== "check")];
   const more = out.length - PART_LINES_MOST;
-  return [...ordered.slice(0, PART_LINES_MOST), { model: -1, name: "", tone: "quiet", text: `${more} more parts: see 3D models` }];
+  return [...ordered.slice(0, PART_LINES_MOST), { model: -1, name: "", tone: "quiet", text: `${more} more parts: see Layers` }];
 }
 
 /** The lines of parts for what the store holds: its timeline, and the project as it is now. */
@@ -398,9 +399,9 @@ export function endNote(at: number, count: number): string {
   return at < count ? "At the end of the list: " : "";
 }
 
-/** What a "Details" link does: the panel to its list page and no step open, where the part's card is. */
+/** What a "Details" link does: the drawing shown, over which the layers list the parts; the list opens the part's row (`partAsk`). */
 export function detailsActions(): Action[] {
-  return [{ type: "setPanelPage", page: "list" }, { type: "setActiveStep", id: null }];
+  return [{ type: "setStage", stage: "drawing" }];
 }
 
 /** The side up as the card says it: by the view of the CAD program the part was drawn in. */
@@ -443,7 +444,7 @@ export function layerRowActions(design: Design, layer: number, now: { arranging:
 }
 
 /**
- * What "Select it in the drawing" does, and a click on the part's row in the layers: the drawing is edited, with the part alone
+ * What a click on a part's name in the layers does: the drawing is edited, with the part alone
  * selected. A part whose layer is hidden is shown first, as the layer's eye shows it, so that the part can always be reached. With
  * `edit` false the drawing is edited already, and the selection is left as it is but for the part: `add` adds it to it.
  */

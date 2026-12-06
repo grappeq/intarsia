@@ -1,20 +1,21 @@
 import { detailsActions, goActions, type PartLine } from "../model/partCard";
+import { partAsk } from "../model/partRow";
 import { useApp, useDispatch } from "../state/store";
 import { Tip } from "./HelpTip";
 
 /**
  * One short line for each part: its name, a fault where there is one (▲), else what is still to cut, else that nothing differs, or
  * that there is no verdict yet with the button that works the stock out; a link that goes to the stock or the drawing as the card's own
- * does, and "Details", which shows the part's card. `prefix` begins a verdict, where it is of another point than the one shown.
+ * does, and "Details", which shows the drawing with the part's row in the layers open. `prefix` begins a verdict, where it is of another point than the one shown.
  */
 export function PartLines({ lines, workOut, busy = false, prefix = "" }: { lines: PartLine[]; workOut?: () => void; busy?: boolean; prefix?: string }) {
   const { arranging, activeStepId } = useApp();
   const dispatch = useDispatch();
   if (lines.length === 0) return null;
+  // The layers take the ask once they are drawn, over the drawing: they unfold, and open the part's row and bring it into view.
   const details = (model: number) => {
     detailsActions().forEach(dispatch);
-    // The card is drawn once the panel has turned to its list.
-    setTimeout(() => document.getElementById(`part-${model}`)?.scrollIntoView({ block: "nearest" }), 0);
+    partAsk.ask(model);
   };
   return (
     <ul className="part-lines" aria-label="The parts, as the stock leaves them">

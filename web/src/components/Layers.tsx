@@ -1,15 +1,19 @@
 // The layers of the drawing on the screen: their list beside the drawing,
-// the menu a right click on a shape opens, and the toolbar's "Move to layer".
+// with the parts of the 3D models among them, the menu a right click on a
+// shape opens, and the toolbar's "Move to layer".
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import type { Design, Layer } from "../core/types";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
+import type { Design, Layer, PlacedModel } from "../core/types";
 import { emptiedSteps, partsLayer } from "../state/arrange";
 import { LAYER_COLORS, LAYER_COLOR_NAMES, activeLayerOf, addLayer, changeLayer, layerColor, layerOf, layersOf, removeLayer, reorderLayers, shapesOn } from "../state/layers";
 import { useApp, useDispatch } from "../state/store";
-import { ToolIcon } from "./icons";
+import { SyncIcon, ToolIcon } from "./icons";
 import { useShapeActions } from "./shapeActions";
 import { layerRowActions, selectPartActions } from "../model/partCard";
 import { countedIds } from "../model/features";
+import { aloneSelected, menuButtonKey, nameDoes, openKept, openOnSelect, partAsk, partCount, scrollWithin, toggled, unlayeredParts, unwrittenTitle, warningWords } from "../model/partRow";
+import type { PartSaid } from "../model/partRow";
+import { ADD_PART_TITLE, PartDetail, PartsFoot, useAddPart, usePartsSaid } from "./PartRow";
 import { greyedName, partGreyed, partsIn } from "../state/arrangeParts";
 import { Grip, useSortable } from "./sortable";
 
@@ -228,6 +232,111 @@ function ColorChoices({ layer, pick, close }: { layer: Layer; pick: (color: stri
   );
 }
 
+/**
+ * The heading's "+": a part is added whenever, and while the drawing is edited a new layer too, from a small menu. A new layer is
+ * named at once, where the focus goes.
+ */
+function AddButton({ arranging, newLayer }: { arranging: boolean; newLayer: () => void }) {
+  const addPart = useAddPart();
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const back = () => focusSoon(() => wrap.current?.querySelector("button"));
+  useDismiss(wrap, open && arranging, (byKey) => {
+    setOpen(false);
+    if (byKey) back();
+  });
+  // Editing ended with the menu open: it is closed when editing comes again.
+  if (!arranging && open) setOpen(false);
+  // The keyboard is in the menu as it opens, before anything else can take a key: not a frame later.
+  useLayoutEffect(() => {
+    if (open) wrap.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [open]);
+  const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  if (!arranging) {
+    return (
+      <button type="button" className="tool" onClick={addPart} aria-label="Add a part" title={`Add a part: ${ADD_PART_TITLE}`}>
+        <ToolIcon name="plus" />
+      </button>
+    );
+  }
+  return (
+    <span className="tool-menu layers-add" ref={wrap}>
+      <button
+        type="button"
+        className="tool"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Add"
+        title="New layer, or a part"
+        onClick={() => setOpen(!open)}
+        // While the menu is open, the arrows go into it or stay here: never to the drawing, which would nudge the selection.
+        onKeyDown={(e) => {
+          const does = menuButtonKey(e.key, open);
+          if (!does) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (does === "first") items()[0]?.focus();
+          else if (does === "last") items().at(-1)?.focus();
+        }}
+      >
+        <ToolIcon name="plus" />
+      </button>
+      {open && (
+        // Not the heading's: a press here does not drag the list.
+        <div
+          className="menu-items"
+          role="menu"
+          aria-label="Add"
+          onKeyDown={(e) => {
+            walkMenu(e);
+            if (e.key.startsWith("Arrow")) e.stopPropagation();
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            title="New layer, above the one that is drawn on"
+            onClick={() => {
+              setOpen(false);
+              newLayer();
+            }}
+          >
+            New layer
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            title={ADD_PART_TITLE}
+            onClick={() => {
+              setOpen(false);
+              back();
+              void addPart();
+            }}
+          >
+            Add a part…
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** A small dot of the warning colour, where a part has something to say: a closed row's, and the folded list's. */
+function WarnDot({ count, words, hint }: { count: number; words: string; hint: string }) {
+  if (count === 0) return null;
+  return <span className="warn-dot" role="img" aria-label={words} title={`${words}: ${hint}`} />;
+}
+
+/** The chevron before a part's row, which opens what is said of the part under it, or closes it. */
+function PartOpener({ model, open, toggle }: { model: PlacedModel; open: boolean; toggle: () => void }) {
+  return (
+    <button type="button" className="tool part-opener" aria-expanded={open} aria-controls={`part-detail-${model.id}`} aria-label={`${open ? "Fold" : "Show"} what is said of ${model.name}`} title={open ? "Fold what is said of the part" : "Show what is said of the part"} onClick={toggle}>
+      <SyncIcon name={open ? "open" : "closed"} />
+    </button>
+  );
+}
+
 function readOpen(): boolean | null {
   try {
     const kept = localStorage.getItem(OPEN_KEY);
@@ -244,6 +353,10 @@ function readOpen(): boolean | null {
  * order and deleted here. Folded away it is one button. It is dragged by
  * its heading to where it is not in the way; a double click on the heading
  * puts it back in the corner.
+ *
+ * A part's row opens on what is said of the part: by its chevron, and by
+ * itself when the part comes to be the one selected. The state of the stock
+ * is said once, at the foot, where the drawing has parts.
  */
 export function LayersPanel({ design }: { design: Design }) {
   const { project, arranging, activeLayer, activeStepId, selection, selectedParts } = useApp();
@@ -261,6 +374,44 @@ export function LayersPanel({ design }: { design: Design }) {
   // The name of a layer's line, for the focus to come back to; and whether a rename ended by a key.
   const nameOf = (id: number) => panel.current?.querySelector<HTMLElement>(`li[data-layer="${id}"] .layer-name`);
   const byKey = useRef(false);
+
+  // What is said of the parts, and which parts' rows are open: those opened by hand, and the part selected alone once it is.
+  const parts = usePartsSaid(design);
+  const [openParts, setOpenParts] = useState<ReadonlySet<number>>(() => new Set());
+  const alone = aloneSelected(arranging, selectedParts);
+  const [wasAlone, setWasAlone] = useState<number | null>(null);
+  // The row of a part that has just come to be the one selected opens, and is brought into view.
+  const [showing, setShowing] = useState<number | null>(null);
+  if (alone !== wasAlone) {
+    setWasAlone(alone);
+    setOpenParts(openOnSelect(openParts, alone, wasAlone));
+    if (alone !== null) setShowing(alone);
+  }
+  const opened = openKept(openParts, design.models ?? []);
+  // A part another view asks to be shown: the list unfolds, and its row opens and is brought into view.
+  // It opens the list for now: the owner's choice of folded or not, kept for next time, is left as it is.
+  const asked = useSyncExternalStore(partAsk.hear, partAsk.looks);
+  const models = design.models ?? [];
+  useEffect(() => {
+    const id = partAsk.take((one) => models.some((model) => model.id === one));
+    if (id === null) return;
+    setChosen(true);
+    setOpenParts((now) => (now.has(id) ? now : new Set([...now, id])));
+    setShowing(id);
+    // Taken as it is asked for, or as the list is first drawn; the parts are read then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
+  // Brought into view within the list, which scrolls; the page does not.
+  useEffect(() => {
+    if (showing === null) return;
+    const list = panel.current?.querySelector("ul");
+    const row = list?.querySelector(`li[data-part="${showing}"]`);
+    if (list && row) {
+      const to = scrollWithin(row.getBoundingClientRect(), list.getBoundingClientRect(), list.scrollTop);
+      if (to !== null) list.scrollTop = to;
+    }
+    setShowing(null);
+  }, [showing, open]);
 
   const keepPlace = (to: { x: number; y: number } | null) => {
     setPlace(to);
@@ -317,6 +468,7 @@ export function LayersPanel({ design }: { design: Design }) {
         <ToolIcon name="layers" />
         Layers
         <span className="count">{layers.length}</span>
+        <WarnDot count={parts.fold.count} words={parts.fold.words} hint="show the layers to see them" />
       </button>
     );
   }
@@ -339,6 +491,54 @@ export function LayersPanel({ design }: { design: Design }) {
     dispatch({ type: "editDrawing", update: (p) => removeLayer(p, layer.id) });
   };
 
+  // A part whose shapes were never written has no layer: it has a row of its own, under the layers.
+  const unlayered = unlayeredParts(design);
+  const does = nameDoes(arranging, activeStepId);
+  const saidOf = (model: PlacedModel): PartSaid | undefined => parts.said.get(model.id);
+  const toggle = (model: PlacedModel) => setOpenParts(toggled(opened, model.id));
+  /**
+   * A part's name. While the drawing is edited a click selects the part, and Shift adds it; otherwise, with no step open, a click
+   * edits the drawing with the part selected. With a step open it is only its name.
+   */
+  const partName = (model: PlacedModel, hidden: boolean) =>
+    does === "select" ? (
+      <button
+        type="button"
+        className="layer-name part-name"
+        aria-pressed={selectedParts.includes(model.id)}
+        title={hidden ? `${model.name}: hidden. Click to show and select it.` : `${model.name}: click to select the part; Shift-click adds it; double-click selects it alone`}
+        onClick={(e) => selectPartActions(design, model.id, { edit: false, add: e.shiftKey }).forEach(dispatch)}
+      >
+        <ToolIcon name="part" />
+        {model.name}
+      </button>
+    ) : does === "edit" ? (
+      <button
+        type="button"
+        className="layer-name part-name"
+        title={hidden ? `${model.name}: hidden. Click to show it, and edit the drawing with it selected.` : `${model.name}: click to edit the drawing with the part selected`}
+        onClick={() => selectPartActions(design, model.id).forEach(dispatch)}
+      >
+        <ToolIcon name="part" />
+        {model.name}
+      </button>
+    ) : (
+      <span className="layer-name part-name" title={`${model.name}: a part, its shapes written from its STEP file`}>
+        <ToolIcon name="part" />
+        {model.name}
+      </span>
+    );
+  /** What is said of a part under its row, while the row is open. */
+  const detail = (model: PlacedModel) => {
+    const said = saidOf(model);
+    return said && opened.has(model.id) ? <PartDetail model={model} said={said} /> : null;
+  };
+  /** The dot of a closed row whose part has warnings. */
+  const dot = (model: PlacedModel) => {
+    const count = saidOf(model)?.warnings ?? 0;
+    return opened.has(model.id) ? null : <WarnDot count={count} words={warningWords(count)} hint="open the row to see them" />;
+  };
+
   return (
     <section
       ref={panel}
@@ -350,11 +550,7 @@ export function LayersPanel({ design }: { design: Design }) {
       <header onPointerDown={onGrab} onPointerMove={onDrag} onPointerUp={onDrop} onPointerCancel={onDrop} onDoubleClick={(e) => !(e.target as Element).closest("button") && keepPlace(null)} title="Drag to move the list; double-click to put it back in the corner">
         <ToolIcon name="layers" />
         <h3>Layers</h3>
-        {arranging && (
-          <button type="button" className="tool" onClick={add} aria-label="New layer" title="New layer, above the one that is drawn on">
-            <ToolIcon name="plus" />
-          </button>
-        )}
+        <AddButton arranging={arranging} newLayer={add} />
         <button type="button" className="tool" onClick={() => setOpen(false)} aria-label="Fold the layers away" title="Fold away">
           <ToolIcon name="close" />
         </button>
@@ -370,9 +566,11 @@ export function LayersPanel({ design }: { design: Design }) {
           // A part's row selects the part while the drawing is edited, and its shapes while shapes are picked.
           const canSelect = ids.length > 0 && !layer.hidden && !(arranging && layer.locked && !part) && activeStepId === null;
           const model = part ? design.models?.find((one) => one.id === layer.model) : undefined;
+          // While a part's shapes are being written its count says so, in its place.
+          const count = partCount(ids.length, model ? (saidOf(model)?.writing ?? false) : false);
           const shapes = `${ids.length} shape${ids.length === 1 ? "" : "s"}`;
           return (
-            <li key={layer.id} data-layer={layer.id} className={`${arranging && layer.id === active.id ? "active" : ""}${layer.hidden ? " hidden" : ""}`} {...(arranging ? sortable.row(i) : {})}>
+            <li key={layer.id} data-layer={layer.id} data-part={model?.id} className={`${arranging && layer.id === active.id ? "active" : ""}${layer.hidden ? " hidden" : ""}`} {...(arranging ? sortable.row(i) : {})}>
               <div
                 className="layer-row"
                 // Two clicks on a row select what it holds; not on its buttons, whose clicks are their own, but for the name's.
@@ -382,6 +580,7 @@ export function LayersPanel({ design }: { design: Design }) {
                 }}
               >
                 {arranging && <Grip {...sortable.grip(i, layer.name)} />}
+                {model ? <PartOpener model={model} open={opened.has(model.id)} toggle={() => toggle(model)} /> : models.length > 0 && <span className="part-opener-gap" aria-hidden="true" />}
                 {arranging && layers.length > 1 ? (
                   <button type="button" className="swatch-button" aria-expanded={colouring === layer.id} aria-label={`Colour of ${layer.name}`} title="Line colour" onClick={() => setColouring(colouring === layer.id ? null : layer.id)}>
                     <Swatch layer={layer} />
@@ -423,34 +622,14 @@ export function LayersPanel({ design }: { design: Design }) {
                   >
                     {layer.name}
                   </button>
-                ) : arranging && model ? (
-                  <button
-                    type="button"
-                    className="layer-name part-name"
-                    aria-pressed={selectedParts.includes(model.id)}
-                    title={layer.hidden ? `${model.name}: hidden. Click to show and select it.` : `${model.name}: click to select the part; Shift-click adds it; double-click selects it alone`}
-                    onClick={(e) => selectPartActions(design, model.id, { edit: false, add: e.shiftKey }).forEach(dispatch)}
-                  >
-                    <ToolIcon name="part" />
-                    {model.name}
-                  </button>
+                ) : model ? (
+                  partName(model, !!layer.hidden)
                 ) : (
-                  <span
-                    className={`layer-name${model ? " part-name" : ""}`}
-                    title={
-                      canSelect
-                        ? model
-                          ? `${model.name}: a part, its shapes written from its STEP file. Double-click to select the whole part.`
-                          : `${layer.name}: double-click to select its shapes`
-                        : model
-                          ? `${model.name}: a part, its shapes written from its STEP file`
-                          : layer.name
-                    }
-                  >
-                    {model && <ToolIcon name="part" />}
-                    {model ? model.name : layer.name}
+                  <span className="layer-name" title={canSelect ? `${layer.name}: double-click to select its shapes` : layer.name}>
+                    {layer.name}
                   </span>
                 )}
+                {model && dot(model)}
                 {takes && (
                   <button
                     type="button"
@@ -465,10 +644,10 @@ export function LayersPanel({ design }: { design: Design }) {
                   </button>
                 )}
                 {arranging && model ? (
-                  <span className="layer-count" title={`The part's ${shapes}`}>{ids.length}</span>
+                  <span className="layer-count" title={count.text === "…" ? count.words : `The part's ${shapes}`}>{count.text}</span>
                 ) : (
-                  <button type="button" className={`layer-count${holds ? " holds" : ""}`} disabled={!canSelect} onClick={() => selectLayer(layer.id)} aria-label={`${shapes} on ${model ? model.name : layer.name}${holds ? ", some selected" : ""}. Select them.`} title={canSelect ? `Select the ${shapes} on this layer` : shapes}>
-                    {ids.length}
+                  <button type="button" className={`layer-count${holds ? " holds" : ""}`} disabled={!canSelect} onClick={() => selectLayer(layer.id)} aria-label={`${count.text === "…" ? `${count.words} ` : ""}${shapes} on ${model ? model.name : layer.name}${holds ? ", some selected" : ""}. Select them.`} title={count.text === "…" ? count.words : canSelect ? `Select the ${shapes} on this layer` : shapes}>
+                    {count.text}
                   </button>
                 )}
                 {arranging && !part && renaming !== layer.id && (
@@ -504,10 +683,26 @@ export function LayersPanel({ design }: { design: Design }) {
                   }}
                 />
               )}
+              {model && detail(model)}
             </li>
           );
         })}
+        {unlayered.map((model) => (
+          <li key={`part-${model.id}`} data-part={model.id}>
+            <div className="layer-row">
+              <PartOpener model={model} open={opened.has(model.id)} toggle={() => toggle(model)} />
+              <span className="part-opener-gap" aria-hidden="true" />
+              {partName(model, false)}
+              {dot(model)}
+              <span className="layer-count" title={saidOf(model)?.writing ? "Writing shapes…" : unwrittenTitle(does)}>
+                {partCount(0, saidOf(model)?.writing ?? false).text}
+              </span>
+            </div>
+            {detail(model)}
+          </li>
+        ))}
       </ul>
+      {models.length > 0 && <PartsFoot stock={parts.stock} busy={parts.busy} workOut={() => void parts.workOut()} />}
     </section>
   );
 }

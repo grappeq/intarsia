@@ -68,7 +68,6 @@ import { Grip, useSortable } from "./sortable";
 import { ArrangePanel } from "./ArrangePanel";
 import { byHandFacing, facingBeyond, facingDepthMin, facingReachLine, facingStops } from "./facingNumbers";
 import { NumberField } from "./NumberField";
-import { ModelsSection } from "./ModelsPanel";
 import { INLAYS_FOR_DRAWN, inlaysGreyed, newJobHint, onlyPartShapes } from "../model/choices";
 import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
@@ -105,7 +104,7 @@ type InlayStep = Step & { task: TrueInlay };
 
 const DRAWINGS = ".svg,.dxf,image/svg+xml";
 /** What can be put on the stock: drawings, and 3D models. */
-// (The parts of the models have a section of their own: ModelsPanel.tsx.)
+// (The parts of the models are listed among the layers, over the drawing: PartRow.tsx.)
 const ON_STOCK = `${DRAWINGS},.step,.stp`;
 
 /** Picks one or more drawings or 3D models and puts them on the stock. */
@@ -148,11 +147,7 @@ export function DesignPanel({ design }: { design: Design }) {
         ) : (
           <>
             <StepsSection design={design} />
-            {/* Where there is a part, what the stock is held against comes first: the part's card has the verdict. */}
-            {/* Keyed, so that adding the first part or taking the last away moves them and does not make them anew. */}
-            {((design.models?.length ?? 0) > 0
-              ? [<ModelsSection key="models" design={design} />, <StockSection key="stock" design={design} report={importReport} />]
-              : [<StockSection key="stock" design={design} report={importReport} />, <ModelsSection key="models" design={design} />])}
+            <StockSection design={design} report={importReport} />
           </>
         )}
       </div>
@@ -248,7 +243,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
         return { ...p, base };
       },
     });
-  // The drawn shapes: a part's are said on its card, and its open areas run past it into the waste by design.
+  // The drawn shapes: a part's are said in its row in the layers, and its open areas run past it into the waste by design.
   const drawn = design.regions.filter((r) => r.feature === undefined);
   const count = drawn.length;
   const box = boxOf(drawn);
@@ -291,7 +286,7 @@ function StockSection({ design, report }: { design: Design; report: ImportReport
       <ColorField label="Colour" value={stockColor(project, lists)} onChange={(color) => setBase({ color: pickedStockColor(project.base.material, lists, color) })} />
 
       <p className="muted file-name">
-        {count === 0 ? (design.models?.length ? "No drawn shapes. The part's shapes are under 3D models." : "No shapes yet.") : `${count} shape${count === 1 ? "" : "s"}${design.sourceName ? ` from ${design.sourceName}` : ""}.`}
+        {count === 0 ? (design.models?.length ? "No drawn shapes. The part's shapes are under Layers, over the drawing." : "No shapes yet.") : `${count} shape${count === 1 ? "" : "s"}${design.sourceName ? ` from ${design.sourceName}` : ""}.`}
       </p>
       {report && <ReportNotes report={report} />}
       <details className="more">

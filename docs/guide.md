@@ -508,7 +508,13 @@ in its colour.
   selection is on it. Click it to select them all: the quick way to make an inlay or an
   operation from a whole layer.
 - A double click on a layer's line does the same; on a part's line it selects the part
-  whole, with all its levels, or while the drawing is edited, the part alone.
+  whole, with all its levels, or while the drawing is edited, the part alone. With no step
+  open, a click on a part's name opens Edit with the part selected.
+- A part's line opens, by the chevron before it, on what is said of the part: see
+  *Cutting a part from its 3D model*. The foot of the list says the state of the stock once
+  for all the parts, with the button that works it out, and holds **Ignore differences
+  under** behind **More**.
+- **+** at the head adds a part from its STEP file.
 - The eye hides a layer. A hidden layer's shapes cannot be picked, but the inlays and
   operations that use them cut them all the same, and say how many of their shapes are
   hidden.
@@ -517,7 +523,8 @@ in its colour.
 
 The rest is there while the drawing is edited:
 
-- **+** adds a layer above the one that is drawn on. Click a layer's name to draw on it:
+- **+** also adds a layer above the one that is drawn on: choose **New layer** in its menu.
+  Click a layer's name to draw on it:
   new shapes go there. Press F2 on the name, or the button beside it with the text
   cursor, to rename it.
 - Drag a layer by its grip, or press the up or down arrow on the grip, to put it higher
@@ -928,7 +935,7 @@ the model, on a layer of its own named after it: the outline, each way right thr
 each round hole as a shape of its own, and its bevelled or rounded edges. The outline
 keeps the part's areas at flat heights, its **levels**: they are not shapes of their own,
 but a pocket can take them one by one. The shapes go
-with the part and cannot be changed one by one. **Add a part…**, at the head of **3D models**, brings another STEP file.
+with the part and cannot be changed one by one. **Add a part…**, under the **+** at the head of **Layers**, brings another STEP file.
 
 #### Placing a part
 
@@ -936,9 +943,9 @@ A part is placed under **Edit**, as drawn shapes are. A click on any of its shap
 outline or its name selects the whole part: one box, its name and size beside it, and no
 handles, since a part keeps its size. Shift-click and a box dragged round it add it to
 what is selected, and a selection may hold parts and drawn shapes together; Ctrl+A takes
-the parts too. **Select it in the drawing** on a part's card does the same, and shows the
-part's layer first where it is hidden. On the drawing a part whose layer is hidden is not
-selected.
+the parts too. A click on a part's name in **Layers** does the same, outside Edit too, where
+it opens Edit with the part selected (not while a step is open), and shows the part's layer
+first where it is hidden. On the drawing a part whose layer is hidden is not selected.
 
 - **Moving**: drag it, or nudge it with the arrow keys. **X** and **Y** are of the point of
   the selection's box chosen in the 3 by 3 grid. **Z** is the part's height in the stock,
@@ -972,10 +979,12 @@ selected.
 Mirror, scale, the size fields and **Keep only** are greyed while a part is in the
 selection, and turning about X and Y while it holds more than one part or drawn shapes,
 while the STEP file is not read, and while the shapes are being written: the title says
-why. The part's card in **3D models** says its name and size, where it lies in one line,
-how many shapes it has, its marks and what the stock came to for it. In **Layers** a
-part's row is the part: hide or show it there, and in Edit a click on its name selects it,
-showing it first where it is hidden.
+why. In **Layers** a part's row is the part: its name, how many shapes it has, and its eye,
+which hides or shows it. The chevron before it opens the row on its size, where it lies in
+one line, its marks and what the stock came to for it; a part selected alone has its row
+opened, and several rows may be open. Closed, the row of a part with something to mend has a
+dot of the warning colour, and so has **Layers** folded away. The state of the stock is said
+once, at the foot of the list.
 
 #### Picking what to cut
 
@@ -1153,7 +1162,7 @@ Round holes are told apart by how they end: right through, to a flat floor, or t
 point, which is a shape of its own, the hole down to where its full width ends, with its
 point below. A drilling takes all three: its row says the hole's width and, for a point,
 how deep its tip lies ("Ø 3, point 118°, tip 6.2 mm"). What the app finds and cannot give
-as a shape is said on the part's card in a word or two, the sentences when you point at
+as a shape is said in the part's row in **Layers** in a word or two, the sentences when you point at
 it: a hole that opens downward under the part or lies closed inside it ("1 hole not
 reached"), one whose bottom it cannot tell, and faces it set aside. A part whose shapes
 were written before holes were told apart says "Holes not told apart": **Write the shapes
@@ -1166,7 +1175,7 @@ outside, foot 4 mm deep"): a bevel 45° off upright is cut by a 90° V-bit. A ch
 it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is made, the row
 says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
 edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
-card names what it cannot give: an
+part's row names what it cannot give: an
 edge bevelled along part of its length ("2 bevels along part of an edge: not cut"), which no chamfer cuts; the area of
 faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 sloped faces: not cut by this app yet"), which this version of the app does not cut.
 
@@ -1189,7 +1198,7 @@ for a chamfer to bevel:
   step's field is greyed, with why.
 - A plain edge's bevel is asked for: the stock step by step counts no cut into the part for
   it, and the file's notes say once which plain edges were bevelled, how wide.
-- A part's card and Layers do not count plain edges among its shapes.
+- Layers does not count plain edges among a part's shapes.
 - A part whose shapes were written before plain edges were found says **No plain edges yet**:
   **Write the shapes anew**, under **Its file**, finds them.
 
@@ -1275,13 +1284,13 @@ it and what is cut after it are always separate files.
 
 #### Checking the stock against the model
 
-Whenever the stock is worked out (the tab **Stock, step by step**, a click on a part's card,
+Whenever the stock is worked out (the tab **Stock, step by step**, the button at the foot of **Layers**,
 or an agent's `timeline_build`), it is compared with each part in it, after every line of the
 list. Where the material stands higher than the part, material is **left**; where it lies lower, the
 part is **cut into**. Each cell is held against the highest and the lowest of itself and its
 eight neighbours, so that a cell at a wall or at the part's edge, where a neighbour is off the
 part or on the wall, is not called cut into. Differences under the number in **More**, **Ignore
-differences under** (0.01 to 1 mm, at the foot of **3D models**), are not told: 0.05 mm unless
+differences under** (0.01 to 1 mm, at the foot of **Layers**), are not told: 0.05 mm unless
 you set another. It is part of the project, one step to undo, and left out of the file while
 it is 0.05. A part is checked on the grid the stock is simulated on, whose cells are from 0.05
 to about 0.2 mm: a rib or a way through narrower than some three cells has nothing left to
@@ -1289,24 +1298,24 @@ compare.
 
 The stock's 3D view has one line for each part above it, and so has **Export**, under "The
 stock": a fault where there is one (▲), otherwise what is still to cut, otherwise that
-nothing differs, with **Details**, which shows the part's card. Where there is a part, **3D
-models** stands above **Stock and drawings** in the panel. The line is of the end of the list
+nothing differs, with **Details**, which shows the drawing with the part's row open in
+**Layers**. The line is of the end of the list
 and says so ("At the end of the list: …") under any other point; where the stock is not
 worked out, was called off, failed or is out of date, it says that, with the button that works
-it out. More than four parts: the faults first, four lines, then "N more parts: see 3D models". In **Export**, a cut into a part and
+it out. More than four parts: the faults first, four lines, then "N more parts: see Layers". In **Export**, a cut into a part and
 a piece cut free are written out as lines, not only as marks. A step's own card, made on its
 own, says once "Not checked against the part here: see Stock, step by step", where the step
 has depths from a part or its shapes lie over a part: only the stock worked through the list
 is compared.
 
-A part's card says what the list came to, and only what there is to say, one line to a row,
-faults first, then what is still to cut, then the plain facts. A row that leads to the stock
-or the drawing is a link; the longer sentence is behind its "?", which can be tapped:
+Where the stock is not worked out, the foot of **Layers** says so once for all the parts, with
+the button that works it out: "Stock not worked out", "Working out cancelled", "Working out
+failed" (with the error behind its "?") or "Stock out of date"; the sentence is on hover.
+Numbers of an older stock are not given as current. Otherwise a part's opened row says what the
+list came to, and only what there is to say, one line to a row, faults first, then what is
+still to cut, then the plain facts. A row that leads to the stock or the drawing is a link;
+the longer sentence is behind its "?", which can be tapped:
 
-- "The stock is not worked out yet", "Cancelled: the stock is not worked out", "The stock
-  could not be worked out" and "The project has changed since the stock was worked out",
-  each with the button that works it out. Numbers of an older stock are not given as
-  current.
 - "Not checked: STEP file missing" (with **Bring the file…**), "Not checked: the STEP file could
   not be read", "Not checked: too much to compare" or "Not checked: higher than the stock":
   the part has nothing to compare, and the reason is on hover.
@@ -1367,10 +1376,10 @@ as left. A piece of the stock cut right through all round is a check of its own,
 line that frees it.
 
 In the 3D view a cut into a part that goes right through the stock shows as the hole it
-is, with no colour: there is no material there to colour. The part's card and the step's own
+is, with no colour: there is no material there to colour. The part's row and the step's own
 check say such a cut, and an agent's picture from above draws it.
 
-An agent is told what the card says, in data and at more length, by `timeline_build` and by
+An agent is told what the part's row says, in data and at more length, by `timeline_build` and by
 `stock_render` at the end of the list (`againstModels`): for each part what a step tied to
 the model took out of it (a fault, to be reported to you), what a drawn step took (what you
 drew), what stands below the part now and a cut no step accounts for (a fault too), the material

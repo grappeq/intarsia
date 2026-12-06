@@ -137,7 +137,7 @@ const QUARTER: f64 = 0.05;
 const BAND: f64 = 0.05;
 
 /// Sentences of what faces tell that is no shape, each of a kind of its
-/// own, for the part's card.
+/// own, for the part's row in the page's layers.
 pub fn edge_in_part(count: usize) -> String {
     format!("A bevel or rounding along part of an edge only: {count}, not cut by a chamfer.")
 }

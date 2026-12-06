@@ -133,7 +133,7 @@ export const PLAIN_BEHIND = {
   title: "Its shapes were written before the app found a part's plain edges, its sharp rims, which a chamfer can bevel. Write the shapes anew for them.",
 } as const;
 
-/** A mark on a part's card: a few words, with the core's sentences behind them. */
+/** A mark in a part's row in the layers: a few words, with the core's sentences behind them. */
 export interface NoteMark {
   text: string;
   title: string;
