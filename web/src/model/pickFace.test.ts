@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DesignRegion, FlatArea, PlacedModel, Ring } from "../core/types";
-import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, RIM_CLICK, rimGrid, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
+import { aimAt, aimOffered, aimPassed, aimPointed, aimWords, bandAt, edgeAt, sameTarget, faceAction, faceAt, nothingClicked, RIM_CLICK, RIM_MOST, RIM_PIXELS, rimReach, rimReachAt, rimGrid, tableCache, faceTable, facesOfMesh, offered, REASONS, targetPicked, trianglesOf, wholeAction, type Aim, type FaceTable, type PartPick } from "./pickFace";
 import { givingWay } from "./tiedLook";
 import { pickAction } from "./turnRings";
 import { keptPickView, pickIn3d, solidShown } from "../state/solidView";
@@ -926,5 +926,89 @@ describe("a part with many plain edges", () => {
     expect(table.rimFlat?.some((v) => v === 1)).toBe(true);
     // Generous: the first way took many seconds.
     expect(took).toBeLessThan(3000);
+  });
+});
+
+describe("the reach of a click beside a plain edge's rim", () => {
+  const up: P3 = [0, 0, 1];
+  const plain = (id: number, ring: Ring, floor: number): DesignRegion => ({ id, layer: 1, outer: ring, holes: [], feature: { model: 1, key: `plain@${id}`, kind: "edge", floor, top: floor, edge: { side: "outside", width: 0 } } });
+  // One level face 100 mm across at 10, two triangles whose corners are all far from every ring.
+  const table = (rings: DesignRegion[]) => {
+    const mesh = new Float32Array(flat(0, 0, 100, 100, 10, up).flat().flat());
+    const outline: DesignRegion = { id: 1, layer: 1, outer: square(0, 0, 100, 100), holes: [], feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: [{ key: "area@top", outer: square(0, 0, 100, 100), floor: 10 }] } };
+    const t = faceTable({ mesh, at: [0, 0, 0], faces: [{ kind: "plane", first: 0, count: 2, reversed: false, area: 1, meets: [], normal: up }], file: mesh, regions: [outline, ...rings], thickness: 12 });
+    return t;
+  };
+  const ring = plain(5, square(40, 40, 60, 60), 10);
+  const pick = (t: FaceTable, at: P3, reach?: number) => {
+    const found = [0, 1].map((i) => aimOffered(t, i, false, () => false, at, reach));
+    return found;
+  };
+
+  it("takes a click 3 mm from the ring only with a reach of 3 or more, whichever triangle it lands in", () => {
+    const t = table([ring]);
+    const at: P3 = [43, 50, 10];
+    const edge = { target: { shape: 5 } };
+    expect(t.rimFlat?.every((v) => v === 1)).toBe(true);
+    for (const aim of pick(t, at)) expect(aim).not.toEqual(edge);
+    for (const aim of pick(t, at, 4)) expect(aim).toEqual(edge);
+    // Short of the ring by a tenth: the face as it is without the edge, the same as with no reach given.
+    expect(pick(t, at, 2.9)).toEqual(pick(t, at));
+  });
+
+  it("gives way with any other step open, whatever the reach: the face is picked as it was", () => {
+    const t = table([ring]);
+    const yields = (shape: number) => shape === 5;
+    for (const i of [0, 1]) {
+      const without = aimOffered(t, i, true, yields);
+      expect(without).toEqual({ target: { shape: 1 } });
+      expect(aimOffered(t, i, true, yields, [41, 50, 10], 6)).toEqual(without);
+    }
+  });
+
+  it("holds a reach to RIM_MOST, and to RIM_CLICK at the least", () => {
+    const t = table([ring]);
+    const edge = { target: { shape: 5 } };
+    for (const aim of pick(t, [40 - RIM_MOST - 0.5, 50, 10], 100)) expect(aim).not.toEqual(edge);
+    for (const aim of pick(t, [40 - RIM_MOST + 0.1, 50, 10], 100)) expect(aim).toEqual(edge);
+    for (const aim of pick(t, [43, 50, 10], 0.1)) expect(aim).not.toEqual(edge);
+    for (const aim of pick(t, [40 - RIM_CLICK + 0.1, 50, 10], 0)) expect(aim).toEqual(edge);
+    for (const aim of pick(t, [43, 50, 10], NaN)) expect(aim).not.toEqual(edge);
+  });
+
+  it("takes of two rings in reach the nearer", () => {
+    const t = table([ring, plain(6, square(30, 40, 38, 60), 10)]);
+    expect(pick(t, [38.5, 50, 10], 5)).toEqual([{ target: { shape: 6 } }, { target: { shape: 6 } }]);
+    expect(pick(t, [39.5, 50, 10], 5)).toEqual([{ target: { shape: 5 } }, { target: { shape: 5 } }]);
+  });
+
+  it("is of the click's height: a ring at another height is not picked", () => {
+    const t = table([plain(5, square(40, 40, 60, 60), 5)]);
+    expect(t.rimFlat?.some((v) => v === 1)).toBe(false);
+    for (const aim of pick(t, [41, 50, 10], 6)) expect(aim).not.toEqual({ target: { shape: 5 } });
+    const both = table([plain(5, square(40, 40, 60, 60), 5), plain(6, square(30, 30, 70, 70), 10)]);
+    for (const aim of pick(both, [41, 50, 10], 6)) expect(aim).not.toEqual({ target: { shape: 5 } });
+  });
+
+  it("is a reach of 8 pixels, wider at a slant, never under 1.5 mm or over 6", () => {
+    expect(RIM_PIXELS).toBe(8);
+    expect(rimReach(0.5, 1)).toBeCloseTo(4);
+    expect(rimReach(0.5, 0.5)).toBeCloseTo(6);
+    expect(rimReach(0.4, 0.8)).toBeCloseTo(4);
+    expect(rimReach(0.4, 0.5)).toBeGreaterThan(rimReach(0.4, 1));
+    expect(rimReach(0.01, 1)).toBe(RIM_CLICK);
+    expect(rimReach(100, 1)).toBe(RIM_MOST);
+    expect(rimReach(0.5, -0.5)).toBeCloseTo(6);
+    expect(rimReach(0.1, 0)).toBeCloseTo(3.2);
+    for (const bad of [0, -1, NaN, Infinity]) expect(rimReach(bad, 1)).toBe(RIM_CLICK);
+    expect(rimReach(1, NaN)).toBe(RIM_CLICK);
+  });
+
+  it("is worked out from the view: depth, field of view, height in pixels, the ray's slant", () => {
+    // 90 degrees over 400 px at 200 mm: 1 mm a pixel, 8 mm, held to 6; at 100 mm 0.5 mm a pixel, 4 mm.
+    expect(rimReachAt(100, 90, 400, -1)).toBeCloseTo(2 * 100 / 400 * 8);
+    expect(rimReachAt(200, 90, 400, -1)).toBe(RIM_MOST);
+    expect(rimReachAt(100, 90, 400, -0.5)).toBeCloseTo(6);
+    expect(rimReachAt(100, 90, 0, -1)).toBe(RIM_CLICK);
   });
 });

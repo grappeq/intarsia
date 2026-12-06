@@ -6,7 +6,7 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import type { Design, DesignRegion, PlacedModel } from "../core/types";
 import { pointedWhole, stepPicked, type Picked, type Target } from "../model/levels";
-import { aimOffered, aimPassed, aimPointed, aimWords, faceTable, facesOfMesh, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
+import { rimReachAt, aimOffered, aimPassed, aimPointed, aimWords, faceTable, facesOfMesh, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
 import type { PartFace } from "../model/reader";
 import { capLooks, givingWay, partColour, rimLooks, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
@@ -230,9 +230,9 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
      * What a triangle of a part is picked as, as it is offered now: a level stands for the part whole where levels are not picked, and
      * a shape the open step cannot cut gives way to what lies under it, or to nothing.
      */
-    const aimOf = (id: number, triangle: number, at?: readonly [number, number, number]): Aim | null => {
+    const aimOf = (id: number, triangle: number, at?: readonly [number, number, number], reach?: number): Aim | null => {
       const table = tableOf(id);
-      return table ? aimOffered(table, triangle, live.current.levels, live.current.yields, at) : null;
+      return table ? aimOffered(table, triangle, live.current.levels, live.current.yields, at, reach) : null;
     };
     /** Each triangle of a part lit as it is to be: all of it while it is selected in Edit; while picking, what is picked and pointed at. */
     const paint = (id: number, mesh: THREE.Mesh) => {
@@ -523,7 +523,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
 
     // What is under the pointer: an arrow first, since it is drawn over the part, then a part.
     const raycaster = new THREE.Raycaster();
-    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number; at?: [number, number, number] } => {
+    const look = (e: { clientX: number; clientY: number }): { handle: Handle | null; part: number | null; triangle: number; at?: [number, number, number]; reach?: number } => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return { handle: null, part: null, triangle: -1 };
       raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1)), camera);
@@ -535,7 +535,10 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
       const part = hit ? ([...partMeshes].find(([, mesh]) => mesh === hit.object)?.[0] ?? null) : null;
       // The triangle hit, by its place in the part's mesh, which is the file's order: what tells the face; and where on it, in the
       // stock, as the scene has it, which tells a click at a plain edge's rim.
-      return { handle: null, part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number] } : {}) };
+      // How far from a plain edge's ring a click on a level face still takes it: 8 pixels of the screen there (`rimReachAt`).
+      const depth = hit ? hit.point.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) : 0;
+      const reach = hit ? rimReachAt(depth, camera.fov, rect.height, raycaster.ray.direction.z) : undefined;
+      return { handle: null, part, triangle: hit?.faceIndex ?? -1, ...(hit ? { at: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number], reach } : {}) };
     };
     // What the pointer is on while shapes are picked, and whether this view said so to the page.
     let pointedHere = false;
@@ -547,11 +550,11 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     };
 
     const hover = (e: PointerEvent) => {
-      const { handle, part, triangle, at } = turning ? { handle: null, part: null, triangle: -1, at: undefined } : look(e);
+      const { handle, part, triangle, at, reach } = turning ? { handle: null, part: null, triangle: -1, at: undefined, reach: undefined } : look(e);
       const canvas = renderer.domElement;
       const now = live.current;
       // While shapes are picked: what the face under the pointer is picked as, or why it is none.
-      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at) : null;
+      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
       if (!now.editing) point(aim && "target" in aim ? aim.target : null);
       canvas.style.cursor = handle
         ? handle.off
@@ -667,13 +670,13 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     const onUp = (e: PointerEvent) => {
       const ended = press.up(e.pointerId, e.clientX, e.clientY);
       if (!ended || turning) return;
-      const { handle, part, triangle, at } = look(e);
+      const { handle, part, triangle, at, reach } = look(e);
       if (handle) {
         if (!ended.moved && !handle.off && live.current.editing) turn(handle);
         return;
       }
       const now = live.current;
-      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at) : null;
+      const aim = !now.editing && part !== null && now.pickable(part) ? aimOf(part, triangle, at, reach) : null;
       const outline = part !== null ? pickOf(part)?.outline : undefined;
       const face = { aim, picked: aim !== null && "target" in aim && targetPicked(aim.target, now.picked, outline), stepOpen: now.stepOpen, outline };
       const action = pickAction({ moved: ended.moved, hit: part, add: e.shiftKey, take: e.ctrlKey || e.metaKey, editing: now.editing, pickable: now.pickable, face });
