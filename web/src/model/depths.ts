@@ -1,6 +1,6 @@
 // A depth typed for a shape of a step tied to the model (`fromModel.depths`): where the shape's cut ends in place of where the part
-// has it end. Only a Pocket's and a Contour's shapes take one, and not a Pocket on a part's outline, whose levels are each cleared
-// to their own floor. Free of the window and the core, so that it can be tested.
+// has it end. Only a Pocket's, a Contour's and a drilling's shapes take one, and not a Pocket on a part's outline, whose levels are
+// each cleared to their own floor. Free of the window and the core, so that it can be tested.
 
 import type { Design, Feature, Project, ShapeCut, Step, Task } from "../core/types";
 import coreValues from "../core/core-values.json";
@@ -31,10 +31,10 @@ export const notAShapeKey = (id: string): string => `"${id}" is not a shape id: 
 /** The depths typed for a step's shapes, by shape id. */
 export const depthsOf = (step: Pick<Step, "task">): Record<string, number> => tieOf(step)?.depths ?? {};
 
-/** True for a shape of a step of this type that a depth may be typed for: a Pocket's or a Contour's, not a Pocket's on the part's outline. */
+/** True for a shape of a step of this type that a depth may be typed for: a Pocket's, a Contour's or a drilling's, not a Pocket's on the part's outline. */
 export function takesDepth(type: Task["type"], feature: Pick<Feature, "kind"> | undefined): boolean {
   if (!feature) return false;
-  return type === "contour" || (type === "pocket" && feature.kind !== "outline");
+  return type === "contour" || type === "drill" || (type === "pocket" && feature.kind !== "outline");
 }
 
 /**
@@ -137,17 +137,14 @@ export function withDepthsPruned(project: Project): Project {
 }
 
 /**
- * Why the depths a step has typed cannot be, in a sentence, or null: each for a shape among the step's, a part's, of a Pocket or a
- * Contour and not a Pocket's on the part's outline, more than 0 and at most 2 mm past the bottom of stock `thickness` mm thick.
+ * Why the depths a step has typed cannot be, in a sentence, or null: each for a shape among the step's, a part's, of a Pocket, a
+ * Contour or a drilling and not a Pocket's on the part's outline, more than 0 and at most 2 mm past the bottom of stock `thickness` mm thick.
  */
 export function depthsProblem(step: Pick<Step, "task" | "regionIds">, design: Design | null | undefined, thickness: number): string | null {
   const depths = depthsOf(step);
   const type = step.task.type;
   for (const [id, depth] of Object.entries(depths)) {
-    if (type !== "pocket" && type !== "contour")
-      return type === "drill"
-        ? "A drilling takes each hole's depth from the part: it takes no depths typed."
-        : "A chamfer shapes each edge as the part has it: it takes no depths typed.";
+    if (type !== "pocket" && type !== "contour" && type !== "drill") return "A chamfer shapes each edge from its own top: it takes no depths typed. Type a bevel's width instead.";
     const shape = Number(id);
     if (!isShapeKey(id)) return notAShapeKey(id);
     if (!step.regionIds.includes(shape)) return `Shape ${id} is not among the step's shapes: name it in shapeIds too.`;

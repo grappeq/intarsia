@@ -43,9 +43,57 @@ describe("what a tied step cuts of a shape, in a row", () => {
 
   it("is a bevel's width and the V-bit that cuts it, or a rounding's radius, for a chamfer", () => {
     const bevel = feature({ kind: "edge", edge: { side: "outside", width: 1.5, angle: 45 } });
-    expect(cutRow(cut({ width: 1.5, depth: null, side: "outside" }), bevel, "chamfer", 18)).toEqual({ shape: 13, text: "1.5 mm, V-bit 90°", title: "The material is cut away outside it. A bevel 45° off upright, as a V-bit of 90° cuts it." });
+    expect(cutRow(cut({ width: 1.5, depth: null, side: "outside" }), bevel, "chamfer", 18)).toEqual({
+      shape: 13,
+      text: "1.5 mm, V-bit 90°",
+      title: "The material is cut away outside it. A bevel 45° off upright, as a V-bit of 90° cuts it.",
+      width: { value: 1.5, typed: false, own: 1.5, rounded: false, rest: "V-bit 90°", most: { most: 18, by: "bottom" } },
+    });
     expect(cutRow(cut({ width: 2, depth: null }), feature({ kind: "edge", edge: { side: "outside", width: 2, angle: 30 } }), "chamfer", 18).text).toBe("2 mm, V-bit 60°");
-    expect(cutRow(cut({ start: 2, width: 3, depth: null }), feature({ kind: "edge", top: 16, edge: { side: "inside", width: 3, radius: 3 } }), "chamfer", 18).text).toBe("r 3, 2 mm down");
+    const round = cutRow(cut({ start: 2, width: 3, depth: null }), feature({ kind: "edge", top: 16, edge: { side: "inside", width: 3, radius: 3 } }), "chamfer", 18);
+    expect(round.text).toBe("r 3, 2 mm down");
+    expect(round.width).toEqual({ value: 3, typed: false, own: 3, rounded: true, rest: "r 3, 2 mm down" });
+  });
+
+  it("of a bevel with a width typed, is as wide as typed, says so, and wider than the part's says it is asked for", () => {
+    const bevel = feature({ kind: "edge", edge: { side: "outside", width: 1.5, angle: 45 } });
+    const wider = cutRow(cut({ start: 1, width: 2.9, depth: null, side: "outside" }), bevel, "chamfer", 18);
+    expect(wider.text).toBe("2.9 mm, V-bit 90°, 1 mm down");
+    expect(wider.width).toEqual({ value: 2.9, typed: true, own: 1.5, rounded: false, rest: "V-bit 90°, 1 mm down", most: { most: 17, by: "bottom" } });
+    expect(wider.title).toContain("Cut 2.9 mm wide, the width typed, wider than the part's 1.5: asked for, and no cut into the part.");
+    const narrower = cutRow(cut({ width: 1, depth: null }), bevel, "chamfer", 18);
+    expect(narrower.width).toMatchObject({ value: 1, typed: true, own: 1.5 });
+    expect(narrower.title).toContain("Cut 1 mm wide, the width typed.");
+    // The part's own to the thousandth is no width typed; a thousandth more is wider, as the core has it.
+    expect(cutRow(cut({ width: 1.5004, depth: null }), bevel, "chamfer", 18).width?.typed).toBe(false);
+    const hair = cutRow(cut({ width: 1.501, depth: null }), bevel, "chamfer", 18);
+    expect(hair.width?.typed).toBe(true);
+    expect(hair.title).toContain("wider than the part's 1.5: asked for");
+    const hairOver = cutRow(cut({ width: 1.5 }), feature({ kind: "edge", edge: { side: "outside", width: 1.4996, angle: 45 } }), "chamfer", 18);
+    expect(hairOver.width?.typed).toBe(false);
+    expect(hairOver.title ?? "").not.toContain("wider");
+    // No wider than the stock's longer side where the stock is known.
+    expect(cutRow(cut({ width: 1.5, depth: null }), feature({ kind: "edge", edge: { side: "outside", width: 1.5, angle: 89.99 } }), "chamfer", 18, null, 120).width?.most).toEqual({ most: 120, by: "stock" });
+    // An edge neither bevelled nor rounded has no field.
+    expect(cutRow(cut({ width: 1, depth: null }), feature({ kind: "edge", edge: { side: "outside", width: 1 } }), "chamfer", 18).width).toBeUndefined();
+  });
+
+  it("of a hole, has its depth in a field, with its size before it and what the number is in the field's title", () => {
+    const point = feature({ kind: "hole", floor: 2, hole: { diameter: 3, end: "point", angle: 118, tip: 1.4 } });
+    const row = cutRow(cut({ depth: 16.6, end: 16.6 }), point, "drill", 18);
+    expect(row.text).toBe("Ø 3, point 118°, tip 16.6 mm");
+    expect(row.end).toEqual({ from: "Ø 3, to tip", value: 16.6, typed: false, own: 16.6, title: "Where the drill's point ends, mm below the top: the whole hole moves with it." });
+    // Typed: the part's own beside it, and no word of the part's full width.
+    const typed = cutRow(cut({ start: 2, depth: 15, end: 15, part: { depth: 16.6, through: false }, partEnd: 16.6 }), point, "drill", 18);
+    expect(typed.end).toMatchObject({ from: "Ø 3, 2 to tip", value: 15, typed: true, own: 16.6 });
+    expect(typed.title).toBe("From 2 mm down to the point, 15 mm deep. Drilled to 15 mm, the depth typed.");
+    const flat = cutRow(cut({ depth: 5, end: 5 }), feature({ kind: "hole", floor: 13, hole: { diameter: 6, end: "flat" } }), "drill", 18);
+    expect(flat.end).toMatchObject({ from: "Ø 6, to", value: 5, title: "Where the hole's floor is, mm below the top: the drill's point goes past it." });
+    const through = cutRow(cut({ depth: null, through: true, end: 18.5 }), feature({ kind: "hole", floor: 0, hole: { diameter: 6, end: "through" } }), "drill", 18);
+    expect(through.end).toMatchObject({ value: 18.5, chip: { text: "through" }, title: "Where the hole's full width ends, mm below the top: the drill's point goes past it." });
+    // Typed short of the bottom: not through.
+    const short = cutRow(cut({ depth: 10, end: 10, part: { depth: null, through: true }, partEnd: 18.5 }), feature({ kind: "hole", floor: 0, hole: { diameter: 6, end: "through" } }), "drill", 18);
+    expect(short.end).toMatchObject({ value: 10, chip: { text: "not through", warn: true }, typed: true, own: 18.5 });
   });
 });
 

@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 14;
+pub const PROJECT_FORMAT_VERSION: u32 = 15;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -31,6 +31,7 @@ const MIGRATIONS: &[Migration] = &[
     placed_tabs,
     hole_tabs,
     typed_depths,
+    typed_widths,
 ];
 
 /// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
@@ -88,6 +89,34 @@ fn hole_tabs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
 /// whose shapes it would cut to the part's depth and not the one typed.
 fn typed_depths(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 14.into();
+    Ok(file)
+}
+
+/// Version 14 to 15. A drilling that takes its depths from the part may have
+/// a depth typed for a hole (`fromModel.depths`, until now a pocket's and a
+/// contour's alone), and a chamfer a width typed for an edge's bevel
+/// (`fromModel.widths`). Every hole and edge of an older file is cut as the
+/// part has it, as one without an entry is: depths held by a drilling, which
+/// only a file edited by hand or by an agent has and which its build
+/// refused, are dropped, so that it drills as the part has its holes and
+/// not to them. The version is raised so that an older app refuses a file
+/// whose holes and bevels it would cut as the part has them and not as
+/// typed.
+fn typed_widths(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+    file["formatVersion"] = 15.into();
+    let steps = file.get_mut("project").and_then(|p| p.get_mut("steps")).and_then(Value::as_array_mut);
+    for step in steps.into_iter().flatten() {
+        let Some(task) = step.get_mut("task").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        if task.get("type").and_then(Value::as_str) != Some("drill") {
+            continue;
+        }
+        if let Some(tied) = task.get_mut("fromModel").and_then(Value::as_object_mut) {
+            tied.remove("depths");
+        }
+    }
     Ok(file)
 }
 
@@ -1955,17 +1984,27 @@ pub struct FromModel {
         deserialize_with = "FromModel::levels_named"
     )]
     pub levels: BTreeMap<u32, Vec<String>>,
-    /// Of a pocket or a contour: by shape id, the depth typed for the shape,
-    /// mm below the stock's top, where its cut ends in place of where the
-    /// part has it end. Where the cut starts stays the part's, and nothing is
-    /// left above a floor typed. At or past the stock's thickness the cut
-    /// goes right through, to the depth typed, at most
+    /// Of a pocket, a contour or a drilling: by shape id, the depth typed for
+    /// the shape, mm below the stock's top, where its cut ends in place of
+    /// where the part has it end: of a hole that ends in a point, where the
+    /// point ends, the hole's tip, as its row says it; of any other hole,
+    /// where its full width ends. Where the cut starts stays the part's, and
+    /// nothing is left above a floor typed. At or past the stock's thickness
+    /// the cut goes right through, to the depth typed, at most
     /// [`FromModel::MOST_PAST`] past the bottom. Not for a pocket on a part's
-    /// outline, whose levels are each cleared to their own floor, a drilling
-    /// or a chamfer: a build refuses it there. Entries for shapes the step
-    /// does not hold mean nothing. Since version 14.
+    /// outline, whose levels are each cleared to their own floor, or a
+    /// chamfer: a build refuses it there. Entries for shapes the step does
+    /// not hold mean nothing. Since version 14; a drilling's since 15.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub depths: BTreeMap<u32, f64>,
+    /// Of a chamfer: by shape id, the width typed for an edge's bevel, mm
+    /// seen from above, in place of the part's. Its angle and its top stay
+    /// the part's: wider, it goes deeper. Not for an edge rounded, which is
+    /// as wide as its bit's radius: a build refuses it there, and any for
+    /// another step. Entries for shapes the step does not hold mean nothing.
+    /// Since version 15.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub widths: BTreeMap<u32, f64>,
     /// What each shape was cut as when the step was last generated, by the
     /// shape's id: where its cut started and where it ended, mm below the
     /// surface, the stock's thickness for a cut right through. Entries for
@@ -2002,6 +2041,7 @@ impl Default for FromModel {
             margin: Self::MARGIN,
             levels: BTreeMap::new(),
             depths: BTreeMap::new(),
+            widths: BTreeMap::new(),
             built: BTreeMap::new(),
             built_stock: None,
         }
@@ -2030,8 +2070,14 @@ impl FromModel {
         self.depths.get(&shape).map(|&depth| Self::to_thousandths(depth))
     }
 
+    /// The bevel's width typed for shape `shape`, where one is, to the
+    /// thousandth of a mm: see [`FromModel::widths`].
+    pub fn width_of(&self, shape: u32) -> Option<f64> {
+        self.widths.get(&shape).map(|&width| Self::to_thousandths(width))
+    }
+
     /// A depth to the thousandth of a mm, as the G-code writes it; the page
-    /// rounds a depth typed the same way.
+    /// rounds a depth or a width typed the same way.
     pub fn to_thousandths(depth: f64) -> f64 {
         (depth * 1000.0).round() / 1000.0
     }
@@ -2095,6 +2141,13 @@ impl FromModel {
             if !(depth.is_finite() && *depth > 0.0 && *depth <= most) {
                 return Err(format!(
                     "the depth typed for shape {shape} must be more than 0 mm, at most 100000 mm"
+                ));
+            }
+        }
+        for (shape, width) in &self.widths {
+            if !(width.is_finite() && *width > 0.0 && *width <= most) {
+                return Err(format!(
+                    "the width typed for shape {shape} must be more than 0 mm, at most 100000 mm"
                 ));
             }
         }
@@ -2585,6 +2638,7 @@ pub fn values_for_screens() -> serde_json::Value {
         "fromModel": {
             "margin": { "default": FromModel::MARGIN, "max": FromModel::MOST_MARGIN },
             "depths": { "mostPast": FromModel::MOST_PAST },
+            "cuts": crate::heights::cut_kinds_for_screens(),
         },
         "log": {
             "minutes": { "max": crate::tools::CutResult::MOST_MINUTES },
@@ -4543,6 +4597,7 @@ pub(crate) mod tests {
                     margin: 0.0,
                     levels: BTreeMap::new(),
                     depths: BTreeMap::new(),
+                    widths: BTreeMap::new(),
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
                     built_stock: None,
                 },
@@ -4735,6 +4790,7 @@ pub(crate) mod tests {
                     margin: 0.0,
                     levels: BTreeMap::new(),
                     depths: BTreeMap::new(),
+                    widths: BTreeMap::new(),
                     built: [(12, [14.5, 18.0]), (13, [0.0, 14.5])].into(),
                     built_stock: None,
                 },
@@ -6386,6 +6442,103 @@ pub(crate) mod tests {
         assert_eq!(project_from_file_json(&project_to_file_json(&thin)).unwrap(), thin);
     }
 
+    /// A chamfer with a bevel's width typed for its edge, wider than the part
+    /// has it, and a drilling with a depth typed for its hole.
+    pub(crate) fn sample_with_widths() -> Project {
+        let mut project = sample_with_outline_shapes();
+        let chamfer = project.steps.iter_mut().find(|s| s.id == "m-chamfer").unwrap();
+        chamfer.from_model.as_mut().unwrap().widths = [(15, 1.25)].into();
+        let drill = project.steps.iter_mut().find(|s| s.id == "m-drill").unwrap();
+        drill.from_model.as_mut().unwrap().depths = [(14, 16.6)].into();
+        project
+    }
+
+    /// Version 15 lets a bevel's width be typed for an edge of a chamfer that
+    /// takes its numbers from the part (`fromModel.widths`), and a depth for
+    /// a hole of a drilling. The fixtures load as the samples and are
+    /// written back as they were; a version 14 file is written back the same
+    /// but for the version, and every bevel in it is as wide as the part has
+    /// it. The one test of this version, with its migration and fixtures: to
+    /// renumber it, rename the fixtures and the numbers here.
+    #[test]
+    fn version_15_fixtures_load_and_are_what_version_14_becomes() {
+        for (v15, sample, v14) in [
+            (
+                include_str!("../tests/fixtures/project-v15.json"),
+                sample(),
+                Some(include_str!("../tests/fixtures/project-v14.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-model.json"),
+                sample_with_model(),
+                Some(include_str!("../tests/fixtures/project-v14-model.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v14-model-shapes.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-levels.json"),
+                sample_with_levels(),
+                Some(include_str!("../tests/fixtures/project-v14-levels.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-tabs.json"),
+                sample_with_placed_tabs(),
+                Some(include_str!("../tests/fixtures/project-v14-tabs.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-hole-tabs.json"),
+                sample_with_hole_tabs(),
+                Some(include_str!("../tests/fixtures/project-v14-hole-tabs.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-depths.json"),
+                sample_with_depths(),
+                Some(include_str!("../tests/fixtures/project-v14-depths.json")),
+            ),
+            (
+                include_str!("../tests/fixtures/project-v15-widths.json"),
+                sample_with_widths(),
+                None,
+            ),
+        ] {
+            assert!(v15.contains("\"formatVersion\": 15"));
+            let project = project_from_file_json(v15).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v15.replace("\"formatVersion\": 15", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            if let Some(v14) = v14 {
+                assert_eq!(v14.replace("\"formatVersion\": 14", "\"formatVersion\": 15").trim(), v15.trim());
+                assert_eq!(project_from_file_json(v14).unwrap(), sample);
+                assert!(!v15.contains("\"widths\""));
+            }
+        }
+        // A version 14 file whose drilling holds depths, by hand or by an
+        // agent, which its build refused: dropped, the holes drilled as the
+        // part has them, as it would have been had the build taken it.
+        let v14 = include_str!("../tests/fixtures/project-v14-drill-depths.json");
+        assert!(v14.contains("\"14\": 16.6"));
+        assert_eq!(project_from_file_json(v14).unwrap(), sample_with_outline_shapes());
+        // Not a pocket's: its depths were taken then, and are kept.
+        let pocket = include_str!("../tests/fixtures/project-v14-depths.json");
+        assert_eq!(project_from_file_json(pocket).unwrap(), sample_with_depths());
+        // Only the steps with a width typed write one, by shape id.
+        let text = include_str!("../tests/fixtures/project-v15-widths.json");
+        assert_eq!(text.matches("\"widths\"").count(), 1, "{text}");
+        assert!(text.contains("\"widths\": {
+              \"15\": 1.25
+            }"), "{text}");
+        // A width must be a number above 0.
+        for bad in ["0.0", "-1.0", "\"1\""] {
+            let text = text.replacen("\"15\": 1.25", &format!("\"15\": {bad}"), 1);
+            assert!(project_from_file_json(&text).is_err(), "{bad}");
+        }
+    }
+
     /// The places are kept as they are given, and refused only where they
     /// are not numbers or are less than 0: a place on a shape the step no
     /// longer cuts, or past the end of its outline, is left for the build
@@ -6776,6 +6929,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-depths.json"),
             project_to_file_json(&sample_with_depths()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-widths.json"),
+            project_to_file_json(&sample_with_widths()),
         )
         .unwrap();
         std::fs::write(

@@ -16,11 +16,13 @@ import type {
   CutResult,
   CutValues,
   CuttingSettings,
+  Design,
   DesignRegion,
   PlacedModel,
   PocketPreview,
   Project,
   Ring,
+  ShapeCut,
   Step,
   StepType,
   StockTimeline,
@@ -127,9 +129,10 @@ import { carriable, inDrawing, liftedTo, movedTo, MOST_AWAY, ofBody, removeModel
 import { rewriteShapes } from "../model/rewrite";
 import { alikeGroups } from "../model/alike";
 import { canTie, isTied, MARGIN, shapeKinds, takesMargin, tieOf, vbitProblem, withShapesChosen } from "../model/tie";
-import { withOneTrackBit } from "../model/edgeBits";
+import { oneTrackWidthsOf, withOneTrackBit, type OneTrackWidths } from "../model/edgeBits";
 import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf } from "../model/levels";
 import { depthsHeld, depthsOf, depthsProblem, isShapeKey, MOST_PAST, notAShapeKey, toThousandths, withOwnDepthsDropped } from "../model/depths";
+import { MOST_WIDTH, widthsHeld, widthsOf, widthsProblem, withOwnWidthsDropped } from "../model/widths";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
@@ -766,7 +769,7 @@ const SETTING_NOTES: Record<string, string> = {
   inlayId: "The inlay this step is done for. Set by forInlay.",
   leave: "How far above the surface the saw leaves the plug standing.",
   fromModel:
-    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used; a chamfer\'s side and width, which the edges give, are left out of what project_get, step_add and step_update say. { leave: mm of material left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8; depths: of a pocket or a contour, by shape id, the depth typed for a shape, mm below the stock\'s top, where its cut ends in place of where the part has it end, as { "12": 9 }: nothing is left above it, and where it starts stays the part\'s; at or past the stock\'s thickness it cuts right through, to that depth, at most 2 mm past the bottom; a cut the part has right through typed shorter is not through, and leaves no tabs; a floor typed below the part\'s cuts into the part, which the check against it says; kept to the thousandth of a mm, and one where the part ends the cut is none kept; null for a shape gives it the part\'s depth again, and depths null all of them; not for a pocket on the part\'s outline (pick its levels), a drilling or a chamfer }. A pocket on the part\'s outline clears all the material above the part, level by level, never below its surface, or only the levels step_add\'s or step_update\'s levels names. Set by choosing a model\'s shapes; null unties the step.',
+    'Pocket, contour, chamfer, drilling: present when the step takes its heights from the model, which it does on a model\'s shapes. Each shape is then cut from its own top to its own floor, and depth, startDepth, side, width and depthOf are kept but not used; a chamfer\'s side and width, which the edges give, are left out of what project_get, step_add and step_update say. { leave: mm of material left above each floor, 0 to 10, default 0, not for a chamfer; margin: of a pocket on the part\'s outline, mm, 0 to 1000, default 6, how far round the outline it clears, down to the part\'s lowest level open to the side, at least the tool\'s radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8; depths: of a pocket or a contour, by shape id, the depth typed for a shape, mm below the stock\'s top, where its cut ends in place of where the part has it end, as { "12": 9 }: nothing is left above it, and where it starts stays the part\'s; at or past the stock\'s thickness it cuts right through, to that depth, at most 2 mm past the bottom; a cut the part has right through typed shorter is not through, and leaves no tabs; a floor typed below the part\'s cuts into the part, which the check against it says; kept to the thousandth of a mm, and one where the part ends the cut is none kept; null for a shape gives it the part\'s depth again, and depths null all of them; of a drilling, a hole ending in a point is moved whole, its point to the depth typed, a flat one has its floor there, one the part has right through has its full width end there, the point below; not for a pocket on the part\'s outline (pick its levels) or a chamfer; widths: of a chamfer, by shape id, the bevel\'s width typed for an edge, mm seen from above, in place of the part\'s, as { "15": 2 }: the bevel keeps its top and slope and its foot goes deeper as it is wider; its passes, layers, how deep the tip runs and what to cut before follow it; a bevel typed wider than the part has it is asked for: the check against the part takes its band on the edge\'s own part, down to its slope and no lower than the chamfer cut, as no cut into the part, and the file\'s notes say so once, while a cut deeper than it, beside it, into another part or into a wall of the part above the bevel\'s top is still a fault; one typed narrower leaves material, no fault, said once in the notes; more than 0, at most as wide as keeps the bevel\'s foot above the stock\'s bottom and no wider than the stock (the refusal says the most), kept to the thousandth, one equal to the part\'s is none kept; null for a shape gives it the part\'s width again, and widths null all of them; not for a rounded edge, which is as wide as its bit\'s radius }. A pocket on the part\'s outline clears all the material above the part, level by level, never below its surface, or only the levels step_add\'s or step_update\'s levels names. Set by choosing a model\'s shapes; null unties the step.',
 };
 
 /** What each of a step's clearances and tabs is, its unit and what it does: the `setup` of a step, apart from its `task`. */
@@ -920,12 +923,12 @@ function withLevelsAsked(step: Step, asked: unknown, design: Project["design"]):
 const MARGIN_IS_A_POCKETS = "task.fromModel.margin is for a pocket on a part's outline.";
 
 /**
- * A step's tie to the model with what an agent named set over it: leave, margin and depths, each checked as far as it can be without
- * the step's shapes (`depthsProblem` checks the rest). What was cut when it was last made stays.
+ * A step's tie to the model with what an agent named set over it: leave, margin, depths and widths, each checked as far as it can be
+ * without the step's shapes (`depthsProblem` and `widthsProblem` check the rest). What was cut when it was last made stays.
  */
 function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
   if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new CommandError("invalid_input", "task.fromModel must be an object, { leave, margin, depths }, or null.");
+    throw new CommandError("invalid_input", "task.fromModel must be an object, { leave, margin, depths, widths }, or null.");
   const out: Input = { ...(typeof had === "object" && had !== null ? had : {}) };
   for (const [key, v] of Object.entries(value as Input)) {
     if (key === "leave") {
@@ -941,8 +944,8 @@ function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
       else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MOST_MARGIN) out.margin = v;
       else throw new CommandError("invalid_input", `task.fromModel.margin must be a number from 0 to ${MOST_MARGIN}.`);
     } else if (key === "depths") {
-      if (type !== "pocket" && type !== "contour" && v !== null)
-        throw new CommandError("invalid_input", "task.fromModel.depths is for a pocket or a contour: a drilling takes each hole's depth from the part, and a chamfer shapes each edge as the part has it.");
+      if (type !== "pocket" && type !== "contour" && type !== "drill" && v !== null)
+        throw new CommandError("invalid_input", "task.fromModel.depths is for a pocket, a contour or a drilling: a chamfer shapes each edge from its own top, and takes a bevel's width in task.fromModel.widths.");
       if (v === null) {
         delete out.depths;
         continue;
@@ -960,8 +963,25 @@ function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
       }
       if (Object.keys(depths).length > 0) out.depths = depths;
       else delete out.depths;
+    } else if (key === "widths") {
+      if (type !== "chamfer" && v !== null) throw new CommandError("invalid_input", "task.fromModel.widths is for a chamfer: a bevel's width by shape id.");
+      if (v === null) {
+        delete out.widths;
+        continue;
+      }
+      if (typeof v !== "object" || Array.isArray(v))
+        throw new CommandError("invalid_input", 'task.fromModel.widths must be an object of widths in mm by shape id, as { "15": 2 }, or null.');
+      const widths: Record<string, unknown> = { ...((out.widths as Record<string, unknown> | undefined) ?? {}) };
+      for (const [id, width] of Object.entries(v as Input)) {
+        if (!isShapeKey(id)) throw new CommandError("invalid_input", notAShapeKey(id));
+        if (width === null) delete widths[id];
+        else if (typeof width === "number" && Number.isFinite(width) && toThousandths(width) > 0 && width <= MOST_WIDTH) widths[id] = toThousandths(width);
+        else throw new CommandError("invalid_input", `task.fromModel.widths.${id} must be a width in mm, more than 0 and at most ${MOST_WIDTH}, or null for the part's own.`);
+      }
+      if (Object.keys(widths).length > 0) out.widths = widths;
+      else delete out.widths;
     } else if (key === "levels") throw new CommandError("invalid_input", "A pocket's levels are not a setting of task.fromModel: give them as levels, beside shapeIds.");
-    else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave, margin and depths.`);
+    else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave, margin, depths and widths.`);
   }
   // Written before version 8 and read by the core no more.
   delete out.openEdges;
@@ -1073,11 +1093,20 @@ const firstProblems = (problems: { line: number; message: string }[]) => ({
     : {}),
 });
 
-/** A made file with the V-bit named, in each chamfer's note of a bevel cut in layers, that the tool list has to cut it from one track, as the page names it: for the steps whose file it is. */
-function withBitsNamed(built: Built, stepIds: readonly string[], project: Project, tools: readonly Tool[]): Built {
+/** How the core is asked how wide each tool bevels from one track. */
+const askWidths = (tools: Tool[], tipClearance: number) => core.call("oneTrackWidths", tools, tipClearance);
+
+/** By chamfer's id, how wide the bits that could stand in for its bit bevel from one track, as the core says it: for `withBitsNamed`. */
+const widthsOfSteps = (project: Project, tools: readonly Tool[]) => oneTrackWidthsOf(project.steps.map((j) => j.id), project, tools, askWidths);
+
+/**
+ * A made file with the V-bit named, in each chamfer's note of a bevel cut in layers, that the tool list has to cut it from one track,
+ * as the page names it: for the steps whose file it is. `widths`: the core's, by step (`widthsOfSteps`).
+ */
+function withBitsNamed(built: Built, stepIds: readonly string[], project: Project, tools: readonly Tool[], widths: ReadonlyMap<string, OneTrackWidths>): Built {
   const notes = stepIds.reduce((now, id) => {
     const step = project.steps.find((j) => j.id === id);
-    return step ? withOneTrackBit(now, step, project, tools) : now;
+    return step ? withOneTrackBit(now, step, project, tools, widths.get(id)) : now;
   }, built.notes);
   return notes === built.notes ? built : { ...built, notes };
 }
@@ -1137,7 +1166,7 @@ async function freshTimeline(
   return workOut(host);
 }
 
-function describeTimeline(result: StockTimeline, project: Project, tools: readonly Tool[]) {
+function describeTimeline(result: StockTimeline, project: Project, tools: readonly Tool[], widths: ReadonlyMap<string, OneTrackWidths>) {
   const name = (id: string) =>
     project.steps.find((j) => j.id === id)?.name ?? id;
   return {
@@ -1175,7 +1204,7 @@ function describeTimeline(result: StockTimeline, project: Project, tools: readon
       complete: file.complete,
       errors: file.errors,
       ...firstProblems(file.problems),
-      ...(file.built ? describeBuilt(withBitsNamed(file.built, file.stepIds, project, tools)) : {}),
+      ...(file.built ? describeBuilt(withBitsNamed(file.built, file.stepIds, project, tools, widths)) : {}),
     })),
     /** The plug or insert file of each inlay, cut from a board of its own. */
     parts: result.parts.map((part) => ({
@@ -1220,7 +1249,7 @@ export const COMMANDS: Command[] = [
     name: "project_get",
     title: "Read the project",
     description:
-      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the material is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has, and alike for a hole, a way through or an edge: the ids of the other shapes of the part that are alike to it (holes: the same diameter, depth or both right through, and kind of bottom; edges: the same bevel width, side, bit angle and size of outline; to 0.01 mm and 0.01 degrees), left out where none is, to pick them for one step together; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model; task.rest true for a pocket that clears only what is left of the stock when the list gets to it, absent otherwise), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, with end, where it really ends (a cut right through, its throughCut past the bottom), and for a shape with a depth typed (task.fromModel.depths) typed, that depth, and partTo, where the part alone would end it, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now; depth beside to \"through\" for a cut through to a depth typed past the bottom), until they are made again. A contour or flat inlay gives tabsBy, \"spacing\" or \"hand\", as its tabs are set when cut (a plug on a backer \"spacing\"); one with tabs placed or edges kept free gives tabsAt, each with shape, ring (only for one on a hole: the hole's number from 1), at and x, y on the stock, and tabsFree, each with shape, ring as in tabsAt, from, to and the x, y of both ends (fromPoint, toPoint); and while the page holds the step's last files, made of the project as it is, tabsLeft: every tab they leave, by file, x, y of its middle and placed true or false. Read this before changing anything.",
+      "The open project: its stock (width, height along Y, thickness, material, colour and the work origin of its files), every shape of the drawing with its id and its box on the stock (x, y of its lower left corner; mm; origin at the stock's lower left, Y up), a model's shape with model, the id of its part, kind (area, outline, hole, edge, surface), from and to, its heights in mm below the stock's surface (to is \"through\" for a cut right through), areas for an outline: how many areas at flat heights it keeps, which a pocket on it clears, and levels, those a pocket can pick one by one, the highest first, each with its key, from and to, open (to the side) and a label, or levelsNote where they cannot be picked yet, openMargin for an area open to the side written before version 8, hole for a round hole, with how it ends (through, flat, or point, a shape of kind hole whose to is at its point and fullWidthTo where its full width ends), edge for a level edge bevelled or rounded all round (side, where the material is cut away; width, seen from above; a bevel's angle off upright, as the file keeps it, with vBitAngle, the included angle of the V-bit that cuts it; or a rounding's radius) and lost for one the part no longer has, and alike for a hole, a way through or an edge: the ids of the other shapes of the part that are alike to it (holes: the same diameter, depth or both right through, and kind of bottom; edges: the same bevel width, side, bit angle and size of outline; to 0.01 mm and 0.01 degrees), left out where none is, to pick them for one step together; the parts of 3D models with how many shapes each has, `lastCheck`: what the stock last worked out found of it in a line (null if none; \"out of date:\" first where the project has changed since), and, where its shapes were worked out in this visit, found: what the core found of it that is no shape, and unreached: the area of its faces that nothing reaches from above, mm², those that look down or lie under what is higher (0 for none, and for a part read without faces); beside `models`, `stockCheck`: whether the stock is worked out, failed, up to date or out of date, and the smallest difference said (check_set sets it); and the steps in the order they are done, each with its settings (task; task.fromModel for a step tied to the model; task.rest true for a pocket that clears only what is left of the stock when the list gets to it, absent otherwise), `levels` for a pocket that clears only some of a part's levels, by outline (an outline not named is cleared whole), its tools, `missing`: what must still be chosen before its files can be made, or a level it picked that the part's new file has not, and for a step tied to the model `cuts`, each shape's from and to in mm below the surface as the step cuts it, with end, where it really ends (a cut right through, its throughCut past the bottom), and for a shape with a depth typed (task.fromModel.depths) typed, that depth, and partTo, where the part alone would end it, of a chamfer's edge width, its bevel's width as cut, and where one is typed (task.fromModel.widths) widthTyped true and partWidth, the part's own, or `refused`, why it cannot be cut as it is, or `cutsError`, what the core said when it could not read the step, and `changedSinceBuilt`, the shapes it cuts otherwise than when its files were last made (by step_build, timeline_build, gcode_export or on the page), each with was and now, from and to (now null where it has nothing to cut now; depth beside to \"through\" for a cut through to a depth typed past the bottom), until they are made again. A contour or flat inlay gives tabsBy, \"spacing\" or \"hand\", as its tabs are set when cut (a plug on a backer \"spacing\"); one with tabs placed or edges kept free gives tabsAt, each with shape, ring (only for one on a hole: the hole's number from 1), at and x, y on the stock, and tabsFree, each with shape, ring as in tabsAt, from, to and the x, y of both ends (fromPoint, toPoint); and while the page holds the step's last files, made of the project as it is, tabsLeft: every tab they leave, by file, x, y of its middle and placed true or false. Read this before changing anything.",
     inputSchema: object({}),
     readOnly: true,
     run: async (_input, host) => {
@@ -2840,7 +2869,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket or a contour to a depth typed for the shape in task.fromModel.depths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own are cut, project_get gives them under its shape, and the step's are left out of its task); a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took; no other type takes it.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour or a drilling to a depth typed for the shape in task.fromModel.depths, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task); a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface. `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took; no other type takes it.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -2994,7 +3023,7 @@ export const COMMANDS: Command[] = [
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of material left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8) and, for a pocket or a contour, depths: by shape id, the depth typed for a shape, mm below the stock's top, where its cut ends in place of the part's, as { \"12\": 9 }, merged over those there (null for a shape gives it the part's depth again; depths null all of them), kept to the thousandth of a mm (one where the part ends the cut is none kept), more than 0 and at most 2 mm past the stock's bottom, where at or past its thickness it cuts right through; not for a pocket on the part's outline. A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. A tied chamfer cuts each edge to its own side and width, which project_get gives under its shape: the step's side and width are kept, unused, and left out of its task. The answer's became says when the step became tied or untied. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of material left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8) and, for a pocket, a contour or a drilling, depths: by shape id, the depth typed for a shape, mm below the stock's top, where its cut ends in place of the part's (of a hole ending in a point, where its point ends), as { \"12\": 9 }, merged over those there (null for a shape gives it the part's depth again; depths null all of them), kept to the thousandth of a mm (one where the part ends the cut is none kept), more than 0 and at most 2 mm past the stock's bottom, where at or past its thickness it cuts right through; not for a pocket on the part's outline; and, for a chamfer, widths: by shape id, the bevel's width typed for an edge, mm, merged over those there as depths are, more than 0 and at most as wide as keeps the bevel's foot above the stock's bottom and no wider than the stock (not for a rounded edge; one equal to the part's is none kept): a bevel typed wider than the part's is asked for, and no cut into the part. A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. A tied chamfer cuts each edge to its own side and width, which project_get gives under its shape, or to the width typed in task.fromModel.widths: the step's side and width are kept, unused, and left out of its task. The answer's became says when the step became tied or untied. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -3106,7 +3135,9 @@ export const COMMANDS: Command[] = [
         );
       const out = await buildStep(host, step);
       // A chamfer's bevel cut in layers is told the V-bit of the tool list that would cut it from one track, as the page tells it.
-      const named = (built: Built): Built => ({ ...built, notes: withOneTrackBit(built.notes, step, out.project, host.state().tools) });
+      const tools = host.state().tools;
+      const widths = (await widthsOfSteps(out.project, tools)).get(step.id);
+      const named = (built: Built): Built => ({ ...built, notes: withOneTrackBit(built.notes, step, out.project, tools, widths) });
       const part = (preview: PocketPreview | undefined) =>
         preview
           ? {
@@ -3258,7 +3289,7 @@ export const COMMANDS: Command[] = [
     name: "timeline_build",
     title: "Take the stock through the list",
     description:
-      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, each with feedMinutes (minutes of its cutting moves) and airMinutes (minutes of those that removed nothing, the material being gone already; a long time in air is warned of), and for a pocket that clears only what is left, restWithout: the steps above it that could not be made, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. With 3D parts in the project it also gives `againstModels`: how the stock differs from each part at the end of the list, with `againstMeaning` to read it by. A cut into a part by a step tied to the model is a fault: report it to the user. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
+      "Cuts the stock, in simulation, through every step in the order of the list, and makes the files as they are run: one file for each stretch of steps between two done by hand, and one for each inlay's plug or insert. Shows the stock step by step on the page. Answers every step with its errors, warnings (among them the pieces the step cuts free of the stock: loose, they can be thrown by the tool) and simulation problems, each with feedMinutes (minutes of its cutting moves) and airMinutes (minutes of those that removed nothing, the material being gone already; a long time in air is warned of), and for a pocket that clears only what is left, restWithout: the steps above it that could not be made, and each file with its name, time, tools, what to do before it is run (`before`), what may not come out as drawn or meant (`warnings`; a plug's or an insert's file also the pieces it cuts free of its board) and what it does as asked (`notes`). Report all of them to the user. With 3D parts in the project it also gives `againstModels`: how the stock differs from each part at the end of the list, with `againstMeaning` to read it by. A cut into a part by a step tied to the model is a fault: report it to the user. A bevel a chamfer has typed wider than the part has it (task.fromModel.widths) is asked for: its band on its own part, down to its slope and no lower than the chamfer cut, is no cut into the part and is not counted, and the chamfer's file says so once in its notes; say that it is cut as typed, not as a fault. A depth typed deeper than the part's is cut as typed and is still told as a cut into the part, with a sentence saying so. Takes seconds to minutes. Making the files of a step tied to the model records in the project what each of its shapes is cut from and to; until it is made again, project_get gives in changedSinceBuilt what cuts otherwise since, and the next files' notes say it once, beginning \"Since it was last generated:\".",
     inputSchema: object({}),
     run: async (_input, host) => {
       // Asked to build: its files are generated, and what each tied step cut is recorded.
@@ -3267,7 +3298,8 @@ export const COMMANDS: Command[] = [
       await recordTimeline(timeline, (action) => host.apply(action), begun);
       await host.apply({ type: "setTimelineAt", at: result.steps.length });
       await host.apply({ type: "setStage", stage: "timeline" });
-      return describeTimeline(result, timeline.project, host.state().tools);
+      const tools = host.state().tools;
+      return describeTimeline(result, timeline.project, tools, await widthsOfSteps(timeline.project, tools));
     },
   },
   {
@@ -3298,6 +3330,7 @@ export const COMMANDS: Command[] = [
       const begun = buildBegins();
       const { result, timeline } = await freshTimeline(host);
       const project = timeline.project;
+      const widths = await widthsOfSteps(project, host.state().tools);
       // The steps of the files given: what each tied one cut is recorded, once they are all made.
       const given: string[] = [];
       const wanted: Set<string> | null = input.stepIds
@@ -3331,7 +3364,7 @@ export const COMMANDS: Command[] = [
         files.push({ name: built.fileName, text: built.gcode });
         made.push({
           steps,
-          ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools), checks),
+          ...describeBuilt(withBitsNamed(built, stepIds, project, host.state().tools, widths), checks),
           ...firstProblems(problems),
         });
         return true;
@@ -3740,8 +3773,8 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
     // By the rule of a click: a step made before steps were tied, on a part's shapes and untied, stays untied.
     const chosen = withShapesChosen(out, state.project.design, added ? undefined : step);
     if ("refused" in chosen) throw new CommandError("invalid_input", chosen.refused);
-    // The levels of an outline taken out go with it, and the depth typed for a shape taken out.
-    out = depthsHeld(withLevels(chosen.step, tieOf(chosen.step)?.levels ?? {}));
+    // The levels of an outline taken out go with it, and the depth or width typed for a shape taken out.
+    out = widthsHeld(depthsHeld(withLevels(chosen.step, tieOf(chosen.step)?.levels ?? {})));
   }
   if (input.material !== undefined) {
     if (!allMaterials(state.lists).some((m) => m.value === input.material)) {
@@ -3802,6 +3835,12 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   if ((input.task?.fromModel as Input | null | undefined)?.depths !== undefined) {
     const problem = depthsProblem(out, state.project.design, state.project.base.thickness);
     if (problem) throw new CommandError("invalid_input", problem);
+  }
+  // The widths typed, held against the step's edges; one that is the part's own is none kept, as on the page.
+  if ((input.task?.fromModel as Input | null | undefined)?.widths !== undefined) {
+    const problem = widthsProblem(out, state.project.design, state.project.base.thickness);
+    if (problem) throw new CommandError("invalid_input", problem);
+    out = withOwnWidthsDropped(out, state.project.design);
   }
   // A V-bit does not cut right through, and a tied contour has no depth to give it.
   if (out.task.type === "contour") {
@@ -3889,6 +3928,14 @@ async function withoutOwnDepths(step: Step, input: Input, state: AppState): Prom
   }
 }
 
+/** Of a chamfer's cut: its bevel's width as cut, and where a width is typed for it (`task.fromModel.widths`), that it is typed and the part's own. */
+function widthSaid(step: Step, cut: ShapeCut, design: Design | null | undefined): { width?: number; widthTyped?: true; partWidth?: number } {
+  if (step.task.type !== "chamfer" || cut.width === undefined) return {};
+  const edge = design?.regions.find((r) => r.id === cut.shape)?.feature?.edge;
+  const typed = Object.hasOwn(widthsOf(step), String(cut.shape));
+  return { width: r3(cut.width), ...(typed && edge ? { widthTyped: true as const, partWidth: r3(edge.width) } : {}) };
+}
+
 /** A step as an agent is told of it, with, for one tied to the model, what the core says it cuts: each shape's from and to, mm below the surface, or why it cannot be cut as it is. */
 async function withCuts<D extends { id: string }>(described: D, state: AppState): Promise<D> {
   const step = state.project.steps.find((j) => j.id === described.id);
@@ -3907,6 +3954,8 @@ async function withCuts<D extends { id: string }>(described: D, state: AppState)
         ...(cut.end !== undefined ? { end: r3(cut.end) } : {}),
         // A depth typed: it, and where the part alone would end the cut.
         ...(cut.part ? { typed: r3(cut.depth ?? 0), partTo: cut.part.nothing ? null : cut.part.through ? ("through" as const) : r3(cut.part.depth ?? 0) } : {}),
+        // A chamfer's bevel as wide as it is cut, and of a width typed, the part's own beside it.
+        ...widthSaid(step, cut, state.project.design),
         ...(cut.nothingToCut ? { nothingToCut: cut.nothingToCut } : {}),
       })),
       // What cuts otherwise than when the step was last generated: until it is generated again.

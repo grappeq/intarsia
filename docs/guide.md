@@ -1006,9 +1006,12 @@ fills it whole in orange, and in 3D a hole or a way through shows a flat cap at 
 when pointed at and blue when picked and cut, to be seen from above. An edge of a chamfer is
 its line: in the drawing a thick line and no fill, with its tag on the line, in 3D its bevel.
 
-With a step open, a part's shape it cannot cut gives way in the drawing to one it can that lies
-in the same place: a countersink and its hole have one circle, which is the hole in a drilling
-and the countersink in a chamfer.
+With a step open, a part's shape it cannot cut gives way, in the drawing and in 3D, to one it
+can that lies in the same place: a countersink and its hole have one circle, which is the hole
+in a drilling and the countersink in a chamfer. In 3D the pointer passes over the bevel of a
+countersink in a drilling to the hole under it, and a face with nothing under it the step can
+cut lights nothing; the line says so. A shape the step holds already stays clickable, to take
+it out. A double click takes the part whole only for a step that cuts the outline.
 
 Only a pocket takes levels. With a contour, a chamfer or a drilling open, a level is the
 whole part.
@@ -1028,8 +1031,12 @@ where to where it is cut, in mm below the surface:
 - the outline of a contour and the ways through: "through" where the part stands on the
   stock's bottom, the field showing where the cut really ends ("12.2 mm through"), and a
   depth where the part is lifted off it. A contour leaves tabs on what it cuts through;
-- for a drilling the hole's width and how it ends, "Ø 6, through"; for a chamfer the edge's
-  width and the V-bit that cuts it, "1.5 mm, V-bit 90°";
+- for a drilling the hole's width, then its depth in a field: "Ø 3, to tip [16.6] mm" for a
+  hole ending in a point, the depth of the drill's point; "Ø 6, to [5] mm" for a flat floor;
+  "Ø 6, to [18.5] mm through" for a hole right through, where its full width ends. Pointing at
+  the field says which;
+- for a chamfer the bevel's width in a field, then the V-bit that cuts it, "[1.5] mm V-bit
+  90°"; a rounded edge shows its radius there and takes no other;
 - a row whose start lies above the part's material, where material may be left on the floor round
   it, says so and by how much when you point at it;
 - "nothing to cut", with why when you point at it: such a shape is left out, and the file
@@ -1041,7 +1048,7 @@ where to where it is cut, in mm below the surface:
   "changed" too. A shape added to the step since, or one that had nothing to cut then and
   has a cut now, is not marked: there is nothing it was.
 
-To end a shape of a pocket or a contour elsewhere, type a depth in its row's field:
+To end a shape of a pocket, a contour or a drilling elsewhere, type a depth in its row's field:
 
 - Enter, or leaving the field, takes it, and the row says **typed**.
 - **Part's: 12.2** gives the part's depth back; typing that number does too.
@@ -1051,11 +1058,32 @@ To end a shape of a pocket or a contour elsewhere, type a depth in its row's fie
 - Below the part's floor it cuts into the part; the stock step by step says so.
 - Depths go to the thousandth of a mm, as the G-code does.
 - A depth typed stays as typed when the part is moved, turned or lifted: check it then.
-- Not for a pocket on the outline, a drilling or a chamfer.
+- Of a drilling: a hole ending in a point moves whole, its point to the depth typed; a flat
+  hole has its floor there; a hole right through has its full width end there, the point
+  below it. At or past the stock's thickness any hole goes right through.
+- Not for a pocket on the outline or a chamfer.
 - Pointing at a shape in the drawing lights its row and brings it into view.
 
-Each row ends in an **X** that takes its shape out of the step, with the depth typed for it and
-the levels picked of it; it works as a click on the shape in the drawing, and on a lost shape
+To bevel an edge of a chamfer wider or narrower than the part has it, type a width in its row:
+
+- It is taken as a depth is, says **typed**, and **Part's: 1.5** gives the part's width back.
+- The bevel keeps its top and its slope; its foot goes deeper as it is wider. The passes, the
+  layers, how deep the tip runs and what to cut before follow it.
+- Wider than the part's is asked for: the stock step by step does not count the band it bevels,
+  down to its slope and no lower than the chamfer cut, as a cut into that part, and the file's
+  notes say once that it is cut as typed. A cut deeper than that, beside it, into another part,
+  or into a wall of the part standing above the bevel's top, still counts. A chamfer that
+  could not be made asks nothing.
+- Narrower than the part's leaves some of the part's bevel: no fault, and the file's notes say
+  it once.
+- At most as wide as keeps the bevel's foot above the stock's bottom, and no wider than the
+  stock: the field says the most.
+- A rounded edge is as wide as its bit's radius: a width typed for it is refused under the row.
+- Widths go to the thousandth of a mm.
+
+Each row ends in an **X** that takes its shape out of the step, with the depth or width typed
+for it and the levels picked of it; a level's row has its own **X**, which takes that level out,
+and the outline with its last level; it works as a click on the shape in the drawing, and on a lost shape
 too. One undo takes it back. A row of a hole or an edge that has others of the part like it
 (the same width and depth, the same bevel) offers **+ 3 alike**, once for the group, on its
 first row: it picks the rest into the step at once, and pointing at it lights them. An agent

@@ -504,11 +504,18 @@ export interface FromModel {
    */
   levels?: Record<string, string[]>;
   /**
-   * Of a Pocket or a Contour: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in place of
-   * where the part has it end; nothing is left above it. At or past the stock's thickness the cut goes right through, to the depth
-   * typed, at most 2 mm past the bottom. Not for a Pocket on a part's outline, a drilling or a chamfer. Never empty. Since version 14.
+   * Of a Pocket, a Contour or a drilling: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in
+   * place of where the part has it end; nothing is left above it. At or past the stock's thickness the cut goes right through, to
+   * the depth typed, at most 2 mm past the bottom. Of a hole ending in a point, where its point ends. Not for a Pocket on a part's
+   * outline or a chamfer. Never empty. Since version 14; a drilling's since 15.
    */
   depths?: Record<string, number>;
+  /**
+   * Of a chamfer: by shape id, the bevel's width typed for an edge, mm seen from above, in place of the part's; kept to the
+   * thousandth, more than 0. Not for a rounded edge. A bevel typed wider than the part's is asked for, and no cut into the part.
+   * Never empty. Since version 15.
+   */
+  widths?: Record<string, number>;
   /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it. */
   built?: Record<string, [number, number]>;
   /** The stock's thickness, mm, when `built` was written: what tells, with it, whether an old cut went right through. */

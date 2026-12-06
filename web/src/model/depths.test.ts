@@ -93,11 +93,12 @@ describe("a depth typed for a shape", () => {
     expect(depthsProblem(tied("pocket", [11], { "11": 14.0006 }), design, 12)).toMatch(/^The depth typed for shape 11 must be/);
   });
 
-  it("is for a pocket's or a contour's shapes, not a pocket's on the part's outline, a drilling's or a chamfer's", () => {
+  it("is for a pocket's, a contour's or a drilling's shapes, not a pocket's on the part's outline or a chamfer's", () => {
     expect(takesDepth("pocket", feature())).toBe(true);
     expect(takesDepth("contour", feature({ kind: "outline" }))).toBe(true);
     expect(takesDepth("pocket", feature({ kind: "outline" }))).toBe(false);
-    expect(takesDepth("drill", feature())).toBe(false);
+    expect(takesDepth("drill", feature())).toBe(true);
+    expect(takesDepth("drill", feature({ kind: "hole" }))).toBe(true);
     expect(takesDepth("chamfer", feature({ kind: "edge" }))).toBe(false);
     expect(takesDepth("pocket", undefined)).toBe(false);
     expect(depthsProblem(tied("pocket", [11, 12], { "12": 9 }), design, 12)).toBeNull();
@@ -105,8 +106,9 @@ describe("a depth typed for a shape", () => {
     expect(depthsProblem(tied("pocket", [13], { "13": 5 }), design, 12)).toBe(
       "Shape 13 is the part's outline, and a pocket on it clears each level to its own floor: pick the levels to clear, with levels.",
     );
-    expect(depthsProblem(tied("drill", [12], { "12": 5 }), design, 12)).toBe("A drilling takes each hole's depth from the part: it takes no depths typed.");
-    expect(depthsProblem(tied("chamfer", [12], { "12": 5 }), design, 12)).toBe("A chamfer shapes each edge as the part has it: it takes no depths typed.");
+    expect(depthsProblem(tied("drill", [12], { "12": 5 }), design, 12)).toBeNull();
+    expect(depthsProblem(tied("drill", [12], { "12": 14.5 }), design, 12)).toMatch(/^The depth typed for shape 12 must be/);
+    expect(depthsProblem(tied("chamfer", [12], { "12": 5 }), design, 12)).toBe("A chamfer shapes each edge from its own top: it takes no depths typed. Type a bevel's width instead.");
     expect(depthsProblem(tied("pocket", [11], { "12": 5 }), design, 12)).toBe("Shape 12 is not among the step's shapes: name it in shapeIds too.");
     expect(depthsProblem(tied("contour", [13], { "13": 14.5 }), design, 12)).toBe(
       "The depth typed for shape 13 must be a number more than 0 and at most 14 mm, 2 mm past the stock's bottom.",
@@ -209,8 +211,9 @@ describe("the row of a shape that takes a depth", () => {
     expect(rowEnd(cut({ end: undefined }))).toBeUndefined();
     const row = cutRow(cut({ start: 6, depth: 11, end: 11 }), feature({ top: 12 }), "pocket", 18);
     expect(row).toMatchObject({ text: "6 to 11 mm", end: { from: "6 to", value: 11 } });
-    // A drilling's and a chamfer's rows, and a pocket's on the outline, keep their words.
-    expect(cutRow(cut({}), feature({ hole: { diameter: 6, end: "flat" } }), "drill", 18).end).toBeUndefined();
+    // A drilling's row has its field too; a chamfer's and a pocket's on the outline keep their words.
+    expect(cutRow(cut({}), feature({ hole: { diameter: 6, end: "flat" } }), "drill", 18).end).toMatchObject({ value: 5, typed: false });
+    expect(cutRow(cut({ width: 1 }), feature({ kind: "edge", edge: { side: "outside", width: 1, angle: 45 } }), "chamfer", 18).end).toBeUndefined();
     expect(cutRow(cut({}), feature({ kind: "outline" }), "pocket", 18).end).toBeUndefined();
     expect(cutRow(cut({}), feature({ kind: "outline" }), "contour", 18).end).toBeDefined();
   });

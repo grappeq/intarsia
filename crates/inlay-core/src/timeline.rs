@@ -15,6 +15,7 @@ use std::rc::Rc;
 use serde::Serialize;
 
 use crate::against::{self, Compared, Found, Grid, Judged, Maps, ModelMap, Overlap, Places, Unchecked, Window};
+use crate::asked::Asked;
 use crate::analysis::PlugFrame;
 use crate::build::{self, Built, Part, Preview};
 use crate::gcode::Segment;
@@ -577,6 +578,9 @@ struct Outcome {
     snapshot: Rc<Snapshot>,
     /// The stock after the step.
     after: Option<Rc<Workpiece>>,
+    /// What the steps up to it asked of the parts, the step's own with it:
+    /// what the steps after it are checked with.
+    asked: Rc<Asked>,
 }
 
 /// What taking a project's stock through its list came to last time. Given
@@ -812,7 +816,7 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         let fresh = Workpiece::on(grid, false);
         let mut first = fresh.snapshot(stride);
         if !parts_checked.is_empty() {
-            (first.against, first.against_kinds) = against::thinned(&fresh.map, &parts_checked, &[], smallest, stride);
+            (first.against, first.against_kinds) = against::thinned(&fresh.map, &parts_checked, &[], &[], smallest, stride);
         }
         let held = parts_checked
             .iter()
@@ -850,6 +854,7 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         changed: false,
         touched: None,
         failed: Vec::new(),
+        asked: Rc::new(Asked::default()),
     };
     let mut glued: Vec<String> = Vec::new();
     let mut files: Vec<StockFile> = Vec::new();
@@ -1187,6 +1192,9 @@ struct Pass<'a> {
     /// The entries so far that could not be made: a file that could not be
     /// built, a step done by hand that could not be done.
     failed: Vec<usize>,
+    /// What the steps so far asked of the parts (see `asked`): of each part,
+    /// how low the stock may stand at each cell.
+    asked: Rc<Asked>,
 }
 
 /// Whether two windows of the stock's grid share a cell.
@@ -1219,6 +1227,30 @@ fn swept(map: &HeightMap, segments: &[Segment], tools: &HashMap<u32, Tool>) -> O
 }
 
 impl Pass<'_> {
+    /// Takes in what step `index` asks of the parts checked, a bevel typed
+    /// wider than a part has it, once the step has cut the stock: the cells
+    /// it asks for are no cut into the edge's own part down to its slope,
+    /// and no lower than the step really cut, in its check and every later
+    /// one. Only of a step whose file was made and that cut: a step that
+    /// could not be made, or is suppressed, asks nothing. A step known from
+    /// last time brings back what was asked up to it (`known`).
+    fn ask(&mut self, index: usize) {
+        if self.checked.is_empty() {
+            return;
+        }
+        let bevels = crate::asked::bevels_of(self.project, &self.project.steps[index]);
+        if !bevels.is_empty() {
+            let checked = self.checked;
+            let part = |model: u32| checked.iter().find(|(id, _, _)| *id == model).map(|(_, _, map)| *map);
+            Rc::make_mut(&mut self.asked).add(&bevels, &self.stock.map, part);
+        }
+    }
+
+    /// The floors asked of each part checked, in their order.
+    fn asked_of_parts(&self) -> Vec<&[f32]> {
+        self.checked.iter().map(|(model, _, _)| self.asked.of(*model)).collect()
+    }
+
     /// Keeps what a step came to, with the stock after it if the step is
     /// near enough to the end of the list.
     fn keep(&mut self, index: usize, went: &StepRun, start: u32) -> Rc<Snapshot> {
@@ -1227,10 +1259,11 @@ impl Pass<'_> {
             // Made again only where the entry changed the stock over a part.
             if self.changed {
                 let parts: Vec<&ModelMap> = self.checked.iter().map(|(_, _, map)| *map).collect();
+                let asked = self.asked_of_parts();
                 let last = (&self.last_snapshot.against[..], &self.last_snapshot.against_kinds[..]);
                 (snapshot.against, snapshot.against_kinds) = match self.touched {
-                    Some(region) => against::rethinned(&self.stock.map, &parts, &self.stock.cut_by, self.smallest, self.stride, last, region),
-                    None => against::thinned(&self.stock.map, &parts, &self.stock.cut_by, self.smallest, self.stride),
+                    Some(region) => against::rethinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride, last, region),
+                    None => against::thinned(&self.stock.map, &parts, &self.stock.cut_by, &asked, self.smallest, self.stride),
                 };
             } else {
                 snapshot.against = self.last_snapshot.against.clone();
@@ -1262,6 +1295,7 @@ impl Pass<'_> {
                 check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
+                asked: self.asked.clone(),
             },
         );
         snapshot
@@ -1290,6 +1324,7 @@ impl Pass<'_> {
         went.feed_minutes = outcome.feeding.map(|f| f.minutes);
         went.air_minutes = outcome.feeding.map(|f| f.air);
         let snapshot = outcome.snapshot.clone();
+        self.asked = outcome.asked.clone();
         if went.against.len() == self.last_held.len() {
             self.last_held = went.against.iter().map(|a| a.held).collect();
         }
@@ -1344,7 +1379,18 @@ impl Pass<'_> {
             return;
         }
         let smallest = self.smallest;
+        let project = self.project;
+        // Of a step that cuts into a part where a depth typed has it: that
+        // it is cut as typed. Said with each part it cuts into.
+        let typed_past = || {
+            project
+                .steps
+                .iter()
+                .find(|s| s.id == went.step_id)
+                .and_then(|step| crate::heights::typed_past_said(project, step))
+        };
         let windows: Vec<Window> = self.checked.iter().map(|(_, _, map)| map.window()).collect();
+        let asked = self.asked.clone();
         let Workpiece { map: stock, cut_by, .. } = &mut self.stock;
         let by = if went.tied { against::CUT_BY_TIED } else { against::CUT_BY_DRAWN };
         let mut against = Vec::with_capacity(self.checked.len());
@@ -1366,7 +1412,7 @@ impl Pass<'_> {
                 .map(|(_, w)| *w)
                 .collect();
             let nx = stock.nx;
-            let (held, took) = against::check_part(stock, map, smallest, cutting.then_some(before.as_slice()), None, |at, cut, taken| {
+            let (held, took) = against::check_part(stock, map, smallest, asked.of(*model), cutting.then_some(before.as_slice()), None, |at, cut, taken| {
                 let Some(mark) = cut_by.get_mut(at) else {
                     return;
                 };
@@ -1386,7 +1432,11 @@ impl Pass<'_> {
             });
             let cut_into = if cutting { took } else { None };
             if let (true, Some(cut)) = (went.tied, &cut_into) {
-                went.warnings.push(cut_into_check(name, cut));
+                let mut said = cut_into_check(name, cut);
+                if let Some(typed) = typed_past() {
+                    said = format!("{said} {typed}");
+                }
+                went.warnings.push(said);
             }
             self.last_held[k] = held;
             against.push(Against {
@@ -1769,6 +1819,8 @@ impl Pass<'_> {
                         went.warnings.extend(sim::cut_free_check_naming(&freed, &parts));
                     }
                     went.segments = segments;
+                    // Cut: what it asks of the parts, from what it cut.
+                    self.ask(index);
                 }
                 self.check(&mut went, &before, true, touched);
                 self.keep(index, &went, start)
@@ -3830,6 +3882,300 @@ mod tests {
         assert!(left.area > 250.0, "{left:?}");
     }
 
+    /// The block with the bevel of its pocket's rim, 45 degrees and `width`
+    /// wide as the part has it (22, though the block's rim is sharp), a
+    /// V-bit of 90 degrees, and these steps.
+    fn on_block_with_a_rim(width: f64, steps: Vec<Step>) -> Project {
+        let mut p = on_block(vec![]);
+        let cutting = p.tools.iter().find(|t| t.id == "t-endmill").unwrap().cutting.clone();
+        p.tools.push(crate::tools::Tool {
+            id: "t-v90".into(),
+            tip_angle: Some(90.0),
+            tip_diameter: Some(0.1),
+            flute_length: Some(3.0),
+            shank_diameter: 6.0,
+            cutting,
+            ..crate::tools::Tool::new("90° V Ø6", crate::tools::ToolKind::VBit, 6.0)
+        });
+        let mut rim = pocket_shape(22, 0.0);
+        let feature = rim.feature.as_mut().unwrap();
+        feature.key = "edge@22".into();
+        feature.kind = FeatureKind::Edge;
+        feature.floor = 10.0 - width;
+        feature.edge = Some(crate::project::EdgeShape {
+            side: Side::Inside,
+            width,
+            angle: Some(45.0),
+            radius: None,
+        });
+        p.design.as_mut().unwrap().regions.push(rim);
+        p.steps = steps;
+        p.validate().unwrap();
+        p
+    }
+
+    /// A chamfer of the rim tied to the model, its width typed `typed`.
+    fn rim_chamfer(typed: Option<f64>) -> Step {
+        Step {
+            region_ids: vec![22],
+            from_model: Some(FromModel {
+                widths: typed.map(|w| [(22, w)].into()).unwrap_or_default(),
+                ..FromModel::default()
+            }),
+            ..step(
+                "rim",
+                Task::Chamfer {
+                    side: Side::Inside,
+                    width: 1.0,
+                    start_depth: 0.0,
+                    tip_clearance: crate::project::DEFAULT_TIP_CLEARANCE,
+                    tool_id: Some("t-v90".into()),
+                },
+            )
+        }
+    }
+
+    /// A bevel typed wider than the part has it is asked for: the check
+    /// against the part takes the band it bevels, down to its slope, as no
+    /// cut into the part, in the step's words, its check and the stock's
+    /// picture alike, and the file says it once, in its notes. The same
+    /// bevel as the part has it at that width is the part's own, and the
+    /// check finds it cut into the part. If this fails, a bevel the user
+    /// typed is told as a fault, or a cut into the part is not.
+    #[test]
+    fn a_bevel_typed_wider_than_the_parts_is_asked_for_and_no_cut_into_it() {
+        let steps = || vec![tied_pocket("pocket", 20, 0.0)];
+        let mut typed = steps();
+        typed.push(rim_chamfer(Some(1.5)));
+        let t = timeline_with(&on_block_with_a_rim(0.5, typed), &mut Cache::default(), Some(&maps_of(&on_block(vec![]), &[(1, plate_with_pocket())]))).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert!(cut_into_said(went).is_empty(), "{:?}", went.warnings);
+        assert_eq!(went.against[0].cut_into, None);
+        assert_eq!(t.models[0].end.cut_into, None);
+        assert_eq!(t.models[0].tied, None);
+        let notes = match went.part.as_deref() {
+            Some(Ok(built)) => built.notes.clone(),
+            other => panic!("{other:?}"),
+        };
+        let said: Vec<&String> = notes.iter().filter(|n| n.contains("bevelled wider than the part has it")).collect();
+        assert_eq!(said.len(), 1, "{notes:?}");
+        // In the picture: the rim's band is no cut. 0.5 mm in from the rim at
+        // X 15, the bevel is 1 mm deep.
+        let after = t.snapshots.last().unwrap();
+        let (ix, iy) = ((14.5 / t.cell) as usize, (20.0 / t.cell) as usize);
+        let k = iy * t.nx + ix;
+        assert_eq!(after.against_kinds[k] & (against::THIN_TIED | against::THIN_DRAWN), 0, "{}", after.against[k]);
+        // Not typed: the same bevel, the part's rim sharp, is a cut into it.
+        let mut own = steps();
+        own.push(rim_chamfer(None));
+        let t = timeline_with(&on_block_with_a_rim(1.5, own), &mut Cache::default(), Some(&maps_of(&on_block(vec![]), &[(1, plate_with_pocket())]))).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        let cut = went.against[0].cut_into.expect("the bevel cut into the sharp rim");
+        assert!(cut.most > 1.0, "{cut:?}");
+        assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
+    }
+
+    /// The block's outer edge as a shape (23): the material inside it, a
+    /// bevel `width` wide at `angle` off upright, as the part has it (the
+    /// block's edge is sharp); and a V-bit of 60 degrees.
+    fn with_the_outer_edge(p: &mut Project, width: f64, angle: f64) {
+        let mut edge = pocket_shape(23, 0.0);
+        edge.outer = vec![[5.0, 5.0], [45.0, 5.0], [45.0, 35.0], [5.0, 35.0]];
+        let feature = edge.feature.as_mut().unwrap();
+        feature.key = "edge@23".into();
+        feature.kind = FeatureKind::Edge;
+        feature.floor = 10.0 - width / angle.to_radians().tan();
+        feature.edge = Some(crate::project::EdgeShape { side: Side::Outside, width, angle: Some(angle), radius: None });
+        p.design.as_mut().unwrap().regions.push(edge);
+        let v90 = p.tools.iter().find(|t| t.id == "t-v90").unwrap().clone();
+        p.tools.push(crate::tools::Tool { id: "t-v60".into(), tip_angle: Some(60.0), ..v90 });
+        p.validate().unwrap();
+    }
+
+    /// A chamfer of these edges tied to the model, with these widths typed.
+    fn edges_chamfer(shapes: Vec<u32>, widths: &[(u32, f64)], tool: &str) -> Step {
+        let mut chamfer = rim_chamfer(None);
+        chamfer.id = "edges".into();
+        chamfer.region_ids = shapes;
+        chamfer.from_model.as_mut().unwrap().widths = widths.iter().copied().collect();
+        if let Task::Chamfer { tool_id, side, .. } = &mut chamfer.task {
+            *tool_id = Some(tool.into());
+            *side = Side::Outside;
+        }
+        chamfer
+    }
+
+    /// A bevel on the material's side of an outer edge, at 30 degrees off
+    /// upright, is asked for as one round a pocket at 45 is: typed wider
+    /// than the part's, no cut into it; the same as the part's own on its
+    /// sharp edge, a cut as deep as its foot. If this fails, the band of an
+    /// outside edge, or of a slope other than 45 degrees, is taken on the
+    /// wrong side or at the wrong depth.
+    #[test]
+    fn a_bevel_outside_at_another_slope_is_asked_for_as_typed() {
+        let mut p = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0)]);
+        with_the_outer_edge(&mut p, 0.5, 30.0);
+        p.steps.push(edges_chamfer(vec![23], &[(23, 1.5)], "t-v60"));
+        let t = timeline_with(&p, &mut Cache::default(), Some(&block_maps())).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "{:?}", went.warnings);
+        assert!(cut_into_said(went).is_empty(), "{:?}", went.warnings);
+        // As wide as the part's own: the sharp edge bevelled, 1.5 / tan 30° deep at the foot.
+        let mut own = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0)]);
+        with_the_outer_edge(&mut own, 1.5, 30.0);
+        own.steps.push(edges_chamfer(vec![23], &[], "t-v60"));
+        let t = timeline_with(&own, &mut Cache::default(), Some(&block_maps())).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        let cut = went.against[0].cut_into.expect("the sharp edge cut into");
+        assert!((cut.most - 1.5 / 30f64.to_radians().tan()).abs() < 0.3, "{cut:?}");
+        assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
+    }
+
+    /// Two edges in one chamfer, one typed wider than the part's and one
+    /// as the part has it: the first's band is asked for, the second's cut
+    /// into the sharp edge is still one. If this fails, one edge's width
+    /// typed hides what another edge of the step cuts into the part.
+    #[test]
+    fn of_two_edges_only_the_one_typed_wider_is_asked_for() {
+        let mut p = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0)]);
+        with_the_outer_edge(&mut p, 1.0, 45.0);
+        p.steps.push(edges_chamfer(vec![22, 23], &[(22, 1.5)], "t-v90"));
+        let t = timeline_with(&p, &mut Cache::default(), Some(&block_maps())).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        let cut = went.against[0].cut_into.expect("the outer edge cut into");
+        assert!((cut.most - 1.0).abs() < 0.2, "{cut:?}");
+        // On the outer edge, not round the pocket's rim.
+        let on_rim = (13.5..=36.5).contains(&cut.at[0]) && (11.5..=28.5).contains(&cut.at[1]);
+        assert!(!on_rim, "{cut:?}");
+        assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
+        // In the picture: the rim's band no cut, the outer edge's a cut.
+        let after = t.snapshots.last().unwrap();
+        let kind = |x: f64, y: f64| after.against_kinds[((y / t.cell) as usize) * t.nx + (x / t.cell) as usize];
+        assert_eq!(kind(14.5, 20.0) & (against::THIN_TIED | against::THIN_DRAWN), 0);
+        assert_ne!(kind(5.3, 20.0) & against::THIN_TIED, 0);
+    }
+
+    /// The block's map alone, for the list of `p`.
+    fn block_maps() -> Maps {
+        maps_of(&on_block(vec![]), &[(1, plate_with_pocket())])
+    }
+
+    /// A chamfer that cannot be made cuts nothing and asks nothing: a later
+    /// step that bevels the part's sharp rim is a cut into it. If this
+    /// fails, a chamfer refused for its bit still hides what later steps cut
+    /// into its band.
+    #[test]
+    fn a_chamfer_that_could_not_be_made_asks_nothing() {
+        let mut refused = rim_chamfer(Some(2.5));
+        refused.id = "refused".into();
+        if let Task::Chamfer { tool_id, .. } = &mut refused.task {
+            *tool_id = Some("t-v60".into());
+        }
+        let mut p = on_block_with_a_rim(1.5, vec![tied_pocket("pocket", 20, 0.0), refused, rim_chamfer(None)]);
+        let v90 = p.tools.iter().find(|t| t.id == "t-v90").unwrap().clone();
+        p.tools.push(crate::tools::Tool { id: "t-v60".into(), tip_angle: Some(60.0), ..v90 });
+        let t = timeline_with(&p, &mut Cache::default(), Some(&block_maps())).unwrap();
+        assert!(!t.steps[1].errors.is_empty(), "the 60° bit is refused");
+        let went = &t.steps[2];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        let cut = went.against[0].cut_into.expect("the part's own bevel cut into the sharp rim");
+        assert!((cut.most - 1.5).abs() < 0.2, "{cut:?}");
+        assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
+    }
+
+    /// What a bevel asks is asked of its own part only: another part
+    /// standing in its band is cut into, and said so. If this fails, a part
+    /// beside a bevel typed wide is cut into with no word.
+    #[test]
+    fn a_bevel_asks_nothing_of_another_part_in_its_band() {
+        let mut p = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(Some(2.5))]);
+        // A pin 2 by 4 as high as the stock, beside the rim at X 15, in the band.
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [2.0, 4.0, 10.0],
+            ..part(2, "pin.step", [13.0, 18.0])
+        });
+        p.validate().unwrap();
+        let maps = maps_of(&p, &[(1, plate_with_pocket()), (2, plain_plate(2.0, 4.0, 10.0))]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "the block's band is asked");
+        let cut = went.against[1].cut_into.expect("the pin is cut into");
+        assert!(cut.most > 1.5, "{cut:?}");
+        let said = cut_into_said(went);
+        assert_eq!(said.len(), 1, "{:?}", went.warnings);
+        assert!(said[0].starts_with("Cuts into the part \"pin.step\""), "{}", said[0]);
+    }
+
+    /// A bevel is asked only where the part stands no higher than the
+    /// bevel's top: where its face stands above, a wall of it, the bevel is
+    /// a cut into it, as deep as it goes. If this fails, a wall of the part
+    /// in the band of a bevel typed wide is cut with no word.
+    #[test]
+    fn a_bevel_asks_nothing_of_a_wall_of_its_part_above_its_top() {
+        let mut p = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(Some(1.5))]);
+        // The rim's edge 1 below the block's top: the face around it a wall.
+        let design = p.design.as_mut().unwrap();
+        let rim = design.regions.iter_mut().find(|r| r.id == 22).unwrap().feature.as_mut().unwrap();
+        (rim.top, rim.floor) = (Some(9.0), 8.5);
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&block_maps())).unwrap();
+        let went = &t.steps[1];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        let cut = went.against[0].cut_into.expect("the wall cut into");
+        // At the foot, 1 + 1.5 deep.
+        assert!(cut.most > 2.0, "{cut:?}");
+        assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
+    }
+
+    /// What a bevel asks holds for later steps no lower than it cut: a later
+    /// step cutting the band as deep stays silent, one cutting it deeper is
+    /// a cut into the part. If this fails, a later step cuts below the
+    /// bevel with no word, or one that goes no deeper is told as a fault.
+    #[test]
+    fn a_later_step_in_the_band_is_a_cut_only_below_what_the_bevel_cut() {
+        let drawn = |id: &str, width: f64| {
+            let mut again = rim_chamfer(None);
+            again.id = id.into();
+            again.from_model = None;
+            if let Task::Chamfer { width: w, .. } = &mut again.task {
+                *w = width;
+            }
+            again
+        };
+        for (width, deeper) in [(1.5, false), (2.0, true)] {
+            let p = on_block_with_a_rim(0.5, vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(Some(1.5)), drawn("later", width)]);
+            let t = timeline_with(&p, &mut Cache::default(), Some(&block_maps())).unwrap();
+            assert_eq!(t.steps[1].against[0].cut_into, None, "{width}");
+            let later = &t.steps[2];
+            assert!(later.errors.is_empty(), "{:?}", later.errors);
+            assert_eq!(later.against[0].cut_into.is_some(), deeper, "{width}: {:?}", later.against[0]);
+        }
+    }
+
+    /// The list kept from last time is taken through again when the part's
+    /// own bevel width changes under a width typed: what the step asks
+    /// follows the part, as from a fresh start. If this fails, a bevel no
+    /// longer wider than the part's is still taken as asked for.
+    #[test]
+    fn a_bevel_asked_follows_the_parts_width_when_the_list_is_kept() {
+        let steps = vec![tied_pocket("pocket", 20, 0.0), rim_chamfer(Some(1.5))];
+        let maps = block_maps();
+        let mut cache = Cache::default();
+        let t = timeline_with(&on_block_with_a_rim(0.5, steps.clone()), &mut cache, Some(&maps)).unwrap();
+        assert_eq!(t.steps[1].against[0].cut_into, None);
+        // The part's own as wide as typed: the part's, and its sharp rim cut into.
+        let p = on_block_with_a_rim(1.5, steps);
+        let again = timeline_with(&p, &mut cache, Some(&maps)).unwrap();
+        assert!(again.steps[1].against[0].cut_into.is_some(), "{:?}", again.steps[1].against);
+        assert_eq!(again, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap());
+    }
+
     #[test]
     fn a_drawn_step_that_cuts_into_the_part_is_carried_as_drawn_and_is_no_warning() {
         // The test board's rectangle, from (5, 5) to (35, 25), over the block's top.
@@ -3876,6 +4222,29 @@ mod tests {
         assert!(said[0].starts_with("Cuts into the part \"pin.step\": up to 2 mm deep"), "{}", said[0]);
         assert_eq!(t.models[1].tied.as_ref().unwrap().step_id, "tied");
         assert_eq!(t.models[0].tied, None);
+    }
+
+    /// A depth typed deeper than the part's is said with the cut into each
+    /// part it cuts into, the second as the first. If this fails, the
+    /// second part's warning does not say the depth was typed.
+    #[test]
+    fn a_depth_typed_deeper_is_said_with_each_part_cut_into() {
+        let mut deep = tied_pocket("deep", 20, 0.0);
+        deep.from_model.as_mut().unwrap().depths = [(20, 5.0)].into();
+        let mut p = on_block(vec![deep]);
+        // A small part 8 high in the block's pocket: its top 2 below the surface.
+        p.design.as_mut().unwrap().models.push(PlacedModel {
+            size: [4.0, 4.0, 8.0],
+            ..part(2, "pin.step", [22.0, 18.0])
+        });
+        p.validate().unwrap();
+        let maps = maps_of(&p, &[(1, plate_with_pocket()), (2, plain_plate(4.0, 4.0, 8.0))]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+        let said = cut_into_said(&t.steps[0]);
+        assert_eq!(said.len(), 2, "{:?}", t.steps[0].warnings);
+        for said in said {
+            assert!(said.contains("a depth typed deeper than the part has it: cut as typed."), "{said}");
+        }
     }
 
     #[test]
@@ -5134,7 +5503,7 @@ mod tests {
         println!("what a step cut into it: {:?}, {cut:?}", start.elapsed());
         let stride = grid.nx.max(grid.ny).div_ceil(DISPLAY_CELLS);
         let start = std::time::Instant::now();
-        let (worst, kinds) = against::thinned(&stock, &[&map], &[], 0.05, stride);
+        let (worst, kinds) = against::thinned(&stock, &[&map], &[], &[], 0.05, stride);
         println!("thinned: {:?}, {} cells", start.elapsed(), worst.len());
         let heights = worst.len() * (4 + 1 + 4 + 4);
         let difference = worst.len() * 4 + kinds.len();

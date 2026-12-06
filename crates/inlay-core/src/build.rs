@@ -2031,6 +2031,14 @@ struct ModelHole {
 /// full width. An end mill leaves a flat floor where the hole's full width
 /// ends. A flat-bottomed hole is plunged to its floor, by an end mill flat
 /// and by a drill with its point, which then ends at the floor.
+///
+/// A depth typed for a hole ([`crate::project::FromModel::depths`]) is where
+/// it ends in place of the part's, with nothing left above it: of a hole
+/// ending in a point, where the point ends, the whole hole moved with it; of
+/// a flat hole, its floor; of a hole right through, where its full width
+/// ends, the point below it. At or past the stock's thickness any hole goes
+/// right through to the depth typed, its full width there and the point past
+/// it.
 fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Option<&str>) -> Option<Cut> {
     use crate::heights::{capital, shapes_named};
     use crate::project::HoleEnd;
@@ -2075,15 +2083,32 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
         };
         let n = s.shape;
         let start = s.cut.start;
+        // A depth typed: where the hole ends in place of the part's.
+        let typed = s.cut.part.as_ref().and(s.cut.depth);
+        let leave = if typed.is_some() { 0.0 } else { leave };
         // Where the model has the hole full width down to, less what is
-        // left above its floor.
-        let full = thickness - s.feature.floor - leave;
+        // left above its floor; with a depth typed, the hole as the part has
+        // it moved to end there.
+        // Typed at or past the stock's thickness, any hole is right through:
+        // its full width to the depth typed.
+        let full = match (typed, hole.end, hole.tip) {
+            (Some(depth), _, _) if s.cut.through => depth,
+            (Some(depth), HoleEnd::Point, Some(tip)) => depth - (s.feature.floor - tip),
+            (Some(depth), _, _) => depth,
+            (None, ..) => thickness - s.feature.floor - leave,
+        };
+        // A point typed to end less than its length below where the hole
+        // starts: the hole's full width is not reached in the stock.
+        let reached = full > start + 0.005;
         let short_of = if leave > 0.0 {
             format!("{} mm above", num(leave))
         } else {
             "at".to_string()
         };
         let (bottom, through) = match hole.end {
+            // Typed at or past the stock's thickness: right through, the full
+            // width to the depth typed and the point past it.
+            _ if typed.is_some() && s.cut.through => (upwards(full + point), true),
             HoleEnd::Through if s.cut.through => (upwards(thickness + setup.through_cut + point), true),
             // Through a part lifted off the stock's bottom: full width down
             // to the part's bottom, the point on below it.
@@ -2104,7 +2129,10 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
                 (full, false)
             }
             HoleEnd::Point => {
-                let tip = hole.tip.map(|tip| thickness - tip - leave);
+                let tip = match typed {
+                    Some(depth) => hole.tip.map(|_| depth),
+                    None => hole.tip.map(|tip| thickness - tip - leave),
+                };
                 if tip.is_some_and(on_the_bottom) || on_the_bottom(full) {
                     ctx.errors.push(format!(
                         "Shape {n} ends in a point on the stock's bottom: drilled to it, the tool would cut through the stock there. Leave material above the floors, or make the stock thicker."
@@ -2129,10 +2157,10 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
                             format!(
                                 "\"{}\" leaves a flat floor in shape {n} where its full width ends, {} mm deep: the point below it is not cut.",
                                 tool.name,
-                                cents(full)
+                                cents(full.max(start))
                             ),
                         ));
-                        (full, false)
+                        (full.max(start), false)
                     }
                     Some(tip) => {
                         // How steep the hole's point is: from its angle, or
@@ -2181,7 +2209,13 @@ fn drill_tied(ctx: &mut Context, shapes: &[TiedShape], pause: u32, tool_id: Opti
                             };
                             let higher = full - (bottom - point);
                             let as_wide = (tool.diameter - hole.diameter).abs() <= HOLE_SIZE_TOLERANCE;
-                            if as_wide && higher > 0.005 {
+                            if !reached {
+                                text.push_str(&format!(
+                                    " Its full width is not reached: the point is typed to end {} mm deep, less than its own length, {} mm, below where the hole starts.",
+                                    cents(tip),
+                                    cents(tip - full)
+                                ));
+                            } else if as_wide && higher > 0.005 {
                                 text.push_str(&format!(
                                     " The point of \"{}\" is sharper than the hole's, so its full width ends {} mm higher than the hole's.",
                                     tool.name,
@@ -2714,7 +2748,7 @@ fn tip_runs(runs: &[(u32, Side, f64, f64)]) -> String {
 }
 
 /// A chamfer tied to the model: each edge shaped from its own top, as wide
-/// as the model has it and on its own side, with the step's V-bit or
+/// as the model has it, or as the width typed for it, and on its own side, with the step's V-bit or
 /// corner-rounding bit, which must be the edge's: a V-bit of the bevel's
 /// angle, a corner-rounding bit of the rounding's radius. The passes are
 /// planned once for each width. Nothing is left above a floor: the edge is
@@ -2755,7 +2789,8 @@ fn chamfer_tied(
         let Some(edge) = s.feature.edge else {
             continue;
         };
-        let width = num(edge.width);
+        // As wide as it is cut: the part's, or the width typed.
+        let width = num(plan_width(s));
         let refused = match (rounding, edge.angle, edge.radius) {
             (false, Some(angle), _) if (angle - half).abs() > 0.5 => Some(format!(
                 "Shape {n} is a bevel of {}° off upright, {width} mm wide, and \"{}\" cuts one of {}°: choose a V-bit of {}°.",
@@ -3089,6 +3124,7 @@ fn chamfer_tied(
         // What a round bit leaves of the edge in the corners it cannot
         // reach into.
         if let Some(edge) = s.feature.edge {
+            let edge = crate::project::EdgeShape { width: plan_width(s), ..edge };
             let (area, most) = left_in_corners(&s.region, side, &edge, &tracks, |rho| bit_lift(&shape_of_bit, rho));
             if area > SLIVER_AREA {
                 ctx.warnings.push(format!(
@@ -3192,6 +3228,10 @@ fn chamfer_tied(
             ));
         }
     }
+    // Edges typed wider than the part has them: said once, and taken by the
+    // check against the part as asked for.
+    ctx.notes.extend(crate::asked::wider_said(project, ctx.step));
+    ctx.notes.extend(crate::asked::narrower_said(project, ctx.step));
     // Beside each edge, room for the whole bit on its last track, down to
     // its tip; and over the shape, where its material begins below the surface:
     // on the material's side as far as the bevel and the bit's body over it
@@ -3225,7 +3265,8 @@ fn chamfer_tied(
     })
 }
 
-/// How wide a tied chamfer's edge is.
+/// How wide a tied chamfer's edge is cut: the width typed for it, which the
+/// shape's cut carries, or the part's.
 fn plan_width(s: &TiedShape) -> f64 {
     s.cut.width.or(s.feature.edge.map(|e| e.width)).unwrap_or(0.0)
 }
@@ -7484,6 +7525,21 @@ pub fn chamfer_plan(project: &Project, step_id: &str) -> Option<Result<EdgePlan,
         None => row.clone(),
     };
     Some(edge_plan(bit, &cutting, *width, *tip_clearance))
+}
+
+/// How wide a bevel each tool cuts from one track, its tip `tip_clearance`
+/// clear of the edge, mm, as a chamfer judges it
+/// ([`chamfer::one_track_width`]): None for a tool that is no V-bit. What the
+/// page asks to name a V-bit of the owner's tool list, which the core does
+/// not see (`withOneTrackBit` in web/src/model/edgeBits.ts).
+pub fn one_track_widths(tools: &[Tool], tip_clearance: f64) -> Vec<Option<f64>> {
+    tools
+        .iter()
+        .map(|tool| match tool.kind {
+            ToolKind::VBit => edge_bit(tool).map(|bit| chamfer::one_track_width(&bit, tip_clearance)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A V-bit the project carries with the same angle that would cut a bevel
@@ -17114,6 +17170,98 @@ pub(crate) mod tests {
         assert!(!built.warnings.iter().any(|w| w.contains("leaves a point")));
     }
 
+    /// A depth typed for a hole of a drilling ends it there, with nothing
+    /// left above it: a hole ending in a point is moved whole, its point to
+    /// the depth typed, as its row says it; a flat one has its floor there; a
+    /// hole right through has its full width end there, the point below it;
+    /// and typed at or past the stock's thickness, any goes right through. If
+    /// this fails, a hole is not drilled to the depth the user typed.
+    #[test]
+    fn a_depth_typed_for_a_hole_is_drilled_to() {
+        let point = drill_point_3();
+        let low_of = |p: &Project, at: [f64; 2]| cut_over(&build(p, "d", Part::Pocket).unwrap(), at, 1e-6).0;
+        // The point, 6.901 deep as the part has it, typed 7.4: the drill's
+        // tip there, nothing left above it.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        tie_of(&mut p, "d").leave = 0.3;
+        tie_of(&mut p, "d").depths = [(14, 7.4)].into();
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!((cut_over(&built, [35.0, 12.0], 1e-6).0 + 7.4).abs() < 1e-3);
+        assert!(built.notes.contains(&"Shape 14 is drilled to its point, 7.4 mm deep.".to_string()), "{:?}", built.notes);
+        assert_eq!(built.stock.through, 0.0);
+        // The point typed 2.5 deep, less than its 0.901 below the hole's
+        // start at 2: drilled to it, and no full width said to be reached.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        tie_of(&mut p, "d").depths = [(14, 2.5)].into();
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!((cut_over(&built, [35.0, 12.0], 1e-6).0 + 2.5).abs() < 1e-3);
+        let said: Vec<&String> = built.notes.iter().filter(|n| n.starts_with("Shape 14 ")).collect();
+        assert_eq!(
+            said,
+            ["Shape 14 is drilled to its point, 2.5 mm deep. Its full width is not reached: the point is typed to end 2.5 mm deep, less than its own length, 0.9 mm, below where the hole starts."],
+            "{:?}",
+            built.notes
+        );
+        assert!(!built.notes.iter().any(|n| n.contains("full width ends")), "{:?}", built.notes);
+        // An end mill there: its floor would be where the full width ends,
+        // above the start: refused, with no depth above the stock said.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-endmill")]);
+        tie_of(&mut p, "d").depths = [(14, 2.5)].into();
+        let errors = build(&p, "d", Part::Pocket).unwrap_err();
+        assert!(errors.iter().any(|e| e.starts_with("Shape 14 starts 2 mm deep, and the end mill would go only 2 mm deep in it.")), "{errors:?}");
+        // A flat floor, 4 deep, typed 5.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![30], "t-drill")]);
+        tie_of(&mut p, "d").depths = [(30, 5.0)].into();
+        assert!((low_of(&p, [25.0, 18.0]) + 5.0).abs() < 1e-6);
+        // A hole right through typed short: its full width to 6, the point below.
+        let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![12], "t-drill")]);
+        tie_of(&mut p, "d").depths = [(12, 6.0)].into();
+        let built = build(&p, "d", Part::Pocket).unwrap();
+        assert!((cut_over(&built, [15.0, 12.0], 1e-6).0 + 6.0 + point).abs() < 1e-3);
+        assert_eq!(built.stock.through, 0.0);
+        // Typed past the bottom of the stock, 8 thick: right through to 9,
+        // the point past it; the hole ending in a point too.
+        for (shape, at) in [(12, [15.0, 12.0]), (14, [35.0, 12.0]), (30, [25.0, 18.0])] {
+            let mut p = with_holes_and_edges(vec![tied_drilling("d", vec![shape], "t-drill")]);
+            tie_of(&mut p, "d").depths = [(shape, 9.0)].into();
+            let built = build(&p, "d", Part::Pocket).unwrap();
+            assert!((cut_over(&built, at, 1e-6).0 + 9.0 + point).abs() < 1e-3, "{shape}");
+            assert!((built.stock.through - (1.0 + point)).abs() < 1e-3, "{shape}: {}", built.stock.through);
+        }
+    }
+
+    /// A bevel's width typed for an edge of a chamfer is cut: its passes,
+    /// how deep the tip runs, and the note of a bevel cut in layers follow
+    /// the width typed, as they follow the part's. If this fails, a bevel is
+    /// cut as wide as the part has it whatever the user typed.
+    #[test]
+    fn a_width_typed_for_a_bevel_is_cut_to() {
+        let mut typed = with_holes_and_edges(vec![tied_chamfer("c", vec![33], "t-v90")]);
+        tie_of(&mut typed, "c").widths = [(33, 2.9)].into();
+        let mut own = with_holes_and_edges(vec![tied_chamfer("c", vec![33], "t-v90")]);
+        region_mut(&mut own, 33).feature.as_mut().unwrap().edge.as_mut().unwrap().width = 2.9;
+        let (a, b) = (build(&typed, "c", Part::Pocket).unwrap(), build(&own, "c", Part::Pocket).unwrap());
+        assert_eq!(a.gcode, b.gcode);
+        assert_eq!(a.before, b.before);
+        assert!(a.notes.iter().any(|n| n.contains("so a 2.9 mm bevel is cut in")), "{:?}", a.notes);
+        // Wider than the part's 1.5: said once, as asked for; not of the
+        // part's own.
+        let wider = "Shape 33 is bevelled wider than the part has it, to the width typed: the check against the part takes that as asked for.";
+        assert_eq!(a.notes.iter().filter(|n| *n == wider).count(), 1, "{:?}", a.notes);
+        assert!(!b.notes.iter().any(|n| n.contains("bevelled wider")), "{:?}", b.notes);
+        // Narrower than the part's 1.5: one track, not as deep.
+        tie_of(&mut typed, "c").widths = [(33, 1.0)].into();
+        let narrow = build(&typed, "c", Part::Pocket).unwrap();
+        let wide = build(&with_holes_and_edges(vec![tied_chamfer("c", vec![33], "t-v90")]), "c", Part::Pocket).unwrap();
+        let deepest = |b: &Built| ends(b).iter().map(|q| q[2]).fold(0.0, f64::min);
+        assert!(deepest(&narrow) > deepest(&wide) + 0.4, "{} {}", deepest(&narrow), deepest(&wide));
+        // Said once, as material left; not as asked for.
+        let narrower = "Shape 33 is bevelled narrower than the part has it, to the width typed: material is left there.";
+        assert_eq!(narrow.notes.iter().filter(|n| *n == narrower).count(), 1, "{:?}", narrow.notes);
+        assert!(!narrow.notes.iter().any(|n| n.contains("bevelled wider")), "{:?}", narrow.notes);
+        assert!(!a.notes.iter().chain(&b.notes).chain(&wide.notes).any(|n| n.contains("narrower")), "{:?}", a.notes);
+    }
+
     /// Several holes in one drilling: each from its own start to its own
     /// depth, one tool, nearest first; two shapes on one centre one hole,
     /// the deeper. If this fails, a hole is drilled to another's depth, or
@@ -17467,6 +17615,20 @@ pub(crate) mod tests {
         assert!(high <= -0.5 + 1e-6);
         assert_eq!(built.stock.through, 0.0);
         assert!(!built.before.iter().any(|b| b.contains("spoilboard")));
+        // A depth typed for it, shorter than the part's bottom: its full
+        // width to there, the point below it, still not through the stock.
+        let mut typed = p.clone();
+        tie_of(&mut typed, "d").depths = [(36, 5.0)].into();
+        let built = build(&typed, "d", Part::Pocket).unwrap();
+        let (low, _) = cut_over(&built, [60.0, 30.0], 1e-6);
+        assert!((low + 5.0 + drill_point_3()).abs() < 1e-3, "{low}");
+        assert_eq!(built.stock.through, 0.0);
+        // Typed past the stock's bottom: right through, as typed.
+        tie_of(&mut typed, "d").depths = [(36, 9.0)].into();
+        let built = build(&typed, "d", Part::Pocket).unwrap();
+        let (low, _) = cut_over(&built, [60.0, 30.0], 1e-6);
+        assert!((low + 9.0 + drill_point_3()).abs() < 1e-3, "{low}");
+        assert!((built.stock.through - (1.0 + drill_point_3())).abs() < 1e-3, "{}", built.stock.through);
         // The through hole of the first part, after a pocket of its
         // counterbore that leaves 0.5 mm on its floor: from 4.5 down.
         let mut p = with_holes_and_edges(vec![
@@ -17965,6 +18127,32 @@ pub(crate) mod tests {
             build(&p, "c", Part::Pocket).unwrap_err(),
             ["Shape 33 is too narrow for its bevel, 2.9 mm wide."]
         );
+    }
+
+    /// What the page asks of the tools of the owner's list, which the core
+    /// does not see, to name one that cuts a bevel from one track: the same
+    /// width the chamfer itself judges by. If this fails, the page names a
+    /// bit the core would cut in layers too, or none where one would do.
+    #[test]
+    fn the_page_is_told_how_wide_each_v_bit_bevels_from_one_track() {
+        let p = with_holes_and_edges(vec![]);
+        let tools: Vec<Tool> = ["t-v90", "t-v90-wide", "t-round2", "t-drill"]
+            .iter()
+            .map(|id| p.tools.iter().find(|t| t.id == *id).unwrap().clone())
+            .collect();
+        let widths = one_track_widths(&tools, 0.2);
+        for (tool, width) in tools.iter().zip(&widths) {
+            match edge_bit(tool) {
+                Some(bit @ EdgeBit::V { .. }) => {
+                    assert_eq!(*width, Some(chamfer::one_track_width(&bit, 0.2)), "{}", tool.id)
+                }
+                _ => assert_eq!(*width, None, "{}", tool.id),
+            }
+        }
+        // A wider V-bit bevels wider; more clearance, narrower.
+        assert!(widths[1].unwrap() > widths[0].unwrap());
+        assert!(one_track_widths(&tools, 0.6)[0].unwrap() < widths[0].unwrap());
+        assert_eq!(one_track_widths(&tools[2..], 0.2), [None, None]);
     }
 
     /// A hole through a part lifted less than a drill's point goes through
