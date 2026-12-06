@@ -29,6 +29,42 @@
 //! a ring is a bevel or rounding along part of an edge, which a chamfer does
 //! not cut, and is named.
 //!
+//! **A plain edge** is a sharp one, neither bevelled nor rounded: a level
+//! line where a level face of the part that looks up meets an upright wall
+//! that goes down from it, all the way round a closed ring at one height.
+//! Just under the line is the part and nothing of it is over it; into the
+//! material from it the top goes on level; on its other
+//! side, just under it, is air; and nothing of the part is over the air
+//! there either, so that it is reached from above. The top rim of a round
+//! hole, of a way through, of a pocket, the rim round the top of an island
+//! and the part's outer top edge are plain edges, where they are sharp.
+//! Its shape is the ring itself, filled, of width 0, its top and its foot
+//! the line's height; its side is where the air is: inside the ring, as of
+//! a hole or a pocket, an inside edge; outside it, as of the part's outline
+//! or an island, an outside one.
+//!
+//! The rings are found from the tops of the part's upright triangles: each
+//! level side of one that has the rest of its triangle below it is a piece,
+//! held against the solid a quarter, a half and three quarters along it, a
+//! [`HAIR`] over and under the piece's middle height, [`BESIDE`] and [`FAR`]
+//! into the material: so a piece is level along itself, and the top beside
+//! it over [`FAR`], to about the hair, half a degree, and a piece whose ends
+//! are a few thousandths apart in height already fails. Pieces whose ends
+//! meet, within [`MEET`] across and [`SAME`] in height, are stitched into
+//! rings; a ring is kept where it closes, each of its corners the end of
+//! two pieces and no more, its pieces within [`SAME`] of one height, and
+//! they say its side alike. A rim with a bevel or a rounding is not one:
+//! its wall's top meets no level face; and a ring that would lie on a
+//! bevel's or rounding's foot or top line is dropped, so that no rim is two
+//! shapes. A bevel more than about 84° off upright, all but level, is no
+//! edge but a sloped face (its foot is not told), and its wall's top no
+//! plain edge either, the top beside it not level within half a degree. A rim sharp along part of its length
+//! only, or not level all round, as of a hole across a step between two
+//! levels or of a rebate where it runs out to the side, closes no ring and
+//! is no shape, nor named: nearly every part has some. A wall's foot, a
+//! concave corner, is the bottom of its triangles and never a piece, nor is
+//! an edge that looks down, nor one under something of the part.
+//!
 //! **Not reached from above**: what looks down, above the part's bottom,
 //! and what looks up under something of the part higher, by its area.
 //!
@@ -46,18 +82,29 @@ use crate::toolpath::P3;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
     /// Where the sharp corner was seen from above: the band's outer ring
-    /// filled, for an outside edge, its hole filled for an inside one.
+    /// filled, for an outside edge, its hole filled for an inside one. Of a
+    /// plain edge, its ring filled.
     pub region: Region,
-    /// The height of the part's top it is shaped from, and of its foot.
+    /// The height of the part's top it is shaped from, and of its foot: of
+    /// a plain edge, both the height of its line.
     pub top: f64,
     pub floor: f64,
     pub edge: EdgeShape,
 }
 
+/// Whether an edge is a plain one: sharp, of no width, neither a bevel nor
+/// a rounding.
+pub fn is_plain(edge: &EdgeShape) -> bool {
+    edge.width == 0.0 && edge.angle.is_none() && edge.radius.is_none()
+}
+
 /// What faces tell of a part beyond its holes.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Seen {
+    /// The edges with a bevel or a rounding all round.
     pub edges: Vec<Edge>,
+    /// The plain edges, sharp all round.
+    pub plain: Vec<Edge>,
     /// How much of the part's faces cannot be reached from above, mm².
     pub unreached: f64,
     pub notes: Vec<String>,
@@ -408,11 +455,254 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     if sloped > 0 {
         notes.push(sloped_note(sloped));
     }
+    // Never two shapes for one rim: a plain ring on the line of a bevel's or
+    // a rounding's foot or top is that edge's.
+    let plain = plain_edges(reading)
+        .into_iter()
+        .filter(|p| {
+            !edges.iter().any(|e| {
+                let reach = e.edge.width + SAME;
+                p.top >= e.floor - SAME
+                    && p.top <= e.top + SAME
+                    && p.region.outer.iter().all(|c| e.region.distance_to_boundary(*c) <= reach)
+            })
+        })
+        .collect();
     Seen {
         edges,
+        plain,
         unreached,
         notes,
     }
+}
+
+/// How far from a plain edge's line, up and down, the solid is asked what is
+/// there, mm: a hair, so that a bevel or a rounding that begins at a wall's
+/// top rises past it within [`BESIDE`] of the line.
+const HAIR: f64 = 0.002;
+
+/// How far into the material from a plain edge's line its top is asked to
+/// be level as well, mm: within [`HAIR`] over this is about half a degree,
+/// as level as [`UPRIGHT`] is upright.
+const FAR: f64 = 0.2;
+
+/// The ends of two pieces of a plain edge meet where they lie within this of
+/// each other seen from above, mm, and within [`SAME`] in height.
+const MEET: f64 = 1e-4;
+
+/// A piece of a plain edge: a level side along the top of an upright
+/// triangle, held against the solid, at its height, with the way to the air
+/// beside it seen from above.
+struct Piece {
+    from: Point,
+    to: Point,
+    z: f64,
+    air: Point,
+}
+
+/// The plain edges of a part read by `reading`: see the module's words.
+fn plain_edges(reading: &Reading) -> Vec<Edge> {
+    let solid = reading.solid();
+    let sin = UPRIGHT.sin();
+    let d = BESIDE;
+    let mut pieces: Vec<Piece> = Vec::new();
+    for t in reading.part {
+        let n = winding(t);
+        let l = norm(n);
+        if l < 1e-12 || n[2].abs() > sin * l {
+            continue;
+        }
+        let h = [n[0], n[1]];
+        let hl = h[0].hypot(h[1]);
+        if hl < 1e-12 {
+            continue;
+        }
+        let h = [h[0] / hl, h[1] / hl];
+        for k in 0..3 {
+            let (a, b, o) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            if (a[2] - b[2]).abs() > SAME || o[2] >= a[2].min(b[2]) - crate::model::LEVEL {
+                continue;
+            }
+            if distance([a[0], a[1]], [b[0], b[1]]) < MEET {
+                continue;
+            }
+            let z = (a[2] + b[2]) / 2.0;
+            let at = |s: f64| [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+            // Which side of the wall the part is, at the middle, a hair
+            // under the line.
+            let m = at(0.5);
+            let side = |p: Point, w: [f64; 2]| solid.holds([p[0] + w[0] * d, p[1] + w[1] * d, z - HAIR]);
+            let into = match (side(m, h), side(m, [-h[0], -h[1]])) {
+                (true, false) => h,
+                (false, true) => [-h[0], -h[1]],
+                _ => continue,
+            };
+            let sharp = [0.25, 0.5, 0.75].iter().all(|&s| {
+                let p = at(s);
+                let r = [p[0] - into[0] * d, p[1] - into[1] * d];
+                // Into the material: the part under the line, its top going
+                // on level, nothing over it.
+                let material = [d, FAR].iter().all(|&far| {
+                    let q = [p[0] + into[0] * far, p[1] + into[1] * far];
+                    solid.holds([q[0], q[1], z - HAIR])
+                        && !solid.holds([q[0], q[1], z + HAIR])
+                        && solid.clear_above([q[0], q[1], z + HAIR])
+                });
+                // Beside it: air under the line, and nothing over it.
+                let air = !solid.holds([r[0], r[1], z - HAIR]) && solid.clear_above([r[0], r[1], z + HAIR]);
+                material && air
+            });
+            if sharp {
+                pieces.push(Piece {
+                    from: [a[0], a[1]],
+                    to: [b[0], b[1]],
+                    z,
+                    air: [-into[0], -into[1]],
+                });
+            }
+        }
+    }
+    rings_of(&pieces)
+}
+
+/// The rings that pieces of plain edges close, each a plain edge: see the
+/// module's words.
+fn rings_of(pieces: &[Piece]) -> Vec<Edge> {
+    // The corners: the pieces' ends, those that meet as one. Seen from above
+    // on a grid of squares as wide as they may be apart, each end is held
+    // against the corners in its own square and those round it.
+    let mut corners: Vec<(Point, f64)> = Vec::new();
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    let square = |p: Point| ((p[0] / MEET).floor() as i64, (p[1] / MEET).floor() as i64);
+    let mut corner_of = |p: Point, z: f64| -> usize {
+        let (i, j) = square(p);
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for &c in grid.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let (q, w) = corners[c];
+                    if distance(p, q) <= MEET && (w - z).abs() <= SAME {
+                        return c;
+                    }
+                }
+            }
+        }
+        corners.push((p, z));
+        grid.entry((i, j)).or_default().push(corners.len() - 1);
+        corners.len() - 1
+    };
+    let ends: Vec<(usize, usize)> = pieces.iter().map(|p| (corner_of(p.from, p.z), corner_of(p.to, p.z))).collect();
+    let mut at: Vec<Vec<usize>> = vec![Vec::new(); corners.len()];
+    for (k, &(a, b)) in ends.iter().enumerate() {
+        if a == b {
+            continue;
+        }
+        at[a].push(k);
+        at[b].push(k);
+    }
+    let mut used = vec![false; pieces.len()];
+    let mut edges = Vec::new();
+    for first in 0..pieces.len() {
+        if used[first] || ends[first].0 == ends[first].1 {
+            continue;
+        }
+        // Along the pieces from the first, from corner to corner, until it
+        // closes or comes to a corner that is not of two pieces.
+        let mut ring: Vec<usize> = vec![first];
+        used[first] = true;
+        let (start, mut corner) = ends[first];
+        let mut closed = false;
+        let mut whole = at[start].len() == 2;
+        loop {
+            if at[corner].len() != 2 {
+                whole = false;
+                break;
+            }
+            if corner == start {
+                closed = true;
+                break;
+            }
+            let next = at[corner].iter().copied().find(|&k| !used[k]);
+            let Some(next) = next else {
+                whole = false;
+                break;
+            };
+            used[next] = true;
+            ring.push(next);
+            corner = if ends[next].0 == corner { ends[next].1 } else { ends[next].0 };
+        }
+        // The rest of a stretch that does not close, so that none of it is
+        // taken for a ring from another of its pieces.
+        if !closed {
+            let mut stack: Vec<usize> = vec![start, corner];
+            while let Some(c) = stack.pop() {
+                for &k in &at[c] {
+                    if !used[k] {
+                        used[k] = true;
+                        stack.push(ends[k].0);
+                        stack.push(ends[k].1);
+                    }
+                }
+            }
+        }
+        if !(closed && whole) || ring.len() < 3 {
+            continue;
+        }
+        // The corners in order round the ring, and each piece's way along it.
+        let mut points: Vec<Point> = Vec::with_capacity(ring.len());
+        let mut along: Vec<bool> = Vec::with_capacity(ring.len());
+        let mut c = start;
+        for &k in &ring {
+            points.push(corners[c].0);
+            let forward = ends[k].0 == c;
+            along.push(forward);
+            c = if forward { ends[k].1 } else { ends[k].0 };
+        }
+        let heights: Vec<f64> = ring.iter().map(|&k| pieces[k].z).collect();
+        let (low, high) = heights.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), z| (l.min(*z), h.max(*z)));
+        if high - low > SAME {
+            continue;
+        }
+        let area = crate::geom::ring_area(&points);
+        if area.abs() < crate::model::FLOOR_AREA {
+            continue;
+        }
+        // Each piece's air, outside the ring or inside it: of a ring round
+        // counter-clockwise, outside is to the right of the way along it.
+        let turn = area.signum();
+        let (mut outside, mut inside) = (0usize, 0usize);
+        for (i, &k) in ring.iter().enumerate() {
+            let p = &pieces[k];
+            let (a, b) = if along[i] { (p.from, p.to) } else { (p.to, p.from) };
+            let right = [(b[1] - a[1]) * turn, -(b[0] - a[0]) * turn];
+            if dot([right[0], right[1], 0.0], [p.air[0], p.air[1], 0.0]) > 0.0 {
+                outside += 1;
+            } else {
+                inside += 1;
+            }
+        }
+        let side = match (outside, inside) {
+            (_, 0) => Side::Outside,
+            (0, _) => Side::Inside,
+            _ => continue,
+        };
+        if turn < 0.0 {
+            points.reverse();
+        }
+        // The line's height as the file has it, to a millionth.
+        let z = (heights.iter().sum::<f64>() / heights.len() as f64 * 1e6).round() / 1e6;
+        edges.push(Edge {
+            region: Region::new(points),
+            top: z,
+            floor: z,
+            edge: EdgeShape {
+                side,
+                width: 0.0,
+                angle: None,
+                radius: None,
+            },
+        });
+    }
+    edges
 }
 
 /// Whether a face's triangles, wound as they are, look out of the part (1)
@@ -707,8 +997,20 @@ mod tests {
         m
     }
 
+    /// Whether a shape is an edge with a bevel or a rounding: the chamfers
+    /// these tests build cut those, and a plain edge is not cut yet.
+    fn shaped(f: &Found) -> bool {
+        f.feature.kind == FeatureKind::Edge && f.feature.edge.is_some_and(|e| !is_plain(&e))
+    }
+
+    /// The edges with a bevel or a rounding among a part's shapes.
     fn edges_of(found: &[Found]) -> Vec<&Found> {
-        found.iter().filter(|f| f.feature.kind == FeatureKind::Edge).collect()
+        found.iter().filter(|f| shaped(f)).collect()
+    }
+
+    /// The plain edges among a part's shapes.
+    fn plain_of(found: &[Found]) -> Vec<&Found> {
+        found.iter().filter(|f| f.feature.edge.is_some_and(|e| is_plain(&e))).collect()
     }
 
     fn area(ring: &[Point]) -> f64 {
@@ -725,6 +1027,8 @@ mod tests {
         assert_eq!(found.notes, Vec::<String>::new());
         let edges = edges_of(&found.shapes);
         assert_eq!(edges.len(), 1, "{:?}", found.shapes);
+        // Bevelled all round: no plain edge, at its top nor at its walls'.
+        assert!(plain_of(&found.shapes).is_empty(), "{:?}", plain_of(&found.shapes));
         let (edge, shape) = (edges[0], edges[0].feature.edge.unwrap());
         assert_eq!(shape.side, Side::Outside);
         assert!((shape.width - 1.5).abs() < 1e-9 && (shape.angle.unwrap() - 45.0).abs() < 1e-6, "{shape:?}");
@@ -1193,7 +1497,7 @@ mod tests {
         let mut edge_id = 0;
         for (i, f) in found.shapes.iter().enumerate() {
             let id = 100 + i as u32;
-            if f.feature.kind == FeatureKind::Edge {
+            if shaped(f) {
                 edge_id = id;
             }
             design.regions.push(crate::project::DesignRegion {
@@ -1457,7 +1761,7 @@ mod tests {
             shapes.push((id, f.clone()));
         }
         let mut step = project.steps.iter().find(|s| s.id == "m-chamfer").unwrap().clone();
-        step.region_ids = shapes.iter().filter(|(_, f)| f.feature.kind == FeatureKind::Edge).map(|(id, _)| *id).collect();
+        step.region_ids = shapes.iter().filter(|(_, f)| shaped(f)).map(|(id, _)| *id).collect();
         assert!(!step.region_ids.is_empty(), "{:?}", found.notes);
         if let crate::project::Task::Chamfer { tool_id, .. } = &mut step.task {
             *tool_id = Some(bit.id.clone());
@@ -1569,7 +1873,7 @@ mod tests {
             let part = stepped(inset);
             let (_, shapes, built) = chamfered(&part, 15.0, bit.clone());
             let built = built.unwrap_or_else(|e| panic!("{inset}: {e:?}"));
-            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| f.feature.kind == FeatureKind::Edge).collect();
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
             let (gouge, off) = carved(&part, &built, &bit, 15.0, &edges);
             assert!(gouge < 0.02, "{inset}: {gouge}");
             assert!(off < 0.05, "{inset}: {off}");
@@ -1588,7 +1892,7 @@ mod tests {
             let bit = rounder(2.0, tip);
             let (_, shapes, built) = chamfered(&part, 10.0, bit.clone());
             let built = built.unwrap_or_else(|e| panic!("{tip:?}: {e:?}"));
-            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| f.feature.kind == FeatureKind::Edge).collect();
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
             let (gouge, off) = carved(&part, &built, &bit, 10.0, &edges);
             assert!(gouge < 0.03, "{tip:?}: {gouge}");
             assert!(off < 0.05, "{tip:?}: {off}");
@@ -1666,7 +1970,7 @@ mod tests {
             let bit = rounder(1.0, tip);
             let (_, shapes, built) = chamfered(&boss, 10.0, bit.clone());
             let built = built.unwrap_or_else(|e| panic!("{tip:?}: {e:?}"));
-            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| f.feature.kind == FeatureKind::Edge).collect();
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
             assert_eq!(edges.len(), 1);
             let (gouge, off) = carved(&boss, &built, &bit, 10.0, &edges);
             assert!(gouge < 0.03 && off < 0.05, "{tip:?}: {gouge} {off}");
@@ -1675,7 +1979,7 @@ mod tests {
             let bit = rounder(1.5, tip);
             let (_, shapes, built) = chamfered(&mouth, 10.0, bit.clone());
             let built = built.unwrap_or_else(|e| panic!("{tip:?}: {e:?}"));
-            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| f.feature.kind == FeatureKind::Edge).collect();
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
             assert_eq!((edges.len(), edges[0].feature.edge.unwrap().side), (1, Side::Inside));
             let (gouge, off) = carved(&mouth, &built, &bit, 10.0, &edges);
             assert!(gouge < 0.03 && off < 0.05, "{tip:?}: {gouge} {off}");
@@ -1747,7 +2051,7 @@ mod tests {
         let bit = vee(90.0, 12.0);
         let (_, shapes, built) = chamfered(&m, 10.0, bit.clone());
         let built = built.unwrap();
-        let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| f.feature.kind == FeatureKind::Edge).collect();
+        let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
         let (gouge, _) = carved(&m, &built, &bit, 10.0, &edges);
         assert!(gouge < 0.02, "{gouge}");
     }
@@ -1863,9 +2167,10 @@ mod tests {
     /// A block with a bevel round its top and a pocket with a bevel round
     /// its mouth, their feet at one height, as `features_with` writes them:
     /// one key, the second with its number. The block's bevel taken off in
-    /// the file: the pocket's bevel is the pocket's, and the block's is
-    /// lost, whatever the numbers of their keys. If this fails, the step
-    /// that shaped the block's outside shapes the pocket's mouth.
+    /// the file: the pocket's bevel is the pocket's, and the block's is the
+    /// block's top edge, now sharp, a plain edge on its rim, whatever the
+    /// numbers of their keys. If this fails, the step that shaped the
+    /// block's outside shapes the pocket's mouth.
     #[test]
     fn keys_numbered_in_their_order_are_not_trusted() {
         let both = |outside: bool| {
@@ -1893,7 +2198,7 @@ mod tests {
         let edges = |s: &[Found]| -> Vec<(usize, Side, String)> {
             s.iter()
                 .enumerate()
-                .filter(|(_, f)| f.feature.kind == FeatureKind::Edge)
+                .filter(|(_, f)| shaped(f))
                 .map(|(i, f)| (i, f.feature.edge.unwrap().side, f.feature.key.clone()))
                 .collect()
         };
@@ -1901,11 +2206,724 @@ mod tests {
         assert_eq!(old_edges.len(), 2);
         assert!(old_edges.iter().any(|(_, _, k)| k.ends_with("#2")), "{old_edges:?}");
         assert_eq!(new_edges.len(), 1);
+        // The block's top edge, sharp in the new file: a plain edge on the
+        // rim the bevel was cut into.
+        let sharp = now.iter().position(|f| f.feature.key.ends_with("/plain-out")).expect("the block's sharp top edge");
         let old: Vec<_> = was.iter().map(|f| (f.region.clone(), f.feature.clone())).collect();
         let found = crate::matching::match_features(&old, &now);
         for (i, side, _) in &old_edges {
-            let expected = (*side == Side::Inside).then_some(new_edges[0].0);
-            assert_eq!(found[*i], expected, "{side:?}");
+            let expected = if *side == Side::Inside { new_edges[0].0 } else { sharp };
+            assert_eq!(found[*i], Some(expected), "{side:?}");
         }
+    }
+
+    /// The triangles of a flat face given by its corners in order, fanned
+    /// from the first: of a face whose corners all see the first.
+    fn fan(corners: &[P3]) -> Vec<Triangle> {
+        (1..corners.len() - 1).map(|i| [corners[0], corners[i], corners[i + 1]]).collect()
+    }
+
+    /// Where a plain edge's ring lies: its corners' least and most distance
+    /// from a point.
+    fn reach_of(e: &Found, from: Point) -> (f64, f64) {
+        e.region.outer.iter().fold((f64::INFINITY, 0.0f64), |(l, h), p| (l.min(distance(*p, from)), h.max(distance(*p, from))))
+    }
+
+    /// A round plate of radius 20 and 10 thick, with a plain round hole of
+    /// radius `hole` right through its middle.
+    fn round_plate_with_hole(hole: f64) -> Made {
+        let (plate, narrow) = (circle(0.0, 0.0, 20.0, 64), circle(0.0, 0.0, hole, 64));
+        let mut m = Made::default();
+        m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 20.0), band(&plate, 10.0, &plate, 0.0));
+        m.add(plane([0.0, 0.0, 1.0]), band(&plate, 10.0, &narrow, 10.0));
+        m.add(
+            PartFace {
+                reversed: true,
+                ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], hole)
+            },
+            band(&narrow, 10.0, &narrow, 0.0),
+        );
+        m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(&plate, 0.0, &narrow, 0.0)));
+        m
+    }
+
+    /// A plain plate with a round hole right through: two plain edges, one
+    /// inside round the hole's rim and one outside round the plate's top,
+    /// both at the plate's top, of no width, their rings the hole's and the
+    /// plate's circles. If this fails, a sharp rim the owner would bevel is
+    /// not offered, or offered on the wrong side of its line.
+    #[test]
+    fn a_plain_hole_and_a_plain_plate_have_plain_edges() {
+        let found = round_plate_with_hole(3.0).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        assert!(edges_of(&found.shapes).is_empty());
+        let plain = plain_of(&found.shapes);
+        assert_eq!(plain.len(), 2, "{plain:?}");
+        let side = |s: Side| *plain.iter().find(|e| e.feature.edge.unwrap().side == s).unwrap();
+        let (inside, outside) = (side(Side::Inside), side(Side::Outside));
+        for (e, radius) in [(inside, 3.0), (outside, 20.0)] {
+            let (near, far) = reach_of(e, [20.0, 20.0]);
+            assert!((near - radius).abs() < 0.01 && (far - radius).abs() < 0.01, "{radius}: {near} {far}");
+            assert_eq!((e.feature.top, e.feature.floor), (Some(10.0), 10.0));
+            assert_eq!(
+                e.feature.edge.unwrap(),
+                EdgeShape {
+                    side: e.feature.edge.unwrap().side,
+                    width: 0.0,
+                    angle: None,
+                    radius: None
+                }
+            );
+            e.feature.validate().unwrap();
+        }
+        assert_eq!(inside.feature.key, "edge@0.00,0.00,10.00/plain-in");
+        assert_eq!(outside.feature.key, "edge@0.00,0.00,10.00/plain-out");
+        // The hole is the hole still, and comes before its rim.
+        let hole = found.shapes.iter().position(|f| f.feature.hole.is_some_and(|h| h.diameter == 6.0)).unwrap();
+        let rim = found.shapes.iter().position(|f| f.feature.key == inside.feature.key).unwrap();
+        assert!(hole < rim, "{hole} {rim}");
+        // As the page gets it.
+        assert_eq!(
+            serde_json::to_value(&inside.feature).unwrap(),
+            serde_json::json!({"model": 1, "key": "edge@0.00,0.00,10.00/plain-in", "kind": "edge", "top": 10.0, "floor": 10.0, "edge": {"side": "inside", "width": 0.0}})
+        );
+    }
+
+    /// A plate 40 by 20 by 10 with a hole countersunk 90° from 12 across down
+    /// to 6, and a plain hole 4 across, both blind to 4.
+    fn countersunk_and_plain() -> Made {
+        let n = 64;
+        // The square round each hole, 20 a side, a point on it at each
+        // angle a point of the hole's circle is at.
+        let square = |cx: f64| -> Vec<Point> {
+            (0..n)
+                .map(|k| {
+                    let a = k as f64 / n as f64 * std::f64::consts::TAU;
+                    let (c, s) = (a.cos(), a.sin());
+                    let m = c.abs().max(s.abs());
+                    [cx + 10.0 * c / m, 10.0 + 10.0 * s / m]
+                })
+                .collect()
+        };
+        let (sink, narrow, plain) = (circle(10.0, 10.0, 6.0, n), circle(10.0, 10.0, 3.0, n), circle(30.0, 10.0, 2.0, n));
+        let mut m = Made::default();
+        let mut top = band(&square(10.0), 10.0, &sink, 10.0);
+        top.extend(band(&square(30.0), 10.0, &plain, 10.0));
+        m.add(plane([0.0, 0.0, 1.0]), top);
+        m.add(
+            PartFace {
+                semi_angle: Some(45f64.to_radians()),
+                reversed: true,
+                ..round(FaceKind::Cone, [0.0, 0.0, 1.0], [10.0, 10.0, 7.0], 3.0)
+            },
+            band(&sink, 10.0, &narrow, 7.0),
+        );
+        for (ring, at, top) in [(&narrow, [10.0, 10.0], 7.0), (&plain, [30.0, 10.0], 10.0)] {
+            let r = distance(ring[0], at);
+            m.add(
+                PartFace {
+                    reversed: true,
+                    ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [at[0], at[1], 0.0], r)
+                },
+                band(ring, top, ring, 4.0),
+            );
+            m.add(plane([0.0, 0.0, 1.0]), cap(ring, 4.0));
+        }
+        let outer = rect(0.0, 0.0, 40.0, 20.0);
+        m.sides(&outer, 10.0, &outer, 0.0, |k| side_normal(k, 0.0, false));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&outer, 0.0));
+        m
+    }
+
+    /// A countersunk hole beside a plain one: the countersink keeps its one
+    /// bevel and has no plain edge, at its top nor where its cone meets its
+    /// hole's wall; the plain hole has one, round its rim; and the plate's
+    /// top edge one. If this fails, a countersunk hole is offered twice, as
+    /// a bevel and as a sharp rim, and a chamfer on the second cuts a
+    /// countersink over the countersink.
+    #[test]
+    fn a_countersunk_hole_has_its_bevel_and_no_plain_edge() {
+        let found = countersunk_and_plain().found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        let edges = edges_of(&found.shapes);
+        assert_eq!(edges.len(), 1);
+        let sink = edges[0].feature.edge.unwrap();
+        assert_eq!((sink.side, sink.width), (Side::Inside, 3.0));
+        assert_eq!(reach_of(edges[0], [10.0, 10.0]).1.round(), 3.0);
+        let plain = plain_of(&found.shapes);
+        assert_eq!(plain.len(), 2, "{plain:?}");
+        for e in &plain {
+            assert_eq!((e.feature.top, e.feature.floor), (Some(10.0), 10.0));
+            match e.feature.edge.unwrap().side {
+                Side::Inside => {
+                    let (near, far) = reach_of(e, [30.0, 10.0]);
+                    assert!((near - 2.0).abs() < 0.01 && (far - 2.0).abs() < 0.01, "{near} {far}");
+                }
+                _ => assert!((area(&e.region.outer) - 800.0).abs() < 1e-6),
+            }
+        }
+        // Nothing round the countersunk hole is plain.
+        assert!(plain.iter().all(|e| !e.region.contains([10.0, 10.0]) || e.feature.edge.unwrap().side == Side::Outside));
+    }
+
+    /// A plate 40 by 30 by 10 with a pocket 20 by 14 down to 6, and in it an
+    /// island 6 by 6 up to 8, all sharp.
+    fn pocket_with_an_island() -> Made {
+        let (plate, pocket, island) = (rect(0.0, 0.0, 40.0, 30.0), rect(10.0, 8.0, 30.0, 22.0), rect(17.0, 12.0, 23.0, 18.0));
+        let mut m = Made::default();
+        m.add(plane([0.0, 0.0, 1.0]), band(&plate, 10.0, &pocket, 10.0));
+        m.sides(&pocket, 10.0, &pocket, 6.0, |k| side_normal(k, 0.0, true));
+        m.add(plane([0.0, 0.0, 1.0]), band(&pocket, 6.0, &island, 6.0));
+        m.sides(&island, 8.0, &island, 6.0, |k| side_normal(k, 0.0, false));
+        m.add(plane([0.0, 0.0, 1.0]), cap(&island, 8.0));
+        m.sides(&plate, 10.0, &plate, 0.0, |k| side_normal(k, 0.0, false));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&plate, 0.0));
+        m
+    }
+
+    /// The plain edges of a part, each by its side, its height and the area
+    /// of its ring, the largest first.
+    fn plain_said(found: &[Found]) -> Vec<(Side, f64, f64)> {
+        plain_of(found)
+            .iter()
+            .map(|e| (e.feature.edge.unwrap().side, e.feature.floor, (area(&e.region.outer) * 1e6).round() / 1e6))
+            .collect()
+    }
+
+    /// A pocket with an island in it: the pocket's rim an inside plain edge
+    /// at the plate's top, the island's top an outside one at its own
+    /// height, the plate's top edge an outside one; and nothing at the foot
+    /// of the walls, on the pocket's floor. If this fails, a chamfer is
+    /// offered along a concave corner, into the floor, or round the island
+    /// at the plate's height.
+    #[test]
+    fn a_pocket_with_an_island_has_plain_edges_round_its_rim_and_the_islands_top() {
+        let found = pocket_with_an_island().found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        assert!(edges_of(&found.shapes).is_empty());
+        assert_eq!(
+            plain_said(&found.shapes),
+            [(Side::Outside, 10.0, 1200.0), (Side::Inside, 10.0, 280.0), (Side::Outside, 8.0, 36.0)]
+        );
+        // Each a shape the file takes.
+        for e in plain_of(&found.shapes) {
+            e.feature.validate().unwrap();
+        }
+    }
+
+    /// A square plate 30 by 30 whose top is at 10 left of its middle and at
+    /// 6 right of it, a riser between them, and a round hole 6 across in its
+    /// middle across the riser, blind to 2.
+    fn hole_across_a_step() -> Made {
+        let n = 64;
+        let c = [15.0, 15.0];
+        let square: Vec<Point> = (0..n)
+            .map(|k| {
+                let a = k as f64 / n as f64 * std::f64::consts::TAU;
+                let (co, si) = (a.cos(), a.sin());
+                let m = co.abs().max(si.abs());
+                [c[0] + 15.0 * co / m, c[1] + 15.0 * si / m]
+            })
+            .collect();
+        let hole = circle(c[0], c[1], 3.0, n);
+        // A piece of the ring from 90° to 270° round is left of the riser.
+        let height = |k: usize| if (n / 4..3 * n / 4).contains(&k) { 10.0 } else { 6.0 };
+        let at = |p: Point, z: f64| [p[0], p[1], z];
+        let mut m = Made::default();
+        for high in [true, false] {
+            let ts: Vec<Triangle> = (0..n)
+                .filter(|&k| (height(k) == 10.0) == high)
+                .flat_map(|k| {
+                    let (j, z) = ((k + 1) % n, height(k));
+                    [[at(square[k], z), at(square[j], z), at(hole[j], z)], [at(square[k], z), at(hole[j], z), at(hole[k], z)]]
+                })
+                .collect();
+            m.add(plane([0.0, 0.0, 1.0]), ts);
+        }
+        let wall: Vec<Triangle> = (0..n)
+            .flat_map(|k| {
+                let (j, z) = ((k + 1) % n, height(k));
+                [[at(hole[k], z), at(hole[j], z), at(hole[j], 2.0)], [at(hole[k], z), at(hole[j], 2.0), at(hole[k], 2.0)]]
+            })
+            .collect();
+        m.add(
+            PartFace {
+                reversed: true,
+                ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [c[0], c[1], 0.0], 3.0)
+            },
+            wall,
+        );
+        m.add(plane([0.0, 0.0, 1.0]), cap(&hole, 2.0));
+        let mut riser = fan(&[[15.0, 18.0, 6.0], [15.0, 30.0, 6.0], [15.0, 30.0, 10.0], [15.0, 18.0, 10.0]]);
+        riser.extend(fan(&[[15.0, 0.0, 6.0], [15.0, 12.0, 6.0], [15.0, 12.0, 10.0], [15.0, 0.0, 10.0]]));
+        m.add(plane([1.0, 0.0, 0.0]), riser);
+        m.add(plane([-1.0, 0.0, 0.0]), fan(&[[0.0, 0.0, 0.0], [0.0, 30.0, 0.0], [0.0, 30.0, 10.0], [0.0, 0.0, 10.0]]));
+        m.add(plane([1.0, 0.0, 0.0]), fan(&[[30.0, 0.0, 0.0], [30.0, 30.0, 0.0], [30.0, 30.0, 6.0], [30.0, 0.0, 6.0]]));
+        for y in [0.0, 30.0] {
+            let side = [[0.0, y, 0.0], [30.0, y, 0.0], [30.0, y, 6.0], [15.0, y, 6.0], [15.0, y, 10.0], [0.0, y, 10.0]];
+            m.add(plane([0.0, if y == 0.0 { -1.0 } else { 1.0 }, 0.0]), fan(&side));
+        }
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 30.0, 30.0), 0.0));
+        m
+    }
+
+    /// A hole across a step between two levels: its rim is at 10 round one
+    /// half and at 6 round the other, no ring, and no plain edge of its own,
+    /// nor any at 6, where the lower level's edge runs out against the
+    /// riser. The upper level's top edge, sharp all round, its half of the
+    /// hole's rim among it, is one. If this fails, a chamfer is offered
+    /// round a rim at one height that is at two.
+    #[test]
+    fn a_hole_across_a_step_has_no_plain_edge_of_its_own() {
+        let found = hole_across_a_step().found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        let plain = plain_of(&found.shapes);
+        assert!(plain.iter().all(|e| e.feature.edge.unwrap().side == Side::Outside), "{plain:?}");
+        assert!(plain.iter().all(|e| e.feature.floor == 10.0), "{plain:?}");
+        assert_eq!(plain.len(), 1, "{plain:?}");
+        // The upper level, half of it, less half the hole.
+        let upper = 15.0 * 30.0 - area(&circle(15.0, 15.0, 3.0, 64)) / 2.0;
+        assert!((area(&plain[0].region.outer) - upper).abs() < 1e-6, "{}", area(&plain[0].region.outer));
+    }
+
+    /// A plate 40 by 30 by 10 with a rebate along one side, open to three:
+    /// from x = 30 on, its top at 6.
+    fn rebate_open_to_the_side() -> Made {
+        let mut m = Made::default();
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(0.0, 0.0, 30.0, 30.0), 10.0));
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(30.0, 0.0, 40.0, 30.0), 6.0));
+        m.add(plane([1.0, 0.0, 0.0]), fan(&[[30.0, 0.0, 6.0], [30.0, 30.0, 6.0], [30.0, 30.0, 10.0], [30.0, 0.0, 10.0]]));
+        m.add(plane([-1.0, 0.0, 0.0]), fan(&[[0.0, 0.0, 0.0], [0.0, 30.0, 0.0], [0.0, 30.0, 10.0], [0.0, 0.0, 10.0]]));
+        m.add(plane([1.0, 0.0, 0.0]), fan(&[[40.0, 0.0, 0.0], [40.0, 30.0, 0.0], [40.0, 30.0, 6.0], [40.0, 0.0, 6.0]]));
+        for y in [0.0, 30.0] {
+            let side = [[0.0, y, 0.0], [40.0, y, 0.0], [40.0, y, 6.0], [30.0, y, 6.0], [30.0, y, 10.0], [0.0, y, 10.0]];
+            m.add(plane([0.0, if y == 0.0 { -1.0 } else { 1.0 }, 0.0]), fan(&side));
+        }
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        m
+    }
+
+    /// A rebate open to the side: its floor's edge, sharp, runs out against
+    /// the riser at both ends, closes no ring and is no plain edge, nor is
+    /// any stretch of it; the upper level's top edge, the riser's top among
+    /// it, is one, round the upper level. If this fails, a chamfer is offered
+    /// along three sides of a rebate as if it went round.
+    #[test]
+    fn a_rebate_open_to_the_side_has_no_plain_edge_along_it() {
+        let found = rebate_open_to_the_side().found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        assert_eq!(plain_said(&found.shapes), [(Side::Outside, 10.0, 900.0)]);
+    }
+
+    /// The pocket with its island stood on its side in its file, placed with
+    /// that side up, turned by 37° and lifted: the same plain edges, at
+    /// heights lifted with the part, and the same keys wherever it is moved,
+    /// turned or lifted, none alike. If this fails, a chamfer loses its
+    /// plain edge when its part is turned or moved.
+    #[test]
+    fn plain_edges_keep_their_keys_when_the_part_is_moved_turned_and_lifted() {
+        let part = pocket_with_an_island();
+        for up in [Up::PlusZ, Up::PlusY, Up::MinusX, Up::MinusZ] {
+            let file = part.laid(up);
+            let keys: Vec<Vec<String>> = [(0.0, [0.0, 0.0], 0.0), (37.0, [12.0, 5.0], 0.0), (37.0, [3.0, 40.0], 2.5), (123.0, [7.0, 7.0], 1.0)]
+                .iter()
+                .map(|(turn, at, lift)| {
+                    let found = file.found(&placing(up, *turn, *at, *lift));
+                    assert_eq!(found.notes, Vec::<String>::new(), "{up:?} {turn}");
+                    let said = plain_said(&found.shapes);
+                    let heights: Vec<f64> = said.iter().map(|(_, z, _)| z - lift).collect();
+                    assert_eq!(said.len(), 3, "{up:?} {turn}");
+                    assert!(heights.iter().zip([10.0, 10.0, 8.0]).all(|(a, b)| (a - b).abs() < 1e-6), "{up:?} {turn} {heights:?}");
+                    let mut keys: Vec<String> = plain_of(&found.shapes).iter().map(|e| e.feature.key.clone()).collect();
+                    keys.sort();
+                    keys
+                })
+                .collect();
+            assert!(keys.iter().all(|k| *k == keys[0]), "{up:?} {keys:?}");
+            assert!(keys[0].iter().all(|k| !k.contains('#')), "{keys:?}");
+            if up == Up::PlusZ {
+                assert_eq!(keys[0], ["edge@20.00,15.00,10.00/plain-in", "edge@20.00,15.00,10.00/plain-out", "edge@20.00,15.00,8.00/plain-out"]);
+            }
+        }
+    }
+
+    /// A plain hole's rim and the plate's top edge, written anew from the
+    /// same file: each its own again. The hole countersunk in the new file:
+    /// its plain rim is the countersink's bevel, and the bevel, sharp again,
+    /// the plain rim; the plate's edge, plain in both, its own. If this
+    /// fails, a chamfer tied to a sharp rim loses it when the owner
+    /// chamfers the hole in the model, or keeps cutting a rim the model has
+    /// bevelled as if it were sharp, as another shape.
+    #[test]
+    fn a_plain_edge_is_matched_again_and_to_the_bevel_on_its_rim() {
+        let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+        let sharp = round_plate_with_hole(3.0).found(&placed).shapes;
+        let sunk = {
+            let (plate, sink, narrow) = (circle(0.0, 0.0, 20.0, 64), circle(0.0, 0.0, 6.0, 64), circle(0.0, 0.0, 3.0, 64));
+            let mut m = Made::default();
+            m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 20.0), band(&plate, 10.0, &plate, 0.0));
+            m.add(plane([0.0, 0.0, 1.0]), band(&plate, 10.0, &sink, 10.0));
+            m.add(
+                PartFace {
+                    semi_angle: Some(45f64.to_radians()),
+                    reversed: true,
+                    ..round(FaceKind::Cone, [0.0, 0.0, 1.0], [0.0, 0.0, 7.0], 3.0)
+                },
+                band(&sink, 10.0, &narrow, 7.0),
+            );
+            m.add(
+                PartFace {
+                    reversed: true,
+                    ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 3.0)
+                },
+                band(&narrow, 7.0, &narrow, 0.0),
+            );
+            m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(&plate, 0.0, &narrow, 0.0)));
+            m.found(&placed).shapes
+        };
+        let old = |s: &[Found]| -> Vec<(Region, crate::project::Feature)> { s.iter().map(|f| (f.region.clone(), f.feature.clone())).collect() };
+        let at = |s: &[Found], key: &str| s.iter().position(|f| f.feature.key.ends_with(key)).unwrap();
+        // The same file: each shape its own.
+        let again = crate::matching::match_features(&old(&sharp), &sharp);
+        assert!(again.iter().enumerate().all(|(i, j)| *j == Some(i)), "{again:?}");
+        // Sharp to countersunk, and back.
+        let rim = at(&sharp, "/plain-in");
+        let bevel = at(&sunk, "/w3.00");
+        let found = crate::matching::match_features(&old(&sharp), &sunk);
+        assert_eq!(found[rim], Some(bevel));
+        assert_eq!(found[at(&sharp, "/plain-out")], Some(at(&sunk, "/plain-out")));
+        let back = crate::matching::match_features(&old(&sunk), &sharp);
+        assert_eq!(back[bevel], Some(rim));
+        assert_eq!(back[at(&sunk, "/plain-out")], Some(at(&sharp, "/plain-out")));
+        // Nothing found twice, and nothing lost of either.
+        for (from, to, m) in [(&sharp, &sunk, &found), (&sunk, &sharp, &back)] {
+            assert!(m.iter().all(Option::is_some), "{from:?} {m:?}");
+            let mut taken: Vec<usize> = m.iter().flatten().copied().collect();
+            taken.sort();
+            taken.dedup();
+            assert_eq!(taken.len(), to.len().min(from.len()));
+        }
+    }
+
+    /// A round plate of radius 20, `thick` thick, with a counterbore of
+    /// radius 6 down to `thick - 3` and a hole of radius 3 right through.
+    fn round_plate_with_counterbore(thick: f64) -> Made {
+        let (plate, wide, narrow) = (circle(0.0, 0.0, 20.0, 64), circle(0.0, 0.0, 6.0, 64), circle(0.0, 0.0, 3.0, 64));
+        let shelf = thick - 3.0;
+        let mut m = Made::default();
+        m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 20.0), band(&plate, thick, &plate, 0.0));
+        m.add(plane([0.0, 0.0, 1.0]), band(&plate, thick, &wide, thick));
+        m.add(PartFace { reversed: true, ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 6.0) }, band(&wide, thick, &wide, shelf));
+        m.add(plane([0.0, 0.0, 1.0]), band(&wide, shelf, &narrow, shelf));
+        m.add(PartFace { reversed: true, ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 3.0) }, band(&narrow, shelf, &narrow, 0.0));
+        m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(&plate, 0.0, &narrow, 0.0)));
+        m
+    }
+
+    /// The shapes as old shapes of a project, with keys none of `now` has,
+    /// so that they are matched by their outlines and heights alone.
+    fn unkeyed(shapes: &[Found]) -> Vec<(Region, crate::project::Feature)> {
+        shapes
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.region.clone(), crate::project::Feature { key: format!("old{i}"), ..f.feature.clone() }))
+            .collect()
+    }
+
+    /// A plain hole's rim at the plate's top, the hole counterbored in the
+    /// new file: the rim at the top is now the counterbore's, wider, and the
+    /// hole's own rim is 3 lower, on the counterbore's floor. The old rim
+    /// never follows the hole down to it: by its key it is the top rim,
+    /// and by its outline alone it is lost, as a hole made twice as wide is.
+    /// A part made 1 thicker on top: each plain edge is found again 1
+    /// higher, by its outline. If this fails, a chamfer that bevelled the
+    /// plate's top rim of a hole bevels it at the counterbore's floor.
+    #[test]
+    fn a_plain_rim_stays_at_its_height() {
+        let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+        let was = round_plate_with_hole(3.0).found(&placed).shapes;
+        let now = round_plate_with_counterbore(10.0).found(&placed).shapes;
+        let rim = was.iter().position(|f| f.feature.key.ends_with("/plain-in")).unwrap();
+        let at = |s: &[Found], height: f64, radius: f64| {
+            s.iter()
+                .position(|f| f.feature.key.contains("/plain-in") && f.feature.floor == height && reach_of(f, [20.0, 20.0]).1.round() == radius)
+                .unwrap()
+        };
+        let old = |s: &[Found]| -> Vec<(Region, crate::project::Feature)> { s.iter().map(|f| (f.region.clone(), f.feature.clone())).collect() };
+        assert_eq!(crate::matching::match_features(&old(&was), &now)[rim], Some(at(&now, 10.0, 6.0)));
+        let by_outline = crate::matching::match_features(&unkeyed(&was), &now);
+        assert_eq!(by_outline[rim], None, "{:?}", now[by_outline[rim].unwrap()].feature);
+        assert_ne!(by_outline[rim], Some(at(&now, 7.0, 3.0)));
+        // A part made 1 thicker on top, with no counterbore: by outline
+        // alone, each plain edge 1 higher.
+        let was = round_plate_with_counterbore(10.0).found(&placed).shapes;
+        let now = round_plate_with_counterbore(11.0).found(&placed).shapes;
+        let found = crate::matching::match_features(&unkeyed(&was), &now);
+        for (i, f) in was.iter().enumerate().filter(|(_, f)| f.feature.edge.is_some_and(|e| is_plain(&e))) {
+            let j = found[i].unwrap_or_else(|| panic!("{}", f.feature.key));
+            assert_eq!((now[j].feature.floor - f.feature.floor, now[j].feature.edge.unwrap().side), (1.0, f.feature.edge.unwrap().side), "{}", f.feature.key);
+            assert!((now[j].region.area() - f.region.area()).abs() < 1e-6);
+        }
+    }
+
+    /// A round plate of radius 20 and 10 thick with a hole of radius 3
+    /// right through, its mouth and its top edge each bevelled 1 wide at
+    /// `angle` degrees off upright.
+    fn shallow_bevels(angle: f64) -> Made {
+        let drop = 1.0 / angle.to_radians().tan();
+        let foot = 10.0 - drop;
+        let [plate, rim, mouth, narrow] = [20.0, 19.0, 4.0, 3.0].map(|r| circle(0.0, 0.0, r, 64));
+        let mut m = Made::default();
+        m.add(plane([0.0, 0.0, 1.0]), band(&rim, 10.0, &mouth, 10.0));
+        let cone = |axis: [f64; 3], radius: f64, reversed: bool| PartFace {
+            semi_angle: Some(angle.to_radians()),
+            reversed,
+            ..round(FaceKind::Cone, axis, [0.0, 0.0, 10.0], radius)
+        };
+        m.add(cone([0.0, 0.0, -1.0], 19.0, false), band(&rim, 10.0, &plate, foot));
+        m.add(cone([0.0, 0.0, 1.0], 4.0, true), band(&mouth, 10.0, &narrow, foot));
+        m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 20.0), band(&plate, foot, &plate, 0.0));
+        m.add(PartFace { reversed: true, ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 3.0) }, band(&narrow, foot, &narrow, 0.0));
+        m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(&plate, 0.0, &narrow, 0.0)));
+        m
+    }
+
+    /// The edges, bevelled, rounded or plain, of each side.
+    fn edges_by_side(found: &[Found]) -> (Vec<&Found>, Vec<&Found>) {
+        let all: Vec<&Found> = found.iter().filter(|f| f.feature.kind == FeatureKind::Edge).collect();
+        let of = |s: Side| all.iter().copied().filter(|f| f.feature.edge.unwrap().side == s).collect();
+        (of(Side::Inside), of(Side::Outside))
+    }
+
+    /// Bevels 1 wide round a hole's mouth and a plate's top, 80, 85, 88 and
+    /// 89.5 degrees off upright, all but level. At 80 each rim a bevel, and
+    /// no plain edge at the wall's top under it. At 85 and 88 no bevel, as
+    /// before plain edges were (a sloped face), and no plain edge: the top
+    /// beside the wall rises 2 to 5 degrees. At 89.5, level within half a
+    /// degree, one plain edge for each rim at the wall's top. Never two for
+    /// one rim. If this fails, one rim is offered twice, a bevel and a sharp
+    /// corner under it, or a corner under a slope as sharp.
+    #[test]
+    fn a_shallow_bevel_is_never_a_plain_edge_too() {
+        let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+        for angle in [80.0, 85.0, 88.0, 89.5] {
+            let found = shallow_bevels(angle).found(&placed);
+            let (inside, outside) = edges_by_side(&found.shapes);
+            let expected = match angle {
+                80.0 => (2, 0),
+                89.5 => (0, 2),
+                _ => (0, 0),
+            };
+            assert_eq!((edges_of(&found.shapes).len(), plain_of(&found.shapes).len()), expected, "{angle}: {inside:?} {outside:?} {:?}", found.notes);
+            assert!(inside.len() <= 1 && outside.len() <= 1, "{angle}: {inside:?} {outside:?}");
+        }
+    }
+
+    /// A round plate with a plain hole, its top tilted by 1 or 2 degrees:
+    /// its rims are not level, so no plain edge, nor a bevel. If this
+    /// fails, a chamfer is run at one height round a rim that falls away
+    /// under it.
+    #[test]
+    fn a_tilted_top_has_no_plain_edge() {
+        for tilt in [1.0f64, 2.0] {
+            let slope = tilt.to_radians().tan();
+            let top = |p: Point| 10.0 + p[0] * slope;
+            let [plate, narrow] = [20.0, 3.0].map(|r| circle(0.0, 0.0, r, 64));
+            let at = |p: Point, z: f64| [p[0], p[1], z];
+            let strip = |a: &[Point], za: &dyn Fn(Point) -> f64, b: &[Point], zb: &dyn Fn(Point) -> f64| -> Vec<Triangle> {
+                (0..a.len())
+                    .flat_map(|i| {
+                        let j = (i + 1) % a.len();
+                        [[at(a[i], za(a[i])), at(a[j], za(a[j])), at(b[j], zb(b[j]))], [at(a[i], za(a[i])), at(b[j], zb(b[j])), at(b[i], zb(b[i]))]]
+                    })
+                    .collect()
+            };
+            let zero = |_: Point| 0.0;
+            let mut m = Made::default();
+            let (s, c) = tilt.to_radians().sin_cos();
+            m.add(plane([-s, 0.0, c]), strip(&plate, &top, &narrow, &top));
+            m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 20.0), strip(&plate, &top, &plate, &zero));
+            m.add(PartFace { reversed: true, ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 3.0) }, strip(&narrow, &top, &narrow, &zero));
+            m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(&plate, 0.0, &narrow, 0.0)));
+            let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+            assert!(found.shapes.iter().all(|f| f.feature.kind != FeatureKind::Edge), "{tilt}: {:?}", edges_by_side(&found.shapes));
+        }
+    }
+
+    /// A round plate of radius 20 and 10 thick with a hole of radius 3 right
+    /// through, its top edge rounded to 2 and the hole's mouth to 1: two
+    /// roundings and no plain edge, at the top of either rounding nor at its
+    /// foot on the walls. And a pocket's mouth rounded, and a block's top:
+    /// none either. If this fails, a rounded rim is offered as sharp too.
+    #[test]
+    fn a_rounded_rim_is_no_plain_edge() {
+        let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+        let arc = |centre: f64, r: f64, sign: f64, low: f64| -> Vec<(Vec<Point>, f64)> {
+            (0..=8)
+                .map(|s| {
+                    let t = s as f64 / 8.0 * std::f64::consts::FRAC_PI_2;
+                    (circle(0.0, 0.0, centre + sign * r * t.sin(), 64), low + r * t.cos())
+                })
+                .collect()
+        };
+        // The top's, from 18 at 10 out to 20 at 8; the mouth's, from 4 at 10
+        // in to 3 at 9.
+        let (top, mouth) = (arc(18.0, 2.0, 1.0, 8.0), arc(4.0, 1.0, -1.0, 9.0));
+        let mut m = Made::default();
+        m.add(plane([0.0, 0.0, 1.0]), band(&top[0].0, 10.0, &mouth[0].0, 10.0));
+        for (rings, axis_at, major, minor) in [(&top, 8.0, 18.0, 2.0), (&mouth, 9.0, 4.0, 1.0)] {
+            let ts: Vec<Triangle> = if major > 10.0 {
+                (0..8).rev().flat_map(|s| band(&rings[s + 1].0, rings[s + 1].1, &rings[s].0, rings[s].1)).collect()
+            } else {
+                (0..8).flat_map(|s| band(&rings[s].0, rings[s].1, &rings[s + 1].0, rings[s + 1].1)).collect()
+            };
+            m.add(PartFace { minor: Some(minor), ..round(FaceKind::Torus, [0.0, 0.0, 1.0], [0.0, 0.0, axis_at], major) }, ts);
+        }
+        let (plate, narrow) = (&top[8].0, &mouth[8].0);
+        m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 20.0), band(plate, 8.0, plate, 0.0));
+        m.add(PartFace { reversed: true, ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], 3.0) }, band(narrow, 9.0, narrow, 0.0));
+        m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(plate, 0.0, narrow, 0.0)));
+        let found = m.found(&placed);
+        assert!(plain_of(&found.shapes).is_empty(), "{:?}", plain_of(&found.shapes));
+        let roundings: Vec<(Side, Option<f64>)> = edges_of(&found.shapes).iter().map(|e| (e.feature.edge.unwrap().side, e.feature.edge.unwrap().radius)).collect();
+        assert_eq!(roundings, [(Side::Outside, Some(2.0)), (Side::Inside, Some(1.0))], "{:?}", found.notes);
+        // A pocket's mouth rounded: only the plate's top edge, square, is
+        // plain. A block rounded all round its top: none.
+        let found = pocket_with_a_rounded_mouth(1.5, 8).found(&placed);
+        assert_eq!(plain_said(&found.shapes), [(Side::Outside, 10.0, 2400.0)]);
+        assert!(plain_of(&rounded_block(2.0, 6).found(&placed).shapes).is_empty());
+    }
+
+    /// A plate with a plain hole, a block hung over the hole a little above
+    /// the plate's top, not touching it: the hole's rim, under the block, is
+    /// no plain edge, as a bit cannot come down to it; the plate's top edge
+    /// and the block's top edge are; the block's foot, looking down, is not.
+    /// If this fails, a chamfer is run down into what overhangs a rim.
+    #[test]
+    fn a_sharp_rim_under_an_overhang_is_no_plain_edge() {
+        let mut m = round_plate_with_hole(3.0);
+        let block = rect(-5.0, -5.0, 5.0, 5.0);
+        m.sides(&block, 14.0, &block, 12.0, |k| side_normal(k, 0.0, false));
+        m.add(plane([0.0, 0.0, 1.0]), cap(&block, 14.0));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&block, 12.0));
+        let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        let said: Vec<(Side, f64)> = plain_said(&found.shapes).iter().map(|(s, z, _)| (*s, *z)).collect();
+        assert_eq!(said, [(Side::Outside, 10.0), (Side::Outside, 14.0)]);
+        assert_eq!(plain_said(&found.shapes)[1].2, 100.0);
+    }
+
+    /// The pocket with its island turned upside down: the pocket opens
+    /// downward, its rim and the island's top look down and are no plain
+    /// edges; the plate's bottom, now its top, is one. A pocket whose walls
+    /// are drafted by 2°: its rim is no plain edge, the plate's top edge
+    /// is. If this fails, a chamfer is offered on an edge a bit cannot reach
+    /// from above, or down a drafted wall.
+    #[test]
+    fn an_edge_looking_down_and_a_drafted_wall_have_no_plain_edge() {
+        let found = pocket_with_an_island().laid(Up::MinusZ).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(plain_said(&found.shapes), [(Side::Outside, 10.0, 1200.0)]);
+        let found = pocket(false, 2.0).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(plain_said(&found.shapes), [(Side::Outside, 10.0, 1200.0)]);
+    }
+
+    /// A square of `half` a side either way round `c`, a point on it at each
+    /// angle a point of a circle of `n` points round `c` is at.
+    fn square_round(c: Point, half: f64, n: usize) -> Vec<Point> {
+        (0..n)
+            .map(|k| {
+                let a = k as f64 / n as f64 * std::f64::consts::TAU;
+                let (co, si) = (a.cos(), a.sin());
+                let m = co.abs().max(si.abs());
+                [c[0] + half * co / m, c[1] + half * si / m]
+            })
+            .collect()
+    }
+
+    /// A square plate 30 a side and 10 thick round (20, 15), a square pocket
+    /// 14 a side down to 6 in its middle, and in the pocket a round island of
+    /// radius 5 up to the plate's top, a hole of radius 2 right through it:
+    /// four plain edges at 10 round one centre, two outside and two inside.
+    /// Each its own key, the second of each side's numbered, the larger
+    /// first, the same wherever the part is put. If this fails, two rims are
+    /// taken for one, or a chamfer tied to one goes to the other when the
+    /// part is moved.
+    #[test]
+    fn plain_edges_of_one_centre_side_and_height_have_keys_of_their_own() {
+        let n = 64;
+        let c = [20.0, 15.0];
+        let (plate, pocket) = (rect(5.0, 0.0, 35.0, 30.0), rect(13.0, 8.0, 27.0, 22.0));
+        let (island, hole) = (circle(c[0], c[1], 5.0, n), circle(c[0], c[1], 2.0, n));
+        let mut m = Made::default();
+        m.add(plane([0.0, 0.0, 1.0]), band(&plate, 10.0, &pocket, 10.0));
+        m.sides(&pocket, 10.0, &pocket, 6.0, |k| side_normal(k, 0.0, true));
+        m.add(plane([0.0, 0.0, 1.0]), band(&square_round(c, 7.0, n), 6.0, &island, 6.0));
+        m.add(round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [c[0], c[1], 0.0], 5.0), band(&island, 10.0, &island, 6.0));
+        m.add(plane([0.0, 0.0, 1.0]), band(&island, 10.0, &hole, 10.0));
+        m.add(PartFace { reversed: true, ..round(FaceKind::Cylinder, [0.0, 0.0, 1.0], [c[0], c[1], 0.0], 2.0) }, band(&hole, 10.0, &hole, 0.0));
+        m.sides(&plate, 10.0, &plate, 0.0, |k| side_normal(k, 0.0, false));
+        m.add(plane([0.0, 0.0, -1.0]), inside_out(&band(&square_round(c, 15.0, n), 0.0, &hole, 0.0)));
+        let keys = |turn: f64, at: [f64; 2]| -> Vec<(String, f64)> {
+            let found = m.found(&placing(Up::PlusZ, turn, at, 0.0));
+            plain_of(&found.shapes).iter().map(|e| (e.feature.key.clone(), (area(&e.region.outer) * 100.0).round() / 100.0)).collect()
+        };
+        let here = keys(0.0, [0.0, 0.0]);
+        let names: Vec<&str> = here.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(
+            names,
+            ["edge@20.00,15.00,10.00/plain-out", "edge@20.00,15.00,10.00/plain-in", "edge@20.00,15.00,10.00/plain-out#2", "edge@20.00,15.00,10.00/plain-in#2"],
+            "{here:?}"
+        );
+        assert!(here.windows(2).all(|w| w[0].1 > w[1].1), "{here:?}");
+        assert_eq!(keys(37.0, [12.0, 5.0]).iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(), names);
+    }
+
+    fn piece(from: Point, to: Point, air: Point) -> Piece {
+        Piece { from, to, z: 10.0, air }
+    }
+
+    /// The four sides of a square from `a` to `b`, round counter-clockwise,
+    /// each with its air outside the square, or inside it as `inside` says.
+    fn square_pieces(a: Point, b: Point, inside: [bool; 4]) -> Vec<Piece> {
+        let corners = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+        let out = [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]];
+        (0..4)
+            .map(|k| {
+                let o = out[k];
+                piece(corners[k], corners[(k + 1) % 4], if inside[k] { [-o[0], -o[1]] } else { o })
+            })
+            .collect()
+    }
+
+    /// Pieces round a square, all with their air outside: one ring, outside;
+    /// all inside: one, inside. Two of them with their air outside and two
+    /// inside: none. If this fails, a ring that is a rim on one side and a
+    /// wall's foot on another is offered as one edge, to be cut on one side.
+    #[test]
+    fn a_ring_whose_pieces_disagree_on_its_side_is_none() {
+        let sides = |inside: [bool; 4]| -> Vec<Side> { rings_of(&square_pieces([0.0, 0.0], [10.0, 10.0], inside)).iter().map(|e| e.edge.side).collect() };
+        assert_eq!(sides([false; 4]), [Side::Outside]);
+        assert_eq!(sides([true; 4]), [Side::Inside]);
+        assert_eq!(sides([false, true, false, true]), []);
+        assert_eq!(sides([false, false, false, true]), []);
+    }
+
+    /// Two squares touching at one corner, all their pieces sharp: four
+    /// pieces meet there, and neither square is a ring, without a panic. A
+    /// square one of whose corners is a hundredth of a micron off where its
+    /// next piece begins: its pieces meet, and it is one ring. If this
+    /// fails, a figure eight is offered as two rings that share a point, or
+    /// a ring is lost to how its file rounds its corners.
+    #[test]
+    fn pieces_meet_at_corners_of_two_and_within_a_hair() {
+        let mut pieces = square_pieces([0.0, 0.0], [10.0, 10.0], [false; 4]);
+        pieces.extend(square_pieces([10.0, 10.0], [20.0, 20.0], [false; 4]));
+        assert!(rings_of(&pieces).is_empty());
+        let mut pieces = square_pieces([0.0, 0.0], [10.0, 10.0], [false; 4]);
+        pieces[1].from = [10.0 + 1e-5, -1e-5];
+        let rings = rings_of(&pieces);
+        assert_eq!(rings.len(), 1);
+        assert!((rings[0].region.area() - 100.0).abs() < 1e-3);
+        // Apart by more than they may be: no ring.
+        pieces[1].from = [10.0 + 1e-3, 0.0];
+        assert!(rings_of(&pieces).is_empty());
     }
 }

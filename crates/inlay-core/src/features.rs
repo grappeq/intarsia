@@ -21,7 +21,9 @@
 //!   bottom. A round one says so, with its diameter.
 //! - **Each round hole with a flat floor**, as an area at its floor with the
 //!   hole's numbers, and each round hole ending in a point.
-//! - **Each edge** with a bevel or a rounding all round.
+//! - **Each edge** with a bevel or a rounding all round, and each plain edge,
+//!   sharp all round at one height, its top and its floor the height of its
+//!   line ([`crate::edges`]).
 //!
 //! Each starts where the material above it is gone: at the floor of the smallest
 //! area found at a higher height that holds it, or, where none does, at the
@@ -279,7 +281,8 @@ fn every_shape(
         _ => (Vec::new(), crate::edges::Seen::default()),
     };
     // Each level edge with a bevel or a rounding all round: a shape of its
-    // own, from the height of the top it is shaped from to its foot.
+    // own, from the height of the top it is shaped from to its foot. The
+    // plain edges come after the holes, below.
     for edge in &seen.edges {
         shapes.push(Shape {
             region: edge.region.clone(),
@@ -325,6 +328,22 @@ fn every_shape(
             region: circle,
         });
     }
+    // Each plain edge, sharp all round: a shape of its own, of no width, at
+    // the height of its line. After the holes ending in a point, which begin
+    // at the floor of the smallest shape found before them that holds them:
+    // a plain edge is not one they begin at.
+    for edge in &seen.plain {
+        shapes.push(Shape {
+            region: edge.region.clone(),
+            kind: FeatureKind::Edge,
+            floor: edge.floor,
+            top: Some(edge.top),
+            open: false,
+            hole: None,
+            edge: Some(edge.edge),
+            on_the_part: vec![edge.region.clone()],
+        });
+    }
 
     // The outer edge alone: the ways through are shapes of their own.
     shapes.extend(model.outline().iter().map(|region| Shape {
@@ -338,8 +357,16 @@ fn every_shape(
         on_the_part: vec![Region::new(region.outer.clone())],
     }));
 
-    // Largest first. A key found twice is told apart by the order.
-    shapes.sort_by(|a, b| b.region.area().total_cmp(&a.region.area()));
+    // Largest first. A key found twice is told apart by the order. A plain
+    // edge comes after the shape of its own ring, as the outline or a hole,
+    // whose area the outline's union, on a grid of microns, may leave a
+    // hair short of the ring's: after any shape up to a hundredth smaller
+    // than it. The other shapes keep their order among themselves.
+    let size = |s: &Shape| {
+        let plain = s.edge.as_ref().is_some_and(crate::edges::is_plain);
+        s.region.area() * if plain { 0.99 } else { 1.0 }
+    };
+    shapes.sort_by(|a, b| size(b).total_cmp(&size(a)));
     let mut keys: Vec<String> = Vec::with_capacity(shapes.len());
     let found = shapes
         .into_iter()
@@ -608,8 +635,10 @@ fn round(region: &Region) -> Option<f64> {
 /// Which feature of the part a shape is: `{kind}@{x},{y},{z}`, the point
 /// in the axes of the model's file, to a hundredth of a millimetre, at
 /// which the centre of area of where the shape lies on the part stands at
-/// its floor; a round hole adds `/d` and its diameter. A move, a turn or a
-/// lift of the part changes none of it, nor does the margin.
+/// its floor; a round hole adds `/d` and its diameter, a bevel `/w` and its
+/// width, a rounding `/r` and its radius, and a plain edge `/plain-in` or
+/// `/plain-out`, by its side. A move, a turn or a lift of the part changes
+/// none of it, nor does the margin.
 fn key_of(shape: &Shape, placed: &PlacedModel, extent: (P3, P3)) -> String {
     let (mut sum, mut cx, mut cy) = (0.0, 0.0, 0.0);
     for piece in &shape.on_the_part {
@@ -659,6 +688,12 @@ fn key_at(
     if let Some(edge) = edge {
         match edge.radius {
             Some(radius) => key.push_str(&format!("/r{}", hundredths(radius))),
+            // Of a side: a ring groove's outer rim and its core's top are
+            // at one height round one centre.
+            None if crate::edges::is_plain(edge) => key.push_str(match edge.side {
+                crate::project::Side::Inside => "/plain-in",
+                _ => "/plain-out",
+            }),
             None => key.push_str(&format!("/w{}", hundredths(edge.width))),
         }
     }

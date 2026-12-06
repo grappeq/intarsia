@@ -1175,18 +1175,33 @@ mod tests {
         assert_eq!(hole[0].feature.hole.map(|h| (h.diameter, h.end)), Some((6.0, HoleEnd::Through)));
         // Nothing else is a hole.
         assert_eq!(found.shapes.iter().filter(|f| f.feature.hole.is_some()).count(), 2);
-        // The same shapes, with the same keys, as without faces; the disc,
-        // a round hole, is a shape of its own as well as an area the
-        // outline keeps.
+        // The same shapes, with the same keys and in the same order, as
+        // without faces, beside the edges faces add; the disc, a round hole,
+        // is a shape of its own as well as an area the outline keeps.
         let every = crate::features::every_found(&part, Some(&counterbore_faces()), &placed);
         let without = crate::features::every_found(&part, None, &placed);
+        let not_edges = |f: &[Found]| f.iter().filter(|s| s.feature.kind != FeatureKind::Edge).cloned().collect::<Vec<_>>();
         let keys = |f: &[Found]| f.iter().map(|s| s.feature.key.clone()).collect::<Vec<_>>();
-        assert_eq!(keys(&every), keys(&without));
+        assert_eq!(keys(&not_edges(&every)), keys(&without));
         let regions = |f: &[Found]| f.iter().map(|s| s.region.clone()).collect::<Vec<_>>();
-        assert_eq!(regions(&every), regions(&without));
-        let written = keys(&found.shapes);
+        assert_eq!(regions(&not_edges(&every)), regions(&without));
+        let written = keys(&not_edges(&found.shapes));
         assert_eq!(written, ["outline@0.00,0.00,0.00", "area@0.00,0.00,7.00", "area@0.00,0.00,0.00/d6.00"]);
         assert!(!keys(&features(&part, &placed).unwrap()).contains(&written[1]));
+        // Its sharp rims, plain edges: the plate's, the counterbore's and
+        // the hole's at the counterbore's floor, each after the shape of
+        // its own ring.
+        assert_eq!(
+            keys(&found.shapes),
+            [
+                "outline@0.00,0.00,0.00",
+                "edge@0.00,0.00,10.00/plain-out",
+                "area@0.00,0.00,7.00",
+                "edge@0.00,0.00,10.00/plain-in",
+                "area@0.00,0.00,0.00/d6.00",
+                "edge@0.00,0.00,7.00/plain-in",
+            ]
+        );
         let outline = &found.shapes[0].feature;
         assert_eq!(outline.areas.iter().map(|a| a.floor).collect::<Vec<_>>(), [10.0, 7.0]);
     }
@@ -1792,7 +1807,7 @@ mod tests {
         let shape = holes[0].feature.hole.unwrap();
         assert_eq!((shape.diameter, shape.end), (6.0, HoleEnd::Through));
         let without = features(&part, &placed).unwrap();
-        let keys = |f: &[Found]| f.iter().map(|s| s.feature.key.clone()).collect::<Vec<_>>();
+        let keys = |f: &[Found]| f.iter().filter(|s| s.feature.kind != FeatureKind::Edge).map(|s| s.feature.key.clone()).collect::<Vec<_>>();
         assert_eq!(keys(&found.shapes), keys(&without));
     }
 
@@ -2442,18 +2457,23 @@ mod tests {
         let bare = features(&part, &placed).unwrap();
         let triangles = started.elapsed();
         eprintln!(
-            "400 holes, countersunk {countersunk}, {} triangles, {} faces: holes alone {alone:?} ({} holes, {} notes); edges and what is not seen {edges:?} ({} edges, {} notes); all shapes with faces {all:?} ({} shapes), without {triangles:?} ({} shapes)",
+            "400 holes, countersunk {countersunk}, {} triangles, {} faces: holes alone {alone:?} ({} holes, {} notes); edges and what is not seen {edges:?} ({} edges, {} plain, {} notes); all shapes with faces {all:?} ({} shapes), without {triangles:?} ({} shapes)",
             part.len(),
             faces.len(),
             holes.len(),
             notes.len(),
             seen.edges.len(),
+            seen.plain.len(),
             seen.notes.len(),
             found.shapes.len(),
             bare.len()
         );
         assert_eq!(holes.len(), 400);
         assert_eq!(seen.edges.len(), if countersunk { 200 } else { 0 });
+        // Every rim not countersunk, sharp. Not the plate's top edge: each
+        // square's top, of 84 points round, cuts its corners, which leaves
+        // the plate's rim open at each of them.
+        assert_eq!(seen.plain.len(), if countersunk { 200 } else { 400 });
         assert_eq!(found.notes, Vec::<String>::new());
         assert_eq!(seen.notes, Vec::<String>::new());
     }

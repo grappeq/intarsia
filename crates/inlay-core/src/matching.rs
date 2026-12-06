@@ -13,9 +13,22 @@
 //!   a millimetre or half its radius, whichever is more, and its radius
 //!   within a tenth; the nearest first.
 //! - **Any other shape**: of the same kind, an edge of the same side and the
-//!   same bevel or rounding, by how much the outlines overlap, the area
-//!   they share over the area they cover between them at least
-//!   [`SAME_OUTLINE`]; the most first, the nearest floor breaking a tie.
+//!   same bevel, rounding or plain, by how much the outlines overlap, the
+//!   area they share over the area they cover between them at least
+//!   [`SAME_OUTLINE`]; the most first, the nearest floor breaking a tie. A
+//!   plain edge is a line at a height: one at the same height first; one at
+//!   another only where no new plain edge of its side lies at its height
+//!   over where it lay. So a part made thicker on top finds its rims again
+//!   higher, and a hole's top rim, the hole counterbored, does not follow the
+//!   hole down to the counterbore's floor.
+//! - **A plain edge and a bevel or a rounding on the same rim**: an edge
+//!   the new file bevels or rounds where it was sharp, or leaves sharp where
+//!   it was bevelled or rounded, is the same edge. Of the same side, the
+//!   plain edge's top within the bevel's or rounding's height of its top,
+//!   and their rings within its width of each other, every corner of each
+//!   no farther than that from the other: where the corner was before it
+//!   was shaped is where the sharp corner is. After the shapes of one sort,
+//!   so that an edge still sharp is its sharp self first.
 //!
 //! What this lets through, and what it does not:
 //!
@@ -67,15 +80,24 @@ fn bare(key: &str) -> &str {
     key.split('#').next().unwrap_or(key)
 }
 
-/// What a shape is, for matching: shapes of different sorts never match.
+/// What a shape is, for matching: shapes of different sorts never match,
+/// but a plain edge and a shaped one on the same rim.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Sort {
     Hole,
     Area,
     Outline,
     Surface,
-    /// Of a side, and a rounding or not.
-    Edge(crate::project::Side, bool),
+    /// Of a side, and how it is shaped.
+    Edge(crate::project::Side, Profile),
+}
+
+/// How an edge is shaped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Profile {
+    Bevel,
+    Rounding,
+    Plain,
 }
 
 fn sort_of(feature: &Feature) -> Sort {
@@ -88,8 +110,20 @@ fn sort_of(feature: &Feature) -> Sort {
         FeatureKind::Surface => Sort::Surface,
         FeatureKind::Edge => Sort::Edge(
             feature.edge.map_or(crate::project::Side::Outside, |e| e.side),
-            feature.edge.is_some_and(|e| e.radius.is_some()),
+            match feature.edge {
+                Some(e) if e.radius.is_some() => Profile::Rounding,
+                Some(e) if crate::edges::is_plain(&e) => Profile::Plain,
+                _ => Profile::Bevel,
+            },
         ),
+    }
+}
+
+/// Whether two sorts are a plain edge and a bevel or rounding of one side.
+fn plain_and_shaped(a: Sort, b: Sort) -> bool {
+    match (a, b) {
+        (Sort::Edge(s, p), Sort::Edge(t, q)) => s == t && p != q && (p == Profile::Plain || q == Profile::Plain),
+        _ => false,
     }
 }
 
@@ -121,13 +155,25 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
     // first: a hole by its distance, any other shape by its overlap.
     let olds: Vec<Measured> = old.iter().map(|(r, f)| Measured::of(r, f)).collect();
     let news: Vec<Measured> = new.iter().map(|n| Measured::of(&n.region, &n.feature)).collect();
-    let mut pairs: Vec<(f64, f64, usize, usize)> = Vec::new();
+    // A plain edge is a line at a height: one of the same height first,
+    // and one of another only where nothing plain of its side is left at
+    // its own height over where it lay.
+    let at_its_height = |o: &Measured| {
+        news.iter().any(|n| n.sort == o.sort && (n.top - o.top).abs() <= SLACK && shared(o, n) > 0.0)
+    };
+    let mut pairs: Vec<(bool, f64, f64, usize, usize)> = Vec::new();
     for (i, o) in olds.iter().enumerate() {
         if found[i].is_some() {
             continue;
         }
+        let plain = matches!(o.sort, Sort::Edge(_, Profile::Plain));
+        let held = plain && at_its_height(o);
         for (j, n) in news.iter().enumerate() {
             if taken[j] || o.sort != n.sort {
+                continue;
+            }
+            let level = !plain || (o.top - n.top).abs() <= SLACK;
+            if !level && held {
                 continue;
             }
             let floors = (o.floor - n.floor).abs();
@@ -138,21 +184,70 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
                 let apart = distance(o.centre, n.centre);
                 if apart <= NEAR_CENTRE.max(r / 2.0) + SLACK && (rn - r).abs() <= SAME_RADIUS * r + SLACK {
                     // Nearer is better: as a score, less is more.
-                    pairs.push((-apart, -floors, i, j));
+                    pairs.push((level, -apart, -floors, i, j));
                 }
             } else if let Some(overlap) = overlap(o, n) {
-                pairs.push((overlap, -floors, i, j));
+                pairs.push((level, overlap, -floors, i, j));
             }
         }
     }
-    pairs.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3)));
-    for (_, _, i, j) in pairs {
+    pairs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(b.2.total_cmp(&a.2)).then(a.3.cmp(&b.3)).then(a.4.cmp(&b.4)));
+    for (_, _, _, i, j) in pairs {
+        if found[i].is_none() && !taken[j] {
+            found[i] = Some(j);
+            taken[j] = true;
+        }
+    }
+    // Then a plain edge and a bevel or rounding on the same rim, the nearest
+    // first.
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, o) in olds.iter().enumerate() {
+        if found[i].is_some() {
+            continue;
+        }
+        for (j, n) in news.iter().enumerate() {
+            if !taken[j] && plain_and_shaped(o.sort, n.sort) {
+                if let Some(apart) = same_rim(o, n) {
+                    pairs.push((apart, i, j));
+                }
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    for (_, i, j) in pairs {
         if found[i].is_none() && !taken[j] {
             found[i] = Some(j);
             taken[j] = true;
         }
     }
     found
+}
+
+/// Of a plain edge and a bevel or rounding of one side, how far apart their
+/// rings are, where they are on the same rim: the plain edge's top within
+/// the other's height of its top, and every corner of each ring within the
+/// other's width of the other ring. None where they are not.
+fn same_rim(a: &Measured, b: &Measured) -> Option<f64> {
+    let (plain, shaped) = if matches!(a.sort, Sort::Edge(_, Profile::Plain)) { (a, b) } else { (b, a) };
+    let height = (shaped.top - shaped.floor).max(0.0);
+    let width = shaped.width?;
+    if !(width.is_finite() && (plain.top - shaped.top).abs() <= height + SLACK) {
+        return None;
+    }
+    let reach = width + SLACK;
+    if a.high[0] + reach < b.low[0] || b.high[0] + reach < a.low[0] || a.high[1] + reach < b.low[1] || b.high[1] + reach < a.low[1] {
+        return None;
+    }
+    let mut apart = 0.0f64;
+    for (from, to) in [(a, b), (b, a)] {
+        for p in &from.region.outer {
+            apart = apart.max(to.region.distance_to_boundary(*p));
+            if apart > reach {
+                return None;
+            }
+        }
+    }
+    Some(apart)
 }
 
 /// For each of an outline's old areas, in the order given, the index of the
@@ -261,6 +356,10 @@ struct Measured<'a> {
     region: &'a Region,
     sort: Sort,
     floor: f64,
+    /// Where its material begins: its top, or its floor where it has none.
+    top: f64,
+    /// Of an edge, its width.
+    width: Option<f64>,
     area: f64,
     low: Point,
     high: Point,
@@ -277,6 +376,8 @@ impl<'a> Measured<'a> {
             region,
             sort: sort_of(feature),
             floor: feature.floor,
+            top: feature.top.unwrap_or(feature.floor),
+            width: feature.edge.map(|e| e.width),
             area: region.area(),
             low,
             high,
@@ -298,9 +399,17 @@ fn overlap(a: &Measured, b: &Measured) -> Option<f64> {
     if a.high[0] < b.low[0] || b.high[0] < a.low[0] || a.high[1] < b.low[1] || b.high[1] < a.low[1] {
         return None;
     }
-    let shared: f64 = intersection(a.region, std::slice::from_ref(b.region)).iter().map(Region::area).sum();
+    let shared = shared(a, b);
     let share = shared / (a.area + b.area - shared);
     (share >= SAME_OUTLINE - SLACK).then_some(share)
+}
+
+/// The area two outlines share: none where their boxes do not meet.
+fn shared(a: &Measured, b: &Measured) -> f64 {
+    if a.high[0] < b.low[0] || b.high[0] < a.low[0] || a.high[1] < b.low[1] || b.high[1] < a.low[1] {
+        return 0.0;
+    }
+    intersection(a.region, std::slice::from_ref(b.region)).iter().map(Region::area).sum()
 }
 
 /// The centre of area of a ring. None for a ring of no area.
@@ -632,6 +741,66 @@ mod tests {
         assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Outside, false)]), [Some(0)]);
         assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Inside, false)]), [None]);
         assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Outside, true)]), [None]);
+    }
+
+    /// An edge of a side on the ring `[x0, y0, x1, y1]`, from `top` down to
+    /// `floor`: plain where `shape` is none, else a bevel or a rounding of
+    /// that width.
+    fn rim(key: &str, side: crate::project::Side, ring: [f64; 4], top: f64, shape: Option<(f64, bool)>) -> Found {
+        use crate::project::EdgeShape;
+        let edge = match shape {
+            None => EdgeShape { side, width: 0.0, angle: None, radius: None },
+            Some((width, rounding)) => EdgeShape {
+                side,
+                width,
+                angle: (!rounding).then_some(45.0),
+                radius: rounding.then_some(width),
+            },
+        };
+        let floor = top - shape.map_or(0.0, |(w, _)| w);
+        Found {
+            region: Region::new(rect(ring[0], ring[1], ring[2], ring[3])),
+            feature: Feature {
+                top: Some(top),
+                edge: Some(edge),
+                ..feature(key, FeatureKind::Edge, floor)
+            },
+        }
+    }
+
+    /// A plain edge found again a little moved is the same plain edge; a
+    /// plain edge whose rim the new file bevels or rounds is that bevel or
+    /// rounding, and back; but not one of the other side, at another
+    /// height, or on a rim farther off than the bevel is wide; and an edge
+    /// still sharp is its sharp self before a bevel on its rim. If this
+    /// fails, a chamfer tied to a sharp rim is lost when the owner bevels it
+    /// in the model, or follows the wrong edge.
+    #[test]
+    fn a_plain_edge_is_matched_again_and_to_a_bevel_or_rounding_on_its_rim() {
+        use crate::project::Side;
+        let block = [0.0, 0.0, 40.0, 30.0];
+        let plain = |key: &str, ring: [f64; 4]| rim(key, Side::Outside, ring, 10.0, None);
+        let was = [plain("edge@a/plain-out", block)];
+        assert_eq!(match_features(&old(&was), &[plain("edge@b/plain-out", [0.5, 0.0, 40.5, 30.0])]), [Some(0)]);
+        for rounding in [false, true] {
+            let shaped = rim("edge@b/w1.50", Side::Outside, block, 10.0, Some((1.5, rounding)));
+            assert_eq!(match_features(&old(&was), std::slice::from_ref(&shaped)), [Some(0)], "{rounding}");
+            assert_eq!(match_features(&old(&[shaped]), &was), [Some(0)], "{rounding}");
+        }
+        let bevel = |side: Side, ring: [f64; 4], top: f64| rim("edge@b/w1.50", side, ring, top, Some((1.5, false)));
+        // Of the other side, 2 higher than the bevel is high, or a rim 2
+        // off where the bevel is 1.5 wide: not the same rim.
+        assert_eq!(match_features(&old(&was), &[bevel(Side::Inside, block, 10.0)]), [None]);
+        assert_eq!(match_features(&old(&was), &[bevel(Side::Outside, block, 13.5)]), [None]);
+        assert_eq!(match_features(&old(&was), &[bevel(Side::Outside, [2.0, 0.0, 42.0, 30.0], 10.0)]), [None]);
+        // Within its height and its width: the same.
+        assert_eq!(match_features(&old(&was), &[bevel(Side::Outside, [1.4, 0.0, 41.4, 30.0], 11.4)]), [Some(0)]);
+        // Sharp still, beside a bevel on the same rim: its sharp self.
+        let now = [bevel(Side::Outside, block, 10.0), plain("edge@c/plain-out", [0.2, 0.0, 40.2, 30.0])];
+        assert_eq!(match_features(&old(&was), &now), [Some(1)]);
+        // A bevel and a rounding are still never one.
+        let rounded = rim("edge@c/r1.50", Side::Outside, block, 10.0, Some((1.5, true)));
+        assert_eq!(match_features(&old(&[bevel(Side::Outside, block, 10.0)]), &[rounded]), [None]);
     }
 
     /// A plate 40 by 40 by 10 with a round hole right through its middle.

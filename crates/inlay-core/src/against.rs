@@ -1238,8 +1238,8 @@ pub enum Verdict {
     /// Material is left on [`NOT_CUT_SHARE`] of it or more; of a wall, nowhere
     /// is the material beside it down to the part's bottom.
     NotCut,
-    /// It has no cell of its own on the stock's grid: too small, or off the
-    /// stock. It is none of the three.
+    /// It has no cell of its own on the stock's grid: too small, off the
+    /// stock, or a plain edge, which has no band. It is none of the three.
     NoCells,
 }
 
@@ -1633,7 +1633,8 @@ impl Beside {
 /// to hold a part, and none is counted. Another part's material beside a wall
 /// holds it as any other material does. An area whose floor is the part's bottom
 /// and that is open to the side has no cells: the app writes no such shape,
-/// a way through being closed all round.
+/// a way through being closed all round. A plain edge, sharp, has no cells
+/// of its own: what its ring holds is another shape's.
 pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, shapes: &[Shape]) -> Vec<Judged> {
     let grid = map.grid();
     if !grid.fits(stock) {
@@ -1649,7 +1650,11 @@ pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, s
             let floor = (f.floor - thickness) as f32;
             let through = matches!(f.kind, FeatureKind::Area)
                 && (f.hole.is_some_and(|h| h.end == HoleEnd::Through) || (floor - bottom).abs() <= FLOOR_HAIR);
-            let mask = region_mask(shape.region, grid);
+            // A plain edge, sharp, has no band of its own: no cell of its
+            // own, and none of what its ring holds, which is another
+            // shape's to be judged by.
+            let plain = f.kind == FeatureKind::Edge && f.edge.as_ref().is_some_and(crate::edges::is_plain);
+            let mask = if plain { None } else { region_mask(shape.region, grid) };
             if f.kind == FeatureKind::Outline || through {
                 let beside = beside.get_or_insert_with(|| Beside::of(map));
                 judge_wall(shape, stock, beside, mask.as_ref(), f.kind == FeatureKind::Outline, &down, bottom, grid)
@@ -2865,6 +2870,48 @@ mod tests {
         let length = free.wall.as_ref().unwrap().length;
         // Two sides of 20 and one of 30: what of its outline lies on the stock.
         assert_eq!(length, 70.0);
+    }
+
+    /// A plain edge, sharp, round a pocket's mouth and round the part's
+    /// top: no cells of its own, none of the three, whether the pocket is
+    /// cut or not, and never not cut; the pocket is judged by its own floor.
+    /// A bevel on the same ring is judged by its cells, as before. If this
+    /// fails, every sharp rim of a part reads as not cut until a chamfer no
+    /// one asked for is run round it, or the check panics on an edge of no
+    /// width.
+    #[test]
+    fn a_plain_edge_has_no_cells_and_is_never_not_cut() {
+        use crate::project::{EdgeShape, Side};
+        let grid = grid(0.25, 50.0, 40.0);
+        let map = ModelMap::new(&plate_with([10.0, 8.0, 30.0, 22.0]), &at([1.0, 1.0]), grid, THICK).unwrap();
+        let (pocket, outline) = (Region::new(rect(11.0, 9.0, 31.0, 23.0)), Region::new(rect(1.0, 1.0, 41.0, 31.0)));
+        let edge = |side: Side, width: f64| Feature {
+            top: Some(10.0),
+            edge: Some(EdgeShape {
+                side,
+                width,
+                angle: (width > 0.0).then_some(45.0),
+                radius: None,
+            }),
+            ..feature(FeatureKind::Edge, 10.0 - width)
+        };
+        let mut untouched = cut_to_the_part(&map, -8.0);
+        untouched.z.iter_mut().for_each(|z| *z = z.max(-8.0));
+        let cut = cut_to_the_part(&map, -8.0);
+        let mut uncut_stock = grid.block();
+        uncut_stock.z.fill(0.0);
+        for stock in [&untouched, &cut, &uncut_stock] {
+            for (side, region) in [(Side::Inside, &pocket), (Side::Outside, &outline)] {
+                let j = judged(stock, &map, &edge(side, 0.0), region);
+                assert_eq!((j.verdict, j.cells, j.share, j.most, j.share_whole), (Verdict::NoCells, 0, 0.0, None, None), "{side:?}");
+            }
+        }
+        let floor = Feature {
+            top: Some(10.0),
+            ..feature(FeatureKind::Area, 6.0)
+        };
+        assert_eq!(judged(&untouched, &map, &floor, &pocket).verdict, Verdict::NotCut);
+        assert!(judged(&untouched, &map, &edge(Side::Inside, 1.0), &pocket).cells > 0);
     }
 
     #[test]

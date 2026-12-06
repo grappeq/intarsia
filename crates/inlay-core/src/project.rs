@@ -1378,7 +1378,8 @@ pub enum FeatureKind {
     Outline,
     /// A round hole ending in a point, which has no flat floor.
     Hole,
-    /// A bevel or a rounding that goes all round a level edge.
+    /// A bevel or a rounding that goes all round a level edge, or a plain
+    /// edge, sharp all round at one height.
     Edge,
     /// A face sloped or curved in height, seen from above. No operation
     /// cuts one yet.
@@ -1494,13 +1495,15 @@ pub enum HoleEnd {
     Point,
 }
 
-/// A bevel or a rounding along a level edge of a model's part.
+/// A bevel or a rounding along a level edge of a model's part, or a plain
+/// edge, sharp: of width 0, with neither an angle nor a radius.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeShape {
     /// Where the material is cut away: outside the shape or inside it.
     pub side: Side,
-    /// How wide the bevel or rounding is seen from above, mm.
+    /// How wide the bevel or rounding is seen from above, mm; 0 for a plain
+    /// edge.
     pub width: f64,
     /// A bevel's slope, degrees off upright.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1631,10 +1634,18 @@ impl Feature {
             if edge.side == Side::On {
                 return Err("an edge is cut away outside the shape or inside it".into());
             }
-            if !positive(edge.width) {
+            // A plain edge: sharp, neither bevelled nor rounded, of no width.
+            let plain = edge.width == 0.0 && edge.angle.is_none() && edge.radius.is_none();
+            if !plain && !positive(edge.width) {
                 return Err("an edge's width must be more than 0 and at most 100000 mm".into());
             }
+            // Its top and its foot are its line's, to the thousandth a part's
+            // heights are written to.
+            if plain && self.top.is_none_or(|top| (top - self.floor).abs() > 1e-3) {
+                return Err("a plain edge's top and floor are both the height of its line".into());
+            }
             match (edge.angle, edge.radius) {
+                _ if plain => {}
                 (Some(angle), None) => {
                     if !(angle.is_finite() && angle > 0.0 && angle < 90.0) {
                         return Err(
@@ -5071,6 +5082,31 @@ pub(crate) mod tests {
                 "a rounding's radius",
             );
         }
+        // A plain edge: of width 0, with neither an angle nor a radius, its
+        // top and its floor the height of its line.
+        let plain = |d: &mut Design, top: Option<f64>, floor: f64| {
+            let f = of(shape(d, 15));
+            (f.top, f.floor) = (top, floor);
+            f.edge = Some(EdgeShape { width: 0.0, angle: None, radius: None, ..f.edge.unwrap() });
+        };
+        with(&|d| plain(d, Some(10.0), 10.0)).unwrap();
+        with(&|d| plain(d, Some(10.0), 9.9995)).unwrap();
+        refused(&|d| plain(d, Some(10.0), 9.0), "a plain edge's top and floor are both the height of its line");
+        refused(&|d| plain(d, None, 10.0), "a plain edge's top and floor are both the height of its line");
+        refused(
+            &|d| {
+                plain(d, Some(10.0), 10.0);
+                of(shape(d, 15)).edge.as_mut().unwrap().angle = Some(45.0);
+            },
+            "an edge's width",
+        );
+        refused(
+            &|d| {
+                plain(d, Some(10.0), 10.0);
+                of(shape(d, 15)).edge.as_mut().unwrap().radius = Some(1.0);
+            },
+            "an edge's width",
+        );
         // A model's shape is an area.
         refused(
             &|d| {
@@ -5080,6 +5116,30 @@ pub(crate) mod tests {
             },
             "not an open line",
         );
+    }
+
+    /// A plain edge is written and read back as it is: its width 0, no angle
+    /// nor radius written, its top its floor. If this fails, a project with
+    /// a part's sharp rim among its shapes can be saved and not opened.
+    #[test]
+    fn a_plain_edge_is_written_and_read_back() {
+        let mut project = sample_with_outline_shapes();
+        let f = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 15).unwrap().feature.as_mut().unwrap();
+        (f.top, f.floor) = (Some(10.0), 10.0);
+        f.edge = Some(EdgeShape { width: 0.0, angle: None, radius: None, ..f.edge.unwrap() });
+        let text = project_to_file_json(&project);
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let written = value["project"]["design"]["regions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == 15)
+            .unwrap()["feature"]
+            .clone();
+        assert_eq!((written["top"].clone(), written["floor"].clone()), (serde_json::json!(10.0), serde_json::json!(10.0)));
+        assert_eq!(written["edge"]["width"], 0.0);
+        assert!(written["edge"].get("angle").is_none() && written["edge"].get("radius").is_none());
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
     }
 
     /// What is only untidy between a shape, its layer and its part, as the
