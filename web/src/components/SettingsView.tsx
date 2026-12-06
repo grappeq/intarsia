@@ -1,6 +1,6 @@
 // What is kept and shared by all projects, and where (the Storage page). The header's
 // Tools tab shows the tools; its Settings tab the materials and profiles they
-// refer to, the machine, and what a new inlay starts with: a list of the four
+// refer to, the machine, and what a new step starts with: a list of the six
 // on the left, the one picked on the right, as the tools are shown.
 
 import { useState, useSyncExternalStore, type ReactNode } from "react";
@@ -30,7 +30,7 @@ export function SettingsView() {
     { id: "materials", label: "Materials", summary: `${materials.length} materials${unknown > 0 ? `, ${unknown} without suggestions` : ""}` },
     { id: "profiles", label: "Profiles", summary: profiles.length === 0 ? "none: plain settings only" : profiles.map((p) => p.label).join(", ") },
     { id: "machine", label: "Machine", summary: `${machine.name}, ${fmt(machine.travel[0])} × ${fmt(machine.travel[1])} mm` },
-    { id: "defaults", label: "New inlays", summary: changed === 0 ? "the app's values" : `${changed} of your own` },
+    { id: "defaults", label: "Toolpath defaults", summary: changed === 0 ? "the app's values" : `${changed} of your own` },
     { id: "storage", label: "Storage", summary: home === "server" ? "on this server" : `in ${placeName(home)}` },
     { id: "agent", label: "Agent", summary: STATUS_TEXT[agent.status].toLowerCase() },
   ];
@@ -290,7 +290,7 @@ const SETUP_ROWS: { title: string; rows: { key: SetupNumberKey; label: string; u
   },
 ];
 
-/** The clearances and tabs a new inlay starts with. */
+/** The clearances and tabs every new step starts with, inlays and operations alike. */
 function DefaultsPage() {
   const { defaults } = useApp();
   const dispatch = useDispatch();
@@ -303,14 +303,14 @@ function DefaultsPage() {
   return (
     <>
       <PageHead
-        title="New inlays"
+        title="Toolpath defaults"
         action={
           <button type="button" disabled={!own} onClick={() => dispatch({ type: "setDefaults", defaults: DEFAULT_SETUP })}>
             Back to the app's values
           </button>
         }
       >
-        The clearances and tabs a new inlay starts with. Each inlay keeps its own, so changing these does not alter inlays you have already made.
+        The clearances and tabs every new step starts with, inlays and operations alike. Each step keeps its own, so changing these does not alter steps you have already made.
       </PageHead>
       {SETUP_ROWS.map((group) => (
         <Rows key={group.title} title={group.title}>

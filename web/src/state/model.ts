@@ -41,7 +41,7 @@ export const SETUP_LIMITS = Object.fromEntries(
 /** A V-carve inlay's finer points: the value each has unless the inlay says otherwise, and the range it may take. */
 export const VCARVE_TUNING = coreValues.vcarve as Record<"floorRidge" | "reliefKeep" | "trimDepth", { default: number; range: [number, number] }>;
 
-/** Reads the inlay defaults kept in browser storage; anything unusable in them falls back to the app's value. */
+/** Reads the toolpath defaults kept in browser storage; anything unusable in them falls back to the app's value. */
 export function readSetup(text: string | undefined): Setup {
   let stored: Partial<Setup> = {};
   try {

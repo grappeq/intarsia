@@ -71,7 +71,7 @@ open, what the large area shows, the folder or tool shown, the settings page.
 The header has four tabs. **Projects** is the list of what you have made, **Design** the
 project you are working on. **Tools** holds
 your tools, and **Settings** the materials and profiles they refer to, your machine, and
-what a new inlay starts with. What is under Tools and Settings is kept in this browser and
+what a new step starts with. What is under Tools and Settings is kept in this browser and
 used by every project.
 
 ### The list
@@ -304,11 +304,12 @@ Carvera Air; "Fill in for" sets them for the Carvera.
 
 The files are always written for the Carvera Community Firmware, whatever is set here.
 
-**New inlays** holds the clearances and tabs a new inlay starts with: travel height,
-plunge height, the ramp, the finishing pass, the tabs, and how parts are cut out. They are
-described under "Tabs" and "Clearances" below. Each inlay keeps its own copy, so changing a
-value here does not alter inlays you have already made. A value of your own has "Put back
-the app's" beside it, and "Back to the app's values" puts them all back.
+**Toolpath defaults** holds the clearances and tabs a new step, whether an inlay or another
+operation, starts with: travel height, plunge height, the ramp, the finishing pass, the tabs,
+and how parts are cut out. They are described under "Tabs" and "Clearances" below. Each
+step keeps its own copy, so changing a value here does not alter steps you have already
+made. A value of your own has "Put back the app's" beside it, and "Back to the app's
+values" puts them all back.
 
 ## 2. Bring in a drawing or a part
 
@@ -731,7 +732,7 @@ only. A contour cut with a V-bit leaves no tabs: None and Evenly only, to turn t
 ### Clearances
 
 "Clearances", at the bottom of an inlay's panel, holds how that inlay's two files are cut.
-A new inlay starts with your defaults from **Settings**, "New inlays"; "Back to your
+A new inlay starts with your defaults from **Settings**, "Toolpath defaults"; "Back to your
 defaults" returns to them. The app's own values are in brackets.
 
 - **Travel height** (5 mm): how high above the stock the tool moves between cuts. Raise it

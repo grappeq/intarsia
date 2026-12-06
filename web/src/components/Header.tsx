@@ -42,7 +42,7 @@ export function Header() {
         <button
           aria-pressed={view === "settings" && !inTools}
           onClick={() => mayLeave() && dispatch({ type: "setView", view: "settings", page: settingsPage === "tools" ? lastPage.current : settingsPage })}
-          title="Your materials, profiles and machine, and what a new inlay starts with"
+          title="Your materials, profiles and machine, and what a new step starts with"
         >
           Settings
         </button>

@@ -41,7 +41,7 @@ runs as WebAssembly, so a tool is checked, and a library for another program wri
 one piece of code.
 
 The page asks `api/health` when it starts. Served by `inlay-server`, it keeps everything on
-the server: the tool list, projects, the machine, the inlay defaults, even the sort order
+the server: the tool list, projects, the machine, the toolpath defaults, even the sort order
 of the tool list. On a plain web host the question gets a 404, and everything stays in the
 browser. It is one or the other, never some of each (`web/src/storage/home.ts`).
 
@@ -50,7 +50,7 @@ browser. It is one or the other, never some of each (`web/src/storage/home.ts`).
 | `tools.json` | Tools, their cutting rows and logs, materials, profiles, groups: a [tool file](formats.md#tool-library-kind-tool-library) | IndexedDB |
 | `projects/<id>.json`, `projects/<folder>/<id>.json` | One [project file](formats.md#project-kind-project) per project, in the folder it is filed in: a folder of the app is a folder here | IndexedDB, the folder beside the project |
 | `models/<fingerprint>.step` | The 3D models the projects place, each a STEP file's bytes under their SHA-256, written once. A file whose bytes are wrong is not kept, and is written over when the model is put again | IndexedDB |
-| `settings.json` | The machine, the inlay defaults, the last open project, what the screens remember, and under `saved` when the first two last changed | IndexedDB and local storage |
+| `settings.json` | The machine, the toolpath defaults, the last open project, what the screens remember, and under `saved` when the first two last changed | IndexedDB and local storage |
 | `backups/` | The tool file before each change, deleted projects, and models a sweep took away | (none) |
 
 A project is checked on every `PUT` by the core the server was built with. A server older
@@ -154,7 +154,7 @@ top of the page then says "Server out of reach: changes wait here" in place of w
 are saved, the errors of each failed save are not shown one by one, and closing the page
 asks first. The server is asked again every few seconds, then less often, up to every 30
 seconds; when it answers, what waits is saved: the project, the tool list, the machine and
-the inlay defaults. The browser's own word that it went offline or online is taken as a
+the toolpath defaults. The browser's own word that it went offline or online is taken as a
 hint.
 
 A page finds out at its next request: a save, the look for a newer tool list once a minute,

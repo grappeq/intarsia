@@ -2871,7 +2871,7 @@ export const COMMANDS: Command[] = [
         }),
       ),
       setup: {
-        note: "Each step has its own setup of clearances and tabs, set apart from `task`: step_add and step_update take `setup` for it, and project_get shows it as the step's `setup`. A new step starts with the user's own saved defaults (Settings, New inlays), given here as `default`; `appDefault` is the app's own, which they start from. Lengths are mm; rampAngle is degrees. Glue and saw have no setup.",
+        note: "Each step has its own setup of clearances and tabs, set apart from `task`: step_add and step_update take `setup` for it, and project_get shows it as the step's `setup`. A new step starts with the user's own saved defaults (Settings, Toolpath defaults), given here as `default`; `appDefault` is the app's own, which they start from. Lengths are mm; rampAngle is degrees. Glue and saw have no setup.",
         settings: {
           ...Object.fromEntries(
             (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).map((key) => [

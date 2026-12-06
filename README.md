@@ -98,7 +98,7 @@ host.
 
 On a static host everything is kept in the browser. Served by `inlay-server`, the same
 build keeps everything on the server instead, shared by every browser that opens the page:
-the tool list, projects, the machine, the inlay defaults and what the screens remember. It
+the tool list, projects, the machine, the toolpath defaults and what the screens remember. It
 is one place at a time, never a mix.
 
 Under Settings, Storage, another place can be chosen, and two places synced:
@@ -112,7 +112,7 @@ Under Settings, Storage, another place can be chosen, and two places synced:
   of each other's writes.
 - **This browser**, also when the page came from a server.
 - **Sync** lists what differs between two places (each project, the tool list, the machine
-  and the inlay defaults) and says what it will do to each before it does anything: what
+  and the toolpath defaults) and says what it will do to each before it does anything: what
   one side changed goes to the other, and what both changed, or one deleted, is left alone
   until you say which way it goes.
 

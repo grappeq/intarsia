@@ -208,7 +208,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/api/folders", "Make a folder. {path}"),
     ("PATCH", "/api/folders/<path>", "Rename a folder or move it into another, with what is in it. {path: the new one}"),
     ("DELETE", "/api/folders/<path>", "Take a folder away. Its projects stay, in no folder."),
-    ("GET", "/api/settings", "What the app keeps besides: the machine, the inlay defaults, the last project, the view. saved: when the machine and the inlay defaults were last changed, in milliseconds since 1970."),
+    ("GET", "/api/settings", "What the app keeps besides: the machine, the toolpath defaults, the last project, the view. saved: when the machine and the toolpath defaults were last changed, in milliseconds since 1970."),
     ("PUT", "/api/settings/<key>", "Keep one setting. {value: <text> | null, saved?: <when it was changed, where it is copied from elsewhere>}"),
     ("GET", "/api/models", "The models kept, by fingerprint: {fingerprint, size, modified}."),
     ("GET", "/api/models/<fingerprint>", "One model: the STEP file's bytes."),

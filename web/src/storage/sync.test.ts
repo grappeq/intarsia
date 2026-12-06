@@ -247,6 +247,8 @@ describe("a setting only one place has", () => {
     await browser.putSetting("inlayDefaults", "{d}");
     const found = compare(await snapshot(browser), await snapshot(folder), {});
     const row = found.rows.find((r) => r.key === "inlayDefaults")!;
+    // Named as the Settings page that holds them: the defaults of every new step, not of inlays alone.
+    expect(row.name).toBe("Toolpath defaults");
     expect(choices(row)).toEqual(["toB", "skip"]);
     expect(effect(row, "toA")).toBe("none");
     const done = await apply([{ row, action: "toA" }], browser, folder, found.base, duplicate);

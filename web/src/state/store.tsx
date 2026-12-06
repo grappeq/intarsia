@@ -116,7 +116,7 @@ export interface AppState {
   home: db.Home;
   /** The machine the files are for. Like the tools, it is copied into the open project. */
   machine: Machine;
-  /** The clearances and tabs a new inlay starts with. */
+  /** The clearances and tabs a new step starts with. */
   defaults: Setup;
   project: Project;
   projects: db.ProjectSummary[];
@@ -1588,7 +1588,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           type: "notice",
           notice: {
             kind: "error",
-            text: `The inlay defaults could not be saved: ${message(e)}`,
+            text: `The toolpath defaults could not be saved: ${message(e)}`,
           },
         });
       },

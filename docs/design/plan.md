@@ -1124,7 +1124,7 @@ own cure, so there are four of them and not one.
   title, a line or two, and a small picture where one says more. It shows while pointed
   at or focused, stays on a click, and goes on Escape, a click elsewhere or scrolling.
   The entries are in one file, keyed as the setup's fields are where they are a setup's,
-  so the "New inlays" page of the Settings reads its lines from them too. The column
+  so the "Toolpath defaults" page of the Settings reads its lines from them too. The column
   headings of Materials and Profiles use it in place of a `title`. `NumberField` takes
   `help` for what explains and keeps `hint` for what the number gives; it is a `div`
   with a `label` for its input now, so that the mark is not part of the field's name.

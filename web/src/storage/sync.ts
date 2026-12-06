@@ -3,7 +3,7 @@
 // copied over or deleted that was not shown first.
 //
 // What is compared is each project, the tool list, the machine and the
-// inlay defaults. To tell "changed here" from "changed in both" and
+// toolpath defaults. To tell "changed here" from "changed in both" and
 // "deleted there" from "new here", the two places' state after a sync is
 // remembered (`Base`): a mark of each thing as it then was on either side.
 // A side whose thing still has its mark has not changed since.
@@ -76,7 +76,7 @@ export interface Row {
   changed?: boolean;
 }
 
-const NAMES: Record<SyncSetting, string> = { tools: "Tool list", machine: "Machine", inlayDefaults: "New inlays" };
+const NAMES: Record<SyncSetting, string> = { tools: "Tool list", machine: "Machine", inlayDefaults: "Toolpath defaults" };
 
 function kindOf(key: string): Kind {
   return key.startsWith("project:") ? "project" : (key as SyncSetting);

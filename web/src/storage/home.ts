@@ -1,5 +1,5 @@
 // Where the app keeps things: the tool list, projects, the machine, the
-// inlay defaults and what the screens remember. It is one place at a time,
+// toolpath defaults and what the screens remember. It is one place at a time,
 // never a mix: this browser, a folder on this computer, or the server the
 // page came from (places.ts says which, and how it is chosen). The other
 // places are there to sync with, under Settings, Storage.
