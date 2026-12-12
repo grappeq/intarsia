@@ -174,6 +174,15 @@ pub struct Built {
     /// Material the file expects to be gone before it runs.
     #[serde(skip)]
     pub gone: Option<Gone>,
+    /// How far each bit must stick out of the holder, in the order of the
+    /// file's tools: empty while the machine's holder is not known. From the
+    /// file's heights alone until it is simulated, and then with what the
+    /// simulation found as well.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stick_out: Vec<crate::stick_out::StickOut>,
+    /// The machine the file is for: what it is simulated with.
+    #[serde(skip)]
+    pub machine: Machine,
 }
 
 /// A tab a file leaves across a cut.
@@ -1016,13 +1025,15 @@ pub fn build_on(
     };
     project_numbers(project, &mut program);
     let origin_at = project.base.origin.offset(width, height, thickness);
-    let (gcode, interpreted, stats) = finish(&program, machine, name, origin_at)?;
     let blank = part == Part::Plug;
+    let (gcode, interpreted, stats, stick_out) =
+        finish(&program, machine, name, origin_at, thickness, blank)?;
     before.extend(origin_before(project, thickness, blank));
     before.extend(origin_probe_before(project, blank));
     if size_given {
         before.extend(exact_board_before(project, width, height, blank));
     }
+    before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
 
     Ok(Built {
         part,
@@ -1074,6 +1085,8 @@ pub fn build_on(
         interpreted,
         pocket,
         gone,
+        stick_out,
+        machine: machine.clone(),
     })
 }
 
@@ -1186,12 +1199,19 @@ fn exact_board_before(project: &Project, width: f64, height: f64, blank: bool) -
 /// what the file cuts, for messages. The program is in its board's frame;
 /// the file is measured from `origin`, where the project's work origin lies
 /// in that frame, and what is read back is in the board's frame again.
+///
+/// The file is cut on a board `thickness` thick (`blank`: a board of its
+/// own, not the stock): with the machine's holder known, how far each bit
+/// must stick out is worked out from the file's heights, and the file is
+/// refused where no seating of a bit can work.
 fn finish(
     program: &Program,
     machine: &Machine,
     name: &str,
     origin: [f64; 3],
-) -> Result<(String, Interpreted, Stats), Vec<String>> {
+    thickness: f64,
+    blank: bool,
+) -> Result<(String, Interpreted, Stats, Vec<crate::stick_out::StickOut>), Vec<String>> {
     progress::report(Stage::Write, 0, 0);
     // Curves are worked out as short straight cuts; they are written as arcs,
     // and what is left without the points that add nothing to its shape.
@@ -1200,6 +1220,10 @@ fn finish(
         moves: measured_from(&moves, origin),
         ..program.clone()
     });
+    // A line for each bit's stick-out after the program's name, its tools
+    // and where its origin is.
+    let header = 1 + program.tools.len() + usize::from(program.origin.is_some());
+    let mut gcode = crate::stick_out::with_header_lines(gcode, machine, &program.tools, header);
 
     // The file must satisfy the firmware's rules and read back cleanly. A
     // failure here is a bug in this app, never the user's doing.
@@ -1236,6 +1260,8 @@ fn finish(
             )]);
         }
     }
+    let stick_out =
+        crate::stick_out::of_heights(&mut gcode, machine, &program.tools, &interpreted, thickness, blank)?;
 
     let stats = Stats {
         lines: interpreted.lines,
@@ -1264,7 +1290,7 @@ fn finish(
             })
             .collect(),
     };
-    Ok((gcode, interpreted, stats))
+    Ok((gcode, interpreted, stats, stick_out))
 }
 
 /// What is known while a step is turned into moves, and what has been found
@@ -7928,7 +7954,8 @@ pub fn join(
     let (width, height) = design.placed_size();
     let thickness = project.base.thickness;
     let origin_at = project.base.origin.offset(width, height, thickness);
-    let (gcode, interpreted, stats) = finish(&program, &project.machine, "file", origin_at)?;
+    let (gcode, interpreted, stats, stick_out) =
+        finish(&program, &project.machine, "file", origin_at, thickness, false)?;
 
     // Where each part's comment came to stand.
     let mut starts: Vec<u32> = Vec::with_capacity(parts.len());
@@ -7955,7 +7982,9 @@ pub fn join(
         .collect();
     let mut said: Vec<String> = Vec::new();
     for (name, built) in parts {
-        for w in &built.before {
+        // How far its bits stick out is said of the whole file, below.
+        let own: Vec<&String> = built.stick_out.iter().filter_map(|s| s.said.as_ref()).collect();
+        for w in built.before.iter().filter(|w| !own.contains(w)) {
             if once.contains(w) {
                 if !said.contains(w) {
                     said.push(w.clone());
@@ -7978,6 +8007,7 @@ pub fn join(
             before.push(item);
         }
     }
+    before.extend(stick_out.iter().filter_map(|s| s.said.clone()));
     let pocket: Vec<Region> = parts.iter().flat_map(|(_, b)| b.pocket.clone()).collect();
     let built = Built {
         part: Part::Pocket,
@@ -8010,6 +8040,8 @@ pub fn join(
         pocket,
         // The steps before it in the file are to have cut what one needs gone.
         gone: None,
+        stick_out,
+        machine: project.machine.clone(),
     };
     Ok(Joined { built, starts })
 }
@@ -8110,7 +8142,11 @@ fn simulated(built: Built) -> Preview {
     let segments = &built.interpreted.segments;
     let before = sim::reaches_bottom(segments, thickness).then(|| map.material(thickness));
     // Simulate what the file says, read back from its text.
-    let problems = sim::simulate_onto(&mut map, &built.interpreted, &tools, thickness + through);
+    let holder = crate::stick_out::holder_of(&built.machine);
+    let (mut problems, _, leasts) =
+        sim::simulate_segments_held(&mut map, segments, &tools, thickness + through, holder);
+    let mut built = built;
+    problems.extend(crate::stick_out::settle(&mut built, &leasts));
     let checks = before
         .map(|before| sim::cut_free(&before, &map.material(thickness), map.nx, map.cell))
         .and_then(|freed| sim::cut_free_check(&freed, built.part == Part::Plug))

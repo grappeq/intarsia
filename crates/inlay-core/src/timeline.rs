@@ -292,6 +292,10 @@ pub struct StepRun {
     /// above it in the list that could not be made. What is left is worked
     /// out without what they would have done.
     pub rest_without: Vec<String>,
+    /// The least each tool of its stretch must stick out of the holder for
+    /// it to keep off the stock as it was, with the file's lines: empty
+    /// while the holder's diameter is not set.
+    pub leasts: Vec<sim::Least>,
 }
 
 /// A part cut loose by a step: which, and the piece, the middle of its box
@@ -395,6 +399,7 @@ impl StepRun {
             feed_minutes: None,
             air_minutes: None,
             rest_without: Vec::new(),
+            leasts: Vec::new(),
         }
     }
 }
@@ -572,6 +577,9 @@ struct Outcome {
     cut_loose: Vec<Loose>,
     /// How long its stretch ran at a feed, and through air.
     feeding: Option<sim::Feeding>,
+    /// The least stick-out of each of its tools, with its line counted from
+    /// where the step begins in its file.
+    leasts: Vec<sim::Least>,
     /// The key of what it was checked against: the maps at hand and the
     /// smallest difference said. None where it was not checked.
     check: Option<u64>,
@@ -1126,7 +1134,12 @@ pub fn export(
     let whole = picked.len() == timeline.files[file].step_ids.len();
     let ids: Vec<&str> = picked.iter().map(|step| step.step_id.as_str()).collect();
     let (at, what) = build::stock_file_label(project, &ids, whole);
-    build::join(project, &parts, at, &what).map(|joined| joined.built)
+    let mut built = build::join(project, &parts, at, &what)?.built;
+    // How far its bits stick out, from what the picked steps asked of the
+    // holder on the stock as the list had it. Its problems are the steps'.
+    let leasts = crate::stick_out::greatest(picked.iter().flat_map(|step| step.leasts.iter().copied()));
+    crate::stick_out::settle(&mut built, &leasts);
+    Ok(built)
 }
 
 /// Which file for the stock each entry of the list goes into, counted from
@@ -1292,6 +1305,14 @@ impl Pass<'_> {
                 against: went.against.clone(),
                 cut_loose: went.cut_loose.clone(),
                 feeding: went.feed_minutes.zip(went.air_minutes).map(|(minutes, air)| sim::Feeding { minutes, air }),
+                leasts: went
+                    .leasts
+                    .iter()
+                    .map(|l| sim::Least {
+                        line: l.line.saturating_sub(start),
+                        ..*l
+                    })
+                    .collect(),
                 check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
@@ -1323,6 +1344,14 @@ impl Pass<'_> {
         went.cut_loose = outcome.cut_loose.clone();
         went.feed_minutes = outcome.feeding.map(|f| f.minutes);
         went.air_minutes = outcome.feeding.map(|f| f.air);
+        went.leasts = outcome
+            .leasts
+            .iter()
+            .map(|l| sim::Least {
+                line: start + l.line,
+                ..*l
+            })
+            .collect();
         let snapshot = outcome.snapshot.clone();
         self.asked = outcome.asked.clone();
         if went.against.len() == self.last_held.len() {
@@ -1776,8 +1805,9 @@ impl Pass<'_> {
                     let before = sim::reaches_bottom(&segments, bottom)
                         .then(|| self.stock.map.material(bottom));
                     let feeding;
-                    (went.problems, feeding) =
-                        sim::simulate_segments_timed(&mut self.stock.map, &segments, &tools, thickness);
+                    let holder = crate::stick_out::holder_of(&project.machine);
+                    (went.problems, feeding, went.leasts) =
+                        sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
                     self.stock.settle();
                     went.feed_minutes = Some(feeding.minutes);
                     went.air_minutes = Some(feeding.air);
@@ -1828,6 +1858,21 @@ impl Pass<'_> {
             record.problems.extend(went.problems.iter().cloned());
             cut.push((went, snapshot));
             k += 1;
+        }
+        // How far its bits stick out, with what each step's stretch asked of
+        // the holder: a bit no seating works for is a problem of the step
+        // whose move asks the most of it, and so of the file.
+        if let Some(built) = &mut record.built {
+            let leasts = crate::stick_out::greatest(cut.iter().flat_map(|(went, _)| went.leasts.iter().copied()));
+            for problem in crate::stick_out::settle(built, &leasts) {
+                let by = cut.iter_mut().find(|(went, _)| {
+                    went.leasts.iter().any(|l| l.line == problem.line)
+                });
+                if let Some((went, _)) = by {
+                    went.problems.push(problem.clone());
+                }
+                record.problems.push(problem);
+            }
         }
         ((!cutting.is_empty()).then_some(record), cut)
     }
