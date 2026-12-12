@@ -24,6 +24,10 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **A first part from a STEP file.** Cut it, measure it against the drawing, and hold it
   against the stock as the app works it out. It is what is left of stages 3 and 4 of
   [design/3d-plan.md](design/3d-plan.md); nothing of either has been on the machine.
+- **The holder and the Z travel.** Set the holder's numbers under Settings, Machine from
+  your own machine, and seat a bit within the range a file gives. Whether the range holds
+  on the machine, with the holder 1 mm off the wood, is not seen; nor is a clamp or a
+  spoilboard, which the app does not know.
 - **Drilling.** The pecks are plain moves, not a canned cycle (G83). To watch for: whether
   a full lift between pecks is needed in wood at all, and a spot for a drill that wanders
   on the surface. The wait between pecks is written as `G4 S` and whole seconds, which the
@@ -143,15 +147,13 @@ Recorded as limits, and not planned:
 
 The plan is [design/3d-plan.md](design/3d-plan.md), which says what in it is agreed and
 what is only proposed; its checklist is where its progress is kept. Stages 0 to 4 are
-built. In the order proposed:
+built, and so is stage 8, holder and Z travel. In the order proposed:
 
 - **Stages 5 to 7**, which can wait or be dropped: what a pocket, a contour, a drilling
   and a chamfer cannot make is cleared "to the model" by levels and finished with a ball
   end mill. Cutting to the model on sloped and curved faces waits for stage 5. With them
   come the shank (stage 5), a tapered ball-nose bit in the tool list and the simulation
   (stage 6), and a finer simulation over a model (stage 7).
-- **Stage 8: holder and Z travel.** Neither is checked today: a tool's stick-out is not
-  known.
 - **A chamfer along part of an outline**, wanted by the owner: a bevel or a rounding that
   runs along some of a part's edges and not all the way round. Such an edge is named on
   the part's card and not cut, since the chamfer goes round whole outlines only.

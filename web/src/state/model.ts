@@ -20,7 +20,8 @@ export function newId(): string {
 // Defaults and limits come from the core, by way of core-values.json: a test of the core holds that file to what the core says.
 
 /** The machine a new installation starts with: the core's own. */
-export const DEFAULT_MACHINE: Machine = { ...(coreValues.machine.defaults as Machine), toolChangeSeconds: 0 };
+export const MACHINE_HOLDING = coreValues.machine.holding;
+export const DEFAULT_MACHINE: Machine = { ...(coreValues.machine.defaults as Machine), toolChangeSeconds: 0, travelZ: MACHINE_HOLDING.travelZ.default };
 /** Machines whose limits can be filled in with one click. */
 export const MACHINE_PRESETS: Machine[] = [DEFAULT_MACHINE, { ...DEFAULT_MACHINE, name: "Carvera", maxRpm: 15000, travel: [360, 240] }];
 /** The most a tool change may be said to take, seconds. */
@@ -133,7 +134,9 @@ export function readMachine(text: string | undefined): Machine {
   const whole = (v: unknown, usual: number, most: number) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= most ? (v as number) : usual);
   const d = DEFAULT_MACHINE;
   const travel = Array.isArray(stored.travel) ? stored.travel : [];
-  return {
+  const optional = (v: unknown, most: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= most ? v : undefined);
+  const h = MACHINE_HOLDING;
+  const machine: Machine = {
     name: typeof stored.name === "string" && stored.name.trim() !== "" ? stored.name : d.name,
     minRpm: whole(stored.minRpm, d.minRpm, 1_000_000),
     maxRpm: whole(stored.maxRpm, d.maxRpm, 1_000_000),
@@ -142,7 +145,24 @@ export function readMachine(text: string | undefined): Machine {
     firstTool: whole(stored.firstTool, d.firstTool, 99),
     toolChangeSeconds:
       typeof stored.toolChangeSeconds === "number" && stored.toolChangeSeconds >= 0 && stored.toolChangeSeconds <= MAX_TOOL_CHANGE_SECONDS ? stored.toolChangeSeconds : 0,
+    travelZ: optional(stored.travelZ, h.travelZ.max) ?? h.travelZ.default,
   };
+  return withMachineChange(machine, {
+    holderAboveBed: optional(stored.holderAboveBed, h.holderAboveBed.max),
+    holderDiameter: optional(stored.holderDiameter, h.holderDiameter.max),
+    holderHeight: optional(stored.holderHeight, h.holderHeight.max),
+    spindleDiameter: optional(stored.spindleDiameter, h.spindleDiameter.max),
+    minGrip: optional(stored.minGrip, h.minGrip.max),
+  });
+}
+
+/** The machine with a change applied. A field the change sets to undefined is dropped, not kept as a null or an undefined. */
+export function withMachineChange(machine: Machine, change: Partial<Machine>): Machine {
+  const next: Record<string, unknown> = { ...machine, ...change };
+  for (const key of Object.keys(next)) if (next[key] === undefined || next[key] === null) delete next[key];
+  // The spindle's width says nothing without the holder's height, and the core refuses a machine that has one without the other.
+  if (next.holderHeight === undefined) delete next.spindleDiameter;
+  return next as unknown as Machine;
 }
 
 /** The smallest difference from a part the check says unless a project says otherwise, mm, and what it may be set to: the core's. */

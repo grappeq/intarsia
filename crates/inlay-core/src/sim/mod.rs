@@ -7,6 +7,9 @@
 
 use std::collections::HashMap;
 
+mod holder;
+pub use holder::{Holder, Least, CLEARANCE};
+
 use crate::gcode::{Interpreted, Segment};
 use crate::progress::{self, Stage};
 use crate::toolpath::P3;
@@ -616,14 +619,29 @@ pub fn simulate_segments_timed(
     tools: &HashMap<u32, Tool>,
     thickness: f64,
 ) -> (Vec<SimProblem>, Feeding) {
-    run_segments(map, segments, tools, thickness, true)
+    let (problems, feeding, _) = simulate_segments_held(map, segments, tools, thickness, None);
+    (problems, feeding)
+}
+
+/// As [`simulate_segments_timed`], with the least each tool must stick out of
+/// `holder` for it and the spindle to keep off the stock, by tool number:
+/// see [`Least`]. Without a holder nothing of it is worked out and the list
+/// is empty.
+pub fn simulate_segments_held(
+    map: &mut HeightMap,
+    segments: &[Segment],
+    tools: &HashMap<u32, Tool>,
+    thickness: f64,
+    holder: Option<Holder>,
+) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+    run_segments(map, segments, tools, thickness, holder, true)
 }
 
 /// Cuts a block as it already is with a stretch of an interpreted program,
 /// for what it leaves alone: where its problems are not wanted, its shank is
-/// not looked for.
+/// not looked for, nor any holder.
 pub fn cut_ahead(map: &mut HeightMap, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64) {
-    run_segments(map, segments, tools, thickness, false);
+    run_segments(map, segments, tools, thickness, None, false);
 }
 
 /// How far material may stand above a shank's underside before it is
@@ -631,13 +649,18 @@ pub fn cut_ahead(map: &mut HeightMap, segments: &[Segment], tools: &HashMap<u32,
 /// it is no more than a rounding's worth.
 const SHANK_SLACK: f64 = 0.05;
 
+/// The one run of the moves behind the functions above: with `holder`, the
+/// least stick-out of each tool is worked out; with `shanks`, a shank wider
+/// than its tool cuts is looked for.
 fn run_segments(
     map: &mut HeightMap,
     segments: &[Segment],
     tools: &HashMap<u32, Tool>,
     thickness: f64,
+    holder: Option<Holder>,
     shanks: bool,
-) -> (Vec<SimProblem>, Feeding) {
+) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+    let mut holding = holder.map(|holder| holder::Holding::new(map, holder, tools));
     let mut feeding = Feeding::default();
     let mut problems: Vec<SimProblem> = Vec::new();
     // One report per line and kind is enough to find the cause.
@@ -684,6 +707,9 @@ fn run_segments(
         };
 
         let lowest = from[2].min(to[2]);
+        if let Some(holding) = &mut holding {
+            holding.before(map, tool, profile.radius, from, to, line);
+        }
         if !rapid {
             if lowest < -thickness - 1e-9 {
                 report(
@@ -737,7 +763,7 @@ fn run_segments(
             }
         }
     }
-    (problems, feeding)
+    (problems, feeding, holding.map_or_else(Vec::new, holder::Holding::leasts))
 }
 
 /// Material no thicker than this over the stock's bottom, mm, is cut right
@@ -1493,6 +1519,90 @@ mod tests {
         // Within the shoulder all the way, nothing.
         let problems = run_onto(&mut cleared_but(wall), bit(), "G0 X20.000 Y10.000\nG0 Z0.000\nG1 X20.001 Z-2.900 F90\n");
         assert_eq!(problems, []);
+    }
+
+    #[test]
+    fn the_shank_and_the_holder_each_speak_for_what_they_measure() {
+        // The 1 mm bit 5 mm deep in a slot: its shank, from 3 mm up, meets the
+        // walls; a holder 8 mm in radius needs it 6 mm out of it, the depth
+        // and the clearance.
+        let text = "G90 G94\nG21\nM6 T5\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\nG1 Z-5.000 F90\nG1 X30.000 F300\nG0 Z5.000\nM5\nG28\nM30\n";
+        let segments = interpret(text).unwrap().segments;
+        let held = |tool: Tool, holder: Option<Holder>| {
+            let mut map = HeightMap::new(40.0, 20.0, CELL);
+            simulate_segments_held(&mut map, &segments, &HashMap::from([(5, tool)]), 10.0, holder)
+        };
+        let ring = Some(Holder { radius: 8.0, spindle: None });
+        // Both: the shank's sentence, and the holder's least.
+        let (problems, _, leasts) = held(small_bit(None, Some(3.0), 3.175), ring);
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(leasts.len(), 1);
+        assert!((leasts[0].least - 6.0).abs() < 1e-6, "{leasts:?}");
+        // The shank alone, with no holder known.
+        let (problems, _, leasts) = held(small_bit(None, Some(3.0), 3.175), None);
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(leasts, []);
+        // The holder alone, on a shank no wider than the bit.
+        let (problems, _, leasts) = held(small_bit(None, Some(3.0), 1.0), ring);
+        assert_eq!(problems, []);
+        assert!((leasts[0].least - 6.0).abs() < 1e-6, "{leasts:?}");
+    }
+
+    /// The test board's pocket, 5 mm deep, by its end mill made 13 mm long,
+    /// with a shank `shank` wide from 3 mm up, under a holder 20 mm wide
+    /// that grips 10 mm where `holder`.
+    fn held_pocket(shank: f64, holder: bool) -> Vec<SimProblem> {
+        use crate::project::{PassDirection, Pattern, Task};
+        let mut p = crate::build::tests::project();
+        p.steps[0].region_ids = vec![0];
+        p.steps[0].task = Task::Pocket {
+            depth: 5.0,
+            start_depth: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
+        };
+        let mill = &mut p.tools[0];
+        (mill.flute_length, mill.shoulder_length, mill.shank_diameter, mill.length) = (None, Some(3.0), shank, Some(13.0));
+        if holder {
+            p.machine.holder_diameter = Some(20.0);
+            p.machine.min_grip = Some(10.0);
+        }
+        crate::build::preview(&p, "j", crate::build::Part::Pocket).unwrap().problems
+    }
+
+    #[test]
+    fn a_built_file_says_the_shank_and_the_stick_out_apart() {
+        let bit = "Ø3.175×22 1F Downcut";
+        let shank = "the shank, 6 mm wide from 3 mm above the tip, meets material";
+        let short = format!("\"{bit}\" must stick out 6 mm to keep the holder off the stock, but it is 13 mm long and the holder grips at least 10 mm.");
+        let said = |problems: &[SimProblem]| problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>();
+        // Both, each once, each at a line of the file.
+        let both = held_pocket(6.0, true);
+        assert_eq!(said(&both).iter().filter(|m| **m == shank).count(), 1, "{both:?}");
+        assert_eq!(said(&both).iter().filter(|m| **m == short).count(), 1, "{both:?}");
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both.iter().all(|p| p.line > 0));
+        // The shank alone, with no holder known.
+        assert_eq!(said(&held_pocket(6.0, false)), [shank]);
+        // The stick-out alone, on a shank as wide as the bit.
+        assert_eq!(said(&held_pocket(3.175, true)), [short]);
+    }
+
+    #[test]
+    fn a_run_ahead_cuts_as_the_simulation_does_and_says_nothing() {
+        let text = "G90 G94\nG21\nM6 T5\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\nG1 Z-5.000 F90\nG1 X30.000 F300\nG0 Z5.000\nM5\nG28\nM30\n";
+        let segments = interpret(text).unwrap().segments;
+        let tools = HashMap::from([(5, small_bit(None, Some(3.0), 3.175))]);
+        let (mut ahead, mut simulated) = (HeightMap::new(40.0, 20.0, CELL), HeightMap::new(40.0, 20.0, CELL));
+        cut_ahead(&mut ahead, &segments, &tools, 10.0);
+        let (problems, _) = simulate_segments_timed(&mut simulated, &segments, &tools, 10.0);
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(ahead, simulated);
+        // Its run looks for no shank.
+        let mut map = HeightMap::new(40.0, 20.0, CELL);
+        assert_eq!(run_segments(&mut map, &segments, &tools, 10.0, None, false).0, []);
     }
 
     #[test]
