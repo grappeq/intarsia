@@ -323,6 +323,18 @@ export interface EdgeShape {
   width: number;
   angle?: number;
   radius?: number;
+  /**
+   * The stretch of the shape's outer ring the bevel or rounding runs along, where it is not all the way round: places as for
+   * `TabFree`. Missing: all the way round. Never of a plain edge. Two bevels on one rim are two shapes of the one ring with different
+   * stretches.
+   */
+  along?: EdgeAlong;
+}
+
+/** A stretch of a ring, `from` forward along the stored points to `to`, round past the last point when `to` < `from` (see `TabFree`). */
+export interface EdgeAlong {
+  from: OutlinePlace;
+  to: OutlinePlace;
 }
 
 /**

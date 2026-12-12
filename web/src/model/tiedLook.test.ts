@@ -208,6 +208,15 @@ describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
     expect(edgeSpot(rect(0, 0, 60, 40))).toEqual({ x: 30, y: 40, room: 0 });
   });
 
+  it("the tag of a bevel along part of its rim is at the middle of its stretch", () => {
+    const front: DesignRegion = { ...top, id: 20, feature: { ...top.feature!, edge: { ...top.feature!.edge!, along: { from: 0, to: 1 } } } };
+    const [tag] = tagsOf([20], { ...plates, regions: [front] } as unknown as Design, 8);
+    expect([tag.x, tag.y, tag.room, tag.z]).toEqual([30, 0, 0, 6]);
+    const round: DesignRegion = { ...top, id: 21, feature: { ...top.feature!, edge: { ...top.feature!.edge!, along: { from: 0.5, to: 2.5 } } } };
+    const [wide] = tagsOf([21], { ...plates, regions: [round] } as unknown as Design, 8);
+    expect([wide.x, wide.y]).toEqual([60, 20]);
+  });
+
   it("an edge is drawn by its line: no fill, a thick line where it is cut or pointed at, the dashes of one with nothing to cut", () => {
     expect(edgeLineStyle(top.feature, "cut")).toEqual({ fillOpacity: 0, strokeWidth: 3.5 });
     expect(edgeLineStyle(top.feature, "pointed")).toEqual({ fillOpacity: 0, strokeWidth: 5 });

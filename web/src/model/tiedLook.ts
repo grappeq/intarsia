@@ -6,6 +6,7 @@ import type { Design, DesignRegion, Feature, Ring, ShapeCut, Step } from "../cor
 import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
 import { isPlainEdge } from "./features";
+import { alongOf, lineMiddle, stretchPoints } from "./stretch";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
 /** How a shape of a tied step is drawn: not picked, picked and cut, picked with nothing to cut, or pointed at (which wins). */
@@ -192,6 +193,16 @@ export function edgeSpot(ring: Ring): { x: number; y: number; room: number } {
 }
 
 /**
+ * Where an edge shape's tag goes: for a bevel along part of its rim, by the middle of its stretch, with no room; else `edgeSpot`.
+ */
+export function edgeSpotOf(region: Pick<DesignRegion, "outer" | "feature">): { x: number; y: number; room: number } {
+  const along = alongOf(region.feature);
+  if (!along) return edgeSpot(thinned(region.outer));
+  const [x, y] = lineMiddle(stretchPoints(region.outer, along));
+  return { x, y, room: 0 };
+}
+
+/**
  * The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing, not lost and not hidden with the step
  * `open` (`shapeHidden`).
  */
@@ -203,7 +214,7 @@ export function tagsOf(regionIds: readonly number[], design: Design | null, thic
     if (!region?.feature || region.feature.lost || region.open || shapeHidden(region.feature, open, false)) continue;
     // The ring that is most of the shape: an outline's is its outer ring, less the holes. An edge's tag is on its line.
     let spot = spots.get(region);
-    if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpot(thinned(region.outer)) : insidePoint(region)));
+    if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpotOf(region) : insidePoint(region)));
     out.push({ id, label: String(id), x: spot.x, y: spot.y, z: shapeTop(region.feature, thickness), room: spot.room });
   }
   return out;

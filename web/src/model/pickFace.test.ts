@@ -610,6 +610,27 @@ describe("the edge a point on a bevel is of", () => {
     expect(edgeAt([plate], 30, 0.5, 3, 8)).toBeUndefined();
   });
 
+  it("of a bevel along part of its rim is only near that stretch, not near the rest of the ring", () => {
+    // The plate's front edge and the lower half of its right edge (points 0 to 1.5 of its ring).
+    const part: DesignRegion = { ...plate, feature: { ...plate.feature!, edge: { side: "outside", width: 2, angle: 45, along: { from: 0, to: 1.5 } } } };
+    expect(edgeAt([part], 30, 1.2, 5.2, 8)?.id).toBe(1);
+    expect(edgeAt([part], 58.8, 10, 5.2, 8)?.id).toBe(1);
+    // Beside the back edge, the left edge and the upper half of the right edge: the same distance from the ring's line, not on the stretch.
+    expect(edgeAt([part], 30, 38.8, 5.2, 8)).toBeUndefined();
+    expect(edgeAt([part], 1.2, 20, 5.2, 8)).toBeUndefined();
+    expect(edgeAt([part], 58.8, 30, 5.2, 8)).toBeUndefined();
+    // And the whole-ring bevel has them all.
+    expect(edgeAt([plate], 30, 38.8, 5.2, 8)?.id).toBe(1);
+  });
+
+  it("of two bevels on one rim is the one whose stretch it lies on", () => {
+    const first: DesignRegion = { ...plate, id: 3, feature: { ...plate.feature!, edge: { side: "outside", width: 2, angle: 45, along: { from: 0, to: 1 } } } };
+    const second: DesignRegion = { ...plate, id: 4, feature: { ...plate.feature!, edge: { side: "outside", width: 2, angle: 45, along: { from: 2, to: 3 } } } };
+    expect(edgeAt([first, second], 30, 1.2, 5.2, 8)?.id).toBe(3);
+    expect(edgeAt([first, second], 30, 38.8, 5.2, 8)?.id).toBe(4);
+    expect(edgeAt([first, second], 1.2, 20, 5.2, 8)).toBeUndefined();
+  });
+
   it("of a rounding is told along its quarter round", () => {
     expect(bandAt({ floor: 4, top: 6, width: 2, rounding: false }, 5)).toBeCloseTo(1);
     expect(bandAt({ floor: 4, top: 6, width: 2, rounding: true }, 5)).toBeCloseTo(2 - Math.sqrt(3));

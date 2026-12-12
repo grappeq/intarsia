@@ -6,6 +6,7 @@ import type { Design, Feature, ShapeCut, Step, Task } from "../core/types";
 import { fmt } from "../state/model";
 import { shapeKinds } from "./tie";
 import { bitAngle, isPlainEdge } from "./features";
+import { stretchLength } from "./stretch";
 import { wasWords } from "./built";
 import { sameDepth, takesDepth, toThousandths } from "./depths";
 import { widthMost, type WidthMost } from "./widths";
@@ -96,8 +97,8 @@ const titled = (...titles: (string | undefined)[]) => {
  * it does where a step leaves material on the floor round the shape, says so in its title, and by how much. A cut that is not as when
  * the step was last generated says what it was ("was 5"); `fit`, of an edge, what of the bits of the tool list cuts it.
  */
-export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null, longest = Infinity, stepWidth?: number): CutRow {
-  const row = rowOf(cut, feature, type, thickness, longest, stepWidth);
+export function cutRow(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, fit?: FitWords | null, longest = Infinity, stepWidth?: number, alongLength?: number): CutRow {
+  const row = rowOf(cut, feature, type, thickness, longest, stepWidth, alongLength);
   const was = wasWords(cut, type);
   const added = [was, fit ?? null].filter((one): one is FitWords => one !== null);
   if (added.length === 0) return row;
@@ -162,7 +163,7 @@ export function scrollToSee(row: { top: number; bottom: number }, box: { top: nu
   return null;
 }
 
-function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, longest: number, stepWidth?: number): CutRow {
+function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], thickness: number, longest: number, stepWidth?: number, alongLength?: number): CutRow {
   const shape = cut.shape;
   const end = takesDepth(type, feature) ? rowEnd(cut) : undefined;
   if (cut.nothingToCut) return { shape, text: "nothing to cut", title: cut.nothingToCut, nothing: true, ...(end ? { end } : {}) };
@@ -176,7 +177,10 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
     const bit = edge ? bitAngle(edge) : undefined;
     const how = edge && bit !== undefined ? `V-bit ${mm(bit)}°` : edge?.radius !== undefined ? `r ${mm(edge.radius)}` : undefined;
     const down = cut.start > 0 ? `${mm(cut.start)} mm down` : undefined;
-    const what = edge && bit !== undefined && width !== undefined ? `${mm(width)} mm, ${how}` : how ?? (width !== undefined ? `${mm(width)} wide` : "edge");
+    // A bevel along part of its rim says how far it runs.
+    const runs = alongLength !== undefined ? `along ${mm(alongLength)} mm` : undefined;
+    const whole = edge && bit !== undefined && width !== undefined ? `${mm(width)} mm, ${how}` : how ?? (width !== undefined ? `${mm(width)} wide` : "edge");
+    const what = runs ? `${whole}, ${runs}` : whole;
     const slope = edge?.angle !== undefined ? `A bevel ${mm(edge.angle)}° off upright, as a V-bit of ${mm(bit!)}° cuts it.` : undefined;
     const typed = edge && width !== undefined && !sameDepth(width, edge.width);
     // Wider to the thousandth, as the core judges it.
@@ -187,7 +191,7 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
           typed: Boolean(typed),
           own: edge.width,
           rounded: edge.angle === undefined,
-          rest: [edge.angle === undefined ? how : bit !== undefined ? how : undefined, down].filter(Boolean).join(", "),
+          rest: [edge.angle === undefined ? how : bit !== undefined ? how : undefined, runs, down].filter(Boolean).join(", "),
           ownIs: "Part's",
           ...(edge.angle !== undefined ? { most: cut.widest !== undefined ? widestMost(cut.widest, longest) : widthMost(thickness, cut.start, edge.angle, longest) } : {}),
         }
@@ -195,7 +199,7 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
     return {
       shape,
       text: down ? `${what}, ${down}` : what,
-      ...titled(cut.side ? `The material is cut away ${cut.side} it.` : undefined, slope, raised, wider),
+      ...titled(cut.side ? `The material is cut away ${cut.side} it.` : undefined, runs ? `Along ${mm(alongLength!)} mm of the rim only: the rest of it is left as it is.` : undefined, slope, raised, wider),
       ...(field ? { width: field } : {}),
     };
   }
@@ -315,7 +319,8 @@ export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design 
       heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "mm below the top",
       rows: answer.cuts.map((cut) => {
         const feature = regions.get(cut.shape)?.feature;
-        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature, cut), longest, step.task.type === "chamfer" ? step.task.width : undefined);
+        const region = regions.get(cut.shape);
+        return cutRow(cut, feature, type, thickness, cut.nothingToCut ? null : fitOf?.(feature, cut), longest, step.task.type === "chamfer" ? step.task.width : undefined, region && stretchLength(region));
       }),
       dim,
       said: [],

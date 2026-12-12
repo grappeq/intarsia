@@ -310,7 +310,7 @@ const downWords = (at: number, thickness: number): string => {
  * What a shape of a part is, in a few words, for its label in the drawing: "on bracket.step, floor 4 mm deep". Depths are below the
  * surface of stock `thickness` mm thick.
  */
-export function featureWords(feature: Feature, partName: string, thickness: number): string {
+export function featureWords(feature: Feature, partName: string, thickness: number, alongLength?: number): string {
   const through = feature.floor <= 1e-6;
   const depth = thickness - feature.floor;
   const deep = depth >= 0 ? `${mm(depth)} mm deep` : `${mm(-depth)} mm above the stock`;
@@ -327,7 +327,7 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
   const edged = edge && isPlainEdge(feature)
     ? `plain edge, ${edge.side}, ${downWords(feature.floor, thickness)}`
     : edge
-    ? `${bit !== undefined ? `bevel ${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge.radius !== undefined ? `rounded r ${mm(edge.radius)}` : `edge ${mm(edge.width)} wide`}, ${edge.side}, foot ${through ? "at the bottom" : deep}`
+    ? `${bit !== undefined ? `bevel ${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge.radius !== undefined ? `rounded r ${mm(edge.radius)}` : `edge ${mm(edge.width)} wide`}${alongLength !== undefined ? `, along ${mm(alongLength)} mm` : ""}, ${edge.side}, foot ${through ? "at the bottom" : deep}`
     : undefined;
   const what = pointed
     ? pointed
@@ -358,7 +358,9 @@ export function shapeLabel(shape: {
   usedBy?: string;
   selected: boolean;
   thickness: number;
+  /** Of a bevel along part of its rim: the length of the stretch, mm. */
+  alongLength?: number;
 }): string {
-  const where = shape.feature ? `, ${featureWords(shape.feature, shape.partName ?? "a part no longer there", shape.thickness)}` : shape.layerName ? `, on ${shape.layerName}` : "";
+  const where = shape.feature ? `, ${featureWords(shape.feature, shape.partName ?? "a part no longer there", shape.thickness, shape.alongLength)}` : shape.layerName ? `, on ${shape.layerName}` : "";
   return `${shape.open ? "Line" : "Shape"} ${shape.id}${where}${shape.locked ? ", locked" : ""}${shape.inlay ? `, in ${shape.inlay}` : ""}${shape.usedBy ? `, used by ${shape.usedBy}` : ""}${shape.selected ? ", selected" : ""}`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Design, Feature, ShapeCut, Step } from "../core/types";
+import type { Design, DesignRegion, Feature, ShapeCut, Step } from "../core/types";
 import { cutRow, cutsHeading, cutTable, deepestCut, heightsWords, ownWords, sayingsByShape, shapeRow, shapesNamed, widestMost } from "./cuts";
 
 const cut = (extra: Partial<ShapeCut>): ShapeCut => ({ shape: 13, start: 0, depth: 5, through: false, ...extra });
@@ -139,6 +139,22 @@ describe("the table of a tied step", () => {
       dim: false,
       said: [],
     });
+  });
+
+  it("says how far a bevel along part of its rim runs, from the stretch of its ring", () => {
+    const ring = [[0, 0], [60, 0], [60, 40], [0, 40]] as [number, number][];
+    const along = (edge: Feature["edge"]): DesignRegion => ({ id: 30, layer: 1, outer: ring, holes: [], feature: feature({ kind: "edge", edge }) });
+    const bevel = along({ side: "outside", width: 1.5, angle: 45, along: { from: 0, to: 1.5 } });
+    const round = along({ side: "outside", width: 3, radius: 3, along: { from: 0.5, to: 1.25 } });
+    const tied = { regionIds: [30], task: { type: "chamfer" } } as unknown as Step;
+    const table = (region: DesignRegion) => cutTable(tied, { width: 60, height: 40, scale: 1, regions: [region] } as unknown as Design, { cuts: [cut({ shape: 30, width: region.feature!.edge!.width, depth: null })] }, true, 18);
+    const [row] = table(bevel).rows;
+    expect(row.text).toBe("1.5 mm, V-bit 90°, along 80 mm");
+    expect(row.width?.rest).toBe("V-bit 90°, along 80 mm");
+    expect(row.title).toContain("Along 80 mm of the rim only");
+    expect(table(round).rows[0].text).toBe("r 3, along 40 mm");
+    // A bevel all the way round says nothing of it.
+    expect(table(along({ side: "outside", width: 1.5, angle: 45 })).rows[0].text).toBe("1.5 mm, V-bit 90°");
   });
 
   it("dims the cuts of the project as it was while those of the present one are awaited", () => {
