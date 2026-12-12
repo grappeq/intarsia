@@ -539,7 +539,7 @@ fn kept_on_outlines(
 pub(crate) fn refused(found: Vec<Found>, notes: &mut Vec<String>) -> Vec<Found> {
     found
         .into_iter()
-        .filter(|f| match f.feature.validate() {
+        .filter(|f| match f.feature.validate_on(&f.region.outer) {
             Ok(()) => true,
             Err(e) => {
                 let at = centre_of(&f.region.outer).map_or([0.0, 0.0], |(at, _)| at);

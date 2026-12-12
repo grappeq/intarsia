@@ -3907,6 +3907,7 @@ mod tests {
             width,
             angle: Some(45.0),
             radius: None,
+            along: None,
         });
         p.design.as_mut().unwrap().regions.push(rim);
         p.steps = steps;
@@ -3987,7 +3988,7 @@ mod tests {
         feature.key = "edge@23".into();
         feature.kind = FeatureKind::Edge;
         feature.floor = 10.0 - width / angle.to_radians().tan();
-        feature.edge = Some(crate::project::EdgeShape { side: Side::Outside, width, angle: Some(angle), radius: None });
+        feature.edge = Some(crate::project::EdgeShape { side: Side::Outside, width, angle: Some(angle), radius: None, along: None });
         p.design.as_mut().unwrap().regions.push(edge);
         let v90 = p.tools.iter().find(|t| t.id == "t-v90").unwrap().clone();
         p.tools.push(crate::tools::Tool { id: "t-v60".into(), tip_angle: Some(60.0), ..v90 });
@@ -4067,7 +4068,7 @@ mod tests {
         let design = p.design.as_mut().unwrap();
         let rim = design.regions.iter_mut().find(|r| r.id == 22).unwrap().feature.as_mut().unwrap();
         (rim.top, rim.floor) = (Some(10.0), 10.0);
-        rim.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        rim.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None, along: None });
         p.validate().unwrap();
         p
     }
@@ -4151,7 +4152,7 @@ mod tests {
         let edge = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 23).unwrap().feature.as_mut().unwrap();
         (edge.top, edge.floor) = (Some(10.0), 10.0);
         edge.key = "edge@23/plain-out".into();
-        edge.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None });
+        edge.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None, along: None });
         p.validate().unwrap();
         p.steps.push(edges_chamfer(vec![23], &[(23, 1.5)], "t-v60"));
         let cut = &crate::heights::shape_cuts(&p, &p.steps[1]).unwrap()[0];

@@ -733,6 +733,7 @@ mod tests {
                     width: 1.5,
                     angle: (!rounding).then_some(45.0),
                     radius: rounding.then_some(1.5),
+                    along: None,
                 }),
                 ..feature(key, FeatureKind::Edge, 8.5)
             },
@@ -749,12 +750,13 @@ mod tests {
     fn rim(key: &str, side: crate::project::Side, ring: [f64; 4], top: f64, shape: Option<(f64, bool)>) -> Found {
         use crate::project::EdgeShape;
         let edge = match shape {
-            None => EdgeShape { side, width: 0.0, angle: None, radius: None },
+            None => EdgeShape { side, width: 0.0, angle: None, radius: None, along: None },
             Some((width, rounding)) => EdgeShape {
                 side,
                 width,
                 angle: (!rounding).then_some(45.0),
                 radius: rounding.then_some(width),
+                along: None,
             },
         };
         let floor = top - shape.map_or(0.0, |(w, _)| w);

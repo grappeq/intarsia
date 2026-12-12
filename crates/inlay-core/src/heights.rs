@@ -2966,7 +2966,7 @@ mod tests {
         f.key = "edge@15.00,3.00,-12.00/plain-in".into();
         f.kind = FeatureKind::Edge;
         (f.top, f.floor, f.hole) = (Some(3.0), 3.0, None);
-        f.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        f.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None, along: None });
         design.regions.push(rim);
         step_mut(&mut p, "m-chamfer").region_ids = vec![17];
         p.tools.push(crate::tools::fixtures::fillet_bit());
@@ -3213,7 +3213,7 @@ mod tests {
         tie(&mut p, "m-chamfer").widths = [(15, 1.25)].into();
         let f = feature_mut(&mut p, 15);
         f.floor = 6.0;
-        f.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None });
+        f.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None, along: None });
         f.key = "edge@20.00,6.00,-10.00/plain-out".into();
         p.validate().unwrap();
         let tan30 = 30f64.to_radians().tan();

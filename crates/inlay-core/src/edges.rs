@@ -411,6 +411,7 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
                             Shaped::Rounding(r) => Some(r),
                             Shaped::Bevel(_) => None,
                         },
+                        along: None,
                     },
                 }),
                 None => in_part += 1,
@@ -699,6 +700,7 @@ fn rings_of(pieces: &[Piece]) -> Vec<Edge> {
                 width: 0.0,
                 angle: None,
                 radius: None,
+                along: None,
             },
         });
     }
@@ -2271,7 +2273,8 @@ mod tests {
                     side: e.feature.edge.unwrap().side,
                     width: 0.0,
                     angle: None,
-                    radius: None
+                    radius: None,
+                    along: None,
                 }
             );
             e.feature.validate().unwrap();

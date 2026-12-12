@@ -2981,6 +2981,7 @@ mod tests {
                 width,
                 angle: (width > 0.0).then_some(45.0),
                 radius: None,
+                along: None,
             }),
             ..feature(FeatureKind::Edge, 10.0 - width)
         };

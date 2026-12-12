@@ -16985,6 +16985,7 @@ pub(crate) mod tests {
             width,
             angle: Some(45.0),
             radius: None,
+            along: None,
         };
         region_mut(&mut p, 12).outer = circle_ring([15.0, 12.0], 3.0);
         region_mut(&mut p, 12).feature.as_mut().unwrap().hole = Some(hole(3.0, HoleEnd::Through));
@@ -17283,7 +17284,7 @@ pub(crate) mod tests {
     fn with_plain_edges(steps: Vec<Step>) -> Project {
         use crate::project::{EdgeShape, FeatureKind as Kind};
         let mut p = with_holes_and_edges(steps);
-        let plain = |side: Side| EdgeShape { side, width: 0.0, angle: None, radius: None };
+        let plain = |side: Side| EdgeShape { side, width: 0.0, angle: None, radius: None, along: None };
         another_shape(&mut p, 30, 40, circle_ring([25.0, 18.0], 3.175), |f| {
             f.kind = Kind::Edge;
             (f.top, f.floor) = (Some(6.0), 6.0);
@@ -17484,7 +17485,7 @@ pub(crate) mod tests {
         tie_of(&mut bevelled, "c").widths.clear();
         let f = region_mut(&mut bevelled, 46).feature.as_mut().unwrap();
         f.floor = 2.0;
-        f.edge = Some(EdgeShape { side: Side::Inside, width: 1.0, angle: Some(45.0), radius: None });
+        f.edge = Some(EdgeShape { side: Side::Inside, width: 1.0, angle: Some(45.0), radius: None, along: None });
         let bevel = build(&bevelled, "c", Part::Pocket).unwrap_err();
         assert!(bevel.iter().any(|e| e.starts_with("Going round shape 46, \"90° V Ø12\" would cut into the wall of shape 11")), "{bevel:?}");
     }
@@ -17723,6 +17724,7 @@ pub(crate) mod tests {
                 width: 0.5,
                 angle: Some(45.0),
                 radius: None,
+                along: None,
             });
         });
         p.steps = vec![tied_chamfer("c", vec![36, 31], "t-v90")];
@@ -17776,6 +17778,7 @@ pub(crate) mod tests {
                 width: 3.0,
                 angle: Some(45.0),
                 radius: None,
+                along: None,
             });
         });
         let said = build(&p, "c", Part::Pocket).unwrap_err();
@@ -17811,6 +17814,7 @@ pub(crate) mod tests {
                 width: 2.0,
                 angle: None,
                 radius: Some(2.0),
+                along: None,
             });
         });
         assert_eq!(
@@ -18015,6 +18019,7 @@ pub(crate) mod tests {
                 width: 1.0,
                 angle: Some(45.0),
                 radius: None,
+                along: None,
             });
         });
         // Every place the track might begin.
@@ -18082,6 +18087,7 @@ pub(crate) mod tests {
                     width: 1.0,
                     angle: Some(45.0),
                     radius: None,
+                    along: None,
                 });
             });
             p.steps = vec![tied_chamfer("c", vec![41], "t-v90")];
