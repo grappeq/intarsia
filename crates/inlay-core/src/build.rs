@@ -11038,6 +11038,192 @@ pub(crate) mod tests {
         }
     }
 
+    /// The test board with a shape added as region 2, and the step on it alone.
+    fn with_shape(mut p: Project, outer: Vec<Point>) -> Project {
+        p.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
+            id: 2,
+            color: None,
+            layer: 0,
+            outer,
+            holes: vec![],
+            feature: None,
+        });
+        p.steps[0].region_ids = vec![2];
+        p
+    }
+
+    /// A round hole this wide in the test board, centred at 20, 32.
+    fn round_hole(wide: f64) -> Vec<Point> {
+        (0..720)
+            .map(|i| {
+                let a = i as f64 / 720.0 * std::f64::consts::TAU;
+                [20.0 + wide / 2.0 * a.cos(), 32.0 + wide / 2.0 * a.sin()]
+            })
+            .collect()
+    }
+
+    /// The slope of each helical arc of a file: drop over length round.
+    fn helix_slopes(gcode: &str) -> Vec<f64> {
+        let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+        let mut slopes = Vec::new();
+        for line in gcode.lines() {
+            let word = |c: char| {
+                line.split(' ')
+                    .find(|w| w.starts_with(c))
+                    .and_then(|w| w[1..].parse::<f64>().ok())
+            };
+            let (nx, ny, nz) = (word('X').unwrap_or(x), word('Y').unwrap_or(y), word('Z').unwrap_or(z));
+            let arc = line.starts_with("G2 ") || line.starts_with("G3 ");
+            if arc && nz < z {
+                let (i, j) = (word('I').unwrap(), word('J').unwrap());
+                let (cx, cy) = (x + i, y + j);
+                let r = (i * i + j * j).sqrt();
+                let from = (y - cy).atan2(x - cx);
+                let till = (ny - cy).atan2(nx - cx);
+                let mut sweep = if line.starts_with("G3 ") { till - from } else { from - till };
+                if sweep <= 0.0 {
+                    sweep += std::f64::consts::TAU;
+                }
+                slopes.push((z - nz) / (r * sweep));
+            }
+            if line.starts_with("G0 ") || line.starts_with("G1 ") || arc {
+                (x, y, z) = (nx, ny, nz);
+            }
+        }
+        slopes
+    }
+
+    /// A press-fit hole is cut no wider with the helix: the stock after it is
+    /// the stock after the file without.
+    #[test]
+    fn a_hole_a_little_wider_than_the_tool_is_cut_the_same_with_the_helix() {
+        for wide in [4.76, 5.0, 6.35] {
+            let mut p = with_shape(helix_pocket(Pattern::Offset, true), round_hole(wide));
+            p.setup.finish_allowance = 0.0;
+            let with = preview(&p, "j", Part::Pocket).unwrap();
+            p.setup.helix = false;
+            let without = preview(&p, "j", Part::Pocket).unwrap();
+            assert_eq!(with.problems, vec![], "{wide}");
+            let most = with
+                .map
+                .z
+                .iter()
+                .zip(&without.map.z)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(most < 1e-4, "{wide} mm: the stock differs by {most} mm");
+            if wide > 6.0 {
+                assert!(helical_lines(&with.built.gcode) > 0, "{wide}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_of_its_own_setup_takes_the_helix_from_it_not_from_the_project() {
+        // The project asks for it; the step's own setup, which does not name it, does not.
+        let mut p = helix_pocket(Pattern::Offset, true);
+        p.steps[0].setup = Some(Setup { helix: false, ..p.setup });
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        assert_eq!(helical_lines(&built.gcode), 0);
+        assert!(!built.notes.iter().any(|n| n.contains("helix")));
+        // A step's own setup read from a file without the field has it off too.
+        let text = crate::project::project_to_file_json(&p);
+        let read = crate::project::project_from_file_json(&text).unwrap();
+        assert!(read.setup.helix && !read.steps[0].setup.unwrap().helix);
+        assert_eq!(build(&read, "j", Part::Pocket).unwrap().gcode, built.gcode);
+        // And the reverse.
+        let mut q = helix_pocket(Pattern::Offset, false);
+        q.steps[0].setup = Some(Setup { helix: true, ..q.setup });
+        let built = preview(&q, "j", Part::Pocket).unwrap();
+        assert_eq!(built.problems, vec![]);
+        assert!(helical_lines(&built.built.gcode) >= 3);
+    }
+
+    #[test]
+    fn the_helix_goes_down_at_the_ramp_angle_of_the_material() {
+        let mut p = helix_pocket(Pattern::Offset, true);
+        p.setup.ramp_by_material = true;
+        p.setup.ramp_angle = 5.0;
+        p.ramp_angles.insert(p.steps[0].material.key().to_string(), 3.0);
+        let built = build(&p, "j", Part::Pocket).unwrap();
+        let slopes = helix_slopes(&built.gcode);
+        assert!(slopes.len() >= 3, "{slopes:?}");
+        let want = 3.0_f64.to_radians().tan();
+        for s in &slopes {
+            // Ends and centres written to the micrometre.
+            assert!((s - want).abs() < 0.02 * want, "{s} against {want}");
+        }
+        // Without the material's own angle, the setup's.
+        p.ramp_angles.clear();
+        let want = 5.0_f64.to_radians().tan();
+        for s in helix_slopes(&build(&p, "j", Part::Pocket).unwrap().gcode) {
+            assert!((s - want).abs() < 0.02 * want, "{s} against {want}");
+        }
+    }
+
+    /// Parses the note of a helix that did not fit everywhere: how many
+    /// places it missed, of how many.
+    fn helix_missed(notes: &[String]) -> Option<(usize, usize)> {
+        let said: Vec<&String> = notes.iter().filter(|n| n.contains("helix")).collect();
+        assert!(said.len() <= 1, "{said:?}");
+        let note = said.first()?;
+        let words: Vec<&str> = note.split(' ').collect();
+        let at = words.iter().position(|w| *w == "of")?;
+        Some((words[at - 1].parse().ok()?, words[at + 1].parse().ok()?))
+    }
+
+    #[test]
+    fn the_note_counts_every_tool_of_a_file_in_one_line() {
+        // A 6 mm tool fits a helix in the rectangle and nowhere in the slot;
+        // the 3.175 mm one after it clears what is left, where none fits.
+        let mut p = helix_pocket(Pattern::Offset, true);
+        p.setup.finish_allowance = 0.0;
+        p.tools.push(six());
+        if let Task::Pocket { clearing_tool_ids, .. } = &mut p.steps[0].task {
+            *clearing_tool_ids = vec!["t-six".into(), "t-endmill".into()];
+        }
+        let p = with_shape(p, vec![[5.0, 30.0], [35.0, 30.0], [35.0, 33.4], [5.0, 33.4]]);
+        let mut both = p.clone();
+        both.steps[0].region_ids = vec![0, 2];
+        let built = build(&both, "j", Part::Pocket).unwrap();
+        assert_eq!(built.stats.tool_changes, 2);
+        let (missed, places) = helix_missed(&built.notes).expect("a note");
+        // The first tool's helices and the second's misses, in one count.
+        assert!(missed > 0 && places > missed, "{missed} of {places}");
+        assert!(helices_in(&built.gcode) >= places - missed);
+
+        // An inlay's two files say each its own.
+        let mut inlay = project();
+        inlay.setup.helix = true;
+        inlay.design.as_mut().unwrap().regions.push(DesignRegion {
+            open: false,
+            id: 2,
+            color: None,
+            layer: 0,
+            outer: vec![[5.0, 30.0], [35.0, 30.0], [35.0, 33.6], [5.0, 33.6]],
+            holes: vec![],
+            feature: None,
+        });
+        inlay.steps[0].region_ids = vec![0, 2];
+        let pocket = build(&inlay, "j", Part::Pocket).unwrap();
+        let (missed, places) = helix_missed(&pocket.notes).expect("a note on the pocket");
+        assert!(missed > 0 && places > missed, "{missed} of {places}");
+        let plug = build(&inlay, "j", Part::Plug).unwrap();
+        helix_missed(&plug.notes);
+    }
+
+    #[test]
+    fn a_pocket_tied_to_a_model_takes_the_helix() {
+        let mut p = on_a_part(vec![tied_pocket("p", vec![11], &["t-endmill"])]);
+        p.setup.helix = true;
+        let preview = preview(&p, "p", Part::Pocket).unwrap();
+        assert_eq!(preview.problems, vec![]);
+        assert!(helical_lines(&preview.built.gcode) >= 1);
+        p.setup.helix = false;
+        assert_eq!(helical_lines(&build(&p, "p", Part::Pocket).unwrap().gcode), 0);
+    }
+
     #[test]
     fn a_step_in_another_material_uses_its_rows_and_builds_without_a_warning_of_it_being_unproven() {
         let mut p = op_project(Task::Pocket {

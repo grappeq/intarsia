@@ -307,6 +307,11 @@ pub const HELIX_BACK: f64 = 1.0;
 /// at even steps.
 const HELIX_BACK_STEPS: usize = 8;
 
+/// The most turns a helix takes. One that would take more, at a ramp angle
+/// a hair over 0, does not fit: the tool goes down there as without the
+/// helix. Titanium's 1° with a 1 mm tool and a 1 mm drop is some 20 turns.
+pub const HELIX_MOST_TURNS: f64 = 100.0;
+
 /// How far the straight pieces a helix is worked out in lie inside its
 /// circle at most, mm: well within [`crate::toolpath::ARC_FIT_TOLERANCE`],
 /// so that the file has the helix as arcs.
@@ -353,7 +358,8 @@ fn go_down(
 /// of the tool wide fits in `allowed`; else where it fits nearest that end,
 /// no more than [`HELIX_BACK`] tool widths back along `run`, and then on
 /// along `run` to its end at `z`. See [`helix_place`]. False, and nothing
-/// done, where none fits.
+/// done, where none fits, or where it would take more than
+/// [`HELIX_MOST_TURNS`] turns.
 ///
 /// It starts at `top` at the point of its circle from which going round at
 /// that slope arrives where it ends at `z`: as many turns as that takes,
@@ -378,6 +384,9 @@ fn helix_down(
     let slope = p.ramp;
     // The angle gone round, so that the length in the plane is drop / slope.
     let sweep = drop / slope / radius;
+    if !(sweep <= HELIX_MOST_TURNS * std::f64::consts::TAU) {
+        return false;
+    }
     let end = (foot[1] - centre[1]).atan2(foot[0] - centre[0]);
     let step = (2.0 * (1.0 - HELIX_SAG / radius).max(0.0).acos()).min(std::f64::consts::FRAC_PI_4);
     let pieces = (sweep / step).ceil().max(3.0) as usize;
@@ -428,8 +437,9 @@ fn helix_down(
 /// `run`, and the centre and radius of its circle. The widest circle from
 /// [`HELIX_WIDEST`] to [`HELIX_NARROWEST`] of the tool across that passes
 /// through the end of `run`, or the point nearest it back along `run` that
-/// one passes through, and lies inside `allowed`, no more than
-/// [`TRACK_SLACK`] out, holes included. The centre is looked for every 5°
+/// one passes through, and lies inside `allowed`, holes included: its
+/// centre at least its radius from every edge, so that the tool's centre
+/// never leaves the area, which would cut past its wall. The centre is looked for every 5°
 /// round that point; of those that fit, the one furthest from the edge of
 /// the area, the first of those as far.
 fn helix_place(allowed: &[Region], run: &[Point], diameter: f64) -> Option<(Vec<Point>, Point, f64)> {
@@ -444,7 +454,7 @@ fn helix_place(allowed: &[Region], run: &[Point], diameter: f64) -> Option<(Vec<
     let widest = HELIX_WIDEST * diameter / 2.0;
     // Only the edges near enough to matter: one further from `entry` than
     // this is further than the widest circle across from any centre tried.
-    let reach = back + 3.0 * widest + TRACK_SLACK;
+    let reach = back + 3.0 * widest + 1e-6;
     let near: Vec<[Point; 2]> = allowed
         .iter()
         .flat_map(|r| r.rings())
@@ -474,7 +484,9 @@ fn helix_place(allowed: &[Region], run: &[Point], diameter: f64) -> Option<(Vec<
             for k in 0..72 {
                 let a = (k as f64 * 5.0).to_radians();
                 let centre = [foot[0] + radius * a.cos(), foot[1] + radius * a.sin()];
-                let Some(room) = room(centre, radius - TRACK_SLACK) else { continue };
+                // No more short than the rounding of numbers: a circle that
+                // touches a straight edge where it passes through it fits.
+                let Some(room) = room(centre, radius - 1e-9) else { continue };
                 if best.is_none_or(|(most, _)| room > most + 1e-9)
                     && allowed.iter().any(|r| r.contains(centre))
                 {
@@ -2403,7 +2415,7 @@ mod tests {
                 assert!(
                     allowed.iter().any(|r| r.contains(xy))
                         || allowed.iter().map(|r| r.distance_to_boundary(xy)).fold(f64::INFINITY, f64::min)
-                            <= TRACK_SLACK + 1e-9,
+                            <= 1e-6,
                     "{what}: {to:?} is outside where the tool's centre may go"
                 );
                 let across = distance([a[0], a[1]], xy);
@@ -2702,6 +2714,96 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A press-fit hole a little wider than the tool: the helix never takes
+    /// the tool's centre past where it may go, so the hole is not cut
+    /// oversize; where only a circle that would is left, it falls back.
+    #[test]
+    fn a_helix_never_takes_the_tools_centre_past_its_area() {
+        let p = ClearParams {
+            tool_diameter: 3.175,
+            depth: 2.5,
+            stepover: 1.27,
+            ramp: 5.0_f64.to_radians().tan(),
+            ..helix_params()
+        };
+        for wide in [4.76, 5.0, 6.35, 8.0] {
+            let hole = Region::new(circle(20.0, 20.0, wide / 2.0, 720));
+            for raster in [false, true] {
+                let (moves, allowed, helices) = cleared(&hole, &[], &p, raster);
+                let mut most: f64 = 0.0;
+                for q in feeds(&moves) {
+                    let xy = [q[0], q[1]];
+                    if !allowed.iter().any(|r| r.contains(xy)) {
+                        let out = allowed.iter().map(|r| r.distance_to_boundary(xy)).fold(f64::INFINITY, f64::min);
+                        most = most.max(out);
+                    }
+                }
+                assert!(most <= 1e-6, "{wide} mm, raster {raster}: {most} mm past, {helices:?}");
+                assert!(helices.places() >= 3, "{wide} mm, raster {raster}");
+            }
+        }
+        // 4.76 mm leaves the centre 0.7925 mm of room: under the narrowest
+        // circle, 0.794 mm round. As without the helix.
+        let hole = Region::new(circle(20.0, 20.0, 2.38, 720));
+        let (with, _, helices) = cleared(&hole, &[], &p, false);
+        let (without, _, _) = cleared(&hole, &[], &ClearParams { helix: false, ..p.clone() }, false);
+        assert_eq!(with, without);
+        assert_eq!(helices.fitted, 0);
+        // 8 mm has room for a helix.
+        let (_, _, helices) = cleared(&Region::new(circle(20.0, 20.0, 4.0, 720)), &[], &p, false);
+        assert!(helices.fitted > 0, "{helices:?}");
+    }
+
+    /// At a ramp angle a hair over 0 a helix would take thousands of turns:
+    /// past the most it takes, the tool goes down as without it, counted as
+    /// a place it did not fit.
+    #[test]
+    fn a_helix_takes_no_more_than_its_most_turns() {
+        let allowed = vec![Region::new(rect(0.0, 0.0, 30.0, 20.0))];
+        let run = [[20.0, 10.0], [10.0, 10.0]];
+        // 1 mm down round the widest circle, 1.8 mm round.
+        let slope_for = |turns: f64| 1.0 / (1.8 * turns * 2.0 * PI);
+        let down = |slope: f64, helix: bool| {
+            let mut path = PathBuilder::new(5.0);
+            path.start_tool(1, 12000);
+            go_down(&mut path, &allowed, &run, 0.0, -1.0, &ClearParams { ramp: slope, helix, ..helix_params() });
+            let helices = path.helices();
+            (path.finish(), helices)
+        };
+        let (moves, helices) = down(slope_for(HELIX_MOST_TURNS - 1.0), true);
+        assert_eq!(helices.fitted, 1);
+        assert!(moves.len() < 20_000, "{} moves", moves.len());
+        for slope in [slope_for(HELIX_MOST_TURNS + 1.0), 0.01_f64.to_radians().tan(), 1e-9] {
+            let (moves, helices) = down(slope, true);
+            assert_eq!(helices, crate::toolpath::Helices { ramped: 1, ..Default::default() }, "{slope}");
+            assert_eq!(moves, down(slope, false).0, "{slope}");
+        }
+    }
+
+    /// Where the helix ends back along a way in of several pieces, the tool
+    /// goes on along each of them at depth to its end.
+    #[test]
+    fn a_helix_ends_back_along_a_way_in_of_several_pieces() {
+        let allowed = vec![Region::new(rect(0.0, 0.0, 30.0, 20.0))];
+        let p = helix_params();
+        // Down the line x = 0.5, then in to the corner.
+        let run = [[0.5, 8.0], [0.5, 0.5], [0.0, 0.0]];
+        let mut path = PathBuilder::new(5.0);
+        path.start_tool(1, 12000);
+        go_down(&mut path, &allowed, &run, 0.0, -1.0, &p);
+        assert_eq!(path.helices().fitted, 1);
+        assert_eq!(path.position(), Some([0.0, 0.0, -1.0]));
+        let moves = path.finish();
+        let cuts = feeds(&moves);
+        let foot = cuts.iter().position(|q| (q[2] + 1.0).abs() < 1e-9).unwrap();
+        // No circle 1.8 mm round passes through the corner or the short
+        // diagonal: it ends up the line, and the tool comes down it and in.
+        let at = cuts[foot];
+        assert!((at[0] - 0.5).abs() < 1e-9 && at[1] > 0.5 && at[1] < 8.0, "{at:?}");
+        assert_eq!(&cuts[foot + 1..], &[[0.5, 0.5, -1.0], [0.0, 0.0, -1.0]]);
+        check_helices(&moves, &allowed, p.ramp, true, "several pieces");
     }
 
     #[test]

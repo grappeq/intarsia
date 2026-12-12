@@ -3920,7 +3920,7 @@ as a setting of the setup, off unless asked for.
     angle, as before), where there is room for one. The circle its centre goes round is 0.9
     of the tool across where that fits, else 0.8, 0.7, 0.6 or 0.5; under the tool's width,
     so that no core stands in the middle of the hole it opens. It fits where it lies in the
-    area the tool's centre may go, its islands kept clear, no more than 0.02 mm out; its
+    area the tool's centre may go, its islands kept clear, never taking the centre out; its
     centre is looked for every 5° round the point it passes through, and of those that fit
     the one with the most room is taken.
   - The helix ends where the tool was to arrive, at the pass's depth, after as many turns as
@@ -3935,9 +3935,12 @@ as a setting of the setup, off unless asked for.
   - It is worked out as short even pieces, which the file writes as `G2`/`G3` arcs with a
     `Z`, no more than 4 rad each: about two lines to a turn. Where the longest arcs leave one
     or two pieces at the foot, those are written as straight cuts at the same slope.
-  - Where no circle fits, the tool goes down exactly as without the helix, and the file's
+  - A helix takes at most 100 turns; one that would take more, at a ramp angle a hair over
+    0, counts as not fitting.
+  - Where no circle fits, the tool goes down exactly as without the helix: it ramps along
+    its path, or plunges where its way in is shorter than 0.5 mm, as before. The file's
     notes say in one line in how many of the places it went down, and whether it ramped
-    along its path or plunged there. With a ramp angle of 0 a helix has no slope: the tool
+    or plunged there. With a ramp angle of 0 a helix has no slope: the tool
     goes straight down, and the notes say that instead.
   - Pockets drawn and tied to a model, the pockets and flat floors of inlays, the clearing
     round a plug or insert and facings take it, in rings and side to side. Contours,
@@ -3965,7 +3968,16 @@ as a setting of the setup, off unless asked for.
   tools wide takes a helix in each of three passes; side to side, islands, rest clearing
   and a wide stepover; a pocket's file with it simulates without problems, has its time,
   and says nothing where every helix fitted; a file without `helix` and one with it false
-  build the same. 1100 core tests pass, the stored hashes among them unchanged.
+  build the same. 1108 core tests pass, the stored hashes among them unchanged.
+- **What a tester and a reviewer found, mended** with a test each: the helix let the tool's
+  centre go 0.02 mm out of its area, which cut a press-fit hole 4.76 or 5 mm wide under a
+  3.175 mm tool up to 0.01 mm oversize; it now never leaves the area, and such a hole's
+  simulated stock is the same with the helix as without. A ramp angle a hair over 0 made a
+  helix of tens of thousands of moves; it now takes at most 100 turns. Added: a step's own
+  setup against the project's, the note over two tools and over an inlay's two files, the
+  material's ramp angle round the helix, a helix ending back along a way in of several
+  pieces, and a pocket tied to a model. Left: a ramp along the path at such an angle still
+  goes back and forth as many times as it takes, as before the helix.
 - **Known limits.**
   - Not cut on the machine. That the firmware runs an arc with a `Z` as a helix is taken
     from its source, `Robot::append_arc`, as for ramps round curves.
