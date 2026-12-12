@@ -13195,6 +13195,11 @@ pub(crate) mod tests {
             p.tools[1].diameter = 3.175;
             p.tools[1].tip_angle = Some(90.0);
             p.tools[1].flute_length = Some(1.54);
+            // Necked to 4 mm: the fixture's 6 mm shank from where the flutes
+            // end, 1.54 mm above a tip 2.2 mm deep, would truly meet the
+            // material at the bevel's top, 2.25 mm from the axis, and the
+            // simulation says so.
+            p.tools[1].shoulder_length = Some(4.0);
             let preview = preview(&p, "j", Part::Pocket).unwrap();
             assert!(preview.built.notes.iter().any(|w| w.contains("layers")));
             assert_eq!(preview.problems, [], "{side:?}");
@@ -15829,6 +15834,10 @@ pub(crate) mod tests {
         p.tools[1].diameter = 3.175;
         p.tools[1].tip_angle = Some(90.0);
         p.tools[1].flute_length = Some(1.54);
+        // Necked to 4 mm: its 6 mm shank from where the flutes end, 1.54 mm
+        // above a tip 3.2 mm deep, would truly meet the material beside the
+        // bevel, as the simulation says. The shoulder is in no file's text.
+        p.tools[1].shoulder_length = Some(4.0);
         all.push((
             "chamfer-small-v-bit-in-layers-start-depth",
             p,

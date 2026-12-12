@@ -3254,6 +3254,44 @@ mod tests {
         assert!((z + 2.5).abs() < 0.02, "{z}");
     }
 
+    /// A pocket deeper than its end mill's shoulder, on a shank wider than
+    /// it cuts, has the shank meet its walls, and the list says so as a
+    /// problem of its file; no deeper than the shoulder, nothing. If this
+    /// fails, a file whose shank rubs the material is said to be without
+    /// problems.
+    #[test]
+    fn a_shank_wider_than_the_bit_below_the_surface_is_a_problem_of_the_file() {
+        let pocket = |depth: f64| {
+            let mut p = backer_project();
+            p.base.thickness = 10.0;
+            let mill = p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap();
+            mill.flute_length = None;
+            mill.shoulder_length = Some(3.0);
+            mill.shank_diameter = 6.0;
+            p.steps = vec![Step {
+                region_ids: vec![0],
+                ..step(
+                    "deep",
+                    Task::Pocket {
+                        start_depth: 0.0,
+                        depth,
+                        pattern: Pattern::Offset,
+                        direction: PassDirection::Longer,
+                        clearing_tool_ids: vec!["t-endmill".into()],
+                        rest: false,
+                    },
+                )
+            }];
+            timeline(&p).unwrap()
+        };
+        let said = "the shank, 6 mm wide from 3 mm above the tip, meets material";
+        let t = pocket(5.0);
+        assert!(t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+        assert!(t.steps[0].problems.iter().any(|p| p.message == said && p.line > 0), "{:?}", t.steps[0].problems);
+        let t = pocket(2.5);
+        assert!(t.steps[0].problems.is_empty(), "{:?}", t.steps[0].problems);
+    }
+
     /// A contour right through the stock round the shapes `regions`.
     fn through(id: &str, regions: Vec<u32>, side: Side, tabs: bool) -> Step {
         Step {

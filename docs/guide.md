@@ -1486,7 +1486,9 @@ on the stock.
 checks them. For each file the panel shows:
 
 - whether the simulation found a problem (a rapid move through material, a cut below the
-  stock, a cut deeper than the tool's flutes). Do not run a file that has one;
+  stock, a cut deeper than the tool's flutes, or a shank wider than the tool cuts meeting
+  material above its shoulder, or above its flutes where no shoulder is given). Do not
+  run a file that has one;
 - in one line, the size of stock it needs, the time and the tools;
 - what to check, one line for each, open: where what it cuts may not be what was drawn
   or meant, such as a hole that lands outside its shape or corners a tool cannot reach.
@@ -1639,8 +1641,9 @@ entry afterwards, its minutes among what it can change; where a run came from st
 - It does not write a curve that changes height, such as a ramp along an arc, as an arc:
   only level curves are.
 - It checks every cut against the length of the tool's cutting edges, so nothing above
-  them ever goes below the stock's surface. It does not check the tool holder against
-  clamps, or the machine's Z travel.
+  them ever goes below the stock's surface, and against a shank wider than the tool
+  cuts, which may not meet material. It does not check the tool holder against clamps,
+  or the machine's Z travel.
 - It does not pack inserts to save material.
 - A file's own 3D view does not show material standing above the stock's surface, such as a
   glued-in plug. "Stock, step by step" does, once the glue-up is a step of the list.
