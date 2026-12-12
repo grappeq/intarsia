@@ -265,11 +265,11 @@ describe("what keeps a step from being made, as the drawing says it", () => {
 
 describe("a step made from the shapes selected", () => {
   it("is tied on a part's shapes, refused on mixed ones and for an inlay on a part's", () => {
-    const made = newStepOn("drill", [12], drawing(), [], setup);
+    const made = newStepOn("drill", [12], drawing(), [], setup, 18);
     expect("step" in made && tieOf(made.step)).toEqual({});
-    expect(newStepOn("pocket", [0, 11], drawing(), [], setup)).toEqual({ refused: MIXED });
-    expect(newStepOn("vcarve", [11], drawing(), [], setup)).toEqual({ refused: "Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock." });
-    expect(newStepOn("facing", [15], drawing(), [], setup)).toEqual({ refused: "Shape 15: its part is no longer in the drawing." });
+    expect(newStepOn("pocket", [0, 11], drawing(), [], setup, 18)).toEqual({ refused: MIXED });
+    expect(newStepOn("vcarve", [11], drawing(), [], setup, 18)).toEqual({ refused: "Shape 11 is the part's: an inlay is for drawn shapes. Draw it over the part, as on any stock." });
+    expect(newStepOn("facing", [15], drawing(), [], setup, 18)).toEqual({ refused: "Shape 15: its part is no longer in the drawing." });
   });
 });
 

@@ -611,7 +611,7 @@ export const HELP = {
     text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, or with some levels picked, beside those of them open to the side, down to the lowest, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",
     picture: CLEAR_ROUND,
   },
-  facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. Under 0, it stops that far above the surface and leaves the material proud.", picture: FACING_SPAN },
+  facingDepth: { title: "Depth below the surface", text: "How far under the stock's surface the facing goes. A new facing over a part starts with the depth of the part's top. Under 0, it stops that far above the surface and leaves the material proud.", picture: FACING_SPAN },
   facingStopPast: {
     title: "Past by",
     text: "How far past the edge of the area the tool's centre goes, more than 0 and at most 50 mm. The tool cuts this and its own radius beyond the area: with a 6 mm tool and 1 mm, 4 mm. For a clean edge all round, where the material beyond may be cut.",

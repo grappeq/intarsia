@@ -83,7 +83,7 @@ describe("a new inlay's colour", () => {
 
   it("is given by the panel's way of making a step too, on the stock it is told of", () => {
     const design = { sourceName: "", width: 80, height: 60, scale: 1, mirror: false, regions: [{ id: 0, outer: [[10, 10], [30, 10], [30, 30], [10, 30]], holes: [] }] } as unknown as Project["design"] & object;
-    const made = newStepOn("vcarve", [0], design, [], DEFAULT_SETUP, {}, "#000000");
+    const made = newStepOn("vcarve", [0], design, [], DEFAULT_SETUP, 18, {}, "#000000");
     expect("step" in made && made.step.color).toBe(newStep("vcarve", [0], [], DEFAULT_SETUP, "#000000").color);
   });
 

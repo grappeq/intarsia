@@ -101,11 +101,11 @@ describe("a level clicked with nothing open", () => {
 
   it("makes a pocket of the levels selected, and any other step of the part whole", () => {
     const state = run(opened(), level("area@low"));
-    const pocket = newStepOn("pocket", state.selection, state.project.design!, [], state.defaults, state.selectedLevels);
+    const pocket = newStepOn("pocket", state.selection, state.project.design!, [], state.defaults, 18, state.selectedLevels);
     if (!("step" in pocket)) throw new Error(pocket.refused);
     expect(pocket.step.regionIds).toEqual([1]);
     expect(tieOf(pocket.step)?.levels).toEqual({ "1": ["area@low"] });
-    const contour = newStepOn("contour", state.selection, state.project.design!, [], state.defaults, state.selectedLevels);
+    const contour = newStepOn("contour", state.selection, state.project.design!, [], state.defaults, 18, state.selectedLevels);
     if (!("step" in contour)) throw new Error(contour.refused);
     expect(tieOf(contour.step)?.levels).toBeUndefined();
   });

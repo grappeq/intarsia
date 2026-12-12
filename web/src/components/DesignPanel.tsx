@@ -13,6 +13,7 @@ import {
   SETUP_LIMITS,
   cutOutDepth,
   cutsPlugOut,
+  DEFAULT_FACING_DEPTH,
   DEFAULT_STOP_PAST,
   DEFAULT_TIP_CLEARANCE,
   MAX_STOP_PAST,
@@ -90,6 +91,7 @@ import { OriginField } from "./OriginField";
 import { ProjectTools } from "./ProjectTools";
 import { ChamferDiagram, edgeCut, type ChamferHot } from "./ChamferDiagram";
 import { FacingDiagram, type FacingHot } from "./FacingDiagram";
+import { withDepthFollowing } from "../model/facingDepth";
 import { DrillDiagram, type DrillHot } from "./DrillDiagram";
 import { GrooveDiagram, type GrooveHot } from "./GrooveDiagram";
 import { CHAMFER_PICTURES, CONTOUR_PICTURES, DIRECTION_PICTURES, DRILL_DEPTH_PICTURES, FACING_STOP_PICTURES, PATTERN_PICTURES, PictureChoice } from "./PictureChoice";
@@ -353,7 +355,7 @@ function StepsSection({ design }: { design: Design }) {
     // Open lines go into a contour only.
     // A part's shapes tie it to the model; with drawn shapes, or into an inlay, they are refused.
     // A Pocket takes the levels of a part that are selected.
-    const made = newStepOn(type, selection, design, project.steps, defaults, selectedLevels, stockColor(project, lists));
+    const made = newStepOn(type, selection, design, project.steps, defaults, project.base.thickness, selectedLevels, stockColor(project, lists));
     if ("refused" in made) return dispatch({ type: "notice", notice: { kind: "info", text: made.refused } });
     const step = made.step;
     // Where the tool list leaves no choice, make it.
@@ -641,6 +643,16 @@ function OpEditor({ step }: { step: Step }) {
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp>) => update({ task: { ...step.task, ...change } as Task });
+  // A facing's depth from the part follows its area, also as its margin changes, until one is typed.
+  const setFacing = (change: Partial<FacingOp>) =>
+    dispatch({
+      type: "updateStep",
+      id: step.id,
+      update: (j) => {
+        const next = { ...j, task: { ...j.task, ...change } as Task };
+        return "depth" in change ? next : withDepthFollowing(j, next, project.design, project.base.thickness, DEFAULT_FACING_DEPTH);
+      },
+    });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const inlay = step.task;
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
@@ -766,7 +778,7 @@ function OpEditor({ step }: { step: Step }) {
           )}
           {inlay.type === "facing" && (
             <>
-              <FacingFields step={step} inlay={inlay} onChange={setInlay} />
+              <FacingFields step={step} inlay={inlay} onChange={setFacing} />
               <PatternField value={inlay.pattern} onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
             </>
           )}

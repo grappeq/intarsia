@@ -56,6 +56,7 @@ import { MOST_RAMP_ANGLE, cutMaterials, defaultRampAngle, libraryRampAngle, ramp
 import { edgeAround, edgeCount, freshTabs, isPlace, mirrorProject, placeOnBoard, placesOf, pointOnRing, ringField, ringOutline, stepNearest, stepOutlines, tabsByUsed, takesPlaces, uncutPlace, withPlaces } from "../state/tabPlaces";
 import {
   DEFAULT_SETUP,
+  DEFAULT_FACING_DEPTH,
   DEFAULT_STOP_PAST,
   SETUP_LIMITS,
   type SetupNumberKey,
@@ -134,6 +135,7 @@ import { canTie, isTied, MARGIN, shapeKinds, takesMargin, tieOf, vbitProblem, wi
 import { oneTrackWidthsOf, plainCutOf, withOneTrackBit, type OneTrackWidths } from "../model/edgeBits";
 import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf } from "../model/levels";
 import { depthsHeld, depthsOf, depthsProblem, isShapeKey, MOST_PAST, notAShapeKey, toThousandths, withOwnDepthsDropped } from "../model/depths";
+import { withDepthFollowing, withDepthToPart } from "../model/facingDepth";
 import { MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, REST_NOT_YET, offersDownToPart, toModelOf, toModelProblem, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { MOST_WIDTH, stepWidth, widthsAfter, widthsHeld, widthsOf, widthsProblem } from "../model/widths";
 import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
@@ -783,7 +785,7 @@ const SETTING_NOTES: Record<string, string> = {
   insertThickness: "Thickness of the board the insert is cut from. On the page: Insert thickness (loose pieces) or Plug board thickness (one plug).",
   insertMargin: "Width of board left around the shapes on the insert's board. On the page: Board beyond the shapes (loose pieces) or Blank beyond the shapes (one plug).",
   depth:
-    "How deep the cut goes below the surface. Contour: null cuts right through the stock. Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up.",
+    "How deep the cut goes below the surface. Contour: null cuts right through the stock. Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up; step_add without it goes down to the top of the part in the facing's area (the highest of several), where that lies below the stock's top, else 0.5, and step_update that changes its shapes or margin and gives no depth keeps such a depth to the new area.",
   startDepth:
     "How deep the cut starts, where the material above is gone already. Absent: at the surface. Inlay: the surface its pocket is cut into, such as an earlier pocket's floor; the plug is cut as before. Facing: not with material above the surface.",
   pattern:
@@ -3197,6 +3199,8 @@ export const COMMANDS: Command[] = [
           state.tools,
         );
       step = await withoutOwnDepths(applyStepInput(step, input, state, true), input, state);
+      // Without a depth of the agent's, a facing goes down to the part in its area, as one made on the page does.
+      if (input.forInlay === undefined && input.task?.depth === undefined) step = withDepthToPart(step, project.design, project.base.thickness);
       const added = step;
       const next = await change(host, {
         type: "updateProject",
@@ -3252,7 +3256,9 @@ export const COMMANDS: Command[] = [
     run: async (input, host) => {
       const state = host.state();
       const was = stepOf(state, input.id);
-      const updated = await withoutOwnDepths(applyStepInput(was, input, state), input, state);
+      let updated = await withoutOwnDepths(applyStepInput(was, input, state), input, state);
+      // A facing's depth from the part follows its shapes and margin, as on the page, unless the agent gives one.
+      if (input.task?.depth === undefined) updated = withDepthFollowing(was, updated, state.project.design, state.project.base.thickness, DEFAULT_FACING_DEPTH);
       const next = await change(host, {
         type: "updateStep",
         id: input.id,

@@ -3,6 +3,8 @@
 
 import type { Project } from "../core/types";
 import { fmt } from "../state/model";
+import { toThousandths } from "./depths";
+import { partTop } from "./facingDepth";
 import { isTied } from "./tie";
 
 /** The problem the simulation says of a rapid move through material. */
@@ -28,17 +30,17 @@ export function lowPartHint(project: Pick<Project, "steps" | "design" | "base">,
   const thickness = project.base.thickness;
   // The tops of the parts whose shapes the step cuts: a part is as high as it stands and is lifted.
   const ids = new Set(step.regionIds.map((id) => design.regions.find((r) => r.id === id)?.feature?.model).filter((m): m is number => m !== undefined));
-  const tops = (design.models ?? []).filter((m) => ids.has(m.id)).map((m) => (m.lift ?? 0) + m.size[2]);
+  const tops = (design.models ?? []).filter((m) => ids.has(m.id)).map(partTop);
   if (tops.length === 0) return null;
   const top = Math.min(...tops);
   if (!(top < thickness - 1e-6)) return null;
-  // A facing before it takes the material above the part off, where it goes down as far as the part's top.
+  // A facing before it takes the material above the part off, where it goes down as far as the part's top, to the thousandth of a mm.
   const gap = thickness - top;
-  const faced = project.steps.slice(0, index).some((s) => !s.suppressed && s.task.type === "facing" && typeof s.task.depth === "number" && s.task.depth >= gap - 1e-6);
+  const faced = project.steps.slice(0, index).some((s) => !s.suppressed && s.task.type === "facing" && typeof s.task.depth === "number" && toThousandths(s.task.depth) >= toThousandths(gap));
   if (faced) return null;
   const below = Math.round(gap * 100) / 100;
   // A thinner stock is advice only where no part of the project would then stand higher than it.
-  const tallest = Math.max(...(design.models ?? []).map((m) => (m.lift ?? 0) + m.size[2]));
+  const tallest = Math.max(...(design.models ?? []).map(partTop));
   const thin = tallest <= top + 1e-6 ? `, or make the stock ${fmt(Math.round(top * 100) / 100)} mm thick` : "";
   // A likely cause, not a certain one: what the simulation found is the file's moves.
   return `The part's top is ${fmt(below)} mm below the stock's top: if nothing cuts that material first, add a Facing before this operation${thin}.`;

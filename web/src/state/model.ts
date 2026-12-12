@@ -3,6 +3,7 @@
 import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { withLevels, type Levels } from "../model/levels";
+import { withDepthToPart } from "../model/facingDepth";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { linesOf, shapesFor } from "./arrange";
 import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
@@ -194,6 +195,9 @@ export function duplicateProject(project: Project, taken: string[]): Project {
   return { ...project, id: newId(), name: copyName(project.name, taken) };
 }
 
+/** How deep a new facing goes where no part says (`facingDepthToPart`), mm. */
+export const DEFAULT_FACING_DEPTH = 0.5;
+
 export function defaultInlay(type: StepType): Task {
   switch (type) {
     case "vcarve":
@@ -203,7 +207,7 @@ export function defaultInlay(type: StepType): Task {
     case "pocket":
       return { type, depth: 3, pattern: "offset", clearingToolIds: [] };
     case "facing":
-      return { type, above: 0, depth: 0.5, margin: 0, pattern: "raster", toolId: null };
+      return { type, above: 0, depth: DEFAULT_FACING_DEPTH, margin: 0, pattern: "raster", toolId: null };
     case "contour":
       return { type, side: "outside", depth: null, tabs: true, toolId: null };
     case "chamfer":
@@ -1786,8 +1790,10 @@ export function stepSummary(step: Step, design: Design | null = null): string {
  * A new step of a type on the shapes selected, as the panel makes it before its tools are chosen: open lines go into a contour
  * only; a part's shapes tie it to the model; a part's shapes with drawn ones, or in an inlay, are refused. A Pocket takes the
  * levels selected of a part's outline, `levels`; any other step takes the part whole. An inlay's colour stands out from `stock`.
+ * A Facing goes down to the top of the part in its area, in stock `thickness` mm thick.
  */
-export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR): Chosen {
+export function newStepOn(type: StepType, selection: number[], design: Design, existing: Step[], setup: Setup, thickness: number, levels: Levels = {}, stock: string = DEFAULT_STOCK_COLOR): Chosen {
   const chosen = withShapesChosen(newStep(type, shapesFor(design, type, selection), existing, setup, stock), design);
-  return "step" in chosen && chosen.step.task.type === "pocket" ? { step: withLevels(chosen.step, levels) } : chosen;
+  if ("refused" in chosen) return chosen;
+  return { step: chosen.step.task.type === "pocket" ? withLevels(chosen.step, levels) : withDepthToPart(chosen.step, design, thickness) };
 }

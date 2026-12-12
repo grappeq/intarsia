@@ -930,7 +930,9 @@ what is picked, and a drag moves the view.
 - **Facing**: mills an area flat with an end mill. Without shapes that is the whole stock,
   and the tool runs out over every edge. With shapes it is the rectangle around them plus
   the *Face beyond the shapes*. Give a *depth below the surface* to flatten the stock, and *start above the
-  surface* to remove what stands on it, such as a glued-in plug. With a start above the
+  surface* to remove what stands on it, such as a glued-in plug. A new facing over a part
+  whose top lies below the stock's starts with the depth of that top (of several parts, the
+  highest), and follows the shapes you add or take out, and the margin, until you type a depth. With a start above the
   surface, the depth may be less than 0: the cut then ends that far above the surface. A
   start under 0 begins the facing below the surface instead, for one in the floor of
   another: nothing is cut above it, and the material there must be gone over the area. The
