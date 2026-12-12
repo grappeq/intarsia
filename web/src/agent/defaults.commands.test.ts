@@ -1,7 +1,8 @@
 // The setups behind the steps' own: defaults_get reads the user's toolpath defaults and the project's setup, defaults_set changes
 // the defaults once the user allows it, and project_setup_set the project's setup, which steps of old files are cut with.
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
+const asked = vi.hoisted(() => ({ meanwhile: null as null | (() => void) }));
+vi.mock("../core/client", () => ({ core: { call: () => { asked.meanwhile?.(); return Promise.reject(new Error("no core in a test")); } } }));
 import type { Design, Project, Setup, Tool } from "../core/types";
 import { DEFAULT_SETUP, SETUP_LIMITS } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
@@ -30,7 +31,7 @@ async function oldStep(host: ReturnType<typeof app>): Promise<string> {
   await host.apply({ type: "updateStep", id: step.id, update: ({ setup: _own, ...rest }) => rest });
   return step.id;
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); asked.meanwhile = null; });
 
 const bad: [string, Record<string, unknown>][] = [
   ["a ramp over 45", { rampAngle: 60 }],
@@ -178,6 +179,29 @@ describe("defaults_set", () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it("keeps a number to the thousandth, and answers and asks with what is kept", async () => {
+    const host = app();
+    const ask = allow(true);
+    const answer = (await runCommand("defaults_set", { setup: { tabWidth: 3.33333 } }, host)) as { after: { tabWidth: number }; defaults: Setup };
+    expect(answer.after.tabWidth).toBe(3.333);
+    expect(answer.defaults.tabWidth).toBe(3.333);
+    expect(host.now().defaults.tabWidth).toBe(3.333);
+    expect(ask.mock.calls[0][0]).toContain("→ 3.333 mm");
+  });
+
+  it("takes a change under a thousandth as none, and asks nothing", async () => {
+    const host = app();
+    const ask = allow(true);
+    expect(await runCommand("defaults_set", { setup: { tabWidth: DEFAULT_SETUP.tabWidth + 1e-9 } }, host)).toMatchObject({ unchanged: true });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("refuses a number just past a limit, though it rounds to the limit", async () => {
+    const host = app();
+    allow(true);
+    expect(await refused(host, "defaults_set", { setup: { rampAngle: SETUP_LIMITS.rampAngle[1] + 1e-9 } })).not.toBeNull();
+  });
+
   it("takes each limit itself", async () => {
     const host = app();
     allow(true);
@@ -226,6 +250,28 @@ describe("project_setup_set", () => {
     expect(await runCommand("project_setup_set", { setup: { rampAngle: project.setup.rampAngle } }, host)).toMatchObject({ unchanged: true, projectSetup: project.setup });
     expect(await runCommand("project_setup_set", { setup: { rampAngle: 9 }, dryRun: true }, host)).toMatchObject({ dryRun: true, before: { rampAngle: project.setup.rampAngle }, after: { rampAngle: 9 } });
     expect(host.now().project).toBe(project);
+  });
+
+  it("does not write over a change made to the setup while the core was asked", async () => {
+    const host = app();
+    const had = host.now().project.setup;
+    asked.meanwhile = () => {
+      asked.meanwhile = null;
+      void host.apply({ type: "updateProject", update: (p) => ({ ...p, setup: { ...p.setup, tabWidth: 9 } }) });
+    };
+    expect(await refused(host, "project_setup_set", { setup: { rampAngle: 9 } })).toMatch(/changed somewhere else/);
+    expect(host.now().project.setup).toEqual({ ...had, tabWidth: 9 });
+  });
+
+  it("with nothing named changes nothing, also of an old file's setup with its plunge height above its travel height", async () => {
+    const host = app();
+    await host.apply({ type: "updateProject", update: (p) => ({ ...p, setup: { ...p.setup, safeHeight: 2, plungeClearance: 3 } }) });
+    const project = host.now().project;
+    expect(await runCommand("project_setup_set", { setup: {} }, host)).toMatchObject({ unchanged: true });
+    expect(host.now().project).toBe(project);
+    // Mended by naming both.
+    await runCommand("project_setup_set", { setup: { safeHeight: 5, plungeClearance: 3 } }, host);
+    expect(host.now().project.setup).toMatchObject({ safeHeight: 5, plungeClearance: 3 });
   });
 
   for (const [what, setup] of bad) {

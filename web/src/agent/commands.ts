@@ -2870,7 +2870,7 @@ export const COMMANDS: Command[] = [
     name: "defaults_set",
     title: "Set the toolpath defaults",
     description:
-      "Sets the user's toolpath defaults, as Settings, Toolpath defaults does: `setup` names the settings to change, each within the limits step_settings gives, and only what is named changes; `setup: null` puts all of them back to the app's own. They are the user's own settings, kept for every project and not in the open one, so call it only when the user asks for it, and the page asks the user to allow the change before it is made, naming each setting; the answer says when they did not. Only steps added afterwards start with them: no step there is changed, and no file is out of date. plungeClearance above safeHeight is refused. The answer gives `before` and `after`, the settings that changed, and `defaults`, all of them as they are now. With nothing to change it answers `unchanged: true` and `defaults`, and asks nothing. With dryRun, answers what would change without asking or changing anything. Read them with defaults_get. To change one step, use step_update's `setup`.",
+      "Sets the user's toolpath defaults, as Settings, Toolpath defaults does: `setup` names the settings to change, each within the limits step_settings gives and kept to the thousandth, and only what is named changes; `setup: null` puts all of them back to the app's own. They are the user's own settings, kept for every project and not in the open one, so call it only when the user asks for it, and the page asks the user to allow the change before it is made, naming each setting; the answer says when they did not. Only steps added afterwards start with them: no step there is changed, and no file is out of date. plungeClearance above safeHeight is refused. The answer gives `before` and `after`, the settings that changed, and `defaults`, all of them as they are now. With nothing to change it answers `unchanged: true` and `defaults`, and asks nothing. With dryRun, answers what would change without asking or changing anything. Read them with defaults_get. To change one step, use step_update's `setup`.",
     inputSchema: object(
       {
         setup: {
@@ -2916,7 +2916,7 @@ export const COMMANDS: Command[] = [
     name: "project_setup_set",
     title: "Set the project's setup",
     description:
-      "Sets the open project's setup: the clearances and tabs a step with no setup of its own is cut with, which only steps of a file written before each step had one are (defaults_get lists them as projectSetupUsedBy). `setup` names the settings to change, each within the limits step_settings gives, and only what is named changes; `setup: null` makes it the user's toolpath defaults. It is part of the project and saved with it, so the page does not ask the user. plungeClearance above safeHeight is refused. The files made before are out of date once it changes: build again. A step with a setup of its own is not touched: change that with step_update's `setup`. The answer gives `before` and `after`, the settings that changed, `projectSetup`, all of them as they are now, and `usedBy`, the steps cut with it; with nothing to change, `unchanged: true`. With dryRun, answers what would change without changing anything.",
+      "Sets the open project's setup: the clearances and tabs a step with no setup of its own is cut with, which only steps of a file written before each step had one are (defaults_get lists them as projectSetupUsedBy). `setup` names the settings to change, each within the limits step_settings gives and kept to the thousandth, and only what is named changes; `setup: null` makes it the user's toolpath defaults. It is part of the project and saved with it, so the page does not ask the user. plungeClearance above safeHeight is refused. The files made before are out of date once it changes: build again. A step with a setup of its own is not touched: change that with step_update's `setup`. The answer gives `before` and `after`, the settings that changed, `projectSetup`, all of them as they are now, and `usedBy`, the steps cut with it; with nothing to change, `unchanged: true`. With dryRun, answers what would change without changing anything.",
     inputSchema: object(
       {
         setup: {
@@ -2938,7 +2938,17 @@ export const COMMANDS: Command[] = [
       const keys = differs.map((d) => d.key);
       const answer = { before: settingsOf(had, keys), after: settingsOf(wanted, keys) };
       if (input.dryRun) return { dryRun: true, ...answer, projectSetup: rounded(wanted), usedBy };
-      const next = await change(host, { type: "updateProject", update: (p) => ({ ...p, setup: wanted }) });
+      const action: Action = { type: "updateProject", update: (p) => ({ ...p, setup: wanted }) };
+      await checked(host, action);
+      // The core was asked meanwhile: a change made to the setup since then is not to be written over.
+      const now = host.state().project.setup;
+      if (setupDifferences(had, now).length > 0) {
+        throw new CommandError(
+          "failed",
+          `Nothing was changed: the project's setup was changed somewhere else at the same moment. It is now: ${JSON.stringify(rounded(now))}. Read it again with defaults_get.`,
+        );
+      }
+      const next = await host.apply(action);
       return { ...answer, projectSetup: rounded(next.project.setup), usedBy: onProjectSetup(next.project) };
     },
   },
@@ -4010,8 +4020,13 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
 /** A setup as a command asks for it: the settings named set over what it has, each within the core's limits; null is `whole`. */
 function setupAsked(had: AppState["defaults"], asked: unknown, whole: AppState["defaults"]): AppState["defaults"] {
   if (asked === null) return { ...whole };
+  const change = asked as Parameters<typeof withSetupChange>[1];
+  // Nothing named changes nothing, also of a setup an old file holds with its plunge height above its travel height.
+  if (Object.keys(change).length === 0) return had;
   try {
-    return withSetupChange(had, asked as Parameters<typeof withSetupChange>[1]);
+    // Checked as given, so that a number just past a limit is refused, and then kept to the thousandth, as it is answered.
+    withSetupChange(had, change);
+    return withSetupChange(had, rounded(change));
   } catch (e) {
     throw new CommandError("invalid_input", message(e));
   }
