@@ -67,6 +67,21 @@ export function pressUp(hold: Hold, move: { dx: number; dy: number } | null, sel
   return hold.was ? [clickOf(hold.on)] : [];
 }
 
+/** A box dragged, `band`, in the picture's own millimetres (Y down from the stock's top), in the stock's millimetres and in the drawing's own. */
+function bandBoxes(design: Design, band: readonly [number, number, number, number]): { stock: Box; own: Box } {
+  const height = design.height * design.scale;
+  const [x0, y0, x1, y1] = band;
+  const stock: Box = [Math.min(x0, x1), height - Math.max(y0, y1), Math.max(x0, x1), height - Math.min(y0, y1)];
+  const s = design.scale;
+  const xs = [stock[0], stock[2]].map((x) => (design.mirror ? design.width - x / s : x / s));
+  return { stock, own: [Math.min(...xs), stock[1] / s, Math.max(...xs), stock[3] / s] };
+}
+
+/** The shapes that lie wholly in a box dragged while shapes are picked, a part's as any other: `band` as `bandPicks` has it. */
+export function bandShapes(design: Design, band: readonly [number, number, number, number]): number[] {
+  return shapesInBox(design, bandBoxes(design, band).own);
+}
+
 /**
  * What a box dragged on the empty stock selects. `band` is the box in the picture's own millimetres (left to right, Y down from the
  * stock's top, the stock `height` of the picture tall): the stock's millimetres but for Y, which runs the other way. Drawn shapes are
@@ -81,12 +96,7 @@ export function bandPicks(
   selection: readonly number[],
   parts: readonly number[],
 ): { ids: number[]; parts: number[] } {
-  const height = design.height * design.scale;
-  const [x0, y0, x1, y1] = band;
-  const stock: Box = [Math.min(x0, x1), height - Math.max(y0, y1), Math.max(x0, x1), height - Math.min(y0, y1)];
-  const s = design.scale;
-  const xs = [stock[0], stock[2]].map((x) => (design.mirror ? design.width - x / s : x / s));
-  const own: Box = [Math.min(...xs), stock[1] / s, Math.max(...xs), stock[3] / s];
+  const { stock, own } = bandBoxes(design, band);
   const held = heldByPart(design);
   const byId = new Map(design.regions.map((region) => [region.id, region]));
   const shapes = shapesInBox(design, own).filter((id) => !held(byId.get(id)!));

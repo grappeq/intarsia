@@ -3,7 +3,7 @@ import type { BuiltTab, Design, DesignRegion, Feature, Ring, Step } from "../cor
 import { clickRefusal, freeClicked, freeRun, modeOffered, onBoard, placeOnBoard, placesUsed, ringOutline, tabClicked, takesPlaces } from "../state/tabPlaces";
 import { addLine, addShape, boxOf, modelBox, partsLayer, stretchOnBoard, type Placed } from "../state/arrange";
 import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectionWords } from "../state/arrangeParts";
-import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
+import { bandPicks, bandShapes, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
 import { boxPath, outlinePath } from "../model/outline";
 import { shapeLabel } from "../model/features";
 import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
@@ -26,7 +26,7 @@ import { alongOf, stretchLength, stretchPoints, stretchTicks } from "../model/st
 import { edgeLineStyle, givesWay, pickedColour, shapeHidden, pointedColour, shapeLook, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
-import { fmt, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
+import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
 import { markerSizes, originOf, originPoint, originShort } from "../state/origin";
 import { useApp, useDispatch } from "../state/store";
 import { LayersPanel, ShapeMenu } from "./Layers";
@@ -116,6 +116,8 @@ type Press =
   /** A handle of the selection's box: `hx`, `hy` say which, as fractions of the box from its left and bottom. */
   | { kind: "handle"; x: number; y: number; hx: number; hy: number; box: Placed; moved: boolean }
   | { kind: "empty"; x: number; y: number; add: boolean; moved: boolean; from: [number, number] }
+  /** Pressed with Shift while shapes are picked, on a shape or beside them: a drag draws a box, and a press let go at once is a click. */
+  | { kind: "box"; x: number; y: number; moved: boolean; from: [number, number] }
   /** A drawing tool, pressed at `from` in the design's own millimetres. */
   | { kind: "draw"; x: number; y: number; moved: boolean; from: [number, number] }
   /** A press while the open step's tabs are placed or edges kept free: a click acts on them, a drag pans. */
@@ -173,6 +175,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
   const press = useRef<Press | null>(null);
+  // A box was dragged while shapes are picked: the click that comes of letting go of it, on the shape it began and ended on, is none.
+  const boxed = useRef(false);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const [zoomed, setZoomed] = useState<View | null>(null);
   // How many millimetres of the picture one pixel of the screen shows.
@@ -476,6 +480,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [drawing]);
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    boxed.current = false;
     const hit = (e.target as Element).closest<SVGElement>("[data-region]");
     const id = hit ? Number(hit.dataset.region) : null;
     // While the drawing is edited a part is taken by its outline, its name or any of its shapes.
@@ -484,6 +489,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     if (placing && e.button === 0) {
       press.current = { kind: "tabs", x: e.clientX, y: e.clientY, moved: false, view: viewNow.current };
       e.preventDefault();
+    } else if (e.button === 0 && !arranging && e.shiftKey && !(active && isByHand(active.task))) {
+      const from = toPicture(e.clientX, e.clientY);
+      if (!from) return;
+      press.current = { kind: "box", x: e.clientX, y: e.clientY, moved: false, from };
+      // The pointer is captured once it is dragged: held from the press on, a click would never reach the shape under it.
+      return;
     } else if (e.button === 1 || (e.button === 0 && !arranging && id === null)) {
       press.current = { kind: "pan", x: e.clientX, y: e.clientY, view: viewNow.current, click: e.button === 0 && !arranging && id === null, moved: false };
       e.preventDefault();
@@ -550,6 +561,12 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       return;
     }
     if (!from || !matrix) return;
+    // Let go outside the drawing before the drag began, which is not heard here: the press is over.
+    if (from.kind === "box" && (e.buttons & 1) === 0) {
+      press.current = null;
+      setGesture(null);
+      return;
+    }
     if (from.kind === "pan" || (from.kind === "tabs" && (from.moved || Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4))) {
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= 4) from.moved = true;
       setZoomed({ ...from.view, x: from.view.x - (e.clientX - from.x) / matrix.a, y: from.view.y - (e.clientY - from.y) / matrix.d });
@@ -563,6 +580,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         const begun = dragBegins(from.hold);
         from.hold = begun.hold;
         begun.now.forEach(dispatch);
+      }
+      if (from.kind === "box") {
+        boxed.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
       }
     }
     if (from.kind === "draw") {
@@ -671,6 +692,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
       pressUp(from.hold, from.moved && done?.kind === "move" ? done : null, selection, [...chosenParts]).forEach(dispatch);
       return;
     }
+    if (from.kind === "box") {
+      if (from.moved && done?.kind === "band") dispatch({ type: "boxShapes", ids: bandShapes(design, [done.x0, done.y0, done.x1, done.y1]) });
+      return;
+    }
     if (from.moved && done?.kind === "band") {
       const picks = bandPicks(design, [done.x0, done.y0, done.x1, done.y1], from.add, selection, [...chosenParts]);
       dispatch({ type: "setSelection", ...picks });
@@ -747,7 +772,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     <div className="canvas-wrap">
       <svg
         ref={svg}
-        className={`canvas${arranging ? " arranging" : ""}${placing ? " placing-tabs" : ""}${drawTool ? " sketching" : ""}${moving || resizing ? " dragging" : ""}${zoomed ? " zoomed" : ""}`}
+        className={`canvas${arranging ? " arranging" : ""}${placing ? " placing-tabs" : ""}${drawTool ? " sketching" : ""}${moving || resizing ? " dragging" : ""}${gesture?.kind === "band" && !arranging ? " boxing" : ""}${zoomed ? " zoomed" : ""}`}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         role="group"
         aria-label={
@@ -763,10 +788,15 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 ? `Drawing, being edited. Click a shape or a part to select it, drag it to move it.${box ? ` Selected: ${words}.` : ""}`
                 : arranging
                   ? "Drawing, being edited. Click a shape to select it, drag it to move it."
-                  : "Drawing. Click a shape to select it."
+                  : "Drawing. Click a shape to select it, or drag a box around several with Shift held."
         }
         style={{ "--shape-edge": inkOn(stock, INK_DARK, INK_LIGHT), ...(marks ? { "--pointed": marks.pointed, "--picked": marks.picked } : {}) } as React.CSSProperties}
         onPointerDown={onPointerDown}
+        onClickCapture={(e) => {
+          if (!boxed.current) return;
+          boxed.current = false;
+          e.stopPropagation();
+        }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={() => {

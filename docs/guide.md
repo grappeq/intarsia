@@ -809,6 +809,12 @@ has an inlay opens the inlay; Shift-click selects it instead. With an operation 
 click adds a shape to it or takes it away. With none open, a click on empty stock clears
 what is picked, and a drag moves the view.
 
+Hold Shift and drag over the drawing to pick every shape that lies wholly in the box; the
+drag may begin on a shape. They are added to what is picked, or to the operation or inlay
+that is open, and nothing is taken away. A line says what in the box was left out: what an
+open step does not take, and shapes lost from their part. Escape abandons the box. The box
+is for the drawing: in the 3D view, switch **3D** off first.
+
 - **Pocket**: clears the shapes to a flat floor, at the depth given, with one end mill or
   several in order. Inside corners are rounded to the smallest; what is really cut is drawn
   dashed after generating. "The tool's path" chooses between rings that follow the outline
