@@ -758,6 +758,11 @@ impl Machine {
     /// more than 0.
     pub const MOST_HOLDING: [f64; 6] = [1000.0, 1000.0, 200.0, 500.0, 500.0, 100.0];
 
+    /// Why a spindle's diameter alone is refused: without the holder's
+    /// height, where the spindle begins is not known.
+    pub const SPINDLE_WITHOUT_HEIGHT: &'static str =
+        "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins";
+
     /// The holder's lengths are set enough for a stick-out to be worked out
     /// at all: its diameter, or where it stands over the bed.
     pub fn holding_known(&self) -> bool {
@@ -808,6 +813,9 @@ impl Machine {
             if value.is_some_and(|v| !within(v, most)) {
                 return Err(format!("{what} must be greater than 0 and at most {most} mm"));
             }
+        }
+        if self.spindle_diameter.is_some() && self.holder_height.is_none() {
+            return Err(Machine::SPINDLE_WITHOUT_HEIGHT.into());
         }
         Ok(())
     }
@@ -3889,7 +3897,14 @@ pub(crate) mod tests {
             (|m, v| m.holder_above_bed = Some(v), "height of the holder over the bed", 1000.0),
             (|m, v| m.holder_diameter = Some(v), "holder's diameter", 200.0),
             (|m, v| m.holder_height = Some(v), "holder's height", 500.0),
-            (|m, v| m.spindle_diameter = Some(v), "spindle's diameter", 500.0),
+            (
+                |m, v| {
+                    m.holder_height = Some(30.0);
+                    m.spindle_diameter = Some(v)
+                },
+                "spindle's diameter",
+                500.0,
+            ),
             (|m, v| m.min_grip = Some(v), "least length the holder grips", 100.0),
         ];
         for (set, what, most) in cases {
@@ -3905,6 +3920,22 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_spindle_without_the_holders_height_is_refused() {
+        let mut p = sample();
+        p.machine.spindle_diameter = Some(60.0);
+        assert_eq!(p.validate(), Err(Machine::SPINDLE_WITHOUT_HEIGHT.to_string()));
+        assert_eq!(
+            Machine::SPINDLE_WITHOUT_HEIGHT,
+            "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins"
+        );
+        p.machine.holder_height = Some(30.0);
+        assert_eq!(p.validate(), Ok(()));
+        // The holder's height alone is no fault: no spindle is wider.
+        p.machine.spindle_diameter = None;
+        assert_eq!(p.validate(), Ok(()));
     }
 
     #[test]
