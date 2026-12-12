@@ -29,7 +29,9 @@ pub enum Stage {
     /// The list: the stock is cut with a step, or the step is done by
     /// hand, or left out as suppressed. Counted as [`Stage::Plug`].
     Step,
-    /// A file: its toolpaths are worked out. Not counted.
+    /// A file: its toolpaths are worked out. Not counted, but for a pocket
+    /// down to the part, which counts its levels over all its tools, each
+    /// said as it is worked out: see [`Report::counted`].
     Paths,
     /// A file: it is written as G-code, checked and read back. Not counted.
     Write,
@@ -55,7 +57,8 @@ impl Stage {
         }
     }
 
-    /// Whether `done` and `total` say how far the stage is.
+    /// Whether `done` and `total` say how far the stage is, whatever the
+    /// work: [`Stage::Paths`] is counted only where its report gives a total.
     pub fn counted(self) -> bool {
         !matches!(self, Stage::Paths | Stage::Write | Stage::Fit)
     }
@@ -68,6 +71,15 @@ pub struct Report {
     pub stage: Stage,
     pub done: u32,
     pub total: u32,
+}
+
+impl Report {
+    /// Whether `done` and `total` say how far the work is: of a stage that
+    /// is always counted, and of [`Stage::Paths`] where a total is given, as
+    /// a pocket down to the part gives its levels.
+    pub fn counted(&self) -> bool {
+        self.stage.counted() || (self.stage == Stage::Paths && self.total > 0)
+    }
 }
 
 type Sink = Box<dyn FnMut(Report)>;

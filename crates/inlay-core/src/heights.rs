@@ -897,13 +897,18 @@ fn outline_pocket(
 /// deepest level, never through. `leave`, `levels` and `depths` are not
 /// used. Has nothing to cut where it starts at or below that.
 ///
-/// The deepest level is a stand-in until the levels themselves are worked
-/// out (stage 5, slice 5.4, from `levels.rs`): `toModel.deepest` where it is
-/// given and the part goes deeper, else the floor of the lowest flat area
-/// the outline keeps; and never below the step's tab thickness above the
-/// part's own bottom, which holds the part where its surface runs down to
-/// it, as a dome's does. Its depth is shown and checked; no file is made of
-/// such a pocket until then (see `build_on`).
+/// The deepest level is a stand-in for the last level the build cuts
+/// ([`crate::levels::depths`]), which needs the part's triangles: this needs
+/// only the shapes, and is what the row shows and `built` records. It is
+/// `toModel.deepest` where that is given and shallower, else the floor of the
+/// lowest flat area the outline keeps; and never nearer the part's own
+/// bottom than the step's tab thickness, or two hundredths with no tabs,
+/// which holds the part where its surface runs down to it, as a dome's
+/// does; each less the allowance, as the levels have it. The last level is the same but for its floor, the lowest
+/// surface seen from above, which no flat area lies below: so the stand-in
+/// is never deeper than the last level, by more than a hundredth where flat
+/// heights that close are one, and is shallower where the part goes on down
+/// below its lowest flat area on a slope.
 fn down_to_the_part(
     project: &Project,
     step: &Step,
@@ -912,10 +917,14 @@ fn down_to_the_part(
     to_model: &crate::project::ToModel,
 ) -> ShapeCut {
     let thickness = project.base.thickness;
-    let tabs = crate::project::Setup::of(project, step).tab_thickness;
+    let tabs = crate::project::Setup::of(project, step).tab_thickness.max(2.0 * crate::levels::SAME);
     // The part's own bottom is its outline's floor, lifted or not.
-    let held = thickness - outline.floor - tabs;
-    let lowest = outline.areas.iter().map(|area| thickness - area.floor).fold(f64::NEG_INFINITY, f64::max);
+    let held = thickness - outline.floor - tabs - to_model.allowance;
+    let lowest = outline
+        .areas
+        .iter()
+        .map(|area| thickness - area.floor - to_model.allowance)
+        .fold(f64::NEG_INFINITY, f64::max);
     let part = if lowest.is_finite() { lowest.min(held) } else { held };
     let depth = to_model.deepest.map_or(part, |deepest| deepest.min(part));
     let start = to_model.start;
@@ -1471,13 +1480,30 @@ pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &
 
 /// Whether step `s` holds a shape of part `model` whose floor is at height
 /// `floor`: a pocket on the outline holds the floors of the areas it keeps,
-/// of the levels it picked alone where it picked some. STAGE 5: a pocket
-/// that clears down to the part holds them all, its levels not used; until
-/// slice 5.4 makes its file, that is what it is to clear, not yet what is
-/// cleared, and 5.4 is to look at it again with the real levels.
+/// of the levels it picked alone where it picked some. A pocket that clears
+/// down to the part, its levels not used, holds the floors of all the areas
+/// its outlines keep that it clears down to: with no material left on the
+/// part, and no deeper than its greatest depth. Not its part's bottom, which
+/// it never goes down to.
 fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool {
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let pocket = matches!(s.task, Task::Pocket { .. });
+    if let (true, Some(to_model)) = (pocket, s.from_model.as_ref().and_then(|tie| tie.to_model.as_ref())) {
+        let reached = to_model.allowance == 0.0
+            && to_model.deepest.is_none_or(|deepest| deepest >= project.base.thickness - floor - ON_THE_BOTTOM);
+        return reached
+            && s.region_ids.iter().any(|id| {
+                regions
+                    .iter()
+                    .find(|r| r.id == *id)
+                    .and_then(|r| r.feature.as_ref())
+                    .is_some_and(|f| {
+                        f.model == model
+                            && f.kind == FeatureKind::Outline
+                            && f.areas.iter().any(|a| (a.floor - floor).abs() <= ON_THE_BOTTOM)
+                    })
+            });
+    }
     let on = |at: f64| (at - floor).abs() <= ON_THE_BOTTOM;
     s.region_ids.iter().any(|id| {
         regions
@@ -2089,6 +2115,18 @@ mod tests {
         let mut top_first = alone.clone();
         step_mut(&mut top_first, "m-lost").from_model.as_mut().unwrap().levels = [(13, vec![TOP.into()])].into();
         assert_eq!(levels_cut(&top_first, "m-levels"), vec![(12.0, 15.0)]);
+        // A pocket before it down to the part clears down to 6 where it
+        // leaves nothing on the part and goes that deep, and not otherwise.
+        let down = |to_model: crate::project::ToModel| {
+            let mut down = alone.clone();
+            step_mut(&mut down, "m-lost").from_model.as_mut().unwrap().to_model = Some(to_model);
+            levels_cut(&down, "m-levels")
+        };
+        use crate::project::ToModel;
+        assert_eq!(down(ToModel::default()), vec![(12.0, 15.0)]);
+        assert_eq!(down(ToModel { deepest: Some(12.0), ..ToModel::default() }), vec![(12.0, 15.0)]);
+        assert_eq!(down(ToModel { allowance: 0.3, ..ToModel::default() }), vec![(0.0, 15.0)]);
+        assert_eq!(down(ToModel { deepest: Some(11.0), ..ToModel::default() }), vec![(0.0, 15.0)]);
     }
 
     /// Material a pocket on some levels leaves is on its picked levels' floors
@@ -3336,12 +3374,12 @@ mod tests {
         let tabs = crate::project::Setup::of(&p, step_of(&p, "m-to-model")).tab_thickness;
         assert!(tabs < 3.0);
         assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 12.0)]);
-        // As deep as the part's lowest flat area, with none typed or one
-        // typed deeper.
+        // As deep as the part's lowest flat area less the material left on
+        // it, with none typed or one typed deeper.
         to(&mut p).deepest = None;
-        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 15.0)]);
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 14.7)]);
         to(&mut p).deepest = Some(40.0);
-        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 15.0)]);
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 14.7)]);
         // From the surface, with `{}`.
         *to(&mut p) = ToModel::default();
         assert_eq!(cuts(&p, "m-to-model"), [row(0.0, 15.0)]);
@@ -3358,14 +3396,15 @@ mod tests {
         assert_eq!(cuts(&p, "m-pocket"), others);
 
         // A part with no flat area: down to the tabs above its own bottom,
-        // never through; lifted, above its own bottom too.
+        // less the material left on the part, never through; lifted, above
+        // its own bottom too.
         let mut bare = sample_with_to_model();
         feature_mut(&mut bare, 13).areas.clear();
         assert_eq!(cuts(&bare, "m-to-model"), [row(2.0, 12.0)]);
         to(&mut bare).deepest = None;
-        assert_eq!(cuts(&bare, "m-to-model"), [row(2.0, 18.0 - tabs)]);
+        assert_eq!(cuts(&bare, "m-to-model"), [row(2.0, 18.0 - tabs - 0.3)]);
         step_mut(&mut bare, "m-to-model").region_ids = vec![20];
-        assert_eq!(cuts(&bare, "m-to-model"), [ShapeCut { shape: 20, ..row(2.0, 18.0 - 1.5 - tabs) }]);
+        assert_eq!(cuts(&bare, "m-to-model"), [ShapeCut { shape: 20, ..row(2.0, 18.0 - 1.5 - tabs - 0.3) }]);
 
         // Starting at or below its deepest: nothing to cut, said.
         let mut deep = sample_with_to_model();
