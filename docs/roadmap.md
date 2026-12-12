@@ -187,9 +187,6 @@ do, and is not built:
 An agent drives the page open in a browser through `inlay-cam-mcp`
 ([mcp/README.md](../mcp/README.md)); the commands are `web/src/agent/commands.ts`.
 
-- **The app's defaults.** An agent sets a step's own setup. The defaults a new step
-  starts from are the browser's, and the project's setup, which only steps of old files
-  fall back on, has no command.
 - **A picture of a part in 3D, and of the fit.** The pictures are from above.
 - **A release tag**, so that the install line can name a version.
 

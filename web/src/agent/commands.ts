@@ -139,6 +139,7 @@ import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
+import { differencesSaid, settingsOf, setupDifferences } from "./defaults";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
 import { ORIGIN_XS, ORIGIN_YS, ORIGIN_ZS, originOf, originToKeep } from "../state/origin";
 import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, describeLastStep, whyNoColours } from "./check";
@@ -2848,6 +2849,100 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "defaults_get",
+    title: "The toolpath defaults and the project's setup",
+    description:
+      "The setups that stand behind the steps' own, to read. `defaults`: the user's toolpath defaults (Settings, Toolpath defaults), kept for every project: the setup a new step starts with, and what step_add's and step_update's `setup: null` puts back; `appDefaults` is the app's own, and `own` names the settings where the user's differ from it. `projectSetup`: the open project's setup, which only a step with no setup of its own is cut with, that is, a step of a file written before each step had one; `projectSetupUsedBy` lists those steps (id and name), and is empty in a project made since. The settings are those step_settings names under `setup`, with their units and limits. Changes nothing. defaults_set changes the defaults when the user asks, and project_setup_set the project's setup.",
+    inputSchema: object({}),
+    readOnly: true,
+    run: async (_input, host) => {
+      const state = host.state();
+      return {
+        defaults: rounded(state.defaults),
+        appDefaults: DEFAULT_SETUP,
+        own: setupDifferences(DEFAULT_SETUP, state.defaults).map((d) => d.key),
+        projectSetup: rounded(state.project.setup),
+        projectSetupUsedBy: onProjectSetup(state.project),
+      };
+    },
+  },
+  {
+    name: "defaults_set",
+    title: "Set the toolpath defaults",
+    description:
+      "Sets the user's toolpath defaults, as Settings, Toolpath defaults does: `setup` names the settings to change, each within the limits step_settings gives, and only what is named changes; `setup: null` puts all of them back to the app's own. They are the user's own settings, kept for every project and not in the open one, so call it only when the user asks for it, and the page asks the user to allow the change before it is made, naming each setting; the answer says when they did not. Only steps added afterwards start with them: no step there is changed, and no file is out of date. plungeClearance above safeHeight is refused. The answer gives `before` and `after`, the settings that changed, and `defaults`, all of them as they are now. With nothing to change it answers `unchanged: true` and `defaults`, and asks nothing. With dryRun, answers what would change without asking or changing anything. Read them with defaults_get. To change one step, use step_update's `setup`.",
+    inputSchema: object(
+      {
+        setup: {
+          ...SETUP_SCHEMA,
+          description:
+            "The settings to change (mm; rampAngle in degrees; rampByMaterial true or false): only what is named changes. null puts every one back to the app's own. step_settings names each one with its limits.",
+        },
+        dryRun: { type: "boolean" },
+      },
+      ["setup"],
+    ),
+    run: async (input, host) => {
+      const had = host.state().defaults;
+      const wanted = setupAsked(had, input.setup, DEFAULT_SETUP);
+      const differs = setupDifferences(had, wanted);
+      if (differs.length === 0) return { unchanged: true, defaults: rounded(had) };
+      const keys = differs.map((d) => d.key);
+      const answer = { before: settingsOf(had, keys), after: settingsOf(wanted, keys) };
+      if (input.dryRun) return { dryRun: true, ...answer, defaults: rounded(wanted) };
+      if (
+        !confirm(
+          `An AI agent asks to change your toolpath defaults, which every new step starts with, in this and every later project:\n\n${differencesSaid(differs, setupUnit)}\n\nAllow it?`,
+        )
+      ) {
+        throw new CommandError(
+          "failed",
+          "The user did not allow the change. Nothing was changed.",
+        );
+      }
+      // They may have been changed in the page while the user was asked: what they allowed was a change from `had`.
+      const fresh = host.state().defaults;
+      if (setupDifferences(had, fresh).length > 0) {
+        throw new CommandError(
+          "failed",
+          `Nothing was changed: the defaults were changed somewhere else while the user was asked. They are now: ${JSON.stringify(rounded(fresh))}. Read them again with defaults_get.`,
+        );
+      }
+      const state = await host.apply({ type: "setDefaults", defaults: wanted });
+      return { ...answer, defaults: rounded(state.defaults) };
+    },
+  },
+  {
+    name: "project_setup_set",
+    title: "Set the project's setup",
+    description:
+      "Sets the open project's setup: the clearances and tabs a step with no setup of its own is cut with, which only steps of a file written before each step had one are (defaults_get lists them as projectSetupUsedBy). `setup` names the settings to change, each within the limits step_settings gives, and only what is named changes; `setup: null` makes it the user's toolpath defaults. It is part of the project and saved with it, so the page does not ask the user. plungeClearance above safeHeight is refused. The files made before are out of date once it changes: build again. A step with a setup of its own is not touched: change that with step_update's `setup`. The answer gives `before` and `after`, the settings that changed, `projectSetup`, all of them as they are now, and `usedBy`, the steps cut with it; with nothing to change, `unchanged: true`. With dryRun, answers what would change without changing anything.",
+    inputSchema: object(
+      {
+        setup: {
+          ...SETUP_SCHEMA,
+          description:
+            "The settings to change (mm; rampAngle in degrees; rampByMaterial true or false): only what is named changes. null makes it the user's toolpath defaults. step_settings names each one with its limits.",
+        },
+        dryRun: { type: "boolean" },
+      },
+      ["setup"],
+    ),
+    run: async (input, host) => {
+      const state = host.state();
+      const had = state.project.setup;
+      const wanted = setupAsked(had, input.setup, state.defaults);
+      const usedBy = onProjectSetup(state.project);
+      const differs = setupDifferences(had, wanted);
+      if (differs.length === 0) return { unchanged: true, projectSetup: rounded(had), usedBy };
+      const keys = differs.map((d) => d.key);
+      const answer = { before: settingsOf(had, keys), after: settingsOf(wanted, keys) };
+      if (input.dryRun) return { dryRun: true, ...answer, projectSetup: rounded(wanted), usedBy };
+      const next = await change(host, { type: "updateProject", update: (p) => ({ ...p, setup: wanted }) });
+      return { ...answer, projectSetup: rounded(next.project.setup), usedBy: onProjectSetup(next.project) };
+    },
+  },
+  {
     name: "step_settings",
     title: "The settings of each type of step",
     description:
@@ -3910,6 +4005,24 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   checkTools(out, state, added ? undefined : Object.keys(input.task ?? {}));
   checkOwners(out, state);
   return out;
+}
+
+/** A setup as a command asks for it: the settings named set over what it has, each within the core's limits; null is `whole`. */
+function setupAsked(had: AppState["defaults"], asked: unknown, whole: AppState["defaults"]): AppState["defaults"] {
+  if (asked === null) return { ...whole };
+  try {
+    return withSetupChange(had, asked as Parameters<typeof withSetupChange>[1]);
+  } catch (e) {
+    throw new CommandError("invalid_input", message(e));
+  }
+}
+
+/** The unit a setting of a setup is in, for what the user is asked. */
+const setupUnit = (key: string): string => (SETUP_NOTES as Record<string, { unit: string } | undefined>)[key]?.unit ?? "";
+
+/** The steps cut with the project's setup: those with none of their own, which files written before each step had one hold. */
+function onProjectSetup(project: Project): { id: string; name: string }[] {
+  return project.steps.filter((s) => !s.setup && !isByHand(s.task)).map((s) => ({ id: s.id, name: s.name }));
 }
 
 /** What the page tells the relay about each command: everything but how it is run. */

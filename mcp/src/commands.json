@@ -976,6 +976,176 @@
   }
  },
  {
+  "name": "defaults_get",
+  "title": "The toolpath defaults and the project's setup",
+  "description": "The setups that stand behind the steps' own, to read. `defaults`: the user's toolpath defaults (Settings, Toolpath defaults), kept for every project: the setup a new step starts with, and what step_add's and step_update's `setup: null` puts back; `appDefaults` is the app's own, and `own` names the settings where the user's differ from it. `projectSetup`: the open project's setup, which only a step with no setup of its own is cut with, that is, a step of a file written before each step had one; `projectSetupUsedBy` lists those steps (id and name), and is empty in a project made since. The settings are those step_settings names under `setup`, with their units and limits. Changes nothing. defaults_set changes the defaults when the user asks, and project_setup_set the project's setup.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "readOnly": true
+ },
+ {
+  "name": "defaults_set",
+  "title": "Set the toolpath defaults",
+  "description": "Sets the user's toolpath defaults, as Settings, Toolpath defaults does: `setup` names the settings to change, each within the limits step_settings gives, and only what is named changes; `setup: null` puts all of them back to the app's own. They are the user's own settings, kept for every project and not in the open one, so call it only when the user asks for it, and the page asks the user to allow the change before it is made, naming each setting; the answer says when they did not. Only steps added afterwards start with them: no step there is changed, and no file is out of date. plungeClearance above safeHeight is refused. The answer gives `before` and `after`, the settings that changed, and `defaults`, all of them as they are now. With nothing to change it answers `unchanged: true` and `defaults`, and asks nothing. With dryRun, answers what would change without asking or changing anything. Read them with defaults_get. To change one step, use step_update's `setup`.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "setup": {
+     "type": "object",
+     "nullable": true,
+     "description": "The settings to change (mm; rampAngle in degrees; rampByMaterial true or false): only what is named changes. null puts every one back to the app's own. step_settings names each one with its limits.",
+     "properties": {
+      "cutOutBorder": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      "finishAllowance": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      },
+      "insertFitExtra": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 10
+      },
+      "plungeClearance": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 50
+      },
+      "rampAngle": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 45
+      },
+      "safeHeight": {
+       "type": "number",
+       "minimum": 1,
+       "maximum": 50
+      },
+      "tabSpacing": {
+       "type": "number",
+       "minimum": 5,
+       "maximum": 1000
+      },
+      "tabThickness": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 20
+      },
+      "tabWidth": {
+       "type": "number",
+       "minimum": 0.5,
+       "maximum": 50
+      },
+      "throughCut": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 2
+      },
+      "rampByMaterial": {
+       "type": "boolean",
+       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles of the materials in the tool list (the user's own, or a built-in one by the material's key in a project made with them; materials_list says which); a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps; materials_list gives the angles of the materials, and material_ramp_set sets them when the user asks."
+      }
+     },
+     "additionalProperties": false
+    },
+    "dryRun": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "setup"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "project_setup_set",
+  "title": "Set the project's setup",
+  "description": "Sets the open project's setup: the clearances and tabs a step with no setup of its own is cut with, which only steps of a file written before each step had one are (defaults_get lists them as projectSetupUsedBy). `setup` names the settings to change, each within the limits step_settings gives, and only what is named changes; `setup: null` makes it the user's toolpath defaults. It is part of the project and saved with it, so the page does not ask the user. plungeClearance above safeHeight is refused. The files made before are out of date once it changes: build again. A step with a setup of its own is not touched: change that with step_update's `setup`. The answer gives `before` and `after`, the settings that changed, `projectSetup`, all of them as they are now, and `usedBy`, the steps cut with it; with nothing to change, `unchanged: true`. With dryRun, answers what would change without changing anything.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "setup": {
+     "type": "object",
+     "nullable": true,
+     "description": "The settings to change (mm; rampAngle in degrees; rampByMaterial true or false): only what is named changes. null makes it the user's toolpath defaults. step_settings names each one with its limits.",
+     "properties": {
+      "cutOutBorder": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      },
+      "finishAllowance": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 1
+      },
+      "insertFitExtra": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 10
+      },
+      "plungeClearance": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 50
+      },
+      "rampAngle": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 45
+      },
+      "safeHeight": {
+       "type": "number",
+       "minimum": 1,
+       "maximum": 50
+      },
+      "tabSpacing": {
+       "type": "number",
+       "minimum": 5,
+       "maximum": 1000
+      },
+      "tabThickness": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 20
+      },
+      "tabWidth": {
+       "type": "number",
+       "minimum": 0.5,
+       "maximum": 50
+      },
+      "throughCut": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 2
+      },
+      "rampByMaterial": {
+       "type": "boolean",
+       "description": "true: each file ramps at the angle of the material it cuts (an inlay's pocket in the stock's, its plug or insert in its own), from the project's rampAngles, the copies of the angles of the materials in the tool list (the user's own, or a built-in one by the material's key in a project made with them; materials_list says which); a material with none ramps at rampAngle. false: rampAngle for every file. project_get gives each step's ramps; materials_list gives the angles of the materials, and material_ramp_set sets them when the user asks."
+      }
+     },
+     "additionalProperties": false
+    },
+    "dryRun": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "setup"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "step_settings",
   "title": "The settings of each type of step",
   "description": "For each type of step, or for one: what it is, its settings with their defaults (what `task` takes in step_add and step_update), the optional ones, and what each means. Also the setup every step has apart from its task, which step_add and step_update take as `setup`: tab width, spacing and thickness, ramp angle, finishing allowance, heights and more, each with its unit, default and limits, and for each type which of them it takes. Changes nothing.",
