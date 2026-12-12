@@ -2775,7 +2775,10 @@ mod tests {
         let (moves, helices) = down(slope_for(HELIX_MOST_TURNS - 1.0), true);
         assert_eq!(helices.fitted, 1);
         assert!(moves.len() < 20_000, "{} moves", moves.len());
-        for slope in [slope_for(HELIX_MOST_TURNS + 1.0), 0.01_f64.to_radians().tan(), 1e-9] {
+        // The shallowest slope here is a thousandth of a degree. Without the helix the tool then ramps back and
+        // forth along its way in, a leg for every 0.17 micron of depth: at a slope of 1e-9 that was a hundred
+        // million legs, held twice over to be compared, and 12 GB of memory.
+        for slope in [slope_for(HELIX_MOST_TURNS + 1.0), 0.01_f64.to_radians().tan(), 0.001_f64.to_radians().tan()] {
             let (moves, helices) = down(slope, true);
             assert_eq!(helices, crate::toolpath::Helices { ramped: 1, ..Default::default() }, "{slope}");
             assert_eq!(moves, down(slope, false).0, "{slope}");
