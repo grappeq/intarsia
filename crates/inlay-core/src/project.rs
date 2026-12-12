@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 16;
+pub const PROJECT_FORMAT_VERSION: u32 = 19;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -33,7 +33,41 @@ const MIGRATIONS: &[Migration] = &[
     typed_depths,
     typed_widths,
     plain_edges,
+    // MERGE: 17 and 18 belong to two other branches (a helix into pockets
+    // and holes; a chamfer along part of an outline) that merge before this
+    // one. Each of these two stand-ins is to be replaced by that branch's
+    // own migration, in its place, and the stand-in deleted.
+    reserved_for_17,
+    reserved_for_18,
+    to_model,
 ];
+
+/// MERGE: a stand-in for version 16 to 17, which another branch (a helix
+/// into pockets and holes) takes with its own migration. Replace it with
+/// that one when the branches meet, and delete this.
+fn reserved_for_17(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 17.into();
+    Ok(file)
+}
+
+/// MERGE: a stand-in for version 17 to 18, which another branch (a chamfer
+/// along part of an outline) takes with its own migration. Replace it with
+/// that one when the branches meet, and delete this.
+fn reserved_for_18(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 18.into();
+    Ok(file)
+}
+
+/// Version 18 to 19. A pocket that takes its numbers from the part may
+/// clear down to the part (`fromModel.toModel`), level by level, in place
+/// of its flat levels alone. Nothing in an older file changes: every
+/// pocket in it clears its flat levels, as one without `toModel` does. The
+/// version is raised so that an older app refuses a file whose pocket it
+/// would cut as its flat levels, with no allowance.
+fn to_model(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 19.into();
+    Ok(file)
+}
 
 /// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
 /// on an outline may clear only some of its levels (`fromModel.levels`).
@@ -2093,13 +2127,63 @@ pub struct FromModel {
     /// stock's thickness now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub built_stock: Option<f64>,
+    /// Of a pocket on a part's outline: present, also as `{}`, where it
+    /// clears down to the part, level by level, in place of its flat levels
+    /// alone. `leave`, `levels` and `depths` are kept and not used while it
+    /// is there; `margin` is. Not for a contour, a chamfer or a drilling.
+    /// Since version 19.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_model: Option<ToModel>,
+}
+
+/// How a pocket clears down to the part: see [`FromModel::to_model`]. Depths
+/// are mm below the stock's surface.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToModel {
+    /// Material left on the part, sideways and above, mm, 0 to 10.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub allowance: f64,
+    /// Where the levels begin: the material above it is taken to be gone.
+    /// 0 or more.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub start: f64,
+    /// The greatest depth: no level lies below it, though the part does.
+    /// None: as deep as the part goes. More than `start`, at most 100000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deepest: Option<f64>,
+}
+
+impl ToModel {
+    /// The most material that may be left on the part, mm.
+    pub const MOST_ALLOWANCE: f64 = 10.0;
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let most = PlacedModel::MOST_LENGTH;
+        if !(self.allowance.is_finite() && (0.0..=Self::MOST_ALLOWANCE).contains(&self.allowance)) {
+            return Err("the material left on the part must be from 0 to 10 mm".into());
+        }
+        if !(self.start.is_finite() && (0.0..=most).contains(&self.start)) {
+            return Err("where clearing down to the part starts must be from 0 to 100000 mm".into());
+        }
+        if let Some(deepest) = self.deepest {
+            if !(deepest.is_finite() && deepest > self.start && deepest <= most) {
+                return Err(
+                    "the deepest clearing down to the part goes must be below where it starts, at most 100000 mm"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 impl FromModel {
     /// The step as it is to be cut: what it was last generated as left out,
     /// which changes nothing it cuts. What a step is kept by, wherever what
     /// is worked out of it is kept, so that a Generate that writes `built`
-    /// does not make everything after it be worked out again.
+    /// does not make everything after it be worked out again. `to_model`
+    /// changes what is cut, and is kept in it.
     pub fn as_cut(&self) -> FromModel {
         FromModel {
             built: BTreeMap::new(),
@@ -2119,6 +2203,7 @@ impl Default for FromModel {
             widths: BTreeMap::new(),
             built: BTreeMap::new(),
             built_stock: None,
+            to_model: None,
         }
     }
 }
@@ -2183,8 +2268,13 @@ impl FromModel {
     }
 
     /// The levels picked on the outline `shape`, or None where all of them
-    /// are cleared: see [`FromModel::levels`].
+    /// are cleared: see [`FromModel::levels`]. None too while the step
+    /// clears down to the part ([`FromModel::to_model`]), which keeps its
+    /// levels and does not use them.
     pub fn levels_of(&self, shape: u32) -> Option<&[String]> {
+        if self.to_model.is_some() {
+            return None;
+        }
         self.levels.get(&shape).map(Vec::as_slice).filter(|keys| !keys.is_empty())
     }
 
@@ -2236,6 +2326,9 @@ impl FromModel {
                     "what shape {shape} was cut as when last generated must start at 0 mm or deeper and end deeper than it starts, at most 100000 mm"
                 ));
             }
+        }
+        if let Some(to_model) = &self.to_model {
+            to_model.validate()?;
         }
         Ok(())
     }
@@ -3516,6 +3609,9 @@ impl Project {
                         "only a pocket, a contour, a chamfer or a drilling takes its depths from the part".into(),
                     ));
                 }
+                if from_model.to_model.is_some() && !matches!(step.task, Task::Pocket { .. }) {
+                    return Err(fail("only a pocket clears down to the part".into()));
+                }
                 from_model.validate().map_err(fail)?;
             }
             if let Task::Glue { inlay_id } = &step.task {
@@ -4675,6 +4771,7 @@ pub(crate) mod tests {
                     widths: BTreeMap::new(),
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
                     built_stock: None,
+                    to_model: None,
                 },
             ),
             tied(
@@ -4868,6 +4965,7 @@ pub(crate) mod tests {
                     widths: BTreeMap::new(),
                     built: [(12, [14.5, 18.0]), (13, [0.0, 14.5])].into(),
                     built_stock: None,
+                    to_model: None,
                 },
             ),
             tied(
@@ -6651,6 +6749,169 @@ pub(crate) mod tests {
         );
     }
 
+    /// [`sample_with_plain_edges`] as the app writes it from version 19: a
+    /// pocket on the first part's outline (13) that clears down to the
+    /// part, with material left on it, a start and a greatest depth. The
+    /// version 19 fixture of clearing down to the part, and what tests of
+    /// such a pocket are written on.
+    pub(crate) fn sample_with_to_model() -> Project {
+        let mut project = sample_with_plain_edges();
+        let pocket = project.steps.iter().find(|s| s.id == "m-lost").unwrap().clone();
+        project.steps.push(Step {
+            id: "m-to-model".into(),
+            name: "Down to the part".into(),
+            from_model: Some(FromModel {
+                to_model: Some(ToModel { allowance: 0.3, start: 2.0, deepest: Some(12.0) }),
+                ..FromModel::default()
+            }),
+            ..pocket
+        });
+        project
+    }
+
+    /// Version 19 lets a pocket on a part's outline clear down to the part
+    /// (`fromModel.toModel`). The fixtures load as the samples and are
+    /// written back as they were; a version 16 file is written back the
+    /// same but for the version. Versions 17 and 18 are two other
+    /// branches': once they are merged, the older files of this test are
+    /// theirs. The one test of this version, with its migration and
+    /// fixtures: to renumber it, rename the fixtures and the numbers here.
+    #[test]
+    fn version_19_fixtures_load_and_are_what_version_16_becomes() {
+        for (v19, sample, v16) in [
+            (include_str!("../tests/fixtures/project-v19.json"), sample(), Some(include_str!("../tests/fixtures/project-v16.json"))),
+            (include_str!("../tests/fixtures/project-v19-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v16-model.json"))),
+            (
+                include_str!("../tests/fixtures/project-v19-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v16-model-shapes.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v19-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
+            (include_str!("../tests/fixtures/project-v19-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
+            (
+                include_str!("../tests/fixtures/project-v19-hole-tabs.json"),
+                sample_with_hole_tabs(),
+                Some(include_str!("../tests/fixtures/project-v16-hole-tabs.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v19-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v16-depths.json"))),
+            (include_str!("../tests/fixtures/project-v19-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v16-widths.json"))),
+            (
+                include_str!("../tests/fixtures/project-v19-plain-edges.json"),
+                sample_with_plain_edges(),
+                Some(include_str!("../tests/fixtures/project-v16-plain-edges.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v19-to-model.json"), sample_with_to_model(), None),
+        ] {
+            assert!(v19.contains("\"formatVersion\": 19"));
+            let project = project_from_file_json(v19).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v19.replace("\"formatVersion\": 19", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            if let Some(v16) = v16 {
+                assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 19").trim(), v19.trim());
+                assert_eq!(project_from_file_json(v16).unwrap(), sample);
+                assert!(!v19.contains("toModel"));
+            }
+        }
+        // The pocket as the file has it, every number written.
+        let text = include_str!("../tests/fixtures/project-v19-to-model.json");
+        let file: serde_json::Value = serde_json::from_str(text).unwrap();
+        let pocket = file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "m-to-model").unwrap();
+        assert_eq!(
+            pocket["task"]["fromModel"],
+            serde_json::json!({ "toModel": { "allowance": 0.3, "start": 2.0, "deepest": 12.0 } })
+        );
+    }
+
+    /// `toModel` present, also as `{}`, is on; each number is left out at
+    /// its usual value; and each is held to its limits as a file is read.
+    #[test]
+    fn clearing_down_to_the_part_is_written_and_checked() {
+        use serde_json::json;
+        let step = |p: &Project, id: &str| p.steps.iter().find(|s| s.id == id).unwrap().clone();
+        // `{}` is on, with every number at its usual value.
+        let mut plain = sample_with_to_model();
+        plain.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap().from_model.as_mut().unwrap().to_model =
+            Some(ToModel::default());
+        let text = project_to_file_json(&plain);
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let tie = &file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "m-to-model").unwrap()["task"]["fromModel"];
+        assert_eq!(tie["toModel"], json!({}));
+        let read = project_from_file_json(&text).unwrap();
+        assert_eq!(step(&read, "m-to-model").from_model.unwrap().to_model, Some(ToModel::default()));
+        assert_eq!(read, plain);
+
+        // Each limit, in the project and in a file.
+        let with = |to_model: ToModel| {
+            let mut p = sample_with_to_model();
+            p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap().from_model.as_mut().unwrap().to_model = Some(to_model);
+            p
+        };
+        let refused = |to_model: ToModel, words: &str| {
+            let p = with(to_model.clone());
+            let said = p.validate().unwrap_err();
+            assert!(said.contains(&format!("operation \"Down to the part\": {words}")), "{said} / {to_model:?}");
+            // Not written as JSON where it is no number: NaN and infinity are
+            // written as null, which no number reads as.
+            let numbers = [to_model.allowance, to_model.start, to_model.deepest.unwrap_or(1.0)];
+            if numbers.iter().all(|v| v.is_finite()) {
+                assert!(matches!(
+                    project_from_file_json(&project_to_file_json(&p)),
+                    Err(FileError::Invalid(e)) if e.contains(words)
+                ));
+            }
+        };
+        let left = "the material left on the part must be from 0 to 10 mm";
+        for v in [-0.1, 10.001, f64::NAN, f64::INFINITY] {
+            refused(ToModel { allowance: v, ..ToModel::default() }, left);
+        }
+        let starts = "where clearing down to the part starts must be from 0 to 100000 mm";
+        for v in [-0.1, 100000.5, f64::NAN, f64::INFINITY] {
+            refused(ToModel { start: v, ..ToModel::default() }, starts);
+        }
+        let deepest = "the deepest clearing down to the part goes must be below where it starts, at most 100000 mm";
+        for (start, v) in [(2.0, 2.0), (2.0, 1.0), (0.0, 0.0), (0.0, -1.0), (0.0, 100000.5), (0.0, f64::NAN), (0.0, f64::INFINITY)] {
+            refused(ToModel { start, deepest: Some(v), ..ToModel::default() }, deepest);
+        }
+        for fine in [
+            ToModel { allowance: 10.0, start: 0.0, deepest: None },
+            ToModel { allowance: 0.0, start: 99999.0, deepest: Some(100000.0) },
+            ToModel { allowance: 0.0, start: 2.0, deepest: Some(2.001) },
+        ] {
+            let p = with(fine);
+            p.validate().unwrap();
+            assert_eq!(project_from_file_json(&project_to_file_json(&p)).unwrap(), p);
+        }
+
+        // Only a pocket clears down to the part: a contour, a chamfer and a
+        // drilling are refused, in a file as well.
+        for id in ["m-contour", "m-chamfer", "m-drill"] {
+            let mut p = sample_with_to_model();
+            p.steps.iter_mut().find(|s| s.id == id).unwrap().from_model.as_mut().unwrap().to_model = Some(ToModel::default());
+            let said = p.validate().unwrap_err();
+            assert!(said.contains(&format!("operation \"{id}\": only a pocket clears down to the part")), "{said}");
+            let mut file: serde_json::Value = serde_json::from_str(&project_to_file_json(&sample_with_to_model())).unwrap();
+            let s = file["project"]["steps"].as_array_mut().unwrap().iter_mut().find(|s| s["id"] == id).unwrap();
+            s["task"]["fromModel"]["toModel"] = json!({ "allowance": 0.5 });
+            assert!(matches!(
+                project_from_file_json(&file.to_string()),
+                Err(FileError::Invalid(e)) if e.contains("only a pocket clears down to the part")
+            ));
+        }
+
+        // What a kept step is known by holds it: it changes what is cut.
+        let tie = step(&sample_with_to_model(), "m-to-model").from_model.unwrap();
+        assert_eq!(tie.as_cut().to_model, tie.to_model);
+        let flat = FromModel { to_model: None, ..tie.clone() };
+        assert_ne!(tie.as_cut(), flat.as_cut());
+        // Its levels are kept and not used while it is there.
+        let kept = FromModel { levels: [(13, vec!["area@15.00,0.00,-7.00".into()])].into(), ..tie };
+        assert_eq!(kept.levels_of(13), None);
+        assert_eq!(FromModel { to_model: None, ..kept }.levels_of(13).map(<[String]>::len), Some(1));
+    }
+
     /// Version 15 lets a bevel's width be typed for an edge of a chamfer that
     /// takes its numbers from the part (`fromModel.widths`), and a depth for
     /// a hole of a drilling. The fixtures load as the samples and are
@@ -7132,6 +7393,16 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-widths.json"),
             project_to_file_json(&sample_with_widths()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-plain-edges.json"),
+            project_to_file_json(&sample_with_plain_edges()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-to-model.json"),
+            project_to_file_json(&sample_with_to_model()),
         )
         .unwrap();
         std::fs::write(

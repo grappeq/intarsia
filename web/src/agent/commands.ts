@@ -1000,6 +1000,8 @@ function fromModelPatch(had: unknown, value: unknown, type: StepType): Input {
       if (Object.keys(widths).length > 0) out.widths = widths;
       else delete out.widths;
     } else if (key === "levels") throw new CommandError("invalid_input", "A pocket's levels are not a setting of task.fromModel: give them as levels, beside shapeIds.");
+    // Kept as the step has it, and not set by an agent until clearing down to the part is made.
+    else if (key === "toModel") throw new CommandError("invalid_input", "task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out.");
     else throw new CommandError("invalid_input", `task.fromModel.${key} is not a setting: it has leave, margin, depths and widths.`);
   }
   // Written before version 8 and read by the core no more.

@@ -316,6 +316,12 @@ pub struct ToolStats {
     pub profile: crate::sim::ToolProfile,
 }
 
+/// What a build of a pocket that clears down to the part says until such a
+/// pocket is made (stage 5, slice 5.4, which takes it out with the refusal
+/// in [`build_on`]).
+pub const DOWN_TO_THE_PART_NOT_YET: &str =
+    "Clearing down to the part is not made yet: choose the part's flat levels to cut this pocket.";
+
 /// Builds the pocket file for a step.
 pub fn build_pocket(project: &Project, step_id: &str) -> Result<Built, Vec<String>> {
     build(project, step_id, Part::Pocket)
@@ -377,6 +383,14 @@ pub fn build_on(
     };
     if !refused.is_empty() {
         return Err(refused);
+    }
+    // STAGE 5: until slice 5.4 makes the levels down to the part, a pocket
+    // that clears down to the part is refused here, in this one place, so
+    // that it is never cut as its flat levels. 5.4 takes this out.
+    if matches!(step.task, Task::Pocket { .. })
+        && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some())
+    {
+        return Err(vec![DOWN_TO_THE_PART_NOT_YET.to_string()]);
     }
     let through_cut = Setup::of(project, step).through_cut;
     let design = project
@@ -22145,5 +22159,31 @@ pub(crate) mod tests {
                 assert_eq!(a.interpreted, b.interpreted);
             }
         }
+    }
+
+    /// Until its levels are made (stage 5, slice 5.4), a pocket that clears
+    /// down to the part has no file, in one plain sentence, by every way to
+    /// a build: never cut as its flat levels. Taken away, it is made.
+    #[test]
+    fn a_pocket_down_to_the_part_has_no_file_yet() {
+        let mut p = crate::project::tests::sample_with_to_model();
+        p.validate().unwrap();
+        let not_yet = vec![DOWN_TO_THE_PART_NOT_YET.to_string()];
+        assert_eq!(build(&p, "m-to-model", Part::Pocket).unwrap_err(), not_yet);
+        assert_eq!(preview(&p, "m-to-model", Part::Pocket).unwrap_err(), not_yet);
+        assert_eq!(
+            build_combined(&p, &["m-to-model".to_string()]).unwrap_err(),
+            vec![format!("Down to the part: {DOWN_TO_THE_PART_NOT_YET}")]
+        );
+        // Its shapes are worked out all the same.
+        assert!(crate::heights::shape_cuts(&p, &p.steps[p.steps.len() - 1]).is_ok());
+        // What keeps it from being cut is said first.
+        let step = p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap();
+        step.region_ids = vec![13, 12];
+        assert!(build(&p, "m-to-model", Part::Pocket).unwrap_err()[0].contains("only on a part's outline"));
+        let step = p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap();
+        step.region_ids = vec![13];
+        step.from_model.as_mut().unwrap().to_model = None;
+        assert!(build(&p, "m-to-model", Part::Pocket).is_ok());
     }
 }

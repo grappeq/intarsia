@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 16 and the tool library format at version 3. They may still change until the
+is at version 19 and the tool library format at version 3. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -235,7 +235,7 @@ Exported from the header as `<project name>.inlay.json`.
 {
   "app": "wooden-inlays",
   "kind": "project",
-  "formatVersion": 16,
+  "formatVersion": 19,
   "project": {
     "id": "5f0e…",
     "name": "Coaster",
@@ -247,7 +247,17 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 16** is the current one. A chamfer that takes its numbers from the part may
+**Version 19** is the current one. A pocket that takes its numbers from the part, on a
+part's outline, may clear down to the part (`fromModel.toModel`), level by level, in place
+of its flat levels alone, with material left on the part, where the levels start and how
+deep they go at the most: see "A step tied to the model" below. No file is made of such a
+pocket yet: its build says so. Nothing in an older file changes: every pocket in it clears
+its flat levels, as one without `toModel` does. The version is raised so that an older app
+refuses a file whose pocket it would cut as its flat levels, with no material left on the
+part. Versions 17 and 18 are taken by two changes made beside it, which come first; until
+they are in, a file of version 16, 17 or 18 is read as version 19 with nothing changed.
+
+Version 16: a chamfer that takes its numbers from the part may
 hold a plain edge of the part, sharp in the model (an `edge` with a `width` of 0 and
 neither an angle nor a radius), and bevel it to the width typed for it (`fromModel.widths`)
 or else to its own `width`: see "A step tied to the model" below. No other step cuts a
@@ -952,13 +962,14 @@ used while it is tied, and are used again if `fromModel` is taken away. Any othe
 | `widths` | Of a chamfer: by shape id, the bevel's width typed for an edge, mm seen from above, in place of the part's: `{ "15": 1.25 }`. It is taken to the thousandth of a mm before anything is judged of it. The bevel keeps its top and slope, and its foot on the edge's line goes as much deeper as it is wider; its passes, its layers, how deep the tip runs and the note of what to cut before follow it. A bevel typed wider than the part has it is asked for: once the chamfer has been made and cut, the check against the part takes its band, down to its slope but no lower than the chamfer really cut, as no cut into the edge's own part, and the file's notes say so once; a cut deeper than that, beside the band, into another part, or into a wall of the part standing above the bevel's top, is still a cut into a part, and a chamfer that could not be made asks nothing. A bevel typed narrower than the part has it leaves material of the part's bevel, which is no fault, and the file's notes say so once. Of a plain edge, which the part has as 0 wide, the width typed (or else the task's `width`) is what it is bevelled to, at the V-bit's angle: always asked for as a bevel typed wider is, and the file's notes say so once, as "Shapes 8 and 9 are plain edges of the part, bevelled 1 mm wide as typed: the check against the part takes that as asked for."; rounded by a corner-rounding bit, its band is asked as a bevel of 45° as wide as the radius, no lower than the bit really cut. The build refuses a width for a rounded edge, which is as wide as its bit's radius, one rounded to nothing, one whose foot would go below the stock's bottom or that is wider than the stock's longer side (both to the thousandth, the most said), and any for a step that is no chamfer. In the file each is a number more than 0 and at most 100000, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 15. Not written when empty. |
 | `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface, the foot as much deeper as a width typed is wider; of a plain edge, the foot its bevel or rounding has as cut, so that a width changed, the task's too, is a change. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
 | `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there, or past it, went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
+| `toModel` | Of a pocket on a part's outline: present, also as `{}`, where it clears down to the part, level by level, in place of its flat levels alone: `{ "allowance": 0.3, "start": 2, "deepest": 12 }`. `allowance` is the material left on the part, sideways and above, mm, 0 to 10, default 0; `start` where the levels begin, mm below the stock's surface, the material above it taken to be gone, 0 to 100000, default 0; `deepest` the greatest depth, mm below the surface, more than `start` and at most 100000, no level lying below it though the part does, missing for as deep as the part goes. None of them is written at its default. `leave`, `levels` and `depths` are kept and not used while it is there (not refused); `margin` is used. On any shape but a part's outline it is refused. Its row runs from `start` to its deepest level, never through: until the levels are worked out, that is `deepest` where the part goes deeper, else the floor of the lowest flat area the outline keeps, and never nearer the part's own bottom than the step's tab thickness; one that starts at or below that has nothing to cut. No file is made of such a pocket yet: its build is refused in a sentence, so that it is never cut as its flat levels. Refused on a contour, a chamfer or a drilling. Since version 19. Missing: its flat levels, as before. |
 
 A step tied to the model with none of these is written `"fromModel": {}`.
 
 Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` in
 `crates/inlay-core/src/heights.rs`. A shape named twice in a step is cut once. It refuses
 a step tied to the model unless every shape of it is a model's, each is of a kind the
-operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface or a plain edge; a chamfer: edges, plain ones too;
+operation cuts (a pocket: areas, holes and the outline, and the outline alone where it clears down to the part; a contour: any but a surface or a plain edge; a chamfer: edges, plain ones too;
 a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
 higher than the stock's surface, a cut right through begins above the stock's bottom,
 each depth typed is one the step takes (see `depths`), each width (see `widths`; of a plain

@@ -312,6 +312,24 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 if refused_whole(project, feature) {
                     continue;
                 }
+                // A pocket that clears down to the part: on its outline alone,
+                // its levels, depths and leave kept and not used.
+                if let (Some(to_model), Task::Pocket { .. }) = (&tied.to_model, &step.task) {
+                    let cut = if feature.kind == FeatureKind::Outline {
+                        tied.width_of(id)
+                            .and_then(|width| width_refused(project, step, id, feature, width))
+                            .map_or_else(|| Ok(down_to_the_part(project, step, id, feature, to_model)), Err)
+                    } else {
+                        Err(format!(
+                            "Shape {id} is not a part's outline: a pocket clears down to the part only on a part's outline."
+                        ))
+                    };
+                    match cut {
+                        Ok(cut) => cuts.push(cut),
+                        Err(problem) => problems.push(problem),
+                    }
+                    continue;
+                }
                 let typed = tied.depth_of(id);
                 let width = tied.width_of(id);
                 let refused = typed
@@ -874,6 +892,53 @@ fn outline_pocket(
     })
 }
 
+/// A pocket that clears down to the part ([`crate::project::FromModel::to_model`])
+/// on a part's outline, shape `shape`: from `toModel.start` down to its
+/// deepest level, never through. `leave`, `levels` and `depths` are not
+/// used. Has nothing to cut where it starts at or below that.
+///
+/// The deepest level is a stand-in until the levels themselves are worked
+/// out (stage 5, slice 5.4, from `levels.rs`): `toModel.deepest` where it is
+/// given and the part goes deeper, else the floor of the lowest flat area
+/// the outline keeps; and never below the step's tab thickness above the
+/// part's own bottom, which holds the part where its surface runs down to
+/// it, as a dome's does. Its depth is shown and checked; no file is made of
+/// such a pocket until then (see `build_on`).
+fn down_to_the_part(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    outline: &Feature,
+    to_model: &crate::project::ToModel,
+) -> ShapeCut {
+    let thickness = project.base.thickness;
+    let tabs = crate::project::Setup::of(project, step).tab_thickness;
+    // The part's own bottom is its outline's floor, lifted or not.
+    let held = thickness - outline.floor - tabs;
+    let lowest = outline.areas.iter().map(|area| thickness - area.floor).fold(f64::NEG_INFINITY, f64::max);
+    let part = if lowest.is_finite() { lowest.min(held) } else { held };
+    let depth = to_model.deepest.map_or(part, |deepest| deepest.min(part));
+    let start = to_model.start;
+    let nothing_to_cut = (depth <= start).then(|| {
+        format!(
+            "Shape {shape}, the part's outline, has nothing to cut down to the part: it starts at {} mm, and the part is cleared to {} mm at the deepest.",
+            millimetres(start),
+            millimetres(depth.max(0.0))
+        )
+    });
+    ShapeCut {
+        shape,
+        start,
+        depth: Some(depth.max(0.0)),
+        through: false,
+        side: Some(Side::Inside),
+        width: None,
+        nothing_to_cut,
+        part: None,
+        width_from: None,
+    }
+}
+
 /// Whether a model's shape has its floor on its part's own bottom: that is
 /// the part's outline and a way right through it too. Such a shape goes down
 /// to that bottom, lifted or not.
@@ -1386,9 +1451,11 @@ pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &
     let Some(top) = feature.top else {
         return 0.0;
     };
+    // A pocket that clears down to the part keeps its `leave` and does not
+    // use it.
     let leaves = |s: &Step| -> Option<f64> {
         let tie = s.from_model.as_ref()?;
-        (s.task.can_take_heights_from_the_model() && !matches!(s.task, Task::Chamfer { .. }))
+        (s.task.can_take_heights_from_the_model() && !matches!(s.task, Task::Chamfer { .. }) && tie.to_model.is_none())
             .then_some(tie.leave)
     };
     let others = project
@@ -3235,5 +3302,88 @@ mod tests {
         // No width typed: the step's own.
         tie(&mut p, "m-chamfer").widths = BTreeMap::new();
         assert_eq!((cuts(&p, "m-chamfer")[0].width, cuts(&p, "m-chamfer")[0].width_from), (Some(1.0), Some(WidthFrom::Step)));
+    }
+
+    /// A pocket that clears down to the part, on a part's outline: from
+    /// where it starts to its deepest level, as the stand-in has it until
+    /// the levels are worked out: the deepest typed where the part goes
+    /// deeper, else the lowest flat area's floor, and never nearer the
+    /// part's own bottom than the step's tabs are thick.
+    #[test]
+    fn a_pocket_down_to_the_part_is_cut_from_its_start_to_its_deepest() {
+        use crate::project::tests::sample_with_to_model;
+        use crate::project::ToModel;
+        fn to(p: &mut Project) -> &mut ToModel {
+            tie(p, "m-to-model").to_model.as_mut().unwrap()
+        }
+        let row = |start: f64, depth: f64| ShapeCut {
+            shape: 13,
+            start,
+            depth: Some(depth),
+            through: false,
+            side: Some(Side::Inside),
+            width: None,
+            nothing_to_cut: None,
+            part: None,
+            width_from: None,
+        };
+        // The stock is 18 thick; the part's flat areas have their floors at
+        // 6 and 3, 12 and 15 down; it stands on the bottom.
+        let mut p = sample_with_to_model();
+        let tabs = crate::project::Setup::of(&p, step_of(&p, "m-to-model")).tab_thickness;
+        assert!(tabs < 3.0);
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 12.0)]);
+        // As deep as the part's lowest flat area, with none typed or one
+        // typed deeper.
+        to(&mut p).deepest = None;
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 15.0)]);
+        to(&mut p).deepest = Some(40.0);
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 15.0)]);
+        // From the surface, with `{}`.
+        *to(&mut p) = ToModel::default();
+        assert_eq!(cuts(&p, "m-to-model"), [row(0.0, 15.0)]);
+        // Its leave, levels and depths are kept, and not used or refused.
+        tie(&mut p, "m-to-model").leave = 0.5;
+        tie(&mut p, "m-to-model").levels = [(13, vec!["area@15.00,0.00,-7.00".into()])].into();
+        tie(&mut p, "m-to-model").depths = [(13, 9.0)].into();
+        p.validate().unwrap();
+        assert_eq!(cuts(&p, "m-to-model"), [row(0.0, 15.0)]);
+        assert_eq!(leave_not_applied(&p, step_of(&p, "m-to-model"), &cuts(&p, "m-to-model")), None);
+        // Nor does its leave raise where another step's shapes start.
+        let others = cuts(&p, "m-pocket");
+        tie(&mut p, "m-to-model").leave = 10.0;
+        assert_eq!(cuts(&p, "m-pocket"), others);
+
+        // A part with no flat area: down to the tabs above its own bottom,
+        // never through; lifted, above its own bottom too.
+        let mut bare = sample_with_to_model();
+        feature_mut(&mut bare, 13).areas.clear();
+        assert_eq!(cuts(&bare, "m-to-model"), [row(2.0, 12.0)]);
+        to(&mut bare).deepest = None;
+        assert_eq!(cuts(&bare, "m-to-model"), [row(2.0, 18.0 - tabs)]);
+        step_mut(&mut bare, "m-to-model").region_ids = vec![20];
+        assert_eq!(cuts(&bare, "m-to-model"), [ShapeCut { shape: 20, ..row(2.0, 18.0 - 1.5 - tabs) }]);
+
+        // Starting at or below its deepest: nothing to cut, said.
+        let mut deep = sample_with_to_model();
+        *to(&mut deep) = ToModel { start: 15.0, ..ToModel::default() };
+        let cut = cuts(&deep, "m-to-model").remove(0);
+        assert_eq!(
+            cut.nothing_to_cut.as_deref(),
+            Some("Shape 13, the part's outline, has nothing to cut down to the part: it starts at 15 mm, and the part is cleared to 15 mm at the deepest.")
+        );
+        assert_eq!(cut.recorded(18.0), None);
+
+        // On any shape but a part's outline, refused in words.
+        let mut area = sample_with_to_model();
+        step_mut(&mut area, "m-to-model").region_ids = vec![13, 12];
+        assert_eq!(
+            refused(&area, "m-to-model"),
+            "Shape 12 is not a part's outline: a pocket clears down to the part only on a part's outline."
+        );
+        // A width is a chamfer's still.
+        let mut wide = sample_with_to_model();
+        tie(&mut wide, "m-to-model").widths = [(13, 1.0)].into();
+        assert!(refused(&wide, "m-to-model").contains("only a chamfer takes one"));
     }
 }
