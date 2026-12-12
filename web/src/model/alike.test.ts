@@ -277,3 +277,27 @@ describe("plain edges alike", () => {
     expect(alikeToAdd(tied("drill", [1]), d, 1)).toEqual([]);
   });
 });
+
+describe("bevels along part of an edge alike", () => {
+  // Two squares of 4 mm (the same rim), a stretch of one edge, 4 mm, or of two, 6 mm.
+  const part = (id: number, along: { from: number; to: number }, extra: Partial<NonNullable<Feature["edge"]>> = {}, size = 4) => edge(id, 1.5, { along, ...extra }, square(id * 20, 0, size));
+
+  it("are of the same side, kind, width and height, a rim of the same size and a stretch as long", () => {
+    expect(isAlike(part(1, { from: 0, to: 1 }), part(2, { from: 2, to: 3 }))).toBe(true);
+    expect(isAlike(part(1, { from: 0, to: 1 }), part(2, { from: 0, to: 1.0001 }))).toBe(true);
+    expect(isAlike(part(1, { from: 0, to: 1 }), part(2, { from: 0, to: 1.5 }))).toBe(false);
+    expect(isAlike(part(1, { from: 0, to: 1 }), part(2, { from: 0, to: 1 }, { side: "inside" }))).toBe(false);
+    expect(isAlike(part(1, { from: 0, to: 1 }), part(2, { from: 0, to: 1 }, { angle: 30 }))).toBe(false);
+    expect(isAlike(part(1, { from: 0, to: 1 }), part(2, { from: 0, to: 1.25 }, {}, 5))).toBe(false);
+  });
+
+  it("are never alike to a bevel all the way round, even of the same width", () => {
+    expect(isAlike(part(1, { from: 0, to: 1 }), edge(2, 1.5))).toBe(false);
+    expect(isAlike(edge(2, 1.5), part(1, { from: 0, to: 1 }))).toBe(false);
+  });
+
+  it("are offered in a chamfer to one another", () => {
+    const d = design([part(1, { from: 0, to: 1 }), part(2, { from: 1, to: 2 }), part(3, { from: 0, to: 2 }), edge(4, 1.5)]);
+    expect(alikeToAdd(tied("chamfer", [1]), d, 1)).toEqual([2]);
+  });
+});

@@ -159,12 +159,13 @@ export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentenc
   { kind: "not reached", says: /not reached|is not cut from above/, mark: (n) => (n === 1 ? "1 hole not reached" : `${n} holes not reached`) },
   // A hole whose bottom cannot be told: it opens below into something wider, narrows to the bottom, ends in a point not read.
   { kind: "bottom unknown", says: /its bottom is not given/, mark: (n) => (n === 1 ? "1 hole's bottom unknown" : `${n} holes' bottoms unknown`) },
-  // A bevel or a rounding along part of an edge, which a chamfer, going round whole rings, does not cut (3.6).
-  // The core's sentence counts them ("…part of an edge only: 3, not cut…"); one without a count is one.
+  // A bevel or a rounding along part of an edge that is not one even strip, which a chamfer does not cut. One that is an even strip is
+  // a shape of its own and is cut. The core's sentence counts them ("…that is not one even strip: 3, not cut…"); one without a count is one.
+  // Older files say it as "…part of an edge only: 3, not cut by a chamfer.": the same mark.
   { kind: "edge in part", says: /part of an edge|not cut by a chamfer/, mark: (_n, sentences) => {
     const edges = sentences.reduce((sum, sentence) => sum + Number(/:\s*(\d+)\s*,/.exec(sentence)?.[1] ?? 1), 0);
-    return `${edges} bevel${edges === 1 ? "" : "s"} along part of an edge: not cut`;
-  }, title: "A bevel or a rounding along part of an edge is not cut: a chamfer goes round whole outlines only." },
+    return `${edges} uneven bevel${edges === 1 ? "" : "s"} along an edge: not cut`;
+  }, title: "A chamfer cuts a bevel or rounding along part of an edge where it is one even strip. This one is not, so it is not cut." },
   // Faces sloped or curved in height, which this version of the app does not cut (3.6). Said with how many.
   { kind: "sloped", says: /sloped or curved/i, mark: (_n, sentences) => {
     const faces = total(sentences, /(\d+) faces?/g);

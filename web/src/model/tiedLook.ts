@@ -6,6 +6,7 @@ import type { Design, DesignRegion, Feature, Ring, ShapeCut, Step } from "../cor
 import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
 import { isPlainEdge } from "./features";
+import { alongOf, lineMiddle, stretchPoints } from "./stretch";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
 /** How a shape of a tied step is drawn: not picked, picked and cut, picked with nothing to cut, or pointed at (which wins). */
@@ -192,6 +193,16 @@ export function edgeSpot(ring: Ring): { x: number; y: number; room: number } {
 }
 
 /**
+ * Where an edge shape's tag goes: for a bevel along part of its rim, by the middle of its stretch, with no room; else `edgeSpot`.
+ */
+export function edgeSpotOf(region: Pick<DesignRegion, "outer" | "feature">): { x: number; y: number; room: number } {
+  const along = alongOf(region.feature);
+  if (!along) return edgeSpot(thinned(region.outer));
+  const [x, y] = lineMiddle(stretchPoints(region.outer, along));
+  return { x, y, room: 0 };
+}
+
+/**
  * The tags of a step's shapes, in its order: only the shapes of a part, found in the drawing, not lost and not hidden with the step
  * `open` (`shapeHidden`).
  */
@@ -203,7 +214,7 @@ export function tagsOf(regionIds: readonly number[], design: Design | null, thic
     if (!region?.feature || region.feature.lost || region.open || shapeHidden(region.feature, open, false)) continue;
     // The ring that is most of the shape: an outline's is its outer ring, less the holes. An edge's tag is on its line.
     let spot = spots.get(region);
-    if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpot(thinned(region.outer)) : insidePoint(region)));
+    if (!spot) spots.set(region, (spot = region.feature.kind === "edge" ? edgeSpotOf(region) : insidePoint(region)));
     out.push({ id, label: String(id), x: spot.x, y: spot.y, z: shapeTop(region.feature, thickness), room: spot.room });
   }
   return out;
@@ -233,13 +244,19 @@ export function edgeLineStyle(feature: Pick<Feature, "kind"> | undefined, look: 
 /**
  * The kinds of a part's shape each step that may take its depths from the part cuts, by step type, as the core has them
  * (`Tied::cuts` in heights.rs, written to core-values.json, which a test of the core holds to it): "area_with_hole" for an area
- * with a round hole, "edge_plain" for a plain edge, "edge" being one bevelled or rounded.
+ * with a round hole, "edge_plain" for a plain edge, "edge_partial" for a bevel or rounding along part of a rim, "edge" being one bevelled or rounded all the way round.
  */
 const CUT_KINDS: Readonly<Record<string, readonly string[]>> = coreValues.fromModel.cuts;
 
-/** A shape's kind as the core's table names it: an area with a round hole apart from one without, a plain edge apart from a bevelled one. */
+/** A shape's kind as the core's table names it: an area with a round hole apart from one without, a plain edge apart from a bevelled one, a bevel along part of a rim apart from one all the way round. */
 export const kindOf = (feature: Pick<Feature, "kind" | "hole" | "edge">): string =>
-  feature.kind === "area" && feature.hole !== undefined ? "area_with_hole" : isPlainEdge(feature) ? "edge_plain" : feature.kind;
+  feature.kind === "area" && feature.hole !== undefined
+    ? "area_with_hole"
+    : isPlainEdge(feature)
+      ? "edge_plain"
+      : feature.kind === "edge" && feature.edge?.along !== undefined
+        ? "edge_partial"
+        : feature.kind;
 
 /**
  * Whether a step can cut a shape of a part, by its kind, as the core judges it: by the core's own table (`CUT_KINDS`). Any step
@@ -266,6 +283,21 @@ export function plainEdgeRefused(step: Pick<Step, "task" | "regionIds">, design:
   const features = new Map((design?.regions ?? []).map((r) => [r.id, r.feature]));
   const id = step.regionIds.find((one) => isPlainEdge(features.get(one)) && !features.get(one)?.lost);
   return id === undefined ? null : `Shape ${id} is a plain edge, which a ${OPERATION[type] ?? type} with depths from the part does not cut.`;
+}
+
+/**
+ * Why a step tied to the model cannot hold the bevels or roundings along part of a rim it does, in the core's sentence, or null:
+ * such an edge is a chamfer's alone, by the core's table. A lost one is said as lost, elsewhere.
+ */
+export function partialEdgeRefused(step: Pick<Step, "task" | "regionIds">, design: Pick<Design, "regions"> | null | undefined): string | null {
+  const type = step.task.type;
+  if (!Object.hasOwn(CUT_KINDS, type) || CUT_KINDS[type].includes("edge_partial")) return null;
+  const features = new Map((design?.regions ?? []).map((r) => [r.id, r.feature]));
+  const id = step.regionIds.find((one) => {
+    const feature = features.get(one);
+    return feature !== undefined && !feature.lost && kindOf(feature) === "edge_partial";
+  });
+  return id === undefined ? null : `Shape ${id} is a bevel or rounding along part of its rim, which a ${OPERATION[type] ?? type} with depths from the part does not cut.`;
 }
 
 /**

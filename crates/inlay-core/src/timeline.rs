@@ -923,7 +923,16 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                     .collect();
                 let shapes: Vec<against::Shape> = regions
                     .iter()
-                    .map(|(id, feature, region)| against::Shape { id: *id, feature, region })
+                    .map(|(id, feature, region)| against::Shape {
+                        id: *id,
+                        feature,
+                        region,
+                        stretch: feature
+                            .edge
+                            .and_then(|e| e.along)
+                            .and_then(|_| design.placed_along(*id))
+                            .map(|points| crate::edges::Stretch { points }),
+                    })
                     .collect();
                 let mut places = against::places(&pass.stock.map, map, smallest);
                 against::place_shapes(&mut places, map, thickness, &shapes);
@@ -3957,6 +3966,7 @@ mod tests {
             width,
             angle: Some(45.0),
             radius: None,
+            along: None,
         });
         p.design.as_mut().unwrap().regions.push(rim);
         p.steps = steps;
@@ -4037,7 +4047,7 @@ mod tests {
         feature.key = "edge@23".into();
         feature.kind = FeatureKind::Edge;
         feature.floor = 10.0 - width / angle.to_radians().tan();
-        feature.edge = Some(crate::project::EdgeShape { side: Side::Outside, width, angle: Some(angle), radius: None });
+        feature.edge = Some(crate::project::EdgeShape { side: Side::Outside, width, angle: Some(angle), radius: None, along: None });
         p.design.as_mut().unwrap().regions.push(edge);
         let v90 = p.tools.iter().find(|t| t.id == "t-v90").unwrap().clone();
         p.tools.push(crate::tools::Tool { id: "t-v60".into(), tip_angle: Some(60.0), ..v90 });
@@ -4085,6 +4095,83 @@ mod tests {
         assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
     }
 
+    /// A block 40 by 30 by 10, sharp but for its top edge along y = 0,
+    /// bevelled 1.5 wide at 45° from end to end.
+    fn block_bevelled_along_one_side() -> Vec<Triangle> {
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let quad = |a, b, c, d| vec![[a, b, c], [a, c, d]];
+        let mut t: Vec<Triangle> = Vec::new();
+        t.extend(cap(&[[0.0, 1.5], [40.0, 1.5], [40.0, 30.0], [0.0, 30.0]], 10.0));
+        t.extend(quad(q(0.0, 0.0, 8.5), q(40.0, 0.0, 8.5), q(40.0, 1.5, 10.0), q(0.0, 1.5, 10.0)));
+        t.extend(quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 8.5), q(0.0, 0.0, 8.5)));
+        t.extend(quad(q(40.0, 30.0, 0.0), q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0)));
+        for (x, flip) in [(0.0, true), (40.0, false)] {
+            let mut ring = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0), q(x, 1.5, 10.0), q(x, 0.0, 8.5)];
+            if flip {
+                ring[1..].reverse();
+            }
+            t.extend((1..ring.len() - 1).map(|i| [ring[0], ring[i], ring[i + 1]]));
+        }
+        t.extend(crate::model::fixtures::cap_down(&[[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]], 0.0));
+        t
+    }
+
+    /// A chamfer of a bevel along part of the block's rim, the lower side
+    /// alone: the check against the part finds no cut into it, and the
+    /// shape cut, judged by its band beside the stretch; before any step,
+    /// not cut. The same bevel taken all round bevels the sharp sides, a cut
+    /// into the part. A bevel along that stretch typed wider is asked for
+    /// there alone. If this fails, a bevel along part of a rim is told as
+    /// cut into the part where the chamfer cut it as the model has it, or a
+    /// cut past its stretch is not.
+    #[test]
+    fn a_chamfer_along_part_of_a_rim_is_no_cut_into_the_part() {
+        let partial = |width: f64, typed: &[(u32, f64)]| {
+            let mut p = on_block_with_a_rim(0.5, vec![]);
+            with_the_outer_edge(&mut p, width, 45.0);
+            let design = p.design.as_mut().unwrap();
+            let edge = design.regions.iter_mut().find(|r| r.id == 23).unwrap();
+            edge.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(crate::project::Along { from: 0.0, to: 1.0 });
+            p.steps = vec![edges_chamfer(vec![23], typed, "t-v90")];
+            p.validate().unwrap();
+            p
+        };
+        let bevelled = |p: &Project| maps_of(p, &[(1, block_bevelled_along_one_side())]);
+        let p = partial(1.5, &[]);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&bevelled(&p))).unwrap();
+        let went = &t.steps[0];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "{:?}", went.warnings);
+        assert!(cut_into_said(went).is_empty(), "{:?}", went.warnings);
+        assert_eq!(t.models[0].end.cut_into, None);
+        let judged = t.models[0].shapes.iter().find(|s| s.shape == 23).unwrap();
+        assert_eq!(judged.verdict, against::Verdict::Cut, "{judged:?}");
+        let band = judged.cells;
+        let mut none = p.clone();
+        none.steps.clear();
+        let t = timeline_with(&none, &mut Cache::default(), Some(&bevelled(&none))).unwrap();
+        assert_eq!(t.models[0].shapes.iter().find(|s| s.shape == 23).unwrap().verdict, against::Verdict::NotCut);
+        // All round: the sharp sides bevelled.
+        let mut round = p.clone();
+        round.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 23).unwrap().feature.as_mut().unwrap().edge.as_mut().unwrap().along = None;
+        let t = timeline_with(&round, &mut Cache::default(), Some(&bevelled(&round))).unwrap();
+        let went = &t.steps[0];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        let cut = went.against[0].cut_into.expect("the sharp sides cut into");
+        assert!(cut.most > 1.0, "{cut:?}");
+        // Judged by its band, 40 by 1.5, and not the block's whole top as
+        // an edge all round is, 40 by 30.
+        let whole = t.models[0].shapes.iter().find(|s| s.shape == 23).unwrap().cells;
+        assert!(band * 15 < whole && band * 25 > whole, "{band} {whole}");
+        // On the block that is sharp all round, the stretch's bevel typed
+        // wider than its 0.5: asked for along the stretch, no cut into it.
+        let typed = partial(0.5, &[(23, 1.5)]);
+        let t = timeline_with(&typed, &mut Cache::default(), Some(&block_maps())).unwrap();
+        let went = &t.steps[0];
+        assert!(went.errors.is_empty(), "{:?}", went.errors);
+        assert_eq!(went.against[0].cut_into, None, "{:?}", went.warnings);
+    }
+
     /// Two edges in one chamfer, one typed wider than the part's and one
     /// as the part has it: the first's band is asked for, the second's cut
     /// into the sharp edge is still one. If this fails, one edge's width
@@ -4117,7 +4204,7 @@ mod tests {
         let design = p.design.as_mut().unwrap();
         let rim = design.regions.iter_mut().find(|r| r.id == 22).unwrap().feature.as_mut().unwrap();
         (rim.top, rim.floor) = (Some(10.0), 10.0);
-        rim.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        rim.edge = Some(crate::project::EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None, along: None });
         p.validate().unwrap();
         p
     }
@@ -4201,7 +4288,7 @@ mod tests {
         let edge = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 23).unwrap().feature.as_mut().unwrap();
         (edge.top, edge.floor) = (Some(10.0), 10.0);
         edge.key = "edge@23/plain-out".into();
-        edge.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None });
+        edge.edge = Some(crate::project::EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None, along: None });
         p.validate().unwrap();
         p.steps.push(edges_chamfer(vec![23], &[(23, 1.5)], "t-v60"));
         let cut = &crate::heights::shape_cuts(&p, &p.steps[1]).unwrap()[0];
@@ -5641,7 +5728,7 @@ mod tests {
                 .filter(|r| r.feature.as_ref().is_some_and(|f| f.model == model.id))
                 .map(|r| (r.id, r.feature.clone().unwrap(), p.design.as_ref().unwrap().placed_regions(&[r.id]).remove(0)))
                 .collect();
-            let shapes: Vec<against::Shape> = regions.iter().map(|(id, feature, region)| against::Shape { id: *id, feature, region }).collect();
+            let shapes: Vec<against::Shape> = regions.iter().map(|(id, feature, region)| against::Shape { id: *id, feature, region, stretch: None }).collect();
             against::places(stock, map, 0.05);
             against::judge(stock, map, 0.05, 10.0, &shapes);
         }

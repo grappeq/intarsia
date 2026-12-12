@@ -7,6 +7,7 @@ import { chooseShape } from "./tie";
 import { levelRows } from "./levels";
 import { shapeHidden } from "./tiedLook";
 import { isPlainEdge } from "./features";
+import { stretchLength } from "./stretch";
 
 /** How far two lengths may differ and still be one, mm. */
 export const ALIKE_MM = 0.01;
@@ -37,9 +38,11 @@ interface Measured {
   id: number;
   feature: Feature;
   size: { length: number; area: number };
+  /** Of a bevel along part of its rim: how long the stretch is, mm. */
+  stretch?: number;
 }
 
-const measured = (region: DesignRegion): Measured | null => (region.feature && !region.feature.lost ? { id: region.id, feature: region.feature, size: outlineSize(region) } : null);
+const measured = (region: DesignRegion): Measured | null => (region.feature && !region.feature.lost ? { id: region.id, feature: region.feature, size: outlineSize(region), stretch: stretchLength(region) } : null);
 
 /** Whether two outlines are one size: the length round to 0.01 mm, the area to what a 0.01 mm change of the outline makes of it (about 0.01 x length / 2). */
 function sameSize(p: { length: number; area: number }, q: { length: number; area: number }): boolean {
@@ -55,6 +58,9 @@ function measuresAlike(a: Measured, b: Measured): boolean {
     if (!same(x.edge.angle, y.edge.angle, ALIKE_DEG) || !same(x.edge.radius, y.edge.radius, ALIKE_MM)) return false;
     // A plain edge has no width of its own: its line's height says how deep a bevel of it reaches and how wide it may be.
     if (isPlainEdge(x) && !near(x.floor, y.floor, ALIKE_MM)) return false;
+    // A bevel along part of its rim is alike to one along part of a rim only, of a stretch as long: the rim's size counts as for the rest.
+    if ((a.stretch === undefined) !== (b.stretch === undefined)) return false;
+    if (a.stretch !== undefined && !near(a.stretch, b.stretch!, ALIKE_MM)) return false;
     return sameSize(a.size, b.size);
   }
   if (x.kind === "hole" || (x.kind === "area" && x.hole)) {
@@ -71,7 +77,7 @@ function measuresAlike(a: Measured, b: Measured): boolean {
 
 /**
  * Whether two shapes of one part are alike: of one kind and, of an edge, with the same bevel width, side and bit angle (or
- * rounding), and an outline of the same size, and of a plain edge its line at the same height; of a hole or a way through, with the same diameter, depth (or both right through) and
+ * rounding), and an outline of the same size, and of a plain edge its line at the same height, and of a bevel along part of its rim, never alike to one all the way round and a stretch as long; of a hole or a way through, with the same diameter, depth (or both right through) and
  * kind of bottom, and of an area with a hole its outline of the same size too. Any other kind is never alike, not even to itself.
  * Measures equal to 0.01 mm, angles to 0.01 degrees.
  */

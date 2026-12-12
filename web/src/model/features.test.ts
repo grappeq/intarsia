@@ -371,3 +371,24 @@ describe("a part's plain edge", () => {
     expect([shapeCountOf(null), shapeCountOf(undefined)]).toEqual([0, 0]);
   });
 });
+
+describe("a bevel along part of a rim", () => {
+  const along = feature("e", { kind: "edge", floor: 4, edge: { side: "outside", width: 2, angle: 45, along: { from: 0, to: 1.5 } } });
+
+  it("is counted among the part's shapes, as a whole bevel is, and is no plain edge", () => {
+    const regions = [
+      { id: 1, outer: square(0, 0, 10, 10), holes: [], feature: feature("a") },
+      { id: 2, outer: square(0, 0, 10, 10), holes: [], feature: along },
+      { id: 3, outer: square(0, 0, 10, 10), holes: [], feature: feature("p", { kind: "edge", edge: { side: "inside", width: 0 } }) },
+    ];
+    expect(isPlainEdge(along)).toBe(false);
+    expect(countedShapes(regions).map((r) => r.id)).toEqual([1, 2]);
+    expect(shapeCountOf({ regions })).toBe(2);
+  });
+
+  it("says how far it runs in its label", () => {
+    expect(featureWords(along, "bracket.step", 12, 15)).toBe("on bracket.step, bevel 2 mm, V-bit 90°, along 15 mm, outside, foot 8 mm deep");
+    expect(featureWords(along, "bracket.step", 12)).toBe("on bracket.step, bevel 2 mm, V-bit 90°, outside, foot 8 mm deep");
+    expect(shapeLabel({ id: 9, open: false, locked: false, selected: false, thickness: 12, feature: along, partName: "X", alongLength: 15 })).toBe("Shape 9, on X, bevel 2 mm, V-bit 90°, along 15 mm, outside, foot 8 mm deep");
+  });
+});

@@ -1511,6 +1511,31 @@ pub struct Shape<'a> {
     pub id: u32,
     pub feature: &'a Feature,
     pub region: &'a Region,
+    /// Of an edge along part of its rim: the stretch it runs along, placed
+    /// as the region is ([`crate::project::Design::placed_along`]).
+    pub stretch: Option<crate::edges::Stretch>,
+}
+
+/// The cells of the grid whose centres lie in any of `regions`: see
+/// [`region_mask`].
+fn regions_mask(regions: &[Region], grid: Grid) -> Option<(Window, Vec<bool>)> {
+    let masks: Vec<(Window, Vec<bool>)> = regions.iter().filter_map(|r| region_mask(r, grid)).collect();
+    let x0 = masks.iter().map(|(w, _)| w.x0).min()?;
+    let y0 = masks.iter().map(|(w, _)| w.y0).min()?;
+    let x1 = masks.iter().map(|(w, _)| w.x0 + w.w).max()?;
+    let y1 = masks.iter().map(|(w, _)| w.y0 + w.h).max()?;
+    let window = Window { x0, y0, w: x1 - x0, h: y1 - y0 };
+    let mut mask = vec![false; window.w * window.h];
+    for (win, m) in &masks {
+        for j in 0..win.h {
+            for i in 0..win.w {
+                if m[j * win.w + i] {
+                    mask[(win.y0 + j - y0) * window.w + win.x0 + i - x0] = true;
+                }
+            }
+        }
+    }
+    mask.iter().any(|&m| m).then_some((window, mask))
 }
 
 /// The squared distance along a line to the nearest of the places where `f`
@@ -1664,7 +1689,8 @@ impl Beside {
 /// holds it as any other material does. An area whose floor is the part's bottom
 /// and that is open to the side has no cells: the app writes no such shape,
 /// a way through being closed all round. A plain edge, sharp, has no cells
-/// of its own: what its ring holds is another shape's.
+/// of its own: what its ring holds is another shape's. An edge along part
+/// of its rim has the cells of its band alone, beside its stretch.
 pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, shapes: &[Shape]) -> Vec<Judged> {
     let grid = map.grid();
     if !grid.fits(stock) {
@@ -1684,7 +1710,15 @@ pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, s
             // own, and none of what its ring holds, which is another
             // shape's to be judged by.
             let plain = f.kind == FeatureKind::Edge && f.edge.as_ref().is_some_and(crate::edges::is_plain);
-            let mask = if plain { None } else { region_mask(shape.region, grid) };
+            // An edge along part of its rim has its band's cells, and none
+            // where it has no band: never those of its whole ring.
+            let mask = match f.edge {
+                _ if plain => None,
+                Some(edge) if edge.along.is_some() => {
+                    shape.stretch.as_ref().and_then(|stretch| regions_mask(&stretch.band(shape.region, edge.side, edge.width), grid))
+                }
+                _ => region_mask(shape.region, grid),
+            };
             if f.kind == FeatureKind::Outline || through {
                 let beside = beside.get_or_insert_with(|| Beside::of(map));
                 judge_wall(shape, stock, beside, mask.as_ref(), f.kind == FeatureKind::Outline, &down, bottom, grid)
@@ -2391,7 +2425,7 @@ mod tests {
     }
 
     fn judged(stock: &HeightMap, map: &ModelMap, feature: &Feature, region: &Region) -> Judged {
-        judge(stock, map, 0.05, THICK, &[Shape { id: 7, feature, region }]).remove(0)
+        judge(stock, map, 0.05, THICK, &[Shape { id: 7, feature, region, stretch: None }]).remove(0)
     }
 
     /// Where a step asks for the stock to stand lower than the part, the
@@ -2981,6 +3015,7 @@ mod tests {
                 width,
                 angle: (width > 0.0).then_some(45.0),
                 radius: None,
+                along: None,
             }),
             ..feature(FeatureKind::Edge, 10.0 - width)
         };
@@ -3001,6 +3036,31 @@ mod tests {
         };
         assert_eq!(judged(&untouched, &map, &floor, &pocket).verdict, Verdict::NotCut);
         assert!(judged(&untouched, &map, &edge(Side::Inside, 1.0), &pocket).cells > 0);
+    }
+
+    /// An edge along part of its rim with no stretch to place, or none
+    /// with a band, has no cells: never those of its whole ring. If this
+    /// fails, the check judges a bevel along one side by every side of the
+    /// part, and calls the sides no chamfer was asked for not cut.
+    #[test]
+    fn an_edge_along_part_of_a_rim_with_no_band_has_no_cells() {
+        use crate::project::{Along, EdgeShape, Side};
+        let grid = grid(0.25, 50.0, 40.0);
+        let map = ModelMap::new(&plate_with([10.0, 8.0, 30.0, 22.0]), &at([1.0, 1.0]), grid, THICK).unwrap();
+        let outline = Region::new(rect(1.0, 1.0, 41.0, 31.0));
+        let edge = Feature {
+            top: Some(10.0),
+            edge: Some(EdgeShape { side: Side::Outside, width: 1.0, angle: Some(45.0), radius: None, along: Some(Along { from: 0.0, to: 1.0 }) }),
+            ..feature(FeatureKind::Edge, 9.0)
+        };
+        let mut uncut = grid.block();
+        uncut.z.fill(0.0);
+        let j = judged(&uncut, &map, &edge, &outline);
+        assert_eq!((j.verdict, j.cells), (Verdict::NoCells, 0));
+        // With its stretch, along the lower side alone: its band's cells.
+        let stretch = crate::edges::Stretch { points: vec![[1.0, 1.0], [41.0, 1.0]] };
+        let with = judge(&uncut, &map, 0.05, THICK, &[Shape { id: 7, feature: &edge, region: &outline, stretch: Some(stretch) }]).remove(0);
+        assert!(with.cells > 0 && with.cells < 40 * 4 * 4 + 8, "{}", with.cells);
     }
 
     #[test]
@@ -3079,7 +3139,7 @@ mod tests {
         }
         let map = ModelMap::new(&part, &at([10.0, 10.0]), grid, THICK).unwrap();
         let stock = cut_to_the_part(&map, -18.0);
-        let shapes: Vec<Shape> = shapes.iter().enumerate().map(|(k, (feature, region))| Shape { id: k as u32, feature, region }).collect();
+        let shapes: Vec<Shape> = shapes.iter().enumerate().map(|(k, (feature, region))| Shape { id: k as u32, feature, region, stretch: None }).collect();
         let start = std::time::Instant::now();
         let judged = judge(&stock, &map, 0.05, THICK, &shapes);
         println!("{} shapes judged on {} by {} cells: {:?}", judged.len(), grid.nx, grid.ny, start.elapsed());
@@ -3119,7 +3179,7 @@ mod tests {
             let (x, y) = (40.0 + 12.0 * (k % 10) as f64, 60.0 + 16.0 * (k / 10) as f64);
             shapes.push((feature(FeatureKind::Area, 6.0), Region::new(circle(x, y, 4.0, 100))));
         }
-        let shapes: Vec<Shape> = shapes.iter().enumerate().map(|(k, (feature, region))| Shape { id: k as u32, feature, region }).collect();
+        let shapes: Vec<Shape> = shapes.iter().enumerate().map(|(k, (feature, region))| Shape { id: k as u32, feature, region, stretch: None }).collect();
         let start = std::time::Instant::now();
         let mask = region_mask(shapes[0].region, grid);
         println!("the outline's mask, {} cells: {:?}", mask.map_or(0, |m| m.1.len()), start.elapsed());

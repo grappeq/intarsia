@@ -18,6 +18,7 @@ import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { inkOn } from "../util/colour";
 import { tieOf } from "../model/tie";
+import { alongOf, stretchLength, stretchPoints, stretchTicks } from "../model/stretch";
 import { edgeLineStyle, givesWay, pickedColour, shapeHidden, pointedColour, shapeLook, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
@@ -42,6 +43,16 @@ function ringPath(ring: Ring, design: Design, open = false): string {
   return open ? d : d + "Z";
 }
 
+/** The two ticks at the ends of a bevel's stretch, square to it, as a path of the picture: each `half` mm to either side of the line. */
+function ticksPath(region: DesignRegion, design: Design, half: number): string {
+  const along = alongOf(region.feature);
+  if (!along) return "";
+  const height = design.height * design.scale;
+  return stretchTicks(stretchPoints(region.outer, along), half)
+    .map(([[ax, ay], [bx, by]]) => `M${ax.toFixed(3)} ${(height - ay).toFixed(3)}L${bx.toFixed(3)} ${(height - by).toFixed(3)}`)
+    .join("");
+}
+
 function ringArea(ring: Ring): number {
   let sum = 0;
   for (let i = 0; i < ring.length; i++) {
@@ -56,6 +67,9 @@ function regionPath(region: DesignRegion, design: Design): string {
   if (region.open) return ringPath(region.outer, design, true);
   // A model's shape is in the stock's millimetres, as its part is, whatever an old drawing's scale.
   const on = region.feature ? { ...design, width: design.width * design.scale, height: design.height * design.scale, scale: 1, mirror: false } : design;
+  // A bevel along part of its rim is drawn along its stretch only, as a line: never the whole ring.
+  const along = alongOf(region.feature);
+  if (along) return ringPath(stretchPoints(region.outer, along), on, true);
   return ringPath(region.outer, on) + region.holes.map((h) => ringPath(h, on)).join("");
 }
 
@@ -182,7 +196,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     return (
       design.regions
         // A line has no area: it is drawn last of its layer, over the shapes it crosses.
-        .map((region) => ({ id: region.id, open: region.open === true, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
+        .map((region) => ({ id: region.id, open: region.open === true, stretch: alongOf(region.feature) !== undefined, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
         .filter((shape) => !shape.layer.hidden && !shapeHidden(shape.feature, openType === undefined ? undefined : { type: openType }, arranging))
         // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
         .sort((a, b) => b.depth - a.depth || b.area - a.area)
@@ -767,7 +781,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         {/* A line is thin: what is clicked is a wider stroke that is not seen, under the shapes, so that a click on a shape beside the line is the shape's. */}
         <g className="line-hits" aria-hidden="true">
           {paths
-            .filter((shape) => shape.open && !(arranging && shape.layer.locked && !partsLayer(design, shape.layer.id)))
+            .filter((shape) => (shape.open || shape.stretch) && !(arranging && shape.layer.locked && !partsLayer(design, shape.layer.id)))
             .map(({ id, d, part }) => (
               <path
                 key={id}
@@ -780,7 +794,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
         </g>
         {/* What lies beside the stock is drawn for the background there, not for the stock. */}
         <g className="off-stock" clipPath={`url(#${clip}-off)`} aria-hidden="true">
-          {paths.map(({ id, d, layer, open, part, feature }) => {
+          {paths.map(({ id, d, layer, open, stretch, part, feature }) => {
             const owner = owners.get(id);
             const selected = selection.includes(id) && !inPart(id);
             const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
@@ -790,7 +804,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 data-region={id}
                 d={d}
                 fillRule="evenodd"
-                className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked && !partsLayer(design, layer.id) ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
+                className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked && !partsLayer(design, layer.id) ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
                 style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}), ...tiedStyle(id, feature, false) } as React.CSSProperties}
                 transform={along(id, part)}
                 onClick={arranging || placing ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
@@ -799,7 +813,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           })}
         </g>
         <g className="on-stock" clipPath={`url(#${clip}-on)`}>
-        {paths.map(({ id, d, layer, open, part, feature }) => {
+        {paths.map(({ id, d, layer, open, stretch, part, feature }) => {
           const owner = owners.get(id);
           const selected = selection.includes(id) && !inPart(id);
           const inActive = (owner !== undefined && owner.id === activeStepId) || (used.has(id) && !inPart(id));
@@ -819,6 +833,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             usedBy: used.has(id) ? active?.name : undefined,
             selected,
             thickness: project.base.thickness,
+            alongLength: stretch ? stretchLength(design.regions.find((r) => r.id === id)!) : undefined,
           });
           const click = (add: boolean) => dispatch({ type: "clickRegion", id, add });
           const region = levelsShown && feature?.kind === "outline" ? design.regions.find((r) => r.id === id) : undefined;
@@ -830,7 +845,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}`}
+              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -852,6 +867,16 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             >
               <title>{label}</title>
             </path>
+            {/* The ends of a bevel along part of its rim: a tick square to the line at each. */}
+            {stretch && pixel > 0 && (
+              <path
+                className={`stretch-ticks${marked ? " hovered" : ""}${tiedLook(id, marked)}`}
+                d={ticksPath(design.regions.find((r) => r.id === id)!, design, 5 * pixel)}
+                transform={along(id, part)}
+                pointerEvents="none"
+                aria-hidden="true"
+              />
+            )}
             {/* A part's levels, over its outline and under its other shapes: the deepest last, on top, as a level's area holds the deeper ones inside it. */}
             {region &&
               levels.map((area) => {

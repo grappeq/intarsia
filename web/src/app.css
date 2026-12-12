@@ -5758,6 +5758,27 @@ button.export-show:focus-visible {
 .region.tied.hovered.level {
   fill-opacity: 0.4;
 }
+/* The ends of a bevel along part of its rim: a short tick square to the line at each, in the line's colour. Clicks go through them. */
+.stretch-ticks {
+  fill: none;
+  stroke: var(--shape-edge);
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.stretch-ticks.tied {
+  stroke: var(--picked, var(--select));
+  stroke-width: 3;
+}
+.stretch-ticks.tied.nothing {
+  stroke-width: 2.5;
+}
+.stretch-ticks.hovered,
+.stretch-ticks.tied.hovered {
+  stroke: var(--pointed, var(--focus));
+  stroke-width: 4;
+}
 /* The number tags of the open step's shapes, over the drawing: clicks go through them. */
 .shape-tag circle {
   fill: var(--surface);

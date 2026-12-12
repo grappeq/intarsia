@@ -140,7 +140,7 @@ export async function oneTrackWidthsOf(stepIds: readonly string[], project: Pick
 }
 
 /** What the core says of a bevel cut in layers: the bit, how wide the bevel is, and what follows, which may name a bit. */
-const LAYERS = /^("(.+)" bevels [\d.]+ mm from one track, so (?:a|this) ([\d.]+) mm bevel is cut in \d+ layers, \d+ times round each outline\.)(.*)$/;
+const LAYERS = /^("(.+)" bevels [\d.]+ mm from one track, so (?:a|this) ([\d.]+) mm bevel is cut in \d+ layers, \d+ times (?:round each outline|along each edge)\.)(.*)$/;
 /** The sentence of the core's that names a bit that would cut it from one track. */
 const NAMED = / "(?:[^"]|"(?! would cut))*" would cut it from one track\./;
 

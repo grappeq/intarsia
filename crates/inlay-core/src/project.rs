@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 16;
+pub const PROJECT_FORMAT_VERSION: u32 = 17;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -33,7 +33,20 @@ const MIGRATIONS: &[Migration] = &[
     typed_depths,
     typed_widths,
     plain_edges,
+    partial_edges,
 ];
+
+/// Version 16 to 17. A part's edge may be a bevel or a rounding along part
+/// of its rim only (`feature.edge.along`): a stretch of the shape's outer
+/// ring, which a chamfer cuts and no further. Nothing in an older file
+/// changes: every edge in it goes all the way round, as an edge without a
+/// stretch does; a bevel along part of a rim was no shape before. The
+/// version is raised so that an older app refuses a file whose chamfer it
+/// would cut all the way round.
+fn partial_edges(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 17.into();
+    Ok(file)
+}
 
 /// Version 9 to 10. Each area an outline keeps has a key (`key`), and a pocket
 /// on an outline may clear only some of its levels (`fromModel.levels`).
@@ -1694,6 +1707,24 @@ pub struct EdgeShape {
     /// A rounding's radius, mm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<f64>,
+    /// Of a bevel or a rounding the part has along part of its rim only:
+    /// the stretch of the shape's outer ring it runs along ([`Along`]).
+    /// Missing for one all the way round, and for a plain edge. Since
+    /// version 17.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<Along>,
+}
+
+/// The stretch of a shape's outer ring that a bevel or a rounding runs
+/// along: from the place `from` forward, in the order of the stored points,
+/// to the place `to`, round past the last point when `to` is less than
+/// `from`. Places as in [`TabAt`]: the whole part the edge of the ring,
+/// counted from 0, the fraction how far along it. `from` is never `to`: an
+/// edge all the way round has no stretch.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Along {
+    pub from: f64,
+    pub to: f64,
 }
 
 impl Feature {
@@ -1848,6 +1879,39 @@ impl Feature {
                         .into(),
                 ),
             }
+            if let Some(along) = edge.along {
+                if plain {
+                    return Err("a plain edge goes all round its ring: it has no stretch".into());
+                }
+                let place = |v: f64| v.is_finite() && v >= 0.0;
+                if !(place(along.from) && place(along.to)) {
+                    return Err("the places of an edge's stretch must be numbers, 0 or more".into());
+                }
+                if along.from == along.to {
+                    return Err(
+                        "an edge's stretch goes from one place to another: an edge all round has none"
+                            .into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// As [`Feature::validate`], of a shape whose outer ring is `outer`:
+    /// the places of an edge's stretch lie on that ring, before its last
+    /// point's edge ends.
+    pub(crate) fn validate_on(&self, outer: &Ring) -> Result<(), String> {
+        self.validate()?;
+        if let Some(along) = self.edge.and_then(|e| e.along) {
+            let n = outer.len() as f64;
+            if along.from >= n || along.to >= n {
+                return Err(format!(
+                    "the places of an edge's stretch lie on its outline, of {} points: each must be less than {}",
+                    outer.len(),
+                    outer.len()
+                ));
+            }
         }
         Ok(())
     }
@@ -1953,6 +2017,18 @@ impl Design {
         Some(out)
     }
 
+    /// Of a part's edge along part of its rim ([`EdgeShape::along`]), shape
+    /// `id`: its stretch as it sits on the stock, from one end to the other,
+    /// the ring's points between, found on the ring as it is stored and then
+    /// placed. None for any other shape, and for a stretch whose places are
+    /// off the ring.
+    pub fn placed_along(&self, id: u32) -> Option<Vec<Point>> {
+        let region = self.regions.iter().find(|r| r.id == id && !r.open)?;
+        let along = region.feature.as_ref()?.edge?.along?;
+        let points = stretch_points(&region.outer, along.from, along.to)?;
+        Some(points.iter().map(|p| self.placed(p)).collect())
+    }
+
     /// The open lines with these ids as they sit on the stock, each
     /// from one end to the other.
     pub fn placed_lines(&self, ids: &[u32]) -> Vec<Vec<Point>> {
@@ -1975,6 +2051,32 @@ fn stored_point(ring: &Ring, at: f64) -> Option<Point> {
     let t = at - i as f64;
     let (a, b) = (ring[i], ring[(i + 1) % n]);
     Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+}
+
+/// The stretch of a closed ring from the place `from` forward to the place
+/// `to`, round past the last point where `to` is less ([`Along`]): both ends
+/// and the ring's points between, none twice. None where a place is off the
+/// ring, or the two are one.
+pub fn stretch_points(ring: &Ring, from: f64, to: f64) -> Option<Vec<Point>> {
+    let n = ring.len() as f64;
+    let first = stored_point(ring, from)?;
+    let last = stored_point(ring, to)?;
+    if from == to {
+        return None;
+    }
+    let end = if to > from { to } else { to + n };
+    let mut out = vec![first];
+    let mut k = from.floor() + 1.0;
+    while k < end - 1e-12 {
+        out.push(ring[(k as usize) % ring.len()]);
+        k += 1.0;
+    }
+    if out.last().is_none_or(|p| crate::geom::distance(*p, last) > 1e-12) {
+        out.push(last);
+    }
+    // A place on a point of the ring: that point once.
+    out.dedup_by(|a, b| crate::geom::distance(*a, *b) <= 1e-12);
+    (out.len() >= 2).then_some(out)
 }
 
 impl DesignRegion {
@@ -3579,7 +3681,7 @@ impl Project {
                     if region.open {
                         return fail("a part's shape is an area, not an open line");
                     }
-                    feature.validate().or_else(|e| fail(&e))?;
+                    feature.validate_on(&region.outer).or_else(|e| fail(&e))?;
                 }
             }
         }
@@ -4728,6 +4830,7 @@ pub(crate) mod tests {
             width,
             angle: None,
             radius: None,
+            along: None,
         };
         design.regions.extend([
             // The first part stands on the stock's bottom, 6 high in a stock
@@ -4927,6 +5030,7 @@ pub(crate) mod tests {
             width,
             angle: None,
             radius: None,
+            along: None,
         };
         // The first part stands on the stock's bottom, 6 high in a stock of
         // 18. Its outline keeps its areas: its top, open all round, and a
@@ -6723,7 +6827,7 @@ pub(crate) mod tests {
         feature.key = "edge@15.00,3.00,-12.00/plain-in".into();
         feature.kind = FeatureKind::Edge;
         (feature.top, feature.floor, feature.hole) = (Some(3.0), 3.0, None);
-        feature.edge = Some(EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None });
+        feature.edge = Some(EdgeShape { side: Side::Inside, width: 0.0, angle: None, radius: None, along: None });
         design.regions.push(rim);
         let chamfer = project.steps.iter_mut().find(|s| s.id == "m-chamfer").unwrap();
         chamfer.region_ids = vec![15, 17];
@@ -6831,6 +6935,112 @@ pub(crate) mod tests {
             plain_edges(serde_json::from_str(none).unwrap()).unwrap(),
             serde_json::from_str::<serde_json::Value>(&none.replace("\"formatVersion\": 15", "\"formatVersion\": 16")).unwrap()
         );
+    }
+
+    /// [`sample_with_plain_edges`] as the app writes it from version 17: a
+    /// bevel of the first part along part of its outline only (18), 1.5 wide
+    /// on the ring of the bevel all round (15), from the place 3 round past
+    /// the last point to the place 1, in the chamfer with the others. The
+    /// version 17 fixture of edges along part of a rim.
+    pub(crate) fn sample_with_partial_edges() -> Project {
+        let mut project = sample_with_plain_edges();
+        let design = project.design.as_mut().unwrap();
+        let mut part = design.regions.iter().find(|r| r.id == 15).unwrap().clone();
+        part.id = 18;
+        let feature = part.feature.as_mut().unwrap();
+        feature.key = "edge@20.00,1.00,-10.00/w1.50".into();
+        feature.floor = feature.top.unwrap() - 1.5;
+        feature.edge = Some(EdgeShape {
+            side: Side::Outside,
+            width: 1.5,
+            angle: Some(45.0),
+            radius: None,
+            along: Some(Along { from: 3.0, to: 1.0 }),
+        });
+        design.regions.push(part);
+        let chamfer = project.steps.iter_mut().find(|s| s.id == "m-chamfer").unwrap();
+        chamfer.region_ids = vec![15, 17, 18];
+        project
+    }
+
+    /// Version 17 lets a part's edge be a bevel or a rounding along part of
+    /// its rim (`feature.edge.along`). The fixtures load as the samples and
+    /// are written back as they were; a version 16 file is written back the
+    /// same but for the version.
+    #[test]
+    fn version_17_fixtures_load_and_are_what_version_16_becomes() {
+        for (v17, sample, v16) in [
+            (include_str!("../tests/fixtures/project-v17.json"), sample(), Some(include_str!("../tests/fixtures/project-v16.json"))),
+            (include_str!("../tests/fixtures/project-v17-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v16-model.json"))),
+            (
+                include_str!("../tests/fixtures/project-v17-model-shapes.json"),
+                sample_with_outline_shapes(),
+                Some(include_str!("../tests/fixtures/project-v16-model-shapes.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v17-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
+            (include_str!("../tests/fixtures/project-v17-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
+            (
+                include_str!("../tests/fixtures/project-v17-hole-tabs.json"),
+                sample_with_hole_tabs(),
+                Some(include_str!("../tests/fixtures/project-v16-hole-tabs.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v17-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v16-depths.json"))),
+            (include_str!("../tests/fixtures/project-v17-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v16-widths.json"))),
+            (
+                include_str!("../tests/fixtures/project-v17-plain-edges.json"),
+                sample_with_plain_edges(),
+                Some(include_str!("../tests/fixtures/project-v16-plain-edges.json")),
+            ),
+            (include_str!("../tests/fixtures/project-v17-partial-edges.json"), sample_with_partial_edges(), None),
+        ] {
+            assert!(v17.contains("\"formatVersion\": 17"));
+            let project = project_from_file_json(v17).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(
+                project_to_file_json(&project).trim(),
+                v17.replace("\"formatVersion\": 17", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+            );
+            if let Some(v16) = v16 {
+                assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 17").trim(), v17.trim());
+                assert_eq!(project_from_file_json(v16).unwrap(), sample);
+                assert!(!v17.contains("\"along\""));
+            }
+        }
+        // The stretch as the file has it, and only on the edge along part of
+        // its rim.
+        let text = include_str!("../tests/fixtures/project-v17-partial-edges.json");
+        assert_eq!(text.matches("\"along\"").count(), 1, "{text}");
+        let file: serde_json::Value = serde_json::from_str(text).unwrap();
+        let part = file["project"]["design"]["regions"].as_array().unwrap().iter().find(|r| r["id"] == 18).unwrap();
+        assert_eq!(
+            part["feature"]["edge"],
+            serde_json::json!({ "side": "outside", "width": 1.5, "angle": 45.0, "along": { "from": 3.0, "to": 1.0 } })
+        );
+        // A chamfer takes it.
+        let project = project_from_file_json(text).unwrap();
+        let step = project.steps.iter().find(|s| s.id == "m-chamfer").unwrap();
+        let cuts = crate::heights::shape_cuts(&project, step).unwrap();
+        assert_eq!((cuts[2].shape, cuts[2].width), (18, Some(1.5)));
+        // What a stretch may not be.
+        for (bad, said) in [
+            ("{ \"from\": 2.0, \"to\": 2.0 }", "an edge all round has none"),
+            ("{ \"from\": -0.5, \"to\": 1.0 }", "0 or more"),
+            ("{ \"from\": 3.0, \"to\": 4.0 }", "each must be less than 4"),
+            ("{ \"from\": 1.0 }", "missing field"),
+        ] {
+            let text = text.replace("{\n                \"from\": 3.0,\n                \"to\": 1.0\n              }", bad);
+            assert!(text.contains(bad), "{bad}");
+            match project_from_file_json(&text) {
+                Err(FileError::Invalid(e)) => assert!(e.contains(said), "{bad}: {e}"),
+                Err(e) => assert!(format!("{e:?}").contains(said), "{bad}: {e:?}"),
+                Ok(_) => panic!("{bad} was taken"),
+            }
+        }
+        // Never of a plain edge.
+        let mut plain = sample_with_partial_edges();
+        let rim = plain.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 17).unwrap();
+        rim.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(Along { from: 0.0, to: 1.0 });
+        assert!(plain.validate().unwrap_err().contains("a plain edge goes all round its ring"));
     }
 
     /// Version 15 lets a bevel's width be typed for an edge of a chamfer that
@@ -7314,6 +7524,16 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-widths.json"),
             project_to_file_json(&sample_with_widths()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-plain-edges.json"),
+            project_to_file_json(&sample_with_plain_edges()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-partial-edges.json"),
+            project_to_file_json(&sample_with_partial_edges()),
         )
         .unwrap();
         std::fs::write(

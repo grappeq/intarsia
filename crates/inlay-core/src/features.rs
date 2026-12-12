@@ -82,6 +82,9 @@ struct Shape {
     edge: Option<EdgeShape>,
     /// Where it lies on the part itself, which the key is taken from.
     on_the_part: Vec<Region>,
+    /// Of an edge along part of a rim: the ends and the middle of its
+    /// stretch, placed on its ring once that is thinned.
+    stretch: Option<[Point; 3]>,
 }
 
 /// The shapes of a part, largest first, so that inner shapes are drawn last
@@ -225,6 +228,7 @@ fn every_shape(
                 hole: None,
                 edge: None,
                 on_the_part,
+                stretch: None,
             });
         }
         shapes.extend(here);
@@ -250,6 +254,7 @@ fn every_shape(
             }),
             edge: None,
             on_the_part: vec![way.clone()],
+            stretch: None,
             region: way,
         })
         .collect();
@@ -283,6 +288,8 @@ fn every_shape(
     // Each level edge with a bevel or a rounding all round: a shape of its
     // own, from the height of the top it is shaped from to its foot. The
     // plain edges come after the holes, below.
+    // One along part of a rim is keyed by its band, so that two on one rim
+    // have keys of their own.
     for edge in &seen.edges {
         shapes.push(Shape {
             region: edge.region.clone(),
@@ -292,7 +299,8 @@ fn every_shape(
             open: false,
             hole: None,
             edge: Some(edge.edge),
-            on_the_part: vec![edge.region.clone()],
+            on_the_part: vec![edge.stretch.as_ref().map_or(&edge.region, |s| &s.band).clone()],
+            stretch: edge.stretch.as_ref().map(|s| s.ends),
         });
     }
     // A hole ending in a point: a shape of its own, the circle measured on
@@ -325,6 +333,7 @@ fn every_shape(
             }),
             edge: None,
             on_the_part: vec![circle.clone()],
+            stretch: None,
             region: circle,
         });
     }
@@ -342,6 +351,7 @@ fn every_shape(
             hole: None,
             edge: Some(edge.edge),
             on_the_part: vec![edge.region.clone()],
+            stretch: None,
         });
     }
 
@@ -355,6 +365,7 @@ fn every_shape(
         hole: None,
         edge: None,
         on_the_part: vec![Region::new(region.outer.clone())],
+        stretch: None,
     }));
 
     // Largest first. A key found twice is told apart by the order. A plain
@@ -368,9 +379,35 @@ fn every_shape(
     };
     shapes.sort_by(|a, b| size(b).total_cmp(&size(a)));
     let mut keys: Vec<String> = Vec::with_capacity(shapes.len());
+    // An edge along part of a rim whose stretch cannot be placed on its ring
+    // thinned is no shape: cut all round, it would bevel what the part has
+    // sharp.
+    let mut unplaced = 0usize;
+    let shapes: Vec<(Shape, Region, Option<EdgeShape>)> = shapes
+        .into_iter()
+        .filter_map(|shape| {
+            let region = thinned(&shape.region);
+            let edge = match (shape.edge, shape.stretch) {
+                (Some(edge), Some(ends)) => match along_on(&region.outer, ends) {
+                    Some(along) => Some(EdgeShape { along: Some(along), ..edge }),
+                    None => {
+                        unplaced += 1;
+                        return None;
+                    }
+                },
+                (edge, _) => edge,
+            };
+            Some((shape, region, edge))
+        })
+        .collect();
+    if unplaced > 0 {
+        let said = crate::edges::edge_in_part(seen.in_part);
+        notes.retain(|n| *n != said);
+        notes.push(crate::edges::edge_in_part(seen.in_part + unplaced));
+    }
     let found = shapes
         .into_iter()
-        .map(|shape| {
+        .map(|(shape, region, edge)| {
             let key = key_of(&shape, placed, extent);
             let taken = keys.iter().filter(|k| **k == key).count();
             keys.push(key.clone());
@@ -380,7 +417,7 @@ fn every_shape(
                 format!("{key}#{}", taken + 1)
             };
             let found = Found {
-                region: thinned(&shape.region),
+                region,
                 feature: Feature {
                     model: placed.id,
                     key,
@@ -389,7 +426,7 @@ fn every_shape(
                     floor: shape.floor,
                     open: None,
                     hole: shape.hole,
-                    edge: shape.edge,
+                    edge,
                     lost: false,
                     areas: Vec::new(),
                 },
@@ -539,7 +576,7 @@ fn kept_on_outlines(
 pub(crate) fn refused(found: Vec<Found>, notes: &mut Vec<String>) -> Vec<Found> {
     found
         .into_iter()
-        .filter(|f| match f.feature.validate() {
+        .filter(|f| match f.feature.validate_on(&f.region.outer) {
             Ok(()) => true,
             Err(e) => {
                 let at = centre_of(&f.region.outer).map_or([0.0, 0.0], |(at, _)| at);
@@ -716,6 +753,34 @@ fn hundredths(value: f64) -> String {
     format!("{sign}{}.{:02}", whole / 100, whole % 100)
 }
 
+/// The stretch of a ring an edge along part of a rim runs along, from its
+/// ends and its middle as found ([`crate::edges::Stretched::ends`]): the
+/// places of its ends on the ring, from the one the way through the middle
+/// to the other. None where an end or the middle is off the ring, or the
+/// ends are one place.
+fn along_on(ring: &Ring, ends: [Point; 3]) -> Option<crate::project::Along> {
+    const ON: f64 = 0.01;
+    let n = ring.len() as f64;
+    let near = |p: Point| {
+        (0..ring.len())
+            .map(|k| crate::geom::point_segment_distance(p, ring[k], ring[(k + 1) % ring.len()]))
+            .fold(f64::INFINITY, f64::min)
+    };
+    if ends.iter().any(|p| near(*p) > ON) {
+        return None;
+    }
+    // An end a hair from a corner of the ring is at the corner: a place a
+    // hair past it would end the stretch in a sliver.
+    let cornered = |p: Point| ring.iter().copied().find(|q| crate::geom::distance(p, *q) <= ON / 2.0).unwrap_or(p);
+    let [a, m, b] = [cornered(ends[0]), ends[1], cornered(ends[2])].map(|p| crate::edges::place_on(ring, p));
+    if a == b {
+        return None;
+    }
+    let forward = |x: f64, y: f64| (y - x).rem_euclid(n);
+    let (from, to) = if forward(a, m) <= forward(a, b) { (a, b) } else { (b, a) };
+    Some(crate::project::Along { from, to })
+}
+
 /// A region thinned by [`THIN`], its outer ring counter-clockwise and its
 /// holes clockwise, as the drawing has them.
 fn thinned(region: &Region) -> Region {
@@ -736,6 +801,19 @@ fn thinned(region: &Region) -> Region {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An end of a stretch found a hair past a corner of its ring is placed
+    /// at the corner. If this fails, the stretch ends in a sliver round the
+    /// corner, and its end is read the wrong way.
+    #[test]
+    fn an_end_a_hair_from_a_corner_is_at_the_corner() {
+        let ring: Ring = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]];
+        let along = along_on(&ring, [[10.0, 0.0], [25.0, 0.0], [40.0, 0.003]]).unwrap();
+        assert!((along.from - 0.25).abs() < 1e-12 && (along.to - 1.0).abs() < 1e-12, "{along:?}");
+        // Farther from it, where it is.
+        let along = along_on(&ring, [[10.0, 0.0], [25.0, 0.0], [40.0, 0.3]]).unwrap();
+        assert!((along.to - 1.01).abs() < 1e-12, "{along:?}");
+    }
     use crate::geom::fixtures::{circle, rect};
     use crate::model::fixtures::*;
     use crate::project::Up;

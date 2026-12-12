@@ -8,6 +8,7 @@
 import type { DesignRegion, FlatArea, Ring } from "../core/types";
 import { bodyRange } from "./bodies";
 import { isPlainEdge, shapeLabel } from "./features";
+import { alongOf, distanceToStretch, stretchLength } from "./stretch";
 import { isLevelPicked, isWhole, keysOf, levelLabel, pointedWhole, sameTargets, targetShapes, type Picked, type Target } from "./levels";
 import type { PartFace, ReadPart } from "./reader";
 
@@ -307,8 +308,11 @@ export function edgeAt(edges: readonly DesignRegion[], x: number, y: number, z: 
     const f = region.feature!;
     const top = f.top ?? Math.max(thickness, f.floor);
     if (z < f.floor - LEVEL || z > top + LEVEL) continue;
+    // A bevel along part of its rim has the stretch for its line: a point beside the rest of the rim is not on it.
+    const along = alongOf(region.feature);
     const rings = [region.outer, ...(region.holes ?? [])];
-    const line = Math.min(...rings.map((ring) => fromRing(ring, x, y)));
+    const line = along ? distanceToStretch(region.outer, along, x, y) : Math.min(...rings.map((ring) => fromRing(ring, x, y)));
+    if (line === Infinity) continue;
     const within = outside(region, x, y) === 0;
     const side = f.edge?.side;
     if (side === "outside" && !within && line > BESIDE) continue;
@@ -659,7 +663,7 @@ export function aimWords(aim: Aim, regions: readonly DesignRegion[], partName: s
     const area = region.feature?.areas?.find((one) => one.key === aim.target.key);
     if (area) return levelLabel({ area, shape: region.id, partName, thickness, picked });
   }
-  const label = shapeLabel({ id: region.id, open: false, feature: region.feature, partName, locked: false, selected: picked, thickness });
+  const label = shapeLabel({ id: region.id, open: false, feature: region.feature, partName, locked: false, selected: picked, thickness, alongLength: stretchLength(region) });
   return region.feature?.kind === "outline" ? `The whole part: ${label}` : label;
 }
 
