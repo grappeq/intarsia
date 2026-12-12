@@ -68,6 +68,11 @@ export function readSetup(text: string | undefined): Setup {
   return out;
 }
 
+/** The steps whose end mill can go down round a helix: the ones that clear an area. A contour and a cut-out ramp along their own outline, and a chamfer, a drilling and an engraving go straight down. */
+export function helixApplies(type: string): boolean {
+  return type === "pocket" || type === "vcarve" || type === "flat" || type === "facing";
+}
+
 /** A setup with what a field of the page changed, as it is: `helix` turned off is left out, not written as false. */
 export function mergeSetup(had: Setup, change: Partial<Setup>): Setup {
   const out: Setup = { ...had, ...change };

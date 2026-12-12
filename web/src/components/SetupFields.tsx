@@ -62,7 +62,7 @@ export function TabFields({ setup, onChange, spacing = true }: Props & { spacing
 }
 
 /** How an end mill goes into the material, and what it leaves on walls for a last pass. `finish` shows the allowance too. */
-export function EntryFields({ setup, onChange, finish = true, ramps }: Props & { finish?: boolean; ramps?: string }) {
+export function EntryFields({ setup, onChange, finish = true, ramps, helix = true }: Props & { finish?: boolean; ramps?: string; helix?: boolean }) {
   return (
     <>
       <div className="row setup-row">
@@ -95,6 +95,7 @@ export function EntryFields({ setup, onChange, finish = true, ramps }: Props & {
         <HelpTip topic="rampByMaterial" />
       </div>
       {setup.rampByMaterial && ramps && <p className="hint">{ramps}</p>}
+      {helix && (
       <div className="check-row">
         <label className="check">
           <input type="checkbox" checked={!!setup.helix} onChange={(e) => onChange({ helix: e.target.checked })} />
@@ -102,6 +103,7 @@ export function EntryFields({ setup, onChange, finish = true, ramps }: Props & {
         </label>
         <HelpTip topic="helix" />
       </div>
+      )}
     </>
   );
 }

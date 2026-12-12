@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 import type { Design, Project, Tool } from "../core/types";
-import { DEFAULT_SETUP, SETUP_LIMITS } from "../state/model";
+import { DEFAULT_SETUP, SETUP_LIMITS, helixApplies } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { runCommand } from "./commands";
 import type { Host } from "./host";
@@ -223,5 +223,24 @@ describe("the helix in a step's setup", () => {
     const on = await runCommand("step_add", { type: "pocket", shapeIds: [0], setup: { helix: true } }, host);
     expect(on).toBeDefined();
     expect(host.now().project.steps[1].setup?.helix).toBe(true);
+  });
+});
+
+describe("which steps the helix is for", () => {
+  it("is for the steps that clear an area, and the answer says plainly where it does nothing", async () => {
+    for (const type of ["pocket", "vcarve", "flat", "facing"]) expect(helixApplies(type), type).toBe(true);
+    for (const type of ["contour", "chamfer", "drill", "glue", "saw"]) expect(helixApplies(type), type).toBe(false);
+    const answer = (await runCommand("step_settings", {}, app())) as Answer;
+    const used = Object.fromEntries(answer.types.map((t) => [t.type, t.setupUsed]));
+    expect(used.drill).toMatch(/helix do not touch/);
+    expect(answer.setup.settings.helix.what).toMatch(/new steps only/);
+    expect(answer.setup.settings.helix.what).toMatch(/100 turns/);
+    expect(answer.setup.settings.helix.what).toMatch(/does nothing with it/);
+  });
+
+  it("is accepted, and does nothing, on a contour, as a ramp angle is on a chamfer", async () => {
+    const host = app();
+    await runCommand("step_add", { type: "contour", shapeIds: [0], setup: { helix: true } }, host);
+    expect(host.now().project.steps[0].setup?.helix).toBe(true);
   });
 });

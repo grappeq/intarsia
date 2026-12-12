@@ -47,6 +47,7 @@ import {
   sawRoom,
   regionOwners,
   resolveTool,
+  helixApplies,
   mergeSetup,
   sameSetup,
   standingPart,
@@ -826,7 +827,7 @@ function OpEditor({ step }: { step: Step }) {
               .
             </p>
             <HeightFields setup={setup} onChange={setSetup} />
-            {inlay.type !== "chamfer" && inlay.type !== "drill" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} ramps={rampLine(step, project, setup, lists)} />}
+            {inlay.type !== "chamfer" && inlay.type !== "drill" && !engraving && <EntryFields setup={setup} onChange={setSetup} finish={inlay.type !== "facing"} helix={helixApplies(inlay.type)} ramps={rampLine(step, project, setup, lists)} />}
             {((inlay.type === "contour" && !engraving) || inlay.type === "drill") && (
               <>
                 <div className="row setup-row">
