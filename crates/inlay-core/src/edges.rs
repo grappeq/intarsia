@@ -2355,6 +2355,33 @@ mod tests {
         }
     }
 
+    /// A bevel along a stretch 1 long, the rim sharp past both ends: a bit
+    /// too wide for it is refused, naming a bit no wider than will pass,
+    /// and that bit, with a stepover it can take, cuts it, saying what is
+    /// left at both ends. A rounding along a stretch shorter than any
+    /// corner-rounding bit for it is refused, saying no bit of the kind
+    /// passes. If this fails, the refusal names a bit that is refused in
+    /// its turn, or says one end where both have material left.
+    #[test]
+    fn a_stretch_too_short_for_a_bit_names_one_that_passes_or_none() {
+        let part = side_bevelled(&[(10.0, 11.0)], 1.5);
+        let said = chamfered(&part, 10.0, vee(90.0, 6.0)).2.unwrap_err();
+        assert_eq!(said.len(), 1, "{said:?}");
+        let width: f64 = said[0]
+            .strip_suffix(" mm wide.")
+            .and_then(|t| t.rsplit("no more than ").next())
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("{said:?}"));
+        let mut bit = vee(90.0, width);
+        for c in bit.cutting.iter_mut() {
+            c.stepover = c.stepover.min(0.4 * width);
+        }
+        let built = chamfered(&part, 10.0, bit).2.unwrap_or_else(|e| panic!("{width}: {e:?}"));
+        assert!(built.warnings.iter().any(|w| w.contains("is left at its ends,")), "{:?}", built.warnings);
+        let said = chamfered(&side_rounded(&[(10.0, 13.0)], 2.0, 12), 10.0, rounder(2.0, None)).2.unwrap_err();
+        assert_eq!(said, vec!["Along shape 100, \"R2 corner rounding\" would cut into the part past the ends of its rounding, wherever it ran: no bit of this kind passes there.".to_string()]);
+    }
+
     /// The stretch of an edge along part of a rim, as its shape has it.
     fn stretch_of(f: &Found) -> Vec<Point> {
         Stretch::of(&f.region, &f.feature.edge.unwrap()).unwrap().points

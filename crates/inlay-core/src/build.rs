@@ -2936,16 +2936,19 @@ fn left_at_ends(
     let ends = [stretch.points[0], stretch.points[stretch.points.len() - 1]];
     let mut seen = std::collections::HashSet::new();
     let (mut area, mut most, mut at) = (0.0, 0.0f64, 0);
+    // Each end is counted where material is left near it, a cell near both
+    // ends of a short stretch for each; its area once.
     for (end, reach) in ends.iter().zip(reach) {
-        let mut here = 0.0;
+        let (mut here, mut left_here) = (0.0, false);
         let cells = (reach / step).ceil() as i64;
         let (cx, cy) = ((end[0] / step).round() as i64, (end[1] / step).round() as i64);
         for gx in cx - cells..=cx + cells {
             for gy in cy - cells..=cy + cells {
                 let p = [gx as f64 * step, gy as f64 * step];
-                if distance(p, *end) > reach || !stretch.covers(p, w) || !seen.insert((gx, gy)) {
+                if distance(p, *end) > reach || !stretch.covers(p, w) {
                     continue;
                 }
+                let fresh = seen.insert((gx, gy));
                 let solid = (side == Side::Inside) != region.contains(p);
                 // How far into the material from where the corner was: from
                 // the stretch, which near an end at a corner of the outline
@@ -2963,15 +2966,16 @@ fn left_at_ends(
                     .fold(f64::NEG_INFINITY, f64::max);
                 let left = needed(d) - cut.max(0.0);
                 if left > 0.05 {
-                    here += step * step;
-                    most = most.max(left);
+                    left_here = true;
+                    if fresh {
+                        here += step * step;
+                        most = most.max(left);
+                    }
                 }
             }
         }
-        if here > 0.0 {
-            area += here;
-            at += 1;
-        }
+        area += here;
+        at += left_here as usize;
     }
     (area, most, at)
 }
@@ -3419,9 +3423,21 @@ fn chamfer_tied(
                         None => {
                             let middle = point_on_run(run, run_length(run) / 2.0);
                             // How near its axis the part past the ends comes,
-                            // halfway along.
-                            let rho = nearest_past(middle, depths).map_or(0.0, |rho| (rho - 0.01).max(0.0));
-                            let narrower = if rho < 0.05 {
+                            // halfway along; and no nearer than the lines
+                            // square to the stretch at its ends that stand
+                            // past it, which any bit's passes along it come
+                            // as near: a smaller bit runs other passes.
+                            let square = ends
+                                .iter()
+                                .filter(|(end, d)| past_the_ends([end[0] - d[0] * 0.01, end[1] - d[1] * 0.01]).is_some())
+                                .map(|(end, d)| ((middle[0] - end[0]) * d[0] + (middle[1] - end[1]) * d[1]).abs())
+                                .fold(f64::INFINITY, f64::min);
+                            let rho = nearest_past(middle, depths).map_or(0.0, |rho| rho.min(square) - 0.01).max(0.0);
+                            // The least width of a bit of this kind for it: a
+                            // corner-rounding bit is as wide as twice the
+                            // rounding's radius at the least.
+                            let least = s.feature.edge.and_then(|e| e.radius).map_or(0.1, |r| 2.0 * r);
+                            let narrower = if 2.0 * rho < least {
                                 "no bit of this kind passes there.".to_string()
                             } else {
                                 format!("choose a bit no more than {} mm wide.", num((2.0 * rho * 10.0).floor() / 10.0))
