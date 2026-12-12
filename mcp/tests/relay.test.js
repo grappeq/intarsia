@@ -11,7 +11,8 @@ import { Mcp, safeName } from "../src/mcp.js";
 
 const TOKEN = "test-token-0123456789";
 const APP = "https://grappeq.github.io";
-let nextPort = 47310;
+// Below every system's range for outgoing connections (Linux from 32768, Windows and macOS from 49152): a port in that range can be taken, for a moment, by a request another test makes, and the relay then does not listen.
+let nextPort = 23910;
 const open = [];
 after(() => open.forEach((link) => link.close()));
 
