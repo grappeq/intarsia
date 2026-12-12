@@ -186,9 +186,19 @@ fn said_least(bounds: &Bounds, tool: &Tool) -> Option<f64> {
     (least > tool.flute_length.unwrap_or(0.0) && least > 0.0).then_some(least)
 }
 
+/// No seating of the bit works: it must stick out more than it can.
+fn crossed(bounds: &Bounds) -> bool {
+    let least = bounds.least.map_or(0.0, |(l, _)| l);
+    bounds.most.is_some_and(|(m, _)| least > m + 1e-9)
+}
+
 /// The range in words, `14 to 46`, `at least 14`, `at most 46`, without the
-/// unit; `None` when nothing is said.
+/// unit; `None` when nothing is said, and where no seating works, which is
+/// said as a fault instead.
 fn range_words(bounds: &Bounds, tool: &Tool) -> Option<String> {
+    if crossed(bounds) {
+        return None;
+    }
     let least = said_least(bounds, tool);
     let most = bounds.most.map(|(m, _)| m);
     let (l, m) = rounded(least, most);
@@ -294,6 +304,7 @@ fn stick_out(number: u32, tool: &Tool, bounds: &Bounds) -> StickOut {
 fn header_line(number: u32, bounds: Option<(&Bounds, &Tool)>) -> String {
     let text = match bounds.and_then(|(b, tool)| range_words(b, tool)) {
         Some(range) => format!("T{number} stick out {range} mm"),
+        None if bounds.is_some_and(|(b, _)| crossed(b)) => format!("T{number} stick out: no seating fits"),
         None => format!("T{number} stick out: no limit found"),
     };
     crate::post::carvera::comment_line(&text)
@@ -611,6 +622,10 @@ mod tests {
             format!("\"{BIT}\" must stick out 3.5 mm to keep the holder off the stock, but it is 13 mm long and the holder grips at least 10 mm.")
         );
         assert!(line(&preview.built.gcode, problem.line).starts_with('G'), "{problem:?}");
+        // Where no seating works, none is said: the problem says why.
+        assert!(!preview.built.before.iter().any(|b| b.contains("must stick out")), "{:?}", preview.built.before);
+        assert_eq!(preview.built.stick_out[0].said, None);
+        assert_eq!(line(&preview.built.gcode, 4), "(T1 stick out: no seating fits)");
         // Without the grip it is long enough.
         p.machine.min_grip = None;
         assert_eq!(previewed(&p).problems, []);

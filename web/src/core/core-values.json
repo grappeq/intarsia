@@ -69,6 +69,28 @@
         200.0
       ]
     },
+    "holding": {
+      "clearance": 1.0,
+      "holderAboveBed": {
+        "max": 1000.0
+      },
+      "holderDiameter": {
+        "max": 200.0
+      },
+      "holderHeight": {
+        "max": 500.0
+      },
+      "minGrip": {
+        "max": 100.0
+      },
+      "spindleDiameter": {
+        "max": 500.0
+      },
+      "travelZ": {
+        "default": 130.0,
+        "max": 1000.0
+      }
+    },
     "maxToolChangeSeconds": 3600.0
   },
   "rampAngles": {

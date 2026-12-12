@@ -2759,6 +2759,15 @@ pub fn values_for_screens() -> serde_json::Value {
         "machine": {
             "defaults": Machine::default(),
             "maxToolChangeSeconds": MAX_TOOL_CHANGE_SECONDS,
+            "holding": {
+                "travelZ": { "default": Machine::TRAVEL_Z, "max": Machine::MOST_HOLDING[0] },
+                "holderAboveBed": { "max": Machine::MOST_HOLDING[1] },
+                "holderDiameter": { "max": Machine::MOST_HOLDING[2] },
+                "holderHeight": { "max": Machine::MOST_HOLDING[3] },
+                "spindleDiameter": { "max": Machine::MOST_HOLDING[4] },
+                "minGrip": { "max": Machine::MOST_HOLDING[5] },
+                "clearance": crate::sim::CLEARANCE,
+            },
         },
         "chamfer": {
             "tipClearance": { "default": DEFAULT_TIP_CLEARANCE, "max": MAX_TIP_CLEARANCE },
@@ -3833,6 +3842,69 @@ pub(crate) mod tests {
         let read = project_from_file_json(&value.to_string()).unwrap();
         assert_eq!(read.machine, Machine::default());
         assert_eq!(read.setup, Setup::default());
+    }
+
+    #[test]
+    fn a_machine_from_before_the_holder_reads_as_one_without_it_and_is_written_as_it_was() {
+        let text = include_str!("../tests/fixtures/project-v16.json");
+        let read = project_from_file_json(text).unwrap();
+        assert_eq!(read.machine.travel_z, 130.0);
+        assert_eq!(
+            (read.machine.holder_above_bed, read.machine.holder_diameter, read.machine.holder_height),
+            (None, None, None)
+        );
+        assert_eq!((read.machine.spindle_diameter, read.machine.min_grip), (None, None));
+        assert!(!read.machine.holding_known());
+        let machine = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap()["project"]["machine"].clone();
+        assert_eq!(machine(&project_to_file_json(&read)), machine(text));
+    }
+
+    #[test]
+    fn the_holder_and_the_z_travel_are_written_once_set_and_read_back() {
+        let mut p = sample();
+        p.machine.travel_z = 100.0;
+        p.machine.holder_above_bed = Some(160.0);
+        p.machine.holder_diameter = Some(19.0);
+        p.machine.holder_height = Some(25.0);
+        p.machine.spindle_diameter = Some(52.0);
+        p.machine.min_grip = Some(8.0);
+        p.validate().unwrap();
+        let text = project_to_file_json(&p);
+        let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let m = &written["project"]["machine"];
+        assert_eq!(
+            [&m["travelZ"], &m["holderAboveBed"], &m["holderDiameter"], &m["holderHeight"], &m["spindleDiameter"], &m["minGrip"]],
+            [100.0, 160.0, 19.0, 25.0, 52.0, 8.0].map(serde_json::Value::from).each_ref()
+        );
+        assert_eq!(project_from_file_json(&text).unwrap(), p);
+        // The Carvera Air's Z travel is not written.
+        p.machine.travel_z = 130.0;
+        assert!(!project_to_file_json(&p).contains("travelZ"));
+    }
+
+    #[test]
+    fn a_holder_or_z_travel_not_over_0_or_past_its_most_is_refused() {
+        let cases: [(fn(&mut Machine, f64), &str, f64); 6] = [
+            (|m, v| m.travel_z = v, "Z travel", 1000.0),
+            (|m, v| m.holder_above_bed = Some(v), "height of the holder over the bed", 1000.0),
+            (|m, v| m.holder_diameter = Some(v), "holder's diameter", 200.0),
+            (|m, v| m.holder_height = Some(v), "holder's height", 500.0),
+            (|m, v| m.spindle_diameter = Some(v), "spindle's diameter", 500.0),
+            (|m, v| m.min_grip = Some(v), "least length the holder grips", 100.0),
+        ];
+        for (set, what, most) in cases {
+            for (v, ok) in [(0.0, false), (-1.0, false), (f64::NAN, false), (f64::INFINITY, false), (0.5, true), (most, true), (most + 0.1, false)] {
+                let mut p = sample();
+                set(&mut p.machine, v);
+                match p.validate() {
+                    Ok(()) => assert!(ok, "{what} {v} is let through"),
+                    Err(e) => {
+                        assert!(!ok, "{what} {v}: {e}");
+                        assert!(e.contains(what) && e.contains(&format!("at most {most} mm")), "{e}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
