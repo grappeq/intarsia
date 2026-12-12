@@ -778,18 +778,22 @@ pub fn follow_depths(
 }
 
 /// Takes the tool's centre along open `runs`, each from its first point to
-/// its last, once at each of `depths` in turn: straight down at its first
-/// point, along it, and up at its last, so that it always cuts the same way.
-/// For shaping an edge along part of its rim, whose depths are planned for
-/// it (`ops::chamfer`). The depths are below `start`, where the edge lies:
-/// the material above it is gone already.
-pub fn follow_runs(path: &mut PathBuilder, runs: &[Vec<Point>], depths: &[f64], start: f64, feed: f64, plunge: f64) {
+/// its last, once at each of `depths` in turn: down to its first point,
+/// along it, and up at its last, so that it always cuts the same way. It
+/// comes down along the start of the run itself at `slope`, depth gained
+/// per mm, back and forth where the run is short ([`ramp_in`]), so never
+/// past its ends; with no slope, straight down. For shaping an edge along
+/// part of its rim, whose depths are planned for it (`ops::chamfer`). The
+/// depths are below `start`, where the edge lies: the material above it is
+/// gone already.
+pub fn follow_runs(path: &mut PathBuilder, runs: &[Vec<Point>], depths: &[f64], start: f64, slope: f64, feed: f64, plunge: f64) {
     for run in runs.iter().filter(|r| r.len() >= 2) {
         let mut above = start;
+        // Its start, from the far end of what the way down takes of it.
+        let back: Vec<Point> = run.iter().rev().copied().collect();
         for &depth in depths {
             let z = start + depth;
-            path.rapid_to(run[0], -above + path.clearance());
-            path.feed_to([run[0][0], run[0][1], -z], plunge);
+            ramp_in(path, &back, -above, -z, slope, f64::INFINITY, feed, plunge);
             for p in &run[1..] {
                 path.feed_to([p[0], p[1], -z], feed);
             }
@@ -1376,11 +1380,54 @@ mod tests {
     /// never cutting back along it nor round past its ends. If this fails, a
     /// chamfer along part of a rim cuts past the end of its stretch or the
     /// wrong way.
+    /// With a ramp angle, the tool comes down into each pass along the run
+    /// at no more than that slope, back and forth where the run is too
+    /// short for one leg, and never off the run: nowhere straight down into
+    /// material. If this fails, a chamfer along part of a rim plunges its
+    /// bit at the start of its stretch, or ramps past its end.
+    #[test]
+    fn runs_are_ramped_into_along_themselves() {
+        let slope = 5f64.to_radians().tan();
+        for run in [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0]], vec![[0.0, 0.0], [2.0, 0.0]]] {
+            let mut path = PathBuilder::new(5.0);
+            path.start_tool(1, 12000);
+            follow_runs(&mut path, &[run.clone()], &[0.5, 1.0], 2.0, slope, 600.0, 100.0);
+            let moves = path.finish();
+            let on_run = |p: [f64; 3]| run.windows(2).any(|w| crate::geom::point_segment_distance([p[0], p[1]], w[0], w[1]) < 1e-9);
+            // How deep the cut is before each move: down to the edge's top,
+            // then each pass's depth once it has been reached.
+            let mut cut = -2.0f64;
+            let mut at: Option<[f64; 3]> = None;
+            let mut ramped = 0.0f64;
+            for m in &moves {
+                match m {
+                    Move::Rapid { to } => at = Some(*to),
+                    Move::Feed { to, .. } => {
+                        let from = at.unwrap();
+                        assert!(on_run(*to), "{run:?}: {to:?} off the run");
+                        let across = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+                        let down = from[2] - to[2];
+                        if to[2] < cut - 1e-9 {
+                            // Into material: along, at no more than the slope.
+                            assert!(across > 1e-9 && down <= slope * across * (1.0 + 1e-6) + 1e-9, "{run:?}: from {from:?} to {to:?}");
+                            ramped += across;
+                        }
+                        cut = cut.min(to[2]);
+                        at = Some(*to);
+                    }
+                    _ => {}
+                }
+            }
+            // Down 0.5 each pass: as far along as that takes at the slope.
+            assert!(ramped >= 2.0 * 0.5 / slope - 1e-6, "{run:?}: {ramped}");
+        }
+    }
+
     #[test]
     fn runs_are_followed_one_way_at_each_depth() {
         let mut path = PathBuilder::new(5.0);
         path.start_tool(1, 12000);
-        follow_runs(&mut path, &[vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0]]], &[0.5, 1.0], 2.0, 600.0, 100.0);
+        follow_runs(&mut path, &[vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0]]], &[0.5, 1.0], 2.0, 0.0, 600.0, 100.0);
         let moves = path.finish();
         let feeds: Vec<[f64; 3]> = moves
             .iter()

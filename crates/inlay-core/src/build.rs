@@ -3618,7 +3618,7 @@ fn chamfer_tied(
             let depths: Vec<f64> = depths.iter().map(|d| d + above).collect();
             match track {
                 Track::Round(track) => follow_depths(&mut path, track, &depths, run.approach, cutting.feed, cutting.plunge),
-                Track::Runs(runs) => follow_runs(&mut path, runs, &depths, run.approach, cutting.feed, cutting.plunge),
+                Track::Runs(runs) => follow_runs(&mut path, runs, &depths, run.approach, ctx.ramp_slope(), cutting.feed, cutting.plunge),
             }
         }
     }
