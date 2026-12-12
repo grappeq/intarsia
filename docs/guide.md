@@ -311,6 +311,11 @@ step keeps its own copy, so changing a value here does not alter steps you have 
 made. A value of your own has "Put back the app's" beside it, and "Back to the app's
 values" puts them all back.
 
+**By an agent:** `defaults_get` reads these defaults, and `defaults_set` changes them when
+you ask it to: the page then asks you to allow the change, naming each value. A file made
+before each step kept its own copy has steps that are cut with the project's values
+instead; `project_setup_set` changes those.
+
 ## 2. Bring in a drawing or a part
 
 Use **Import drawing or part** or drop the files on the window. The app reads SVG and DXF

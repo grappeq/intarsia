@@ -107,6 +107,9 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `materials_list` | The materials with their ramp angles, the user's own or the built-in ones, and which ones the open project cuts |
 | `material_ramp_set` | The ramp angles of several materials set, or taken away (a built-in material then has its built-in angle again), once the user allows it |
 | `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
+| `defaults_get` | The toolpath defaults a new step starts with, the app's own, and the project's setup with the steps of old files that are cut with it, to read |
+| `defaults_set` | The toolpath defaults changed, or put back to the app's own, once the user allows it |
+| `project_setup_set` | The project's setup changed: what steps with no setup of their own are cut with |
 | `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand; `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |
@@ -135,6 +138,11 @@ themselves are in `web/src/agent/commands.ts`.
   made before are out of date where a material the project cuts changed. Materials have
   built-in angles that the library never holds; a project made before them keeps its own
   rule, which `materials_list` says.
+- **The toolpath defaults are the user's own as well.** They are kept for every project,
+  not in the open one, so `defaults_set` changes them only when the user allows it in the
+  page, which names each setting. Only steps added afterwards start with them.
+  `defaults_get` reads them without asking. `project_setup_set` changes the project's own
+  setup, which only steps of old files fall back on, as any change to the project is made.
 - **A file the simulation found problems in** is not written by `gcode_export` unless asked
   for, and is named in its answer.
 
