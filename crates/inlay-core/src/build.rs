@@ -33,7 +33,7 @@ use crate::project::{
 };
 use crate::sim::{self, HeightMap, ToolProfile};
 use crate::toolpath::{
-    fit_arcs, measured_from, thin, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
+    fit_arcs, measured_from, thin, Helices, Move, PathBuilder, Program, ProgramTool, ARC_FIT_TOLERANCE, THIN_TOLERANCE,
 };
 use crate::tools::{CuttingSettings, Material, Profile, Tool, ToolKind};
 
@@ -643,6 +643,7 @@ pub fn build_on(
         before,
         warnings,
         notes: Vec::new(),
+        helices: Helices::default(),
         stock,
     };
     // What is to be gone first: of a pocket's or a contour's bands; of a
@@ -959,9 +960,11 @@ pub fn build_on(
         errors,
         mut before,
         mut warnings,
-        notes,
+        mut notes,
+        helices,
         ..
     } = ctx;
+    notes.extend(helix_notes(helices));
     let (Some(cut), true) = (cut, errors.is_empty()) else {
         return Err(errors);
     };
@@ -1291,6 +1294,9 @@ struct Context<'a> {
     warnings: Vec<String>,
     /// What it does as asked, worth knowing.
     notes: Vec<String>,
+    /// How its end mills went down into the areas they cleared, where a
+    /// helix was asked for.
+    helices: Helices,
     /// The stock as it stands when the list gets to the step, for a pocket
     /// that clears only what is left. None where it is not known.
     stock: Option<&'a HeightMap>,
@@ -3525,6 +3531,7 @@ impl<'a> Context<'a> {
     ) -> (Vec<Vec<Region>>, Vec<ProgramTool>) {
         let setup = self.setup();
         let ramp = self.ramp_slope();
+        let counted = path.helices();
         // The smallest end mill reaches every wall the others do, so it is
         // the one that finishes them. A V-bit that follows cuts the walls itself.
         let finisher = end_mills
@@ -3585,6 +3592,7 @@ impl<'a> Context<'a> {
                 }
                 let params = ClearParams {
                     start: level.start,
+                    helix: setup.helix,
                     ..clear_params(tool, cutting, level.depth, ramp)
                 };
                 let swept = match self.pattern {
@@ -3659,6 +3667,7 @@ impl<'a> Context<'a> {
                 level.cleared = union(&level.cleared);
             }
         }
+        self.helices.add(path.helices().since(counted));
         (levels.into_iter().map(|l| l.cleared).collect(), tools)
     }
 }
@@ -3883,6 +3892,38 @@ fn insert_cutter<'a>(
         .min_by(|a, b| a.diameter.total_cmp(&b.diameter))
 }
 
+/// What a file says of the helix asked for where the tool did not go down
+/// round one: nothing where it did everywhere, or where none was asked for.
+pub fn helix_notes(h: Helices) -> Vec<String> {
+    let mut notes = Vec::new();
+    if h.unsloped > 0 {
+        notes.push(
+            "The ramp angle is 0, so the tool goes straight down into the areas it clears instead of round a helix."
+                .to_string(),
+        );
+    }
+    let places = h.fitted + h.ramped + h.plunged;
+    let missed = h.ramped + h.plunged;
+    if missed > 0 {
+        let lead = if places == 1 {
+            "The helix did not fit where the tool goes down".to_string()
+        } else if missed == places {
+            format!("The helix did not fit in any of the {places} places the tool goes down")
+        } else {
+            format!("The helix did not fit in {missed} of {places} places the tool goes down")
+        };
+        let how = match (h.ramped, h.plunged) {
+            (_, 0) => "it ramps along its path there".to_string(),
+            (0, _) => "it plunges straight down there".to_string(),
+            (ramped, plunged) => format!(
+                "it ramps along its path in {ramped} of them and plunges straight down in {plunged}"
+            ),
+        };
+        notes.push(format!("{lead}: {how}."));
+    }
+    notes
+}
+
 fn clear_params(tool: &Tool, cutting: &CuttingSettings, depth: f64, ramp: f64) -> ClearParams {
     ClearParams {
         ramp,
@@ -3893,6 +3934,7 @@ fn clear_params(tool: &Tool, cutting: &CuttingSettings, depth: f64, ramp: f64) -
         stepdown: cutting.stepdown,
         feed: cutting.feed,
         plunge: cutting.plunge,
+        helix: false,
     }
 }
 
@@ -6047,12 +6089,14 @@ fn facing(
     // surface, and are lifted below.
     let params = ClearParams {
         start,
+        helix: ctx.setup().helix,
         ..clear_params(tool, &cutting, total, ctx.ramp_slope())
     };
     match ctx.pattern {
         Pattern::Offset => clear_centres(&mut path, &where_to, &params),
         Pattern::Raster => raster_centres(&mut path, &where_to, &params, false, ctx.direction),
     };
+    ctx.helices.add(path.helices());
     let mut moves = path.finish();
     // Worked out as if the top of the standing material were the surface: lift it there.
     if above > 0.0 {
