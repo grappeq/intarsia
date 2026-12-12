@@ -743,6 +743,32 @@ export interface Machine {
   firstTool: number;
   /** Time one tool change takes, seconds, for the time estimates. 0 or absent leaves tool changes out of them. */
   toolChangeSeconds?: number;
+  /** How far the tool can move in Z, mm. Absent: the Carvera Air's. */
+  travelZ?: number;
+  /** From the bed up to the underside of the holder with Z fully up, mm. Until it is set, files are not checked against the Z travel. */
+  holderAboveBed?: number;
+  /** The collet and what is round it, as wide as this, mm. Until it is set, files do not say how far a bit must stick out. */
+  holderDiameter?: number;
+  /** How tall the holder is, mm. */
+  holderHeight?: number;
+  /** What is above the holder, as wide as this, mm. Absent: as wide as the holder. */
+  spindleDiameter?: number;
+  /** The least of a bit that must be inside the collet, mm. */
+  minGrip?: number;
+}
+
+/** How far one bit must stick out of the holder for a file, once the machine's holder is set. */
+export interface StickOut {
+  /** The bit's number in the file. */
+  number: number;
+  toolId: string;
+  name: string;
+  /** The least, mm; null where no seating works. */
+  least: number | null;
+  /** The most, mm; null where no seating works. */
+  most: number | null;
+  /** The line put among what to do before a run, or null. */
+  said: string | null;
 }
 
 /** Clearances and tabs: how the files of an inlay are cut. */
@@ -850,6 +876,8 @@ export type Part = "pocket" | "plug";
 
 export interface Built {
   part: Part;
+  /** How far each bit must stick out of the holder. Present only once the machine's holder diameter or its height over the bed is set. */
+  stickOut?: StickOut[];
   /** The board the part is cut from, mm. */
   stock: { width: number; height: number; thickness: number; through: number };
   /** Flat inlays: the outline both parts are cut to before the allowance, on the base board. */

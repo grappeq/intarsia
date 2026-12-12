@@ -82,6 +82,8 @@ export const KINDS: Kind[] = [
   { title: "Clamps", begins: /^Keep clamps/, glyph: "M11 2H4v12h7M11 2v3M11 14v-3M8 8h5", picture: CLAMPS },
   { title: "Board size", begins: /^Use a board of at least/, glyph: "M2 3h12v10H2zM5 6h6v4H5z", picture: BOARD },
   { title: "Work origin", begins: /^(?:Check that the (?:board|stock) is|Cut the (?:board|stock) to exactly)/, glyph: "M8 2v12M2 8h12M8 8m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0" },
+  // What the core says once the machine's holder is set: how far to seat each bit in the collet.
+  { title: "Stick-out", begins: /^"[^"]*" must stick out/, glyph: "M4 2h8v4H4zM8 6v8M6.5 14h3" },
   { title: "Edge first", begins: /^Run this after .* ha(?:s|ve) been cut/, glyph: "M5 13V3M2 6l3-3 3 3M11 3v10M8 10l3 3 3-3" },
   // A step tied to the model whose shapes start below the surface, as those of a part inside another do: what is above them is
   // cut first. What drawn steps say of the material above their start stays where it was, under "Before cutting".
