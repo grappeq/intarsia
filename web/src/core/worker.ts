@@ -151,9 +151,9 @@ const api: CoreApi = {
     const lacking = (wasm as unknown as Record<string, unknown>).modelMapsLacking;
     return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project)) as string) : [];
   },
-  buildPartsLacking: (project) => {
+  buildPartsLacking: (project, stepId) => {
     const lacking = (wasm as unknown as Record<string, unknown>).buildPartsLacking;
-    return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project)) as string) : [];
+    return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project), stepId) as string) : [];
   },
   exportSteps: (project, stepIds, given) => {
     giveParts(project, given);

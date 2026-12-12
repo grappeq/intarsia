@@ -133,8 +133,8 @@ export interface CoreApi {
   modelMapsLacking(project: Project): number[];
   /** One file for the picked entries of the list, which have to stand between the same two steps done by hand. Fails with every reason it cannot be made, one per line of the error message. */
   exportSteps(project: Project, stepIds: string[], given?: GivenMaps): Built;
-  /** The ids of the project's models whose triangles the core lacks for building and can still be given (model/buildParts.ts): none for a project with no pocket down to the part. */
-  buildPartsLacking(project: Project): number[];
+  /** The ids of the project's models whose triangles the core lacks for building and can still be given (model/buildParts.ts): none for a project with no pocket down to the part. With `stepId`, the parts of that step's build, which the core holds before the others. */
+  buildPartsLacking(project: Project, stepId?: string): number[];
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
   checkFit(project: Project, stepId: string, given?: GivenMaps): FitCheck;
 }

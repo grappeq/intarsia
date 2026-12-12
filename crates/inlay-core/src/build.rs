@@ -401,7 +401,7 @@ pub fn build_given(
         let missing: Vec<String> = models
             .iter()
             .filter(|m| wanted.contains(&m.id) && parts.of(m).is_none())
-            .map(crate::parts::not_at_hand)
+            .map(|m| parts.why_not(m))
             .collect();
         if !missing.is_empty() {
             return Err(missing);
@@ -5732,7 +5732,7 @@ fn down_to_the_part_plan<'m>(
             continue;
         };
         let Some(model) = parts.of(placed) else {
-            errors.push(crate::parts::not_at_hand(placed));
+            errors.push(parts.why_not(placed));
             continue;
         };
         let mut part = DownTo {

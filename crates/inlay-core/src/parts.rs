@@ -22,6 +22,8 @@ const PLACED_WITHIN: f64 = 0.01;
 #[derive(Debug, Clone, Default)]
 pub struct Parts {
     held: BTreeMap<u32, Rc<Model>>,
+    /// Why a part that is not at hand cannot be: the reason in words, by id.
+    refused: BTreeMap<u32, String>,
 }
 
 impl Parts {
@@ -34,6 +36,18 @@ impl Parts {
     pub fn with(mut self, id: u32, model: Rc<Model>) -> Self {
         self.insert(id, model);
         self
+    }
+
+    /// Says why the placed model `id` is not at hand though its file is
+    /// fine, in words, as a build says it of a step that needs it.
+    pub fn refuse(&mut self, id: u32, reason: String) {
+        self.refused.insert(id, reason);
+    }
+
+    /// What a build says of a part it needs that is not at hand: the reason
+    /// it was refused for where there is one, else [`not_at_hand`].
+    pub fn why_not(&self, placed: &PlacedModel) -> String {
+        self.refused.get(&placed.id).cloned().unwrap_or_else(|| not_at_hand(placed))
     }
 
     /// Puts `model`, the placed model `id` set in the stock, at hand, in
@@ -145,7 +159,8 @@ pub(crate) fn at_hand_key(project: &Project, step: &Step, parts: &Parts) -> Opti
         .iter()
         .map(|id| {
             let here = design.models.iter().find(|m| m.id == *id).and_then(|m| parts.of(m)).is_some();
-            format!("{id}:{}", if here { "here" } else { "not here" })
+            let why = parts.refused.get(id).filter(|_| !here);
+            format!("{id}:{}", if here { "here".to_string() } else { format!("not here {}", why.map_or("", |w| w.as_str())) })
         })
         .collect();
     Some(format!("parts {}", said.join(",")))
@@ -207,5 +222,19 @@ mod tests {
         // Without toModel, nothing.
         p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap().from_model.as_mut().unwrap().to_model = None;
         assert!(wanted(&p).is_empty());
+    }
+
+    #[test]
+    fn a_part_refused_for_a_reason_is_said_so_and_is_known_by_it() {
+        let p = sample_with_to_model();
+        let design = p.design.as_ref().unwrap();
+        let placed = &design.models[0];
+        let step = p.steps.iter().find(|s| s.id == "m-to-model").unwrap();
+        let mut parts = Parts::none();
+        assert_eq!(parts.why_not(placed), not_at_hand(placed));
+        let plain = at_hand_key(&p, step, &parts);
+        parts.refuse(placed.id, "Too many parts.".into());
+        assert_eq!(parts.why_not(placed), "Too many parts.");
+        assert_ne!(at_hand_key(&p, step, &parts), plain);
     }
 }

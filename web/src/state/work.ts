@@ -163,8 +163,8 @@ export function stockRows(names: string[], task: Task | null): StockRow[] {
  * project it lacks, only those are read and handed, and a call that finds one lacking all the same (the worker was started
  * anew) is asked once more. A project with no pocket down to the part has none lacking, and nothing is read or handed.
  */
-export function withParts<T>(project: Project, ask: (given: GivenMaps) => Promise<T>): Promise<T> {
-  return withBuildParts(project, (p) => core.call("buildPartsLacking", p), ask, partReader);
+export function withParts<T>(project: Project, ask: (given: GivenMaps) => Promise<T>, stepId?: string): Promise<T> {
+  return withBuildParts(project, (p) => core.call("buildPartsLacking", p, stepId), ask, partReader);
 }
 
 const partReader = async () => (await import("../model/live")).partOf;
@@ -173,7 +173,7 @@ const partReader = async () => (await import("../model/live")).partOf;
 export const exportStepsOf = (project: Project, ids: string[]): Promise<Built> => withParts(project, (given) => core.call("exportSteps", project, ids, given));
 
 /** A step's part built and simulated on its own, with the parts it is built from handed to the core. */
-export const previewPartOf = (project: Project, stepId: string, part: Part): Promise<PocketPreview> => withParts(project, (given) => core.call("previewPart", project, stepId, part, given));
+export const previewPartOf = (project: Project, stepId: string, part: Part): Promise<PocketPreview> => withParts(project, (given) => core.call("previewPart", project, stepId, part, given), stepId);
 
 /**
  * Takes the stock through the list of a project, which also makes its files.
@@ -234,7 +234,7 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     for (const [i, part] of parts.entries()) {
       task.update({ label: label(i), done: i, stage: null, part: null });
       try {
-        out.parts[part] = await withParts(project, (given) => core.work(tag, watch(), "previewPart", project, step.id, part, given));
+        out.parts[part] = await withParts(project, (given) => core.work(tag, watch(), "previewPart", project, step.id, part, given), step.id);
       } catch (e) {
         if (isCancelled(e)) throw e;
         for (const line of text(e).split("\n")) if (!out.errors.includes(line)) out.errors.push(line);
@@ -244,7 +244,7 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     if (vcarve && out.parts.pocket && out.parts.plug) {
       task.update({ label: "Fitting the plug into the pocket", done: parts.length, stage: null, part: null });
       try {
-        out.fit = await withParts(project, (given) => core.work(tag, watch(), "checkFit", project, step.id, given));
+        out.fit = await withParts(project, (given) => core.work(tag, watch(), "checkFit", project, step.id, given), step.id);
       } catch (e) {
         if (isCancelled(e)) throw e;
         out.fitErrors = text(e).split("\n");

@@ -1940,7 +1940,7 @@ fn model_maps_lacking_of(project_json: &str) -> Result<String, String> {
 struct BuildParts {
     held: Vec<(String, Rc<Model>, u64)>,
     wanted: Vec<String>,
-    refused: Vec<String>,
+    refused: Vec<(String, String)>,
     tick: u64,
     most: Option<(usize, usize)>,
 }
@@ -1955,6 +1955,7 @@ impl BuildParts {
 
     /// The keys of the parts the project in hand wants.
     fn want(&mut self, keys: Vec<String>) {
+        // Another set of parts wanted may leave room for one refused.
         if keys != self.wanted {
             self.refused.clear();
         }
@@ -1980,7 +1981,12 @@ impl BuildParts {
 
     /// Of `keys`, those neither kept nor refused.
     fn lacking(&self, keys: &[String]) -> Vec<String> {
-        keys.iter().filter(|k| !self.has(k) && !self.refused.contains(k)).cloned().collect()
+        keys.iter().filter(|k| !self.has(k) && self.why(k).is_none()).cloned().collect()
+    }
+
+    /// Why the part under `key` was refused, in words, where it was.
+    fn why(&self, key: &str) -> Option<&str> {
+        self.refused.iter().find(|(k, _)| k == key).map(|(_, why)| why.as_str())
     }
 
     fn triangles(&self) -> usize {
@@ -1989,18 +1995,23 @@ impl BuildParts {
 
     /// Keeps a part as the one used last, in place of one under its key, and
     /// lets go of others while there are too many or too many triangles.
-    fn keep(&mut self, key: String, model: Rc<Model>) -> Result<(), String> {
+    fn keep(&mut self, key: String, name: &str, model: Rc<Model>) -> Result<(), String> {
         let (most, most_triangles) = self.limits();
         self.held.retain(|(k, _, _)| *k != key);
-        self.refused.retain(|k| *k != key);
-        let no_room = || format!("the part has more than {most_triangles} triangles, or would not fit beside the others the project builds from");
+        self.refused.retain(|(k, _)| *k != key);
         if model.triangles().len() > most_triangles {
-            self.refused.push(key);
-            return Err(no_room());
+            let why = format!(
+                "\"{name}\" has too many triangles to clear down to: {}, and at most {} are kept for it.",
+                thousands(model.triangles().len()),
+                thousands(most_triangles)
+            );
+            self.refused.push((key, why.clone()));
+            return Err(why);
         }
         self.tick += 1;
         self.held.push((key.clone(), model, self.tick));
         while self.held.len() > most || self.triangles() > most_triangles {
+            let too_many_parts = self.held.len() > most;
             // Not the one just kept; those not wanted before those wanted.
             let goes = self
                 .held
@@ -2016,13 +2027,34 @@ impl BuildParts {
                 // Only wanted ones are left to let go: this one is not kept.
                 _ => {
                     self.held.retain(|(k, _, _)| *k != key);
-                    self.refused.push(key);
-                    return Err(no_room());
+                    let why = if too_many_parts {
+                        format!("Too many parts are cleared down to at once: at most {most}.")
+                    } else {
+                        format!(
+                            "The parts cleared down to at once have too many triangles together: at most {} are kept.",
+                            thousands(most_triangles)
+                        )
+                    };
+                    self.refused.push((key, why.clone()));
+                    return Err(why);
                 }
             }
         }
         Ok(())
     }
+}
+
+/// A count with a comma between thousands: 1,340,000.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 thread_local! {
@@ -2043,8 +2075,13 @@ fn parts_for(project: &Project) -> inlay_core::parts::Parts {
     BUILD_PARTS.with(|store| {
         let mut store = store.borrow_mut();
         for id in wanted {
-            if let Some(model) = models.iter().find(|m| m.id == id).and_then(|m| store.get(&inlay_core::parts::part_key(m))) {
+            let Some(placed) = models.iter().find(|m| m.id == id) else { continue };
+            let key = inlay_core::parts::part_key(placed);
+            if let Some(model) = store.get(&key) {
                 parts.insert(id, model);
+            } else if let Some(why) = store.why(&key) {
+                // Its file is fine: the build says what is true of it.
+                parts.refuse(id, why.to_string());
             }
         }
     });
@@ -2056,14 +2093,29 @@ fn parts_for(project: &Project) -> inlay_core::parts::Parts {
 /// the part, and none for a part kept, or refused for want of room. The
 /// parts of the project are held from now on, the others first to go.
 #[wasm_bindgen(js_name = buildPartsLacking)]
-pub fn build_parts_lacking(project_json: &str) -> Result<String, JsError> {
-    build_parts_lacking_of(project_json).map_err(|e| JsError::new(&e))
+pub fn build_parts_lacking(project_json: &str, step_id: Option<String>) -> Result<String, JsError> {
+    build_parts_lacking_of(project_json, step_id.as_deref()).map_err(|e| JsError::new(&e))
 }
 
-fn build_parts_lacking_of(project_json: &str) -> Result<String, String> {
+/// The ids of the parts `step_id`'s own build needs, or those of every step
+/// where it is not given, where it is not a step of the project, or where it
+/// is a pocket of what is left, which is built through the list.
+fn wanted_for(project: &Project, step_id: Option<&str>) -> Vec<u32> {
+    let step = step_id
+        .and_then(|id| project.steps.iter().find(|s| s.id == id))
+        .filter(|s| !matches!(s.task, project::Task::Pocket { rest: true, .. }));
+    match step {
+        Some(step) => inlay_core::parts::wanted_by(project, step),
+        None => inlay_core::parts::wanted(project),
+    }
+}
+
+fn build_parts_lacking_of(project_json: &str, step_id: Option<&str>) -> Result<String, String> {
     let project: Project =
         serde_json::from_str(project_json).map_err(|e| format!("Internal error: bad project data ({e})"))?;
-    let wanted = inlay_core::parts::wanted(&project);
+    // Of one step's build, its own parts are those held first: the others
+    // are let go of before them.
+    let wanted = wanted_for(&project, step_id);
     let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
     let keys: Vec<(u32, String)> = wanted
         .iter()
@@ -2099,7 +2151,7 @@ fn build_part_keep_of(triangles: &[f32], placed_json: &str) -> Result<String, St
     let placed = placed_of(placed_json)?;
     let key = inlay_core::parts::part_key(&placed);
     let model = Rc::new(inlay_core::parts::placed(&triangles_of(triangles), &placed));
-    BUILD_PARTS.with(|store| store.borrow_mut().keep(key.clone(), model))?;
+    BUILD_PARTS.with(|store| store.borrow_mut().keep(key.clone(), &placed.name, model))?;
     Ok(key)
 }
 
@@ -2448,7 +2500,7 @@ mod build_parts_tests {
     }
 
     fn lacking(project_json: &str) -> Vec<u32> {
-        serde_json::from_str(&build_parts_lacking_of(project_json).unwrap()).unwrap()
+        serde_json::from_str(&build_parts_lacking_of(project_json, None).unwrap()).unwrap()
     }
 
     fn forget() {
@@ -2507,11 +2559,11 @@ mod build_parts_tests {
     #[test]
     fn the_least_recently_used_part_goes_first_when_there_are_too_many() {
         let mut store = BuildParts { most: Some((2, 100)), ..Default::default() };
-        store.keep("a".into(), model(1)).unwrap();
-        store.keep("b".into(), model(1)).unwrap();
+        store.keep("a".into(), "a.step", model(1)).unwrap();
+        store.keep("b".into(), "b.step", model(1)).unwrap();
         // Used, so that "b" is the one used longest ago.
         assert!(store.get("a").is_some());
-        store.keep("c".into(), model(1)).unwrap();
+        store.keep("c".into(), "c.step", model(1)).unwrap();
         assert!(store.has("a") && store.has("c") && !store.has("b"));
         assert_eq!(store.lacking(&["a".into(), "b".into()]), vec!["b".to_string()]);
     }
@@ -2519,11 +2571,11 @@ mod build_parts_tests {
     #[test]
     fn the_parts_are_held_to_a_number_of_triangles_together() {
         let mut store = BuildParts { most: Some((4, 5)), ..Default::default() };
-        store.keep("a".into(), model(3)).unwrap();
-        store.keep("b".into(), model(3)).unwrap();
+        store.keep("a".into(), "a.step", model(3)).unwrap();
+        store.keep("b".into(), "b.step", model(3)).unwrap();
         assert!(!store.has("a") && store.has("b"));
         // One past the limit by itself is not kept, and not asked for again.
-        assert!(store.keep("big".into(), model(6)).is_err());
+        assert!(store.keep("big".into(), "big.step", model(6)).is_err());
         assert!(!store.has("big"));
         assert!(store.lacking(&["big".into()]).is_empty());
         // Wanting other parts lets it be asked for again.
@@ -2535,26 +2587,89 @@ mod build_parts_tests {
     fn parts_the_project_wants_are_kept_before_others_and_one_that_finds_no_room_is_refused() {
         let mut store = BuildParts { most: Some((2, 100)), ..Default::default() };
         store.want(vec!["a".into(), "b".into(), "c".into()]);
-        store.keep("a".into(), model(1)).unwrap();
-        store.keep("b".into(), model(1)).unwrap();
-        assert!(store.keep("c".into(), model(1)).is_err());
+        store.keep("a".into(), "a.step", model(1)).unwrap();
+        store.keep("b".into(), "b.step", model(1)).unwrap();
+        assert!(store.keep("c".into(), "c.step", model(1)).is_err());
         assert!(store.has("a") && store.has("b") && !store.has("c"));
         assert!(store.lacking(&["c".into()]).is_empty());
         // An unwanted part makes room for a wanted one.
         let mut store = BuildParts { most: Some((2, 100)), ..Default::default() };
-        store.keep("x".into(), model(1)).unwrap();
-        store.keep("a".into(), model(1)).unwrap();
+        store.keep("x".into(), "x.step", model(1)).unwrap();
+        store.keep("a".into(), "a.step", model(1)).unwrap();
         store.want(vec!["a".into(), "b".into()]);
-        store.keep("b".into(), model(1)).unwrap();
+        store.keep("b".into(), "b.step", model(1)).unwrap();
         assert!(!store.has("x") && store.has("a") && store.has("b"));
     }
 
     #[test]
     fn a_part_given_again_replaces_the_one_under_its_key() {
         let mut store = BuildParts::default();
-        store.keep("a".into(), model(1)).unwrap();
-        store.keep("a".into(), model(2)).unwrap();
+        store.keep("a".into(), "a.step", model(1)).unwrap();
+        store.keep("a".into(), "a.step", model(2)).unwrap();
         assert_eq!(store.held.len(), 1);
         assert_eq!(store.triangles(), 2);
+    }
+
+    #[test]
+    fn a_part_over_the_limit_is_said_so_in_the_sentence_of_the_step_that_needs_it() {
+        forget();
+        BUILD_PARTS.with(|s| s.borrow_mut().most = Some((4, 2)));
+        let mut project: Project = serde_json::from_str(&project_text(WITH_TO_MODEL)).unwrap();
+        // Lying flat, so that every triangle stays a face of the part.
+        project.design.as_mut().unwrap().models[0].up = project::Up::PlusZ;
+        let placed = placed_text(&to_json(&project), 1);
+        // As the page does: asked what is lacking, then given it.
+        assert_eq!(lacking(&to_json(&project)), vec![1]);
+        let why = build_part_keep_of(&triangles(3), &placed).unwrap_err();
+        assert_eq!(why, "\"bracket.step\" has too many triangles to clear down to: 3, and at most 2 are kept for it.");
+        // Not asked for again while nothing changed, so not handed again on every call.
+        assert!(lacking(&to_json(&project)).is_empty());
+        assert!(lacking(&to_json(&project)).is_empty());
+        // The build says that, and not that the file is not read.
+        let parts = parts_for(&project);
+        let errors = build::preview_given(&project, "m-to-model", build::Part::Pocket, &parts).err().unwrap();
+        assert!(errors.iter().any(|e| e.contains("has too many triangles to clear down to")), "{errors:?}");
+        assert!(!errors.iter().any(|e| e.contains("is not read here")), "{errors:?}");
+        forget();
+    }
+
+    #[test]
+    fn the_sentence_of_a_big_count_has_commas_between_its_thousands() {
+        assert_eq!(thousands(1_340_000), "1,340,000");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1000), "1,000");
+    }
+
+    #[test]
+    fn with_five_parts_wanted_four_are_kept_and_the_fifth_says_why_and_is_not_asked_for_again() {
+        let mut store = BuildParts::default();
+        let keys: Vec<String> = (1..=5).map(|i| format!("p{i}")).collect();
+        store.want(keys.clone());
+        for (i, key) in keys.iter().enumerate() {
+            let kept = store.keep(key.clone(), &format!("p{}.step", i + 1), model(1));
+            assert_eq!(kept.is_err(), i == 4);
+        }
+        assert_eq!(store.why("p5"), Some("Too many parts are cleared down to at once: at most 4."));
+        assert!(store.lacking(&keys).is_empty());
+        // The same set wanted again changes nothing; another set lets it be tried.
+        store.want(keys.clone());
+        assert!(store.lacking(&keys).is_empty());
+        store.want(vec!["p5".into()]);
+        assert_eq!(store.lacking(&keys), vec!["p5".to_string()]);
+    }
+
+    #[test]
+    fn the_parts_of_the_step_being_built_are_wanted_alone_and_those_of_a_list_all() {
+        let project: Project = serde_json::from_str(&project_text(WITH_TO_MODEL)).unwrap();
+        assert_eq!(wanted_for(&project, Some("m-to-model")), vec![1]);
+        assert!(wanted_for(&project, Some("m-pocket")).is_empty());
+        assert_eq!(wanted_for(&project, None), vec![1]);
+        assert_eq!(wanted_for(&project, Some("no-such-step")), vec![1]);
+        // Wanted alone, a step's part is kept in place of one of another step.
+        let mut store = BuildParts { most: Some((1, 100)), ..Default::default() };
+        store.keep("other".into(), "other.step", model(1)).unwrap();
+        store.want(vec!["mine".into()]);
+        store.keep("mine".into(), "mine.step", model(1)).unwrap();
+        assert!(store.has("mine") && !store.has("other"));
     }
 }
