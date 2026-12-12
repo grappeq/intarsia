@@ -19,7 +19,7 @@ const WIDE = 5.3;
 
 describe("the help pictures", () => {
   it("are there for the fields that are told apart by a picture", () => {
-    const pictured = ["tabs", "blankMargin", "boardMargin", "cutOutBorder", "reliefKeep", "trimDepth", "facingStart", "facingDepth", "fromModel", "margin", "stepover", "stepdown", "shoulder", "stepoverV", "howHard"] as const;
+    const pictured = ["tabs", "blankMargin", "boardMargin", "cutOutBorder", "reliefKeep", "trimDepth", "facingStart", "facingDepth", "fromModel", "margin", "stepover", "stepdown", "shoulder", "stepoverV", "howHard", "helix"] as const;
     for (const topic of pictured) expect(HELP[topic].picture, topic).toBeDefined();
   });
 

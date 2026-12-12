@@ -106,7 +106,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
 | `materials_list` | The materials with their ramp angles, the user's own or the built-in ones, and which ones the open project cuts |
 | `material_ramp_set` | The ramp angles of several materials set, or taken away (a built-in material then has its built-in angle again), once the user allows it |
-| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
+| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle, whether it goes by material and whether it goes down round a helix, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
 | `step_add`, `step_update`, `step_move`, `step_remove` | Inlays, operations and steps done by hand; `task` and `setup` set what a step cuts and how |
 | `step_build` | One step's files made and simulated, and a V-carve inlay's fit |
 | `timeline_build` | The stock taken through the whole list, and the files as they are run |

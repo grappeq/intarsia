@@ -95,6 +95,13 @@ export function EntryFields({ setup, onChange, finish = true, ramps }: Props & {
         <HelpTip topic="rampByMaterial" />
       </div>
       {setup.rampByMaterial && ramps && <p className="hint">{ramps}</p>}
+      <div className="check-row">
+        <label className="check">
+          <input type="checkbox" checked={!!setup.helix} onChange={(e) => onChange({ helix: e.target.checked })} />
+          Helix where there is room
+        </label>
+        <HelpTip topic="helix" />
+      </div>
     </>
   );
 }

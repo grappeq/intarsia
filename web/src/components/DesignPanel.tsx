@@ -47,6 +47,7 @@ import {
   sawRoom,
   regionOwners,
   resolveTool,
+  mergeSetup,
   sameSetup,
   standingPart,
   stockColor,
@@ -635,7 +636,7 @@ function OpEditor({ step }: { step: Step }) {
   const dispatch = useDispatch();
   const output = useOutput(step);
   const setup = stepSetup(step, project);
-  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: { ...stepSetup(j, project), ...change } }) });
+  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const update = (change: Partial<Step>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, ...change }) });
   const setInlay = (change: Partial<PocketOp> | Partial<FacingOp> | Partial<ContourOp> | Partial<ChamferOp> | Partial<DrillOp>) => update({ task: { ...step.task, ...change } as Task });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
@@ -1370,7 +1371,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
   const { project, tools } = useApp();
   const dispatch = useDispatch();
   const setup = stepSetup(step, project);
-  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: { ...stepSetup(j, project), ...change } }) });
+  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const chosen = resolveTool(inlay.toolId, tools, project);
   const bit = chosen?.kind === "v_bit" ? chosen : undefined;
@@ -1586,7 +1587,7 @@ function StepEditor({ step }: { step: InlayStep }) {
   const dispatch = useDispatch();
   const output = useOutput(step);
   const setup = stepSetup(step, project);
-  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: { ...stepSetup(j, project), ...change } }) });
+  const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const ownSetup = !sameSetup(setup, defaults);
   // The depth being typed in, which the cross-section marks out.
   const [hot, setHot] = useState<InlayHot>(null);

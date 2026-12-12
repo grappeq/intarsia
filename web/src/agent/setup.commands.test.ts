@@ -114,6 +114,9 @@ describe("a step's setup through the commands", () => {
     ["a word for the switch by material", { rampByMaterial: "yes" }],
     ["a number for the switch by material", { rampByMaterial: 1 }],
     ["null for the switch by material", { rampByMaterial: null }],
+    ["a word for the helix", { helix: "yes" }],
+    ["a number for the helix", { helix: 1 }],
+    ["null for the helix", { helix: null }],
   ];
   for (const [what, setup] of bad) {
     it(`refuses ${what} and leaves the step as it was`, async () => {
@@ -193,5 +196,32 @@ describe("ramps by material through the commands", () => {
     const steps = ((await runCommand("project_get", {}, host)) as Got).steps;
     expect(steps.find((s) => s.type === "facing")!.ramps).toEqual([expect.objectContaining({ material: "brass", angle: 2 })]);
     expect(steps.find((s) => s.type === "glue")!.ramps).toBeUndefined();
+  });
+});
+
+describe("the helix in a step's setup", () => {
+  it("step_settings names it, off by default", async () => {
+    const answer = (await runCommand("step_settings", {}, app())) as Answer;
+    expect(answer.setup.settings.helix).toMatchObject({ unit: "true or false", default: false, appDefault: false });
+    expect(answer.setup.settings.helix.what).toMatch(/helix/);
+    const types = Object.fromEntries(answer.types.map((t) => [t.type, t.setupUsed]));
+    for (const type of ["pocket", "vcarve", "flat", "facing"]) expect(types[type], type).toMatch(/helix/);
+    expect(types.contour).toMatch(/helix does not touch a contour/);
+    expect(types.chamfer).toMatch(/helix/);
+  });
+
+  it("a new step has none written, step_add and step_update set it, and off leaves it out again", async () => {
+    const host = app();
+    const added = (await runCommand("step_add", { type: "pocket", shapeIds: [0] }, host)) as { step: { id: string; setup: Record<string, unknown> } };
+    expect("helix" in added.step.setup).toBe(false);
+    await runCommand("step_update", { id: added.step.id, setup: { helix: true } }, host);
+    expect(host.now().project.steps[0].setup?.helix).toBe(true);
+    type Got = { steps: { id: string; setup: { helix?: boolean } }[] };
+    expect(((await runCommand("project_get", {}, host)) as Got).steps[0].setup.helix).toBe(true);
+    await runCommand("step_update", { id: added.step.id, setup: { helix: false } }, host);
+    expect(host.now().project.steps[0].setup).toEqual(DEFAULT_SETUP);
+    const on = await runCommand("step_add", { type: "pocket", shapeIds: [0], setup: { helix: true } }, host);
+    expect(on).toBeDefined();
+    expect(host.now().project.steps[1].setup?.helix).toBe(true);
   });
 });
