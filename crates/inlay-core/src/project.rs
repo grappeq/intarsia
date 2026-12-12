@@ -690,10 +690,36 @@ pub struct Machine {
     /// leaves tool changes out of them.
     #[serde(skip_serializing_if = "is_zero")]
     pub tool_change_seconds: f64,
+    /// How far the tool can move in Z, mm. Not written while it is the
+    /// Carvera Air's, [`Machine::TRAVEL_Z`].
+    #[serde(rename = "travelZ", skip_serializing_if = "is_usual_travel_z")]
+    pub travel_z: f64,
+    /// From the bed up to the underside of the holder with Z fully up, mm.
+    /// Until it is set, nothing is checked against the Z travel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder_above_bed: Option<f64>,
+    /// The collet and what is round it, taken as a cylinder this wide and
+    /// `holder_height` tall, mm. Until the diameter is set, no stick-out is
+    /// worked out from the wood.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder_diameter: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder_height: Option<f64>,
+    /// What is above the holder, as wide as this, mm. Used only with
+    /// `holder_height`; without it the spindle is taken as wide as the holder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spindle_diameter: Option<f64>,
+    /// The least of a bit that must be inside the collet, mm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_grip: Option<f64>,
 }
 
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn is_usual_travel_z(v: &f64) -> bool {
+    *v == Machine::TRAVEL_Z
 }
 
 fn is_false(v: &bool) -> bool {
@@ -713,11 +739,31 @@ impl Default for Machine {
             travel: [300.0, 200.0],
             first_tool: 1,
             tool_change_seconds: 0.0,
+            travel_z: Machine::TRAVEL_Z,
+            holder_above_bed: None,
+            holder_diameter: None,
+            holder_height: None,
+            spindle_diameter: None,
+            min_grip: None,
         }
     }
 }
 
 impl Machine {
+    /// How far a Carvera Air moves in Z, mm.
+    pub const TRAVEL_Z: f64 = 130.0;
+    /// The most each length of the holder and of the Z travel may be, mm:
+    /// `[travelZ, holderAboveBed, holderDiameter, holderHeight,
+    /// spindleDiameter, minGrip]`. Far past any desktop machine; each must be
+    /// more than 0.
+    pub const MOST_HOLDING: [f64; 6] = [1000.0, 1000.0, 200.0, 500.0, 500.0, 100.0];
+
+    /// The holder's lengths are set enough for a stick-out to be worked out
+    /// at all: its diameter, or where it stands over the bed.
+    pub fn holding_known(&self) -> bool {
+        self.holder_diameter.is_some() || self.holder_above_bed.is_some()
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let ok = |v: f64| v.is_finite() && v > 0.0;
         if self.name.trim().is_empty() {
@@ -746,6 +792,22 @@ impl Machine {
         }
         if !(1..=99).contains(&self.first_tool) {
             return Err("the first tool number must be from 1 to 99".into());
+        }
+        let [travel_z, above_bed, diameter, height, spindle, grip] = Machine::MOST_HOLDING;
+        let within = |v: f64, most: f64| v.is_finite() && v > 0.0 && v <= most;
+        if !within(self.travel_z, travel_z) {
+            return Err(format!("the machine's Z travel must be greater than 0 and at most {travel_z} mm"));
+        }
+        for (value, most, what) in [
+            (self.holder_above_bed, above_bed, "the height of the holder over the bed"),
+            (self.holder_diameter, diameter, "the holder's diameter"),
+            (self.holder_height, height, "the holder's height"),
+            (self.spindle_diameter, spindle, "the spindle's diameter"),
+            (self.min_grip, grip, "the least length the holder grips"),
+        ] {
+            if value.is_some_and(|v| !within(v, most)) {
+                return Err(format!("{what} must be greater than 0 and at most {most} mm"));
+            }
         }
         Ok(())
     }
