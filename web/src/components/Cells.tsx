@@ -14,7 +14,7 @@ export function Text(p: { label: string; value: string | undefined; onChange: (v
  * text is not one, the field is marked and the last good value stays, and
  * comes back when the field is left.
  */
-export function Num(p: { label: string; value: number | undefined; onChange: (value: number | undefined) => void; unit?: string; min?: number; max?: number; whole?: boolean; optional?: boolean; hint?: string; onBlur?: () => void }) {
+export function Num(p: { label: string; value: number | undefined; onChange: (value: number | undefined) => void; unit?: string; min?: number; max?: number; whole?: boolean; optional?: boolean; disabled?: boolean; hint?: string; onBlur?: () => void }) {
   const shown = (v: number | undefined) => (v === undefined ? "" : String(round6(v)));
   const [text, setText] = useState(shown(p.value));
   const [bad, setBad] = useState(false);
@@ -40,6 +40,7 @@ export function Num(p: { label: string; value: number | undefined; onChange: (va
         type="text"
         inputMode="decimal"
         aria-label={p.label}
+        disabled={p.disabled}
         aria-invalid={bad || outside}
         placeholder={p.hint}
         value={text}

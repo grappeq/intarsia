@@ -255,10 +255,11 @@ a greatest depth it goes down to the model everywhere.
 ### Reach
 
 Small bits go deep in "to the model", and a 1 mm bit has a shank of 3.175 mm. A tool's
-shank, shoulder and length are in the tool list already (`Tool`); only its stick-out and
-the holder are not. The simulation looks today for wood within the cutting width above
+shank, shoulder and length are in the tool list already (`Tool`); only the holder is
+not a tool's: it is the machine's. The simulation looks today for wood within the cutting width above
 the flutes (`rubbed`), not for wood the wider shank meets. So the shank is checked from
-stage 5 on, and the holder and the machine's Z travel in stage 8.
+stage 5 on. The holder and the machine's Z travel are checked since stage 8, as a range
+each file gives for how far its bits must stick out (`stick_out.rs`).
 
 ## What the trial found
 
@@ -1753,8 +1754,8 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | The grid | `sim/mod.rs` `HeightMap::cell_for` | About 2 million cells, none finer than 0.05 mm: 0.13 mm on a 200 by 150 mm board, 0.18 mm on 300 by 200. A height is taken at each cell's centre. |
 | A map of differences | `analysis.rs` `Fit`, `FitView.tsx` | The fit check compares two height maps and draws the gap in colours. |
 | The 3D view | `Viewer3D.tsx` | One surface from the heights, coloured by depth or by whose wood it is. |
-| A tool's length | `tools.rs` `Tool`; `sim/mod.rs` `rubbed` | Flutes, shoulder, shank and length are known. Stick-out and the holder are not. Wood is looked for above the flutes within the cutting width only. |
-| The machine's travel | `project.rs` `Machine` | X and Y only. |
+| A tool's length | `tools.rs` `Tool`; `sim/mod.rs` `rubbed` | Flutes, shoulder, shank and length are known; no stick-out is kept, a bit being seated anew at each tool change. Each file says the range one must stick out (`stick_out.rs`, `sim/holder.rs`). Wood is looked for above the flutes within the cutting width only; the holder is kept off the wood by the machine's `holderDiameter` and the rest. |
+| The machine's travel | `project.rs` `Machine` | X, Y and Z (`travelZ`), and the holder's size and height over the bed. Files are checked against them once the holder is set. Clamps and what is under the stock are not known. |
 | Where a project is kept | `web/src/storage/` `db.ts`, `fs.ts`, `server.ts`, `sync.ts`; `inlay-server` `store.rs`, `api.rs` | One text per project in each of three places, compared whole to sync. Beside it, in each place, the STEP files of its models, one file to a fingerprint: `placeModels.ts` is what puts them there and fetches them back. |
 | What the core holds | `web/src/core/coreClient.ts`, `worker.ts` | Calling off work ends the worker and starts another, and what the old one held is lost. |
 
@@ -2144,10 +2145,12 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 
 ### 8. Holder and Z travel
 
-- [ ] Stick-out of a tool, and the holder's shape
-- [ ] The holder kept off the model and the stock, and reported by the simulation
-- [ ] The machine's Z travel, and files checked against it
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] No stick-out kept on a tool (a bit is seated anew at every tool change): the machine
+      has the holder's and the spindle's size, its height over the bed and the least it
+      grips, and each file says the range every bit must stick out
+- [x] The holder kept off the model and the stock, and reported by the simulation
+- [x] The machine's Z travel, and files checked against it
+- [x] Tests, agents, undo and docs, as under "In every stage"
 
 ### Adaptive clearing, if it is wanted
 

@@ -12,6 +12,17 @@ describe("the marks of what to do before cutting", () => {
     expect(groups[0].sentences).toEqual([said]);
   });
 
+  it("give how far a bit must stick out its own mark", () => {
+    const said = "\"Ø1 end mill\" must stick out 14 to 46 mm.";
+    const groups = byKind([said, `Step 2: Pocket: ${said}`], KINDS, OTHER, false, ["Step 2: Pocket"]);
+    expect(groups.map((g) => g.title)).toEqual(["Stick-out"]);
+  });
+
+  it("give a bit's stick-out its mark whatever its name holds, a double quote too", () => {
+    const said = "\"1/8\" end mill\" must stick out at least 14 mm.";
+    expect(byKind([said], KINDS, OTHER).map((g) => g.title)).toEqual(["Stick-out"]);
+  });
+
   it("know the spoilboard and the tape, and gather the rest under one mark", () => {
     const groups = byKind(
       [

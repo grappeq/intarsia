@@ -7,6 +7,9 @@
 
 use std::collections::HashMap;
 
+mod holder;
+pub use holder::{Holder, Least, CLEARANCE};
+
 use crate::gcode::{Interpreted, Segment};
 use crate::progress::{self, Stage};
 use crate::toolpath::P3;
@@ -499,6 +502,22 @@ pub fn simulate_segments_timed(
     tools: &HashMap<u32, Tool>,
     thickness: f64,
 ) -> (Vec<SimProblem>, Feeding) {
+    let (problems, feeding, _) = simulate_segments_held(map, segments, tools, thickness, None);
+    (problems, feeding)
+}
+
+/// As [`simulate_segments_timed`], with the least each tool must stick out of
+/// `holder` for it and the spindle to keep off the stock, by tool number:
+/// see [`Least`]. Without a holder nothing of it is worked out and the list
+/// is empty.
+pub fn simulate_segments_held(
+    map: &mut HeightMap,
+    segments: &[Segment],
+    tools: &HashMap<u32, Tool>,
+    thickness: f64,
+    holder: Option<Holder>,
+) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+    let mut holding = holder.map(|holder| holder::Holding::new(map, holder, tools));
     let mut feeding = Feeding::default();
     let mut problems: Vec<SimProblem> = Vec::new();
     // One report per line and kind is enough to find the cause.
@@ -535,6 +554,9 @@ pub fn simulate_segments_timed(
         };
 
         let lowest = from[2].min(to[2]);
+        if let Some(holding) = &mut holding {
+            holding.before(map, tool, profile.radius, from, to, line);
+        }
         if !rapid {
             if lowest < -thickness - 1e-9 {
                 report(
@@ -575,7 +597,7 @@ pub fn simulate_segments_timed(
             }
         }
     }
-    (problems, feeding)
+    (problems, feeding, holding.map_or_else(Vec::new, holder::Holding::leasts))
 }
 
 /// Material no thicker than this over the stock's bottom, mm, is cut right

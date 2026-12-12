@@ -703,10 +703,36 @@ pub struct Machine {
     /// leaves tool changes out of them.
     #[serde(skip_serializing_if = "is_zero")]
     pub tool_change_seconds: f64,
+    /// How far the tool can move in Z, mm. Not written while it is the
+    /// Carvera Air's, [`Machine::TRAVEL_Z`].
+    #[serde(rename = "travelZ", skip_serializing_if = "is_usual_travel_z")]
+    pub travel_z: f64,
+    /// From the bed up to the underside of the holder with Z fully up, mm.
+    /// Until it is set, nothing is checked against the Z travel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder_above_bed: Option<f64>,
+    /// The collet and what is round it, taken as a cylinder this wide and
+    /// `holder_height` tall, mm. Until the diameter is set, no stick-out is
+    /// worked out from the wood.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder_diameter: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder_height: Option<f64>,
+    /// What is above the holder, as wide as this, mm. Used only with
+    /// `holder_height`; without it the spindle is taken as wide as the holder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spindle_diameter: Option<f64>,
+    /// The least of a bit that must be inside the collet, mm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_grip: Option<f64>,
 }
 
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
+}
+
+fn is_usual_travel_z(v: &f64) -> bool {
+    *v == Machine::TRAVEL_Z
 }
 
 fn is_false(v: &bool) -> bool {
@@ -726,11 +752,36 @@ impl Default for Machine {
             travel: [300.0, 200.0],
             first_tool: 1,
             tool_change_seconds: 0.0,
+            travel_z: Machine::TRAVEL_Z,
+            holder_above_bed: None,
+            holder_diameter: None,
+            holder_height: None,
+            spindle_diameter: None,
+            min_grip: None,
         }
     }
 }
 
 impl Machine {
+    /// How far a Carvera Air moves in Z, mm.
+    pub const TRAVEL_Z: f64 = 130.0;
+    /// The most each length of the holder and of the Z travel may be, mm:
+    /// `[travelZ, holderAboveBed, holderDiameter, holderHeight,
+    /// spindleDiameter, minGrip]`. Far past any desktop machine; each must be
+    /// more than 0.
+    pub const MOST_HOLDING: [f64; 6] = [1000.0, 1000.0, 200.0, 500.0, 500.0, 100.0];
+
+    /// Why a spindle's diameter alone is refused: without the holder's
+    /// height, where the spindle begins is not known.
+    pub const SPINDLE_WITHOUT_HEIGHT: &'static str =
+        "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins";
+
+    /// The holder's lengths are set enough for a stick-out to be worked out
+    /// at all: its diameter, or where it stands over the bed.
+    pub fn holding_known(&self) -> bool {
+        self.holder_diameter.is_some() || self.holder_above_bed.is_some()
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let ok = |v: f64| v.is_finite() && v > 0.0;
         if self.name.trim().is_empty() {
@@ -759,6 +810,25 @@ impl Machine {
         }
         if !(1..=99).contains(&self.first_tool) {
             return Err("the first tool number must be from 1 to 99".into());
+        }
+        let [travel_z, above_bed, diameter, height, spindle, grip] = Machine::MOST_HOLDING;
+        let within = |v: f64, most: f64| v.is_finite() && v > 0.0 && v <= most;
+        if !within(self.travel_z, travel_z) {
+            return Err(format!("the machine's Z travel must be greater than 0 and at most {travel_z} mm"));
+        }
+        for (value, most, what) in [
+            (self.holder_above_bed, above_bed, "the height of the holder over the bed"),
+            (self.holder_diameter, diameter, "the holder's diameter"),
+            (self.holder_height, height, "the holder's height"),
+            (self.spindle_diameter, spindle, "the spindle's diameter"),
+            (self.min_grip, grip, "the least length the holder grips"),
+        ] {
+            if value.is_some_and(|v| !within(v, most)) {
+                return Err(format!("{what} must be greater than 0 and at most {most} mm"));
+            }
+        }
+        if self.spindle_diameter.is_some() && self.holder_height.is_none() {
+            return Err(Machine::SPINDLE_WITHOUT_HEIGHT.into());
         }
         Ok(())
     }
@@ -2816,6 +2886,15 @@ pub fn values_for_screens() -> serde_json::Value {
         "machine": {
             "defaults": Machine::default(),
             "maxToolChangeSeconds": MAX_TOOL_CHANGE_SECONDS,
+            "holding": {
+                "travelZ": { "default": Machine::TRAVEL_Z, "max": Machine::MOST_HOLDING[0] },
+                "holderAboveBed": { "max": Machine::MOST_HOLDING[1] },
+                "holderDiameter": { "max": Machine::MOST_HOLDING[2] },
+                "holderHeight": { "max": Machine::MOST_HOLDING[3] },
+                "spindleDiameter": { "max": Machine::MOST_HOLDING[4] },
+                "minGrip": { "max": Machine::MOST_HOLDING[5] },
+                "clearance": crate::sim::CLEARANCE,
+            },
         },
         "chamfer": {
             "tipClearance": { "default": DEFAULT_TIP_CLEARANCE, "max": MAX_TIP_CLEARANCE },
@@ -3890,6 +3969,92 @@ pub(crate) mod tests {
         let read = project_from_file_json(&value.to_string()).unwrap();
         assert_eq!(read.machine, Machine::default());
         assert_eq!(read.setup, Setup::default());
+    }
+
+    #[test]
+    fn a_machine_from_before_the_holder_reads_as_one_without_it_and_is_written_as_it_was() {
+        let text = include_str!("../tests/fixtures/project-v16.json");
+        let read = project_from_file_json(text).unwrap();
+        assert_eq!(read.machine.travel_z, 130.0);
+        assert_eq!(
+            (read.machine.holder_above_bed, read.machine.holder_diameter, read.machine.holder_height),
+            (None, None, None)
+        );
+        assert_eq!((read.machine.spindle_diameter, read.machine.min_grip), (None, None));
+        assert!(!read.machine.holding_known());
+        let machine = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap()["project"]["machine"].clone();
+        assert_eq!(machine(&project_to_file_json(&read)), machine(text));
+    }
+
+    #[test]
+    fn the_holder_and_the_z_travel_are_written_once_set_and_read_back() {
+        let mut p = sample();
+        p.machine.travel_z = 100.0;
+        p.machine.holder_above_bed = Some(160.0);
+        p.machine.holder_diameter = Some(19.0);
+        p.machine.holder_height = Some(25.0);
+        p.machine.spindle_diameter = Some(52.0);
+        p.machine.min_grip = Some(8.0);
+        p.validate().unwrap();
+        let text = project_to_file_json(&p);
+        let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let m = &written["project"]["machine"];
+        assert_eq!(
+            [&m["travelZ"], &m["holderAboveBed"], &m["holderDiameter"], &m["holderHeight"], &m["spindleDiameter"], &m["minGrip"]],
+            [100.0, 160.0, 19.0, 25.0, 52.0, 8.0].map(serde_json::Value::from).each_ref()
+        );
+        assert_eq!(project_from_file_json(&text).unwrap(), p);
+        // The Carvera Air's Z travel is not written.
+        p.machine.travel_z = 130.0;
+        assert!(!project_to_file_json(&p).contains("travelZ"));
+    }
+
+    #[test]
+    fn a_holder_or_z_travel_not_over_0_or_past_its_most_is_refused() {
+        let cases: [(fn(&mut Machine, f64), &str, f64); 6] = [
+            (|m, v| m.travel_z = v, "Z travel", 1000.0),
+            (|m, v| m.holder_above_bed = Some(v), "height of the holder over the bed", 1000.0),
+            (|m, v| m.holder_diameter = Some(v), "holder's diameter", 200.0),
+            (|m, v| m.holder_height = Some(v), "holder's height", 500.0),
+            (
+                |m, v| {
+                    m.holder_height = Some(30.0);
+                    m.spindle_diameter = Some(v)
+                },
+                "spindle's diameter",
+                500.0,
+            ),
+            (|m, v| m.min_grip = Some(v), "least length the holder grips", 100.0),
+        ];
+        for (set, what, most) in cases {
+            for (v, ok) in [(0.0, false), (-1.0, false), (f64::NAN, false), (f64::INFINITY, false), (0.5, true), (most, true), (most + 0.1, false)] {
+                let mut p = sample();
+                set(&mut p.machine, v);
+                match p.validate() {
+                    Ok(()) => assert!(ok, "{what} {v} is let through"),
+                    Err(e) => {
+                        assert!(!ok, "{what} {v}: {e}");
+                        assert!(e.contains(what) && e.contains(&format!("at most {most} mm")), "{e}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_spindle_without_the_holders_height_is_refused() {
+        let mut p = sample();
+        p.machine.spindle_diameter = Some(60.0);
+        assert_eq!(p.validate(), Err(Machine::SPINDLE_WITHOUT_HEIGHT.to_string()));
+        assert_eq!(
+            Machine::SPINDLE_WITHOUT_HEIGHT,
+            "the spindle's diameter needs the holder's height, which says how far above the holder's underside the spindle begins"
+        );
+        p.machine.holder_height = Some(30.0);
+        assert_eq!(p.validate(), Ok(()));
+        // The holder's height alone is no fault: no spindle is wider.
+        p.machine.spindle_diameter = None;
+        assert_eq!(p.validate(), Ok(()));
     }
 
     #[test]

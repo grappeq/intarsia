@@ -24,7 +24,7 @@ pub fn is_plain_number(text: &str) -> bool {
 pub const TOOL_CHANGE_Z: f64 = 100.0;
 
 /// Largest gap between a true arc and the straight pieces that stand in for it, mm.
-const ARC_TOLERANCE: f64 = 0.005;
+pub(crate) const ARC_TOLERANCE: f64 = 0.005;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {

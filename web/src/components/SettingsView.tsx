@@ -6,7 +6,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { DEFAULT_PORT, STATUS_TEXT, getLink, setPrefs, subscribeLink, validPort, validToken } from "../agent/link";
 import type { Machine, Setup } from "../core/types";
-import { DEFAULT_SETUP, FEED_MATERIALS, MACHINE_PRESETS, MAX_TOOL_CHANGE_SECONDS, SETUP_LIMITS, allMaterials, fmt, mergeSetup, sameSetup, type SetupNumberKey } from "../state/model";
+import { DEFAULT_SETUP, FEED_MATERIALS, MACHINE_HOLDING, MACHINE_PRESETS, MAX_TOOL_CHANGE_SECONDS, SETUP_LIMITS, allMaterials, fmt, mergeSetup, sameSetup, withMachineChange, type SetupNumberKey } from "../state/model";
 import { useApp, useDispatch, type SettingsPage } from "../state/store";
 import { Num, PageHead } from "./Cells";
 import { HELP } from "./help";
@@ -155,10 +155,12 @@ function AgentPage() {
 function MachinePage() {
   const { machine } = useApp();
   const dispatch = useDispatch();
-  const set = (change: Partial<Machine>) => dispatch({ type: "setMachine", machine: { ...machine, ...change } });
+  const set = (change: Partial<Machine>) => dispatch({ type: "setMachine", machine: withMachineChange(machine, change) });
   // The name is typed freely, but an empty one is never kept.
   const [name, setName] = useState(machine.name);
   if (name.trim() !== "" && name !== machine.name && document.activeElement?.id !== "machine-name") setName(machine.name);
+  const hold = MACHINE_HOLDING;
+  const SMALL = 0.001;
   const isPreset = (preset: Machine) => preset.name === machine.name && preset.maxRpm === machine.maxRpm && preset.travel[0] === machine.travel[0] && preset.travel[1] === machine.travel[1];
 
   return (
@@ -208,7 +210,11 @@ function MachinePage() {
           <span className="pair">
             <Num label="Travel in X" unit="mm X" min={1} value={machine.travel[0]} onChange={(v) => v !== undefined && set({ travel: [v, machine.travel[1]] })} />
             <Num label="Travel in Y" unit="mm Y" min={1} value={machine.travel[1]} onChange={(v) => v !== undefined && set({ travel: [machine.travel[0], v] })} />
+            <Num label="Travel in Z" unit="mm Z" min={SMALL} max={hold.travelZ.max} value={machine.travelZ ?? hold.travelZ.default} onChange={(v) => v !== undefined && set({ travelZ: v })} />
           </span>
+        </Row>
+        <Row label="Holder over the bed" what="From the bed up to the holder's underside with Z fully up. Until it is set, files are not checked against the travel in Z.">
+          <Num label="Holder over the bed" unit="mm" optional min={SMALL} max={hold.holderAboveBed.max} value={machine.holderAboveBed} onChange={(v) => set({ holderAboveBed: v })} />
         </Row>
         <Row label="Spindle speed" what="Lowest and top. A tool set to turn faster than the top is refused. Suggested cutting settings keep within the two, and run wood and plastics at the top.">
           <span className="pair">
@@ -230,6 +236,20 @@ function MachinePage() {
               onChange={(v) => v !== undefined && set({ maxRpm: v, minRpm: Math.min(machine.minRpm, v) })}
             />
           </span>
+        </Row>
+      </Rows>
+      <Rows title="Holder">
+        <Row label="Size" what="The collet and what is around it. Until its width is set, files do not say how far a bit must stick out.">
+          <span className="pair">
+            <Num label="Holder width" unit="mm wide" optional min={SMALL} max={hold.holderDiameter.max} value={machine.holderDiameter} onChange={(v) => set({ holderDiameter: v })} />
+            <Num label="Holder height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
+          </span>
+        </Row>
+        <Row label="Spindle above it" what="Needs the holder's height. Left empty, it is taken as wide as the holder.">
+          <Num label="Spindle width" unit="mm wide" optional disabled={machine.holderHeight === undefined} min={SMALL} max={hold.spindleDiameter.max} value={machine.spindleDiameter} onChange={(v) => set({ spindleDiameter: v })} />
+        </Row>
+        <Row label="Grips at least" what="The least of a bit that must be inside the collet. A file that needs a bit to stick out further is refused or flagged.">
+          <Num label="Grips at least" unit="mm" optional min={SMALL} max={hold.minGrip.max} value={machine.minGrip} onChange={(v) => set({ minGrip: v })} />
         </Row>
       </Rows>
       <Rows title="Time estimates">
