@@ -1,5 +1,5 @@
 // An agent and a pocket that clears down to the part (`fromModel.toModel`, version 19): told of it, it keeps it as it changes the
-// step's other settings, and it is refused in words when it names it, until clearing down to the part is made.
+// step's other settings, sets it, changes its numbers, takes it away, and is refused in words where it cannot.
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -91,23 +91,100 @@ describe("an agent and a pocket that clears down to the part", () => {
     expect(kept(host)).toEqual(TO_MODEL);
   });
 
-  it("is refused in words when it names it, and nothing changes", async () => {
-    for (const toModel of [{ allowance: 1 }, {}]) {
+  it("sets it on a pocket added on the part's outline, and on one updated", async () => {
+    const host = app();
+    const added = await run(host, "step_add", { type: "pocket", shapeIds: [13], task: { clearingToolIds: ["m"], fromModel: { toModel: {} } } });
+    expect(added.refused).toBeUndefined();
+    expect(tieOf(host.now().project.steps[1])?.toModel).toEqual({});
+    const plain = app();
+    await run(plain, "step_update", { id: "down", task: { fromModel: { toModel: null } } });
+    const on = await run(plain, "step_update", { id: "down", task: { fromModel: { toModel: { allowance: 0.5, start: 1, deepest: 9 } } } });
+    expect(on.refused).toBeUndefined();
+    expect(kept(plain)).toEqual({ allowance: 0.5, start: 1, deepest: 9 });
+  });
+
+  it("changes one number at a time and leaves the others", async () => {
+    const host = app();
+    await run(host, "step_update", { id: "down", task: { fromModel: { toModel: { allowance: 1 } } } });
+    expect(kept(host)).toEqual({ allowance: 1, start: 2, deepest: 12 });
+    await run(host, "step_update", { id: "down", task: { fromModel: { toModel: { start: 4 } } } });
+    expect(kept(host)).toEqual({ allowance: 1, start: 4, deepest: 12 });
+    await run(host, "step_update", { id: "down", task: { fromModel: { toModel: { deepest: 20 } } } });
+    expect(kept(host)).toEqual({ allowance: 1, start: 4, deepest: 20 });
+    // 0 is none: it is left out of the file.
+    await run(host, "step_update", { id: "down", task: { fromModel: { toModel: { allowance: 0, start: 0 } } } });
+    expect(kept(host)).toEqual({ deepest: 20 });
+    // start and deepest together are judged as they will stand.
+    const both = await run(host, "step_update", { id: "down", task: { fromModel: { toModel: { start: 15, deepest: 18 } } } });
+    expect(both.refused).toBeUndefined();
+    expect(kept(host)).toEqual({ start: 15, deepest: 18 });
+  });
+
+  it("takes deepest away with null, and all of it with null or false; {} leaves the numbers as they are", async () => {
+    const host = app();
+    await run(host, "step_update", { id: "down", task: { fromModel: { toModel: { deepest: null } } } });
+    expect(kept(host)).toEqual({ allowance: 0.3, start: 2 });
+    await run(host, "step_update", { id: "down", task: { fromModel: { toModel: {} } } });
+    expect(kept(host)).toEqual({ allowance: 0.3, start: 2 });
+    for (const gone of [null, false]) {
+      const h = app();
+      const taken = await run(h, "step_update", { id: "down", task: { fromModel: { toModel: gone } } });
+      expect(taken.refused).toBeUndefined();
+      expect(kept(h)).toBeUndefined();
+      expect(tieOf(h.now().project.steps[0])).toEqual({});
+    }
+  });
+
+  it("is refused in words where it cannot be, and nothing changes", async () => {
+    const refused = async (toModel: unknown, words: string) => {
       const host = app();
-      const updated = await run(host, "step_update", { id: "down", task: { fromModel: { toModel, margin: 3 } } });
-      expect(updated.refused).toBe("task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out, or give null to take it away.");
+      const got = await run(host, "step_update", { id: "down", task: { fromModel: { toModel, margin: 3 } } });
+      expect(got.refused).toBe(words);
       expect(kept(host)).toEqual(TO_MODEL);
       expect(tieOf(host.now().project.steps[0])?.margin).toBeUndefined();
-    }
-    // null takes it away: the pocket clears its flat levels again.
-    const cleared = app();
-    const taken = await run(cleared, "step_update", { id: "down", task: { fromModel: { toModel: null } } });
-    expect(taken.refused).toBeUndefined();
-    expect(kept(cleared)).toBeUndefined();
-    expect(tieOf(cleared.now().project.steps[0])).toEqual({});
+    };
+    await refused({ allowance: 11 }, "task.fromModel.toModel.allowance must be a number of mm from 0 to 10, or null.");
+    await refused({ allowance: -1 }, "task.fromModel.toModel.allowance must be a number of mm from 0 to 10, or null.");
+    await refused({ start: "2" }, "task.fromModel.toModel.start must be a number of mm from 0, or null.");
+    await refused({ start: -1 }, "task.fromModel.toModel.start must be a number of mm from 0, or null.");
+    await refused({ deepest: 0 }, "task.fromModel.toModel.deepest must be a number of mm, more than 0 and at most 100000, or null for as deep as the part goes.");
+    await refused({ deepest: 1 }, 'Down to the part: "No deeper than" must be more than "Start at" (2 mm).');
+    await refused({ start: 12 }, 'Down to the part: "No deeper than" must be more than "Start at" (12 mm).');
+    await refused({ depth: 3 }, "task.fromModel.toModel.depth is not a setting: it has allowance, start and deepest.");
+    await refused(true, "task.fromModel.toModel must be an object, { allowance, start, deepest }, {} for the defaults, or null to take it away.");
+    await refused([], "task.fromModel.toModel must be an object, { allowance, start, deepest }, {} for the defaults, or null to take it away.");
+  });
+
+  it("is refused on a step that is not a pocket, or has a shape that is not a part's outline", async () => {
     const host = app();
-    const added = await run(host, "step_add", { type: "pocket", shapeIds: [13], task: { fromModel: { toModel: {} } } });
-    expect(added.refused).toBe("task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out, or give null to take it away.");
+    const contour = await run(host, "step_add", { type: "contour", shapeIds: [13], task: { fromModel: { toModel: {} } } });
+    expect(contour.refused).toBe("task.fromModel.toModel is for a pocket: only a pocket clears down to the part.");
     expect(host.now().project.steps).toHaveLength(1);
+    // null on a contour is no refusal: it is taken away, and there was none.
+    const none = await run(host, "step_add", { type: "contour", shapeIds: [13], task: { fromModel: { toModel: null } } });
+    expect(none.refused).toBeUndefined();
+    // A pocket on a flat area of the part, not its outline.
+    const withArea = app();
+    withArea.now().project.design!.regions.push({
+      id: 14,
+      layer: 1,
+      outer: square(40, 40, 60, 60),
+      holes: [],
+      feature: { model: 1, key: "area@pocket", kind: "area", floor: 7, areas: AREAS },
+    } as unknown as Design["regions"][number]);
+    const area = await run(withArea, "step_add", { type: "pocket", shapeIds: [14], task: { clearingToolIds: ["m"], fromModel: { toModel: {} } } });
+    expect(area.refused).toBe("task.fromModel.toModel is for a pocket on a part's outline only: every shape of the step must be a part's outline.");
+    expect(withArea.now().project.steps).toHaveLength(1);
+  });
+
+  it("says what is wrong in the step's missing line", async () => {
+    const host = app();
+    const step = (await run(host, "project_get", {})).steps.find((s: any) => s.id === "down");
+    expect(step.missing === null || typeof step.missing === "string").toBe(true);
+    // A deepest not more than the start, as a file may hold it, is told in missing.
+    const bad = app();
+    bad.now().project.steps[0] = withTie(bad.now().project.steps[0], { toModel: { start: 5, deepest: 3 } });
+    const got = (await run(bad, "project_get", {})).steps.find((s: any) => s.id === "down");
+    expect(got.missing).toContain("No deeper than");
   });
 });
