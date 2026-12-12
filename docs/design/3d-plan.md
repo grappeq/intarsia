@@ -1702,8 +1702,10 @@ Decided and built on 2026-12-04:
 Proposed on 2026-12-12, from a reading of the code as stages 3 and 4 and the work since
 left it, against [Clearing to the model, level by level](#clearing-to-the-model-level-by-level),
 [Reach](#reach), decisions 4 and 9 and the checklist's lines for stage 5. Nothing of it
-is built, and nothing of it is agreed: what waits for the owner is gathered under
-[Stage 5, for the owner to agree](#stage-5-for-the-owner-to-agree). Sizes are estimates
+was built then. The owner agreed (a) to (g) under
+[Stage 5, for the owner to agree](#stage-5-for-the-owner-to-agree) the same day and asked for it
+to be built; slice 5.8, sloped and curved faces as shapes, is left out of this build,
+the owner taking it to be built elsewhere. Sizes are estimates
 of changed lines, with their tests. The page's words say "part" and "material", as the
 app's do since stage 3; "to the model" is this plan's name for it.
 
@@ -2026,6 +2028,8 @@ In order: 5.1, then 5.2 and 5.3 side by side, then 5.4 and 5.5 side by side, 5.6
 - **(f) The shank check speaks for every file.** Not proposed: only for a pocket to the
   model.
 - **(g) The panel and the bar**, as on the mockup shown with this proposal.
+
+All of (a) to (g) were agreed by the owner on 2026-12-12.
 
 ## In every stage
 
