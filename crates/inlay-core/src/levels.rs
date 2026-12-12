@@ -40,8 +40,20 @@ const SLACK: f64 = 1e-6;
 const BOTTOM_STEP: f64 = 1e-3;
 
 /// Depths closer than one over this are the same depth where an area is
-/// kept, per mm.
-const KEPT_PER_MM: f64 = 1000.0;
+/// kept, per mm. Finer than [`LEVEL`], so that a floor's level kept a
+/// little deeper than asked still has the floor in its area.
+const KEPT_PER_MM: f64 = 1e5;
+
+/// The greatest allowance, mm: the project file's own limit.
+pub const MOST_ALLOWANCE: f64 = 10.0;
+
+/// The least stepdown, mm: a smaller one is taken as this.
+pub const LEAST_STEPDOWN: f64 = 0.01;
+
+/// The least that is left above the stock's bottom where no skin is asked
+/// for, mm: two hundredths, so that nothing within a hundredth of the
+/// bottom is cut.
+const LEAST_LEFT: f64 = 2.0 * SAME;
 
 /// How a pocket clears a part, as far as its levels and their areas go.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,7 +62,7 @@ pub struct Clearing {
     /// stock's bottom, the levels' depths from its top.
     pub thickness: f64,
     /// Material left on the part, above it and beside it, mm. Less than 0,
-    /// or no number, is 0.
+    /// or no number, is 0; more than [`MOST_ALLOWANCE`] is that.
     pub allowance: f64,
     /// Where the levels begin, mm below the stock's top: the material above
     /// is taken to be gone. No level lies at it or above it.
@@ -69,10 +81,11 @@ pub struct Clearing {
 }
 
 impl Clearing {
-    /// The allowance as it is used: 0 for less, or for no number.
+    /// The allowance as it is used: 0 for less, or for no number, and no
+    /// more than [`MOST_ALLOWANCE`].
     pub fn allowance(&self) -> f64 {
         if self.allowance.is_finite() {
-            self.allowance.max(0.0)
+            self.allowance.clamp(0.0, MOST_ALLOWANCE)
         } else {
             0.0
         }
@@ -95,20 +108,30 @@ impl Clearing {
 /// of the placed part, its top among them; `bottom` is the bottom of the
 /// cut, as [`bottom`] gives it. There is a level:
 ///
-/// - at every flat height, the allowance above it, that lies below the
-///   start and above the last level. Heights closer together than [`SAME`]
-///   are one, at the shallower;
+/// - at every flat height, the allowance above it, that lies more than
+///   [`SAME`] below the start and above the last level. Heights closer
+///   together than that are one, at the shallower;
 /// - last, the allowance above the bottom of the cut, or at the greatest
 ///   depth where that is shallower;
 /// - between two of those, and between the start and the first, as many
-///   more as `stepdown` asks, evenly spaced. A stepdown that is no more than
-///   0, or no number, asks for none.
+///   more as `stepdown` asks, evenly spaced. A stepdown under
+///   [`LEAST_STEPDOWN`] is taken as that.
 ///
-/// None when the start is at or below the last level, or a number is none.
+/// Never through the stock, whatever the part, the greatest depth or the
+/// allowance say: no level lies deeper than the stock's thickness less the
+/// skin, nor, with no skin, within two hundredths of a mm of its bottom.
+///
+/// None when the start is at or below the last level, when a number is
+/// none, and for a stepdown that is not a number above 0: such a tool is
+/// for the caller to refuse.
 pub fn depths(flat: &[f64], bottom: f64, clearing: &Clearing, stepdown: f64) -> Vec<f64> {
+    if !(stepdown.is_finite() && stepdown > 0.0) {
+        return Vec::new();
+    }
+    let stepdown = stepdown.max(LEAST_STEPDOWN);
     let allowance = clearing.allowance();
     let start = clearing.start;
-    let mut last = bottom - allowance;
+    let mut last = (bottom - allowance).min(clearing.thickness - clearing.skin().max(LEAST_LEFT));
     if let Some(deepest) = clearing.deepest {
         last = last.min(deepest);
     }
@@ -118,7 +141,7 @@ pub fn depths(flat: &[f64], bottom: f64, clearing: &Clearing, stepdown: f64) -> 
     let mut floors: Vec<f64> = flat
         .iter()
         .map(|height| clearing.thickness - height - allowance)
-        .filter(|depth| depth.is_finite() && *depth > start && *depth < last)
+        .filter(|depth| depth.is_finite() && *depth >= start + SAME && *depth < last)
         .collect();
     floors.sort_by(f64::total_cmp);
     // The start, the flat levels a hair apart taken as one at the shallower,
@@ -134,11 +157,7 @@ pub fn depths(flat: &[f64], bottom: f64, clearing: &Clearing, stepdown: f64) -> 
     for pair in bounds.windows(2) {
         let (from, to) = (pair[0], pair[1]);
         let gap = to - from;
-        let passes = if stepdown.is_finite() && stepdown > 0.0 {
-            ((gap - SLACK) / stepdown).ceil().max(1.0) as usize
-        } else {
-            1
-        };
+        let passes = ((gap - SLACK) / stepdown).ceil().max(1.0) as usize;
         out.extend((1..passes).map(|i| from + gap * i as f64 / passes as f64));
         out.push(to);
     }
@@ -232,32 +251,96 @@ fn height_over(triangle: &Triangle, p: Point) -> Option<f64> {
     (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| u * a[2] + v * b[2] + w * c[2])
 }
 
+/// Triangles sorted into squares from above, so that what lies over a
+/// point is looked for among those near it. A triangle is in the squares it
+/// covers, row by row, and not in all those of the box round it: a long
+/// thin one lying across a part is in a strip of squares.
+struct Squares {
+    low: [f64; 2],
+    size: f64,
+    across: usize,
+    along: usize,
+    held: Vec<Vec<u32>>,
+}
+
+impl Squares {
+    fn new(triangles: &[Triangle]) -> Option<Self> {
+        let (low, high) = extent(triangles)?;
+        let side = ((triangles.len() as f64).sqrt().ceil() as usize).clamp(1, 2048);
+        let size = ((high[0] - low[0]).max(high[1] - low[1]) / side as f64).max(1e-9);
+        let across = ((high[0] - low[0]) / size) as usize + 1;
+        let along = ((high[1] - low[1]) / size) as usize + 1;
+        let mut squares = Self {
+            low: [low[0], low[1]],
+            size,
+            across,
+            along,
+            held: vec![Vec::new(); across * along],
+        };
+        // A hair more than each row, so that a point on the line between
+        // two rows finds what touches it from either.
+        let hair = size * 1e-6;
+        for (i, t) in triangles.iter().enumerate() {
+            let (y0, y1) = t
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[1]), b.max(p[1])));
+            for r in squares.row(y0 - hair)..=squares.row(y1 + hair) {
+                let from = squares.low[1] + r as f64 * size - hair;
+                let Some((x0, x1)) = across_band(t, from, from + size + 2.0 * hair) else {
+                    continue;
+                };
+                for c in squares.column(x0 - hair)..=squares.column(x1 + hair) {
+                    squares.held[r * across + c].push(i as u32);
+                }
+            }
+        }
+        Some(squares)
+    }
+
+    fn column(&self, x: f64) -> usize {
+        (((x - self.low[0]) / self.size).max(0.0) as usize).min(self.across - 1)
+    }
+
+    fn row(&self, y: f64) -> usize {
+        (((y - self.low[1]) / self.size).max(0.0) as usize).min(self.along - 1)
+    }
+
+    /// The triangles that may lie over `p`.
+    fn near(&self, p: Point) -> &[u32] {
+        &self.held[self.row(p[1]) * self.across + self.column(p[0])]
+    }
+}
+
+/// How far a triangle reaches from left to right between the heights `y0`
+/// and `y1` from above, or `None` where it does not reach between them.
+fn across_band(triangle: &Triangle, y0: f64, y1: f64) -> Option<(f64, f64)> {
+    let mut reach: Option<(f64, f64)> = None;
+    let mut take = |x: f64| {
+        reach = Some(reach.map_or((x, x), |(a, b)| (a.min(x), b.max(x))));
+    };
+    for i in 0..3 {
+        let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
+        if (y0..=y1).contains(&a[1]) {
+            take(a[0]);
+        }
+        for y in [y0, y1] {
+            if (a[1] < y) != (b[1] < y) {
+                take(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+            }
+        }
+    }
+    reach
+}
+
 /// The height of the lowest corner of `triangles` that can be seen from
 /// above, or `None` for no triangles.
 ///
 /// A corner is seen when no triangle lies higher over a point of its own
 /// triangle just beside it, a hundredth of the way in: the corner of a
 /// pocket's floor lies under the edge of the top, and the point beside it
-/// does not. The triangles are sorted into squares from above first, so
-/// that each point is looked for among those near it.
+/// does not.
 fn lowest_seen_corner(triangles: &[Triangle]) -> Option<f64> {
-    let (low, high) = extent(triangles)?;
-    let side = ((triangles.len() as f64).sqrt().ceil() as usize).clamp(1, 2048);
-    let size = ((high[0] - low[0]).max(high[1] - low[1]) / side as f64).max(1e-9);
-    let across = ((high[0] - low[0]) / size) as usize + 1;
-    let along = ((high[1] - low[1]) / size) as usize + 1;
-    let column = |x: f64| (((x - low[0]) / size).max(0.0) as usize).min(across - 1);
-    let row = |y: f64| (((y - low[1]) / size).max(0.0) as usize).min(along - 1);
-    let mut squares: Vec<Vec<u32>> = vec![Vec::new(); across * along];
-    for (i, t) in triangles.iter().enumerate() {
-        let xs = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[0]), b.max(p[0])));
-        let ys = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[1]), b.max(p[1])));
-        for r in row(ys.0)..=row(ys.1) {
-            for c in column(xs.0)..=column(xs.1) {
-                squares[r * across + c].push(i as u32);
-            }
-        }
-    }
+    let squares = Squares::new(triangles)?;
     let mut corners: Vec<(f64, u32, u8)> = triangles
         .iter()
         .enumerate()
@@ -276,7 +359,8 @@ fn lowest_seen_corner(triangles: &[Triangle]) -> Option<f64> {
             corner[1] + 0.01 * (middle[1] - corner[1]),
         ];
         let own = height_over(t, beside).unwrap_or(z);
-        let covered = squares[row(beside[1]) * across + column(beside[0])]
+        let covered = squares
+            .near(beside)
             .iter()
             .filter(|&&j| j != i)
             .any(|&j| height_over(&triangles[j as usize], beside).is_some_and(|h| h > own + LEVEL));
@@ -326,6 +410,15 @@ pub fn area_at(model: &Model, clearing: &Clearing, depth: f64) -> Vec<Area> {
         .collect()
 }
 
+/// The key a depth's area is kept under: the depth in hundred-thousandths
+/// of a mm, rounded deeper, past what the rounding of the numbers puts a
+/// hair above a whole one. `None` for a depth that is no number or past
+/// any stock.
+fn kept_at(depth: f64) -> Option<i64> {
+    let key = (depth * KEPT_PER_MM - 1e-4).ceil();
+    (key.abs() < 1e15).then_some(key as i64)
+}
+
 /// A part's levels while a step is built: its flat heights and the bottom
 /// of the cut worked out once, and the area of every depth asked for kept,
 /// since the tools of a step share the flat levels.
@@ -369,19 +462,20 @@ impl<'m> Levels<'m> {
         }
     }
 
-    /// The area of the level at `depth`, as [`area_at`] gives it. Worked
-    /// out once for depths within a thousandth of a mm of each other: the
-    /// first asked is the one worked out. Nothing for a depth that is no
-    /// number.
+    /// The area of the level at `depth`, as [`area_at`] gives it for the
+    /// depth rounded deeper to a hundred-thousandth of a mm, and kept
+    /// for every depth that rounds to it. Rounded deeper, it is never wider
+    /// than the area of any depth that shares it, whoever asks first; and a
+    /// floor's level, rounded by less than [`LEVEL`], still has the floor
+    /// in it. Nothing for a depth that is no number.
     pub fn area(&mut self, depth: f64) -> &[Area] {
-        if !depth.is_finite() {
+        let Some(key) = kept_at(depth) else {
             return &[];
-        }
-        let key = (depth * KEPT_PER_MM).round() as i64;
+        };
         let (model, clearing) = (self.model, &self.clearing);
         self.kept
             .entry(key)
-            .or_insert_with(|| area_at(model, clearing, depth))
+            .or_insert_with(|| area_at(model, clearing, key as f64 / KEPT_PER_MM))
     }
 }
 
@@ -576,9 +670,47 @@ mod tests {
         let thicker = Levels::new(&model, clearing(12.0, 0.0));
         assert_eq!(thicker.bottom(), Some(6.0));
         assert!(near(&thicker.depths(1.5), &[1.0, 2.0, 2.0 + 4.0 / 3.0, 2.0 + 8.0 / 3.0, 6.0]));
-        // A stepdown that is no number, or not more than 0: the flat ones.
-        for stepdown in [0.0, -1.0, f64::NAN] {
-            assert!(near(&thicker.depths(stepdown), &[2.0, 6.0]), "{stepdown}");
+    }
+
+    #[test]
+    fn a_stepdown_that_is_no_number_above_0_gives_no_levels_and_a_tiny_one_a_hundredth() {
+        let model = Model::new(&plate_with_pocket());
+        let levels = Levels::new(&model, clearing(12.0, 0.0));
+        for stepdown in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(levels.depths(stepdown).is_empty(), "{stepdown}");
+        }
+        // 2 mm and 4 mm at a hundredth a pass, however small it was asked.
+        for stepdown in [1e-300, 1e-9, 0.005, 0.01] {
+            let got = levels.depths(stepdown);
+            assert_eq!(got.len(), 600, "{stepdown}");
+            assert!((got[199] - 2.0).abs() < 1e-9 && (got[599] - 6.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn no_level_goes_through_the_stock_whatever_the_part_the_greatest_depth_or_the_allowance_say() {
+        let c = |skin: f64, deepest: Option<f64>, allowance: f64| Clearing {
+            skin,
+            deepest,
+            ..clearing(10.0, allowance)
+        };
+        let last = |bottom: f64, clearing: Clearing| *depths(&[], bottom, &clearing, 1.0).last().unwrap();
+        // A bottom past the stock's, a greatest depth past it, and an
+        // allowance that does not lift the last level clear of it.
+        assert!((last(12.0, c(0.0, None, 0.0)) - 9.98).abs() < 1e-9);
+        assert!((last(12.0, c(0.0, Some(20.0), 0.0)) - 9.98).abs() < 1e-9);
+        assert!((last(10.3, c(0.0, None, 0.1)) - 9.98).abs() < 1e-9);
+        assert!((last(10.0, c(0.0, None, 0.0)) - 9.98).abs() < 1e-9);
+        // With a skin, the skin is left whatever the rest say.
+        assert!((last(12.0, c(1.5, Some(20.0), 0.0)) - 8.5).abs() < 1e-9);
+        assert!((last(8.0, c(1.5, None, 0.0)) - 8.0).abs() < 1e-9);
+        // A hill sunk through the stock's bottom, with no skin and with one.
+        let sunk = moved(&hill(40.0, 24), [0.0, 0.0, -6.0]);
+        let model = Model::new(&sunk);
+        for (skin, deepest) in [(0.0, 9.98 - 5.0), (1.0, 4.0)] {
+            let levels = Levels::new(&model, Clearing { skin, ..clearing(5.0, 0.0) });
+            let got = levels.depths(1.0);
+            assert!((got[got.len() - 1] - deepest).abs() < 1e-9, "skin {skin}: {got:?}");
         }
     }
 
@@ -638,6 +770,16 @@ mod tests {
         assert!(with(2.0, Some(2.0), 10.0).is_empty());
         assert!(with(2.0, Some(1.0), 10.0).is_empty());
         assert!(with(f64::NAN, None, 10.0).is_empty());
+    }
+
+    #[test]
+    fn a_flat_level_a_hair_below_the_start_is_none() {
+        let from = |start: f64| Clearing {
+            start,
+            ..clearing(10.0, 0.0)
+        };
+        assert!(near(&depths(&[8.0], 5.0, &from(1.995), 10.0), &[5.0]));
+        assert!(near(&depths(&[8.0], 5.0, &from(1.98), 10.0), &[2.0, 5.0]));
     }
 
     #[test]
@@ -825,6 +967,7 @@ mod tests {
             (pocket_with_island(9.0), 10.0),
             (counterbore(true), 10.0),
             (rebate(), 11.0),
+            (undercut(), 10.0),
             (hill(40.0, 24), 11.0),
         ] {
             let looked = check_levels(&part, clearing(thickness, 0.0), 0.75);
@@ -840,6 +983,7 @@ mod tests {
             (pocket_with_island(9.0), 10.0),
             (counterbore(true), 10.0),
             (rebate(), 11.0),
+            (undercut(), 10.0),
             (hill(40.0, 24), 11.0),
         ] {
             let looked = check_levels(&part, clearing(thickness, 0.4), 0.75);
@@ -899,19 +1043,133 @@ mod tests {
     }
 
     #[test]
-    fn an_area_asked_again_is_kept() {
-        let model = Model::new(&pocket_with_fillet());
+    fn an_area_asked_again_is_kept_and_is_the_same_whoever_asks_first() {
+        let model = Model::new(&drafted_pocket());
         let c = clearing(10.0, 0.2);
         let mut levels = Levels::new(&model, c);
         let first = levels.area(3.0).to_vec();
         assert_eq!(first, area_at(&model, &c, 3.0));
         assert_eq!(levels.area(3.0), &first[..]);
-        assert_eq!(levels.area(3.0004), &first[..]);
         assert_eq!(levels.kept.len(), 1);
         levels.area(2.5);
         assert_eq!(levels.kept.len(), 2);
         assert!(levels.area(f64::NAN).is_empty());
+        assert!(levels.area(f64::INFINITY).is_empty());
         assert_eq!(levels.kept.len(), 2);
+        // Two depths a hair apart share what is kept, worked out for the
+        // deeper end of the two: the same in either order, and no wider
+        // than the area of either.
+        let (a, b) = (2.000001, 2.000004);
+        let mut one = Levels::new(&model, c);
+        let mut other = Levels::new(&model, c);
+        let kept = one.area(a).to_vec();
+        one.area(b);
+        other.area(b);
+        assert_eq!(other.area(a), &kept[..]);
+        assert_eq!(one.kept.len(), 1);
+        assert_eq!(kept, area_at(&model, &c, 2.00001));
+        for depth in [a, b, 4.0 / 3.0] {
+            let kept = one.area(depth).to_vec();
+            assert!(outside(&kept, &area_at(&model, &c, depth)) < 1e-6, "{depth}");
+        }
+    }
+
+    #[test]
+    fn a_floor_at_no_whole_thousandth_keeps_its_area() {
+        // The pocket's floor at 6.12345, its level at 4.07655; the top's
+        // at 0.07655.
+        let part = moved(&plate_with_pocket(), [0.0, 0.0, 0.12345]);
+        let model = Model::new(&part);
+        let mut levels = Levels::new(&model, clearing(10.2, 0.0));
+        let depths = levels.depths(5.0);
+        assert!(near(&depths, &[10.2 - 10.12345, 10.2 - 6.12345]), "{depths:?}");
+        let floor = levels.area(depths[1]);
+        assert_eq!(floor.len(), 1);
+        assert!((sum(floor) - 20.0 * 14.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_allowance_is_held_to_ten_and_one_wider_than_a_feature_leaves_nothing_there() {
+        for (allowance, used) in [(1e6, 10.0), (f64::INFINITY, 0.0), (f64::NAN, 0.0), (-1.0, 0.0), (3.0, 3.0)] {
+            assert_eq!(clearing(10.0, allowance).allowance(), used, "{allowance}");
+        }
+        let model = Model::new(&plate_with_pocket());
+        // Its pocket at 8 is 10 under a floor at 18, and narrower than 20.
+        assert!(area_at(&model, &clearing(20.0, 1e6), 2.0).is_empty());
+        // A pocket 5 wide, and an allowance of 3 on either side of it.
+        let model = Model::new(&plate_with([34.0, 8.0, 39.0, 22.0]));
+        let mut levels = Levels::new(&model, clearing(10.0, 3.0));
+        let depths = levels.depths(0.5);
+        assert!(!depths.is_empty());
+        for depth in depths {
+            assert!(levels.area(depth).is_empty(), "at {depth}");
+        }
+    }
+
+    #[test]
+    fn a_part_lifted_off_the_stocks_bottom_is_cleared_to_its_own_floor_and_its_hole_kept() {
+        // The counterbore 3 above the stock's bottom, in stock 13 thick.
+        let model = Model::new(&moved(&counterbore(true), [0.0, 0.0, 3.0]));
+        let mut levels = Levels::new(&model, clearing(13.0, 0.0));
+        assert_eq!(levels.bottom(), Some(3.0));
+        let depths = levels.depths(1.0);
+        assert!(near(&depths, &[1.0, 2.0, 3.0]));
+        for depth in depths {
+            assert!(holds(levels.area(depth), [0.0, 0.0]), "at {depth}");
+        }
+        // A skin is measured from the part's bottom, not the stock's.
+        assert_eq!(bottom(&model, 13.0, 4.0), Some(3.0));
+        assert_eq!(bottom(&model, 13.0, 8.0), Some(2.0));
+    }
+
+    #[test]
+    fn a_part_whose_top_is_below_the_stocks_is_faced_all_round_above_it() {
+        let model = Model::new(&plate_with_pocket());
+        let mut levels = Levels::new(&model, clearing(12.0, 0.0));
+        let over = levels.area(1.0).to_vec();
+        assert!(holds(&over, [-1.0, 15.0]) && holds(&over, [20.0, 15.0]));
+        let within = levels.area(3.0);
+        assert_eq!(within.len(), 1);
+        assert!(!within[0].open && !holds(within, [-1.0, 15.0]));
+    }
+
+    #[test]
+    fn under_an_overhang_nothing_is_cleared() {
+        let model = Model::new(&undercut());
+        let mut levels = Levels::new(&model, clearing(10.0, 0.0));
+        assert!(near(&levels.depths(2.0), &[1.75, 3.5, 5.25, 7.0]));
+        let floor = levels.area(7.0);
+        assert!(holds(floor, [35.0, 15.0]));
+        assert!(!holds(floor, [25.0, 15.0]), "under the shelf");
+    }
+
+    /// A rectangle 300 by 200 fanned from its corner at the origin into
+    /// `n` triangles at height `z`, each long and thin.
+    fn fan(n: usize, z: f64) -> Vec<Triangle> {
+        let edge: Vec<[f64; 2]> = (0..=n / 2)
+            .map(|i| [300.0, 200.0 * i as f64 / (n / 2) as f64])
+            .chain((1..=n / 2).map(|i| [300.0 - 300.0 * i as f64 / (n / 2) as f64, 200.0]))
+            .collect();
+        edge.windows(2)
+            .map(|pair| [[0.0, 0.0, z], [pair[0][0], pair[0][1], z], [pair[1][0], pair[1][1], z]])
+            .collect()
+    }
+
+    #[test]
+    fn long_thin_triangles_across_a_large_part_are_sorted_into_few_squares() {
+        let mut part = fan(3000, 10.0);
+        part.extend(inside_out(&fan(3000, 0.0)));
+        let started = std::time::Instant::now();
+        let squares = Squares::new(&part).unwrap();
+        let held: usize = squares.held.iter().map(Vec::len).sum();
+        let corner = lowest_seen_corner(&part);
+        let took = started.elapsed();
+        println!("{} triangles: {held} places in {} squares, {took:?}", part.len(), squares.held.len());
+        assert_eq!(corner, Some(10.0));
+        // In the squares of the box round each, it would be over two
+        // thousand places a triangle.
+        assert!(held < 200 * part.len(), "{held}");
+        assert!(took.as_secs_f64() < 2.0, "{took:?}");
     }
 
     /// How long the levels of a fine part take. Not run with the rest:
