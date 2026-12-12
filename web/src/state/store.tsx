@@ -46,6 +46,7 @@ import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangePart
 import { chooseShape, tieOf } from "../model/tie";
 import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
 import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
+import { boxIntoSelection, boxIntoStep } from "../model/boxPick";
 import { withDepthsPruned } from "../model/depths";
 import { withDepthFollowing } from "../model/facingDepth";
 import { withOwnWidthsPruned, withWidthsPruned } from "../model/widths";
@@ -265,6 +266,11 @@ export type Action =
   | { type: "goTo"; route: Route; rebuild?: boolean }
   | { type: "restored" }
   | { type: "clickRegion"; id: number; add?: boolean }
+  /**
+   * The shapes in a box dragged over the drawing while shapes are picked: they join the selection, or go into the step open. None is
+   * taken out; those that cannot go in are said. See `boxIntoSelection` and `boxIntoStep`.
+   */
+  | { type: "boxShapes"; ids: number[] }
   /**
    * A click on one level of a part's outline `shape`, outside the drawing's editing. With no step open the selection becomes that
    * level; `add` (Shift) adds it, `take` (Ctrl) takes it out. With a Pocket open it goes into the step, or out when it is in;
@@ -605,6 +611,8 @@ function step(state: AppState, action: Action): AppState {
       return { ...state, restore: null };
     case "clickRegion":
       return clickRegion(state, action.id, action.add ?? false);
+    case "boxShapes":
+      return boxShapes(state, action.ids);
     case "clickPart":
       return clickPart(state, action.id, action.add ?? false);
     case "clickLevel":
@@ -948,6 +956,20 @@ function clickRegion(state: AppState, id: number, add: boolean): AppState {
     ? state.selection.filter((r) => r !== id)
     : [...state.selection, id];
   return { ...state, selection };
+}
+
+/** The shapes in a box dragged while shapes are picked: see the action `boxShapes`. Not while the drawing is edited, which has a box of its own. */
+function boxShapes(state: AppState, ids: number[]): AppState {
+  const design = state.project.design;
+  if (state.arranging || !design) return state;
+  const say = (next: AppState, left: string | null): AppState => (left === null ? next : { ...next, notice: { kind: "info", text: left } });
+  const active = state.project.steps.find((j) => j.id === state.activeStepId);
+  if (active) {
+    const { step, left } = boxIntoStep(active, design, ids, regionOwners(state.project.steps));
+    return say(intoStep(state, active, { step }), left);
+  }
+  const { picked, left } = boxIntoSelection({ ids: state.selection, levels: state.selectedLevels }, design, ids);
+  return say({ ...state, selection: [...picked.ids], selectedLevels: picked.levels }, left);
 }
 
 /** Whether shape `id` is hidden as the page stands (`shapeHidden`): a part's plain edge, with no chamfer open. */

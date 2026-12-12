@@ -701,7 +701,7 @@ function OpEditor({ step }: { step: Step }) {
           <p className={`status-line${step.regionIds.length === 0 && inlay.type !== "facing" ? " warn" : ""}`}>
             {inlay.type === "facing" && step.regionIds.length === 0
               ? "No shapes: the whole stock is faced. Click shapes in the drawing to face over them only."
-              : `${step.regionIds.length === 0 ? "No shapes yet." : `${shapes}.`} Click shapes in the drawing to add or remove them.`}
+              : `${step.regionIds.length === 0 ? "No shapes yet." : `${shapes}.`} Click shapes in the drawing to add or remove them; Shift-drag adds all in a box.`}
             <OnHiddenLayers ids={step.regionIds} />
           </p>
         </section>
@@ -1657,7 +1657,7 @@ function StepEditor({ step }: { step: InlayStep }) {
           </label>
           <SuppressedNote step={step} />
           <p className={`status-line${step.regionIds.length === 0 ? " warn" : ""}`}>
-            {step.regionIds.length === 0 ? "No shapes yet." : `${shapes}.`} Click shapes in the drawing to add or remove them.
+            {step.regionIds.length === 0 ? "No shapes yet." : `${shapes}.`} Click shapes in the drawing to add or remove them; Shift-drag adds all in a box.
             <OnHiddenLayers ids={step.regionIds} />
           </p>
         </section>

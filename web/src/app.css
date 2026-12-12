@@ -2312,11 +2312,18 @@ button.pf-open:hover {
 }
 .canvas {
   touch-action: none;
+  /* A box or a shape is dragged over the labels: they are not text to select. */
+  user-select: none;
 }
 .canvas.zoomed {
   cursor: grab;
 }
 .canvas.arranging {
+  cursor: crosshair;
+}
+.canvas.boxing,
+.canvas.boxing .region,
+.canvas.boxing .line-hits path {
   cursor: crosshair;
 }
 .canvas-zoom {

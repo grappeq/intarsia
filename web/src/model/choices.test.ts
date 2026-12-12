@@ -13,11 +13,11 @@ describe("after a part is in: what the choices say", () => {
   it("says where a part is: click the part's shapes, and what each operation takes", () => {
     const design = drawing([region(1, true)], true);
     expect(hasPart(design)).toBe(true);
-    expect(newJobHint(design, [])).toBe("Click the part where it is to be cut: a level for a Pocket, double-click for the whole part, the outside for a Contour, round holes for Drilling. Shift adds, Ctrl takes away.");
+    expect(newJobHint(design, [])).toBe("Click the part where it is to be cut: a level for a Pocket, double-click for the whole part, the outside for a Contour, round holes for Drilling. Shift adds, Ctrl takes away. Shift-drag in the drawing picks all in a box.");
   });
 
   it("says as before where there is no part, and what is selected once something is", () => {
-    expect(newJobHint(drawing([region(1)]), [])).toBe("Click shapes in the drawing, then choose what to make from them. A shape that has an inlay opens it; Shift-click selects it instead, for an operation.");
+    expect(newJobHint(drawing([region(1)]), [])).toBe("Click shapes in the drawing, then choose what to make from them. A shape that has an inlay opens it; Shift-click selects it instead, for an operation. Shift-drag picks all in a box.");
     expect(newJobHint(drawing([region(1)], true), [1])).toBe("1 shape selected. Choose what to make from it:");
     expect(newJobHint(drawing([region(1), region(2)]), [1, 2])).toBe("2 shapes selected. Choose what to make from them:");
   });
