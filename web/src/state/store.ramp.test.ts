@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 
 import type { Project, Step, ToolLists } from "../core/types";
-import { DEFAULT_SETUP, SETUP_LIMITS, newProject, newStep, readSetup } from "./model";
+import { DEFAULT_SETUP, SETUP_LIMITS, newProject, newStep, readSetup, mergeSetup, sameSetup, withSetupChange } from "./model";
 import { initial, reducer, type AppState } from "./store";
 
 const brassInlay: Step = { ...newStep("flat", [1], [], DEFAULT_SETUP), material: "brass" };
@@ -86,5 +86,33 @@ describe("the stored defaults", () => {
   it("keep the flag out of the numeric limits", () => {
     expect(Object.keys(SETUP_LIMITS)).not.toContain("rampByMaterial");
     expect(Object.keys(SETUP_LIMITS)).toContain("rampAngle");
+  });
+});
+
+describe("the helix in a setup", () => {
+  it("reads as off from a setup saved before, and from anything that is not true", () => {
+    expect(readSetup(JSON.stringify({ rampAngle: 3 })).helix).toBeUndefined();
+    expect("helix" in readSetup(JSON.stringify({ helix: false }))).toBe(false);
+    expect("helix" in readSetup(JSON.stringify({ helix: "yes" }))).toBe(false);
+    expect(readSetup(JSON.stringify({ helix: true })).helix).toBe(true);
+    expect(JSON.stringify(readSetup(JSON.stringify(DEFAULT_SETUP)))).toBe(JSON.stringify(DEFAULT_SETUP));
+  });
+
+  it("is kept out of what is written when off, and sameSetup counts missing as off", () => {
+    const on = mergeSetup(DEFAULT_SETUP, { helix: true });
+    expect(on.helix).toBe(true);
+    expect(sameSetup(on, DEFAULT_SETUP)).toBe(false);
+    const off = mergeSetup(on, { helix: false });
+    expect("helix" in off).toBe(false);
+    expect(JSON.stringify(off)).toBe(JSON.stringify(DEFAULT_SETUP));
+    expect(sameSetup({ ...DEFAULT_SETUP, helix: false }, DEFAULT_SETUP)).toBe(true);
+    expect(JSON.parse(JSON.stringify(readSetup(JSON.stringify(on))))).toEqual(on);
+  });
+
+  it("is not a numeric setting", () => {
+    expect(Object.keys(SETUP_LIMITS)).not.toContain("helix");
+    expect(() => withSetupChange(DEFAULT_SETUP, { helix: 1 })).toThrow(/true or false/);
+    expect(withSetupChange(DEFAULT_SETUP, { helix: true }).helix).toBe(true);
+    expect("helix" in withSetupChange({ ...DEFAULT_SETUP, helix: true }, { helix: false })).toBe(false);
   });
 });

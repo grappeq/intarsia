@@ -9,6 +9,7 @@ const LABELS: Record<string, string> = {
   plungeClearance: "Plunge from",
   rampAngle: "Ramp angle",
   rampByMaterial: "Ramp angle by material",
+  helix: "Helix where there is room",
   finishAllowance: "Left for a finishing pass",
   tabWidth: "Tab width",
   tabSpacing: "Tab spacing",
@@ -37,7 +38,8 @@ export function setupDifferences(before: Setup, after: Setup): SetupDifference[]
 /** Only the settings named, out of a setup: what a command answers as `before` and `after`. */
 export function settingsOf(setup: Setup, keys: readonly string[]): Record<string, unknown> {
   const all = setup as unknown as Record<string, unknown>;
-  return Object.fromEntries(keys.map((key) => [key, all[key]]));
+  // `helix` is left out of a setup while it is off: answered as false, so that a change of it has both its sides.
+  return Object.fromEntries(keys.map((key) => [key, key === "helix" ? all[key] === true : all[key]]));
 }
 
 function shown(value: unknown, unit: string): string {
@@ -47,9 +49,14 @@ function shown(value: unknown, unit: string): string {
   return unit.startsWith("degrees") ? `${value}°` : unit ? `${value} ${unit}` : `${value}`;
 }
 
+/** A switch a setup leaves out while it is off, as `helix` is, is off: told by the other side being on or off. */
+function switched(value: unknown, other: unknown): unknown {
+  return value === undefined && typeof other === "boolean" ? false : value;
+}
+
 /** The lines the user reads before allowing a change: one for each setting, by its name on the page, from what it is to what it would be. */
 export function differencesSaid(differences: readonly SetupDifference[], unitOf: (key: string) => string): string {
   return differences
-    .map(({ key, from, to }) => `${LABELS[key] ?? key}: ${shown(from, unitOf(key))} → ${shown(to, unitOf(key))}`)
+    .map(({ key, from, to }) => `${LABELS[key] ?? key}: ${shown(switched(from, to), unitOf(key))} → ${shown(switched(to, from), unitOf(key))}`)
     .join("\n");
 }

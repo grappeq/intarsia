@@ -106,7 +106,7 @@ has, it offers the list it was shipped with: the page's commands of the same ver
 | `tool_row_set` | A cutting row's numbers changed, once the user allows it |
 | `materials_list` | The materials with their ramp angles, the user's own or the built-in ones, and which ones the open project cuts |
 | `material_ramp_set` | The ramp angles of several materials set, or taken away (a built-in material then has its built-in angle again), once the user allows it |
-| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle and whether it goes by material, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
+| `step_settings` | The settings of each type of step, with their defaults and what they mean, and the setup every step has (tabs, ramp angle, whether it goes by material and whether it goes down round a helix, finishing allowance, heights) with its limits, and how a contour's or flat inlay's tabs are set: evenly, kept off edges kept free, or only those placed by hand |
 | `defaults_get` | The toolpath defaults a new step starts with, the app's own, and the project's setup with the steps of old files that are cut with it, to read |
 | `defaults_set` | The toolpath defaults changed, or put back to the app's own, once the user allows it |
 | `project_setup_set` | The project's setup changed: what steps with no setup of their own are cut with |

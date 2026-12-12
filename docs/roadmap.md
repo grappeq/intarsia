@@ -35,6 +35,10 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **The ring round a part, in brass.** An agent saw it shallower at a plate's ends than
   along its sides, which the reading of the code does not bear out. Cut it again on that
   part before the ring's depth, under "To build", is taken up.
+- **A helix into a pocket.** With the setup's helix on, an end mill goes down round
+  arcs with Z, about two to a turn. To watch for: that the machine runs them at an even
+  speed and depth, as the firmware's source says it does, and how chips clear from the
+  hole a helix opens in brass.
 - **The brass job with "Only what is left".** A 1 mm tool over the whole part took 468
   minutes. The small case of it went from 9.99 minutes to 0.83; the job's own time has
   not been measured, as its file is not in the repository.
@@ -107,8 +111,6 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 
 - **A spring pass**, for contours and chamfers: the last pass run again at a feed of its
   own. Today it is a second step with its stepdown changed so that it cuts nothing new.
-- **A helix into pockets and holes.** The tool ramps in along a line, at an angle each
-  material may have of its own; there is no helix.
 - **A depth for the ring round a part.** A pocket on a part's outline with a margin takes
   the ring's depth from the part's open levels: there is no setting for it, and the build
   does not say its floor. To do: a depth, fixed or right through, and the floor in the

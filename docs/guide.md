@@ -771,6 +771,16 @@ defaults" returns to them. The app's own values are in brackets.
   project. A project made before the built-in angles keeps cutting as it did: a material with
   no angle of yours ramps at the number above there.
   Off, every file ramps at the number above.
+- **Helix where there is room** (off): an end mill that goes down into an area it clears,
+  a pocket, an inlay's pocket, the clearing round a plug or insert, goes down round a circle
+  instead of along a line, at the ramp angle, and the first ring of the clearing starts where
+  the circle ends. The circle is nine tenths of the tool's width, smaller where room is short,
+  down to half of it, and never outside the area; where there is less room than that, or it
+  would take more than 100 turns, the tool does what it does without the helix there,
+  and the file's notes say in how many places. Contours and cut-outs, which ramp along their own
+  outline, the finishing pass along the walls, V-bits, chamfers and drillings are not affected.
+  With a ramp angle of 0 the tool plunges, helix or not. A step has a setup of its own, so
+  ticking this in the Toolpath defaults changes new steps only, not those already there.
 - **Left for a finishing pass** (0.1 mm): end mills clear a flat pocket, and cut an insert
   or a contour out, this far short of the walls. The smallest end mill then goes along
   every wall and takes the rest off, so that the walls are cut by one tool and show no step
@@ -1641,8 +1651,6 @@ entry afterwards, its minutes among what it can change; where a run came from st
 ## What the app does not do
 
 - It does not read text that is not outlines.
-- It does not write a curve that changes height, such as a ramp along an arc, as an arc:
-  only level curves are.
 - It checks every cut against the length of the tool's cutting edges, so nothing above
   them ever goes below the stock's surface. It does not check the tool holder against
   clamps, or the machine's Z travel.

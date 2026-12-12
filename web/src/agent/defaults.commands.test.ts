@@ -106,6 +106,36 @@ describe("defaults_set", () => {
     expect(text).not.toMatch(/Travel height/);
   });
 
+  it("says the helix, which a setup leaves out while it is off, by its name on the page and as off and on", async () => {
+    const host = app();
+    const ask = allow(true);
+    // Off asked of what is off is no change, and nothing is asked.
+    expect(await runCommand("defaults_set", { setup: { helix: false } }, host)).toMatchObject({ unchanged: true });
+    expect(ask).not.toHaveBeenCalled();
+    await runCommand("defaults_set", { setup: { helix: true } }, host);
+    expect(ask.mock.calls[0][0]).toContain("Helix where there is room: off → on");
+    expect(host.now().defaults.helix).toBe(true);
+    await runCommand("defaults_set", { setup: { helix: false } }, host);
+    expect(ask.mock.calls[1][0]).toContain("Helix where there is room: on → off");
+    expect("helix" in host.now().defaults).toBe(false);
+  });
+
+  it("answers both sides of a change of the helix, and the project's setup takes it without asking", async () => {
+    const host = app();
+    const ask = allow(true);
+    expect(await runCommand("defaults_set", { setup: { helix: true }, dryRun: true }, host)).toMatchObject({ before: { helix: false }, after: { helix: true } });
+    expect(await runCommand("defaults_set", { setup: { helix: true } }, host)).toMatchObject({ before: { helix: false }, after: { helix: true } });
+    expect(((await runCommand("defaults_get", {}, host)) as { own: string[] }).own).toEqual(["helix"]);
+    ask.mockClear();
+    // null makes the project's setup the user's defaults, which have the helix on now.
+    expect(await runCommand("project_setup_set", { setup: null }, host)).toMatchObject({ before: { helix: false }, after: { helix: true } });
+    expect(host.now().project.setup.helix).toBe(true);
+    expect(await runCommand("project_setup_set", { setup: { helix: true } }, host)).toMatchObject({ unchanged: true });
+    expect(await runCommand("project_setup_set", { setup: { helix: false } }, host)).toMatchObject({ before: { helix: true }, after: { helix: false } });
+    expect("helix" in host.now().project.setup).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it("changes nothing when the user does not allow it", async () => {
     const host = app();
     allow(false);
