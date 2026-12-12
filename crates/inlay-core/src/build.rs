@@ -5867,6 +5867,11 @@ fn down_to_the_part_plan<'m>(
     Ok((down, bands, warnings))
 }
 
+/// The most levels one tool goes down in to clear down to one part: 50 mm
+/// of stock at a stepdown of 0.1 mm. More is a stepdown mistyped, and would
+/// take minutes to work out before a line of the file is written.
+const MOST_LEVELS: usize = 500;
+
 /// How far inside what is cleared the tool may stand and still count as
 /// over it, mm: what drawing round arcs leaves between two outlines of
 /// one place.
@@ -5891,7 +5896,7 @@ fn start_over(
 ) -> f64 {
     let over = offset(to, radius - STANDS_WITHIN);
     if over.is_empty() {
-        return above.last().copied().unwrap_or(first);
+        return first;
     }
     let Some(within) = extent(&over) else {
         return first;
@@ -6039,9 +6044,16 @@ fn down_to_the_part(
         .map(|(_, cutting)| down.iter().map(|part| part.levels.depths(cutting.stepdown)).collect())
         .collect();
     for ((tool, cutting), its) in end_mills.iter().zip(&depths) {
+        let most = its.iter().map(Vec::len).max().unwrap_or(0);
         if its.iter().all(Vec::is_empty) {
             ctx.errors.push(format!(
                 "\"{}\" is set to a stepdown of {} mm, which gives no levels to clear down to the part.",
+                tool.name,
+                num(cutting.stepdown)
+            ));
+        } else if most > MOST_LEVELS {
+            ctx.errors.push(format!(
+                "\"{}\" would go down in {most} levels at a stepdown of {} mm: at most {MOST_LEVELS} are made. Give it a larger stepdown.",
                 tool.name,
                 num(cutting.stepdown)
             ));
@@ -23343,14 +23355,22 @@ pub(crate) mod tests {
             build_combined(&p, &["m-to-model".to_string()]).unwrap_err(),
             vec![format!("Down to the part: {}", missing[0])]
         );
-        // Handed over for another placing of the part, it is not the part.
-        let placed = p.design.as_ref().unwrap().models[0].clone();
+        // Handed over for another placing of the part, it is not the part,
+        // and the build says how it differs.
+        let mut q = p.clone();
+        bracket_standing(&mut q);
+        let placed = q.design.as_ref().unwrap().models[0].clone();
         let elsewhere = crate::project::PlacedModel { at: [placed.at[0] + 3.0, placed.at[1]], ..placed.clone() };
         let stale = Parts::none().with(
             placed.id,
             std::rc::Rc::new(crate::parts::placed(&crate::model::fixtures::plate_with_pocket(), &elsewhere)),
         );
-        assert_eq!(build_given(&p, "m-to-model", Part::Pocket, None, None, &stale).unwrap_err(), missing);
+        let said = build_given(&q, "m-to-model", Part::Pocket, None, None, &stale).unwrap_err();
+        assert_eq!(said.len(), 1);
+        assert!(
+            said[0].starts_with("\"bracket.step\" does not match its place in the project: its lowest corner is at ") && said[0].ends_with(" in the project. Place it again."),
+            "{said:?}"
+        );
         // Its shapes are worked out all the same.
         assert!(crate::heights::shape_cuts(&p, &p.steps[p.steps.len() - 1]).is_ok());
         // What keeps it from being cut is said first.
@@ -23902,6 +23922,12 @@ pub(crate) mod tests {
             assert_eq!(start_over(&to, 3.0, &above, &own, &[(3.0, &right[..])], 0.5), 3.0);
             // At its first level, from the start.
             assert_eq!(start_over(&to, 3.0, &[], &[], &none, 0.5), 0.5);
+            // Where it stands over nothing worth the name, from the start,
+            // whatever it swept above.
+            let speck = square(10.0, 10.0, 10.01, 10.01);
+            let own = vec![(1.0, &wide[..]), (2.0, &wide[..]), (3.0, &wide[..])];
+            assert_eq!(start_over(&speck, 0.01, &above, &own, &none, 0.5), 0.5);
+            assert_eq!(start_over(&[], 3.0, &above, &own, &none, 0.5), 0.5);
         }
 
         /// A shape of the pocket that is no part's outline, or of a part no
@@ -24170,6 +24196,125 @@ pub(crate) mod tests {
                 *rest = true;
             }
             assert_eq!(build_given(&p, "p", Part::Pocket, None, None, &at).unwrap_err(), [REST_DOWN_TO_THE_PART]);
+            // A part whose size in the project has gone stale is said not to
+            // match, and how: bringing its file again would not help.
+            let (mut p, at) = down(&plate_with_pocket(), 12.0, &["t-six"], to(0.0));
+            p.design.as_mut().unwrap().models[0].size = [30.0, 40.0, 10.0];
+            assert_eq!(
+                build_given(&p, "p", Part::Pocket, None, None, &at).unwrap_err(),
+                ["\"part.step\" does not match its place in the project: it is 40 by 30 by 10 mm here and 30 by 40 by 10 mm in the project. Place it again."]
+            );
+        }
+
+        /// A tool whose stepdown would make more levels than are made is
+        /// refused at once, in words that name it: if this fails, a mistyped
+        /// stepdown looks like a hang.
+        #[test]
+        fn a_tool_with_too_many_levels_is_refused_at_once() {
+            use crate::model::fixtures::plate_with_pocket;
+            let part = plate_with_pocket();
+            let (p, at) = down(&part, 12.0, &["t-six"], to(0.0));
+            let with_stepdown = |stepdown: f64| {
+                let mut q = p.clone();
+                for c in &mut q.tools.iter_mut().find(|t| t.id == "t-six").unwrap().cutting {
+                    c.stepdown = stepdown;
+                }
+                q
+            };
+            let model = crate::parts::placed(&part, &p.design.as_ref().unwrap().models[0]);
+            let levels = crate::levels::Levels::new(
+                &model,
+                crate::levels::Clearing { thickness: 12.0, allowance: 0.0, start: 0.0, deepest: None, margin: 6.0, skin: Setup::of(&p, &p.steps[0]).tab_thickness },
+            );
+            let deepest = *levels.depths(1.0).last().unwrap();
+            let at_most = (1..2000).map(|k| deepest / k as f64).find(|&s| levels.depths(s).len() == MOST_LEVELS).unwrap();
+            let past = (1..2000).map(|k| deepest / k as f64).find(|&s| levels.depths(s).len() == MOST_LEVELS + 1).unwrap();
+            let built = build_given(&with_stepdown(at_most), "p", Part::Pocket, None, None, &at).unwrap();
+            assert!(note_of_built(&built).contains(&format!("{MOST_LEVELS} levels")), "{:?}", built.notes);
+            for (stepdown, count) in [(past, MOST_LEVELS + 1), (0.001, levels.depths(0.001).len())] {
+                let started = std::time::Instant::now();
+                let refused = build_given(&with_stepdown(stepdown), "p", Part::Pocket, None, None, &at).unwrap_err();
+                assert!(started.elapsed().as_secs_f64() < 2.0, "{:?}", started.elapsed());
+                assert_eq!(
+                    refused,
+                    [format!(
+                        "\"Ø6 end mill\" would go down in {count} levels at a stepdown of {} mm: at most 500 are made. Give it a larger stepdown.",
+                        num(stepdown)
+                    )]
+                );
+            }
+        }
+
+        fn note_of_built(built: &Built) -> &str {
+            built.notes.iter().find(|n| n.starts_with("Cleared down to the part in")).unwrap()
+        }
+
+        /// The row and the build agree on the last level over a lifted part
+        /// whose surface runs down to its bottom, at a tab thickness of 0
+        /// and of a hundredth: if this fails, a later step starts on a floor
+        /// the pocket stopped above, or the row says a depth it never cuts.
+        #[test]
+        fn the_row_and_the_build_agree_on_the_last_level_with_thin_tabs() {
+            use crate::geom::fixtures::rect;
+            use crate::model::fixtures::{band, cap, plate_below};
+            // A plate 40 by 30 by 10 with a pocket whose floor is 0.005 over
+            // the plate's bottom, lifted 1.5 off the stock's.
+            let plate = rect(0.0, 0.0, 40.0, 30.0);
+            let pocket = rect(10.0, 8.0, 30.0, 22.0);
+            let mut part = plate_below(&plate);
+            for [x0, y0, x1, y1] in [[0.0, 0.0, 40.0, 8.0], [0.0, 22.0, 40.0, 30.0], [0.0, 8.0, 10.0, 22.0], [30.0, 8.0, 40.0, 22.0]] {
+                part.extend(cap(&rect(x0, y0, x1, y1), 10.0));
+            }
+            part.extend(band(&pocket, 10.0, &pocket, 0.005));
+            part.extend(cap(&pocket, 0.005));
+            for tabs in [0.0, 0.01, 1.0] {
+                let lifted = crate::project::PlacedModel { lift: 1.5, ..placing(0.0, [15.0, 15.0]) };
+                let (mut p, at) = down_placed(&part, lifted, 12.0, &["t-six"], to(0.0));
+                p.setup.tab_thickness = tabs;
+                p.steps[0].setup = None;
+                let row = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap()[0].depth.unwrap();
+                let built = build_given(&p, "p", Part::Pocket, None, None, &at).unwrap();
+                let lowest = built.gcode.lines().filter_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix('Z')?.parse::<f64>().ok())).fold(0.0, f64::min);
+                assert!((row + lowest).abs() < 0.002, "tabs {tabs}: the row says {row}, the build cuts to {}", -lowest);
+                // Down to the floor where the tabs are thinner than what is
+                // under it, else the tabs' thickness over the part's bottom.
+                let floor = 12.0 - (1.5 + 0.005f64).max(1.5 + tabs);
+                assert!((row - floor).abs() < 1e-6, "tabs {tabs}: {row}");
+            }
+        }
+
+        /// A part as large as the stock, its foot on the stock's edges: in
+        /// each corner the first tool leaves what its round end cannot
+        /// reach, and the smaller tool after it takes what it can of that.
+        #[test]
+        fn the_stocks_corners_are_cleared_as_far_as_the_tools_reach() {
+            use crate::model::fixtures::hill;
+            let part = hill(30.0, 24);
+            // What stands at the stock's full height in its lower left corner, mm².
+            let corner = |tools: &[&str]| {
+                let (mut p, at) = down_placed(&part, placing(0.0, [0.0, 0.0]), 12.0, tools, to(0.0));
+                let design = p.design.as_mut().unwrap();
+                (design.width, design.height) = (30.0, 30.0);
+                let alone = preview_given(&p, "p", Part::Pocket, &at).unwrap();
+                assert_eq!(alone.problems, [], "{tools:?}");
+                let map = &alone.map;
+                let reach = (5.0 / map.cell) as usize;
+                let mut standing = 0usize;
+                for iy in 0..reach.min(map.ny) {
+                    for ix in 0..reach.min(map.nx) {
+                        // Heights from the stock's top, 0 where nothing is cut.
+                        if map.z[iy * map.nx + ix] as f64 > -0.01 {
+                            standing += 1;
+                        }
+                    }
+                }
+                standing as f64 * map.cell * map.cell
+            };
+            let (six, both) = (corner(&["t-six"]), corner(&["t-six", "t-endmill"]));
+            let rounding = |r: f64| r * r * (1.0 - std::f64::consts::FRAC_PI_4);
+            eprintln!("corner: {six:.3} mm² after the 6 mm tool, {both:.3} after the 3.175 mm one");
+            assert!((six - rounding(3.0)).abs() < 0.3, "{six}");
+            assert!((both - rounding(3.175 / 2.0)).abs() < 0.2, "{both}");
         }
 
         /// The row's stand-in for the last level, worked out from the shapes

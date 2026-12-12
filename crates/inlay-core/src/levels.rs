@@ -131,10 +131,7 @@ pub fn depths(flat: &[f64], bottom: f64, clearing: &Clearing, stepdown: f64) -> 
     let stepdown = stepdown.max(LEAST_STEPDOWN);
     let allowance = clearing.allowance();
     let start = clearing.start;
-    let mut last = (bottom - allowance).min(clearing.thickness - clearing.skin().max(LEAST_LEFT));
-    if let Some(deepest) = clearing.deepest {
-        last = last.min(deepest);
-    }
+    let last = last_level(clearing, bottom);
     if !(start.is_finite() && last.is_finite() && last > start) {
         return Vec::new();
     }
@@ -162,6 +159,28 @@ pub fn depths(flat: &[f64], bottom: f64, clearing: &Clearing, stepdown: f64) -> 
         out.push(to);
     }
     out
+}
+
+/// The last level of a cut whose bottom is `bottom`, mm below the stock's
+/// top, as [`depths`] has it: the allowance above the bottom, never through
+/// the stock (no deeper than its thickness less the skin, nor, with no skin,
+/// within [`LEAST_LEFT`] of its bottom), and no deeper than the greatest
+/// depth.
+pub fn last_level(clearing: &Clearing, bottom: f64) -> f64 {
+    let mut last = (bottom - clearing.allowance()).min(clearing.thickness - clearing.skin().max(LEAST_LEFT));
+    if let Some(deepest) = clearing.deepest {
+        last = last.min(deepest);
+    }
+    last
+}
+
+/// The deepest the last level can lie over a part whose own bottom is
+/// `part_bottom` mm above the stock's bottom, whatever its surface: the
+/// bottom of the cut is never nearer the part's bottom than the skin
+/// ([`bottom`]), and then as [`last_level`]. What needs no triangles, as a
+/// step's row, goes by this.
+pub fn deepest_over(clearing: &Clearing, part_bottom: f64) -> f64 {
+    last_level(clearing, clearing.thickness - part_bottom - clearing.skin())
 }
 
 /// The bottom of the cut, mm below the stock's top: as deep as the part

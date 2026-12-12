@@ -1889,7 +1889,7 @@ slopes is counted apart, as now, and the words lose "cut to the part later".
 - After it: a project can say that a pocket clears down to the part, with its
   allowance, start and greatest depth; an older app refuses such a file; a build of
   such a step is refused until 5.4.
-- Changes: `project.rs` (`ToModel`, `PROJECT_FORMAT_VERSION = 19`, the migration,
+- Changes: `project.rs` (`ToModel`, `PROJECT_FORMAT_VERSION = 18`, the migration,
   validation, the fixture); `heights.rs` (the outline's row of such a pocket);
   `types.ts`; [formats.md](../formats.md).
 - Tests, `cargo test`: the round trip, an older file read as 18, 19 refused, each limit, `toModel`

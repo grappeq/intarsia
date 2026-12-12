@@ -902,13 +902,19 @@ fn outline_pocket(
 /// only the shapes, and is what the row shows and `built` records. It is
 /// `toModel.deepest` where that is given and shallower, else the floor of the
 /// lowest flat area the outline keeps; and never nearer the part's own
-/// bottom than the step's tab thickness, or two hundredths with no tabs,
-/// which holds the part where its surface runs down to it, as a dome's
-/// does; each less the allowance, as the levels have it. The last level is the same but for its floor, the lowest
+/// bottom than the step's tab thickness, which holds the part where its
+/// surface runs down to it, as a dome's does, nor through the stock
+/// ([`reached_down_to_the_part`]); each less the allowance, as the levels
+/// have it. The last level is the same but for its floor, the lowest
 /// surface seen from above, which no flat area lies below: so the stand-in
 /// is never deeper than the last level, by more than a hundredth where flat
 /// heights that close are one, and is shallower where the part goes on down
-/// below its lowest flat area on a slope.
+/// below its lowest flat area on a slope. One way it is deeper: where the
+/// surface runs down to the part's bottom, as a dome's does, the build finds
+/// that lowest surface where the area round its foot first counts, some
+/// tenths of a mm up, and stops there where the tabs are thinner (0.08 mm
+/// above the stand-in on a dome at the least tab thickness, 0.1). A floor is
+/// never so: its own area counts, and [`holds_the_floor`] is exact.
 fn down_to_the_part(
     project: &Project,
     step: &Step,
@@ -946,22 +952,27 @@ fn down_to_the_part(
 }
 
 /// The deepest a pocket down to the part may clear part `outline` to, mm
-/// below the stock's top, whatever the part's surface: `toModel.deepest`
-/// where that is given and shallower, and never nearer the part's own bottom
-/// than the step's tab thickness, or two hundredths with no tabs, less the
-/// allowance. The part's bottom is its outline's floor, lifted or not, and
-/// never under the stock's bottom, so this keeps the levels off that too.
-/// The stand-in row and [`holds_the_floor`] both go by it, as the levels do
-/// ([`crate::levels::depths`]).
+/// below the stock's top, whatever the part's surface, as the levels have
+/// it ([`crate::levels::deepest_over`]): `toModel.deepest` where that is
+/// given and shallower, never nearer the part's own bottom than the step's
+/// tab thickness, nor through the stock, less the allowance. The part's
+/// bottom is its outline's floor, lifted or not. The stand-in row and
+/// [`holds_the_floor`] both go by it.
 fn reached_down_to_the_part(
     project: &Project,
     step: &Step,
     outline: &Feature,
     to_model: &crate::project::ToModel,
 ) -> f64 {
-    let tabs = crate::project::Setup::of(project, step).tab_thickness.max(2.0 * crate::levels::SAME);
-    let held = project.base.thickness - outline.floor - tabs - to_model.allowance;
-    to_model.deepest.map_or(held, |deepest| deepest.min(held))
+    let clearing = crate::levels::Clearing {
+        thickness: project.base.thickness,
+        allowance: to_model.allowance,
+        start: to_model.start,
+        deepest: to_model.deepest,
+        margin: 0.0,
+        skin: crate::project::Setup::of(project, step).tab_thickness,
+    };
+    crate::levels::deepest_over(&clearing, outline.floor)
 }
 
 /// Whether a model's shape has its floor on its part's own bottom: that is

@@ -1171,6 +1171,7 @@ and the tick is not shown while it is chosen.
 The choice is for a pocket whose shapes are all a part's outlines.
 
 While the paths are made, the line says "Working out the paths: level 14 of 46", with a bar. Stop ends it.
+A bit whose stepdown would take it down to a part in more than 500 levels is refused: give it a larger stepdown.
 The simulation checks the bit's shank too: a shank that meets material is reported as a problem of the file.
 
 A shape inside another starts on that one's floor. Cut the one round it first, in the same

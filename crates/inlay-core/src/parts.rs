@@ -45,9 +45,17 @@ impl Parts {
     }
 
     /// What a build says of a part it needs that is not at hand: the reason
-    /// it was refused for where there is one, else [`not_at_hand`].
+    /// it was refused for where there is one; where a part was handed over
+    /// that does not match its placing ([`Parts::of`]), how it differs; else
+    /// [`not_at_hand`].
     pub fn why_not(&self, placed: &PlacedModel) -> String {
-        self.refused.get(&placed.id).cloned().unwrap_or_else(|| not_at_hand(placed))
+        if let Some(reason) = self.refused.get(&placed.id) {
+            return reason.clone();
+        }
+        match self.get(placed.id).and_then(|model| unlike(model, placed)) {
+            Some(unlike) => unlike,
+            None => not_at_hand(placed),
+        }
     }
 
     /// Puts `model`, the placed model `id` set in the stock, at hand, in
@@ -78,19 +86,60 @@ impl Parts {
     /// fill.
     pub(crate) fn of(&self, placed: &PlacedModel) -> Option<&Model> {
         let model = self.get(placed.id)?;
-        let (low, high) = extent(model.triangles())?;
-        let near = |a: f64, b: f64| (a - b).abs() <= PLACED_WITHIN;
-        let within = |a: f64, b: f64| a <= b + PLACED_WITHIN;
-        let [_, _, x1, y1] = placed.bounds();
-        let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
-        let sides = if square {
-            near(high[0], x1) && near(high[1], y1)
-        } else {
-            within(high[0], x1) && within(high[1], y1)
-        };
-        let lies = near(low[0], placed.at[0]) && near(low[1], placed.at[1]) && near(low[2], placed.lift);
-        (lies && sides && near(high[2] - low[2], placed.size[2])).then_some(model)
+        unlike(model, placed).is_none().then_some(model)
     }
+}
+
+/// How `model`, a part handed over, differs from where and how large the
+/// project has it, `placed`, in words: none where it matches, as
+/// [`Parts::of`] takes it.
+///
+/// The page hands over the part read from the file the placing's
+/// fingerprint names, of the body it names, and the project keeps the size
+/// the page read of it when it was placed. They differ where the size is
+/// stale, as in a file written by hand or by another app, or where the file
+/// is read otherwise than when it was placed. Placing the part again writes
+/// its size anew; bringing the file again changes nothing.
+fn unlike(model: &Model, placed: &PlacedModel) -> Option<String> {
+    let Some((low, high)) = extent(model.triangles()) else {
+        return Some(not_at_hand(placed));
+    };
+    let near = |a: f64, b: f64| (a - b).abs() <= PLACED_WITHIN;
+    let within = |a: f64, b: f64| a <= b + PLACED_WITHIN;
+    let [x0, y0, x1, y1] = placed.bounds();
+    let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
+    let here = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+    let there = [x1 - x0, y1 - y0, placed.size[2]];
+    let sides = if square {
+        near(here[0], there[0]) && near(here[1], there[1])
+    } else {
+        within(here[0], there[0]) && within(here[1], there[1])
+    };
+    let place = |v: [f64; 3]| v.iter().map(|&n| mm(n)).collect::<Vec<_>>();
+    if !(sides && near(here[2], there[2])) {
+        let (a, b) = (place(here), place(there));
+        return Some(format!(
+            "\"{}\" does not match its place in the project: it is {} by {} by {} mm here and {} by {} by {} mm in the project. Place it again.",
+            placed.name, a[0], a[1], a[2], b[0], b[1], b[2]
+        ));
+    }
+    let lies = near(low[0], placed.at[0]) && near(low[1], placed.at[1]) && near(low[2], placed.lift);
+    if !lies {
+        let (a, b) = (place(low), place([placed.at[0], placed.at[1], placed.lift]));
+        return Some(format!(
+            "\"{}\" does not match its place in the project: its lowest corner is at {}, {}, {} mm here and at {}, {}, {} mm in the project. Place it again.",
+            placed.name, a[0], a[1], a[2], b[0], b[1], b[2]
+        ));
+    }
+    None
+}
+
+/// A length as a sentence says it: to a hundredth, without zeros that say
+/// nothing.
+fn mm(value: f64) -> String {
+    let text = format!("{:.2}", value + 0.0);
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".to_string() } else { text.to_string() }
 }
 
 /// The part of `triangles`, the file's own, set in the stock as `placed`
@@ -184,8 +233,8 @@ pub(crate) fn at_hand_key(project: &Project, step: &Step, parts: &Parts) -> Opti
         .iter()
         .map(|id| {
             let here = design.models.iter().find(|m| m.id == *id).and_then(|m| parts.of(m)).is_some();
-            let why = parts.refused.get(id).filter(|_| !here);
-            format!("{id}:{}", if here { "here".to_string() } else { format!("not here {}", why.map_or("", |w| w.as_str())) })
+            let why = design.models.iter().find(|m| m.id == *id).map(|m| parts.why_not(m)).filter(|_| !here);
+            format!("{id}:{}", if here { "here".to_string() } else { format!("not here {}", why.unwrap_or_default()) })
         })
         .collect();
     Some(format!("parts {}", said.join(",")))
@@ -258,6 +307,37 @@ mod tests {
         let parts = Parts::none().with(flat.id, Rc::new(placed(&triangles, &at_an_angle)));
         assert!(parts.of(&at_an_angle).is_some());
         assert!(parts.of(&flat).is_none());
+    }
+
+    /// A part whose placing has a size gone stale is refused with how it
+    /// differs and what mends it: if this fails, it is said to be not read
+    /// here, and bringing its file again never helps.
+    #[test]
+    fn a_part_unlike_its_placing_is_said_so() {
+        let triangles = crate::model::fixtures::plate_with_pocket();
+        let flat = sized(
+            &triangles,
+            &PlacedModel { up: Up::PlusZ, turn: 0.0, at: [5.0, 7.0], lift: 0.0, ..sample_with_to_model().design.unwrap().models[0].clone() },
+        );
+        let parts = Parts::none().with(flat.id, Rc::new(placed(&triangles, &flat)));
+        assert_eq!(flat.size, [40.0, 30.0, 10.0]);
+        let stale = PlacedModel { size: [30.0, 40.0, 10.0], ..flat.clone() };
+        assert!(parts.of(&stale).is_none());
+        assert_eq!(
+            parts.why_not(&stale),
+            format!("\"{}\" does not match its place in the project: it is 40 by 30 by 10 mm here and 30 by 40 by 10 mm in the project. Place it again.", flat.name)
+        );
+        let lower = PlacedModel { size: [40.0, 30.0, 12.5], ..flat.clone() };
+        assert!(parts.why_not(&lower).contains("it is 40 by 30 by 10 mm here and 40 by 30 by 12.5 mm in the project"));
+        let moved = PlacedModel { at: [6.0, 7.0], ..flat.clone() };
+        assert!(parts.why_not(&moved).contains("its lowest corner is at 5, 7, 0 mm here and at 6, 7, 0 mm in the project. Place it again."));
+        // Matching, nothing is said; not handed over, it is not read here.
+        assert!(parts.of(&flat).is_some());
+        assert_eq!(Parts::none().why_not(&stale), not_at_hand(&stale));
+        // A reason it was refused for comes first.
+        let mut refused = parts.clone();
+        refused.refuse(flat.id, "Too many.".into());
+        assert_eq!(refused.why_not(&stale), "Too many.");
     }
 
     #[test]
