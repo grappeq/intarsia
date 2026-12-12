@@ -1325,6 +1325,11 @@ fn length_between(ring: &[Point], from: f64, to: f64) -> f64 {
         .map_or(0.0, |line| line.windows(2).map(|w| distance(w[0], w[1])).sum())
 }
 
+/// How long a chord the way into a stretch at an end is read along, mm:
+/// longer than any sliver a ring's thinning or a place a hair past a
+/// corner leaves, short beside a bevel.
+const LEAST_CHORD: f64 = 0.1;
+
 /// An edge along part of a rim, as a stretch of its ring seen from above:
 /// what the build, the check against the part and the matching of shapes
 /// ask of where its band lies. Its points run from one end of the stretch
@@ -1351,22 +1356,38 @@ impl Stretch {
             .fold(f64::INFINITY, f64::min)
     }
 
-    /// Whether a point lies past an end of the stretch: nearest that end of
-    /// all the stretch, and on the far side of the line square to the
-    /// stretch there.
-    pub fn past_an_end(&self, p: Point) -> bool {
-        let n = self.points.len();
-        if n < 2 {
-            return true;
+    /// Each end of the stretch, with the way into the stretch from it, a
+    /// unit: along the chord to the point [`LEAST_CHORD`] along the stretch
+    /// (or half of it, where it is shorter), so that a sliver of a last
+    /// piece, an end a hair past a corner of the ring, does not turn it.
+    /// None where the stretch has no length.
+    pub fn ends(&self) -> Option<[(Point, [f64; 2]); 2]> {
+        let long: f64 = self.points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        if self.points.len() < 2 || long <= 0.0 {
+            return None;
         }
-        let d = self.distance(p);
-        let ends = [(self.points[0], self.points[1]), (self.points[n - 1], self.points[n - 2])];
-        ends.iter().any(|&(end, next)| {
-            let along = [next[0] - end[0], next[1] - end[1]];
+        let chord = LEAST_CHORD.min(long / 2.0);
+        let way = |points: &[Point]| -> Option<(Point, [f64; 2])> {
+            let end = points[0];
+            let to = point_along(points, chord);
+            let along = [to[0] - end[0], to[1] - end[1]];
             let l = along[0].hypot(along[1]);
-            l > 0.0
-                && distance(p, end) <= d + 1e-9
-                && ((p[0] - end[0]) * along[0] + (p[1] - end[1]) * along[1]) / l < -1e-9
+            (l > 0.0).then(|| (end, [along[0] / l, along[1] / l]))
+        };
+        let back: Vec<Point> = self.points.iter().rev().copied().collect();
+        Some([way(&self.points)?, way(&back)?])
+    }
+
+    /// Whether a point lies past an end of the stretch: nearest that end of
+    /// all the stretch, give or take a [`LEAST_CHORD`], and on the far side
+    /// of the line square to the stretch there ([`Stretch::ends`]).
+    pub fn past_an_end(&self, p: Point) -> bool {
+        let Some(ends) = self.ends() else {
+            return true;
+        };
+        let d = self.distance(p);
+        ends.iter().any(|&(end, along)| {
+            distance(p, end) <= d + LEAST_CHORD && (p[0] - end[0]) * along[0] + (p[1] - end[1]) * along[1] < -1e-9
         })
     }
 
@@ -1464,19 +1485,14 @@ impl Stretch {
             .collect();
         // Past neither end: what a round end of the stroke adds is cut off
         // by the line square to the stretch at that end.
+        let Some(ends) = self.ends() else {
+            return Vec::new();
+        };
         near.into_iter()
             .flat_map(|r| {
                 let mut kept = vec![r];
-                for (end, next) in [
-                    (self.points[0], self.points[1]),
-                    (self.points[self.points.len() - 1], self.points[self.points.len() - 2]),
-                ] {
-                    let along = [next[0] - end[0], next[1] - end[1]];
-                    let l = along[0].hypot(along[1]);
-                    if l <= 0.0 {
-                        continue;
-                    }
-                    let (u, v) = ([along[0] / l, along[1] / l], [-along[1] / l, along[0] / l]);
+                for (end, u) in ends {
+                    let v = [-u[1], u[0]];
                     let far = 2.0 * width + 1.0;
                     let at = |a: f64, b: f64| [end[0] + u[0] * a + v[0] * b, end[1] + u[1] * a + v[1] * b];
                     let behind = Region::new(vec![at(-far, -far), at(0.0, -far), at(0.0, far), at(-far, far)]);
@@ -2196,6 +2212,36 @@ mod tests {
     /// outside it for an inside one; and a place is past an end only beyond
     /// the line square to the stretch there. If this fails, the check
     /// against the part or the build takes the wrong cells as the bevel's.
+    /// A stretch whose last piece is a sliver, its end a hair past a corner
+    /// of the ring: its band and its ends are as they are without it. If
+    /// this fails, the sliver turns the line square to the stretch at that
+    /// end, and the band is cut short or comes out empty.
+    #[test]
+    fn a_sliver_at_an_end_of_a_stretch_does_not_turn_it() {
+        let block = Region::new(rect(5.0, 5.0, 45.0, 35.0));
+        let stretch = Stretch { points: vec![[5.0, 5.0], [45.0, 5.0], [45.0, 5.004]] };
+        let area = stretch.band(&block, Side::Outside, 1.5).iter().map(Region::area).sum::<f64>();
+        assert!((area - 60.0).abs() < 0.1, "{area}");
+        assert!(!stretch.past_an_end([44.9, 6.0]) && stretch.past_an_end([45.1, 4.0]));
+        let [_, (end, along)] = stretch.ends().unwrap();
+        assert!(distance(end, [45.0, 5.004]) < 1e-12 && along[0] < -0.99, "{along:?}");
+    }
+
+    /// A chamfer on an edge whose stretch is so short it has no band to
+    /// cut, as only a file changed by hand could hold: refused, saying so.
+    /// If this fails, the chamfer cuts the edge all the way round, or the
+    /// checks against the stock look at its whole ring.
+    #[test]
+    fn a_chamfer_on_an_edge_with_no_band_is_refused() {
+        let (mut project, shapes, built) = chamfered(&side_bevelled(&[(10.0, 30.0)], 1.5), 10.0, vee(90.0, 6.0));
+        assert!(built.is_ok(), "{built:?}");
+        let id = shapes.iter().find(|(_, f)| f.feature.edge.is_some_and(|e| e.along.is_some())).unwrap().0;
+        let region = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == id).unwrap();
+        region.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(crate::project::Along { from: 0.5, to: 0.5 + 1e-12 });
+        let errors = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_err();
+        assert_eq!(errors, vec![format!("Shape {id} has no band beside its stretch to cut, so it cannot be cut along it.")]);
+    }
+
     #[test]
     fn a_stretch_has_its_band_and_its_ends() {
         let block = Region::new(rect(5.0, 5.0, 45.0, 35.0));

@@ -769,7 +769,10 @@ fn along_on(ring: &Ring, ends: [Point; 3]) -> Option<crate::project::Along> {
     if ends.iter().any(|p| near(*p) > ON) {
         return None;
     }
-    let [a, m, b] = ends.map(|p| crate::edges::place_on(ring, p));
+    // An end a hair from a corner of the ring is at the corner: a place a
+    // hair past it would end the stretch in a sliver.
+    let cornered = |p: Point| ring.iter().copied().find(|q| crate::geom::distance(p, *q) <= ON / 2.0).unwrap_or(p);
+    let [a, m, b] = [cornered(ends[0]), ends[1], cornered(ends[2])].map(|p| crate::edges::place_on(ring, p));
     if a == b {
         return None;
     }
@@ -798,6 +801,19 @@ fn thinned(region: &Region) -> Region {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An end of a stretch found a hair past a corner of its ring is placed
+    /// at the corner. If this fails, the stretch ends in a sliver round the
+    /// corner, and its end is read the wrong way.
+    #[test]
+    fn an_end_a_hair_from_a_corner_is_at_the_corner() {
+        let ring: Ring = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]];
+        let along = along_on(&ring, [[10.0, 0.0], [25.0, 0.0], [40.0, 0.003]]).unwrap();
+        assert!((along.from - 0.25).abs() < 1e-12 && (along.to - 1.0).abs() < 1e-12, "{along:?}");
+        // Farther from it, where it is.
+        let along = along_on(&ring, [[10.0, 0.0], [25.0, 0.0], [40.0, 0.3]]).unwrap();
+        assert!((along.to - 1.01).abs() < 1e-12, "{along:?}");
+    }
     use crate::geom::fixtures::{circle, rect};
     use crate::model::fixtures::*;
     use crate::project::Up;

@@ -2022,12 +2022,17 @@ fn tied_shapes(
         }
         let lies: Vec<Region> = match (&stretch, feature.edge) {
             (Some(stretch), Some(edge)) => {
-                let band = union(&stretch.band(&region, edge.side, cut.width.unwrap_or(edge.width).max(edge.width)));
+                let band: Vec<Region> = union(&stretch.band(&region, edge.side, cut.width.unwrap_or(edge.width).max(edge.width)))
+                    .into_iter()
+                    .filter(|r| r.area() > SLIVER_AREA)
+                    .collect();
                 if band.is_empty() {
-                    vec![region.clone()]
-                } else {
-                    band
+                    return Err(vec![format!(
+                        "Shape {} has no band beside its stretch to cut, so it cannot be cut along it.",
+                        cut.shape
+                    )]);
                 }
+                band
             }
             _ => vec![region.clone()],
         };
@@ -2844,7 +2849,7 @@ fn left_in_corners(
         }
         if let Some(stretch) = stretch {
             let ends = [stretch.points[0], stretch.points[stretch.points.len() - 1]];
-            if stretch.distance(v) > 1e-6 || ends.iter().any(|e| distance(*e, v) < 1e-6) {
+            if stretch.distance(v) > 1e-6 || ends.iter().any(|e| distance(*e, v) < 0.1) {
                 continue;
             }
         }
@@ -3367,15 +3372,7 @@ fn chamfer_tied(
             // there, a hair past it: where the part past the end comes
             // nearest a bit beside the stretch, which rays out from its axis
             // may pass between.
-            let points = &stretch.points;
-            let ends: Vec<(Point, Point)> = [(points[0], points[1]), (points[points.len() - 1], points[points.len() - 2])]
-                .into_iter()
-                .filter_map(|(end, next)| {
-                    let d = [next[0] - end[0], next[1] - end[1]];
-                    let l = d[0].hypot(d[1]);
-                    (l > 0.0).then(|| (end, [d[0] / l, d[1] / l]))
-                })
-                .collect();
+            let ends: Vec<(Point, Point)> = stretch.ends().map(Vec::from).unwrap_or_default();
             // How near the axis of a bit at `q`, its tip at these depths, the
             // part past the ends stands higher than its surface, mm.
             let nearest_past = |q: Point, depths: &[f64]| -> Option<f64> {
