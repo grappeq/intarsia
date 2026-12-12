@@ -962,7 +962,88 @@ fn rim_filled(reading: &Reading, top: f64, bands: &[(f64, Vec<Region>)]) -> Rim 
             pieces.extend(band.iter().cloned());
         }
     }
-    Rim { filled: union(&pieces), level }
+    // Closed by a hair: the top's triangles and a bevel's band meet along
+    // lines a union may not quite join, leaving a slit along the bevel's top
+    // or the band a piece of its own, and the bevel's faces would look into
+    // the material. Then each point put back where the union had it.
+    let exact = union(&pieces);
+    let filled = joined(&exact);
+    Rim { filled, level }
+}
+
+/// How far apart the pieces of a rim may lie and still be one, mm: well
+/// within [`ON_THE_RIM`].
+const JOINED: f64 = 1e-3;
+
+/// `regions` closed by [`JOINED`], so that pieces a hair apart are one and a
+/// slit a hair wide is none, with each point of what is left at the point
+/// of `regions` it is within a few hairs of: the closing moves every point
+/// a little and rounds a corner into several. Rings cleaned of what that
+/// leaves by [`unslit`].
+fn joined(regions: &[Region]) -> Vec<Region> {
+    use std::collections::HashMap;
+    let reach = 4.0 * JOINED;
+    let cell = |p: Point| ((p[0] / reach).floor() as i64, (p[1] / reach).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
+    for p in regions.iter().flat_map(|r| r.rings().flat_map(|g| g.iter().copied())) {
+        grid.entry(cell(p)).or_default().push(p);
+    }
+    let back = |p: Point| -> Point {
+        let (i, j) = cell(p);
+        let mut best: Option<(f64, Point)> = None;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for q in grid.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let d = distance(p, *q);
+                    if d <= reach && best.map_or(true, |(b, _)| d < b) {
+                        best = Some((d, *q));
+                    }
+                }
+            }
+        }
+        best.map_or(p, |(_, q)| q)
+    };
+    crate::geom::offset::close(regions, JOINED)
+        .iter()
+        .filter_map(|r| {
+            unslit(&Region {
+                outer: r.outer.iter().map(|p| back(*p)).collect(),
+                holes: r.holes.iter().map(|h| h.iter().map(|p| back(*p)).collect()).collect(),
+            })
+        })
+        .collect()
+}
+
+/// A region with what a union or a closing leaves in its rings taken out:
+/// a point on the one before it, a run out along a line and back; a hole
+/// of no area is none. None where nothing is left.
+fn unslit(region: &Region) -> Option<Region> {
+    const SLIT: f64 = 1e-6;
+    let clean = |ring: &Ring| -> Option<Ring> {
+        let mut ring = ring.clone();
+        loop {
+            let n = ring.len();
+            if n < 3 {
+                return None;
+            }
+            let back = (0..n).find(|&i| {
+                let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+                let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+                let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+                // A point on its neighbour, or one the ring turns back at.
+                lu <= SLIT || lv <= SLIT || ((u[0] * v[1] - u[1] * v[0]).abs() <= SLIT * lu.max(lv) && u[0] * v[0] + u[1] * v[1] < 0.0)
+            });
+            match back {
+                Some(i) => {
+                    ring.remove(i);
+                }
+                None => break,
+            }
+        }
+        (crate::geom::ring_area(&ring).abs() > SLIT).then_some(ring)
+    };
+    let outer = clean(&region.outer)?;
+    Some(Region { outer, holes: region.holes.iter().filter_map(clean).collect() })
 }
 
 /// A part's rims at a height filled ([`rim_filled`]), and its level faces
@@ -1940,6 +2021,56 @@ mod tests {
         assert!((length(a[0]) - 20.0).abs() < 1e-6 && (length(b[0]) - 20.0).abs() < 1e-6);
     }
 
+    /// The same turned by any angle: one edge along the side, 20 mm long,
+    /// with no note. If this fails, at some angles the top face and the
+    /// bevel meet along a line their union leaves a slit in, and the bevel
+    /// is named as no even strip and cannot be cut.
+    #[test]
+    fn a_bevel_along_part_of_a_rim_is_found_at_any_turn() {
+        let made = side_bevelled(&[(10.0, 30.0)], 1.5);
+        for turn in [7.0, 13.0, 30.0, 45.0, 60.0, 77.0, 120.0, 200.0, 311.0, -30.0] {
+            let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "turned {turn}");
+            let edges = edges_of(&found.shapes);
+            assert_eq!(edges.len(), 1, "turned {turn}: {:?}", found.shapes);
+            let long: f64 = stretch_of(edges[0]).windows(2).map(|w| distance(w[0], w[1])).sum();
+            assert!((long - 20.0).abs() < 1e-3, "turned {turn}: {long}");
+        }
+    }
+
+    /// A ring that runs out along a line and back is that ring without the
+    /// run; a hole that is nothing but a line is none, and so is a region.
+    #[test]
+    fn a_slit_a_union_leaves_is_taken_out() {
+        let square: Ring = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let slit: Ring = vec![[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [5.0, 2.0], [5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let cleaned = unslit(&Region::new(slit)).unwrap();
+        assert_eq!(cleaned.outer, vec![[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]);
+        let line: Ring = vec![[0.0, 0.0], [5.0, 0.0], [2.0, 0.0]];
+        assert_eq!(unslit(&Region { outer: square.clone(), holes: vec![line.clone()] }).unwrap().holes, Vec::<Ring>::new());
+        assert_eq!(unslit(&Region::new(line)), None);
+    }
+
+    /// Two squares a ten-thousandth apart are one rectangle, its corners
+    /// where the squares had them; one with a slit a hair wide is one with
+    /// none. If this fails, a bevel's band and the top beside it are two
+    /// pieces of a rim, and the bevel is no edge.
+    #[test]
+    fn pieces_a_hair_apart_are_joined_with_their_corners_kept() {
+        let a = Region::new(rect(0.0, 0.0, 10.0, 10.0));
+        let b = Region::new(rect(10.0001, 0.0, 20.0, 10.0));
+        let joined = joined(&[a, b]);
+        assert_eq!(joined.len(), 1, "{joined:?}");
+        let ring = &joined[0].outer;
+        assert!((joined[0].area() - 200.0).abs() < 1e-2, "{}", joined[0].area());
+        // Every point on the rectangle's sides, its four corners among them.
+        let on_side = |p: &Point| p[0].abs() < 1e-9 || (p[0] - 20.0).abs() < 1e-9 || p[1].abs() < 1e-9 || (p[1] - 10.0).abs() < 1e-9;
+        assert!(ring.iter().all(on_side), "{ring:?}");
+        for q in [[0.0, 0.0], [0.0, 10.0], [20.0, 0.0], [20.0, 10.0]] {
+            assert!(ring.iter().any(|p| distance(*p, q) < 1e-9), "{ring:?}");
+        }
+    }
+
     /// Two bevels along one side, with the rim sharp between them: two
     /// shapes of one ring, each along its own stretch, with keys of their
     /// own. If this fails, the two are one shape cut all along the side, or
@@ -2442,9 +2573,14 @@ mod tests {
         thickness: f64,
         bit: crate::tools::Tool,
     ) -> Chamfered {
+        chamfered_turned(made, thickness, bit, 0.0)
+    }
+
+    /// [`chamfered`] with the part turned by `turn` degrees.
+    fn chamfered_turned(made: &Made, thickness: f64, bit: crate::tools::Tool, turn: f64) -> Chamfered {
         let placed = PlacedModel {
             id: 1,
-            ..placing(Up::PlusZ, 0.0, [10.0, 10.0], 0.0)
+            ..placing(Up::PlusZ, turn, [10.0, 10.0], 0.0)
         };
         let found = made.found(&placed);
         let mut project = crate::project::tests::sample_with_model_shapes();
@@ -2485,7 +2621,12 @@ mod tests {
     /// it leaves is off the model's. Seen on a grid of `step` over where it
     /// cut.
     fn carved(made: &Made, built: &crate::build::Built, bit: &crate::tools::Tool, thickness: f64, edges: &[&Found]) -> (f64, f64) {
-        let placed = placing(Up::PlusZ, 0.0, [10.0, 10.0], 0.0);
+        carved_turned(made, built, bit, thickness, edges, 0.0)
+    }
+
+    /// [`carved`] with the part turned by `turn` degrees.
+    fn carved_turned(made: &Made, built: &crate::build::Built, bit: &crate::tools::Tool, thickness: f64, edges: &[&Found], turn: f64) -> (f64, f64) {
+        let placed = placing(Up::PlusZ, turn, [10.0, 10.0], 0.0);
         let laid = placed.place(&made.triangles);
         let solid = crate::holes::Solid::new(&laid);
         // Where the axis is, every tenth of a millimetre along the moves.
@@ -2682,6 +2823,26 @@ mod tests {
         assert!(!built.warnings.iter().any(|w| w.contains("left at")), "{:?}", built.warnings);
         // Said as along part of the outline.
         assert!(built.before.iter().any(|b| b.contains(", along part of it,")), "{:?}", built.before);
+    }
+
+    /// The same bevel along the middle of a side with the part turned: the
+    /// chamfer is built, cuts it to the model without a gouge and says what
+    /// is left at its ends. If this fails, a turned part's bevel along part
+    /// of its rim is not found, or is cut past its ends.
+    #[test]
+    fn a_chamfer_along_part_of_a_rim_of_a_turned_part_cuts_its_bevel() {
+        let part = side_bevelled(&[(10.0, 30.0)], 1.5);
+        let bit = vee(90.0, 6.0);
+        for turn in [60.0, 311.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            assert_eq!(edges.len(), 1, "turned {turn}");
+            let (gouge, off) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.02, "turned {turn}: {gouge}");
+            assert!(off < 0.05, "turned {turn}: {off}");
+            assert!(built.warnings.iter().any(|w| w.contains("is left at its ends")), "turned {turn}: {:?}", built.warnings);
+        }
     }
 
     /// A bevel along the middle of one side, the rim sharp past both ends:
