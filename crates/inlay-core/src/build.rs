@@ -3403,10 +3403,16 @@ fn chamfer_tied(
                     continue;
                 };
                 let mut kept = Vec::new();
+                // The ends of the stretch, first and last, each with the end
+                // of a run nearer it: a run may go either way along it.
+                let (first, last) = (stretch.points[0], stretch.points[stretch.points.len() - 1]);
                 for run in runs.iter() {
                     let clean = |q: Point| nearest_past(q, depths).is_none();
+                    let (start, end) = (run[0], run[run.len() - 1]);
+                    let same_way = distance(start, first) + distance(end, last) <= distance(start, last) + distance(end, first);
                     match trimmed(run, clean) {
                         Some((run, [a, b])) => {
+                            let (a, b) = if same_way { (a, b) } else { (b, a) };
                             trims = [trims[0].max(a), trims[1].max(b)];
                             kept.push(run);
                         }

@@ -3181,6 +3181,35 @@ mod tests {
         }
     }
 
+    /// A bevel with air past one end and the rim sharp past the other, its
+    /// outline stored the other way round, as a hand-edited file or a
+    /// mirrored drawing could have it, its stretch the same: the file is
+    /// the same, the bit stopping short at the sharp end alone and the
+    /// warning of what is left there the same. If this fails, how far the
+    /// bit stops short at one end is taken for the other's.
+    #[test]
+    fn a_chamfer_along_part_of_a_rim_is_the_same_whichever_way_its_outline_goes() {
+        let bit = vee(90.0, 6.0);
+        let (mut project, shapes, built) = chamfered(&side_bevelled(&[(0.0, 25.0)], 1.5), 10.0, bit);
+        let built = built.unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(built.warnings.iter().any(|w| w.contains("is left at its end,")), "{:?}", built.warnings);
+        let id = shapes.iter().find(|(_, f)| shaped(f)).unwrap().0;
+        let region = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == id).unwrap();
+        let n = region.outer.len() as f64;
+        region.outer.reverse();
+        // A place p on the ring is n - 1 - p on the ring reversed, and the
+        // stretch goes forward from what was its end.
+        let edge = region.feature.as_mut().unwrap().edge.as_mut().unwrap();
+        let along = edge.along.unwrap();
+        let back = |p: f64| (n - 1.0 - p).rem_euclid(n);
+        edge.along = Some(crate::project::Along { from: back(along.to), to: back(along.from) });
+        let again = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(again.warnings, built.warnings);
+        let (lo, hi, deep) = fed(&built);
+        let (lo2, hi2, deep2) = fed(&again);
+        assert!((lo - lo2).abs() < 1e-6 && (hi - hi2).abs() < 1e-6 && (deep - deep2).abs() < 1e-6, "{lo} {hi} {deep} / {lo2} {hi2} {deep2}");
+    }
+
     /// A bevel along the middle of one side, the rim sharp past both ends:
     /// the bit stops short of each end, as far as it must so as not to cut
     /// the sharp rim, and the file says how much of the bevel is left there.
