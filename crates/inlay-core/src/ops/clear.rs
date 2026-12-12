@@ -2658,6 +2658,52 @@ mod tests {
         }
     }
 
+    /// However far down a helix goes, the file has it as arcs at the ramp's
+    /// slope, but for one or two pieces at its foot where the longest arcs
+    /// leave as few: those go down at the same slope.
+    #[test]
+    fn a_helix_is_written_as_arcs_however_far_down_it_goes() {
+        let allowed = vec![Region::new(rect(0.0, 0.0, 30.0, 20.0))];
+        for (k, ramp) in [(0, 0.0875), (1, 0.05), (2, 0.3)] {
+            for i in 1..60 {
+                let drop = i as f64 * 0.047;
+                let p = ClearParams { ramp, ..helix_params() };
+                let mut path = PathBuilder::new(5.0);
+                path.start_tool(1, 12000);
+                go_down(&mut path, &allowed, &[[20.0, 10.0], [10.0, 10.0]], -1.0, -1.0 - drop, &p);
+                assert_eq!(path.helices().fitted, 1);
+                let moves = path.finish();
+                let fitted = crate::toolpath::fit_arcs(&moves, crate::toolpath::ARC_FIT_TOLERANCE);
+                let mut at: Option<[f64; 3]> = None;
+                let mut straight = 0;
+                for m in &fitted {
+                    if let (Some(a), Move::Feed { to, .. }) = (at, m) {
+                        let across = distance([a[0], a[1]], [to[0], to[1]]);
+                        if a[2] - to[2] > 1e-9 && across > 1e-9 {
+                            straight += 1;
+                            assert!(
+                                (a[2] - to[2]) / across <= ramp * 1.001,
+                                "slope {k}, {drop} mm down: steeper to {to:?}"
+                            );
+                        }
+                    }
+                    if let Move::Feed { to, .. } | Move::Rapid { to } | Move::Arc { to, .. } = m {
+                        at = Some(*to);
+                    }
+                }
+                assert!(straight <= 2, "slope {k}, {drop} mm down: {straight} straight cuts");
+                let arcs = helical_arcs(&moves);
+                assert!(!arcs.is_empty(), "slope {k}, {drop} mm down");
+                let dropped: f64 = arcs.iter().map(|a| a.0).sum();
+                // All but those pieces, under 0.2 mm long round a circle 1.8 mm round.
+                assert!(dropped > drop - 2.0 * 0.2 * ramp, "slope {k}, {drop} mm down: {arcs:?}");
+                for (down, length, _) in &arcs {
+                    assert!((down / length - ramp).abs() < 1e-6 * ramp.max(1.0), "slope {k}: {}", down / length);
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_last_stretch_of_a_way_in_is_taken_from_its_end() {
         let run = [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]];
