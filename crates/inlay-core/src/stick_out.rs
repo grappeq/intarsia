@@ -6,8 +6,10 @@
 //!
 //! - The least keeps the holder, and a spindle wider than it, off the wood
 //!   (the simulation's [`crate::sim::Least`], with the holder's diameter
-//!   set), and lets the tip reach the file's lowest point with the holder at
-//!   the bottom of its Z travel (with its height over the bed set).
+//!   set), lets the tip reach the file's lowest point with the holder at
+//!   the bottom of its Z travel (with its height over the bed set), and
+//!   keeps the bit's cutting edges, and a neck narrower than its shank, out
+//!   of the collet (where their length is known).
 //! - The most lets the machine lift the tip to the file's highest point with
 //!   Z fully up (with the holder's height over the bed set), and leaves the
 //!   holder its grip of a bit whose length is known.
@@ -15,6 +17,8 @@
 //! Heights are as the simulation sees them: from the top of the board the
 //! file is cut on, which lies on the bed and is `thickness` thick, whatever
 //! the work origin.
+
+use std::collections::HashMap;
 
 use serde::Serialize;
 
@@ -41,9 +45,35 @@ pub fn holder_of(machine: &Machine) -> Option<Holder> {
     })
 }
 
+/// What the simulation found a bit must stick out over a stretch of a file,
+/// by the bit itself rather than the number one file calls it by, so that
+/// it is found again in another file of some of the same steps.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Held {
+    pub tool: Tool,
+    pub least: f64,
+    /// The line of the move that asks it, of the file simulated.
+    pub line: u32,
+}
+
+/// The simulation's leasts, by the file's tool numbers, as [`Held`].
+pub fn held(leasts: &[Least], tools: &HashMap<u32, Tool>) -> Vec<Held> {
+    leasts
+        .iter()
+        .filter_map(|l| {
+            tools.get(&l.tool).map(|tool| Held {
+                tool: tool.clone(),
+                least: l.least,
+                line: l.line,
+            })
+        })
+        .collect()
+}
+
 /// How far one bit of a file must stick out of the holder, mm: at least
 /// `least`, at most `most`, each `None` where nothing sets it. `said` is
-/// what the file says of it among what to do before a run, if anything.
+/// what the file says of it among what to do before a run, if anything;
+/// `fits` is false where no seating works, and nothing is said.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StickOut {
@@ -54,6 +84,7 @@ pub struct StickOut {
     pub least: Option<f64>,
     pub most: Option<f64>,
     pub said: Option<String>,
+    pub fits: bool,
 }
 
 /// What sets the least.
@@ -63,6 +94,9 @@ enum Why {
     Holder,
     /// The tip reaching the file's lowest point, `low`, with Z fully down.
     Reach { low: f64 },
+    /// The cutting edges kept out of the collet, and the neck where the
+    /// bit has one narrower than its shank: `neck`.
+    Edges { neck: bool },
 }
 
 /// What sets the most.
@@ -114,7 +148,7 @@ fn bounds(
         .holder_above_bed
         .zip(heights)
         .map(|(above, (low, _))| (above - machine.travel_z - (thickness + low), Why::Reach { low }));
-    let least = [holder.map(|l| (l, Why::Holder)), reach]
+    let least = [holder.map(|l| (l, Why::Holder)), reach, edges(tool)]
         .into_iter()
         .flatten()
         .fold(None, |most: Option<(f64, Why)>, l| match most {
@@ -162,8 +196,21 @@ fn floor_to(v: f64, per_mm: f64) -> f64 {
     ((v + SLACK) * per_mm).floor() / per_mm
 }
 
+/// How far the bit must stick out for none of its cutting edges, nor its
+/// neck, to be in the collet: the greater of its flute and shoulder
+/// lengths, where either is known.
+fn edges(tool: &Tool) -> Option<(f64, Why)> {
+    let neck = tool.shoulder_length.filter(|s| tool.flute_length.is_none_or(|f| *s > f));
+    match neck {
+        Some(neck) => Some((neck, Why::Edges { neck: true })),
+        None => tool.flute_length.map(|f| (f, Why::Edges { neck: false })),
+    }
+}
+
 /// A least rounded up and a most rounded down to the coarsest of whole mm,
 /// tenths and hundredths that keeps them in order and the most above 0.
+/// Asked only where a seating works, [`crossed`], which the hundredths
+/// keep.
 fn rounded(least: Option<f64>, most: Option<f64>) -> (Option<f64>, Option<f64>) {
     for per_mm in [1.0, 10.0, 100.0] {
         let l = least.map(|l| ceil_to(l, per_mm));
@@ -172,11 +219,11 @@ fn rounded(least: Option<f64>, most: Option<f64>) -> (Option<f64>, Option<f64>) 
             (Some(l), Some(m)) => l <= m + 1e-9,
             _ => true,
         };
-        if ordered && m.is_none_or(|m| m > 0.0 || most.is_some_and(|most| most <= 0.0)) {
+        if ordered && m.is_none_or(|m| m > 0.0) {
             return (l, m);
         }
     }
-    (least, most)
+    (least.map(|l| ceil_to(l, 100.0)), most.map(|m| floor_to(m, 100.0)))
 }
 
 /// A length as said: to the hundredth at most.
@@ -195,18 +242,23 @@ fn down(v: f64) -> String {
 }
 
 /// The least as it is said, or `None` where it asks no more than any
-/// seating does: no more than the bit's cutting edges, which are left out
-/// of the collet anyway, or nothing.
+/// seating does: no more than the bit's cutting edges and neck, which are
+/// left out of the collet anyway, or nothing.
 fn said_least(bounds: &Bounds, tool: &Tool) -> Option<f64> {
     let (least, _) = bounds.least?;
-    (least > tool.flute_length.unwrap_or(0.0) && least > 0.0).then_some(least)
+    let anyway = edges(tool).map_or(0.0, |(e, _)| e);
+    (least > anyway + 1e-9 && ceil_to(least, 100.0) > 0.0).then_some(least)
 }
 
-/// No seating of the bit works: it must stick out more than it can, or it
-/// can stick out no more than nothing.
+/// No seating of the bit works: to the hundredth of a mm it must stick out
+/// more than it can, or it can stick out nothing. Never said is a least
+/// below the true one, nor a most above it.
 fn crossed(bounds: &Bounds) -> bool {
     let least = bounds.least.map_or(0.0, |(l, _)| l);
-    bounds.most.is_some_and(|(m, _)| least > m + 1e-9 || m <= 0.0)
+    bounds.most.is_some_and(|(m, _)| {
+        let m = floor_to(m, 100.0);
+        m <= 0.0 || ceil_to(least, 100.0) > m
+    })
 }
 
 /// The range in words, `14 to 46`, `at least 14`, `at most 46`, without the
@@ -251,6 +303,8 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
     if !crossed(bounds) {
         return None;
     }
+    // Nothing, to the hundredth.
+    let none = floor_to(most, 100.0) <= 0.0;
     let name = &tool.name;
     let machine_name = &machine.name;
     let grips = |length: f64, grip: Option<f64>| match grip {
@@ -258,13 +312,13 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
         None => format!("it is {} mm long", mm(length)),
     };
     Some(match (why, cap) {
-        (_, Cap::Grip { length, grip }) if most <= 0.0 => {
+        (_, Cap::Grip { length, grip }) if none => {
             format!(
                 "\"{name}\" is too short for the holder: {}.",
                 grips(length, grip)
             )
         }
-        (_, Cap::Room { high }) if least <= 0.0 || most <= 0.0 => {
+        (_, Cap::Room { high }) if least <= 0.0 || none => {
             let holder = machine.holder_above_bed.unwrap_or(0.0) - thickness;
             let stands = if holder == 0.0 {
                 format!("level with the top of the {word}")
@@ -290,6 +344,19 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
             height_words(high, word),
             mm(machine.travel_z)
         ),
+        (Why::Edges { neck }, Cap::Room { high }) => format!(
+            "\"{name}\" must stick out at least {} mm to keep its {} out of the holder, and at most {} mm for the {machine_name} to lift it {}.",
+            up(least),
+            edges_words(neck),
+            down(most),
+            height_words(high, word)
+        ),
+        (Why::Edges { neck }, Cap::Grip { length, grip }) => format!(
+            "\"{name}\" is too short for the holder: its {}, {} mm, must stay out of it, but {}.",
+            edges_words(neck),
+            mm(least),
+            grips(length, grip)
+        ),
         (Why::Holder, Cap::Grip { length, grip }) => format!(
             "\"{name}\" must stick out {} mm to keep the holder off the {word}, but {}.",
             up(least),
@@ -304,6 +371,15 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
     })
 }
 
+/// The part of a bit kept out of the collet, in words.
+fn edges_words(neck: bool) -> &'static str {
+    if neck {
+        "cutting edges and neck"
+    } else {
+        "cutting edges"
+    }
+}
+
 /// One bit's range, as data and in words.
 fn stick_out(number: u32, tool: &Tool, bounds: &Bounds) -> StickOut {
     let hundredth = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
@@ -314,6 +390,7 @@ fn stick_out(number: u32, tool: &Tool, bounds: &Bounds) -> StickOut {
         least: bounds.least.map(|(l, _)| hundredth(ceil_to(l, 100.0)).max(0.0) + 0.0),
         most: bounds.most.map(|(m, _)| hundredth(floor_to(m, 100.0))),
         said: said(bounds, tool),
+        fits: !crossed(bounds),
     }
 }
 
@@ -407,13 +484,15 @@ pub(crate) fn of_heights(
     Ok(list)
 }
 
-/// Takes in what the simulation of a built file found of the holder,
-/// `leasts`, by the file's tool numbers and lines: each bit's range, what is
-/// said of it before a run and in the header. Returns, as problems of the
-/// simulation, the bits that no seating works for now, each at the line of
-/// the move that asks the most of it. Nothing changes where the holder's
-/// diameter is not set: the simulation found nothing of it.
-pub(crate) fn settle(built: &mut Built, leasts: &[Least]) -> Vec<SimProblem> {
+/// Takes in what the simulation found of the holder, `held`, with the lines
+/// of the file simulated: each bit's range, what is said of it before a run
+/// and in the header. A bit found is the file's tool of its id, or else
+/// the one it is the same bit as ([`Tool::same_bit`]), whatever number the
+/// file it was found in called it. Returns, as problems of the simulation,
+/// the bits that no seating works for now, each at the line of the move
+/// that asks the most of it. Nothing changes where the holder's diameter is
+/// not set: the simulation found nothing of it.
+pub(crate) fn settle(built: &mut Built, held: &[Held]) -> Vec<SimProblem> {
     let machine = &built.machine;
     if machine.holder_diameter.is_none() || built.stick_out.is_empty() {
         return Vec::new();
@@ -423,16 +502,33 @@ pub(crate) fn settle(built: &mut Built, leasts: &[Least]) -> Vec<SimProblem> {
     let mut problems = Vec::new();
     let mut lines = Vec::new();
     let (mut olds, mut news) = (Vec::new(), Vec::new());
+    // The greatest least of each of the file's tools, and its line.
+    let mut greatest: Vec<(u32, f64, u32)> = Vec::new();
+    for h in held {
+        let tools = &built.program.tools;
+        let Some(t) = tools
+            .iter()
+            .find(|t| t.tool.id == h.tool.id)
+            .or_else(|| tools.iter().find(|t| t.tool.same_bit(&h.tool)))
+        else {
+            continue;
+        };
+        match greatest.iter_mut().find(|(n, ..)| *n == t.number) {
+            Some(g) if g.1 < h.least => (g.1, g.2) = (h.least, h.line),
+            Some(_) => {}
+            None => greatest.push((t.number, h.least, h.line)),
+        }
+    }
     for t in &built.program.tools {
         let Some(at) = built.stick_out.iter().position(|s| s.number == t.number) else {
             continue;
         };
-        let found = leasts.iter().find(|l| l.tool == t.number);
-        let holder = found.map_or(0.0, |l| l.least);
+        let found = greatest.iter().find(|(n, ..)| *n == t.number);
+        let holder = found.map_or(0.0, |g| g.1);
         let b = bounds(machine, &t.tool, thickness, heights(&built.interpreted, t.number), Some(holder));
         if let Some(message) = fault(&b, &t.tool, machine, thickness, word) {
             problems.push(SimProblem {
-                line: found.map_or(1, |l| l.line),
+                line: found.map_or(1, |g| g.2),
                 message,
             });
         }
@@ -455,21 +551,6 @@ pub(crate) fn settle(built: &mut Built, leasts: &[Least]) -> Vec<SimProblem> {
     built.before.splice(first..first, news);
     put_header(&mut built.gcode, &lines);
     problems
-}
-
-/// The leasts of several stretches of one file taken together: of each
-/// tool, the greatest, with its line.
-pub fn greatest(leasts: impl IntoIterator<Item = Least>) -> Vec<Least> {
-    let mut all: Vec<Least> = Vec::new();
-    for l in leasts {
-        match all.iter_mut().find(|a| a.tool == l.tool) {
-            Some(a) if a.least < l.least => *a = l,
-            Some(_) => {}
-            None => all.push(l),
-        }
-    }
-    all.sort_by_key(|l| l.tool);
-    all
 }
 
 #[cfg(test)]
@@ -532,6 +613,7 @@ mod tests {
                 least: Some(3.5),
                 most: Some(45.0),
                 said: Some(format!("\"{BIT}\" must stick out 4 to 45 mm.")),
+                fits: true,
             }]
         );
         assert_eq!(built.before.iter().filter(|b| b.contains("stick out")).count(), 1);
@@ -548,7 +630,7 @@ mod tests {
             json["stickOut"],
             serde_json::json!([{
                 "number": 1, "toolId": "t-endmill", "name": BIT, "least": 3.5, "most": 45.0,
-                "said": format!("\"{BIT}\" must stick out 4 to 45 mm."),
+                "said": format!("\"{BIT}\" must stick out 4 to 45 mm."), "fits": true,
             }])
         );
     }
@@ -621,7 +703,10 @@ mod tests {
         let high = built.interpreted.segments.iter().map(|s| s.to[2]).fold(f64::NEG_INFINITY, f64::max);
         let s = &built.stick_out[0];
         let reach = 150.0 - 130.0 - (built.stock.thickness + low);
-        assert!((s.least.unwrap() - reach).abs() < 0.01, "{s:?} {reach}");
+        // The least is that, or the cutting edges, 22 mm, kept out of the
+        // collet, whichever is more; what is said leaves the edges out.
+        assert!((s.least.unwrap() - reach.max(22.0)).abs() < 0.01, "{s:?} {reach}");
+        assert!(reach > 20.0, "{reach}");
         // The most is the bit's length, under the room of 150 - (4 + 5).
         assert!(150.0 - (built.stock.thickness + high) > 45.0);
         assert_eq!(s.most, Some(45.0));
@@ -883,6 +968,193 @@ mod tests {
 (T1 stick out 4 to 45 mm)
 (T2 stick out 6 to 45 mm)
 "));
+    }
+
+    /// A second end mill, 6 mm across, as the tool "t-endmill-2".
+    fn six(p: &Project) -> crate::tools::Tool {
+        let mut six = p.tools[0].clone();
+        six.id = "t-endmill-2".into();
+        six.name = "Ø6 end mill".into();
+        six.diameter = 6.0;
+        six.shank_diameter = 6.0;
+        six
+    }
+
+    /// Of each tool of a built file by its id, the least it says, and the
+    /// greatest the steps found, rounded up to the hundredth as it is said.
+    fn leasts_by_id(built: &Built, steps: &[&crate::timeline::StepRun]) -> Vec<(String, Option<f64>, Option<f64>)> {
+        built
+            .stick_out
+            .iter()
+            .map(|s| {
+                let found = steps
+                    .iter()
+                    .flat_map(|run| run.leasts.iter())
+                    .filter(|h| h.tool.id == s.tool_id)
+                    .map(|h| ceil_to(h.least, 100.0))
+                    .fold(None, |most: Option<f64>, l| Some(most.map_or(l, |m| m.max(l))));
+                (s.tool_id.clone(), s.least, found)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_file_of_some_steps_finds_each_bit_by_the_bit_not_by_the_lists_number() {
+        // The first pocket cleared with the 6 mm end mill and then the 3.175:
+        // the list calls the 6 mm T1 and the 3.175 T2. The deep pocket alone
+        // calls the 3.175 T1.
+        let mut p = two_pockets();
+        p.tools.push(six(&p));
+        if let Task::Pocket { clearing_tool_ids, .. } = &mut p.steps[0].task {
+            *clearing_tool_ids = vec!["t-endmill-2".into(), "t-endmill".into()];
+        }
+        let mut cache = crate::timeline::Cache::default();
+        let t = crate::timeline::timeline_with(&p, &mut cache, None).unwrap();
+        let file = t.files[0].built.as_ref().unwrap();
+        assert_eq!(
+            file.program.tools.iter().map(|t| (t.number, t.tool.id.as_str())).collect::<Vec<_>>(),
+            [(1, "t-endmill-2"), (2, "t-endmill")]
+        );
+        assert_eq!(file.stick_out[1].least, Some(6.0));
+        let deep = crate::timeline::export(&p, &["k".to_string()], &mut cache).unwrap();
+        assert_eq!(
+            deep.stick_out.iter().map(|s| (s.number, s.tool_id.as_str(), s.least)).collect::<Vec<_>>(),
+            [(1, "t-endmill", Some(6.0))]
+        );
+        assert!(deep.before.contains(&format!("\"{BIT}\" must stick out 6 to 45 mm.")), "{:?}", deep.before);
+        assert!(deep.gcode.contains("\n(T1 stick out 6 to 45 mm)\n"));
+    }
+
+    #[test]
+    fn a_file_of_some_steps_whose_numbers_are_the_other_way_round_keeps_each_bits_least() {
+        // The 6 mm end mill in the first pocket, the 3.175 in the deep one,
+        // and the 6 mm again in the first made deeper: the list calls the
+        // 6 mm T1, the last two alone call the 3.175 T1 and the 6 mm T2.
+        let mut p = two_pockets();
+        p.tools.push(six(&p));
+        if let Task::Pocket { clearing_tool_ids, .. } = &mut p.steps[0].task {
+            *clearing_tool_ids = vec!["t-endmill-2".into()];
+        }
+        let mut deeper = p.steps[0].clone();
+        deeper.id = "m".into();
+        deeper.name = "Deeper".into();
+        if let Task::Pocket { depth, start_depth, .. } = &mut deeper.task {
+            (*depth, *start_depth) = (4.0, 2.5);
+        }
+        p.steps.push(deeper);
+        let mut cache = crate::timeline::Cache::default();
+        let t = crate::timeline::timeline_with(&p, &mut cache, None).unwrap();
+        assert!(t.steps.iter().all(|s| s.errors.is_empty()), "{:?}", t.steps.iter().map(|s| &s.errors).collect::<Vec<_>>());
+        let file = t.files[0].built.as_ref().unwrap();
+        assert_eq!(file.program.tools[0].tool.id, "t-endmill-2");
+        let picked = crate::timeline::export(&p, &["k".to_string(), "m".to_string()], &mut cache).unwrap();
+        assert_eq!(
+            picked.program.tools.iter().map(|t| (t.number, t.tool.id.as_str())).collect::<Vec<_>>(),
+            [(1, "t-endmill"), (2, "t-endmill-2")]
+        );
+        let found = leasts_by_id(&picked, &[&t.steps[1], &t.steps[2]]);
+        assert_eq!(found.len(), 2);
+        for (id, said, steps) in &found {
+            assert!(steps.is_some(), "{id}: {found:?}");
+            // Never below what the steps found, and no more than the cutting
+            // edges where the bit's are known.
+            assert_eq!(said, steps, "{id}: {found:?}");
+        }
+        // The whole list says the same of each bit, the greatest of all three.
+        let whole = leasts_by_id(file, &t.steps.iter().collect::<Vec<_>>());
+        for (id, said, steps) in &whole {
+            assert_eq!(said, steps, "{id}: {whole:?}");
+        }
+    }
+
+    #[test]
+    fn a_bit_whose_cutting_edges_do_not_fit_out_of_the_holder_has_no_seating() {
+        let mut p = pocket(2.5);
+        p.machine.holder_diameter = Some(20.0);
+        p.machine.min_grip = Some(10.0);
+        p.tools[0].length = Some(15.0);
+        p.tools[0].flute_length = Some(12.0);
+        // 5 mm out of the holder, 12 of cutting edges: refused from the
+        // heights alone.
+        assert_eq!(
+            build(&p, "j", Part::Pocket).unwrap_err(),
+            [format!("\"{BIT}\" is too short for the holder: its cutting edges, 12 mm, must stay out of it, but it is 15 mm long and the holder grips at least 10 mm.")]
+        );
+        // A neck to 14 mm, of a bit 30 long: 14 to 20, the least not said,
+        // as any seating keeps it.
+        p.tools[0].length = Some(30.0);
+        p.tools[0].shoulder_length = Some(14.0);
+        let preview = previewed(&p);
+        let s = &preview.built.stick_out[0];
+        assert_eq!((s.least, s.most, s.fits), (Some(14.0), Some(20.0), true));
+        assert_eq!(s.said.as_deref(), Some(format!("\"{BIT}\" must stick out at most 20 mm.").as_str()));
+        p.tools[0].length = Some(22.0);
+        assert_eq!(
+            build(&p, "j", Part::Pocket).unwrap_err(),
+            [format!("\"{BIT}\" is too short for the holder: its cutting edges and neck, 14 mm, must stay out of it, but it is 22 mm long and the holder grips at least 10 mm.")]
+        );
+        // Against the room Z fully up: the holder 10 mm over the stock, the
+        // tool lifted 5 over it.
+        let mut p = pocket(2.5);
+        p.machine.holder_above_bed = Some(33.0);
+        p.tools[0].length = None;
+        p.tools[0].flute_length = Some(12.0);
+        assert_eq!(
+            build(&p, "j", Part::Pocket).unwrap_err(),
+            [format!("\"{BIT}\" must stick out at least 12 mm to keep its cutting edges out of the holder, and at most 10 mm for the Carvera Air to lift it 5 mm above the stock.")]
+        );
+    }
+
+    #[test]
+    fn no_least_is_said_below_its_own_nor_a_most_above_its_own_nor_a_nothing() {
+        let bit = crate::tools::fixtures::end_mill();
+        let p = pocket(2.5);
+        let bare = |least: Option<f64>, most: Option<(f64, Cap)>| Bounds { least: least.map(|l| (l, Why::Holder)), most };
+        // A most of 0.004 is none, to the hundredth.
+        let thin = bare(None, Some((0.004, Cap::Grip { length: 10.004, grip: Some(10.0) })));
+        assert!(crossed(&thin));
+        assert_eq!(said(&thin, &bit), None);
+        assert!(!stick_out(1, &bit, &thin).fits);
+        assert_eq!(header_line(1, Some((&thin, &bit))), "(T1 stick out: no seating fits)");
+        assert_eq!(
+            fault(&thin, &bit, &p.machine, 18.0, "stock").as_deref(),
+            Some(format!("\"{BIT}\" is too short for the holder: it is 10 mm long and the holder grips at least 10 mm.").as_str())
+        );
+        // 3.504 to 3.5049 is no range a hundredth can say.
+        let narrow = bare(Some(33.504), Some((33.5049, Cap::Room { high: 5.0 })));
+        assert!(crossed(&narrow));
+        assert_eq!(said(&narrow, &bit), None);
+        let s = stick_out(1, &bit, &narrow);
+        assert_eq!((s.least, s.most, s.fits), (Some(33.51), Some(33.5), false));
+        // 0.0001 is nothing to say, and 0.004 is said as 1, not 0.
+        let mut short = bit.clone();
+        short.flute_length = None;
+        assert_eq!(said(&bare(Some(0.0001), None), &short), None);
+        assert_eq!(said(&bare(Some(0.004), None), &short).as_deref(), Some(format!("\"{BIT}\" must stick out at least 1 mm.").as_str()));
+        // Where whole millimetres and tenths cross, hundredths.
+        assert_eq!(
+            said(&bare(Some(34.051), Some((34.068, Cap::Room { high: 5.0 }))), &bit).as_deref(),
+            Some(format!("\"{BIT}\" must stick out 34.06 to 34.06 mm.").as_str())
+        );
+        // A seating that fits says so.
+        assert!(stick_out(1, &bit, &bare(Some(23.0), Some((40.0, Cap::Room { high: 5.0 })))).fits);
+    }
+
+    #[test]
+    fn a_drilling_asks_its_depth_and_the_clearance() {
+        let mut p = crate::build::tests::drill_project(Some(4.0), 0.0);
+        p.machine.holder_diameter = Some(20.0);
+        let drill = p.tools.iter_mut().find(|t| t.id == "t-drill").unwrap();
+        drill.flute_length = None;
+        let preview = preview(&p, &p.steps[0].id, Part::Pocket).unwrap();
+        assert_eq!(preview.problems, []);
+        let s = &preview.built.stick_out[0];
+        let low = preview.built.interpreted.segments.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
+        assert!((low + 4.0).abs() < 1e-6, "{low}");
+        // The holes are narrower than the holder: the board's top, 4 mm over
+        // the point, and 1 mm.
+        assert_eq!((s.least, s.most), (Some(5.0), Some(50.0)));
+        assert!(preview.built.gcode.contains("\n(T1 stick out 5 to 50 mm)\n"));
     }
 
     #[test]

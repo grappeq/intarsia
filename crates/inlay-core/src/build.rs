@@ -8146,7 +8146,7 @@ fn simulated(built: Built) -> Preview {
     let (mut problems, _, leasts) =
         sim::simulate_segments_held(&mut map, segments, &tools, thickness + through, holder);
     let mut built = built;
-    problems.extend(crate::stick_out::settle(&mut built, &leasts));
+    problems.extend(crate::stick_out::settle(&mut built, &crate::stick_out::held(&leasts, &tools)));
     let checks = before
         .map(|before| sim::cut_free(&before, &map.material(thickness), map.nx, map.cell))
         .and_then(|freed| sim::cut_free_check(&freed, built.part == Part::Plug))
@@ -14301,7 +14301,7 @@ pub(crate) mod tests {
     }
 
     /// The test board, 8 mm thick, with a drilling of three Ø3 mm circles.
-    fn drill_project(depth: Option<f64>, start_depth: f64) -> Project {
+    pub(crate) fn drill_project(depth: Option<f64>, start_depth: f64) -> Project {
         let mut p = op_project(Task::Drill {
             depth,
             depth_of: DrillDepth::Point,

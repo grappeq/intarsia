@@ -295,7 +295,7 @@ pub struct StepRun {
     /// The least each tool of its stretch must stick out of the holder for
     /// it to keep off the stock as it was, with the file's lines: empty
     /// while the holder's diameter is not set.
-    pub leasts: Vec<sim::Least>,
+    pub leasts: Vec<crate::stick_out::Held>,
 }
 
 /// A part cut loose by a step: which, and the piece, the middle of its box
@@ -579,7 +579,7 @@ struct Outcome {
     feeding: Option<sim::Feeding>,
     /// The least stick-out of each of its tools, with its line counted from
     /// where the step begins in its file.
-    leasts: Vec<sim::Least>,
+    leasts: Vec<crate::stick_out::Held>,
     /// The key of what it was checked against: the maps at hand and the
     /// smallest difference said. None where it was not checked.
     check: Option<u64>,
@@ -1140,8 +1140,8 @@ pub fn export(
     // a problem of the list's file too, but the step it is put on may not be
     // among these: the file warns of it, without a line, as the lines of the
     // list's file are not this file's.
-    let leasts = crate::stick_out::greatest(picked.iter().flat_map(|step| step.leasts.iter().copied()));
-    let problems = crate::stick_out::settle(&mut built, &leasts);
+    let held: Vec<crate::stick_out::Held> = picked.iter().flat_map(|step| step.leasts.iter().cloned()).collect();
+    let problems = crate::stick_out::settle(&mut built, &held);
     built.warnings.extend(problems.into_iter().map(|p| p.message));
     Ok(built)
 }
@@ -1312,9 +1312,9 @@ impl Pass<'_> {
                 leasts: went
                     .leasts
                     .iter()
-                    .map(|l| sim::Least {
+                    .map(|l| crate::stick_out::Held {
                         line: l.line.saturating_sub(start),
-                        ..*l
+                        ..l.clone()
                     })
                     .collect(),
                 check: self.check_key,
@@ -1351,9 +1351,9 @@ impl Pass<'_> {
         went.leasts = outcome
             .leasts
             .iter()
-            .map(|l| sim::Least {
+            .map(|l| crate::stick_out::Held {
                 line: start + l.line,
-                ..*l
+                ..l.clone()
             })
             .collect();
         let snapshot = outcome.snapshot.clone();
@@ -1808,10 +1808,11 @@ impl Pass<'_> {
                     let bottom = project.base.thickness;
                     let before = sim::reaches_bottom(&segments, bottom)
                         .then(|| self.stock.map.material(bottom));
-                    let feeding;
+                    let (feeding, leasts);
                     let holder = crate::stick_out::holder_of(&project.machine);
-                    (went.problems, feeding, went.leasts) =
+                    (went.problems, feeding, leasts) =
                         sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
+                    went.leasts = crate::stick_out::held(&leasts, &tools);
                     self.stock.settle();
                     went.feed_minutes = Some(feeding.minutes);
                     went.air_minutes = Some(feeding.air);
@@ -1867,8 +1868,8 @@ impl Pass<'_> {
         // the holder: a bit no seating works for is a problem of the step
         // whose move asks the most of it, and so of the file.
         if let Some(built) = &mut record.built {
-            let leasts = crate::stick_out::greatest(cut.iter().flat_map(|(went, _)| went.leasts.iter().copied()));
-            for problem in crate::stick_out::settle(built, &leasts) {
+            let held: Vec<crate::stick_out::Held> = cut.iter().flat_map(|(went, _)| went.leasts.iter().cloned()).collect();
+            for problem in crate::stick_out::settle(built, &held) {
                 let by = cut.iter_mut().find(|(went, _)| {
                     went.leasts.iter().any(|l| l.line == problem.line)
                 });
@@ -6645,6 +6646,47 @@ mod rest {
         assert_eq!(together.files.len(), 1);
         assert_eq!(feeds(built(&apart, 3)), feeds(built(&together, 1)));
         assert!(apart.steps[3].problems.is_empty() && together.steps[1].problems.is_empty());
+    }
+
+    #[test]
+    fn a_file_after_a_facing_in_an_earlier_file_asks_of_the_holder_what_the_faced_stock_does() {
+        // The glue-up puts the last pocket in a file of its own, on the stock
+        // the facing, 1 mm deep, left in the first; the holder, 10 mm
+        // across, reaches over the board round the rectangle, and not as
+        // far as the inserts glued into the L.
+        let with = |facing: bool| {
+            let mut inlay = project().steps.remove(0);
+            inlay.region_ids = vec![1];
+            let glue = Step {
+                id: "glue".into(),
+                name: "Glue".into(),
+                region_ids: vec![],
+                task: Task::Glue { inlay_id: "j".into() },
+                ..pocket("glue", &[], false)
+            };
+            let mut p = board();
+            p.machine.holder_diameter = Some(10.0);
+            p.steps = vec![inlay, glue, pocket("after", &["t-endmill"], false)];
+            if facing {
+                p.steps.insert(0, faced(1.0));
+            }
+            let t = timeline(&p).unwrap();
+            assert!(t.steps.iter().all(|s| s.errors.is_empty()), "{:?}", t.steps);
+            assert_eq!(t.files.len(), 2);
+            let file = t.files[1].built.as_ref().unwrap();
+            let low = file.interpreted.segments.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
+            let leasts = &t.steps.last().unwrap().leasts;
+            assert_eq!(leasts.len(), 1);
+            assert_eq!(leasts[0].tool.id, "t-endmill");
+            (leasts[0].least, low)
+        };
+        let (faced, low) = with(true);
+        assert!((low + 2.0).abs() < 1e-6, "{low}");
+        // The board round the rectangle stands at -1: -1 - (-2) + 1.
+        assert!((faced - 2.0).abs() < 1e-6, "{faced}");
+        // Not faced, it stands at 0.
+        let (bare, _) = with(false);
+        assert!((bare - 3.0).abs() < 1e-6, "{bare}");
     }
 
     #[test]

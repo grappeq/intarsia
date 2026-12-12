@@ -1445,7 +1445,7 @@ mod tests {
         let said = "\"Ø3.175\" must stick out 4 to 8 mm.";
         assert_eq!(
             preview["built"]["stickOut"],
-            serde_json::json!([{"number": 1, "toolId": "t", "name": "Ø3.175", "least": 3.5, "most": 8.0, "said": said}])
+            serde_json::json!([{"number": 1, "toolId": "t", "name": "Ø3.175", "least": 3.5, "most": 8.0, "said": said, "fits": true}])
         );
         assert_eq!(preview["built"]["before"].as_array().unwrap().last().unwrap(), said);
         assert_eq!(preview["problems"], serde_json::json!([]));
@@ -1461,6 +1461,9 @@ mod tests {
         let preview: serde_json::Value = serde_json::from_str(&preview_part_now(&short, "j", "pocket").ok().unwrap().info()).unwrap();
         let message = preview["problems"][0]["message"].as_str().unwrap();
         assert!(message.starts_with("\"Ø3.175\" must stick out 3.5 mm"), "{message}");
+        // No seating: the numbers cross, nothing is said, and it does not fit.
+        let s = &preview["built"]["stickOut"][0];
+        assert_eq!((&s["least"], &s["most"], &s["said"], &s["fits"]), (&serde_json::json!(3.5), &serde_json::json!(3.0), &serde_json::Value::Null, &serde_json::json!(false)));
         let timeline: serde_json::Value = serde_json::from_str(&stock_timeline_now(&short).ok().unwrap().info()).unwrap();
         assert_eq!(timeline["files"][0]["problems"][0]["message"].as_str(), Some(message));
         assert_eq!(timeline["steps"][0]["problems"][0]["message"].as_str(), Some(message));
