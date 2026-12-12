@@ -292,7 +292,16 @@ matters in one place: it says which operations start a bit on it (see
 **Machine** holds the limits every file is checked against. They start as those of the
 Carvera Air; "Fill in for" sets them for the Carvera.
 
-- **Travel** in X and Y: a file whose moves span more is refused.
+- **Travel** in X and Y: a file whose moves span more is refused. **Z** is how far the
+  tool can move up and down, 130 mm to start with, the Carvera Air's.
+- **Holder over the bed**: from the bed up to the holder's underside with Z fully up.
+  Empty to start with; until it is set, files are not checked against the travel in Z.
+- **Holder**: its **size** (width and height of the collet and what is round it), the
+  width of the **spindle** above it (it needs the holder's height; empty: as wide as the holder), and the least the
+  holder **grips** of a bit. All are empty to start with, and no length of a machine is
+  filled in for you: measure them on yours. Until the holder's width or its height over
+  the bed is set, files do not say how far a bit must stick out (see [How far a bit must
+  stick out](#how-far-a-bit-must-stick-out)). Each can be emptied again.
 - **Spindle speed**, lowest and top: a tool set to turn faster than the top is refused.
   Suggested cutting settings keep within the two, and run wood and plastics at the top.
 - **Rapid speed** is only used for the time estimates.
@@ -1510,6 +1519,10 @@ checks them. For each file the panel shows:
 - **Before cutting** (amber marks): what the file asks of you before it is run, such as
   a spoilboard to put under the stock, a part to hold down with tape or clamps to keep
   clear;
+- **Stick-out**, among what to do before cutting, once the machine's holder is set under
+  Settings, Machine: how far each bit must stick out of the holder, such as `"Ø1 end mill"
+  must stick out 14 to 46 mm.`, one line for each bit, also in the G-code's header. See
+  [How far a bit must stick out](#how-far-a-bit-must-stick-out);
 - **Cut free**, among what to check: a piece of the stock that the simulated file cuts
   loose, material or waste, with how many there are and, of the largest, its size and the
   middle of its box, in the drawing's millimetres (on a plug's or an insert's board, in
@@ -1648,12 +1661,39 @@ It makes the files first when those shown are out of date, a dry run too. A dry 
 the rows it would log, with their minutes, before any log is written. `tool_log_cut` corrects an
 entry afterwards, its minutes among what it can change; where a run came from stays.
 
+## How far a bit must stick out
+
+A bit is put in the collet anew at every tool change, so the app keeps no stick-out for a
+tool. Once the machine's holder is set (Settings, Machine: the holder's width, or its
+height over the bed), each file says instead, for each of its bits, how far it must stick
+out of the holder:
+
+- **at least** as far as keeps the bit's cutting edges out of the holder, and the holder
+  and a wider spindle 1 mm off the wood, as the
+  simulation finds it over every move, and as lets the tip reach the file's lowest point
+  with Z fully down;
+- **at most** as far as lets the machine lift the tip to the file's highest point with Z
+  fully up, and as the bit's length allows less what the holder grips at least.
+
+It is one line among what to do before a run for each bit, and a comment in the G-code's
+header. Seat the bit anywhere in the range. The holder is taken at least as wide as the bit's
+shank. Where no seating works (the bit would have to stick out more than it can, or
+nothing), the file says why: it is refused where its
+heights show that alone, and otherwise has a problem at the move that asks the most, and
+is not one to run. Pick a longer bit, or a holder set higher, and make it again.
+
+A file exported for only some steps takes its numbers from the stock as the whole list
+leaves it before those steps, so the steps left out are taken to have been run. Where the
+holder stands against a wall of wood, its place is good to about one cell of the
+simulation's grid, for which the app keeps the holder one cell further off.
+
 ## What the app does not do
 
 - It does not read text that is not outlines.
 - It checks every cut against the length of the tool's cutting edges, so nothing above
-  them ever goes below the stock's surface. It does not check the tool holder against
-  clamps, or the machine's Z travel.
+  them ever goes below the stock's surface. It keeps the tool holder off the stock and
+  checks the machine's Z travel once the holder's numbers are set under Settings,
+  Machine; it does not know clamps, or anything under the stock, such as a spoilboard.
 - It does not pack inserts to save material.
 - A file's own 3D view does not show material standing above the stock's surface, such as a
   glued-in plug. "Stock, step by step" does, once the glue-up is a step of the list.

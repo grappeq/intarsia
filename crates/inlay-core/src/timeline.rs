@@ -292,6 +292,10 @@ pub struct StepRun {
     /// above it in the list that could not be made. What is left is worked
     /// out without what they would have done.
     pub rest_without: Vec<String>,
+    /// The least each tool of its stretch must stick out of the holder for
+    /// it to keep off the stock as it was, with the file's lines: empty
+    /// while the holder's diameter is not set.
+    pub leasts: Vec<crate::stick_out::Held>,
 }
 
 /// A part cut loose by a step: which, and the piece, the middle of its box
@@ -395,6 +399,7 @@ impl StepRun {
             feed_minutes: None,
             air_minutes: None,
             rest_without: Vec::new(),
+            leasts: Vec::new(),
         }
     }
 }
@@ -572,6 +577,9 @@ struct Outcome {
     cut_loose: Vec<Loose>,
     /// How long its stretch ran at a feed, and through air.
     feeding: Option<sim::Feeding>,
+    /// The least stick-out of each of its tools, with its line counted from
+    /// where the step begins in its file.
+    leasts: Vec<crate::stick_out::Held>,
     /// The key of what it was checked against: the maps at hand and the
     /// smallest difference said. None where it was not checked.
     check: Option<u64>,
@@ -1126,7 +1134,16 @@ pub fn export(
     let whole = picked.len() == timeline.files[file].step_ids.len();
     let ids: Vec<&str> = picked.iter().map(|step| step.step_id.as_str()).collect();
     let (at, what) = build::stock_file_label(project, &ids, whole);
-    build::join(project, &parts, at, &what).map(|joined| joined.built)
+    let mut built = build::join(project, &parts, at, &what)?.built;
+    // How far its bits stick out, from what the picked steps asked of the
+    // holder on the stock as the list had it. A bit no seating works for is
+    // a problem of the list's file too, but the step it is put on may not be
+    // among these: the file warns of it, without a line, as the lines of the
+    // list's file are not this file's.
+    let held: Vec<crate::stick_out::Held> = picked.iter().flat_map(|step| step.leasts.iter().cloned()).collect();
+    let problems = crate::stick_out::settle(&mut built, &held);
+    built.warnings.extend(problems.into_iter().map(|p| p.message));
+    Ok(built)
 }
 
 /// Which file for the stock each entry of the list goes into, counted from
@@ -1292,6 +1309,14 @@ impl Pass<'_> {
                 against: went.against.clone(),
                 cut_loose: went.cut_loose.clone(),
                 feeding: went.feed_minutes.zip(went.air_minutes).map(|(minutes, air)| sim::Feeding { minutes, air }),
+                leasts: went
+                    .leasts
+                    .iter()
+                    .map(|l| crate::stick_out::Held {
+                        line: l.line.saturating_sub(start),
+                        ..l.clone()
+                    })
+                    .collect(),
                 check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
@@ -1323,6 +1348,14 @@ impl Pass<'_> {
         went.cut_loose = outcome.cut_loose.clone();
         went.feed_minutes = outcome.feeding.map(|f| f.minutes);
         went.air_minutes = outcome.feeding.map(|f| f.air);
+        went.leasts = outcome
+            .leasts
+            .iter()
+            .map(|l| crate::stick_out::Held {
+                line: start + l.line,
+                ..l.clone()
+            })
+            .collect();
         let snapshot = outcome.snapshot.clone();
         self.asked = outcome.asked.clone();
         if went.against.len() == self.last_held.len() {
@@ -1775,9 +1808,11 @@ impl Pass<'_> {
                     let bottom = project.base.thickness;
                     let before = sim::reaches_bottom(&segments, bottom)
                         .then(|| self.stock.map.material(bottom));
-                    let feeding;
-                    (went.problems, feeding) =
-                        sim::simulate_segments_timed(&mut self.stock.map, &segments, &tools, thickness);
+                    let (feeding, leasts);
+                    let holder = crate::stick_out::holder_of(&project.machine);
+                    (went.problems, feeding, leasts) =
+                        sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
+                    went.leasts = crate::stick_out::held(&leasts, &tools);
                     self.stock.settle();
                     went.feed_minutes = Some(feeding.minutes);
                     went.air_minutes = Some(feeding.air);
@@ -1828,6 +1863,21 @@ impl Pass<'_> {
             record.problems.extend(went.problems.iter().cloned());
             cut.push((went, snapshot));
             k += 1;
+        }
+        // How far its bits stick out, with what each step's stretch asked of
+        // the holder: a bit no seating works for is a problem of the step
+        // whose move asks the most of it, and so of the file.
+        if let Some(built) = &mut record.built {
+            let held: Vec<crate::stick_out::Held> = cut.iter().flat_map(|(went, _)| went.leasts.iter().cloned()).collect();
+            for problem in crate::stick_out::settle(built, &held) {
+                let by = cut.iter_mut().find(|(went, _)| {
+                    went.leasts.iter().any(|l| l.line == problem.line)
+                });
+                if let Some((went, _)) = by {
+                    went.problems.push(problem.clone());
+                }
+                record.problems.push(problem);
+            }
         }
         ((!cutting.is_empty()).then_some(record), cut)
     }
@@ -5513,11 +5563,13 @@ mod tests {
     /// a fresh start and resumed after its last step is edited, with and
     /// without the check, and what the stocks kept weigh: `cargo test
     /// --release -p inlay-core a_list_of_thirty_steps -- --ignored --nocapture`.
+    /// With `HOLDER_DIAMETER` set, the machine has a holder that wide.
     #[test]
     #[ignore]
     fn a_list_of_thirty_steps_with_four_parts_takes_a_time_that_is_printed() {
         let mut p = project();
         p.base.thickness = 10.0;
+        p.machine.holder_diameter = std::env::var("HOLDER_DIAMETER").ok().map(|d| d.parse().unwrap());
         let design = p.design.as_mut().unwrap();
         design.width = 300.0;
         design.height = 200.0;
@@ -6594,6 +6646,47 @@ mod rest {
         assert_eq!(together.files.len(), 1);
         assert_eq!(feeds(built(&apart, 3)), feeds(built(&together, 1)));
         assert!(apart.steps[3].problems.is_empty() && together.steps[1].problems.is_empty());
+    }
+
+    #[test]
+    fn a_file_after_a_facing_in_an_earlier_file_asks_of_the_holder_what_the_faced_stock_does() {
+        // The glue-up puts the last pocket in a file of its own, on the stock
+        // the facing, 1 mm deep, left in the first; the holder, 10 mm
+        // across, reaches over the board round the rectangle, and not as
+        // far as the inserts glued into the L.
+        let with = |facing: bool| {
+            let mut inlay = project().steps.remove(0);
+            inlay.region_ids = vec![1];
+            let glue = Step {
+                id: "glue".into(),
+                name: "Glue".into(),
+                region_ids: vec![],
+                task: Task::Glue { inlay_id: "j".into() },
+                ..pocket("glue", &[], false)
+            };
+            let mut p = board();
+            p.machine.holder_diameter = Some(10.0);
+            p.steps = vec![inlay, glue, pocket("after", &["t-endmill"], false)];
+            if facing {
+                p.steps.insert(0, faced(1.0));
+            }
+            let t = timeline(&p).unwrap();
+            assert!(t.steps.iter().all(|s| s.errors.is_empty()), "{:?}", t.steps);
+            assert_eq!(t.files.len(), 2);
+            let file = t.files[1].built.as_ref().unwrap();
+            let low = file.interpreted.segments.iter().map(|s| s.to[2]).fold(f64::INFINITY, f64::min);
+            let leasts = &t.steps.last().unwrap().leasts;
+            assert_eq!(leasts.len(), 1);
+            assert_eq!(leasts[0].tool.id, "t-endmill");
+            (leasts[0].least, low)
+        };
+        let (faced, low) = with(true);
+        assert!((low + 2.0).abs() < 1e-6, "{low}");
+        // The board round the rectangle stands at -1: -1 - (-2) + 1.
+        assert!((faced - 2.0).abs() < 1e-6, "{faced}");
+        // Not faced, it stands at 0.
+        let (bare, _) = with(false);
+        assert!((bare - 3.0).abs() < 1e-6, "{bare}");
     }
 
     #[test]
