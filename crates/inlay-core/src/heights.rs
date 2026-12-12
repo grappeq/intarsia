@@ -3485,6 +3485,16 @@ mod tests {
             refused(&area, "m-to-model"),
             "Shape 12 is not a part's outline: a pocket clears down to the part only on a part's outline."
         );
+        // A bevel along part of the part's rim (18) is no outline either.
+        let mut partial = sample_with_to_model();
+        let edge = crate::project::tests::sample_with_partial_edges().design.unwrap().regions.into_iter().find(|r| r.id == 18).unwrap();
+        assert!(edge.feature.as_ref().unwrap().edge.unwrap().along.is_some());
+        partial.design.as_mut().unwrap().regions.push(edge);
+        step_mut(&mut partial, "m-to-model").region_ids = vec![13, 18];
+        assert_eq!(
+            refused(&partial, "m-to-model"),
+            "Shape 18 is not a part's outline: a pocket clears down to the part only on a part's outline."
+        );
         // A width is a chamfer's still.
         let mut wide = sample_with_to_model();
         tie(&mut wide, "m-to-model").widths = [(13, 1.0)].into();

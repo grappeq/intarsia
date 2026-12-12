@@ -50,6 +50,17 @@ describe("who is offered the choice", () => {
     expect(offersDownToPart(newStep("pocket", [4], [], newProject("x").setup), design())).toBe(false);
     for (const type of ["contour", "chamfer", "drill"] as const) expect(offersDownToPart(withTie({ ...newStep(type, [1], [], newProject("x").setup), id: "c" }, {}), design())).toBe(false);
   });
+  it("is not a pocket holding a bevel along part of the part's rim", () => {
+    const partial: DesignRegion = {
+      ...outline,
+      id: 5,
+      feature: { model: 1, key: "edge@40.00,0.75,11.25/w1.50", kind: "edge", floor: 10.5, top: 12, edge: { side: "outside", width: 1.5, angle: 45, along: { from: 0, to: 1 } } },
+    };
+    const withEdge = { ...design(), regions: [...design().regions, partial] };
+    expect(offersDownToPart(pocket([1, 5]), withEdge)).toBe(false);
+    expect(offersDownToPart(pocket([5]), withEdge)).toBe(false);
+    expect(offersDownToPart(pocket([1]), withEdge)).toBe(true);
+  });
 });
 
 describe("the choice", () => {
