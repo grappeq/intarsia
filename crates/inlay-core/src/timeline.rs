@@ -1136,9 +1136,13 @@ pub fn export(
     let (at, what) = build::stock_file_label(project, &ids, whole);
     let mut built = build::join(project, &parts, at, &what)?.built;
     // How far its bits stick out, from what the picked steps asked of the
-    // holder on the stock as the list had it. Its problems are the steps'.
+    // holder on the stock as the list had it. A bit no seating works for is
+    // a problem of the list's file too, but the step it is put on may not be
+    // among these: the file warns of it, without a line, as the lines of the
+    // list's file are not this file's.
     let leasts = crate::stick_out::greatest(picked.iter().flat_map(|step| step.leasts.iter().copied()));
-    crate::stick_out::settle(&mut built, &leasts);
+    let problems = crate::stick_out::settle(&mut built, &leasts);
+    built.warnings.extend(problems.into_iter().map(|p| p.message));
     Ok(built)
 }
 

@@ -496,16 +496,19 @@ work origin: the stock, or a plug's or insert's own board.
 The lowest and highest are the heights the file's moves of the bit go to: the height a
 tool change parks the tool at, which the file does not name, is not one. A file says
 among what to do before a run one line for each bit it can say something of, such as
-`"Ø1 end mill" must stick out 14 to 46 mm.`, `... at least 14 mm.` or `... at most 46 mm.`:
+`"Ø1 end mill" must stick out 14 to 46 mm.`, `... at least 14 mm.` or `... at most 46 mm.`
+(two bits of one name each have a line of their own, in the order of the file's tools):
 the least rounded up and the most down, to whole millimetres, or to tenths or hundredths
 where whole ones would cross. A least no more than the bit's `fluteLength`, which any
 seating that leaves the cutting edges out of the collet gives, is not said, nor one of 0.
-Where no seating works, nothing is said of the range there; instead, where the file's
+No seating works where the least is over the most, or the most is 0 or less: the bit
+could stick out nothing. Where no seating works, nothing is said of the range there; instead, where the file's
 heights alone show it (the reach down against the bit's length or the Z room, or a holder
 too low with Z fully up), the file is refused saying why, beside the check of the X and Y
 travel; where only the simulation shows it, the bit has a problem at the line of the move
 that asks the most of it, of the step's own preview and, in the list, of the step and of
-its file, which is then not one to run. The numbers go with the file as `stickOut`, one
+its file, which is then not one to run; a file of some steps of the list, whose lines are
+not those of the list's file, warns of it instead. The numbers go with the file as `stickOut`, one
 entry for each of its tools in the order of its tools, while `holderDiameter` or
 `holderAboveBed` is set: `{ "number", "toolId", "name", "least", "most", "said" }`, `least`
 and `most` in mm to a hundredth (the least rounded up, the most down) or `null` where

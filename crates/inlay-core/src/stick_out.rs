@@ -146,12 +146,28 @@ fn bounds(
     Bounds { least, most }
 }
 
+/// How far a length may be past a step of rounding and still be rounded to
+/// it: the heights the simulation works with are kept to a float's
+/// precision, some hundred-thousandths of a mm on a tall stock, and a least
+/// 0.0000005 mm over 1.6 is 1.6.
+const SLACK: f64 = 1e-4;
+
+/// A length rounded up to `1 / per_mm` mm, past the [`SLACK`].
+fn ceil_to(v: f64, per_mm: f64) -> f64 {
+    ((v - SLACK) * per_mm).ceil() / per_mm
+}
+
+/// A length rounded down to `1 / per_mm` mm, short of the [`SLACK`].
+fn floor_to(v: f64, per_mm: f64) -> f64 {
+    ((v + SLACK) * per_mm).floor() / per_mm
+}
+
 /// A least rounded up and a most rounded down to the coarsest of whole mm,
 /// tenths and hundredths that keeps them in order and the most above 0.
 fn rounded(least: Option<f64>, most: Option<f64>) -> (Option<f64>, Option<f64>) {
     for per_mm in [1.0, 10.0, 100.0] {
-        let l = least.map(|l| (l * per_mm - 1e-6).ceil() / per_mm);
-        let m = most.map(|m| (m * per_mm + 1e-6).floor() / per_mm);
+        let l = least.map(|l| ceil_to(l, per_mm));
+        let m = most.map(|m| floor_to(m, per_mm));
         let ordered = match (l, m) {
             (Some(l), Some(m)) => l <= m + 1e-9,
             _ => true,
@@ -171,11 +187,11 @@ fn mm(v: f64) -> String {
 
 /// A least rounded up and a most rounded down, to a tenth, for a fault.
 fn up(v: f64) -> String {
-    mm((v * 10.0 - 1e-6).ceil() / 10.0)
+    mm(ceil_to(v, 10.0))
 }
 
 fn down(v: f64) -> String {
-    mm((v * 10.0 + 1e-6).floor() / 10.0)
+    mm(floor_to(v, 10.0))
 }
 
 /// The least as it is said, or `None` where it asks no more than any
@@ -186,10 +202,11 @@ fn said_least(bounds: &Bounds, tool: &Tool) -> Option<f64> {
     (least > tool.flute_length.unwrap_or(0.0) && least > 0.0).then_some(least)
 }
 
-/// No seating of the bit works: it must stick out more than it can.
+/// No seating of the bit works: it must stick out more than it can, or it
+/// can stick out no more than nothing.
 fn crossed(bounds: &Bounds) -> bool {
     let least = bounds.least.map_or(0.0, |(l, _)| l);
-    bounds.most.is_some_and(|(m, _)| least > m + 1e-9)
+    bounds.most.is_some_and(|(m, _)| least > m + 1e-9 || m <= 0.0)
 }
 
 /// The range in words, `14 to 46`, `at least 14`, `at most 46`, without the
@@ -231,7 +248,7 @@ fn height_words(z: f64, word: &str) -> String {
 fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: &str) -> Option<String> {
     let (most, cap) = bounds.most?;
     let (least, why) = bounds.least.unwrap_or((0.0, Why::Holder));
-    if least <= most + 1e-9 {
+    if !crossed(bounds) {
         return None;
     }
     let name = &tool.name;
@@ -247,7 +264,7 @@ fn fault(bounds: &Bounds, tool: &Tool, machine: &Machine, thickness: f64, word: 
                 grips(length, grip)
             )
         }
-        (_, Cap::Room { high }) if least <= 0.0 => {
+        (_, Cap::Room { high }) if least <= 0.0 || most <= 0.0 => {
             let holder = machine.holder_above_bed.unwrap_or(0.0) - thickness;
             let stands = if holder == 0.0 {
                 format!("level with the top of the {word}")
@@ -294,8 +311,8 @@ fn stick_out(number: u32, tool: &Tool, bounds: &Bounds) -> StickOut {
         number,
         tool_id: tool.id.clone(),
         name: tool.name.clone(),
-        least: bounds.least.map(|(l, _)| ((l * 100.0 - 1e-6).ceil() / 100.0).max(0.0) + 0.0),
-        most: bounds.most.map(|(m, _)| hundredth((m * 100.0 + 1e-6).floor() / 100.0)),
+        least: bounds.least.map(|(l, _)| hundredth(ceil_to(l, 100.0)).max(0.0) + 0.0),
+        most: bounds.most.map(|(m, _)| hundredth(floor_to(m, 100.0))),
         said: said(bounds, tool),
     }
 }
@@ -405,6 +422,7 @@ pub(crate) fn settle(built: &mut Built, leasts: &[Least]) -> Vec<SimProblem> {
     let thickness = built.stock.thickness;
     let mut problems = Vec::new();
     let mut lines = Vec::new();
+    let (mut olds, mut news) = (Vec::new(), Vec::new());
     for t in &built.program.tools {
         let Some(at) = built.stick_out.iter().position(|s| s.number == t.number) else {
             continue;
@@ -420,18 +438,21 @@ pub(crate) fn settle(built: &mut Built, leasts: &[Least]) -> Vec<SimProblem> {
         }
         let new = stick_out(t.number, &t.tool, &b);
         let old = std::mem::replace(&mut built.stick_out[at], new.clone());
-        match (old.said, new.said) {
-            (Some(was), Some(now)) => {
-                for line in built.before.iter_mut().filter(|l| **l == was) {
-                    *line = now.clone();
-                }
-            }
-            (Some(was), None) => built.before.retain(|l| *l != was),
-            (None, Some(now)) => built.before.push(now),
-            (None, None) => {}
-        }
+        olds.extend(old.said);
+        news.extend(new.said);
         lines.push((t.number, header_line(t.number, Some((&b, &t.tool)))));
     }
+    // What was said of the bits gives way to what is, where the first of it
+    // stood: one line for each, so that two bits of one name keep a line each.
+    let mut first: Option<usize> = None;
+    for was in &olds {
+        if let Some(k) = built.before.iter().position(|l| l == was) {
+            built.before.remove(k);
+            first = Some(first.map_or(k, |f| f.min(k)));
+        }
+    }
+    let first = first.unwrap_or(built.before.len());
+    built.before.splice(first..first, news);
     put_header(&mut built.gcode, &lines);
     problems
 }
@@ -629,11 +650,12 @@ mod tests {
         // Without the grip it is long enough.
         p.machine.min_grip = None;
         assert_eq!(previewed(&p).problems, []);
-        // As long as the holder grips, nothing of it is left.
+        // As long as the holder grips, nothing of it is left: the heights
+        // alone show it, and the file is refused.
         p.machine.min_grip = Some(13.0);
         assert_eq!(
-            previewed(&p).problems[0].message,
-            format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.")
+            build(&p, "j", Part::Pocket).unwrap_err(),
+            [format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.")]
         );
     }
 
@@ -785,5 +807,102 @@ mod tests {
         assert_eq!(cache.redone, 1);
         assert_eq!(t.files[0].problems, []);
         assert_eq!(t.files[0].built.as_ref().unwrap().stick_out[0].least, Some(4.0));
+    }
+
+    #[test]
+    fn a_least_a_float_past_a_step_of_rounding_is_rounded_to_it() {
+        let bit = crate::tools::fixtures::end_mill();
+        let at = |least: f64| {
+            let b = Bounds { least: Some((least, Why::Holder)), most: Some((44.99999995, Cap::Room { high: 5.0 })) };
+            let s = stick_out(1, &bit, &b);
+            (s.least, s.most)
+        };
+        // The heights are kept as floats: 1.6 comes back a little over it.
+        assert_eq!(at(1.6000000476837157), (Some(1.6), Some(45.0)));
+        assert_eq!(at(1.601), (Some(1.61), Some(45.0)));
+        assert_eq!(rounded(Some(23.000001), Some(45.0)), (Some(23.0), Some(45.0)));
+        assert_eq!(up(3.5000001), "3.5");
+    }
+
+    #[test]
+    fn a_bit_that_can_stick_out_no_more_than_nothing_has_no_seating() {
+        let bit = crate::tools::fixtures::end_mill();
+        let p = pocket(2.5);
+        // As long as the holder grips, with nothing asked of a least.
+        let grip = Bounds { least: None, most: Some((0.0, Cap::Grip { length: 13.0, grip: Some(13.0) })) };
+        assert!(crossed(&grip));
+        assert_eq!(said(&grip, &bit), None);
+        assert_eq!(header_line(1, Some((&grip, &bit))), "(T1 stick out: no seating fits)");
+        assert_eq!(
+            fault(&grip, &bit, &p.machine, 18.0, "stock").as_deref(),
+            Some(format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.").as_str())
+        );
+        // The holder Z fully up under the highest the tool goes, and a least
+        // asked: why is the room, not a length below nothing.
+        let mut machine = p.machine.clone();
+        machine.holder_above_bed = Some(19.5);
+        let room = Bounds { least: Some((3.5, Why::Holder)), most: Some((-3.5, Cap::Room { high: 5.0 })) };
+        assert_eq!(
+            fault(&room, &bit, &machine, 18.0, "stock").as_deref(),
+            Some(format!("With Z fully up the holder is 1.5 mm above the stock, too low for the Carvera Air to lift \"{BIT}\" 5 mm above the stock.").as_str())
+        );
+        // Built: the heights alone show it, and the file is refused.
+        let mut p = pocket(2.5);
+        p.machine.holder_above_bed = Some(140.0);
+        p.machine.min_grip = Some(13.0);
+        p.tools[0].length = Some(13.0);
+        assert_eq!(
+            build(&p, "j", Part::Pocket).unwrap_err(),
+            [format!("\"{BIT}\" is too short for the holder: it is 13 mm long and the holder grips at least 13 mm.")]
+        );
+    }
+
+    #[test]
+    fn two_bits_of_one_name_keep_a_line_each_of_what_is_said_before_a_run() {
+        let mut p = two_pockets();
+        let mut twin = p.tools[0].clone();
+        twin.id = "t-endmill-2".into();
+        // Another bit, as far as the file is told, by its flutes alone.
+        twin.flutes = Some(twin.flutes.unwrap_or(1) + 1);
+        p.tools.push(twin);
+        if let Task::Pocket { clearing_tool_ids, .. } = &mut p.steps[1].task {
+            *clearing_tool_ids = vec!["t-endmill-2".into()];
+        }
+        let t = crate::timeline::timeline(&p).unwrap();
+        let file = t.files[0].built.as_ref().unwrap();
+        assert_eq!(t.files[0].problems, []);
+        assert_eq!(
+            file.stick_out.iter().map(|s| (s.number, s.least)).collect::<Vec<_>>(),
+            [(1, Some(3.5)), (2, Some(6.0))]
+        );
+        assert_eq!(
+            file.before.iter().filter(|b| b.contains("stick out")).collect::<Vec<_>>(),
+            [&format!("\"{BIT}\" must stick out 4 to 45 mm."), &format!("\"{BIT}\" must stick out 6 to 45 mm.")]
+        );
+        assert!(file.gcode.contains("
+(T1 stick out 4 to 45 mm)
+(T2 stick out 6 to 45 mm)
+"));
+    }
+
+    #[test]
+    fn a_file_of_some_steps_whose_bit_has_no_seating_warns_of_it() {
+        let mut p = two_pockets();
+        p.machine.min_grip = Some(10.0);
+        p.tools[0].length = Some(15.0);
+        let mut cache = crate::timeline::Cache::default();
+        crate::timeline::timeline_with(&p, &mut cache, None).unwrap();
+        let deep = crate::timeline::export(&p, &["k".to_string()], &mut cache).unwrap();
+        assert_eq!(
+            deep.warnings.iter().filter(|w| w.contains("stick out")).collect::<Vec<_>>(),
+            [&format!("\"{BIT}\" must stick out 6 mm to keep the holder off the stock, but it is 15 mm long and the holder grips at least 10 mm.")]
+        );
+        assert!(deep.gcode.contains("
+(T1 stick out: no seating fits)
+"));
+        // The first asks no more than the bit gives.
+        let first = crate::timeline::export(&p, &["j".to_string()], &mut cache).unwrap();
+        assert!(!first.warnings.iter().any(|w| w.contains("stick out")), "{:?}", first.warnings);
+        assert!(first.before.contains(&format!("\"{BIT}\" must stick out 4 to 5 mm.")));
     }
 }
