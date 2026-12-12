@@ -45,6 +45,16 @@ const runTag = (kind: string) => `${kind} ${++runs}`;
 type Change = Parameters<TaskHandle["update"]>[0];
 
 /**
+ * The words of a counted "paths" stage after `lead`: "Working out the paths: level 14 of 46", the level in hand being the one
+ * after those done, and how far the levels are, 0 to 1. Null for a stage with no count, which is said as it was.
+ */
+export function pathsCounted(lead: string, p: CoreProgress): { stage: string; part: number } | null {
+  if (p.stage !== "paths" || !(p.total > 0)) return null;
+  const done = Math.max(0, Math.min(p.done, p.total));
+  return { stage: `${lead}: level ${Math.min(done + 1, p.total)} of ${p.total}`, part: done / p.total };
+}
+
+/**
  * What the core's words say of the stock being taken through a list of
  * steps called `names`, as changes to its task. The task is counted in the
  * steps of the list from where the core says it goes on: the steps before
@@ -56,6 +66,8 @@ export function stockProgress(names: string[]) {
   /** Whether the cutting that is going on is of the stock, at the step in hand. */
   let ofStock = false;
   let begun = false;
+  /** What the paths are said to be of, as the last "build" said it: the step's own name stays in the line. */
+  let paths = "Working out the paths";
   const name = (at: number) => names[at] ?? "?";
   return (p: CoreProgress): Change | null => {
     switch (p.stage) {
@@ -68,15 +80,24 @@ export function stockProgress(names: string[]) {
       }
       case "plug":
         ofStock = false;
-        return { stage: `The plug of "${name(p.done)}"`, part: null };
+        paths = `The plug of "${name(p.done)}"`;
+        return { stage: paths, part: null };
       case "build":
         ofStock = false;
-        return { stage: `The paths of "${name(p.done)}"`, part: null };
+        paths = `The paths of "${name(p.done)}"`;
+        return { stage: paths, part: null };
+      case "paths": {
+        ofStock = false;
+        const counted = pathsCounted(paths, p);
+        return counted ?? null;
+      }
       case "ahead":
         ofStock = false;
-        return { stage: `Measuring the stock after "${name(p.done)}"`, part: null };
+        paths = `Measuring the stock after "${name(p.done)}"`;
+        return { stage: paths, part: null };
       case "step":
         ofStock = true;
+        paths = "Working out the paths";
         return { done: p.done, total: p.total, stage: name(p.done), part: null };
       case "cut":
         return ofStock && p.total > 0 ? { part: p.done / p.total } : null;
@@ -105,7 +126,7 @@ export function fileProgress() {
         inList = !(p.stage === "list" && p.done >= p.total);
         return inList ? { stage: "Taking the stock through the list", part: null } : null;
       case "paths":
-        return inList ? null : { stage: "Working out the paths", part: null };
+        return inList ? null : (pathsCounted("Working out the paths", p) ?? { stage: "Working out the paths", part: null });
       case "write":
         return inList ? null : { stage: "Writing the G-code", part: null };
       case "cut":

@@ -15,6 +15,8 @@ interface Props {
   /** Allow the field to be left empty (the value is then undefined). */
   optional?: boolean;
   hint?: string;
+  /** Shown in an empty field. */
+  placeholder?: string;
   /** What the number is, for a "?" beside the label. For what explains; `hint` is for what the number gives. */
   help?: HelpTopic;
   /**
@@ -34,7 +36,7 @@ interface Props {
  * A number input that only reports complete, in-range numbers. While the text
  * is not a usable number the field is marked invalid and the last good value stays.
  */
-export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, help, deferred, disabled, readOnly, onFocusChange }: Props) {
+export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, whole, optional, hint, placeholder, help, deferred, disabled, readOnly, onFocusChange }: Props) {
   const id = useId();
   const unusable = (n: number) => Number.isNaN(n) || n < min || n > max || (whole === true && !Number.isInteger(n));
   const [text, setText] = useState(value === undefined ? "" : fmt(value));
@@ -96,6 +98,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
           type="text"
           inputMode="decimal"
           value={text}
+          placeholder={placeholder}
           aria-invalid={invalid}
           disabled={disabled}
           readOnly={readOnly}

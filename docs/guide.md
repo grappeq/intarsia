@@ -1127,6 +1127,26 @@ within the stock. A contour's tool list offers to show only
 tools long enough for its deepest row. A contour that cuts right through the stock takes
 an end mill: a V-bit does not cut through, and the panel says so.
 
+**Down to the part.** A pocket on a part's outline has a choice under *The cut*:
+*Its flat levels*, as above, or *Down to the part*.
+
+Down to the part clears all the material above the part, level by level, slopes and curves too.
+Each level is one flat cut. On a slope the levels make stairs.
+It never cuts through the stock, and it has no finishing pass along the walls: a finishing step does that.
+
+It has three numbers, and one line under them that says where the levels run and what the first bit is:
+
+- **Leave on the part**: material kept above the part and beside its walls, 0 to 10 mm. 0 clears right down to it.
+- **Start at**: how far below the surface the levels begin. The material above is taken to be gone. 0 for the surface.
+- **No deeper than**: the deepest level. Empty, it is as deep as the part goes. It must be more than *Start at*.
+
+*Leave above the floors* is not used then. It, the levels you picked and the depths you typed are kept,
+and come back when you choose *Its flat levels* again. *Clear round the part* and *Only what is left* work as before.
+The choice is for a pocket whose shapes are all a part's outlines.
+
+While the paths are made, the line says "Working out the paths: level 14 of 46", with a bar. Stop ends it.
+The simulation checks the bit's shank too: a shank that meets material is reported as a problem of the file.
+
 A shape inside another starts on that one's floor. Cut the one round it first, in the same
 step or one before it: the file says what has to be gone before it runs. Choose the
 outline for a pocket, which clears the part's levels, or only the levels to be cleared, and the outline and the ways through

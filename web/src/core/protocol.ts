@@ -160,7 +160,8 @@ export type CoreResponse =
  * "step" the stock is cut with a step, or the step is done by hand or left
  * out; all of these are counted in the steps of the list, `done` being the
  * step's place in it. Of a file:
- * "paths" its toolpaths are worked out, "write" it is written and read back,
+ * "paths" its toolpaths are worked out, counted in levels (`done` of `total`) for a pocket down to the part, else with no count,
+ * "write" it is written and read back,
  * "cut" a board is cut with it, counted in its moves. "fit": a plug is fitted
  * into its pocket.
  */

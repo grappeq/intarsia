@@ -567,6 +567,22 @@ export const HELP = {
     title: "Leave above the floors",
     text: "Material left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through, and a shape with a depth typed is cut to it. 0 cuts each floor as the part has it.",
   },
+  toModelChoice: {
+    title: "How the pocket clears",
+    text: "Its flat levels: the pocket clears the part's flat levels, or the ones you pick. Down to the part: it clears all the material above the part, level by level, slopes and curves too, as stairs. It never cuts through the stock.",
+  },
+  toModelLeave: {
+    title: "Leave on the part",
+    text: "Material left on the part, above it and beside its walls, for a finishing step later. 0 clears right down to the part.",
+  },
+  toModelStart: {
+    title: "Start at",
+    text: "How far below the stock's surface the levels begin. The material above it is taken to be gone already. 0 for the surface.",
+  },
+  toModelDeepest: {
+    title: "No deeper than",
+    text: "The deepest level, mm below the stock's surface, though the part goes deeper. More than where it starts. Empty: as deep as the part goes.",
+  },
   margin: {
     title: "Clear round the part",
     text: "A ring round the part's outline, cleared down to the part's lowest level open to the side, or with some levels picked, beside those of them open to the side, down to the lowest, so that the tool runs on past the open edges. At least the tool's radius. 0 keeps the tool within the outline, as where another part or a clamp lies beside it.",

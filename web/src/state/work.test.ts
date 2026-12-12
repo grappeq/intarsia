@@ -28,7 +28,7 @@ import type { CoreProgress } from "../core/protocol";
 import type { Built, Project } from "../core/types";
 import { newProject, newStep } from "./model";
 import type { Output } from "./store";
-import { tasks } from "./tasks";
+import { createTasks, fraction, tasks } from "./tasks";
 import { FILES, STOCK, createFileRuns, fileProgress, generateKey, isCancelled, makeOutput, remakeOutput, stockCalledOff, stockOf, stockProgress, stockRows } from "./work";
 
 /** Lets what waits on a settled promise run. */
@@ -584,5 +584,45 @@ describe("the files of the export tab", () => {
     ends[2].resolve(built("c"));
     await c;
     expect(tasks.find(FILES)).toBeNull();
+  });
+});
+
+describe("the paths of a pocket down to the part, counted in levels", () => {
+  it("says the level in hand of a file, and how far the levels are", () => {
+    const said = fileProgress();
+    expect(said({ stage: "paths", done: 13, total: 46 })).toEqual({ stage: "Working out the paths: level 14 of 46", part: 13 / 46 });
+    expect(said({ stage: "paths", done: 0, total: 46 })).toEqual({ stage: "Working out the paths: level 1 of 46", part: 0 });
+    // All done: the last level, the bar full.
+    expect(said({ stage: "paths", done: 46, total: 46 })).toEqual({ stage: "Working out the paths: level 46 of 46", part: 1 });
+    // With no count it reads as before.
+    expect(said({ stage: "paths", done: 0, total: 0 })).toEqual({ stage: "Working out the paths", part: null });
+  });
+
+  it("fills the bar of the task by the levels done", () => {
+    const list = createTasks({ now: () => 0, later: () => () => {} });
+    const task = list.start({ key: "k", label: "Working out the pocket", total: 1 });
+    const change = fileProgress()({ stage: "paths", done: 23, total: 46 });
+    if (change) task.update(change);
+    const [now] = list.get();
+    expect(now.stage).toBe("Working out the paths: level 24 of 46");
+    expect(fraction(now)).toBe(0.5);
+  });
+
+  it("keeps the step's name in the list's line", () => {
+    const said = stockProgress(["Face", "Leaf"]);
+    said({ stage: "list", done: 1, total: 2 });
+    said({ stage: "build", done: 1, total: 2 });
+    expect(said({ stage: "paths", done: 13, total: 46 })).toEqual({ stage: 'The paths of "Leaf": level 14 of 46', part: 13 / 46 });
+    // With no count the line stays as it was.
+    expect(said({ stage: "paths", done: 0, total: 0 })).toBeNull();
+    // The stock's own cutting then moves the bar, from the step's own words.
+    expect(said({ stage: "step", done: 1, total: 2 })).toEqual({ done: 1, total: 2, stage: "Leaf", part: null });
+    expect(said({ stage: "cut", done: 1, total: 4 })).toEqual({ part: 0.25 });
+  });
+
+  it("says a copy cut ahead by what it is", () => {
+    const said = stockProgress(["Face", "Leaf"]);
+    said({ stage: "ahead", done: 0, total: 2 });
+    expect(said({ stage: "paths", done: 1, total: 4 })).toEqual({ stage: 'Measuring the stock after "Face": level 2 of 4', part: 0.25 });
   });
 });
