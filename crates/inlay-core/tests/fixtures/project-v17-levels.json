@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 18,
+  "formatVersion": 17,
   "kind": "project",
   "project": {
     "base": {
@@ -163,6 +163,7 @@
             "areas": [
               {
                 "floor": 6.0,
+                "key": "area@20.00,0.00,-4.00",
                 "open": true,
                 "outer": [
                   [
@@ -185,6 +186,7 @@
               },
               {
                 "floor": 3.0,
+                "key": "area@15.00,0.00,-7.00",
                 "outer": [
                   [
                     10.0,
@@ -586,6 +588,30 @@
           "depth": 2.0,
           "fromModel": {
             "margin": 0.0
+          },
+          "pattern": "offset",
+          "startDepth": 0.5,
+          "type": "pocket"
+        }
+      },
+      {
+        "id": "m-levels",
+        "material": "hardwood",
+        "name": "The pocket's level",
+        "regionIds": [
+          13
+        ],
+        "task": {
+          "clearingToolIds": [
+            "t-endmill"
+          ],
+          "depth": 2.0,
+          "fromModel": {
+            "levels": {
+              "13": [
+                "area@15.00,0.00,-7.00"
+              ]
+            }
           },
           "pattern": "offset",
           "startDepth": 0.5,

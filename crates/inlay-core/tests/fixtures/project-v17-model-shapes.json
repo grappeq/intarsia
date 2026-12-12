@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 18,
+  "formatVersion": 17,
   "kind": "project",
   "project": {
     "base": {
@@ -536,12 +536,7 @@
         ],
         "task": {
           "depth": 3.0,
-          "fromModel": {
-            "depths": {
-              "13": 16.5,
-              "20": 18.5
-            }
-          },
+          "fromModel": {},
           "side": "outside",
           "tabs": true,
           "toolId": "t-endmill",

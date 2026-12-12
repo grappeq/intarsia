@@ -604,7 +604,7 @@ TypeScript:
 | `floor` | Height above the stock's bottom of the lowest a flat-floored cut may go without cutting into the model. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | An open area: how far it runs into the waste, the margin used. |
 | `hole` | `{ diameter, end: through\|flat\|point, angle?, tip? }`. |
-| `edge` | `{ side: outside\|inside, width, angle? \| radius?, along? }`, the angle in degrees off upright. `along: { from, to }`, of a bevel or a rounding along part of its rim only: the stretch of the shape's outer ring it runs along, placed as a tab is (edge index plus fraction), forward from `from` to `to`. Since project version 18. |
+| `edge` | `{ side: outside\|inside, width, angle? \| radius?, along? }`, the angle in degrees off upright. `along: { from, to }`, of a bevel or a rounding along part of its rim only: the stretch of the shape's outer ring it runs along, placed as a tab is (edge index plus fraction), forward from `from` to `to`. Since project version 17. |
 | `lost` | The feature is not in the model's present file. Such a shape is drawn dashed and cut by nothing. Missing: false. |
 
 - Heights are measured from the stock's bottom, not as depths. A change of the stock's
@@ -1339,7 +1339,7 @@ and "changed since generated" come after.
   card and not cut in stage 3. A chamfer along part of an outline, which would cut it, was
   wanted by the owner later, and came as a slice of its own: a bevel or a rounding along
   part of a rim that is one even strip is an edge with a stretch (`edge.along`, project
-  version 18), which a tied chamfer cuts along that stretch and no further, stopping short
+  version 17), which a tied chamfer cuts along that stretch and no further, stopping short
   where the part goes on past an end. One that is no even strip is named still.
 - **(f) An inlay on a model's shapes.** Decided by the owner on 2026-11-30: there is none.
   An inlay is for drawn shapes, with typed numbers as today, and an inlay step refuses a

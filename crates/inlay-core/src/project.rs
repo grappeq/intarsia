@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 18;
+pub const PROJECT_FORMAT_VERSION: u32 = 17;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -33,21 +33,10 @@ const MIGRATIONS: &[Migration] = &[
     typed_depths,
     typed_widths,
     plain_edges,
-    // Version 16 to 17 is another change's, which comes first: put its own
-    // migration here, in place of this one, and drop `version_17`.
-    version_17,
     partial_edges,
 ];
 
-/// Version 16 to 17 is another change's, which comes to the app before
-/// version 18 does: until it does, a version 17 file is read as a version 16
-/// one, and nothing in it changes. Its own migration takes this one's place.
-fn version_17(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
-    file["formatVersion"] = 17.into();
-    Ok(file)
-}
-
-/// Version 17 to 18. A part's edge may be a bevel or a rounding along part
+/// Version 16 to 17. A part's edge may be a bevel or a rounding along part
 /// of its rim only (`feature.edge.along`): a stretch of the shape's outer
 /// ring, which a chamfer cuts and no further. Nothing in an older file
 /// changes: every edge in it goes all the way round, as an edge without a
@@ -55,7 +44,7 @@ fn version_17(mut file: serde_json::Value) -> Result<serde_json::Value, String> 
 /// version is raised so that an older app refuses a file whose chamfer it
 /// would cut all the way round.
 fn partial_edges(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
-    file["formatVersion"] = 18.into();
+    file["formatVersion"] = 17.into();
     Ok(file)
 }
 
@@ -1642,7 +1631,7 @@ pub struct EdgeShape {
     /// Of a bevel or a rounding the part has along part of its rim only:
     /// the stretch of the shape's outer ring it runs along ([`Along`]).
     /// Missing for one all the way round, and for a plain edge. Since
-    /// version 18.
+    /// version 17.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub along: Option<Along>,
 }
@@ -6766,11 +6755,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// [`sample_with_plain_edges`] as the app writes it from version 18: a
+    /// [`sample_with_plain_edges`] as the app writes it from version 17: a
     /// bevel of the first part along part of its outline only (18), 1.5 wide
     /// on the ring of the bevel all round (15), from the place 3 round past
     /// the last point to the place 1, in the chamfer with the others. The
-    /// version 18 fixture of edges along part of a rim.
+    /// version 17 fixture of edges along part of a rim.
     pub(crate) fn sample_with_partial_edges() -> Project {
         let mut project = sample_with_plain_edges();
         let design = project.design.as_mut().unwrap();
@@ -6792,57 +6781,52 @@ pub(crate) mod tests {
         project
     }
 
-    /// Version 18 lets a part's edge be a bevel or a rounding along part of
+    /// Version 17 lets a part's edge be a bevel or a rounding along part of
     /// its rim (`feature.edge.along`). The fixtures load as the samples and
-    /// are written back as they were; a version 16 file, and one numbered 17,
-    /// another change's version, are written back the same but for the
-    /// version. The one test of this version, with its migration and
-    /// fixtures: to renumber it, rename the fixtures and the numbers here.
-    /// When version 17 comes, its fixtures are the older ones here.
+    /// are written back as they were; a version 16 file is written back the
+    /// same but for the version.
     #[test]
-    fn version_18_fixtures_load_and_are_what_version_16_becomes() {
-        for (v18, sample, v16) in [
-            (include_str!("../tests/fixtures/project-v18.json"), sample(), Some(include_str!("../tests/fixtures/project-v16.json"))),
-            (include_str!("../tests/fixtures/project-v18-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v16-model.json"))),
+    fn version_17_fixtures_load_and_are_what_version_16_becomes() {
+        for (v17, sample, v16) in [
+            (include_str!("../tests/fixtures/project-v17.json"), sample(), Some(include_str!("../tests/fixtures/project-v16.json"))),
+            (include_str!("../tests/fixtures/project-v17-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v16-model.json"))),
             (
-                include_str!("../tests/fixtures/project-v18-model-shapes.json"),
+                include_str!("../tests/fixtures/project-v17-model-shapes.json"),
                 sample_with_outline_shapes(),
                 Some(include_str!("../tests/fixtures/project-v16-model-shapes.json")),
             ),
-            (include_str!("../tests/fixtures/project-v18-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
-            (include_str!("../tests/fixtures/project-v18-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
+            (include_str!("../tests/fixtures/project-v17-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
+            (include_str!("../tests/fixtures/project-v17-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
             (
-                include_str!("../tests/fixtures/project-v18-hole-tabs.json"),
+                include_str!("../tests/fixtures/project-v17-hole-tabs.json"),
                 sample_with_hole_tabs(),
                 Some(include_str!("../tests/fixtures/project-v16-hole-tabs.json")),
             ),
-            (include_str!("../tests/fixtures/project-v18-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v16-depths.json"))),
-            (include_str!("../tests/fixtures/project-v18-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v16-widths.json"))),
+            (include_str!("../tests/fixtures/project-v17-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v16-depths.json"))),
+            (include_str!("../tests/fixtures/project-v17-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v16-widths.json"))),
             (
-                include_str!("../tests/fixtures/project-v18-plain-edges.json"),
+                include_str!("../tests/fixtures/project-v17-plain-edges.json"),
                 sample_with_plain_edges(),
                 Some(include_str!("../tests/fixtures/project-v16-plain-edges.json")),
             ),
-            (include_str!("../tests/fixtures/project-v18-partial-edges.json"), sample_with_partial_edges(), None),
+            (include_str!("../tests/fixtures/project-v17-partial-edges.json"), sample_with_partial_edges(), None),
         ] {
-            assert!(v18.contains("\"formatVersion\": 18"));
-            let project = project_from_file_json(v18).unwrap();
+            assert!(v17.contains("\"formatVersion\": 17"));
+            let project = project_from_file_json(v17).unwrap();
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v18.replace("\"formatVersion\": 18", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                v17.replace("\"formatVersion\": 17", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
             );
             if let Some(v16) = v16 {
-                assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 18").trim(), v18.trim());
+                assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 17").trim(), v17.trim());
                 assert_eq!(project_from_file_json(v16).unwrap(), sample);
-                let v17 = v16.replace("\"formatVersion\": 16", "\"formatVersion\": 17");
-                assert_eq!(project_from_file_json(&v17).unwrap(), sample);
-                assert!(!v18.contains("\"along\""));
+                assert!(!v17.contains("\"along\""));
             }
         }
         // The stretch as the file has it, and only on the edge along part of
         // its rim.
-        let text = include_str!("../tests/fixtures/project-v18-partial-edges.json");
+        let text = include_str!("../tests/fixtures/project-v17-partial-edges.json");
         assert_eq!(text.matches("\"along\"").count(), 1, "{text}");
         let file: serde_json::Value = serde_json::from_str(text).unwrap();
         let part = file["project"]["design"]["regions"].as_array().unwrap().iter().find(|r| r["id"] == 18).unwrap();
