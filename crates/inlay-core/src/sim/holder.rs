@@ -5,12 +5,26 @@
 //! within the holder's radius of the tool's axis anywhere along the move must
 //! stay [`CLEARANCE`] under the holder's underside while the tip is at the
 //! lowest it gets on that move. The geometry is that of
-//! [`HeightMap::rubbed`]: the nearest the axis comes to each cell's centre.
+//! [`HeightMap::rubbed`]: the nearest the axis comes to each cell's centre,
+//! held to the holder's radius widened by the [`margin`] of the map.
+//!
+//! A holder is never narrower than the shank it grips: a tool's own holder
+//! is taken as wide as the holder set or its shank, whichever is wider.
 
 use std::collections::HashMap;
 
 use super::HeightMap;
 use crate::toolpath::P3;
+use crate::tools::Tool;
+
+/// How much wider than the holder, and the spindle, the wood is looked for
+/// on a map of `cell`: the map knows a wall only to a cell, a cell's centre
+/// may stand up to most of a cell past the wall it stands for, and an arc is
+/// cut along chords that leave it by up to [`crate::gcode::ARC_TOLERANCE`]
+/// (0.005 mm, a tenth of the finest cell or less).
+pub fn margin(cell: f64) -> f64 {
+    cell + crate::gcode::ARC_TOLERANCE
+}
 
 /// How far the holder and the spindle are kept above the wood, mm.
 pub const CLEARANCE: f64 = 1.0;
@@ -46,9 +60,9 @@ pub struct Least {
 /// The least stick-out of each tool so far, while a stretch of moves is cut.
 pub(crate) struct Holding {
     holder: Holder,
-    /// How far from the axis wood can touch: the holder's radius, or the
-    /// spindle's where it is wider.
-    reach: f64,
+    /// By tool number: half its shank, the narrowest its holder can be.
+    shanks: HashMap<u32, f64>,
+    margin: f64,
     /// The highest the stock stands anywhere. Heights never rise while a
     /// stretch is cut, so it stays above all of it; counted again from the
     /// blocks now and then, as the stock is cut lower.
@@ -65,13 +79,14 @@ pub(crate) struct Holding {
 }
 
 impl Holding {
-    pub(crate) fn new(map: &HeightMap, holder: Holder) -> Self {
-        let reach = holder.spindle.map_or(holder.radius, |(_, r)| r.max(holder.radius));
+    pub(crate) fn new(map: &HeightMap, holder: Holder, tools: &HashMap<u32, Tool>) -> Self {
+        let shanks = tools.iter().map(|(n, t)| (*n, t.shank_diameter / 2.0)).collect();
         let blocks_x = map.nx.div_ceil(BLOCK);
         let blocks_y = map.ny.div_ceil(BLOCK);
         let mut holding = Holding {
             holder,
-            reach,
+            shanks,
+            margin: margin(map.cell),
             highest: f64::NEG_INFINITY,
             since: 0,
             blocks_x,
@@ -156,13 +171,24 @@ impl Holding {
         self.stale[block] = false;
     }
 
+    /// The radii wood is looked for within, for `tool`: the holder's, at
+    /// least its shank's, and the spindle's, each widened by the margin; and
+    /// the greater of the two.
+    fn radii(&self, tool: u32) -> (f64, Option<(f64, f64)>, f64) {
+        let shank = self.shanks.get(&tool).copied().unwrap_or(0.0);
+        let r = self.holder.radius.max(shank) + self.margin;
+        let spindle = self.holder.spindle.map(|(height, s)| (height, s + self.margin));
+        let reach = spindle.map_or(r, |(_, s)| s.max(r));
+        (r, spindle, reach)
+    }
+
     fn measure(&mut self, map: &HeightMap, tool: u32, from: P3, to: P3, line: u32) {
         let lowest = from[2].min(to[2]);
         let (mut most, mut at) = self.least[&tool];
-        let (x0, y0, x1, y1) = self.cells(map, from, to, self.reach);
+        let (r, spindle, reach) = self.radii(tool);
+        let (x0, y0, x1, y1) = self.cells(map, from, to, reach);
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         let a = dx * dx + dy * dy;
-        let (r, spindle) = (self.holder.radius, self.holder.spindle);
         for by in y0 / BLOCK..y1.div_ceil(BLOCK) {
             for bx in x0 / BLOCK..x1.div_ceil(BLOCK) {
                 let block = by * self.blocks_x + bx;
@@ -225,7 +251,7 @@ mod tests {
     /// looked at, as the simulation does.
     fn least_over(map: &mut HeightMap, holder: Holder, moves: &[(P3, P3)]) -> Least {
         let tool = ToolProfile::flat(3.0);
-        let mut holding = Holding::new(map, holder);
+        let mut holding = Holding::new(map, holder, &HashMap::from([(1, end_mill())]));
         for (k, (from, to)) in moves.iter().enumerate() {
             holding.before(map, 1, tool.radius, *from, *to, k as u32 + 1);
             map.cut(&tool, *from, *to);
@@ -314,9 +340,14 @@ mod tests {
         assert_eq!((held.0, held.1, with), (bare.0, bare.1, without));
     }
 
-    /// Every cell looked at, without the blocks or the highest of the map.
+    /// Every cell looked at, without the blocks or the highest of the map:
+    /// the holder at least as wide as the shank of the end mill, and it and
+    /// the spindle widened by the margin.
     fn brute(map: &mut HeightMap, holder: Holder, moves: &[(P3, P3)]) -> f64 {
         let tool = ToolProfile::flat(3.0);
+        let margin = margin(map.cell);
+        let radius = holder.radius.max(end_mill().shank_diameter / 2.0) + margin;
+        let spindle = holder.spindle.map(|(h, s)| (h, s + margin));
         let mut most: f64 = 0.0;
         for (from, to) in moves {
             let lowest = from[2].min(to[2]);
@@ -329,10 +360,9 @@ mod tests {
                     let t = if a > 0.0 { (-(ex * dx + ey * dy) / a).clamp(0.0, 1.0) } else { 0.0 };
                     let d = (ex + t * dx).hypot(ey + t * dy);
                     let over = map.at(ix, iy) as f64 - lowest + CLEARANCE;
-                    if d <= holder.radius {
+                    if d <= radius {
                         most = most.max(over);
-                    } else if let Some((h, s)) = holder.spindle.filter(|(_, s)| d <= *s) {
-                        let _ = s;
+                    } else if let Some((h, _)) = spindle.filter(|(_, s)| d <= *s) {
                         most = most.max(over - h);
                     }
                 }
@@ -361,6 +391,118 @@ mod tests {
             let slow = brute(&mut HeightMap::new(60.0, 40.0, CELL), holder, &moves);
             assert!((fast - slow).abs() < 1e-9, "{holder:?}: {fast} where every cell gives {slow}");
         }
+    }
+
+    /// The least of a plunge 12 mm deep at `x`, `y`, beside the wall at X 30
+    /// of a pocket cleared 12 mm deep from X 0, with `tool` in a holder of
+    /// `radius`.
+    fn beside_the_wall(x: f64, radius: f64, tool: Tool) -> f64 {
+        let mut map = cleared(0.0, 30.0, 12.0);
+        let mut holding = Holding::new(&map, holder(radius), &HashMap::from([(1, tool)]));
+        let (from, to) = ([x, 20.0, 5.0], [x, 20.0, -12.0]);
+        holding.before(&map, 1, 1.5, from, to, 1);
+        map.cut(&ToolProfile::flat(3.0), from, to);
+        holding.leasts()[0].least
+    }
+
+    #[test]
+    fn a_wall_at_the_holders_radius_or_within_a_cell_past_it_counts() {
+        // The first cell the pocket left stands with its centre at X 30.05:
+        // the wall is somewhere within a cell of X 30.
+        let at = |x: f64| beside_the_wall(x, 8.0, end_mill());
+        // Just inside the holder's radius, 8 mm, and right at it: 12 + 1.
+        assert!((at(22.5) - 13.0).abs() < 1e-6, "{}", at(22.5));
+        assert!((at(22.0) - 13.0).abs() < 1e-6, "{}", at(22.0));
+        // Half a cell past it, as near as the map can tell.
+        assert!((at(21.95) - 13.0).abs() < 1e-6, "{}", at(21.95));
+        // Four cells past it, the holder is over the floor alone.
+        assert!((at(21.6) - 1.0).abs() < 1e-6, "{}", at(21.6));
+        assert!((margin(0.1) - 0.105).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_holder_set_narrower_than_the_shank_is_taken_as_wide_as_the_shank() {
+        // The wall 2.5 mm from the axis: past the cutter's 1.5, within a
+        // shank 6 mm across.
+        let mut thick = end_mill();
+        thick.shank_diameter = 6.0;
+        assert!((beside_the_wall(27.5, 1.0, thick) - 13.0).abs() < 1e-6);
+        // A shank of 3.175 and a holder of 2 are within 2.5 mm of nothing.
+        assert!((beside_the_wall(27.5, 1.0, end_mill()) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_ramp_asks_as_if_its_tip_were_at_the_lowest_it_gets_all_along() {
+        // From 5 mm off the wall of a pocket 5 deep, down to its floor 10 mm
+        // off it: near the wall the tip is still at the top, but the move
+        // is taken at its lowest, 0 - (-5) + 1.
+        let mut map = cleared(0.0, 30.0, 5.0);
+        let least = least_over(&mut map, holder(8.0), &[([25.0, 20.0, 0.0], [20.0, 20.0, -5.0])]);
+        assert!((least.least - 6.0).abs() < 1e-6, "{least:?}");
+    }
+
+    #[test]
+    fn the_cells_at_the_edge_of_the_map_count_and_a_move_off_it_asks_nothing_of_what_is_not_there() {
+        let plunge = |x: f64, y: f64| {
+            least_over(&mut HeightMap::new(60.0, 40.0, CELL), holder(8.0), &[([x, y, 5.0], [x, y, -5.0])]).least
+        };
+        // 5 mm off the map, the cells along its edge are within the holder.
+        for (x, y) in [(-5.0, 20.0), (65.0, 20.0), (30.0, -5.0), (30.0, 45.0)] {
+            assert!((plunge(x, y) - 6.0).abs() < 1e-6, "at {x} {y}: {}", plunge(x, y));
+        }
+        // Far off it, at negative X and Y and past its far corner, nothing.
+        for (x, y) in [(-20.0, 20.0), (-20.0, -20.0), (30.0, -9.0), (80.0, 60.0)] {
+            assert_eq!(plunge(x, y), 0.0, "at {x} {y}");
+        }
+        // A move across the map from off one side to off the other.
+        let across = least_over(&mut HeightMap::new(60.0, 40.0, CELL), holder(8.0), &[([-20.0, 20.0, -2.0], [80.0, 20.0, -2.0])]);
+        assert!((across.least - 3.0).abs() < 1e-6, "{across:?}");
+    }
+
+    #[test]
+    fn a_long_facing_counted_again_now_and_then_asks_what_every_cell_does() {
+        // Faced 1 mm at a time, three levels of rows 1 mm apart in 2 mm
+        // moves, some 900 moves: the highest is counted again many times on
+        // the way down. Then a pocket in the middle and a plunge by its wall.
+        let mut moves: Vec<(P3, P3)> = Vec::new();
+        for level in 1..=3 {
+            let z = -(level as f64);
+            for row in 0..=20 {
+                let y = row as f64;
+                for k in 0..15 {
+                    let x = 2.0 * k as f64;
+                    moves.push(([x, y, z], [x + 2.0, y, z]));
+                }
+            }
+        }
+        for row in 0..8 {
+            let y = 6.0 + row as f64;
+            moves.push(([10.0, y, -6.0], [20.0, y, -6.0]));
+        }
+        moves.push(([21.0, 10.0, 5.0], [21.0, 10.0, -6.0]));
+        assert!(moves.len() > 3 * RECOUNT);
+        for holder in [holder(4.0), Holder { radius: 4.0, spindle: Some((3.0, 9.0)) }] {
+            let fast = least_over(&mut HeightMap::new(30.0, 20.0, CELL), holder, &moves).least;
+            let slow = brute(&mut HeightMap::new(30.0, 20.0, CELL), holder, &moves);
+            assert!(fast > 2.0, "{fast}");
+            assert!((fast - slow).abs() < 1e-9, "{holder:?}: {fast} where every cell gives {slow}");
+        }
+    }
+
+    #[test]
+    fn an_arc_is_cut_along_chords_that_leave_it_by_much_less_than_the_margin() {
+        // A quarter circle of 20 mm about X 30 Y 20: every chord's middle is
+        // within the arc tolerance of the circle, a tenth of the margin of
+        // the finest map or less.
+        let text = "G90 G94\nG17\nG21\nM6 T1\nS12000 M3\nG54\nG0 X50.000 Y20.000\nG0 Z5.000\nG1 Z-1.000 F90\nG3 X30.000 Y40.000 I-20.000 J0.000 F600\nG0 Z5.000\nM5\nG28\nM30\n";
+        let arc: Vec<_> = interpret(text).unwrap().segments.into_iter().filter(|s| s.line == 10).collect();
+        assert!(arc.len() > 10);
+        for s in &arc {
+            let middle = [(s.from[0] + s.to[0]) / 2.0 - 30.0, (s.from[1] + s.to[1]) / 2.0 - 20.0];
+            let sagitta = 20.0 - middle[0].hypot(middle[1]);
+            assert!((0.0..=crate::gcode::ARC_TOLERANCE + 1e-9).contains(&sagitta), "{sagitta}");
+        }
+        assert!(crate::gcode::ARC_TOLERANCE <= margin(0.05) / 10.0);
     }
 
     /// How long a full board takes to simulate with the holder and without,

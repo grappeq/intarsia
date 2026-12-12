@@ -517,7 +517,7 @@ pub fn simulate_segments_held(
     thickness: f64,
     holder: Option<Holder>,
 ) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
-    let mut holding = holder.map(|holder| holder::Holding::new(map, holder));
+    let mut holding = holder.map(|holder| holder::Holding::new(map, holder, tools));
     let mut feeding = Feeding::default();
     let mut problems: Vec<SimProblem> = Vec::new();
     // One report per line and kind is enough to find the cause.
