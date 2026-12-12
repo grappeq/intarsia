@@ -794,6 +794,12 @@ pub struct Setup {
     /// Each file ramps at the angle of the material it cuts, from the
     /// project's `ramp_angles`, instead of at `ramp_angle` everywhere.
     pub ramp_by_material: bool,
+    /// An end mill that goes down into an area it clears goes down round a
+    /// helix where there is room for one, at the slope of the ramp, instead
+    /// of along its path. Not written while false, so that a file without it
+    /// reads as before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub helix: bool,
     /// Material left on walls by the passes that clear or cut out, and taken off
     /// in one light pass at the end. 0 leaves none.
     pub finish_allowance: f64,
@@ -815,6 +821,7 @@ impl Default for Setup {
             cut_out_border: 5.0,
             ramp_angle: 5.0,
             ramp_by_material: true,
+            helix: false,
             finish_allowance: 0.1,
             insert_fit_extra: 0.5,
         }
@@ -834,6 +841,7 @@ impl Setup {
         cut_out_border: 0.0,
         ramp_angle: 0.0,
         ramp_by_material: false,
+        helix: false,
         finish_allowance: 0.0,
         insert_fit_extra: 0.0,
     };
@@ -847,6 +855,7 @@ impl Setup {
         cut_out_border: 100.0,
         ramp_angle: 45.0,
         ramp_by_material: true,
+        helix: true,
         finish_allowance: 1.0,
         insert_fit_extra: 10.0,
     };
@@ -2786,15 +2795,23 @@ fn is_default_tip_clearance(v: &f64) -> bool {
     *v == DEFAULT_TIP_CLEARANCE
 }
 
+/// A setup as the screens read it: every field, `helix` too, which a file
+/// leaves out while it is false.
+fn setup_for_screens(setup: Setup) -> serde_json::Value {
+    let mut value = serde_json::to_value(setup).unwrap_or_default();
+    value["helix"] = setup.helix.into();
+    value
+}
+
 /// The defaults and limits the screens show, as JSON. The screens read them
 /// from `web/src/core/core-values.json`, which a test holds to this.
 pub fn values_for_screens() -> serde_json::Value {
     let tuning = VcarveTuning::default();
     serde_json::json!({
         "setup": {
-            "defaults": Setup::default(),
-            "lowest": Setup::LOWEST,
-            "highest": Setup::HIGHEST,
+            "defaults": setup_for_screens(Setup::default()),
+            "lowest": setup_for_screens(Setup::LOWEST),
+            "highest": setup_for_screens(Setup::HIGHEST),
         },
         "machine": {
             "defaults": Machine::default(),
@@ -7381,6 +7398,43 @@ pub(crate) mod tests {
             theirs, ours,
             "web/src/core/core-values.json is out of date: run this test with UPDATE_CORE_VALUES=1"
         );
+    }
+
+    /// The helix into pockets came without a new version: a file without it,
+    /// as every older one is, reads as without the helix, and it is written
+    /// only where it is asked for, so that every other file stays as it was.
+    #[test]
+    fn the_helix_is_written_only_where_it_is_asked_for_and_a_file_without_it_reads_without_it() {
+        assert!(!Setup::default().helix && !Setup::LOWEST.helix && Setup::HIGHEST.helix);
+        let mut p = sample();
+        let text = project_to_file_json(&p);
+        assert!(!text.contains("helix"), "{text}");
+        let read = project_from_file_json(include_str!("../tests/fixtures/project-v16.json")).unwrap();
+        assert!(!read.setup.helix);
+        assert!(read.steps.iter().filter_map(|s| s.setup).all(|s| !s.helix));
+
+        // Asked for on the project and on a step of its own.
+        p.setup.helix = true;
+        p.steps[0].setup = Some(Setup { helix: true, ..Setup::default() });
+        let text = project_to_file_json(&p);
+        assert_eq!(text.matches("\"helix\": true").count(), 2, "{text}");
+        let read = project_from_file_json(&text).unwrap();
+        assert!(read.setup.helix && read.steps[0].setup.unwrap().helix);
+
+        // Written false by hand, it reads as left out.
+        let mut file: serde_json::Value = serde_json::from_str(&project_to_file_json(&sample())).unwrap();
+        file["project"]["setup"]["helix"] = serde_json::Value::Bool(false);
+        assert_eq!(project_from_file_json(&file.to_string()).unwrap(), sample());
+
+        // Either way the setup is a valid one.
+        for helix in [false, true] {
+            assert_eq!(Setup { helix, ..Setup::default() }.validate(), Ok(()));
+        }
+        // The screens are told it in every one of their three setups.
+        let values = values_for_screens();
+        for (which, helix) in [("defaults", false), ("lowest", false), ("highest", true)] {
+            assert_eq!(values["setup"][which]["helix"], serde_json::Value::Bool(helix), "{which}");
+        }
     }
 
     #[test]

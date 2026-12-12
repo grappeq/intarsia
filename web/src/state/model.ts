@@ -26,15 +26,21 @@ export const MACHINE_PRESETS: Machine[] = [DEFAULT_MACHINE, { ...DEFAULT_MACHINE
 export const MAX_TOOL_CHANGE_SECONDS = coreValues.machine.maxToolChangeSeconds;
 
 /** The app's own clearances and tabs: the values the core gives a project file that has none. */
-export const DEFAULT_SETUP: Setup = coreValues.setup.defaults;
+export const DEFAULT_SETUP: Setup = withoutHelixWhenOff(coreValues.setup.defaults as Setup);
+
+/** A setup with `helix` left out when it is off, so a setup that never had it reads and is written as it was. */
+function withoutHelixWhenOff(setup: Setup): Setup {
+  const { helix, ...rest } = setup;
+  return helix ? { ...rest, helix } : rest;
+}
 
 /** The clearances that are numbers: each has a range. */
-export type SetupNumberKey = Exclude<keyof Setup, "rampByMaterial">;
+export type SetupNumberKey = Exclude<keyof Setup, "rampByMaterial" | "helix">;
 
 /** The range each clearance may take, as the core checks them. The plunge height is also capped by the travel height. */
 export const SETUP_LIMITS = Object.fromEntries(
   (Object.keys(coreValues.setup.defaults) as SetupNumberKey[])
-    .filter((key) => (key as string) !== "rampByMaterial")
+    .filter((key) => (key as string) !== "rampByMaterial" && (key as string) !== "helix")
     .map((key) => [key, [coreValues.setup.lowest[key], coreValues.setup.highest[key]]]),
 ) as Record<SetupNumberKey, [number, number]>;
 
@@ -50,8 +56,9 @@ export function readSetup(text: string | undefined): Setup {
   } catch {
     // Not JSON: the app's values.
   }
-  const out = { ...DEFAULT_SETUP };
+  const out: Setup = { ...DEFAULT_SETUP };
   if (typeof stored.rampByMaterial === "boolean") out.rampByMaterial = stored.rampByMaterial;
+  if (stored.helix === true) out.helix = true;
   for (const key of Object.keys(SETUP_LIMITS) as SetupNumberKey[]) {
     const v = stored[key];
     const [low, high] = SETUP_LIMITS[key];
@@ -61,8 +68,20 @@ export function readSetup(text: string | undefined): Setup {
   return out;
 }
 
+/** The steps whose end mill can go down round a helix: the ones that clear an area. A contour and a cut-out ramp along their own outline, and a chamfer, a drilling and an engraving go straight down. */
+export function helixApplies(type: string): boolean {
+  return type === "pocket" || type === "vcarve" || type === "flat" || type === "facing";
+}
+
+/** A setup with what a field of the page changed, as it is: `helix` turned off is left out, not written as false. */
+export function mergeSetup(had: Setup, change: Partial<Setup>): Setup {
+  const out: Setup = { ...had, ...change };
+  if (!out.helix) delete out.helix;
+  return out;
+}
+
 export function sameSetup(a: Setup, b: Setup): boolean {
-  return a.rampByMaterial === b.rampByMaterial && (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).every((key) => a[key] === b[key]);
+  return a.rampByMaterial === b.rampByMaterial && !!a.helix === !!b.helix && (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).every((key) => a[key] === b[key]);
 }
 
 /**
@@ -77,8 +96,14 @@ export function withSetupChange(had: Setup, change: Partial<Record<keyof Setup, 
       out.rampByMaterial = value;
       continue;
     }
+    if (key === "helix") {
+      if (typeof value !== "boolean") throw new Error("setup.helix must be true or false.");
+      if (value) out.helix = true;
+      else delete out.helix;
+      continue;
+    }
     if (!Object.hasOwn(SETUP_LIMITS, key))
-      throw new Error(`setup.${key} is not a setting. It has: ${[...Object.keys(SETUP_LIMITS), "rampByMaterial"].join(", ")}.`);
+      throw new Error(`setup.${key} is not a setting. It has: ${[...Object.keys(SETUP_LIMITS), "rampByMaterial", "helix"].join(", ")}.`);
     const [low, high] = SETUP_LIMITS[key as SetupNumberKey];
     if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high)
       throw new Error(`setup.${key} must be a number from ${low} to ${high}.`);

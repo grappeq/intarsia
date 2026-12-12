@@ -88,6 +88,47 @@ pub struct PathBuilder {
     position: Option<P3>,
     safe_z: f64,
     clearance: f64,
+    helices: Helices,
+}
+
+/// How a tool asked to go down round a helix into the areas it clears went
+/// down, counted by the places where it did: see
+/// [`crate::ops::clear::ClearParams::helix`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Helices {
+    /// Round a helix.
+    pub fitted: usize,
+    /// No helix fitted, and it ramped along its path instead.
+    pub ramped: usize,
+    /// No helix fitted, nor a ramp, and it plunged straight down.
+    pub plunged: usize,
+    /// Straight down, because the ramp angle is 0 and a helix has no slope.
+    pub unsloped: usize,
+}
+
+impl Helices {
+    /// Every place counted.
+    pub fn places(&self) -> usize {
+        self.fitted + self.ramped + self.plunged + self.unsloped
+    }
+
+    /// What is counted in these and not in `before`, counted earlier on the same path.
+    pub fn since(self, before: Helices) -> Helices {
+        Helices {
+            fitted: self.fitted - before.fitted,
+            ramped: self.ramped - before.ramped,
+            plunged: self.plunged - before.plunged,
+            unsloped: self.unsloped - before.unsloped,
+        }
+    }
+
+    /// Adds `more` to these.
+    pub fn add(&mut self, more: Helices) {
+        self.fitted += more.fitted;
+        self.ramped += more.ramped;
+        self.plunged += more.plunged;
+        self.unsloped += more.unsloped;
+    }
 }
 
 /// The usual height above already-cut material at which a rapid descent
@@ -101,6 +142,7 @@ impl PathBuilder {
             position: None,
             safe_z,
             clearance: PLUNGE_CLEARANCE.min(safe_z),
+            helices: Helices::default(),
         }
     }
 
@@ -118,6 +160,15 @@ impl PathBuilder {
 
     pub fn position(&self) -> Option<P3> {
         self.position
+    }
+
+    /// How the tool went down where a helix was asked for, so far.
+    pub fn helices(&self) -> Helices {
+        self.helices
+    }
+
+    pub(crate) fn helices_mut(&mut self) -> &mut Helices {
+        &mut self.helices
     }
 
     /// Changes tool and starts the spindle. The tool position is unknown afterwards.

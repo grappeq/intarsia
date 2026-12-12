@@ -306,6 +306,10 @@ drop the places and cut without them.
 when `false`, and an older app reads the file, ignores it and clears the whole pocket,
 which takes the same material and only takes longer.
 
+`helix` of a setup came without a new version, in the same way: not written when `false`,
+and an older app reads the file, ignores it and goes down along its path, which cuts the
+same pocket.
+
 A place is an edge and a fraction, not a point in millimetres, so that it stays on the same
 spot of the same edge when its shape is moved, scaled, stretched or turned: each of those
 rewrites the points one by one and keeps their order. Mirroring reverses the order of a
@@ -489,6 +493,7 @@ Clearances and tabs. Every field has the default given, so any may be left out.
 | `insertFitExtra` | Loose inserts that a longer end mill than the pocket's smallest has to cut out: how much further than the pocket is deep the shorter end mills cut the end that goes into it. 0 to 10. Default 0.5. Held to what those end mills reach and, with tabs, to the board above the tabs; never less than the pocket's depth. |
 | `rampAngle` | How steeply an end mill goes down into the material along its path, in degrees from level. 0 to 45; 0 plunges straight down. Default 5. With `rampByMaterial`, the angle of a material the project's `rampAngles` does not name. |
 | `rampByMaterial` | `true`: each file ramps at the angle of the material it cuts, from the project's `rampAngles`. That is the stock's material for a pocket and every operation on the stock, the step's own `material` for an inlay's plug or insert, and the plug's for a facing that trims a glued-in plug: the material whose cutting rows the file uses. `false`: `rampAngle` everywhere. Default `true`; a file from before version 9 is read as `false`. |
+| `helix` | `true`: an end mill that goes down into an area it clears (a pocket drawn or tied to a model, an inlay's pocket or floor, the clearing round a plug or insert, a facing) goes down round a helix where there is room, at the slope of the ramp, instead of along its path. The circle its centre goes round is 0.9 of the tool across where that fits, else down to 0.5, and never takes the tool's centre outside the area it may go; it ends where the tool was to arrive, or up to a tool's width back along its way there, and takes at most 100 turns. Where no circle fits, the tool goes down as with `false`: it ramps along its path, or plunges where its way in is shorter than 0.5 mm, and the file says in how many places. Contours, cut-outs, wall finishing, chamfers, V-bits and drilling never take it. Default `false`, and not written while `false`. A step with a setup of its own that does not name `helix` has it off, even where the project's setup has it on. |
 | `finishAllowance` | Material left on walls while a flat pocket is cleared or a part is cut out, and taken off in one pass at the end. 0 to 1; 0 leaves none. Default 0.1. |
 
 ### Design
