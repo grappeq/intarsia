@@ -174,7 +174,7 @@ describe("making a step's files", () => {
     const run = makeOutput(p, step, (out) => seen.push(out));
     const now = () => tasks.find(generateKey(step.id));
     expect(now()).toMatchObject({ label: "Working out the pocket", done: 0, total: 3 });
-    expect(calls[0]).toMatchObject({ method: "previewPart", args: [p, step.id, "pocket"] });
+    expect(calls[0]).toMatchObject({ method: "previewPart", args: [p, step.id, "pocket", { parts: [], missing: [] }] });
     // The file's stages are said as they come, and how far the cutting is.
     calls[0].say({ stage: "paths", done: 0, total: 0 });
     expect(now()).toMatchObject({ stage: "Working out the paths", part: null });

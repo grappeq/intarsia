@@ -32,7 +32,7 @@ import type {
   ToolKind,
   ToolLists,
 } from "../core/types";
-import { buildBegins, isCancelled, recordBuilt, recordTimeline, stockOf } from "../state/work";
+import { buildBegins, exportStepsOf, isCancelled, recordBuilt, recordTimeline, stockOf } from "../state/work";
 import { changedCuts, changedSinceBuilt } from "../model/built";
 import {
   addLine,
@@ -3423,7 +3423,7 @@ export const COMMANDS: Command[] = [
           const ids = picked.map((s) => s.stepId);
           if (
             put(
-              await core.call("exportSteps", project, ids),
+              await exportStepsOf(project, ids),
               names,
               picked.flatMap((s) => s.problems),
               cutFreeOf(picked),

@@ -107,8 +107,9 @@ export interface CoreApi {
   /**
    * Builds the G-code for one part of a step and simulates it. Fails with
    * every reason the part cannot be built, one per line of the error message.
+   * `given`: the parts the page has of the models the build lacks (model/buildParts.ts); a lacking one not in it fails with `NOT_GIVEN`.
    */
-  previewPart(project: Project, stepId: string, part: Part): PocketPreview;
+  previewPart(project: Project, stepId: string, part: Part, given?: GivenMaps): PocketPreview;
   /** For a facing: how far above the surface its first pass begins, as given or as the list gives it. Null for any other step. */
   facingStart(project: Project, stepId: string): number | null;
   /** How wide a bevel each tool cuts from one track, its tip `tipClearance` clear of the edge, mm, in the tools' order: null for a tool that is no V-bit. */
@@ -131,9 +132,11 @@ export interface CoreApi {
   /** The ids of the project's models whose maps the core lacks and can still be given (model/maps.ts). The project's maps are held from then on. */
   modelMapsLacking(project: Project): number[];
   /** One file for the picked entries of the list, which have to stand between the same two steps done by hand. Fails with every reason it cannot be made, one per line of the error message. */
-  exportSteps(project: Project, stepIds: string[]): Built;
+  exportSteps(project: Project, stepIds: string[], given?: GivenMaps): Built;
+  /** The ids of the project's models whose triangles the core lacks for building and can still be given (model/buildParts.ts): none for a project with no pocket down to the part. */
+  buildPartsLacking(project: Project): number[];
   /** Builds and simulates both parts of a V-carve inlay and measures their fit. */
-  checkFit(project: Project, stepId: string): FitCheck;
+  checkFit(project: Project, stepId: string, given?: GivenMaps): FitCheck;
 }
 
 export type CoreMethod = keyof CoreApi;

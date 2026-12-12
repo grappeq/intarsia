@@ -5,9 +5,11 @@
 import { isCancelled } from "../core/calls";
 import { core } from "../core/client";
 import type { CoreProgress } from "../core/protocol";
-import type { Built, Project, Step, StockTimeline } from "../core/types";
+import type { Built, Part, PocketPreview, Project, Step, StockTimeline } from "../core/types";
 import { builtFrom, stepsBuiltIn, type BuiltPairs } from "../model/built";
 import { isTied } from "../model/tie";
+import { bothLacking, withBuildParts } from "../model/buildParts";
+import type { GivenMaps } from "../model/maps";
 import { withMaps } from "../model/maps";
 import { partName, partsOf } from "./model";
 import type { Output } from "./store";
@@ -136,6 +138,23 @@ export function stockRows(names: string[], task: Task | null): StockRow[] {
 }
 
 /**
+ * Makes a call of the core that builds files with the parts the build lacks in hand: the core is asked which parts of the
+ * project it lacks, only those are read and handed, and a call that finds one lacking all the same (the worker was started
+ * anew) is asked once more. A project with no pocket down to the part has none lacking, and nothing is read or handed.
+ */
+export function withParts<T>(project: Project, ask: (given: GivenMaps) => Promise<T>): Promise<T> {
+  return withBuildParts(project, (p) => core.call("buildPartsLacking", p), ask, partReader);
+}
+
+const partReader = async () => (await import("../model/live")).partOf;
+
+/** One file for the picked entries of the list, with the parts it is built from handed to the core. */
+export const exportStepsOf = (project: Project, ids: string[]): Promise<Built> => withParts(project, (given) => core.call("exportSteps", project, ids, given));
+
+/** A step's part built and simulated on its own, with the parts it is built from handed to the core. */
+export const previewPartOf = (project: Project, stepId: string, part: Part): Promise<PocketPreview> => withParts(project, (given) => core.call("previewPart", project, stepId, part, given));
+
+/**
  * Takes the stock through the list of a project, which also makes its files.
  * Asked for again for the same project while it goes on, it is the same run,
  * and the task is whoever asked first's. It can be called off: everyone who
@@ -157,9 +176,10 @@ export function stockOf(project: Project, by: Actor = "user"): Promise<StockTime
         if (change) task.update(change);
       };
       // The maps of the parts are given first: only the parts whose maps the core lacks are read and sent.
+      // The parts its files are built from go with them, in the same handing.
       return withMaps(
         project,
-        () => core.call("modelMapsLacking", project),
+        async () => bothLacking(await core.call("modelMapsLacking", project), await core.call("buildPartsLacking", project)),
         (given) => core.work(tag, progress, "stockTimeline", project, given),
         async () => (await import("../model/live")).partOf,
       );
@@ -193,7 +213,7 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     for (const [i, part] of parts.entries()) {
       task.update({ label: label(i), done: i, stage: null, part: null });
       try {
-        out.parts[part] = await core.work(tag, watch(), "previewPart", project, step.id, part);
+        out.parts[part] = await withParts(project, (given) => core.work(tag, watch(), "previewPart", project, step.id, part, given));
       } catch (e) {
         if (isCancelled(e)) throw e;
         for (const line of text(e).split("\n")) if (!out.errors.includes(line)) out.errors.push(line);
@@ -203,7 +223,7 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     if (vcarve && out.parts.pocket && out.parts.plug) {
       task.update({ label: "Fitting the plug into the pocket", done: parts.length, stage: null, part: null });
       try {
-        out.fit = await core.work(tag, watch(), "checkFit", project, step.id);
+        out.fit = await withParts(project, (given) => core.work(tag, watch(), "checkFit", project, step.id, given));
       } catch (e) {
         if (isCancelled(e)) throw e;
         out.fitErrors = text(e).split("\n");
@@ -269,7 +289,7 @@ export function createFileRuns(join: (project: Project, ids: string[]) => Promis
 }
 
 /** The file that cuts some of the entries of the list, as one of the export tab's files. */
-export const joinedFile = createFileRuns((project, ids) => core.call("exportSteps", project, ids));
+export const joinedFile = createFileRuns(exportStepsOf);
 
 let begins = 0;
 /**

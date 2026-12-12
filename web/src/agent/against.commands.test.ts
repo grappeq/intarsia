@@ -10,7 +10,7 @@ vi.mock("../core/client", () => ({
     work: (_tag: string, _progress: unknown, method: string) => (method === "stockTimeline" ? Promise.resolve(mocks.result) : Promise.reject(new Error("no core in a test"))),
     cancel: () => undefined,
     call: (method: string, project: { name?: string; check?: { smallest?: number } }) => {
-      if (method === "modelMapsLacking") return Promise.resolve([]);
+      if (method === "modelMapsLacking" || method === "buildPartsLacking") return Promise.resolve([]);
       if (method === "projectToFile") {
         if (project.name === "Refused") return Promise.reject(new Error("the project cannot be written"));
         const s = project.check?.smallest;

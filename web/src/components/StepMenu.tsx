@@ -2,9 +2,8 @@
 // its entries do.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { core } from "../core/client";
 import { tasks } from "../state/tasks";
-import { GCODE, STOCK, buildBegins, isCancelled, recordBuilt, stockOf } from "../state/work";
+import { GCODE, STOCK, buildBegins, exportStepsOf, isCancelled, recordBuilt, stockOf } from "../state/work";
 import { useTask } from "./Progress";
 import type { Built, Step } from "../core/types";
 import { duplicateStep, glueOf, glueStep, insertAfter, isByHand, isInlay, isSuppressed, sawOf, sawRoom, sawStep, standingPart, trimFacing, trimOf, withSuppressed, withoutStep } from "../state/model";
@@ -133,7 +132,7 @@ export function useStepFiles() {
         else if (cut.problems.length > 0) why.push(found(cut.problems.length, isInlay(step.task) ? "the pocket" : "it"));
         else {
           try {
-            files.push(await core.call("exportSteps", made, [step.id]));
+            files.push(await exportStepsOf(made, [step.id]));
             // The file asked for: what the step cut is recorded.
             await recordBuilt(made, [step.id], dispatch, begun);
           } catch (e) {
