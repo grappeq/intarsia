@@ -1644,7 +1644,7 @@ impl Pass<'_> {
             if let (true, true, Ok(built)) = (more, index >= self.resume, part.as_ref()) {
                 progress::report(Stage::Ahead, index, project.steps.len());
                 let copy = ahead.get_or_insert_with(|| self.stock.clone());
-                sim::simulate_segments(
+                sim::cut_ahead(
                     &mut copy.map,
                     &built.interpreted.segments,
                     &tools_of(built),

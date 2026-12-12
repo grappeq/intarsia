@@ -1642,8 +1642,10 @@ entry afterwards, its minutes among what it can change; where a run came from st
   only level curves are.
 - It checks every cut against the length of the tool's cutting edges, so nothing above
   them ever goes below the stock's surface, and against a shank wider than the tool
-  cuts, which may not meet material. It does not check the tool holder against clamps,
-  or the machine's Z travel.
+  cuts, which may not meet material. That is said once for a tool in a file, at the
+  first line it meets material. It does not see a shank whose tool has neither a
+  shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It does
+  not check the tool holder against clamps, or the machine's Z travel.
 - It does not pack inserts to save material.
 - A file's own 3D view does not show material standing above the stock's surface, such as a
   glued-in plug. "Stock, step by step" does, once the glue-up is a step of the list.
