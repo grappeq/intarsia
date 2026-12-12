@@ -15,6 +15,7 @@ use crate::geom::offset::{close, offset, open, stroke, total_area};
 use crate::geom::{distance, point_segment_distance, Point, Region};
 use crate::ops::chamfer::{self, EdgeBit, EdgePlan, EdgeSpec};
 use crate::ops::pass_count;
+use crate::parts::Parts;
 use crate::ops::clear::{
     centres, clear_centres, finish_wall_pieces, finish_walls, raster_centres, tracks_within, ClearParams,
 };
@@ -356,6 +357,20 @@ pub fn build_on(
     standing: Option<f64>,
     stock: Option<&HeightMap>,
 ) -> Result<Built, Vec<String>> {
+    build_given(project, step_id, part, standing, stock, &Parts::none())
+}
+
+/// As [`build_on`], with the placed parts at hand: a pocket that clears down
+/// to the part works from the part's triangles, and is refused in words where
+/// its part is not among `parts`. Every other step is built as without them.
+pub fn build_given(
+    project: &Project,
+    step_id: &str,
+    part: Part,
+    standing: Option<f64>,
+    stock: Option<&HeightMap>,
+    parts: &Parts,
+) -> Result<Built, Vec<String>> {
     progress::report(Stage::Paths, 0, 0);
     let machine = &project.machine;
     let step = project
@@ -383,6 +398,20 @@ pub fn build_on(
     };
     if !refused.is_empty() {
         return Err(refused);
+    }
+    // A pocket that clears down to the part needs each part whose outline
+    // it holds: without it, it is refused, never cut as its flat levels.
+    let wanted = crate::parts::wanted_by(project, step);
+    if !wanted.is_empty() {
+        let models = project.design.as_ref().map_or(&[][..], |d| &d.models[..]);
+        let missing: Vec<String> = models
+            .iter()
+            .filter(|m| wanted.contains(&m.id) && parts.of(m).is_none())
+            .map(crate::parts::not_at_hand)
+            .collect();
+        if !missing.is_empty() {
+            return Err(missing);
+        }
     }
     // STAGE 5: until slice 5.4 makes the levels down to the part, a pocket
     // that clears down to the part is refused here, in this one place, so
@@ -7746,6 +7775,12 @@ fn chamfer(
 /// one number each through the whole file: a bit the project carries under
 /// two ids is one tool there (`Tool::same_bit`).
 pub fn build_combined(project: &Project, step_ids: &[String]) -> Result<Built, Vec<String>> {
+    build_combined_given(project, step_ids, &Parts::none())
+}
+
+/// As [`build_combined`], with the placed parts at hand, as [`build_given`]
+/// takes them.
+pub fn build_combined_given(project: &Project, step_ids: &[String], given: &Parts) -> Result<Built, Vec<String>> {
     if step_ids.is_empty() {
         return Err(vec!["Tick what the file should cut.".to_string()]);
     }
@@ -7760,7 +7795,7 @@ pub fn build_combined(project: &Project, step_ids: &[String]) -> Result<Built, V
     let mut parts: Vec<(&str, Built)> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     for id in step_ids {
-        match build(project, id, Part::Pocket) {
+        match build_given(project, id, Part::Pocket, None, None, given) {
             Ok(built) => parts.push((name_of(id), built)),
             Err(reasons) => errors.extend(
                 reasons
@@ -8088,9 +8123,21 @@ pub fn preview_with(
     Ok(simulated(build_with(project, step_id, part, standing)?))
 }
 
+/// As [`preview`], with the placed parts at hand, as [`build_given`] takes
+/// them.
+pub fn preview_given(project: &Project, step_id: &str, part: Part, parts: &Parts) -> Result<Preview, Vec<String>> {
+    Ok(simulated(build_given(project, step_id, part, None, None, parts)?))
+}
+
 /// Builds one file that runs several steps on the stock, and simulates it.
 pub fn preview_combined(project: &Project, step_ids: &[String]) -> Result<Preview, Vec<String>> {
     Ok(simulated(build_combined(project, step_ids)?))
+}
+
+/// As [`preview_combined`], with the placed parts at hand, as
+/// [`build_given`] takes them.
+pub fn preview_combined_given(project: &Project, step_ids: &[String], parts: &Parts) -> Result<Preview, Vec<String>> {
+    Ok(simulated(build_combined_given(project, step_ids, parts)?))
 }
 
 /// Simulates a built file on its board.
@@ -22161,20 +22208,38 @@ pub(crate) mod tests {
         }
     }
 
-    /// Until its levels are made (stage 5, slice 5.4), a pocket that clears
-    /// down to the part has no file, in one plain sentence, by every way to
-    /// a build: never cut as its flat levels. Taken away, it is made.
+    /// The parts at hand for [`crate::project::tests::sample_with_to_model`]:
+    /// its first part, whose outline the pocket down to the part holds, set
+    /// in the stock as the project places it.
+    fn bracket_at_hand(p: &Project) -> Parts {
+        let placed = &p.design.as_ref().unwrap().models[0];
+        let part = crate::parts::placed(&crate::model::fixtures::plate_with_pocket(), placed);
+        Parts::none().with(placed.id, std::rc::Rc::new(part))
+    }
+
+    /// A pocket that clears down to the part needs its part: without it, it
+    /// has no file, in one plain sentence that names the part's file, by
+    /// every way to a build, and is never cut as its flat levels.
     #[test]
-    fn a_pocket_down_to_the_part_has_no_file_yet() {
+    fn a_pocket_down_to_the_part_without_its_part_has_no_file() {
         let mut p = crate::project::tests::sample_with_to_model();
         p.validate().unwrap();
-        let not_yet = vec![DOWN_TO_THE_PART_NOT_YET.to_string()];
-        assert_eq!(build(&p, "m-to-model", Part::Pocket).unwrap_err(), not_yet);
-        assert_eq!(preview(&p, "m-to-model", Part::Pocket).unwrap_err(), not_yet);
+        let missing = vec!["The file of \"bracket.step\" is not read here: bring it, and generate again.".to_string()];
+        assert_eq!(build(&p, "m-to-model", Part::Pocket).unwrap_err(), missing);
+        assert_eq!(preview(&p, "m-to-model", Part::Pocket).unwrap_err(), missing);
+        assert_eq!(preview_given(&p, "m-to-model", Part::Pocket, &Parts::none()).unwrap_err(), missing);
         assert_eq!(
             build_combined(&p, &["m-to-model".to_string()]).unwrap_err(),
-            vec![format!("Down to the part: {DOWN_TO_THE_PART_NOT_YET}")]
+            vec![format!("Down to the part: {}", missing[0])]
         );
+        // Handed over for another placing of the part, it is not the part.
+        let placed = p.design.as_ref().unwrap().models[0].clone();
+        let elsewhere = crate::project::PlacedModel { at: [placed.at[0] + 3.0, placed.at[1]], ..placed.clone() };
+        let stale = Parts::none().with(
+            placed.id,
+            std::rc::Rc::new(crate::parts::placed(&crate::model::fixtures::plate_with_pocket(), &elsewhere)),
+        );
+        assert_eq!(build_given(&p, "m-to-model", Part::Pocket, None, None, &stale).unwrap_err(), missing);
         // Its shapes are worked out all the same.
         assert!(crate::heights::shape_cuts(&p, &p.steps[p.steps.len() - 1]).is_ok());
         // What keeps it from being cut is said first.
@@ -22183,7 +22248,61 @@ pub(crate) mod tests {
         assert!(build(&p, "m-to-model", Part::Pocket).unwrap_err()[0].contains("only on a part's outline"));
         let step = p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap();
         step.region_ids = vec![13];
+        // Without toModel it wants no part, and is made.
         step.from_model.as_mut().unwrap().to_model = None;
         assert!(build(&p, "m-to-model", Part::Pocket).is_ok());
+    }
+
+    /// With its part at hand it is built from the part; every other step is
+    /// built as without the parts.
+    #[test]
+    fn a_pocket_down_to_the_part_with_its_part_is_built_from_it() {
+        let p = crate::project::tests::sample_with_to_model();
+        let parts = bracket_at_hand(&p);
+        let not_yet = vec![DOWN_TO_THE_PART_NOT_YET.to_string()];
+        assert_eq!(build_given(&p, "m-to-model", Part::Pocket, None, None, &parts).unwrap_err(), not_yet);
+        assert_eq!(preview_given(&p, "m-to-model", Part::Pocket, &parts).unwrap_err(), not_yet);
+        for step in p.steps.iter().filter(|s| s.id != "m-to-model" && !s.task.is_by_hand()) {
+            assert_eq!(
+                build_given(&p, &step.id, Part::Pocket, None, None, &parts).map(|b| b.gcode),
+                build(&p, &step.id, Part::Pocket).map(|b| b.gcode),
+                "{}",
+                step.id
+            );
+        }
+    }
+
+    /// In the list, a pocket down to the part made without its part is made
+    /// again once the part is at hand, and only it: the steps before it are
+    /// kept, and the parts change nothing of a list without such a pocket.
+    #[test]
+    fn the_list_makes_a_pocket_down_to_the_part_again_once_its_part_is_at_hand() {
+        use crate::timeline::{timeline_given, Cache};
+        let p = crate::project::tests::sample_with_to_model();
+        let parts = bracket_at_hand(&p);
+        let at = p.steps.iter().position(|s| s.id == "m-to-model").unwrap();
+        let mut cache = Cache::default();
+        let without = timeline_given(&p, &mut cache, None, &Parts::none()).unwrap();
+        assert!(without.steps[at].errors[0].contains("is not read here"), "{:?}", without.steps[at].errors);
+        let with = timeline_given(&p, &mut cache, None, &parts).unwrap();
+        assert_eq!(cache.redone, p.steps.len() - at);
+        assert_eq!(with.steps[at].errors, vec![DOWN_TO_THE_PART_NOT_YET.to_string()]);
+        // Given again, nothing is made anew; taken away, it is.
+        timeline_given(&p, &mut cache, None, &parts).unwrap();
+        assert_eq!(cache.redone, 0);
+        let again = timeline_given(&p, &mut cache, None, &Parts::none()).unwrap();
+        assert_eq!(cache.redone, p.steps.len() - at);
+        assert_eq!(again.steps[at].errors, without.steps[at].errors);
+        // Of a list with no such pocket, the parts change no key.
+        let mut plain = p.clone();
+        plain.steps.retain(|s| s.id != "m-to-model");
+        let mut cache = Cache::default();
+        timeline_given(&plain, &mut cache, None, &Parts::none()).unwrap();
+        timeline_given(&plain, &mut cache, None, &parts).unwrap();
+        assert_eq!(cache.redone, 0);
+        // Export carries them too.
+        let ids = vec!["m-to-model".to_string()];
+        let said = crate::timeline::export_given(&p, &ids, &mut Cache::default(), &parts).unwrap_err();
+        assert_eq!(said, vec![format!("Down to the part: {DOWN_TO_THE_PART_NOT_YET}")]);
     }
 }

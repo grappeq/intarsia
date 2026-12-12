@@ -21,6 +21,7 @@ pub mod matching;
 pub mod model;
 pub mod naming;
 pub mod ops;
+pub mod parts;
 pub mod post;
 pub mod progress;
 pub mod project;
