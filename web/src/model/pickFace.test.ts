@@ -623,6 +623,15 @@ describe("the edge a point on a bevel is of", () => {
     expect(edgeAt([plate], 30, 38.8, 5.2, 8)?.id).toBe(1);
   });
 
+  it("exactly at a stretch's end is on it, and a hair past the end round the corner is not", () => {
+    const part: DesignRegion = { ...plate, feature: { ...plate.feature!, edge: { side: "outside", width: 2, angle: 45, along: { from: 0, to: 1 } } } };
+    // The front edge's end is the plate's corner (60, 0): the foot of the bevel there is on the line.
+    expect(edgeAt([part], 60, 0, 4, 8)?.id).toBe(1);
+    expect(edgeAt([part], 59, 0, 4.5, 8)?.id).toBe(1);
+    // Up the right edge, which is not of the stretch: the same distance from the ring, on the rest of it.
+    expect(edgeAt([part], 59, 5, 4.5, 8)).toBeUndefined();
+  });
+
   it("of two bevels on one rim is the one whose stretch it lies on", () => {
     const first: DesignRegion = { ...plate, id: 3, feature: { ...plate.feature!, edge: { side: "outside", width: 2, angle: 45, along: { from: 0, to: 1 } } } };
     const second: DesignRegion = { ...plate, id: 4, feature: { ...plate.feature!, edge: { side: "outside", width: 2, angle: 45, along: { from: 2, to: 3 } } } };

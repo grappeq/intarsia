@@ -47,6 +47,9 @@ const SAID_CHECKS: [string, string][] = [
   ['"Ø3" is plunged straight down, which only an end mill that cuts at its centre can do. The holes have a flat floor.', "Needs an end mill that cuts at its centre"],
   ["The drill's point is 0.9 mm long, so a hole this shallow never gets as wide as the drill.", "Not drilled to full width"],
   ["The material stands 1 mm above the surface where this facing cuts, but its first pass starts 1 mm below it: the tool would go 2 mm into the material at once.", "The facing starts in the material"],
+  // A bevel along part of a rim, whose end the bit stops short of.
+  ["3 mm² of the bevel of shape 12 is left at its ends, up to 0.4 mm of material: the bit stops short so as not to cut into the part past the end of the bevel.", "Left in the corners"],
+  ["1.2 mm² of the rounding of shape 13 is left at its end, up to 0.2 mm of material: the bit stops short so as not to cut into the part past the end of the rounding.", "Left in the corners"],
   // A tied chamfer's round bit in the corners of an edge (slice 3.6's mends).
   ["2.4 mm² of the bevel of shape 13 is left in its corners, up to 0.8 mm of material: a round bit does not reach into a corner.", "Left in the corners"],
   ["0.6 mm² of the rounding of shape 9 is left in its corners, up to 0.3 mm of material: a round bit does not reach into a corner.", "Left in the corners"],

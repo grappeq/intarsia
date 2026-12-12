@@ -27,20 +27,28 @@ function pointAt(ring: Ring, at: number): Pt {
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 }
 
-/** How many edges of the ring the stretch covers, as a number of edges and fractions: the whole ring where `from` equals `to`. */
+/**
+ * Whether a stretch is one on an `n`-point ring: both places numbers from 0 to below `n`, and two places apart. The core refuses a file
+ * with any other (NaN, a negative place, one at or past the ring's number of points, `from` equal to `to`), so the page never meets one
+ * from a project it holds; where it does, the stretch is nothing: no points, no length, never near, never picked.
+ */
+export function validAlong(along: EdgeAlong, n: number): boolean {
+  const ok = (v: number) => Number.isFinite(v) && v >= 0 && v < n;
+  return n >= 2 && ok(along.from) && ok(along.to) && along.from !== along.to;
+}
+
+/** How many edges of the ring the stretch covers, as a number of edges and fractions. */
 export function stretchSpan(along: EdgeAlong, n: number): number {
-  if (along.from === along.to) return n;
   return along.to >= along.from ? along.to - along.from : along.to + n - along.from;
 }
 
 /**
- * The points of the stretch, in the ring's own units: from the point of `from` along the stored points to the point of `to`. The whole
- * ring closed (its first point again at the end) where `from` equals `to`. No points for a ring of fewer than two.
+ * The points of the stretch, in the ring's own units: from the point of `from` along the stored points to the point of `to`. No points for a stretch that is
+ * none on the ring (`validAlong`).
  */
 export function stretchPoints(ring: Ring, along: EdgeAlong): Pt[] {
   const n = ring.length;
-  if (n < 2) return [];
-  if (along.from === along.to) return [...ring.map((p): Pt => [p[0], p[1]]), [ring[0][0], ring[0][1]]];
+  if (!validAlong(along, n)) return [];
   const span = stretchSpan(along, n);
   const out: Pt[] = [pointAt(ring, along.from)];
   for (let i = Math.floor(along.from) + 1; i < along.from + span - EPS; i++) out.push([ring[i % n][0], ring[i % n][1]]);
@@ -108,8 +116,7 @@ export function stretchTicks(points: readonly Pt[], half: number): [Pt, Pt][] {
 
 /** Whether a place of an `n`-point ring lies in the stretch, its ends included. */
 export function inStretch(along: EdgeAlong, n: number, at: number): boolean {
-  if (n < 2) return false;
-  if (along.from === along.to) return true;
+  if (!validAlong(along, n) || !Number.isFinite(at)) return false;
   const wrapped = ((at % n) + n) % n;
   const offset = (((wrapped - along.from) % n) + n) % n;
   return offset <= stretchSpan(along, n) + EPS || offset >= n - EPS;
@@ -122,7 +129,7 @@ export function inStretch(along: EdgeAlong, n: number, at: number): boolean {
  */
 export function distanceToStretch(ring: Ring, along: EdgeAlong, x: number, y: number): number {
   const n = ring.length;
-  if (n < 2) return Infinity;
+  if (!validAlong(along, n)) return Infinity;
   let [best, place] = [Infinity, 0];
   for (let i = 0; i < n; i++) {
     const [ax, ay] = ring[i];

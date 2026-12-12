@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Ring } from "../core/types";
-import { alongOf, distanceToStretch, inStretch, isPartialEdge, lineMiddle, stretchLength, stretchOf, stretchPoints, stretchTicks } from "./stretch";
+import { validAlong, alongOf, distanceToStretch, inStretch, isPartialEdge, lineMiddle, stretchLength, stretchOf, stretchPoints, stretchTicks } from "./stretch";
 
 // A 10 x 10 square, points 0 to 3 counter-clockwise: edge 0 along the bottom, 1 up the right, 2 along the top, 3 down the left.
 const square: Ring = [[0, 0], [10, 0], [10, 10], [0, 10]];
@@ -16,8 +16,15 @@ describe("stretchPoints", () => {
     expect(stretchPoints(square, { from: 3.5, to: 0.5 })).toEqual([[0, 5], [0, 0], [5, 0]]);
     expect(stretchOf(square, { from: 3.5, to: 0.5 }).length).toBeCloseTo(10);
   });
-  it("is the whole ring, closed, when the two places are one", () => {
-    expect(stretchOf(square, { from: 1, to: 1 }).length).toBeCloseTo(40);
+  it("is nothing for places the core refuses: NaN, negative, at or past the number of points, or one place twice", () => {
+    for (const along of [{ from: NaN, to: 1 }, { from: 0, to: Infinity }, { from: -0.5, to: 1 }, { from: 0, to: 4 }, { from: 5, to: 1 }, { from: 1, to: 1 }]) {
+      expect(stretchPoints(square, along), JSON.stringify(along)).toEqual([]);
+      expect(stretchOf(square, along).length).toBe(0);
+      expect(inStretch(along, 4, 1)).toBe(false);
+      expect(distanceToStretch(square, along, 5, -1)).toBe(Infinity);
+      expect(stretchTicks(stretchPoints(square, along), 1)).toEqual([]);
+    }
+    expect(validAlong({ from: 3.9, to: 0 }, 4)).toBe(true);
   });
   it("keeps the point that is a place exactly on it once", () => {
     expect(stretchPoints(square, { from: 0, to: 2 })).toEqual([[0, 0], [10, 0], [10, 10]]);
@@ -67,6 +74,16 @@ describe("distanceToStretch", () => {
     expect(distanceToStretch(square, along, 5, 8)).toBe(Infinity);
     expect(distanceToStretch(square, along, 5, 2)).toBeCloseTo(2);
   });
+  it("at a tie between two segments, at a vertex, takes the place of the vertex, in or out of the stretch by it", () => {
+    // (-1, -1) is equally near the front edge's start and the left edge's end: place 0 (= 4).
+    expect(distanceToStretch(square, { from: 0, to: 1 }, -1, -1)).toBeCloseTo(Math.SQRT2);
+    expect(distanceToStretch(square, { from: 1, to: 2 }, -1, -1)).toBe(Infinity);
+    expect(distanceToStretch(square, { from: 3.5, to: 0.5 }, -1, -1)).toBeCloseTo(Math.SQRT2);
+    // Past the vertex at (10, 0), place 1, the end of a stretch that ends there.
+    expect(distanceToStretch(square, { from: 0, to: 1 }, 11, -1)).toBeCloseTo(Math.SQRT2);
+    expect(distanceToStretch(square, { from: 0, to: 1 }, 11, 1)).toBe(Infinity);
+  });
+
   it("counts the ends and a stretch that wraps", () => {
     expect(inStretch(along, 4, 1.5)).toBe(true);
     expect(inStretch(along, 4, 1.6)).toBe(false);

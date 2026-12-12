@@ -56,6 +56,9 @@ describe("the core's sentence of a bevel cut in layers", () => {
   it("is the one `withOneTrackBit` reads: a note in these words is changed, one in other words is not", () => {
     const list = [vbit("v6", 6), vbit("v4", 4), small];
     expect(withOneTrackBit([LAYERED], chamfer(), project, list, widths(chamfer(), list))[0]).not.toBe(LAYERED);
+    // Every edge of that width along part of its rim: the core says "along each edge", and the words stay as it said them.
+    const along = LAYERED.replace("round each outline", "along each edge");
+    expect(withOneTrackBit([along], chamfer(), project, list, widths(chamfer(), list))[0]).toBe(`${along} "90° V Ø4" would cut it from one track.`);
     expect(withOneTrackBit([LAYERED.replace("from one track", "in one track")], chamfer(), project, list, widths(chamfer(), list))[0]).toBe(LAYERED.replace("from one track", "in one track"));
   });
 });

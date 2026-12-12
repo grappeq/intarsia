@@ -1206,8 +1206,9 @@ faces not reached from above ("790 mm² not reached"); and faces sloped or curve
 A bevel or rounding that runs along only part of a rim is a shape too, and a chamfer cuts it
 along that stretch only:
 
-- In the drawing, with a chamfer open, it is a line along its stretch, with a small tick
-  square to it at each end. It is never filled, and it never shows the rest of the rim. Click
+- In the drawing it is shown with the part's other shapes, not only while a chamfer is open
+  (a plain edge is the one that waits for a chamfer). It is a line along its stretch, with a
+  small tick square to it at each end. It is never filled, and it never shows the rest of the rim. Click
   near the line to pick it; a click beside the rest of the rim, or inside it, does not.
 - In 3D the bevel's own faces light up, along the stretch, and a click on them picks it.
 - Its row says how far it runs: "1.5 mm, V-bit 90°, along 60 mm", or "r 3, along 32.5 mm".
@@ -1215,8 +1216,8 @@ along that stretch only:
 - Two bevels on one rim are two shapes. Shapes alike are of the same side, kind, width and
   height, a rim of the same size, and a stretch as long; never a bevel all the way round.
 - The part's row counts it among its shapes, as any bevel.
-- A bevel along part of an edge that cannot be made a shape is still named on the part's row
-  ("1 bevel along part of an edge: not cut"), and no chamfer cuts it.
+- A bevel along part of an edge that is not one even strip is not cut, and is named on the part's row
+  ("1 uneven bevel along an edge: not cut"), and no chamfer cuts it.
 
 A sharp level edge all the way round, which the model neither bevels nor rounds, is a
 **plain edge**: the rim of a hole, a way through or a pocket, or the part's top edge. It is a
