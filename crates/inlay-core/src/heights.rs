@@ -1471,7 +1471,10 @@ pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &
 
 /// Whether step `s` holds a shape of part `model` whose floor is at height
 /// `floor`: a pocket on the outline holds the floors of the areas it keeps,
-/// of the levels it picked alone where it picked some.
+/// of the levels it picked alone where it picked some. STAGE 5: a pocket
+/// that clears down to the part holds them all, its levels not used; until
+/// slice 5.4 makes its file, that is what it is to clear, not yet what is
+/// cleared, and 5.4 is to look at it again with the real levels.
 fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool {
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let pocket = matches!(s.task, Task::Pocket { .. });

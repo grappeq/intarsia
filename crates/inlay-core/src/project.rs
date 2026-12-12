@@ -36,7 +36,10 @@ const MIGRATIONS: &[Migration] = &[
     // MERGE: 17 and 18 belong to two other branches (a helix into pockets
     // and holes; a chamfer along part of an outline) that merge before this
     // one. Each of these two stand-ins is to be replaced by that branch's
-    // own migration, in its place, and the stand-in deleted.
+    // own migration, in its place, and the stand-in deleted. Then
+    // `version_19_fixtures_load_and_are_what_version_16_becomes` reads the
+    // version 18 fixtures in place of 16's, where those migrations change
+    // what a file holds, and is renamed so.
     reserved_for_17,
     reserved_for_18,
     to_model,

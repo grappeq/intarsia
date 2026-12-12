@@ -320,7 +320,7 @@ pub struct ToolStats {
 /// pocket is made (stage 5, slice 5.4, which takes it out with the refusal
 /// in [`build_on`]).
 pub const DOWN_TO_THE_PART_NOT_YET: &str =
-    "Clearing down to the part is not made yet: choose the part's flat levels to cut this pocket.";
+    "Clearing down to the part is not made yet, so this pocket has no file: to cut its flat levels, take \"toModel\" out of its settings.";
 
 /// Builds the pocket file for a step.
 pub fn build_pocket(project: &Project, step_id: &str) -> Result<Built, Vec<String>> {

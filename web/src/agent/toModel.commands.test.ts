@@ -92,16 +92,22 @@ describe("an agent and a pocket that clears down to the part", () => {
   });
 
   it("is refused in words when it names it, and nothing changes", async () => {
-    for (const toModel of [{ allowance: 1 }, {}, null]) {
+    for (const toModel of [{ allowance: 1 }, {}]) {
       const host = app();
       const updated = await run(host, "step_update", { id: "down", task: { fromModel: { toModel, margin: 3 } } });
-      expect(updated.refused).toBe("task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out.");
+      expect(updated.refused).toBe("task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out, or give null to take it away.");
       expect(kept(host)).toEqual(TO_MODEL);
       expect(tieOf(host.now().project.steps[0])?.margin).toBeUndefined();
     }
+    // null takes it away: the pocket clears its flat levels again.
+    const cleared = app();
+    const taken = await run(cleared, "step_update", { id: "down", task: { fromModel: { toModel: null } } });
+    expect(taken.refused).toBeUndefined();
+    expect(kept(cleared)).toBeUndefined();
+    expect(tieOf(cleared.now().project.steps[0])).toEqual({});
     const host = app();
     const added = await run(host, "step_add", { type: "pocket", shapeIds: [13], task: { fromModel: { toModel: {} } } });
-    expect(added.refused).toBe("task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out.");
+    expect(added.refused).toBe("task.fromModel.toModel, clearing a pocket down to the part, is not made yet: leave it out, or give null to take it away.");
     expect(host.now().project.steps).toHaveLength(1);
   });
 });
