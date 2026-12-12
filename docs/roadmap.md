@@ -154,9 +154,6 @@ built, and so is stage 8, holder and Z travel. In the order proposed:
   end mill. Cutting to the model on sloped and curved faces waits for stage 5. With them
   come the shank (stage 5), a tapered ball-nose bit in the tool list and the simulation
   (stage 6), and a finer simulation over a model (stage 7).
-- **A chamfer along part of an outline**, wanted by the owner: a bevel or a rounding that
-  runs along some of a part's edges and not all the way round. Such an edge is named on
-  the part's card and not cut, since the chamfer goes round whole outlines only.
 - **"Leave through holes out"**, if a part asks for it: a tick on a step that takes the
   holes right through out of its area and cuts the rim alone. Without it the step round a
   wide window is cleared across the whole window down to the step's depth, which the
