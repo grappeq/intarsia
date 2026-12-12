@@ -69,11 +69,27 @@ impl Parts {
     /// The placed model `placed` as the project has it set in the stock,
     /// where it is at hand and lies where the project places it: one handed
     /// over for another placing of the part is not taken.
+    ///
+    /// The part handed over has its lower corner where the project places
+    /// it, and its height and the box round it as the project has them
+    /// ([`PlacedModel::bounds`]): so one stood on another side, or turned
+    /// another way, is not taken though it lies at the same corner. Turned
+    /// off the square, a part is only within its box, which it need not
+    /// fill.
     pub(crate) fn of(&self, placed: &PlacedModel) -> Option<&Model> {
         let model = self.get(placed.id)?;
-        let (low, _) = extent(model.triangles())?;
+        let (low, high) = extent(model.triangles())?;
         let near = |a: f64, b: f64| (a - b).abs() <= PLACED_WITHIN;
-        (near(low[0], placed.at[0]) && near(low[1], placed.at[1]) && near(low[2], placed.lift)).then_some(model)
+        let within = |a: f64, b: f64| a <= b + PLACED_WITHIN;
+        let [_, _, x1, y1] = placed.bounds();
+        let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
+        let sides = if square {
+            near(high[0], x1) && near(high[1], y1)
+        } else {
+            within(high[0], x1) && within(high[1], y1)
+        };
+        let lies = near(low[0], placed.at[0]) && near(low[1], placed.at[1]) && near(low[2], placed.lift);
+        (lies && sides && near(high[2] - low[2], placed.size[2])).then_some(model)
     }
 }
 
@@ -81,6 +97,15 @@ impl Parts {
 /// says: stood, turned and moved, with z in mm above the stock's bottom.
 pub fn placed(triangles: &[Triangle], placed: &PlacedModel) -> Model {
     Model::new(&placed.place(triangles))
+}
+
+/// `placed` with the size its part, of `triangles`, has as it stands: what
+/// the page writes of a part it reads.
+#[cfg(test)]
+pub(crate) fn sized(triangles: &[Triangle], placed: &PlacedModel) -> PlacedModel {
+    let standing = PlacedModel { turn: 0.0, ..placed.clone() };
+    let (low, high) = extent(&standing.place(triangles)).unwrap_or(([0.0; 3], [0.0; 3]));
+    PlacedModel { size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]], ..placed.clone() }
 }
 
 /// What the triangles of a placed part, set in the stock, hang on: the
@@ -181,7 +206,7 @@ mod tests {
     fn a_part_is_set_in_the_stock_and_known_by_where_it_lies() {
         let p = sample_with_to_model();
         let design = p.design.as_ref().unwrap();
-        let first = &design.models[0];
+        let first = &sized(&crate::model::fixtures::plate_with_pocket(), &design.models[0]);
         let part = placed(&crate::model::fixtures::plate_with_pocket(), first);
         let (low, _) = extent(part.triangles()).unwrap();
         assert!((low[0] - first.at[0]).abs() < 1e-9 && (low[1] - first.at[1]).abs() < 1e-9);
@@ -200,6 +225,39 @@ mod tests {
         assert_ne!(part_key(&PlacedModel { turn: 90.0, ..first.clone() }), key);
         assert_ne!(part_key(&PlacedModel { body: Some(3), ..first.clone() }), key);
         assert_eq!(part_key(&PlacedModel { name: "other.step".into(), ..first.clone() }), key);
+    }
+
+    /// A part handed over turned or stood otherwise than the project has it
+    /// is not taken, though its lower corner lies where the project places
+    /// it: if this fails, a pocket clears down to a part that is not there.
+    #[test]
+    fn a_part_turned_or_stood_otherwise_is_not_the_part() {
+        let triangles = crate::model::fixtures::plate_with_pocket();
+        let (low, high) = extent(&triangles).unwrap();
+        let size = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+        assert!((size[0] - size[1]).abs() > 1.0, "the part is not square: {size:?}");
+        let flat = PlacedModel {
+            up: Up::PlusZ,
+            turn: 0.0,
+            at: [5.0, 7.0],
+            lift: 0.0,
+            size,
+            ..sample_with_to_model().design.unwrap().models[0].clone()
+        };
+        let turned = PlacedModel { turn: 90.0, size, ..flat.clone() };
+        let side_up = PlacedModel { up: Up::PlusY, ..flat.clone() };
+        let (low, high) = extent(&side_up.place(&triangles)).unwrap();
+        let on_its_side = PlacedModel { size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]], ..side_up };
+        let at_an_angle = PlacedModel { turn: 30.0, ..flat.clone() };
+        for (asked, handed) in [(&flat, &turned), (&turned, &flat), (&flat, &on_its_side), (&on_its_side, &flat)] {
+            let parts = Parts::none().with(flat.id, Rc::new(placed(&triangles, handed)));
+            assert!(parts.of(asked).is_none(), "{:?} {} taken for {:?} {}", handed.up, handed.turn, asked.up, asked.turn);
+            assert!(parts.of(handed).is_some(), "{:?} {}", handed.up, handed.turn);
+        }
+        // Turned off the square, it is taken within its box.
+        let parts = Parts::none().with(flat.id, Rc::new(placed(&triangles, &at_an_angle)));
+        assert!(parts.of(&at_an_angle).is_some());
+        assert!(parts.of(&flat).is_none());
     }
 
     #[test]

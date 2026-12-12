@@ -917,16 +917,13 @@ fn down_to_the_part(
     to_model: &crate::project::ToModel,
 ) -> ShapeCut {
     let thickness = project.base.thickness;
-    let tabs = crate::project::Setup::of(project, step).tab_thickness.max(2.0 * crate::levels::SAME);
-    // The part's own bottom is its outline's floor, lifted or not.
-    let held = thickness - outline.floor - tabs - to_model.allowance;
     let lowest = outline
         .areas
         .iter()
         .map(|area| thickness - area.floor - to_model.allowance)
         .fold(f64::NEG_INFINITY, f64::max);
-    let part = if lowest.is_finite() { lowest.min(held) } else { held };
-    let depth = to_model.deepest.map_or(part, |deepest| deepest.min(part));
+    let held = reached_down_to_the_part(project, step, outline, to_model);
+    let depth = if lowest.is_finite() { lowest.min(held) } else { held };
     let start = to_model.start;
     let nothing_to_cut = (depth <= start).then(|| {
         format!(
@@ -946,6 +943,25 @@ fn down_to_the_part(
         part: None,
         width_from: None,
     }
+}
+
+/// The deepest a pocket down to the part may clear part `outline` to, mm
+/// below the stock's top, whatever the part's surface: `toModel.deepest`
+/// where that is given and shallower, and never nearer the part's own bottom
+/// than the step's tab thickness, or two hundredths with no tabs, less the
+/// allowance. The part's bottom is its outline's floor, lifted or not, and
+/// never under the stock's bottom, so this keeps the levels off that too.
+/// The stand-in row and [`holds_the_floor`] both go by it, as the levels do
+/// ([`crate::levels::depths`]).
+fn reached_down_to_the_part(
+    project: &Project,
+    step: &Step,
+    outline: &Feature,
+    to_model: &crate::project::ToModel,
+) -> f64 {
+    let tabs = crate::project::Setup::of(project, step).tab_thickness.max(2.0 * crate::levels::SAME);
+    let held = project.base.thickness - outline.floor - tabs - to_model.allowance;
+    to_model.deepest.map_or(held, |deepest| deepest.min(held))
 }
 
 /// Whether a model's shape has its floor on its part's own bottom: that is
@@ -1483,15 +1499,19 @@ pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &
 /// of the levels it picked alone where it picked some. A pocket that clears
 /// down to the part, its levels not used, holds the floors of all the areas
 /// its outlines keep that it clears down to: with no material left on the
-/// part, and no deeper than its greatest depth. Not its part's bottom, which
-/// it never goes down to.
+/// part, below its start and no deeper than it reaches
+/// ([`reached_down_to_the_part`]). Not its part's bottom, which it never goes
+/// down to.
 fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool {
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let pocket = matches!(s.task, Task::Pocket { .. });
     if let (true, Some(to_model)) = (pocket, s.from_model.as_ref().and_then(|tie| tie.to_model.as_ref())) {
-        let reached = to_model.allowance == 0.0
-            && to_model.deepest.is_none_or(|deepest| deepest >= project.base.thickness - floor - ON_THE_BOTTOM);
-        return reached
+        // Its levels begin a hundredth below the start, as the levels have
+        // it, and end where it reaches.
+        let depth = project.base.thickness - floor;
+        let below_the_start = depth >= to_model.start + crate::levels::SAME - ON_THE_BOTTOM;
+        return to_model.allowance == 0.0
+            && below_the_start
             && s.region_ids.iter().any(|id| {
                 regions
                     .iter()
@@ -1501,6 +1521,7 @@ fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool 
                         f.model == model
                             && f.kind == FeatureKind::Outline
                             && f.areas.iter().any(|a| (a.floor - floor).abs() <= ON_THE_BOTTOM)
+                            && depth <= reached_down_to_the_part(project, s, f, to_model) + ON_THE_BOTTOM
                     })
             });
     }
@@ -2127,6 +2148,24 @@ mod tests {
         assert_eq!(down(ToModel { deepest: Some(12.0), ..ToModel::default() }), vec![(12.0, 15.0)]);
         assert_eq!(down(ToModel { allowance: 0.3, ..ToModel::default() }), vec![(0.0, 15.0)]);
         assert_eq!(down(ToModel { deepest: Some(11.0), ..ToModel::default() }), vec![(0.0, 15.0)]);
+        // Nor where it starts at the floor or below it: it has no level
+        // there, and the material above is not its own to clear.
+        assert_eq!(down(ToModel { start: 11.5, ..ToModel::default() }), vec![(12.0, 15.0)]);
+        assert_eq!(down(ToModel { start: 12.0, ..ToModel::default() }), vec![(0.0, 15.0)]);
+        assert_eq!(down(ToModel { start: 13.0, ..ToModel::default() }), vec![(0.0, 15.0)]);
+        // Nor where the floor lies within the tab thickness of the part's
+        // bottom, which is the stock's here: its last level stops above it,
+        // deepest or not.
+        let skin = |tabs: f64| {
+            let mut down = alone.clone();
+            let setup = crate::project::Setup { tab_thickness: tabs, ..down.setup };
+            let lost = step_mut(&mut down, "m-lost");
+            lost.from_model.as_mut().unwrap().to_model = Some(ToModel::default());
+            lost.setup = Some(setup);
+            levels_cut(&down, "m-levels")
+        };
+        assert_eq!(skin(6.0), vec![(12.0, 15.0)]);
+        assert_eq!(skin(6.5), vec![(0.0, 15.0)]);
     }
 
     /// Material a pocket on some levels leaves is on its picked levels' floors

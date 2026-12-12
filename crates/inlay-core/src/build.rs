@@ -5751,7 +5751,7 @@ fn down_to_the_part_plan<'m>(
     to_model: &crate::project::ToModel,
 ) -> Result<(Vec<DownTo<'m>>, Vec<Band>, Vec<String>), Vec<String>> {
     let Some(design) = &project.design else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Err(vec!["Choose a part's outline to clear down to the part.".into()]);
     };
     let tie = step.from_model.clone().unwrap_or_default();
     let clearing = crate::levels::Clearing {
@@ -5767,10 +5767,22 @@ fn down_to_the_part_plan<'m>(
     let mut nothing: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     for cut in cuts {
-        let Some(feature) = design.regions.iter().find(|r| r.id == cut.shape).and_then(|r| r.feature.as_ref()) else {
+        let feature = design
+            .regions
+            .iter()
+            .find(|r| r.id == cut.shape)
+            .and_then(|r| r.feature.as_ref())
+            .filter(|f| f.kind == FeatureKind::Outline);
+        let Some(feature) = feature else {
+            nothing.push(format!("Shape {} is no part's outline, so there is no part to clear down to.", cut.shape));
             continue;
         };
+        if feature.lost {
+            nothing.push(format!("Shape {} is no longer in its part's file.", cut.shape));
+            continue;
+        }
         let Some(placed) = design.models.iter().find(|m| m.id == feature.model) else {
+            nothing.push(format!("Shape {} is the outline of a part that is no longer in the project.", cut.shape));
             continue;
         };
         let Some(model) = parts.of(placed) else {
@@ -5822,8 +5834,62 @@ fn down_to_the_part_plan<'m>(
     if down.is_empty() && !nothing.is_empty() {
         return Err(nothing);
     }
+    if down.is_empty() {
+        return Err(vec!["Choose a part's outline to clear down to the part.".into()]);
+    }
     let warnings = nothing.into_iter().map(|why| format!("{why} It is left out.")).collect();
     Ok((down, bands, warnings))
+}
+
+/// How far inside what is cleared the tool may stand and still count as
+/// over it, mm: what drawing round arcs leaves between two outlines of
+/// one place.
+const STANDS_WITHIN: f64 = 0.02;
+
+/// The depth a tool of `radius` starts at, mm below the stock's top, to clear
+/// the places `to` of its centre at its next level below `above`, its levels
+/// above it: the deepest of those levels at which all it stands over is known
+/// to be cleared, or `first`, the start of the pocket, where none is. What is
+/// cleared at a depth is what the tool swept already at its levels at or
+/// below it, `own`, and what the tools before it swept there, `earlier`, each
+/// at its depth: so it never feeds through standing material from the level
+/// it starts at down. Where it stands over what it swept at the level just
+/// above, it starts there.
+fn start_over(
+    to: &[Region],
+    radius: f64,
+    above: &[f64],
+    own: &[(f64, &[Region])],
+    earlier: &[(f64, &[Region])],
+    first: f64,
+) -> f64 {
+    let over = offset(to, radius - STANDS_WITHIN);
+    if over.is_empty() {
+        return above.last().copied().unwrap_or(first);
+    }
+    let Some(within) = extent(&over) else {
+        return first;
+    };
+    let near = |r: &&Region| {
+        extent(std::slice::from_ref(*r)).is_some_and(|b| b[0] <= within[2] && b[2] >= within[0] && b[1] <= within[3] && b[3] >= within[1])
+    };
+    for &depth in above.iter().rev() {
+        let cleared: Vec<Region> = own
+            .iter()
+            .chain(earlier)
+            .filter(|(at, _)| *at >= depth - 1e-6)
+            .flat_map(|(_, swept)| swept.iter().filter(near).cloned())
+            .collect();
+        if cleared.is_empty() {
+            continue;
+        }
+        let cleared = union(&cleared);
+        let left: f64 = over.iter().map(|r| total_area(&difference(r, &cleared))).sum();
+        if left < SLIVER_AREA {
+            return depth;
+        }
+    }
+    first
 }
 
 /// Where a tool goes at one area of one of its levels: the area, and the
@@ -5935,7 +6001,10 @@ fn down_to_the_part(
         .collect();
     ctx.depth = deepest;
     let end_mills: Vec<(&Tool, CuttingSettings)> = found.into_iter().collect::<Option<_>>()?;
-    if !ctx.errors.is_empty() || down.is_empty() {
+    if down.is_empty() {
+        ctx.errors.push("Choose a part's outline to clear down to the part.".into());
+    }
+    if !ctx.errors.is_empty() {
         return None;
     }
     // Each tool's levels, of each outline.
@@ -5960,7 +6029,9 @@ fn down_to_the_part(
     progress::report(Stage::Paths, done, total);
 
     let ramp = ctx.ramp_slope();
+    let setup = ctx.setup();
     let mut path = ctx.path();
+    let counted = path.helices();
     let mut number = ctx.project.machine.first_tool;
     let mut tools: Vec<ProgramTool> = Vec::new();
     // What each tool swept at each of its levels, of each outline.
@@ -5993,8 +6064,6 @@ fn down_to_the_part(
                                 (area, to)
                             })
                             .collect();
-                        done += 1;
-                        progress::report(Stage::Paths, done, total);
                         level
                     })
                     .collect()
@@ -6007,6 +6076,17 @@ fn down_to_the_part(
                     deepest_cut = Some(deepest_cut.map_or(depths[t][s][k], |m: f64| m.max(depths[t][s][k])));
                 }
             }
+        }
+        // Each level is said done once its last area is cut: cutting is
+        // the slow part, not working out where.
+        let mut left_at: Vec<Vec<usize>> = goes
+            .iter()
+            .map(|levels| levels.iter().map(|level| level.iter().filter(|(_, to)| !to.is_empty()).count()).collect())
+            .collect();
+        let empty = left_at.iter().flatten().filter(|&&n| n == 0).count();
+        if empty > 0 {
+            done += empty;
+            progress::report(Stage::Paths, done, total);
         }
         let Some(deepest_cut) = deepest_cut else {
             let fits = goes
@@ -6043,13 +6123,19 @@ fn down_to_the_part(
         for (s, levels) in goes.iter().enumerate() {
             let at = &depths[t][s];
             let mut by_level: Vec<Vec<Region>> = vec![Vec::new(); at.len()];
+            // What the tools before it swept, each at its depth.
+            let earlier: Vec<(f64, &[Region])> = (0..t)
+                .flat_map(|u| depths[u][s].iter().zip(&swept[u][s]).map(|(&d, r)| (d, &r[..])))
+                .collect();
             for (k, i) in tree_order(levels) {
                 let to = &levels[k][i].1;
                 if to.is_empty() {
                     continue;
                 }
+                let own: Vec<(f64, &[Region])> = at.iter().zip(&by_level).map(|(&d, r)| (d, &r[..])).collect();
                 let params = ClearParams {
-                    start: if k == 0 { to_model.start } else { at[k - 1] },
+                    start: start_over(to, tool.diameter / 2.0, &at[..k], &own, &earlier, to_model.start),
+                    helix: setup.helix,
                     ..clear_params(tool, cutting, at[k], ramp)
                 };
                 let reached = match ctx.pattern {
@@ -6057,6 +6143,11 @@ fn down_to_the_part(
                     Pattern::Raster => raster_centres(&mut path, to, &params, true, ctx.direction),
                 };
                 by_level[k].extend(reached);
+                left_at[s][k] -= 1;
+                if left_at[s][k] == 0 {
+                    done += 1;
+                    progress::report(Stage::Paths, done, total);
+                }
                 if !levels_cut.iter().any(|d| (d - at[k]).abs() < 1e-6) {
                     levels_cut.push(at[k]);
                 }
@@ -6125,13 +6216,14 @@ fn down_to_the_part(
                 .join(" and ")
         ),
     });
+    ctx.helices.add(path.helices().since(counted));
     let cleared = union(&swept.iter().flatten().flatten().flatten().cloned().collect::<Vec<_>>());
     // The material above the start is gone over the first level's area, and
-    // a little over for the grid the simulation runs on.
+    // no wider: beside it the part may stand above the start.
     let gone = (to_model.start > 0.0)
         .then(|| {
             let first: Vec<Region> = down.iter_mut().flat_map(|part| part.kept(to_model.start + 1e-4)).collect();
-            (!first.is_empty()).then(|| Gone::over(&offset(&union(&first), 0.2), to_model.start))
+            (!first.is_empty()).then(|| Gone::over(&union(&first), to_model.start))
         })
         .flatten();
     Some(Cut {
@@ -23162,10 +23254,17 @@ pub(crate) mod tests {
     /// its first part, whose outline the pocket down to the part holds, set
     /// in the stock as the project places it.
     fn bracket_at_hand(p: &Project) -> Parts {
-        let placed = crate::project::PlacedModel { up: crate::project::Up::PlusZ, ..p.design.as_ref().unwrap().models[0].clone() };
-        let placed = &placed;
+        let placed = &p.design.as_ref().unwrap().models[0];
         let part = crate::parts::placed(&crate::model::fixtures::plate_with_pocket(), placed);
         Parts::none().with(placed.id, std::rc::Rc::new(part))
+    }
+
+    /// Stands the first part of `p` on its bottom, with the size the part
+    /// [`bracket_at_hand`] hands over has.
+    fn bracket_standing(p: &mut Project) {
+        let first = &mut p.design.as_mut().unwrap().models[0];
+        let standing = crate::project::PlacedModel { up: crate::project::Up::PlusZ, ..first.clone() };
+        *first = crate::parts::sized(&crate::model::fixtures::plate_with_pocket(), &standing);
     }
 
     /// A pocket that clears down to the part needs its part: without it, it
@@ -23209,7 +23308,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pocket_down_to_the_part_with_its_part_is_built_from_it() {
         let mut p = crate::project::tests::sample_with_to_model();
-        p.design.as_mut().unwrap().models[0].up = crate::project::Up::PlusZ;
+        bracket_standing(&mut p);
         let parts = bracket_at_hand(&p);
         let preview = preview_given(&p, "m-to-model", Part::Pocket, &parts).unwrap();
         assert_eq!(preview.problems, []);
@@ -23235,7 +23334,7 @@ pub(crate) mod tests {
     fn the_list_makes_a_pocket_down_to_the_part_again_once_its_part_is_at_hand() {
         use crate::timeline::{timeline_given, Cache};
         let mut p = crate::project::tests::sample_with_to_model();
-        p.design.as_mut().unwrap().models[0].up = crate::project::Up::PlusZ;
+        bracket_standing(&mut p);
         let parts = bracket_at_hand(&p);
         let at = p.steps.iter().position(|s| s.id == "m-to-model").unwrap();
         let mut cache = Cache::default();
@@ -23280,7 +23379,18 @@ pub(crate) mod tests {
         /// thick, a pocket down to the part on its outline with `tools`,
         /// and the part at hand.
         fn down(part: &[Triangle], thickness: f64, tools: &[&str], to_model: ToModel) -> (Project, Parts) {
-            let (mut p, found) = with_features(part, placing(0.0, [15.0, 15.0]), thickness);
+            down_placed(part, placing(0.0, [15.0, 15.0]), thickness, tools, to_model)
+        }
+
+        /// As [`down`], with the part placed as `placed` says.
+        fn down_placed(
+            part: &[Triangle],
+            placed: crate::project::PlacedModel,
+            thickness: f64,
+            tools: &[&str],
+            to_model: ToModel,
+        ) -> (Project, Parts) {
+            let (mut p, found) = with_features(part, placed, thickness);
             let design = p.design.as_mut().unwrap();
             (design.width, design.height) = STOCK;
             let outlines: Vec<u32> = (0..found.len())
@@ -23630,21 +23740,360 @@ pub(crate) mod tests {
             }
         }
 
-        /// The levels are counted over the tools and each is said done.
+        /// The levels are counted over the tools and each is said done once
+        /// it is cut: if this fails, the bar is full before the slow part.
         #[test]
-        fn the_levels_are_counted_as_they_are_worked_out() {
-            use crate::model::fixtures::plate_with_pocket;
+        fn the_levels_are_counted_as_they_are_cut() {
+            use crate::model::fixtures::{plate_with_pocket, pocket_with_fillet};
             use crate::progress::{watch, Report};
-            let (p, at) = down(&plate_with_pocket(), 12.0, &["t-six"], to(0.0));
-            let seen = Rc::new(std::cell::RefCell::new(Vec::<Report>::new()));
-            let into = seen.clone();
-            let built = watch(move |r| into.borrow_mut().push(r), || preview_given(&p, "p", Part::Pocket, &at).unwrap());
-            let paths: Vec<Report> = seen.borrow().iter().filter(|r| r.stage == Stage::Paths && r.total > 0).copied().collect();
+            let paths_of = |part: &[Triangle], tools: &[&str]| {
+                let (p, at) = down(part, 12.0, tools, to(0.0));
+                let seen = Rc::new(std::cell::RefCell::new(Vec::<Report>::new()));
+                let into = seen.clone();
+                let built = watch(move |r| into.borrow_mut().push(r), || preview_given(&p, "p", Part::Pocket, &at).unwrap());
+                let paths: Vec<Report> = seen.borrow().iter().filter(|r| r.stage == Stage::Paths && r.total > 0).copied().collect();
+                (built, paths)
+            };
+            let (built, paths) = paths_of(&plate_with_pocket(), &["t-six"]);
             let total = paths[0].total as usize;
+            assert_eq!(paths[0].done, 0);
             assert!(paths.iter().all(|r| r.total as usize == total));
             assert_eq!(paths.last().unwrap().done as usize, total);
             assert!(paths.windows(2).all(|w| w[1].done == w[0].done + 1));
             assert_eq!(note_of(&built), format!("Cleared down to the part in {total} levels, each to its edge: there is no finishing pass along the walls."));
+            // Over two tools, the levels of both, each said once.
+            let (built, paths) = paths_of(&pocket_with_fillet(), &["t-six", "t-endmill"]);
+            let total = paths[0].total as usize;
+            assert_eq!(paths[0].done, 0);
+            assert_eq!(paths.last().unwrap().done as usize, total);
+            assert!(paths.windows(2).all(|w| w[1].done > w[0].done && w[1].total == w[0].total));
+            assert_eq!(note_of(&built), "Cleared down to the part in 3 levels of \"Ø6 end mill\" and 7 of \"Ø3.175×22 1F Downcut\", each to its edge: there is no finishing pass along the walls.");
+            // Its levels with nothing left for it are counted too, done at once.
+            assert_eq!(total, 3 + 11);
+        }
+
+        /// The file of `p`'s pocket down to `part`, with `at` at hand, built
+        /// and simulated alone: no problem, nothing cut into the part, at
+        /// least `allowance` left on it, and the tool's centre never off the
+        /// stock by less than its radius `radius`.
+        fn checked(what: &str, p: &Project, at: &Parts, part: &[Triangle], radius: f64, allowance: f64) -> Preview {
+            let alone = preview_given(p, "p", Part::Pocket, at).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert_eq!(alone.problems, [], "{what}");
+            let found = held(&alone.map, &map_of(p, part), radius, allowance);
+            assert!(found.cells > 500, "{what}");
+            assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
+            assert!(found.least > allowance - 0.06, "{what}: only {} left", found.least);
+            let (w, h) = p.design.as_ref().unwrap().placed_size();
+            for (x, y) in centres_of(&alone.built.gcode) {
+                assert!(x > radius - 1e-3 && x < w - radius + 1e-3 && y > radius - 1e-3 && y < h - radius + 1e-3, "{what}: the tool at {x}, {y}");
+            }
+            alone
+        }
+
+        /// Where the tool's centre is at the end of each move that cuts.
+        fn centres_of(gcode: &str) -> Vec<(f64, f64)> {
+            let (mut x, mut y) = (f64::NAN, f64::NAN);
+            let mut out = Vec::new();
+            for line in gcode.lines() {
+                let word = |c: char| line.split_whitespace().find_map(|w| w.strip_prefix(c).and_then(|n| n.parse::<f64>().ok()));
+                x = word('X').unwrap_or(x);
+                y = word('Y').unwrap_or(y);
+                let cuts = ["G1 ", "G2 ", "G3 "].iter().any(|g| line.starts_with(g));
+                if cuts && x.is_finite() && y.is_finite() {
+                    out.push((x, y));
+                }
+            }
+            out
+        }
+
+        /// The tool starts where all it stands over is cleared: at its level
+        /// above where it swept that, else at the deepest level over which a
+        /// tool before it swept it, else at the start. If this fails, a tool
+        /// is fed down through standing material from the level above it.
+        #[test]
+        fn a_tool_starts_where_all_it_stands_over_is_cleared() {
+            use crate::geom::fixtures::rect;
+            let square = |x0: f64, y0: f64, x1: f64, y1: f64| vec![Region::new(rect(x0, y0, x1, y1))];
+            // Its centre over 10..20, a tool of radius 3 over 7..23.
+            let to = square(10.0, 10.0, 20.0, 20.0);
+            let wide = square(5.0, 5.0, 25.0, 25.0);
+            let narrow = square(9.0, 9.0, 21.0, 21.0);
+            let above = [1.0, 2.0, 3.0];
+            let none: Vec<(f64, &[Region])> = Vec::new();
+            // Swept wide at the level just above: there.
+            let own = vec![(1.0, &wide[..]), (2.0, &wide[..]), (3.0, &wide[..])];
+            assert_eq!(start_over(&to, 3.0, &above, &own, &none, 0.5), 3.0);
+            // Swept narrow at the level above, and wide two above: there.
+            let own = vec![(1.0, &wide[..]), (2.0, &wide[..]), (3.0, &narrow[..])];
+            assert_eq!(start_over(&to, 3.0, &above, &own, &none, 0.5), 2.0);
+            // Swept nowhere wide enough: from the start.
+            let own = vec![(1.0, &narrow[..]), (2.0, &narrow[..]), (3.0, &narrow[..])];
+            assert_eq!(start_over(&to, 3.0, &above, &own, &none, 0.5), 0.5);
+            // A tool before it swept it wide at 2.4: from 2, the deepest of
+            // its levels at or above that; and at 3.5, from 3.
+            let own: Vec<(f64, &[Region])> = vec![(1.0, &narrow[..]), (2.0, &[][..]), (3.0, &narrow[..])];
+            assert_eq!(start_over(&to, 3.0, &above, &own, &[(2.4, &wide[..])], 0.5), 2.0);
+            assert_eq!(start_over(&to, 3.0, &above, &own, &[(3.5, &wide[..])], 0.5), 3.0);
+            // What the tool swept and what one before it swept, together.
+            let left = square(5.0, 5.0, 15.0, 25.0);
+            let right = square(15.0, 5.0, 25.0, 25.0);
+            let own: Vec<(f64, &[Region])> = vec![(1.0, &[][..]), (2.0, &[][..]), (3.0, &left[..])];
+            assert_eq!(start_over(&to, 3.0, &above, &own, &[(3.0, &right[..])], 0.5), 3.0);
+            // At its first level, from the start.
+            assert_eq!(start_over(&to, 3.0, &[], &[], &none, 0.5), 0.5);
+        }
+
+        /// A shape of the pocket that is no part's outline, or of a part no
+        /// longer in the project, is left out in words, and a pocket with
+        /// nothing to clear down to is refused in words: if this fails, a
+        /// shape is skipped, or no file is made, with nothing said. A step
+        /// with such a shape is refused before, by its shapes; this holds the
+        /// words of the plan should one come through.
+        #[test]
+        fn a_shape_that_is_no_outline_is_left_out_in_words() {
+            use crate::model::fixtures::plate_with_pocket;
+            let (mut p, at) = down(&plate_with_pocket(), 12.0, &["t-six"], to(0.0));
+            let outline = p.steps[0].region_ids[0];
+            // The part's pocket as a shape of its own, an area at its floor.
+            let area = 999;
+            let design = p.design.as_mut().unwrap();
+            let shape = design.regions.iter().find(|r| r.id == outline).unwrap().clone();
+            let mut feature = shape.feature.clone().unwrap();
+            (feature.kind, feature.key, feature.floor) = (FeatureKind::Area, "area@pocket".into(), 6.0);
+            feature.areas = Vec::new();
+            design.regions.push(crate::project::DesignRegion {
+                id: area,
+                outer: crate::geom::fixtures::rect(25.0, 23.0, 45.0, 37.0),
+                holes: vec![],
+                feature: Some(feature),
+                ..shape
+            });
+            let cuts = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap();
+            let tm = to(0.0);
+            let plan = |p: &Project, shapes: &[u32]| {
+                let cuts: Vec<_> = shapes.iter().map(|&id| crate::heights::ShapeCut { shape: id, ..cuts[0].clone() }).collect();
+                down_to_the_part_plan(p, &p.steps[0], &cuts, &at, &tm).map(|(_, _, said)| said)
+            };
+            assert_eq!(
+                plan(&p, &[outline, area]).unwrap(),
+                [format!("Shape {area} is no part's outline, so there is no part to clear down to. It is left out.")]
+            );
+            assert_eq!(
+                plan(&p, &[area]).unwrap_err(),
+                [format!("Shape {area} is no part's outline, so there is no part to clear down to.")]
+            );
+            assert_eq!(plan(&p, &[]).unwrap_err(), ["Choose a part's outline to clear down to the part."]);
+            // An outline whose part is gone from the project.
+            let mut gone = p.clone();
+            let design = gone.design.as_mut().unwrap();
+            let mut other = design.regions.iter().find(|r| r.id == outline).unwrap().clone();
+            other.id = 998;
+            other.feature.as_mut().unwrap().model = 7;
+            design.regions.push(other);
+            assert_eq!(
+                plan(&gone, &[outline, 998]).unwrap(),
+                ["Shape 998 is the outline of a part that is no longer in the project. It is left out."]
+            );
+            // Through the build, such a step is refused by its shapes.
+            p.steps[0].region_ids.push(area);
+            assert!(build_given(&p, "p", Part::Pocket, None, None, &at).is_err());
+        }
+
+        /// The raster pattern clears down to the part as safely as rings do.
+        #[test]
+        fn the_raster_pattern_clears_down_to_the_part_safely() {
+            use crate::model::fixtures::{drafted_pocket, hill, pocket_with_fillet};
+            for (name, part) in [("fillet", pocket_with_fillet()), ("drafted", drafted_pocket()), ("hill", hill(30.0, 24))] {
+                for tools in [&["t-six"][..], &["t-six", "t-endmill"][..]] {
+                    let (mut p, at) = down(&part, 12.0, tools, to(0.0));
+                    if let Task::Pocket { pattern, .. } = &mut p.steps[0].task {
+                        *pattern = Pattern::Raster;
+                    }
+                    let smallest = if tools.len() == 2 { 3.175 } else { 6.0 };
+                    let raster = checked(&format!("{name}, {tools:?}"), &p, &at, &part, smallest / 2.0, 0.0);
+                    assert_eq!(raster.built.stats.tool_changes as usize, tools.len(), "{name}");
+                }
+            }
+        }
+
+        /// A pocket started below the surface is clean alone, where the
+        /// material above its start is taken as gone, and in the list with
+        /// nothing cut above it the simulation says it runs into material.
+        #[test]
+        fn a_pocket_started_below_the_surface() {
+            use crate::model::fixtures::drafted_pocket;
+            let part = drafted_pocket();
+            let (p, at) = down(&part, 12.0, &["t-six", "t-endmill"], ToModel { start: 3.0, ..to(0.0) });
+            let alone = checked("alone", &p, &at, &part, 3.175 / 2.0, 0.0);
+            // Alone, the material above its start is taken as gone over its
+            // first level's area, and not over the part, whose top stands
+            // above the start.
+            let _ = alone;
+            let mut maps = Maps::default();
+            maps.keep(map_of(&p, &part)).unwrap();
+            let t = crate::timeline::timeline_given(&p, &mut crate::timeline::Cache::default(), Some(&maps), &at).unwrap();
+            let problems: Vec<String> = t.steps[0].problems.iter().map(|q| q.message.clone()).collect();
+            assert!(!problems.is_empty(), "nothing said of the material above the start");
+            assert!(problems.iter().all(|q| q == "a rapid move goes through the stock"), "{problems:?}");
+        }
+
+        /// The helix the setup asks for goes down inside each level's area
+        /// and above what is cleared: the file simulates with no problem,
+        /// cuts nothing into the part, and goes down round arcs.
+        #[test]
+        fn the_helix_goes_down_inside_each_level() {
+            use crate::model::fixtures::{drafted_pocket, pocket_with_fillet};
+            for (name, part) in [("fillet", pocket_with_fillet()), ("drafted", drafted_pocket())] {
+                for tools in [&["t-six"][..], &["t-six", "t-endmill"][..]] {
+                    for start in [0.0, 1.5] {
+                        let what = format!("{name}, {tools:?}, from {start}");
+                        let (mut p, at) = down(&part, 12.0, tools, ToModel { start, ..to(0.0) });
+                        p.setup.helix = true;
+                        if let Some(setup) = &mut p.steps[0].setup {
+                            setup.helix = true;
+                        }
+                        let smallest = if tools.len() == 2 { 3.175 } else { 6.0 };
+                        let helix = checked(&what, &p, &at, &part, smallest / 2.0, 0.0);
+                        assert!(helices_in(&helix.built.gcode) > 0, "{what}");
+                        // And in the list, checked against the part.
+                        let mut maps = Maps::default();
+                        maps.keep(map_of(&p, &part)).unwrap();
+                        let t = crate::timeline::timeline_given(&p, &mut crate::timeline::Cache::default(), Some(&maps), &at).unwrap();
+                        if start == 0.0 {
+                            assert_eq!(t.steps[0].problems, [], "{what}");
+                        }
+                        assert_eq!(t.models[0].tied, None, "{what}: the pocket cuts into the part");
+                        p.setup.helix = false;
+                        if let Some(setup) = &mut p.steps[0].setup {
+                            setup.helix = false;
+                        }
+                        let plain = preview_given(&p, "p", Part::Pocket, &at).unwrap();
+                        assert!(helices_in(&helix.built.gcode) > helices_in(&plain.built.gcode), "{what}");
+                    }
+                }
+            }
+        }
+
+        /// A narrow tool listed before a wide one clears it all, and the wide
+        /// one is left out with a warning.
+        #[test]
+        fn a_narrow_tool_listed_first_leaves_the_wide_one_nothing() {
+            use crate::model::fixtures::plate_with_pocket;
+            let part = plate_with_pocket();
+            let (p, at) = down(&part, 12.0, &["t-endmill", "t-six"], to(0.0));
+            let built = checked("narrow first", &p, &at, &part, 3.175 / 2.0, 0.0);
+            assert_eq!(built.built.stats.tool_changes, 1);
+            assert!(
+                built.built.warnings.iter().any(|w| w.starts_with("\"Ø6 end mill\" finds nothing left to cut") && w.ends_with("Put larger tools first.")),
+                "{:?}",
+                built.built.warnings
+            );
+        }
+
+        /// Two parts' outlines in one step are each cleared down to, neither
+        /// into the other.
+        #[test]
+        fn two_parts_in_one_step_are_each_cleared_down_to() {
+            use crate::model::fixtures::{drafted_pocket, plate_with_pocket};
+            let (mut p, _) = down(&plate_with_pocket(), 12.0, &["t-six", "t-endmill"], to(0.0));
+            let second = crate::project::PlacedModel { id: 2, ..placing(0.0, [75.0, 15.0]) };
+            let found = crate::features::features(&drafted_pocket(), &second).unwrap();
+            let (low, high) = crate::model::extent(&drafted_pocket()).unwrap();
+            let second = crate::project::PlacedModel { size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]], ..second };
+            let design = p.design.as_mut().unwrap();
+            design.width = 135.0;
+            design.models.push(second.clone());
+            for (i, shape) in found.iter().enumerate() {
+                let id = 200 + i as u32;
+                design.regions.push(crate::project::DesignRegion {
+                    id,
+                    color: None,
+                    layer: 1,
+                    outer: shape.region.outer.clone(),
+                    holes: shape.region.holes.clone(),
+                    open: false,
+                    feature: Some(shape.feature.clone()),
+                });
+                if shape.feature.kind == FeatureKind::Outline {
+                    p.steps[0].region_ids.push(id);
+                }
+            }
+            p.validate().unwrap();
+            let both = at_hand(&p, &plate_with_pocket()).with(2, Rc::new(crate::parts::placed(&drafted_pocket(), &second)));
+            let built = preview_given(&p, "p", Part::Pocket, &both).unwrap();
+            assert_eq!(built.problems, []);
+            for (model, part) in [(0, plate_with_pocket()), (1, drafted_pocket())] {
+                let grid = Grid::of(&p).unwrap();
+                let map = ModelMap::new(&part, &p.design.as_ref().unwrap().models[model], grid, p.base.thickness).unwrap();
+                let found = held(&built.map, &map, 3.175 / 2.0, 0.0);
+                assert!(found.cut < 0.05 && found.least > -0.06, "part {model}: cut {}, least {}", found.cut, found.least);
+                assert!(found.most < 2.0 + 0.15, "part {model}: {} left", found.most);
+            }
+            // Without the second part at hand, it is refused.
+            let missing = build_given(&p, "p", Part::Pocket, None, None, &at_hand(&p, &plate_with_pocket())).unwrap_err();
+            assert_eq!(missing, ["The file of \"part.step\" is not read here: bring it, and generate again."]);
+        }
+
+        /// A part lifted off the stock's bottom is cleared down to, its
+        /// own bottom keeping the tabs' thickness.
+        #[test]
+        fn a_lifted_part_is_cleared_down_to() {
+            use crate::model::fixtures::{hill, pocket_with_fillet};
+            for (name, part) in [("fillet", pocket_with_fillet()), ("hill", hill(30.0, 24))] {
+                let lifted = crate::project::PlacedModel { lift: 1.5, ..placing(0.0, [15.0, 15.0]) };
+                let (p, at) = down_placed(&part, lifted, 12.0, &["t-six", "t-endmill"], to(0.0));
+                let built = checked(name, &p, &at, &part, 3.175 / 2.0, 0.0);
+                // Never down to the part's own bottom, 1.5 over the stock's.
+                let deepest = built.built.gcode.lines().filter_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix('Z')?.parse::<f64>().ok())).fold(0.0, f64::min);
+                let skin = Setup::of(&p, &p.steps[0]).tab_thickness;
+                assert!(deepest >= -(12.0 - 1.5 - skin) - 1e-3, "{name}: down to {deepest}");
+            }
+        }
+
+        /// A rebate open to three sides, its waste round the part a ring
+        /// that runs on down into the rebate, cleared by two tools.
+        #[test]
+        fn a_rebate_is_cleared_down_to_by_two_tools() {
+            use crate::model::fixtures::rebate;
+            let part = rebate();
+            for margin in [3.5, 6.0] {
+                let (mut p, at) = down(&part, 12.0, &["t-six", "t-endmill"], to(0.0));
+                tie_of(&mut p, "p").margin = margin;
+                let built = checked(&format!("margin {margin}"), &p, &at, &part, 3.175 / 2.0, 0.0);
+                assert_eq!(built.built.stats.tool_changes, 2);
+                let found = held(&built.map, &map_of(&p, &part), 3.175 / 2.0, 0.0);
+                assert!(found.most < 0.62 + 0.15, "margin {margin}: {} left", found.most);
+            }
+        }
+
+        /// Where the waste round the part runs off the stock, it is cut
+        /// only within the stock.
+        #[test]
+        fn the_waste_round_the_part_is_clipped_to_the_stock() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (p, at) = down_placed(&part, placing(0.0, [2.0, 15.0]), 12.0, &["t-six", "t-endmill"], to(0.0));
+            assert!(tie_of(&mut p.clone(), "p").margin > 2.0);
+            checked("at the edge", &p, &at, &part, 3.175 / 2.0, 0.0);
+        }
+
+        /// The kept file is made again when a number of the pocket down to
+        /// the part changes, and only then.
+        #[test]
+        fn a_change_of_its_numbers_makes_it_again() {
+            use crate::model::fixtures::plate_with_pocket;
+            use crate::timeline::{timeline_given, Cache};
+            let (p, at) = down(&plate_with_pocket(), 12.0, &["t-six"], to(0.0));
+            let mut cache = Cache::default();
+            timeline_given(&p, &mut cache, None, &at).unwrap();
+            timeline_given(&p, &mut cache, None, &at).unwrap();
+            assert_eq!(cache.redone, 0);
+            for change in [to(0.3), ToModel { start: 1.0, ..to(0.0) }, ToModel { deepest: Some(3.0), ..to(0.0) }] {
+                let mut q = p.clone();
+                tie_of(&mut q, "p").to_model = Some(change.clone());
+                timeline_given(&q, &mut cache, None, &at).unwrap();
+                assert_eq!(cache.redone, 1, "{change:?}");
+            }
         }
 
         /// "Only what is left" is refused, and so is a part not at hand.

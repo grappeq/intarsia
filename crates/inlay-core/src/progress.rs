@@ -31,7 +31,7 @@ pub enum Stage {
     Step,
     /// A file: its toolpaths are worked out. Not counted, but for a pocket
     /// down to the part, which counts its levels over all its tools, each
-    /// said as it is worked out: see [`Report::counted`].
+    /// said once it is cut: see [`Report::counted`].
     Paths,
     /// A file: it is written as G-code, checked and read back. Not counted.
     Write,
