@@ -1419,6 +1419,54 @@ mod tests {
     }
 
     #[test]
+    fn how_far_a_bit_sticks_out_reaches_the_page_with_its_step_its_file_and_an_export() {
+        use inlay_core::tools::{CuttingSettings, Material, Tool, ToolKind};
+        let tool = Tool {
+            id: "t".into(),
+            length: Some(13.0),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 600.0, 90.0, 1.27, 0.62)],
+            ..Tool::new("Ø3.175", ToolKind::FlatEnd, 3.175)
+        };
+        let project = |grip: f64| {
+            serde_json::json!({
+                "id": "p", "name": "n",
+                "design": {"sourceName": "", "width": 60, "height": 40,
+                    "regions": [{"id": 0, "outer": [[5, 5], [35, 5], [35, 25], [5, 25]], "holes": []}]},
+                "tools": [tool],
+                "machine": {"holderDiameter": 20, "holderAboveBed": 140, "minGrip": grip},
+                "steps": [{"id": "j", "name": "Pocket", "material": "hardwood", "regionIds": [0],
+                    "task": {"type": "pocket", "depth": 2.5, "clearingToolIds": ["t"]}}],
+            })
+            .to_string()
+        };
+        // The holder needs 3.5 mm, the reach down nothing; the bit gives 13 less 5.
+        let fits = project(5.0);
+        let preview: serde_json::Value = serde_json::from_str(&preview_part_now(&fits, "j", "pocket").ok().unwrap().info()).unwrap();
+        let said = "\"Ø3.175\" must stick out 4 to 8 mm.";
+        assert_eq!(
+            preview["built"]["stickOut"],
+            serde_json::json!([{"number": 1, "toolId": "t", "name": "Ø3.175", "least": 3.5, "most": 8.0, "said": said}])
+        );
+        assert_eq!(preview["built"]["before"].as_array().unwrap().last().unwrap(), said);
+        assert_eq!(preview["problems"], serde_json::json!([]));
+        let timeline: serde_json::Value = serde_json::from_str(&stock_timeline_now(&fits).ok().unwrap().info()).unwrap();
+        assert_eq!(timeline["files"][0]["built"]["stickOut"], preview["built"]["stickOut"]);
+        let exported: serde_json::Value = serde_json::from_str(&export_steps_now(&fits, "[\"j\"]").ok().unwrap()).unwrap();
+        assert_eq!(exported["stickOut"], preview["built"]["stickOut"]);
+        assert!(exported["gcode"].as_str().unwrap().contains("
+(T1 stick out 4 to 8 mm)
+"));
+        // Gripped 10 mm, it is 0.5 short: a problem of the step and of its file.
+        let short = project(10.0);
+        let preview: serde_json::Value = serde_json::from_str(&preview_part_now(&short, "j", "pocket").ok().unwrap().info()).unwrap();
+        let message = preview["problems"][0]["message"].as_str().unwrap();
+        assert!(message.starts_with("\"Ø3.175\" must stick out 3.5 mm"), "{message}");
+        let timeline: serde_json::Value = serde_json::from_str(&stock_timeline_now(&short).ok().unwrap().info()).unwrap();
+        assert_eq!(timeline["files"][0]["problems"][0]["message"].as_str(), Some(message));
+        assert_eq!(timeline["steps"][0]["problems"][0]["message"].as_str(), Some(message));
+    }
+
+    #[test]
     fn a_models_fingerprint_reaches_the_page_as_the_core_has_it() {
         assert_eq!(
             model_fingerprint(b"abc"),
