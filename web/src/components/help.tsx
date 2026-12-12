@@ -460,6 +460,28 @@ const POCKET_REST = (
   </span>
 );
 
+/** From the side, as the ramp angle's picture is: off, the tool goes down back and forth along a short line; on, down round a circle, turn after turn. */
+const HELIX = (
+  <span className="help-pictures">
+    <Frame>
+      <rect className="help-stock" x="0" y="34" width="160" height="56" />
+      <path className="help-path fast" d="M36 8V34" />
+      <path className="help-path on-material" d="M36 34L124 42L36 50L124 58L36 66" />
+      <text className="help-text" x="44" y="22">
+        off: back and forth
+      </text>
+    </Frame>
+    <Frame>
+      <rect className="help-stock" x="0" y="34" width="160" height="56" />
+      <path className="help-path fast" d="M56 8V34" />
+      <path className="help-path on-material" d="M56 34A24 6 0 0 0 104 38A24 6 0 0 0 56 42A24 6 0 0 0 104 46A24 6 0 0 0 56 50A24 6 0 0 0 104 54A24 6 0 0 0 56 58A24 6 0 0 0 104 62A24 6 0 0 0 56 66" />
+      <text className="help-text" x="64" y="22">
+        on: round a circle
+      </text>
+    </Frame>
+  </span>
+);
+
 export const HELP = {
   // Clearances and tabs: keyed as the setup's own fields are.
   safeHeight: { title: "Travel height", text: "How high above the stock the tool moves between cuts. Raise it to clear clamps.", picture: TRAVEL },
@@ -470,6 +492,7 @@ export const HELP = {
     picture: RAMP,
   },
   rampByMaterial: { title: "Ramp angle by material", text: "Each file ramps at the angle set for the material it cuts, under Settings, Materials. Each material has a built-in angle until you give it one: hardwood, softwood, plastic and epoxy tooling 5°, bakelite 4°, PCB, carbon fibre and synthetic stone 3°, aluminium, brass and copper 2°, titanium 1°. Off, every file ramps at the ramp angle." },
+  helix: { title: "Helix where there is room", text: "An end mill that goes down into an area it clears goes down round a circle, at the ramp angle, without turning back. Where the circle does not fit, it ramps along a line as before, and the file's notes say in how many places. Contours are not touched.", picture: HELIX },
   materialRampAngle: { title: "Ramp angle", text: "How steeply an end mill goes down into this material, in degrees from level, 0 to 45. The grey number is the built-in angle: a number you type replaces it, and blank brings it back. A material of your own has none until you give it one, and then the setup's own ramp angle is used. Projects made before the built-in angles keep ramping at the setup's angle." },
   finishAllowance: { title: "Left for a finishing pass", text: "Left on walls and edges while cutting down, and taken off at the end: in one light pass, or a stepdown at a time where it is more than a tenth of the tool's width. 0 for none.", picture: FINISH },
   throughCut: { title: "Cut past the bottom", text: "How far into the spoilboard the tool goes where a cut goes right through." },

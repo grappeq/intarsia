@@ -141,6 +141,7 @@ import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
 import { fileStem } from "../util/files";
 import type { Host } from "./host";
+import { differencesSaid, settingsOf, setupDifferences } from "./defaults";
 import { drawingSvg, reliefPng, svgToPng } from "./render";
 import { ORIGIN_XS, ORIGIN_YS, ORIGIN_ZS, originOf, originToKeep } from "../state/origin";
 import { againstLegend, describeAgainst, describeHeldAt, describeLastCheck, describeLastStep, whyNoColours } from "./check";
@@ -809,17 +810,21 @@ const SETUP_NOTES: Record<SetupNumberKey, { unit: string; what: string }> = {
 
 /** Which of a step's setup each type of step takes, for step_settings. */
 const SETUP_USES: Record<StepType, string> = {
-  vcarve: "safeHeight, plungeClearance, rampAngle and finishAllowance for the end mills that clear; throughCut, cutOutBorder, tabWidth, tabSpacing and tabThickness where the plug is cut out of a board (tabs on).",
-  flat: "safeHeight, plungeClearance, rampAngle and finishAllowance for the end mills that clear; throughCut, cutOutBorder, insertFitExtra, tabWidth, tabSpacing and tabThickness where the inserts are cut out of their board.",
-  pocket: "safeHeight, plungeClearance, rampAngle (the end mill ramps down at it) and finishAllowance (left on the walls, taken off in a last pass).",
-  facing: "safeHeight, plungeClearance and rampAngle.",
+  vcarve: "safeHeight, plungeClearance, rampAngle, helix (where the end mills that clear go down round a helix) and finishAllowance for the end mills that clear; throughCut, cutOutBorder, tabWidth, tabSpacing and tabThickness where the plug is cut out of a board (tabs on).",
+  flat: "safeHeight, plungeClearance, rampAngle, helix (where the end mills that clear go down round a helix) and finishAllowance for the end mills that clear; throughCut, cutOutBorder, insertFitExtra, tabWidth, tabSpacing and tabThickness where the inserts are cut out of their board.",
+  pocket: "safeHeight, plungeClearance, rampAngle (the end mill ramps down at it), helix (it goes down round a helix where there is room) and finishAllowance (left on the walls, taken off in a last pass).",
+  facing: "safeHeight, plungeClearance, rampAngle and helix (the end mill goes down round a helix where there is room).",
   contour:
-    "tabWidth, tabSpacing and tabThickness: the size and number of the tabs come from the step's setup, and only where task.tabs is true (they are not settings of task); on a contour tied to a model, only the parts of the cut that go right through get tabs. finishAllowance: the first laps run this far off the finished wall, on the side of the material to be removed (outside for an outside contour, inside for an inside one), and a last lap takes it off; a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room (0 for none). rampAngle: an end mill ramps down along the cut at this angle (0 plunges); a V-bit goes straight down. Also safeHeight, plungeClearance and, for a cut right through, throughCut.",
-  chamfer: "safeHeight and plungeClearance. A chamfer goes straight down: rampAngle and finishAllowance do not touch it, and its tip clearance is task.tipClearance.",
-  drill: "safeHeight, plungeClearance and throughCut (a hole right through).",
+    "tabWidth, tabSpacing and tabThickness: the size and number of the tabs come from the step's setup, and only where task.tabs is true (they are not settings of task); on a contour tied to a model, only the parts of the cut that go right through get tabs. finishAllowance: the first laps run this far off the finished wall, on the side of the material to be removed (outside for an outside contour, inside for an inside one), and a last lap takes it off; a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room (0 for none). rampAngle: an end mill ramps down along the cut at this angle (0 plunges); a V-bit goes straight down. helix does not touch a contour: it ramps along its own outline. Also safeHeight, plungeClearance and, for a cut right through, throughCut.",
+  chamfer: "safeHeight and plungeClearance. A chamfer goes straight down: rampAngle, helix and finishAllowance do not touch it, and its tip clearance is task.tipClearance.",
+  drill: "safeHeight, plungeClearance and throughCut (a hole right through). rampAngle and helix do not touch it.",
   glue: "Nothing: it is done by hand.",
   saw: "Nothing: it is done by hand.",
 };
+
+/** What `helix` does, for the schema and step_settings. */
+const HELIX =
+  "true: an end mill that goes down into an area it clears (a pocket, an inlay's pocket, the clearing round a plug or insert, side-to-side clearing, a facing) goes down round a helix where there is room, at the ramp angle (rampAngle, or the material's), in place of ramping along a line. The circle of the tool's centre is 0.9 times the tool's width, smaller where room is short, down to 0.5 times; where there is less room it does what it does without the helix there (ramps along its path, or plunges where the way in is under 0.5 mm), and the file's notes say in how many places. The circle never takes the tool outside the area, and past 100 turns (a ramp angle near 0) it is not used. A ramp angle of 0 plunges and makes no helix. Not for contours and cut-outs (they ramp along their own outline), the finishing pass along walls, V-bits, chamfers or drills. false (the default): ramps along a line. A step has a setup of its own: setting helix in the user's Toolpath defaults changes new steps only, not those there. project_get shows `helix` only where it is on. A step of a type the helix does not apply to (contour, chamfer, drill) accepts it and does nothing with it.";
 
 /** What `rampByMaterial` does, for the schema and step_settings. */
 const RAMP_BY_MATERIAL =
@@ -830,7 +835,7 @@ const SETUP_SCHEMA: Schema = {
   type: "object",
   nullable: true,
   description:
-    "Clearances and tabs of this step's files (mm; rampAngle in degrees; rampByMaterial true or false), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
+    "Clearances and tabs of this step's files (mm; rampAngle in degrees; rampByMaterial and helix true or false), over what it has: only what is named changes. null puts back the values new steps start with (the user's saved defaults). step_settings names each one with its default and limits.",
   properties: {
     ...Object.fromEntries(
       (Object.keys(SETUP_LIMITS) as SetupNumberKey[]).map((key) => [
@@ -839,6 +844,7 @@ const SETUP_SCHEMA: Schema = {
       ]),
     ),
     rampByMaterial: { type: "boolean", description: RAMP_BY_MATERIAL },
+    helix: { type: "boolean", description: HELIX },
   },
   additionalProperties: false,
 };
@@ -2892,6 +2898,110 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    name: "defaults_get",
+    title: "The toolpath defaults and the project's setup",
+    description:
+      "The setups that stand behind the steps' own, to read. `defaults`: the user's toolpath defaults (Settings, Toolpath defaults), kept for every project: the setup a new step starts with, and what step_add's and step_update's `setup: null` puts back; `appDefaults` is the app's own, and `own` names the settings where the user's differ from it. `projectSetup`: the open project's setup, which only a step with no setup of its own is cut with, that is, a step of a file written before each step had one; `projectSetupUsedBy` lists those steps (id and name), and is empty in a project made since. The settings are those step_settings names under `setup`, with their units and limits; `helix` is given only where it is on. Changes nothing. defaults_set changes the defaults when the user asks, and project_setup_set the project's setup.",
+    inputSchema: object({}),
+    readOnly: true,
+    run: async (_input, host) => {
+      const state = host.state();
+      return {
+        defaults: rounded(state.defaults),
+        appDefaults: DEFAULT_SETUP,
+        own: setupDifferences(DEFAULT_SETUP, state.defaults).map((d) => d.key),
+        projectSetup: rounded(state.project.setup),
+        projectSetupUsedBy: onProjectSetup(state.project),
+      };
+    },
+  },
+  {
+    name: "defaults_set",
+    title: "Set the toolpath defaults",
+    description:
+      "Sets the user's toolpath defaults, as Settings, Toolpath defaults does: `setup` names the settings to change, each within the limits step_settings gives and kept to the thousandth, and only what is named changes; `setup: null` puts all of them back to the app's own. They are the user's own settings, kept for every project and not in the open one, so call it only when the user asks for it, and the page asks the user to allow the change before it is made, naming each setting; the answer says when they did not. Only steps added afterwards start with them: no step there is changed, and no file is out of date. plungeClearance above safeHeight is refused. The answer gives `before` and `after`, the settings that changed, and `defaults`, all of them as they are now. With nothing to change it answers `unchanged: true` and `defaults`, and asks nothing. With dryRun, answers what would change without asking or changing anything. Read them with defaults_get. To change one step, use step_update's `setup`.",
+    inputSchema: object(
+      {
+        setup: {
+          ...SETUP_SCHEMA,
+          description:
+            "The settings to change (mm; rampAngle in degrees; rampByMaterial and helix true or false): only what is named changes. null puts every one back to the app's own. step_settings names each one with its limits.",
+        },
+        dryRun: { type: "boolean" },
+      },
+      ["setup"],
+    ),
+    run: async (input, host) => {
+      const had = host.state().defaults;
+      const wanted = setupAsked(had, input.setup, DEFAULT_SETUP);
+      const differs = setupDifferences(had, wanted);
+      if (differs.length === 0) return { unchanged: true, defaults: rounded(had) };
+      const keys = differs.map((d) => d.key);
+      const answer = { before: settingsOf(had, keys), after: settingsOf(wanted, keys) };
+      if (input.dryRun) return { dryRun: true, ...answer, defaults: rounded(wanted) };
+      if (
+        !confirm(
+          `An AI agent asks to change your toolpath defaults, which every new step starts with, in this and every later project:\n\n${differencesSaid(differs, setupUnit)}\n\nAllow it?`,
+        )
+      ) {
+        throw new CommandError(
+          "failed",
+          "The user did not allow the change. Nothing was changed.",
+        );
+      }
+      // They may have been changed in the page while the user was asked: what they allowed was a change from `had`.
+      const fresh = host.state().defaults;
+      if (setupDifferences(had, fresh).length > 0) {
+        throw new CommandError(
+          "failed",
+          `Nothing was changed: the defaults were changed somewhere else while the user was asked. They are now: ${JSON.stringify(rounded(fresh))}. Read them again with defaults_get.`,
+        );
+      }
+      const state = await host.apply({ type: "setDefaults", defaults: wanted });
+      return { ...answer, defaults: rounded(state.defaults) };
+    },
+  },
+  {
+    name: "project_setup_set",
+    title: "Set the project's setup",
+    description:
+      "Sets the open project's setup: the clearances and tabs a step with no setup of its own is cut with, which only steps of a file written before each step had one are (defaults_get lists them as projectSetupUsedBy). `setup` names the settings to change, each within the limits step_settings gives and kept to the thousandth, and only what is named changes; `setup: null` makes it the user's toolpath defaults. It is part of the project and saved with it, so the page does not ask the user. plungeClearance above safeHeight is refused. The files made before are out of date once it changes: build again. A step with a setup of its own is not touched: change that with step_update's `setup`. The answer gives `before` and `after`, the settings that changed, `projectSetup`, all of them as they are now, and `usedBy`, the steps cut with it; with nothing to change, `unchanged: true`. With dryRun, answers what would change without changing anything.",
+    inputSchema: object(
+      {
+        setup: {
+          ...SETUP_SCHEMA,
+          description:
+            "The settings to change (mm; rampAngle in degrees; rampByMaterial and helix true or false): only what is named changes. null makes it the user's toolpath defaults. step_settings names each one with its limits.",
+        },
+        dryRun: { type: "boolean" },
+      },
+      ["setup"],
+    ),
+    run: async (input, host) => {
+      const state = host.state();
+      const had = state.project.setup;
+      const wanted = setupAsked(had, input.setup, state.defaults);
+      const usedBy = onProjectSetup(state.project);
+      const differs = setupDifferences(had, wanted);
+      if (differs.length === 0) return { unchanged: true, projectSetup: rounded(had), usedBy };
+      const keys = differs.map((d) => d.key);
+      const answer = { before: settingsOf(had, keys), after: settingsOf(wanted, keys) };
+      if (input.dryRun) return { dryRun: true, ...answer, projectSetup: rounded(wanted), usedBy };
+      const action: Action = { type: "updateProject", update: (p) => ({ ...p, setup: wanted }) };
+      await checked(host, action);
+      // The core was asked meanwhile: a change made to the setup since then is not to be written over.
+      const now = host.state().project.setup;
+      if (setupDifferences(had, now).length > 0) {
+        throw new CommandError(
+          "failed",
+          `Nothing was changed: the project's setup was changed somewhere else at the same moment. It is now: ${JSON.stringify(rounded(now))}. Read it again with defaults_get.`,
+        );
+      }
+      const next = await host.apply(action);
+      return { ...answer, projectSetup: rounded(next.project.setup), usedBy: onProjectSetup(next.project) };
+    },
+  },
+  {
     name: "step_settings",
     title: "The settings of each type of step",
     description:
@@ -2924,6 +3034,7 @@ export const COMMANDS: Command[] = [
             ]),
           ),
           rampByMaterial: { unit: "true or false", what: RAMP_BY_MATERIAL, default: host.state().defaults.rampByMaterial, appDefault: DEFAULT_SETUP.rampByMaterial },
+          helix: { unit: "true or false", what: HELIX, default: host.state().defaults.helix ?? false, appDefault: DEFAULT_SETUP.helix ?? false },
         },
       },
       note: "Lengths are mm. Tools are named by id from tools_list; a step can be added without them and is then `missing` them.",
@@ -3087,7 +3198,7 @@ export const COMMANDS: Command[] = [
     name: "step_update",
     title: "Change an inlay or operation",
     description:
-      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of material left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8), toModel (a pocket clears down to the part: { allowance, start, deepest }, {} for the defaults, null or false takes it away; see step_settings) and, for a pocket, a contour or a drilling, depths: by shape id, the depth typed for a shape, mm below the stock's top, where its cut ends in place of the part's (of a hole ending in a point, where its point ends), as { \"12\": 9 }, merged over those there (null for a shape gives it the part's depth again; depths null all of them), kept to the thousandth of a mm (one where the part ends the cut is none kept), more than 0 and at most 2 mm past the stock's bottom, where at or past its thickness it cuts right through; not for a pocket on the part's outline; and, for a chamfer, widths: by shape id, the bevel's width typed for an edge, mm, merged over those there as depths are, more than 0 and at most as wide as keeps the bevel's foot above the stock's bottom and no wider than the stock (not for a rounded edge; one equal to the part's is none kept): a bevel typed wider than the part's is asked for, and no cut into the part. A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. A tied chamfer cuts each edge to its own side and width, which project_get gives under its shape, or to the width typed in task.fromModel.widths: the step's side is kept, unused, and left out of its task, and so is its width, unless it holds a plain edge, which it bevels to the step's width (task.width) where none is typed for it. A plain edge is a chamfer's alone: a pocket, a contour or a drilling on one is refused. The answer's became says when the step became tied or untied. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again.",
+      "Changes a step: only what is named changes. `task` sets settings of its type (an optional one given as null is taken away); tools are named by id (clearingToolIds, vbitToolId, toolId). rowProfiles names, by tool id, the toolpath profile whose cutting row the tool runs here; cutOverrides changes, by tool id, numbers of that row for this step only (rpm, feed, plunge, stepover, stepdown). Give either as null to clear it. `suppressed` true leaves the step out of the files and of the stock while it keeps its place and settings; an inlay's plug, glue-up and sawing are left out with it. `setup` changes the step's own clearances and tabs (tabWidth, tabSpacing, tabThickness, rampAngle, rampByMaterial, helix, finishAllowance, safeHeight, plungeClearance, throughCut, cutOutBorder, insertFitExtra), each within its limits; null puts back the user's saved defaults. A step with none of its own (one from an old file) gets its own from then on, starting from the project's. Glue and saw take none. A step's type cannot change. shapeIds of a model's shapes tie a pocket, contour, chamfer or drilling to the model, drawn ones untie it, and the two are refused together. task.fromModel sets how a tied step cuts: leave (mm of material left above each floor, 0 to 10; not for a chamfer) and, for a pocket on the part's outline, margin (mm, 0 to 1000, default 6: how far round the outline it clears, down to the part's lowest level open to the side, at least the tool's radius; 0 keeps the tool within the outline; a contour takes it only on an area open to the side from a project before version 8), toModel (a pocket clears down to the part: { allowance, start, deepest }, {} for the defaults, null or false takes it away; see step_settings) and, for a pocket, a contour or a drilling, depths: by shape id, the depth typed for a shape, mm below the stock's top, where its cut ends in place of the part's (of a hole ending in a point, where its point ends), as { \"12\": 9 }, merged over those there (null for a shape gives it the part's depth again; depths null all of them), kept to the thousandth of a mm (one where the part ends the cut is none kept), more than 0 and at most 2 mm past the stock's bottom, where at or past its thickness it cuts right through; not for a pocket on the part's outline; and, for a chamfer, widths: by shape id, the bevel's width typed for an edge, mm, merged over those there as depths are, more than 0 and at most as wide as keeps the bevel's foot above the stock's bottom and no wider than the stock (not for a rounded edge; one equal to the part's is none kept): a bevel typed wider than the part's is asked for, and no cut into the part. A pocket on the part's outline clears all the material above the part, never below its surface; levels makes it clear only some of the part's levels, and null makes it clear them all again. A step on a model's shapes stays tied: take the shapes out to untie it. A tied contour that cuts right through the stock takes an end mill, not a V-bit. A tied chamfer cuts each edge to its own side and width, which project_get gives under its shape, or to the width typed in task.fromModel.widths: the step's side is kept, unused, and left out of its task, and so is its width, unless it holds a plain edge, which it bevels to the step's width (task.width) where none is typed for it. A plain edge is a chamfer's alone: a pocket, a contour or a drilling on one is refused. The answer's became says when the step became tied or untied. task.tabsBy sets a contour's or flat inlay's tabs worked out (\"spacing\") or only those placed (\"hand\"); task.tabsAt and task.tabsFree, its tabs placed and edges kept free, each replace the list there, take { x, y } too, mm on the stock, and null or [] clears them; placing tabs takes tabsBy \"hand\", keeping edges free \"spacing\": see step_settings. task.rest of a pocket, true or false (false or null takes it away), sets whether it clears only what the stock still holds when the list gets to it; no other type takes it. The files made before are out of date after this: build again.",
     inputSchema: object(
       {
         id: { type: "string" },
@@ -3967,6 +4078,29 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   checkTools(out, state, added ? undefined : Object.keys(input.task ?? {}));
   checkOwners(out, state);
   return out;
+}
+
+/** A setup as a command asks for it: the settings named set over what it has, each within the core's limits; null is `whole`. */
+function setupAsked(had: AppState["defaults"], asked: unknown, whole: AppState["defaults"]): AppState["defaults"] {
+  if (asked === null) return { ...whole };
+  const change = asked as Parameters<typeof withSetupChange>[1];
+  // Nothing named changes nothing, also of a setup an old file holds with its plunge height above its travel height.
+  if (Object.keys(change).length === 0) return had;
+  try {
+    // Checked as given, so that a number just past a limit is refused, and then kept to the thousandth, as it is answered.
+    withSetupChange(had, change);
+    return withSetupChange(had, rounded(change));
+  } catch (e) {
+    throw new CommandError("invalid_input", message(e));
+  }
+}
+
+/** The unit a setting of a setup is in, for what the user is asked. */
+const setupUnit = (key: string): string => (SETUP_NOTES as Record<string, { unit: string } | undefined>)[key]?.unit ?? "";
+
+/** The steps cut with the project's setup: those with none of their own, which files written before each step had one hold. */
+function onProjectSetup(project: Project): { id: string; name: string }[] {
+  return project.steps.filter((s) => !s.setup && !isByHand(s.task)).map((s) => ({ id: s.id, name: s.name }));
 }
 
 /** What the page tells the relay about each command: everything but how it is run. */

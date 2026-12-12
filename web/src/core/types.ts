@@ -779,6 +779,8 @@ export interface Setup {
   rampAngle: number;
   /** Each file ramps at the angle of the material it cuts (the project's `rampAngles`); a material with none ramps at `rampAngle`. False: `rampAngle` everywhere. */
   rampByMaterial: boolean;
+  /** An end mill that goes down into an area it clears goes down round a helix where there is room, at the ramp angle, and ramps along a line where there is not. Off when missing; never written when off. */
+  helix?: boolean;
   /** Material left on walls while clearing or cutting out, and taken off in one light pass at the end. 0 leaves none. */
   finishAllowance: number;
   /** Loose inserts cut out by a longer end mill than the pocket's smallest: how much further than the pocket is deep the smaller ones cut the end that goes into it. */
