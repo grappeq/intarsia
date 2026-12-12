@@ -5558,11 +5558,13 @@ mod tests {
     /// a fresh start and resumed after its last step is edited, with and
     /// without the check, and what the stocks kept weigh: `cargo test
     /// --release -p inlay-core a_list_of_thirty_steps -- --ignored --nocapture`.
+    /// With `HOLDER_DIAMETER` set, the machine has a holder that wide.
     #[test]
     #[ignore]
     fn a_list_of_thirty_steps_with_four_parts_takes_a_time_that_is_printed() {
         let mut p = project();
         p.base.thickness = 10.0;
+        p.machine.holder_diameter = std::env::var("HOLDER_DIAMETER").ok().map(|d| d.parse().unwrap());
         let design = p.design.as_mut().unwrap();
         design.width = 300.0;
         design.height = 200.0;

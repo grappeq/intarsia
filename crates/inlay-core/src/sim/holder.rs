@@ -19,6 +19,11 @@ pub const CLEARANCE: f64 = 1.0;
 /// wood far below the holder without looking at each of its cells.
 const BLOCK: usize = 16;
 
+/// Moves between two countings of the highest the stock stands, where it may
+/// ask for one: often enough to follow a facing down, seldom enough that
+/// counting it, every block's highest, costs little a move.
+const RECOUNT: usize = 256;
+
 /// The holder as the simulation sees it: a cylinder round the tool's axis,
 /// and above it a wider one, the spindle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,8 +50,11 @@ pub(crate) struct Holding {
     /// spindle's where it is wider.
     reach: f64,
     /// The highest the stock stands anywhere. Heights never rise while a
-    /// stretch is cut, so it stays above all of it.
+    /// stretch is cut, so it stays above all of it; counted again from the
+    /// blocks now and then, as the stock is cut lower.
     highest: f64,
+    /// Moves since it was last counted.
+    since: usize,
     /// The highest cell of each block, blocks row by row; `stale` where a
     /// move may have cut it since, to be looked at again when it is asked.
     blocks_x: usize,
@@ -65,16 +73,24 @@ impl Holding {
             holder,
             reach,
             highest: f64::NEG_INFINITY,
+            since: 0,
             blocks_x,
             tops: vec![f32::NEG_INFINITY; blocks_x * blocks_y],
             stale: vec![true; blocks_x * blocks_y],
             least: HashMap::new(),
         };
-        for k in 0..holding.tops.len() {
-            holding.refresh(map, k);
-            holding.highest = holding.highest.max(holding.tops[k] as f64);
-        }
+        holding.recount(map);
         holding
+    }
+
+    /// Counts the highest the stock stands anew, from every block's highest.
+    fn recount(&mut self, map: &HeightMap) {
+        self.highest = f64::NEG_INFINITY;
+        for k in 0..self.tops.len() {
+            self.refresh(map, k);
+            self.highest = self.highest.max(self.tops[k] as f64);
+        }
+        self.since = 0;
     }
 
     /// Takes in a move of `tool`, of `radius`, from `from` to `to`, line
@@ -82,8 +98,13 @@ impl Holding {
     pub(crate) fn before(&mut self, map: &HeightMap, tool: u32, radius: f64, from: P3, to: P3, line: u32) {
         let lowest = from[2].min(to[2]);
         let running = self.least.entry(tool).or_insert((0.0, line)).0;
+        self.since += 1;
         // Only wood higher than this can ask more of the tool than it has.
-        if self.highest > running + lowest - CLEARANCE {
+        let floor = running + lowest - CLEARANCE;
+        if self.highest > floor && self.since >= RECOUNT {
+            self.recount(map);
+        }
+        if self.highest > floor {
             self.measure(map, tool, from, to, line);
         }
         // What the move cuts is looked at again when it is next asked.
@@ -339,6 +360,59 @@ mod tests {
             let fast = least_over(&mut HeightMap::new(60.0, 40.0, CELL), holder, &moves).least;
             let slow = brute(&mut HeightMap::new(60.0, 40.0, CELL), holder, &moves);
             assert!((fast - slow).abs() < 1e-9, "{holder:?}: {fast} where every cell gives {slow}");
+        }
+    }
+
+    /// How long a full board takes to simulate with the holder and without,
+    /// a board of about 2 million cells faced 1 mm at a time, 6 mm down, and a
+    /// pocket 40 mm across cleared 12 mm deep in its middle, a million moves
+    /// of 0.5 mm in all: `cargo test --release -p inlay-core
+    /// a_full_board_with_the_holder -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn a_full_board_with_the_holder_takes_a_time_that_is_printed() {
+        use crate::gcode::Segment;
+        let cell = HeightMap::cell_for(300.0, 200.0, 2_000_000.0, 0.05);
+        let fresh = HeightMap::new(300.0, 200.0, cell);
+        let mut segments: Vec<Segment> = Vec::new();
+        fn go(segments: &mut Vec<Segment>, to: P3, rapid: bool) {
+            let from = segments.last().map_or([0.0, 0.0, 5.0], |s| s.to);
+            let line = segments.len() as u32 + 1;
+            segments.push(Segment { from, to, rapid, feed: if rapid { 0.0 } else { 600.0 }, tool: 1, rpm: 12000, line });
+        }
+        // Back and forth along X, 0.5 mm a move, `across` apart, over a box.
+        let rows = |x0: f64, y0: f64, x1: f64, y1: f64, across: f64, z: f64, segments: &mut Vec<Segment>| {
+            go(segments, [x0, y0, 5.0], true);
+            go(segments, [x0, y0, z], false);
+            let mut y = y0;
+            let mut forward = true;
+            while y <= y1 {
+                let n = ((x1 - x0) / 0.5) as usize;
+                for k in 1..=n {
+                    let x = if forward { x0 + 0.5 * k as f64 } else { x1 - 0.5 * k as f64 };
+                    go(segments, [x, y, z], false);
+                }
+                forward = !forward;
+                y += across;
+                let x = segments.last().unwrap().to[0];
+                go(segments, [x, y, z], false);
+            }
+            let to = segments.last().unwrap().to;
+            go(segments, [to[0], to[1], 5.0], true);
+        };
+        for level in 1..=6 {
+            rows(0.0, 0.0, 300.0, 200.0, 1.0, -(level as f64), &mut segments);
+        }
+        for level in 1..=6 {
+            rows(130.0, 80.0, 170.0, 120.0, 0.4, -6.0 - level as f64, &mut segments);
+        }
+        let tools = HashMap::from([(1, end_mill())]);
+        println!("{} by {} cells, {} moves", fresh.nx, fresh.ny, segments.len());
+        for holder in [None, Some(holder(10.0)), Some(Holder { radius: 10.0, spindle: Some((30.0, 25.0)) })] {
+            let mut map = fresh.clone();
+            let start = std::time::Instant::now();
+            let (_, _, leasts) = simulate_segments_held(&mut map, &segments, &tools, 18.0, holder);
+            println!("{holder:?}: {:?}, {leasts:?}", start.elapsed());
         }
     }
 }
