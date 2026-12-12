@@ -763,12 +763,14 @@ export interface StickOut {
   number: number;
   toolId: string;
   name: string;
-  /** The least, mm; null where nothing sets it. A bit no seating works for has it above `most`, and `said` null. */
+  /** The least, mm, with the bit's cutting edges kept out of the holder; null where nothing sets it. */
   least: number | null;
   /** The most, mm; null where nothing sets it. */
   most: number | null;
   /** The line put among what to do before a run, or null. */
   said: string | null;
+  /** False where no seating of the bit works: `said` is then null, and the numbers need not cross. */
+  fits: boolean;
 }
 
 /** Clearances and tabs: how the files of an inlay are cut. */

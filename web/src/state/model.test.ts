@@ -851,6 +851,15 @@ describe("the machine's holder and Z travel", () => {
     expect(withMachineChange(set, { minGrip: 9 }).minGrip).toBe(9);
   });
 
+  it("has no spindle width without the holder's height, which the core refuses", () => {
+    expect(readMachine(JSON.stringify({ ...DEFAULT_MACHINE, spindleDiameter: 52 }))).not.toHaveProperty("spindleDiameter");
+    const both = { ...DEFAULT_MACHINE, holderHeight: 25, spindleDiameter: 52 };
+    expect(readMachine(JSON.stringify(both))).toEqual(both);
+    expect(withMachineChange(both, { holderHeight: undefined })).not.toHaveProperty("spindleDiameter");
+    expect(withMachineChange(DEFAULT_MACHINE, { spindleDiameter: 52 })).not.toHaveProperty("spindleDiameter");
+    expect(withMachineChange(DEFAULT_MACHINE, { holderHeight: 25, spindleDiameter: 52 })).toMatchObject({ holderHeight: 25, spindleDiameter: 52 });
+  });
+
   it("is left alone by the presets", () => {
     for (const preset of MACHINE_PRESETS) for (const key of ["holderAboveBed", "holderDiameter", "holderHeight", "spindleDiameter", "minGrip"]) expect(preset).not.toHaveProperty(key);
   });

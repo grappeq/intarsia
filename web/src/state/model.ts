@@ -134,6 +134,8 @@ export function readMachine(text: string | undefined): Machine {
 export function withMachineChange(machine: Machine, change: Partial<Machine>): Machine {
   const next: Record<string, unknown> = { ...machine, ...change };
   for (const key of Object.keys(next)) if (next[key] === undefined || next[key] === null) delete next[key];
+  // The spindle's width says nothing without the holder's height, and the core refuses a machine that has one without the other.
+  if (next.holderHeight === undefined) delete next.spindleDiameter;
   return next as unknown as Machine;
 }
 
