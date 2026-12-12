@@ -1084,20 +1084,38 @@ fn along_part(
             band.contains(c) || band.distance_to_boundary(c) < 1e-6
         })
         .collect();
+    // Its foot and its top are sides of its triangles that no other of its
+    // triangles has: a rounding's facets near its top are nearly level, and
+    // a face may be cut in strips near its top or foot, and their sides
+    // within the band are of neither.
+    let side_of = |a: P3, b: P3| {
+        let (a, b) = (a.map(f64::to_bits), b.map(f64::to_bits));
+        if a <= b {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    let mut sides: std::collections::HashMap<([u64; 3], [u64; 3]), usize> = std::collections::HashMap::new();
+    for (t, _, _) in &mine {
+        for k in 0..3 {
+            *sides.entry(side_of(t[k], t[(k + 1) % 3])).or_default() += 1;
+        }
+    }
     let (mut feet, mut tops, mut met) = (Vec::new(), 0.0, 0.0);
     for (t, _, _) in &mine {
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
             let (p, q) = ([a[0], a[1]], [b[0], b[1]]);
-            if distance(p, q) < 1e-9 {
+            if distance(p, q) < 1e-9 || sides[&side_of(a, b)] > 1 {
                 continue;
             }
             if a[2].max(b[2]) <= floor + SAME {
                 feet.push((p, q));
             }
+            let m = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
             if a[2].min(b[2]) >= top - SAME {
                 tops += distance(p, q);
-                let m = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
                 if rim.level.iter().any(|r| r.distance_to_boundary(m) <= ON_THE_RIM) {
                     met += distance(p, q);
                 }
@@ -1110,8 +1128,12 @@ fn along_part(
         return None;
     }
     let foot = chained(&feet)?;
+    // As wide as its width along it, give or take what its ends make of
+    // it: an end cut at a slant or on a curve by a neighbouring bevel,
+    // rounding or wall is off a straight one by up to half a square of
+    // the width.
     let long: f64 = foot.windows(2).map(|w| distance(w[0], w[1])).sum();
-    if long <= 0.0 || (band.area() - width * (long + tops) / 2.0).abs() > BAND * band.area() {
+    if long <= 0.0 || (band.area() - width * (long + tops) / 2.0).abs() > BAND * band.area() + width * width {
         return None;
     }
     // The piece of the rim filled the band lies in, by a point well inside
@@ -1140,16 +1162,24 @@ fn along_part(
     let side = if k == 0 { Side::Outside } else { Side::Inside };
     let region = Region::new(ring.clone());
     // Its faces look away from the material: out of the ring filled for an
-    // outside edge, into it, a hole, for an inside one.
+    // outside edge, into it, a hole, for an inside one. Each face is judged
+    // by the piece of the foot nearest it, and which side of that piece is
+    // out of the ring filled: by the ring's boundary as a whole, a face near
+    // a corner would be judged by the side round the corner.
     let step = (width / 4.0).min(BESIDE);
-    let signed = |p: Point| {
-        let d = region.distance_to_boundary(p);
-        if region.contains(p) {
-            -d
-        } else {
-            d
-        }
-    };
+    let outward: Vec<(Point, Point, [f64; 2])> = foot
+        .windows(2)
+        .filter_map(|w| {
+            let (p, q) = (w[0], w[1]);
+            let l = distance(p, q);
+            if l < 1e-9 {
+                return None;
+            }
+            let (m, across) = ([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], [-(q[1] - p[1]) / l, (q[0] - p[0]) / l]);
+            let left_in = region.contains([m[0] + across[0] * step, m[1] + across[1] * step]);
+            Some((p, q, if left_in { [-across[0], -across[1]] } else { across }))
+        })
+        .collect();
     let (mut out, mut all) = (0usize, 0usize);
     for (t, n, _) in &mine {
         let l = n[0].hypot(n[1]);
@@ -1158,11 +1188,16 @@ fn along_part(
         }
         let c = centroid(t);
         let c = [c[0], c[1]];
+        let Some((_, _, away)) = outward
+            .iter()
+            .min_by(|a, b| crate::geom::point_segment_distance(c, a.0, a.1).total_cmp(&crate::geom::point_segment_distance(c, b.0, b.1)))
+        else {
+            continue;
+        };
         all += 1;
-        out += (signed([c[0] + n[0] / l * step, c[1] + n[1] / l * step]) > signed(c)) as usize;
+        out += (n[0] * away[0] + n[1] * away[1] > 0.0) as usize;
     }
-    let outward = side == Side::Outside;
-    let alike = if outward { out } else { all - out };
+    let alike = if side == Side::Outside { out } else { all - out };
     if all == 0 || alike * 10 < all * 9 {
         return None;
     }
@@ -1924,6 +1959,226 @@ mod tests {
         m.add(plane([0.0, 1.0, 0.0]), quad(q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0), q(40.0, 30.0, 0.0)));
         m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
         m
+    }
+
+    /// How a top edge of [`cornered`] is shaped: a bevel of 45° `w` wide, or
+    /// a rounding of radius `r` in `steps` facets.
+    #[derive(Clone, Copy)]
+    enum Rimmed {
+        Bevel(f64),
+        Rounding(f64, usize),
+    }
+
+    impl Rimmed {
+        /// Its profile across the edge, from the wall up to the top: how far
+        /// in from the wall, at what height, on a block 10 high.
+        fn profile(self) -> Vec<[f64; 2]> {
+            match self {
+                Rimmed::Bevel(w) => vec![[0.0, 10.0 - w], [w, 10.0]],
+                Rimmed::Rounding(r, steps) => (0..=steps)
+                    .map(|s| {
+                        let a = s as f64 / steps as f64 * std::f64::consts::FRAC_PI_2;
+                        [r - r * a.cos(), 10.0 - r + r * a.sin()]
+                    })
+                    .collect(),
+            }
+        }
+
+        fn deep(self) -> f64 {
+            match self {
+                Rimmed::Bevel(w) => w,
+                Rimmed::Rounding(r, _) => r,
+            }
+        }
+
+        /// How far in from the wall it is at height `z`, on its true
+        /// surface; 0 below its foot.
+        fn inset(self, z: f64) -> f64 {
+            let d = self.deep();
+            if z < 10.0 - d - 1e-12 {
+                return 0.0;
+            }
+            match self {
+                Rimmed::Bevel(w) => z - (10.0 - w),
+                Rimmed::Rounding(r, _) => {
+                    let h = (z - (10.0 - r)).clamp(0.0, r);
+                    r - (r * r - h * h).max(0.0).sqrt()
+                }
+            }
+        }
+    }
+
+    /// A block 40 by 30 by 10 whose top edge along y = 0 (`front`) and
+    /// along x = 0 (`left`) are shaped, each all along its side, the two
+    /// meeting at the corner where their faces cross, as a mitre.
+    fn cornered(front: Rimmed, left: Rimmed) -> Made {
+        let (pf, pl) = (front.profile(), left.profile());
+        let (df, dl) = (front.deep(), left.deep());
+        let mut levels: Vec<f64> = pf.iter().chain(pl.iter()).map(|p| p[1]).collect();
+        levels.sort_by(f64::total_cmp);
+        levels.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let (ff, fl) = (|z: f64| front.inset(z), |z: f64| left.inset(z));
+        let corner = |z: f64| [fl(z), ff(z), z];
+        let centre = [20.0, 15.0, 5.0];
+        // Triangles of a polygon, turned to look out of the block.
+        let fan = |pts: Vec<P3>| -> Vec<Triangle> {
+            let mut pts = pts;
+            pts.dedup_by(|a, b| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs() < 1e-12);
+            (1..pts.len().saturating_sub(1))
+                .map(|i| {
+                    let t = [pts[0], pts[i], pts[i + 1]];
+                    let n = winding(&t);
+                    let c = centroid(&t);
+                    if n[0] * (c[0] - centre[0]) + n[1] * (c[1] - centre[1]) + n[2] * (c[2] - centre[2]) < 0.0 {
+                        [t[0], t[2], t[1]]
+                    } else {
+                        t
+                    }
+                })
+                .filter(|t| norm(winding(t)) > 1e-12)
+                .collect()
+        };
+        let strips = |deep: f64, far: &dyn Fn(f64) -> P3| -> Vec<Triangle> {
+            let mine: Vec<f64> = levels.iter().copied().filter(|z| *z >= 10.0 - deep - 1e-12).collect();
+            mine.windows(2).flat_map(|w| fan(vec![corner(w[0]), far(w[0]), far(w[1]), corner(w[1])])).collect()
+        };
+        let mut m = Made::default();
+        let front_faces = strips(df, &|z| [40.0, ff(z), z]);
+        let left_faces = strips(dl, &|z| [fl(z), 30.0, z]);
+        match front {
+            Rimmed::Bevel(_) => m.add(plane(norm_of(winding(&front_faces[0]))), front_faces),
+            Rimmed::Rounding(r, _) => m.add(round(FaceKind::Cylinder, [1.0, 0.0, 0.0], [0.0, r, 10.0 - r], r), front_faces),
+        }
+        match left {
+            Rimmed::Bevel(_) => m.add(plane(norm_of(winding(&left_faces[0]))), left_faces),
+            Rimmed::Rounding(r, _) => m.add(round(FaceKind::Cylinder, [0.0, 1.0, 0.0], [r, 0.0, 10.0 - r], r), left_faces),
+        }
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(fl(10.0), ff(10.0), 40.0, 30.0), 10.0));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        // The walls, each cut by the profiles that reach it.
+        let down: Vec<f64> = levels.iter().rev().copied().collect();
+        let mut front_wall = vec![[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 0.0, 10.0 - df]];
+        front_wall.extend(down.iter().filter(|z| **z <= 10.0 - df + 1e-12).map(|z| [fl(*z), 0.0, *z]));
+        front_wall.push([0.0, 0.0, front_wall.last().unwrap()[2]]);
+        m.add(plane([0.0, -1.0, 0.0]), fan(front_wall));
+        let mut left_wall = vec![[0.0, 0.0, 0.0], [0.0, 30.0, 0.0], [0.0, 30.0, 10.0 - dl]];
+        left_wall.extend(down.iter().filter(|z| **z <= 10.0 - dl + 1e-12).map(|z| [0.0, ff(*z), *z]));
+        left_wall.push([0.0, 0.0, left_wall.last().unwrap()[2]]);
+        m.add(plane([-1.0, 0.0, 0.0]), fan(left_wall));
+        let mut right_wall = vec![[40.0, 0.0, 0.0], [40.0, 30.0, 0.0], [40.0, 30.0, 10.0]];
+        right_wall.extend(pf.iter().rev().map(|p| [40.0, p[0], p[1]]));
+        m.add(plane([1.0, 0.0, 0.0]), fan(right_wall));
+        let mut back_wall = vec![[0.0, 30.0, 0.0], [40.0, 30.0, 0.0], [40.0, 30.0, 10.0]];
+        back_wall.extend(pl.iter().rev().map(|p| [p[0], 30.0, p[1]]));
+        m.add(plane([0.0, 1.0, 0.0]), fan(back_wall));
+        m
+    }
+
+    /// The same part with each triangle of its flat faces split in four,
+    /// `times` over: small triangles near a corner, as a reader gives.
+    fn finer(made: &Made, times: usize) -> Made {
+        let mut m = Made::default();
+        for f in &made.faces {
+            let mut ts: Vec<Triangle> = made.triangles[f.first..f.first + f.count].to_vec();
+            if f.kind == FaceKind::Plane {
+                for _ in 0..times {
+                    let mid = |a: P3, b: P3| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
+                    ts = ts
+                        .iter()
+                        .flat_map(|t| {
+                            let (ab, bc, ca) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
+                            [[t[0], ab, ca], [ab, t[1], bc], [ca, bc, t[2]], [ab, bc, ca]]
+                        })
+                        .collect();
+                }
+            }
+            m.add(PartFace { first: 0, count: 0, ..f.clone() }, ts);
+        }
+        m
+    }
+
+    fn norm_of(n: P3) -> [f64; 3] {
+        let l = norm(n);
+        [n[0] / l, n[1] / l, n[2] / l]
+    }
+
+    /// Bevels of 45° along two sides of a block, 1.5 and 1 wide, mitred
+    /// where they meet: both are edges along part of the rim, however the
+    /// part is turned, each as long as its side. If this fails, a bevel
+    /// whose end a neighbouring bevel cuts at a slant is named as no even
+    /// strip, at some turns or at all.
+    #[test]
+    fn two_bevels_mitred_at_a_corner_are_two_edges_at_any_turn() {
+        let coarse = cornered(Rimmed::Bevel(1.5), Rimmed::Bevel(1.0));
+        let fine = finer(&coarse, 4);
+        for (made, turn) in [(&coarse, 0.0), (&coarse, 37.0), (&coarse, 90.0), (&coarse, 213.0), (&coarse, 300.0), (&fine, 0.0), (&fine, 213.0)] {
+            let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "turned {turn}");
+            let edges = edges_of(&found.shapes);
+            let mut widths: Vec<f64> = edges.iter().map(|e| e.feature.edge.unwrap().width).collect();
+            widths.sort_by(f64::total_cmp);
+            assert_eq!(widths, vec![1.0, 1.5], "turned {turn}");
+            for e in &edges {
+                let long: f64 = stretch_of(e).windows(2).map(|w| distance(w[0], w[1])).sum();
+                // The narrower one's foot begins where the deeper one's
+                // face goes on below it, 0.5 from the corner.
+                let side = if e.feature.edge.unwrap().width == 1.5 { 40.0 } else { 29.5 };
+                assert!((long - side).abs() < 1e-3, "turned {turn}: {long}");
+            }
+        }
+    }
+
+    /// A bevel of 2 along one side and a rounding of 3 along the next,
+    /// meeting at the corner, as the project's test part has them: both are
+    /// edges along part of the rim. If this fails, the rounding whose end
+    /// the bevel cuts at a slant cannot be picked.
+    #[test]
+    fn a_bevel_and_a_rounding_meeting_at_a_corner_are_two_edges() {
+        // In facets few and many: a reader's facets near the top of a
+        // rounding are nearly level.
+        for (steps, turn) in [(8, 0.0), (8, 37.0), (40, 0.0), (40, 37.0), (40, 213.0)] {
+            let made = cornered(Rimmed::Bevel(2.0), Rimmed::Rounding(3.0, steps));
+            let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "turned {turn}");
+            let edges = edges_of(&found.shapes);
+            assert_eq!(edges.len(), 2, "turned {turn}: {:?}", found.shapes);
+            assert!(edges.iter().any(|e| e.feature.edge.unwrap().radius == Some(3.0)), "turned {turn}");
+        }
+    }
+
+    /// Other edges meeting at a corner, their ends cut at a slant by each
+    /// other: bevels of very different widths, two roundings, a rounding
+    /// and a deeper bevel. Each is an edge, at each turn.
+    #[test]
+    fn edges_of_all_kinds_meeting_at_a_corner_are_edges() {
+        let cases = [
+            (Rimmed::Bevel(3.0), Rimmed::Bevel(0.5)),
+            (Rimmed::Rounding(3.0, 40), Rimmed::Rounding(2.0, 40)),
+            (Rimmed::Rounding(2.0, 40), Rimmed::Bevel(3.0)),
+        ];
+        for (k, (front, left)) in cases.into_iter().enumerate() {
+            let made = cornered(front, left);
+            for turn in [0.0, 37.0, 213.0] {
+                let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+                assert_eq!(found.notes, Vec::<String>::new(), "case {k} turned {turn}");
+                assert_eq!(edges_of(&found.shapes).len(), 2, "case {k} turned {turn}");
+            }
+        }
+    }
+
+    /// A bevel along a stretch at a corner shorter than twice its width is
+    /// found as one away from the corner is. If this fails, a short bevel
+    /// that runs out at a corner is missed.
+    #[test]
+    fn a_short_bevel_at_a_corner_is_an_edge() {
+        for (strip, turn) in [((0.0, 2.0), 0.0), ((0.0, 0.8), 0.0), ((39.2, 40.0), 0.0), ((0.0, 2.0), 37.0), ((18.0, 20.0), 0.0)] {
+            let found = side_bevelled(&[strip], 1.5).found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "{strip:?} turned {turn}");
+            let edges = edges_of(&found.shapes);
+            assert_eq!(edges.len(), 1, "{strip:?} turned {turn}");
+            let long: f64 = stretch_of(edges[0]).windows(2).map(|w| distance(w[0], w[1])).sum();
+            assert!((long - (strip.1 - strip.0)).abs() < 1e-3, "{strip:?} turned {turn}: {long}");
+        }
     }
 
     /// The stretch of an edge along part of a rim, as its shape has it.
@@ -2860,6 +3115,24 @@ mod tests {
         region.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(crate::project::Along { from: n + 1.0, to: 1.0 });
         let errors = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_err();
         assert_eq!(errors, vec![format!("The stretch of shape {id} does not lie on its outline, so it cannot be cut along it.")]);
+    }
+
+    /// Two bevels mitred at a corner, both in one chamfer: each is cut to
+    /// the model, and neither past its end into the other. If this fails,
+    /// the bit cuts a notch at the corner where the bevels meet.
+    #[test]
+    fn a_chamfer_of_two_bevels_mitred_at_a_corner_cuts_each_to_the_model() {
+        let part = cornered(Rimmed::Bevel(1.5), Rimmed::Bevel(1.0));
+        let bit = vee(90.0, 6.0);
+        for turn in [0.0, 213.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            assert_eq!(edges.len(), 2, "turned {turn}");
+            let (gouge, off) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.02, "turned {turn}: {gouge}");
+            assert!(off < 0.05, "turned {turn}: {off}");
+        }
     }
 
     /// A bevel along the middle of one side, the rim sharp past both ends:
