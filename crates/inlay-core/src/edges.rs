@@ -1363,18 +1363,30 @@ impl Stretch {
     /// Each end of the stretch, with the way into the stretch from it, a
     /// unit: along the chord to the point [`LEAST_CHORD`] along the stretch
     /// (or half of it, where it is shorter), so that a sliver of a last
-    /// piece, an end a hair past a corner of the ring, does not turn it.
-    /// None where the stretch has no length.
+    /// piece, an end a hair past a corner of the ring, does not turn it;
+    /// the chord from the last corner within a hundredth of the end, so
+    /// that a jog of the ring there, which a hundredth turns a tenth by
+    /// several degrees, does not turn it either. None where the stretch has
+    /// no length.
     pub fn ends(&self) -> Option<[(Point, [f64; 2]); 2]> {
         let long: f64 = self.points.windows(2).map(|w| distance(w[0], w[1])).sum();
         if self.points.len() < 2 || long <= 0.0 {
             return None;
         }
         let chord = LEAST_CHORD.min(long / 2.0);
+        let hair = (0.01f64).min(chord / 2.0);
         let way = |points: &[Point]| -> Option<(Point, [f64; 2])> {
             let end = points[0];
-            let to = point_along(points, chord);
-            let along = [to[0] - end[0], to[1] - end[1]];
+            let (mut from, mut at, mut s) = (end, 0.0, 0.0);
+            for w in points.windows(2) {
+                s += distance(w[0], w[1]);
+                if s > hair {
+                    break;
+                }
+                (from, at) = (w[1], s);
+            }
+            let to = point_along(points, at + chord);
+            let along = [to[0] - from[0], to[1] - from[1]];
             let l = along[0].hypot(along[1]);
             (l > 0.0).then(|| (end, [along[0] / l, along[1] / l]))
         };
@@ -2380,6 +2392,55 @@ mod tests {
         assert!(built.warnings.iter().any(|w| w.contains("is left at its ends,")), "{:?}", built.warnings);
         let said = chamfered(&side_rounded(&[(10.0, 13.0)], 2.0, 12), 10.0, rounder(2.0, None)).2.unwrap_err();
         assert_eq!(said, vec!["Along shape 100, \"R2 corner rounding\" would cut into the part past the ends of its rounding, wherever it ran: no bit of this kind passes there.".to_string()]);
+    }
+
+    /// Bits narrower than a bevel is wide, along a stretch 1 long, the rim
+    /// sharp past both ends, the part turned or not: each cuts nowhere into
+    /// the part past the ends. If this fails, the bit's body, as deep at its
+    /// rim as at its axis, is let stand within a hair of an end's line, or a
+    /// bit run on the far side of the band is not looked at across from it:
+    /// the part past an end was sampled only within the bit's width of the
+    /// stretch's own line.
+    #[test]
+    fn narrow_bits_along_a_short_stretch_cut_nowhere_into_the_part() {
+        let part = side_bevelled(&[(19.5, 20.5)], 1.5);
+        for turn in [0.0, 33.0] {
+            for d in [0.9, 0.7, 0.6] {
+                let mut bit = vee(90.0, d);
+                for c in bit.cutting.iter_mut() {
+                    c.stepover = d / 2.0;
+                }
+                let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+                let built = built.unwrap_or_else(|e| panic!("Ø{d} turned {turn}: {e:?}"));
+                let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+                let (gouge, _) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+                assert!(gouge < 0.01, "Ø{d} turned {turn}: {gouge}");
+            }
+        }
+    }
+
+    /// A stretch whose ring jogs by four thousandths at its first end, as
+    /// the outline of a part turned by a degree may: the way into it there
+    /// is along it, and a rounding along a stretch 3 long from a corner of
+    /// the part turned 359° is cut as at 1°. If this fails, the jog turns
+    /// the line square to the stretch at that end by some degrees, a sliver
+    /// of the part along the next side counts as past the end, and the
+    /// stretch is refused for any bit.
+    #[test]
+    fn a_jog_at_an_end_of_a_stretch_does_not_turn_it() {
+        let st = Stretch { points: vec![[0.0, 0.004], [0.0, 0.0], [3.0, 0.0]] };
+        let [(_, first), (_, last)] = st.ends().unwrap();
+        assert!((first[0] - 1.0).abs() < 1e-12 && first[1].abs() < 1e-12, "{first:?}");
+        assert!((last[0] + 1.0).abs() < 1e-12 && last[1].abs() < 1e-12, "{last:?}");
+        let part = side_rounded(&[(0.0, 3.0)], 2.0, 24);
+        let bit = rounder(2.0, None);
+        for turn in [1.0, 359.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            let (gouge, _) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.01, "turned {turn}: {gouge}");
+        }
     }
 
     /// The stretch of an edge along part of a rim, as its shape has it.

@@ -782,8 +782,9 @@ pub fn follow_depths(
 /// along it, and up at its last, so that it always cuts the same way. It
 /// comes down along the start of the run itself at `slope`, depth gained
 /// per mm, back and forth where the run is short ([`ramp_in`]), so never
-/// past its ends; with no slope, straight down. For shaping an edge along
-/// part of its rim, whose depths are planned for it (`ops::chamfer`). The
+/// past its ends; with no slope, or along a run shorter than half a mm,
+/// which is no room to ramp in anywhere in the app, straight down. For
+/// shaping an edge along part of its rim, whose depths are planned for it (`ops::chamfer`). The
 /// depths are below `start`, where the edge lies: the material above it is
 /// gone already.
 pub fn follow_runs(path: &mut PathBuilder, runs: &[Vec<Point>], depths: &[f64], start: f64, slope: f64, feed: f64, plunge: f64) {

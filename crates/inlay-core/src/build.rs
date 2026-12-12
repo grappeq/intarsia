@@ -2666,6 +2666,20 @@ fn run_between(run: &[Point], a: f64, b: f64) -> Vec<Point> {
     out
 }
 
+/// What a chamfer refused along a stretch too short for its bit says to
+/// choose: a bit no wider than twice `rho`, the nearest the part past the
+/// ends comes to the run's middle, to a tenth of a mm down; or, where that
+/// is narrower than `least`, the narrowest bit of the kind, that none
+/// passes.
+fn narrower_bit(rho: f64, least: f64) -> String {
+    let width = (2.0 * rho * 10.0).floor() / 10.0;
+    if width < least - 1e-9 {
+        "no bit of this kind passes there.".to_string()
+    } else {
+        format!("choose a bit no more than {} mm wide.", num(width))
+    }
+}
+
 /// An open run cut short at each end as far as it must be for `clean` to
 /// hold of a bit at its end: from each end the first place it holds of, to a
 /// hundredth of a mm (taken a hair further in). None where it holds nowhere
@@ -3378,18 +3392,25 @@ fn chamfer_tied(
             // may pass between.
             let ends: Vec<(Point, Point)> = stretch.ends().map(Vec::from).unwrap_or_default();
             // How near the axis of a bit at `q`, its tip at these depths, the
-            // part past the ends stands higher than its surface, mm.
+            // part past the ends stands higher than its surface, mm. Along
+            // each end's line, sampled a hair past it and every 0.02 across,
+            // the part stands as much nearer as the samples may miss by: a
+            // narrow bit's body cuts as deep at its rim as at its axis.
+            const MISSED: f64 = 0.01 + 0.02;
             let nearest_past = |q: Point, depths: &[f64]| -> Option<f64> {
                 let tip = edge_top - depths.iter().copied().fold(0.0, f64::max);
                 let mut nearest = reaching(&[(Track::Runs(vec![vec![q]]), depths.to_vec())], past_the_ends, lift, body, edge_top)
                     .map(|(_, rho, _)| rho);
                 for (end, d) in &ends {
+                    // Across from the bit, as far each way as it reaches: it
+                    // runs as far aside from the stretch as the band is wide.
                     let across = [-d[1], d[0]];
-                    let span = body + 0.5;
-                    let mut t = -span;
-                    while t <= span {
+                    let beside = (q[0] - end[0]) * across[0] + (q[1] - end[1]) * across[1];
+                    let span = body + MISSED;
+                    let mut t = beside - span;
+                    while t <= beside + span {
                         let p = [end[0] + across[0] * t - d[0] * 0.01, end[1] + across[1] * t - d[1] * 0.01];
-                        let rho = distance(p, q);
+                        let rho = (distance(p, q) - MISSED).max(0.0);
                         if rho <= body && nearest.is_none_or(|n| rho < n) {
                             if let (Some((_, h, _)), Some(l)) = (past_the_ends(p), lift(rho)) {
                                 if h > tip + l + 0.01 {
@@ -3437,11 +3458,7 @@ fn chamfer_tied(
                             // corner-rounding bit is as wide as twice the
                             // rounding's radius at the least.
                             let least = s.feature.edge.and_then(|e| e.radius).map_or(0.1, |r| 2.0 * r);
-                            let narrower = if 2.0 * rho < least {
-                                "no bit of this kind passes there.".to_string()
-                            } else {
-                                format!("choose a bit no more than {} mm wide.", num((2.0 * rho * 10.0).floor() / 10.0))
-                            };
+                            let narrower = narrower_bit(rho, least);
                             ctx.errors.push(format!(
                                 "{going}, \"{}\" would cut into the part past the ends of its {}, wherever it ran: {narrower}",
                                 bit.name,
@@ -23153,5 +23170,17 @@ pub(crate) mod tests {
                 assert_eq!(a.interpreted, b.interpreted);
             }
         }
+    }
+
+    /// A bit named for a stretch too short is never narrower than the
+    /// narrowest of its kind: twice 2.045 is 4.09, a tenth down 4.0, which
+    /// no corner-rounding bit of 2.04 rounds with. If this fails, the
+    /// refusal names a bit that is refused in its turn.
+    #[test]
+    fn a_bit_named_for_a_short_stretch_is_one_of_its_kind() {
+        assert_eq!(narrower_bit(2.045, 4.08), "no bit of this kind passes there.");
+        assert_eq!(narrower_bit(2.1, 4.08), "choose a bit no more than 4.2 mm wide.");
+        assert_eq!(narrower_bit(0.45, 0.1), "choose a bit no more than 0.9 mm wide.");
+        assert_eq!(narrower_bit(0.04, 0.1), "no bit of this kind passes there.");
     }
 }
