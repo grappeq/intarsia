@@ -519,11 +519,15 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     let plain = plain_edges(reading)
         .into_iter()
         .filter(|p| {
+            // Within an edge's width of its ring, at its heights: of an edge
+            // along part of a rim, of its band beside its stretch alone.
             !edges.iter().any(|e| {
                 let reach = e.edge.width + SAME;
-                p.top >= e.floor - SAME
-                    && p.top <= e.top + SAME
-                    && p.region.outer.iter().all(|c| e.region.distance_to_boundary(*c) <= reach)
+                let near = |c: Point| match &e.stretch {
+                    Some(st) => st.band.contains(c) || st.band.distance_to_boundary(c) <= SAME,
+                    None => e.region.distance_to_boundary(c) <= reach,
+                };
+                p.top >= e.floor - SAME && p.top <= e.top + SAME && p.region.outer.iter().all(|c| near(*c))
             })
         })
         .collect();
@@ -2195,6 +2199,59 @@ mod tests {
             let long: f64 = stretch_of(edges[0]).windows(2).map(|w| distance(w[0], w[1])).sum();
             assert!((long - (strip.1 - strip.0)).abs() < 1e-3, "{strip:?} turned {turn}: {long}");
         }
+    }
+
+    /// [`side_bevelled`] along (10, 30) with a slot 2 deep near its back,
+    /// from (5, 28.6) to (35, 29.4): a pocket whose sharp rim lies within a
+    /// bevel's width of the block's back side, far from the bevel.
+    fn slotted() -> Made {
+        let w = 1.5;
+        let base = side_bevelled(&[(10.0, 30.0)], w);
+        let mut m = Made::default();
+        for f in &base.faces {
+            if f.normal == Some([0.0, 0.0, 1.0]) {
+                continue;
+            }
+            m.add(PartFace { first: 0, count: 0, ..f.clone() }, base.triangles[f.first..f.first + f.count].to_vec());
+        }
+        let mut top = Vec::new();
+        for r in [rect(0.0, w, 40.0, 28.6), rect(0.0, 29.4, 40.0, 30.0), rect(0.0, 28.6, 5.0, 29.4), rect(35.0, 28.6, 40.0, 29.4), rect(0.0, 0.0, 10.0, w), rect(30.0, 0.0, 40.0, w)] {
+            top.extend(cap(&r, 10.0));
+        }
+        m.add(plane([0.0, 0.0, 1.0]), top);
+        // Turned to look the way asked.
+        let facing = |t: Triangle, n: [f64; 3]| {
+            let k = winding(&t);
+            if k[0] * n[0] + k[1] * n[1] + k[2] * n[2] < 0.0 {
+                [t[0], t[2], t[1]]
+            } else {
+                t
+            }
+        };
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let walls = [
+            (q(5.0, 28.6, 8.0), q(35.0, 28.6, 8.0), q(35.0, 28.6, 10.0), q(5.0, 28.6, 10.0), [0.0, 1.0, 0.0]),
+            (q(5.0, 29.4, 8.0), q(35.0, 29.4, 8.0), q(35.0, 29.4, 10.0), q(5.0, 29.4, 10.0), [0.0, -1.0, 0.0]),
+            (q(5.0, 28.6, 8.0), q(5.0, 29.4, 8.0), q(5.0, 29.4, 10.0), q(5.0, 28.6, 10.0), [1.0, 0.0, 0.0]),
+            (q(35.0, 28.6, 8.0), q(35.0, 29.4, 8.0), q(35.0, 29.4, 10.0), q(35.0, 28.6, 10.0), [-1.0, 0.0, 0.0]),
+        ];
+        for (a, b, c, d, n) in walls {
+            m.add(plane(n), quad(a, b, c, d).into_iter().map(|t| facing(t, n)).collect());
+        }
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(5.0, 28.6, 35.0, 29.4), 8.0));
+        m
+    }
+
+    /// A slot near the back of a block bevelled along part of its front:
+    /// the slot's sharp rim is a plain edge, beside the bevel along the
+    /// front. If this fails, a bevel along part of a rim takes away every
+    /// plain edge within its width of any side of the rim.
+    #[test]
+    fn a_plain_edge_far_from_a_bevel_along_part_of_a_rim_is_kept() {
+        let found = slotted().found(&placing(Up::PlusZ, 0.0, [10.0, 10.0], 0.0));
+        assert_eq!(edges_of(&found.shapes).len(), 1, "{:?}", found.notes);
+        let plain = plain_of(&found.shapes);
+        assert!(plain.iter().any(|e| e.region.contains([30.0, 39.0])), "{:?}", plain.iter().map(|e| &e.region).collect::<Vec<_>>());
     }
 
     /// The stretch of an edge along part of a rim, as its shape has it.
