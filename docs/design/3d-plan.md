@@ -474,8 +474,8 @@ The first eight are decided; the rest are not.
      [Stage 3 in slices](#stage-3-in-slices)).
    - How the depth "to the model" of stage 5, clearing down to the model's surface, is
      written is decided with stage 5. The name `fromModel` leaves "to the model" free
-     for it. Proposed on 2026-12-12: `fromModel.toModel`, with version 18, to be agreed
-     with slice 5.1 (see [Stage 5 in slices](#stage-5-in-slices)).
+     for it. Agreed on 2026-12-12 and built: `fromModel.toModel`, with version 18 (see
+     [Stage 5 in slices](#stage-5-in-slices)).
 10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
     its own. For a ball, dropping it onto triangles is exact and a known method
     ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
@@ -2032,6 +2032,21 @@ In order: 5.1, then 5.2 and 5.3 side by side, then 5.4 and 5.5 side by side, 5.6
 
 All of (a) to (g) were agreed by the owner on 2026-12-12.
 
+### Stage 5 as built
+
+Slices 5.1 to 5.7 are built; what was measured and found is in
+[plan.md](plan.md), "A pocket down to the part". Where it differs from the slices above:
+
+- **"Only what is left" is refused** for a pocket down to the part, in words, on the
+  panel, for an agent and at Generate. Among the tools of one step, each tool cuts only
+  what those before it left.
+- **The helix** of the setup is taken, as in any pocket.
+- **No count of levels in the panel's line**: it reads "From 0 to 12 mm. 3 mm bit,
+  steps down of 1.5 mm at most."
+- **At most 4 parts and 1,000,000 triangles** are kept for building at once; a part
+  beyond that is refused in words that say which limit.
+- **Slice 5.8 is not built**: sloped and curved faces are no shapes yet.
+
 ## In every stage
 
 Not repeated in each stage of the checklist beyond one line.
@@ -2144,8 +2159,8 @@ interpreter and the simulation.
 - [x] A step's depth: a link, for a step on a model's shapes
 - [x] One depth to a step, or a depth to each shape: a depth to each shape
 - [x] A hole right through the part: floor, and what is selected says how deep
-- [ ] How a step tied to the model is written (stage 3), and how "to the model" is
-      written in a pocket (stage 5)
+- [x] How a step tied to the model is written (stage 3), and how "to the model" is
+      written in a pocket (stage 5): `fromModel`, and `fromModel.toModel`
 - [ ] The kernel for finishing
 - [ ] A bull-nose end mill
 
@@ -2417,19 +2432,24 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 
 ### 5. Pocket to the model
 
-- [ ] "To the model" as a pocket's depth, with an allowance, in the project file
-- [ ] A start and a greatest depth: the levels begin at the start, where the wood above
+- [x] "To the model" as a pocket's depth, with an allowance, in the project file
+      (`fromModel.toModel`, version 18)
+- [x] A start and a greatest depth: the levels begin at the start, where the wood above
       is gone already, and none lies below the greatest depth though the model does
-- [ ] The levels: every stepdown, and the height of every flat face
-- [ ] The area at each level from the triangles, drawn in by the allowance
-- [ ] A driver for levels beside `clear_after`: each tool its levels from the top down,
+- [x] The levels: every stepdown, and the height of every flat face
+- [x] The area at each level from the triangles, drawn in by the allowance
+- [x] A driver for levels beside `clear_after`: each tool its levels from the top down,
       area by area
-- [ ] What earlier tools left, worked out level by level
-- [ ] No rapid move through the stock on the test part, by the simulation
-- [ ] Wood that a tool's shank or shoulder meets is reported
-- [ ] Flutes checked against each tool's deepest level
-- [ ] Progress shown while paths are made
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+- [x] What earlier tools left, worked out level by level, among the tools of one step.
+      "Only what is left", after other steps, is refused for such a pocket for now
+- [x] No rapid move through the stock on the test part, by the simulation
+- [x] Wood that a tool's shank or shoulder meets is reported
+- [x] Flutes checked against each tool's deepest level
+- [x] Progress shown while paths are made
+- [x] Tests, agents and docs, as under "In every stage". Undo: an edit of a step is
+      not undone in the app, of this pocket as of any other
+- [ ] Sloped and curved faces as shapes of the part (slice 5.8), left for a session of
+      its own
 
 ### 6. Ball and tapered-ball tools
 

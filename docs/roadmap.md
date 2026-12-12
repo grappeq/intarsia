@@ -147,13 +147,16 @@ Recorded as limits, and not planned:
 
 The plan is [design/3d-plan.md](design/3d-plan.md), which says what in it is agreed and
 what is only proposed; its checklist is where its progress is kept. Stages 0 to 4 are
-built, and so is stage 8, holder and Z travel. In the order proposed:
+built, and so is stage 8, holder and Z travel, and stage 5 but for its last slice: a
+pocket on a part's outline clears down to the part by levels, and a tool's shank that
+meets material is reported. In the order proposed:
 
-- **Stages 5 to 7**, which can wait or be dropped: what a pocket, a contour, a drilling
-  and a chamfer cannot make is cleared "to the model" by levels and finished with a ball
-  end mill. Cutting to the model on sloped and curved faces waits for stage 5. With them
-  come the shank (stage 5), a tapered ball-nose bit in the tool list and the simulation
-  (stage 6), and a finer simulation over a model (stage 7).
+- **The rest of stage 5**: sloped and curved faces as shapes of the part, so that a
+  pocket down to the part can be held to some of them; and "Only what is left" for such
+  a pocket, which is refused for now.
+- **Stages 6 and 7**, which can wait or be dropped: what clearing by levels leaves as
+  stairs is finished with a ball end mill. With them come a tapered ball-nose bit in the
+  tool list and the simulation (stage 6), and a finer simulation over a model (stage 7).
 - **A chamfer along part of an outline**, wanted by the owner: a bevel or a rounding that
   runs along some of a part's edges and not all the way round. Such an edge is named on
   the part's card and not cut, since the chamfer goes round whole outlines only.
