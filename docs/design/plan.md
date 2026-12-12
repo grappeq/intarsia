@@ -3907,3 +3907,67 @@ Layers says what the card said.
   closed row's count. A part selected alone has its row brought into view within the list.
   The core's two sentences that sent the owner to the part's card name **Its file** in Edit.
   What is said of the parts is worked out again only when what it reads changes.
+
+### A helix into pockets (2026-12-12)
+
+The roadmap had "A helix into pockets and holes": an end mill ramped into an area it
+clears along a line, back and forth where the line was short. The owner approved a helix
+as a setting of the setup, off unless asked for.
+
+- **Built.**
+  - The setup's `helix`, off by default. With it on, an end mill that goes down into an
+    area it clears goes down round a helix, at the slope of the ramp (the material's ramp
+    angle, as before), where there is room for one. The circle its centre goes round is 0.9
+    of the tool across where that fits, else 0.8, 0.7, 0.6 or 0.5; under the tool's width,
+    so that no core stands in the middle of the hole it opens. It fits where it lies in the
+    area the tool's centre may go, its islands kept clear, no more than 0.02 mm out; its
+    centre is looked for every 5° round the point it passes through, and of those that fit
+    the one with the most room is taken.
+  - The helix ends where the tool was to arrive, at the pass's depth, after as many turns as
+    the drop takes at that slope, counter-clockwise and never turning back. Where no circle
+    passes through that point, it may end up to a tool's width back along the way the tool
+    came by, and the tool goes on at depth to the point over what it cuts there anyway. That
+    is so in a corner, where side-to-side passes begin, and a corner is where every pass of
+    side-to-side clearing would have missed the helix without it.
+  - A tool coming from above comes down to the helix's start as onto a ramp, at the plunge
+    feed through the clearance; a tool already down at the point, as between the depths of a
+    pocket, goes across to it on the floor it is on. Round the helix the feed is the ramp's.
+  - It is worked out as short even pieces, which the file writes as `G2`/`G3` arcs with a
+    `Z`, no more than 4 rad each: about two lines to a turn. Where the longest arcs leave one
+    or two pieces at the foot, those are written as straight cuts at the same slope.
+  - Where no circle fits, the tool goes down exactly as without the helix, and the file's
+    notes say in one line in how many of the places it went down, and whether it ramped
+    along its path or plunged there. With a ramp angle of 0 a helix has no slope: the tool
+    goes straight down, and the notes say that instead.
+  - Pockets drawn and tied to a model, the pockets and flat floors of inlays, the clearing
+    round a plug or insert and facings take it, in rings and side to side. Contours,
+    cut-outs, the pass that finishes walls, chamfers, V-bits and drilling do not.
+  - In the core: `ClearParams::helix`, and `go_down` in `ops/clear.rs` where area clearing
+    called `ramp_in`. A level-by-level driver that calls `centres` and `clear_centres` gets
+    the helix by setting the field; the places are counted on the `PathBuilder`
+    (`helices()`), which `clear_levels` and the facing read for the file's note.
+- **Decided.**
+  - No new file version: `helix` is not written while false, and a file without it reads as
+    without it. Every project built before builds byte for byte as before; the stored hashes
+    of the files of drawn shapes hold that.
+  - The premise is the ramp's: everything the tool reaches in its area was cut down to the
+    pass's top by the pass before, or is gone above the step's start, and the whole area is
+    cut at the pass's depth by the pass that follows, so the helix needs no level turn at its
+    foot. It holds for rest clearing, where the tool's area is what it can reach of what is
+    left; for nested levels, cleared in order by each tool; and for the islands rings leave
+    with a wide stepover, which are within the area. Side to side without the pass round the
+    edge, as in a facing, the rows leave scallops at a slanted edge that a helix touching the
+    edge may cut into on its way down: at the ramp's slope, as a ramp would.
+- **Checked** by the core's tests: the slope of the arcs is the ramp's, the helix ends where
+  the tool arrives, at its depth, the tool's centre stays in its area, nothing plunges
+  deeper than the clearance, it turns one way only; a slot a hair wider than the tool and a
+  round hole 1.2 tools wide give the moves they gave without it, counted; a round hole two
+  tools wide takes a helix in each of three passes; side to side, islands, rest clearing
+  and a wide stepover; a pocket's file with it simulates without problems, has its time,
+  and says nothing where every helix fitted; a file without `helix` and one with it false
+  build the same. 1100 core tests pass, the stored hashes among them unchanged.
+- **Known limits.**
+  - Not cut on the machine. That the firmware runs an arc with a `Z` as a helix is taken
+    from its source, `Robot::append_arc`, as for ramps round curves.
+  - A drilling with an end mill still plunges; holes wider than the tool are a pocket's.
+  - The direction is always counter-clockwise, whatever way the rings after it run.
