@@ -1974,21 +1974,34 @@ fn tied_shapes(
         let Some(region) = design.placed_regions(&[cut.shape]).into_iter().next() else {
             continue;
         };
-        // An edge along part of its rim lies where its band does.
-        let stretch = feature
-            .edge
-            .filter(|e| e.along.is_some())
-            .and_then(|_| design.placed_along(cut.shape))
+        // An edge along part of its rim lies where its band does. One whose
+        // stretch is not on its outline is refused: cut all round, it would
+        // cut the rim the part has sharp.
+        let partial = feature.edge.is_some_and(|e| e.along.is_some());
+        let stretch = partial
+            .then(|| design.placed_along(cut.shape))
+            .flatten()
             .map(|points| crate::edges::Stretch { points });
-        let lies = match (&stretch, feature.edge) {
+        if partial && stretch.is_none() {
+            return Err(vec![format!(
+                "The stretch of shape {} does not lie on its outline, so it cannot be cut along it.",
+                cut.shape
+            )]);
+        }
+        let lies: Vec<Region> = match (&stretch, feature.edge) {
             (Some(stretch), Some(edge)) => {
-                let band = stretch.band(&region, edge.side, cut.width.unwrap_or(edge.width).max(edge.width));
-                union(&band).into_iter().next().unwrap_or_else(|| region.clone())
+                let band = union(&stretch.band(&region, edge.side, cut.width.unwrap_or(edge.width).max(edge.width)));
+                if band.is_empty() {
+                    vec![region.clone()]
+                } else {
+                    band
+                }
             }
-            _ => region.clone(),
+            _ => vec![region.clone()],
         };
-        let within: Vec<Region> = intersection(&lies, std::slice::from_ref(&stock))
-            .into_iter()
+        let within: Vec<Region> = lies
+            .iter()
+            .flat_map(|lies| intersection(lies, std::slice::from_ref(&stock)))
             .filter(|r| r.area() > SLIVER_AREA)
             .collect();
         // A hole is drilled at its centre; an edge is shaped wherever it
@@ -2012,7 +2025,7 @@ fn tied_shapes(
             });
             continue;
         }
-        if lies.area() - total_area(&within) > SLIVER_AREA {
+        if total_area(&lies) - total_area(&within) > SLIVER_AREA {
             past_the_edge.push(cut.shape);
         }
         shapes.push(TiedShape {

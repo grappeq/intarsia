@@ -2845,6 +2845,23 @@ mod tests {
         }
     }
 
+    /// An edge whose stretch does not lie on its outline, as only a file
+    /// changed by hand could hold: the chamfer is refused, saying so. If this
+    /// fails, the chamfer cuts the edge all the way round, the rim the part
+    /// has sharp with it.
+    #[test]
+    fn a_chamfer_on_an_edge_whose_stretch_is_off_its_outline_is_refused() {
+        let bit = vee(90.0, 6.0);
+        let (mut project, shapes, built) = chamfered(&side_bevelled(&[(10.0, 30.0)], 1.5), 10.0, bit);
+        assert!(built.is_ok(), "{built:?}");
+        let id = shapes.iter().find(|(_, f)| f.feature.edge.is_some_and(|e| e.along.is_some())).unwrap().0;
+        let region = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == id).unwrap();
+        let n = region.outer.len() as f64;
+        region.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(crate::project::Along { from: n + 1.0, to: 1.0 });
+        let errors = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_err();
+        assert_eq!(errors, vec![format!("The stretch of shape {id} does not lie on its outline, so it cannot be cut along it.")]);
+    }
+
     /// A bevel along the middle of one side, the rim sharp past both ends:
     /// the bit stops short of each end, as far as it must so as not to cut
     /// the sharp rim, and the file says how much of the bevel is left there.
