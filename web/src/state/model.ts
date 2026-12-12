@@ -383,6 +383,7 @@ export function duplicateStep(step: Step, existing: Step[]): Step | null {
   // A copy tied to the model is tied as its step is; what was cut when that step was last made is that step's own.
   const tie = "fromModel" in copy.task ? copy.task.fromModel : undefined;
   if (tie?.built) delete tie.built;
+  if (tie?.builtLevels) delete tie.builtLevels;
   return { ...copy, id: newId(), name: copyName(step.name, existing.map((j) => j.name)), regionIds: isInlay(step.task) ? [] : copy.regionIds };
 }
 

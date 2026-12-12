@@ -77,21 +77,21 @@ describe("a cut otherwise than when its step was last generated", () => {
   it("reads in its row with what it was, short, and the sentence in the title", () => {
     expect(wasWords(cut())).toBeNull();
     // Only the end moved: the old end.
-    expect(wasWords(cut({ was: [0, 5] }))?.text).toBe("was 5");
+    expect(wasWords(cut({ was: [0, 5] }))?.text).toBe("was 0 to 5");
     expect(wasWords(cut({ was: [0, 18], wasThrough: true }))?.text).toBe("was through");
     // The start moved too: the whole of it.
-    expect(wasWords(cut({ start: 3, was: [2, 5] }))?.text).toBe("was 2 to 5 mm");
+    expect(wasWords(cut({ start: 3, was: [2, 5] }))?.text).toBe("was 2 to 5");
     expect(wasWords(cut({ start: 3, was: [2, 18], wasThrough: true }))?.text).toBe("was 2 mm to through");
     expect(wasWords(cut({ was: [0, 5] }))?.title).toBe("When the step was last generated, this shape was cut 0 to 5 mm below the surface: generate it again for files that cut it as it is now.");
     const row = cutRow(cut({ was: [0, 5] }), undefined, "pocket", 18);
-    expect(row).toMatchObject({ text: "0 to 6 mm, was 5", changed: true });
+    expect(row).toMatchObject({ text: "0 to 6 mm, was 0 to 5", changed: true });
     // A shape that has nothing to cut now says what it was cut then.
-    expect(cutRow(cut({ nothingToCut: "Shape 10 has nothing to cut.", recorded: null, was: [0, 5] }), undefined, "pocket", 18).text).toBe("nothing to cut, was 0 to 5 mm");
+    expect(cutRow(cut({ nothingToCut: "Shape 10 has nothing to cut.", recorded: null, was: [0, 5] }), undefined, "pocket", 18).text).toBe("nothing to cut, was 0 to 5");
   });
 
   it("takes whether the old cut went through from the core, not from the stock's thickness now", () => {
     // A blind cut of 11.5 mm, the stock made 8 mm thick since: it was not through.
-    expect(wasWords(cut({ start: 0, depth: null, through: true, recorded: [0, 8], was: [0, 11.5] }))?.text).toBe("was 11.5");
+    expect(wasWords(cut({ start: 0, depth: null, through: true, recorded: [0, 8], was: [0, 11.5] }))?.text).toBe("was 0 to 11.5");
     // A cut through, through still in a thicker stock, from where it started: it reads as it did, and says nothing.
     const thicker = cut({ start: 2, depth: null, through: true, recorded: [2, 20], was: [2, 18], wasThrough: true });
     expect(wasWords(thicker)).toBeNull();
@@ -100,9 +100,9 @@ describe("a cut otherwise than when its step was last generated", () => {
   });
 
   it("gives an old number as many decimals as it takes to read otherwise than the new", () => {
-    expect(wasWords(cut({ recorded: [0, 6], was: [0, 6.004] }))?.text).toBe("was 6.004");
-    expect(wasWords(cut({ start: 0.003, recorded: [0.003, 6], was: [0, 6] }))?.text).toBe("was 0 to 6 mm");
-    expect(wasWords(cut({ start: 1, recorded: [1, 6], was: [1.002, 5] }))?.text).toBe("was 1.002 to 5 mm");
+    expect(wasWords(cut({ recorded: [0, 6], was: [0, 6.004] }))?.text).toBe("was 0 to 6.004");
+    expect(wasWords(cut({ start: 0.003, recorded: [0.003, 6], was: [0, 6] }))?.text).toBe("was 0 to 6");
+    expect(wasWords(cut({ start: 1, recorded: [1, 6], was: [1.002, 5] }))?.text).toBe("was 1.002 to 5");
   });
 
   it("is said of a chamfer by a mark, with its numbers in the title alone, since its row's numbers are its edge's", () => {

@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 18;
+pub const PROJECT_FORMAT_VERSION: u32 = 19;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -35,6 +35,7 @@ const MIGRATIONS: &[Migration] = &[
     plain_edges,
     partial_edges,
     to_model,
+    typed_ends,
 ];
 
 /// Version 16 to 17. A part's edge may be a bevel or a rounding along part
@@ -57,6 +58,46 @@ fn partial_edges(mut file: serde_json::Value) -> Result<serde_json::Value, Strin
 /// would cut as its flat levels, with no allowance.
 fn to_model(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 18.into();
+    Ok(file)
+}
+
+/// Version 18 to 19. A step that takes its numbers from the part may have a
+/// start typed for a shape (`fromModel.starts`), and a pocket on a part's
+/// outline a start and an end typed for each level it clears
+/// (`fromModel.levelCuts`). What was left above the floors, one number for
+/// the whole step (`fromModel.leave`), is said by those ends from now on:
+/// each shape and each level cut to a floor is given the part's end less
+/// `leave`, to the thousandth of a mm, where no end was typed for it, and
+/// `leave` goes; see [`crate::heights::leave_as_typed_ends`]. So the step
+/// cuts as it did. `leave` stays, and is honoured as it was, in a pocket on
+/// an outline that keeps areas without keys, from before version 10: their
+/// ends cannot be kept by level. The version is raised so that an older app
+/// refuses a file whose starts and levels it would cut as the part has
+/// them.
+///
+/// A project that does not read is left as it is, for its reading to say
+/// what is wrong with it.
+fn typed_ends(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+    file["formatVersion"] = 19.into();
+    let Some(project) = file.get("project") else {
+        return Ok(file);
+    };
+    let leaves = project
+        .get("steps")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|step| step["task"]["fromModel"]["leave"].as_f64().is_some_and(|leave| leave != 0.0));
+    if !leaves {
+        return Ok(file);
+    }
+    let Some(project) = Project::deserialize(project).ok().filter(|p| p.validate().is_ok()) else {
+        return Ok(file);
+    };
+    for (index, tie) in crate::heights::leave_as_typed_ends(&project) {
+        file["project"]["steps"][index]["task"]["fromModel"] = serde_json::to_value(&tie).map_err(|e| e.to_string())?;
+    }
     Ok(file)
 }
 
@@ -2225,7 +2266,10 @@ impl From<Step> for StepFile {
 #[serde(rename_all = "camelCase")]
 pub struct FromModel {
     /// Material left above each floor, mm. A cut right through the stock goes
-    /// through all the same.
+    /// through all the same. Until version 19, which keeps the ends typed in
+    /// its place: reading an older file turns it into them. It stays, and
+    /// is honoured as it was, only in a pocket on an outline that keeps areas
+    /// without keys, whose ends cannot be kept by level.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub leave: f64,
     /// Of a pocket on a part's outline: how wide a ring of the waste round
@@ -2252,12 +2296,35 @@ pub struct FromModel {
         deserialize_with = "FromModel::levels_named"
     )]
     pub levels: BTreeMap<u32, Vec<String>>,
+    /// Of a pocket on a part's outline: where a level's cut starts and ends,
+    /// as typed, in place of where the part has it: by the outline's shape
+    /// id, by the level's [`FlatArea::key`]. It says nothing of which levels
+    /// are cleared, which `levels` does. A level's end is held to what
+    /// `depths` is, and its start to what `starts` is. An entry that says
+    /// neither is none: it is dropped as the file is read. Entries for
+    /// shapes and levels the step does not clear mean nothing. Since version
+    /// 19.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "FromModel::ends_named"
+    )]
+    pub level_cuts: BTreeMap<u32, BTreeMap<String, LevelEnds>>,
+    /// Of a pocket, a contour or a drilling: by shape id, the start typed for
+    /// the shape, mm below the stock's top, where its cut starts whatever
+    /// lies above it, in place of where the part has its material begin. 0 or
+    /// more, and above the stock's bottom: a build refuses it there. Not for
+    /// a pocket on a part's outline, whose levels each have their own
+    /// (`level_cuts`), or a chamfer. Entries for shapes the step does not
+    /// hold mean nothing. Since version 19.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub starts: BTreeMap<u32, f64>,
     /// Of a pocket, a contour or a drilling: by shape id, the depth typed for
     /// the shape, mm below the stock's top, where its cut ends in place of
     /// where the part has it end: of a hole that ends in a point, where the
     /// point ends, the hole's tip, as its row says it; of any other hole,
-    /// where its full width ends. Where the cut starts stays the part's, and
-    /// nothing is left above a floor typed. At or past the stock's thickness
+    /// where its full width ends. Where the cut starts stays the part's, unless
+    /// `starts` says otherwise, and nothing is left above a floor typed. At or past the stock's thickness
     /// the cut goes right through, to the depth typed, at most
     /// [`FromModel::MOST_PAST`] past the bottom. Not for a pocket on a part's
     /// outline, whose levels are each cleared to their own floor, or a
@@ -2279,6 +2346,10 @@ pub struct FromModel {
     /// shapes the step no longer has are kept, and mean nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub built: BTreeMap<u32, [f64; 2]>,
+    /// As `built`, of each level a pocket on a part's outline cleared: by the
+    /// outline's shape id, by the level's key. Since version 19.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub built_levels: BTreeMap<u32, BTreeMap<String, [f64; 2]>>,
     /// How thick the stock was when `built` was last written, mm: a cut
     /// right through is kept as that thickness, which tells it from a blind
     /// cut that ended there once the stock's thickness has changed. Missing
@@ -2288,11 +2359,29 @@ pub struct FromModel {
     pub built_stock: Option<f64>,
     /// Of a pocket on a part's outline: present, also as `{}`, where it
     /// clears down to the part, level by level, in place of its flat levels
-    /// alone. `leave`, `levels` and `depths` are kept and not used while it
-    /// is there; `margin` is. Not for a contour, a chamfer or a drilling.
+    /// alone. `leave`, `levels`, `levelCuts`, `starts` and `depths` are kept
+    /// and not used while it is there; `margin` is. Not for a contour, a chamfer or a drilling.
     /// Since version 18.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_model: Option<ToModel>,
+}
+
+/// Where a level's cut starts and ends, as typed, each where it is, mm below
+/// the stock's top: see [`FromModel::level_cuts`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelEnds {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f64>,
+}
+
+impl LevelEnds {
+    /// Neither is typed.
+    pub fn is_empty(&self) -> bool {
+        self.start.is_none() && self.depth.is_none()
+    }
 }
 
 /// How a pocket clears down to the part: see [`FromModel::to_model`]. Depths
@@ -2346,6 +2435,7 @@ impl FromModel {
     pub fn as_cut(&self) -> FromModel {
         FromModel {
             built: BTreeMap::new(),
+            built_levels: BTreeMap::new(),
             built_stock: None,
             ..self.clone()
         }
@@ -2358,9 +2448,12 @@ impl Default for FromModel {
             leave: 0.0,
             margin: Self::MARGIN,
             levels: BTreeMap::new(),
+            level_cuts: BTreeMap::new(),
+            starts: BTreeMap::new(),
             depths: BTreeMap::new(),
             widths: BTreeMap::new(),
             built: BTreeMap::new(),
+            built_levels: BTreeMap::new(),
             built_stock: None,
             to_model: None,
         }
@@ -2387,6 +2480,27 @@ impl FromModel {
     /// whether it goes through, how far past the bottom and the file agree.
     pub fn depth_of(&self, shape: u32) -> Option<f64> {
         self.depths.get(&shape).map(|&depth| Self::to_thousandths(depth))
+    }
+
+    /// The start typed for shape `shape`, where one is, to the thousandth of
+    /// a mm: see [`FromModel::starts`].
+    pub fn start_of(&self, shape: u32) -> Option<f64> {
+        self.starts.get(&shape).map(|&start| Self::to_thousandths(start))
+    }
+
+    /// Where level `key` of the outline `shape` is typed to start and to
+    /// end, each where it is, to the thousandth of a mm: see
+    /// [`FromModel::level_cuts`]. Neither while the step clears down to the
+    /// part ([`FromModel::to_model`]), and none for an area without a key.
+    pub fn level_ends(&self, shape: u32, key: &str) -> LevelEnds {
+        if self.to_model.is_some() || key.is_empty() {
+            return LevelEnds::default();
+        }
+        let typed = self.level_cuts.get(&shape).and_then(|levels| levels.get(key)).copied().unwrap_or_default();
+        LevelEnds {
+            start: typed.start.map(Self::to_thousandths),
+            depth: typed.depth.map(Self::to_thousandths),
+        }
     }
 
     /// The bevel's width typed for shape `shape`, where one is, to the
@@ -2426,6 +2540,37 @@ impl FromModel {
         Ok(levels)
     }
 
+    /// The levels' typed starts and ends as the file names them, the entries
+    /// that say neither left out: they would say that something is typed.
+    fn ends_named<'de, D>(reader: D) -> Result<BTreeMap<u32, BTreeMap<String, LevelEnds>>, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut cuts = BTreeMap::<u32, BTreeMap<String, LevelEnds>>::deserialize(reader)?;
+        for levels in cuts.values_mut() {
+            levels.retain(|_, ends| !ends.is_empty());
+        }
+        cuts.retain(|_, levels| !levels.is_empty());
+        Ok(cuts)
+    }
+
+    /// Holds the levels named on shape `shape` to as many as an outline may
+    /// keep, each with a key that is one. `what` is what is said of them:
+    /// "picked".
+    fn keys_fine<'a>(shape: u32, what: &str, keys: impl ExactSizeIterator<Item = &'a String>) -> Result<(), String> {
+        if keys.len() > Feature::MOST_AREAS {
+            return Err(format!("more than {} levels are {what} on shape {shape}", Feature::MOST_AREAS));
+        }
+        let mut keys = keys;
+        if keys.any(|key| key.trim().is_empty() || key.chars().count() > Feature::MOST_KEY) {
+            return Err(format!(
+                "a level {what} on shape {shape} has a key that is missing or longer than {} characters",
+                Feature::MOST_KEY
+            ));
+        }
+        Ok(())
+    }
+
     /// The levels picked on the outline `shape`, or None where all of them
     /// are cleared: see [`FromModel::levels`]. None too while the step
     /// clears down to the part ([`FromModel::to_model`]), which keeps its
@@ -2448,15 +2593,7 @@ impl FromModel {
             ));
         }
         for (shape, keys) in &self.levels {
-            if keys.len() > Feature::MOST_AREAS {
-                return Err(format!("more than {} levels are picked on shape {shape}", Feature::MOST_AREAS));
-            }
-            if keys.iter().any(|key| key.trim().is_empty() || key.chars().count() > Feature::MOST_KEY) {
-                return Err(format!(
-                    "a level picked on shape {shape} has a key that is missing or longer than {} characters",
-                    Feature::MOST_KEY
-                ));
-            }
+            Self::keys_fine(*shape, "picked", keys.iter())?;
         }
         let most = PlacedModel::MOST_LENGTH;
         // Held to the stock's thickness by the build alone, so that a file
@@ -2466,6 +2603,27 @@ impl FromModel {
                 return Err(format!(
                     "the depth typed for shape {shape} must be more than 0 mm, at most 100000 mm"
                 ));
+            }
+        }
+        for (shape, start) in &self.starts {
+            if !(start.is_finite() && (0.0..=most).contains(start)) {
+                return Err(format!("the start typed for shape {shape} must be from 0 to 100000 mm"));
+            }
+        }
+        for (shape, levels) in &self.level_cuts {
+            Self::keys_fine(*shape, "typed", levels.keys())?;
+            for ends in levels.values() {
+                if ends.is_empty() {
+                    return Err(format!("a level typed on shape {shape} has neither a start nor a depth"));
+                }
+                if ends.start.is_some_and(|start| !(start.is_finite() && (0.0..=most).contains(&start))) {
+                    return Err(format!("the start typed for a level of shape {shape} must be from 0 to 100000 mm"));
+                }
+                if ends.depth.is_some_and(|depth| !(depth.is_finite() && depth > 0.0 && depth <= most)) {
+                    return Err(format!(
+                        "the depth typed for a level of shape {shape} must be more than 0 mm, at most 100000 mm"
+                    ));
+                }
             }
         }
         for (shape, width) in &self.widths {
@@ -2478,11 +2636,19 @@ impl FromModel {
         if self.built_stock.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
             return Err("the stock's thickness when last generated must be greater than 0".into());
         }
-        for (shape, [start, end]) in &self.built {
-            let fine = start.is_finite() && end.is_finite() && 0.0 <= *start && start < end;
-            if !(fine && *end <= most) {
+        let cut = |[start, end]: &[f64; 2]| start.is_finite() && end.is_finite() && 0.0 <= *start && start < end && *end <= most;
+        for (shape, built) in &self.built {
+            if !cut(built) {
                 return Err(format!(
                     "what shape {shape} was cut as when last generated must start at 0 mm or deeper and end deeper than it starts, at most 100000 mm"
+                ));
+            }
+        }
+        for (shape, levels) in &self.built_levels {
+            Self::keys_fine(*shape, "kept", levels.keys())?;
+            if !levels.values().all(cut) {
+                return Err(format!(
+                    "what a level of shape {shape} was cut as when last generated must start at 0 mm or deeper and end deeper than it starts, at most 100000 mm"
                 ));
             }
         }
@@ -4534,6 +4700,35 @@ pub(crate) mod tests {
         out
     }
 
+    /// The text of a fixture of version 10 to 18 as this version writes it
+    /// again: its version raised, and the 0.5 mm its "m-pocket" leaves above
+    /// the floors said by its ends, where the outline's areas have keys to
+    /// keep them by ([`sample_with_level_ends`]).
+    fn keyed_as_written_now(text: &str, version: u32) -> String {
+        let text = text.replace(
+            &format!("\"formatVersion\": {version}"),
+            &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"),
+        );
+        if !text.contains("\"key\": \"area@20.00,0.00,-4.00\"") {
+            return text;
+        }
+        assert_eq!(text.matches("            \"leave\": 0.5,\n").count(), 1);
+        text.replace(
+            "            \"leave\": 0.5,\n",
+            r#"            "levelCuts": {
+              "13": {
+                "area@15.00,0.00,-7.00": {
+                  "depth": 14.5
+                },
+                "area@20.00,0.00,-4.00": {
+                  "depth": 11.5
+                }
+              }
+            },
+"#,
+        )
+    }
+
     /// Files from every released format version must keep loading, and
     /// mean what they meant.
     #[test]
@@ -5029,12 +5224,8 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     margin: 0.0,
-                    levels: BTreeMap::new(),
-                    depths: BTreeMap::new(),
-                    widths: BTreeMap::new(),
                     built: [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])].into(),
-                    built_stock: None,
-                    to_model: None,
+                    ..FromModel::default()
                 },
             ),
             tied(
@@ -5224,12 +5415,8 @@ pub(crate) mod tests {
                 FromModel {
                     leave: 0.5,
                     margin: 0.0,
-                    levels: BTreeMap::new(),
-                    depths: BTreeMap::new(),
-                    widths: BTreeMap::new(),
                     built: [(12, [14.5, 18.0]), (13, [0.0, 14.5])].into(),
-                    built_stock: None,
-                    to_model: None,
+                    ..FromModel::default()
                 },
             ),
             tied(
@@ -5306,6 +5493,52 @@ pub(crate) mod tests {
                 ..FromModel::default()
             }),
             ..pocket
+        });
+        project
+    }
+
+    /// [`sample_with_levels`] as the app reads and writes it from version 19:
+    /// what "m-pocket" left above the floors, 0.5 mm, said by where each of
+    /// the outline's levels ends. The way through in it (12) had none left,
+    /// and is given no end.
+    pub(crate) fn sample_with_level_ends() -> Project {
+        let mut project = sample_with_levels();
+        let tie = project.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap();
+        tie.leave = 0.0;
+        let ends = |depth: f64| LevelEnds { start: None, depth: Some(depth) };
+        tie.level_cuts = [(
+            13,
+            [("area@20.00,0.00,-4.00".to_string(), ends(11.5)), ("area@15.00,0.00,-7.00".to_string(), ends(14.5))].into(),
+        )]
+        .into();
+        project
+    }
+
+    /// [`sample_with_level_ends`] with everything else version 19 may type: a
+    /// start for a level and for shapes of a pocket, a contour and a
+    /// drilling, and what the levels were last generated as. The version 19
+    /// fixture of typed ends.
+    pub(crate) fn sample_with_typed_ends() -> Project {
+        let mut project = sample_with_level_ends();
+        let mut tie = |id: &str, set: &dyn Fn(&mut FromModel)| {
+            set(project.steps.iter_mut().find(|s| s.id == id).unwrap().from_model.as_mut().unwrap());
+        };
+        tie("m-pocket", &|tie| {
+            tie.starts = [(12, 14.0)].into();
+            tie.built_levels = [(13, [("area@20.00,0.00,-4.00".to_string(), [0.0, 11.5])].into())].into();
+            tie.built_stock = Some(18.0);
+        });
+        tie("m-levels", &|tie| {
+            tie.level_cuts = [(
+                13,
+                [("area@15.00,0.00,-7.00".to_string(), LevelEnds { start: Some(2.0), depth: Some(14.25) })].into(),
+            )]
+            .into();
+        });
+        tie("m-contour", &|tie| tie.starts = [(20, 1.5)].into());
+        tie("m-drill", &|tie| {
+            tie.starts = [(14, 0.0)].into();
+            tie.depths = [(14, 16.0)].into();
         });
         project
     }
@@ -6174,12 +6407,12 @@ pub(crate) mod tests {
                 sample_with_outline_shapes(),
                 Some(include_str!("../tests/fixtures/project-v9-model-shapes.json")),
             ),
-            (include_str!("../tests/fixtures/project-v10-levels.json"), sample_with_levels(), None),
+            (include_str!("../tests/fixtures/project-v10-levels.json"), sample_with_level_ends(), None),
         ] {
             assert!(v10.contains("\"formatVersion\": 10"));
             let project = project_from_file_json(v10).unwrap();
             assert_eq!(project, sample);
-            let now = v10.replace("\"formatVersion\": 10", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}"));
+            let now = keyed_as_written_now(v10, 10);
             assert_eq!(project_to_file_json(&project).trim(), now.trim());
             if let Some(v9) = v9 {
                 assert_eq!(v9.replace("\"formatVersion\": 9", "\"formatVersion\": 10").trim(), v10.trim());
@@ -6580,7 +6813,7 @@ pub(crate) mod tests {
             ),
             (
                 include_str!("../tests/fixtures/project-v11-levels.json"),
-                sample_with_levels(),
+                sample_with_level_ends(),
                 include_str!("../tests/fixtures/project-v10-levels.json"),
             ),
         ] {
@@ -6590,7 +6823,7 @@ pub(crate) mod tests {
             // Written back as the current version, the same but for that.
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v11.replace("\"formatVersion\": 11", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v11, 11).trim()
             );
             assert_eq!(project_from_file_json(v10).unwrap(), sample);
             assert_eq!(v10.replace("\"formatVersion\": 10", "\"formatVersion\": 11").trim(), v11.trim());
@@ -6674,7 +6907,7 @@ pub(crate) mod tests {
             ),
             (
                 include_str!("../tests/fixtures/project-v12-levels.json"),
-                sample_with_levels(),
+                sample_with_level_ends(),
                 Some(include_str!("../tests/fixtures/project-v11-levels.json")),
             ),
             (
@@ -6689,7 +6922,7 @@ pub(crate) mod tests {
             // Written back as the current version, the same but for that.
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v12.replace("\"formatVersion\": 12", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v12, 12).trim()
             );
             if let Some(v11) = v11 {
                 assert_eq!(v11.replace("\"formatVersion\": 11", "\"formatVersion\": 12").trim(), v12.trim());
@@ -6747,7 +6980,7 @@ pub(crate) mod tests {
             ),
             (
                 include_str!("../tests/fixtures/project-v13-levels.json"),
-                sample_with_levels(),
+                sample_with_level_ends(),
                 Some(include_str!("../tests/fixtures/project-v12-levels.json")),
             ),
             (
@@ -6766,7 +6999,7 @@ pub(crate) mod tests {
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v13.replace("\"formatVersion\": 13", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v13, 13).trim()
             );
             if let Some(v12) = v12 {
                 assert_eq!(v12.replace("\"formatVersion\": 12", "\"formatVersion\": 13").trim(), v13.trim());
@@ -6828,7 +7061,7 @@ pub(crate) mod tests {
             ),
             (
                 include_str!("../tests/fixtures/project-v14-levels.json"),
-                sample_with_levels(),
+                sample_with_level_ends(),
                 Some(include_str!("../tests/fixtures/project-v13-levels.json")),
             ),
             (
@@ -6852,7 +7085,7 @@ pub(crate) mod tests {
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v14.replace("\"formatVersion\": 14", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v14, 14).trim()
             );
             if let Some(v13) = v13 {
                 assert_eq!(v13.replace("\"formatVersion\": 13", "\"formatVersion\": 14").trim(), v14.trim());
@@ -6926,7 +7159,7 @@ pub(crate) mod tests {
                 sample_with_outline_shapes(),
                 Some(include_str!("../tests/fixtures/project-v15-model-shapes.json")),
             ),
-            (include_str!("../tests/fixtures/project-v16-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v15-levels.json"))),
+            (include_str!("../tests/fixtures/project-v16-levels.json"), sample_with_level_ends(), Some(include_str!("../tests/fixtures/project-v15-levels.json"))),
             (include_str!("../tests/fixtures/project-v16-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v15-tabs.json"))),
             (
                 include_str!("../tests/fixtures/project-v16-hole-tabs.json"),
@@ -6942,7 +7175,7 @@ pub(crate) mod tests {
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v16.replace("\"formatVersion\": 16", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v16, 16).trim()
             );
             if let Some(v15) = v15 {
                 assert_eq!(v15.replace("\"formatVersion\": 15", "\"formatVersion\": 16").trim(), v16.trim());
@@ -7053,7 +7286,7 @@ pub(crate) mod tests {
                 sample_with_outline_shapes(),
                 Some(include_str!("../tests/fixtures/project-v16-model-shapes.json")),
             ),
-            (include_str!("../tests/fixtures/project-v17-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
+            (include_str!("../tests/fixtures/project-v17-levels.json"), sample_with_level_ends(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
             (include_str!("../tests/fixtures/project-v17-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
             (
                 include_str!("../tests/fixtures/project-v17-hole-tabs.json"),
@@ -7074,7 +7307,7 @@ pub(crate) mod tests {
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v17.replace("\"formatVersion\": 17", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v17, 17).trim()
             );
             if let Some(v16) = v16 {
                 assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 17").trim(), v17.trim());
@@ -7161,7 +7394,7 @@ pub(crate) mod tests {
             (fixture!("18", ""), sample(), older!("")),
             (fixture!("18", "-model"), sample_with_model(), older!("-model")),
             (fixture!("18", "-model-shapes"), sample_with_outline_shapes(), older!("-model-shapes")),
-            (fixture!("18", "-levels"), sample_with_levels(), older!("-levels")),
+            (fixture!("18", "-levels"), sample_with_level_ends(), older!("-levels")),
             (fixture!("18", "-tabs"), sample_with_placed_tabs(), older!("-tabs")),
             (fixture!("18", "-hole-tabs"), sample_with_hole_tabs(), older!("-hole-tabs")),
             (fixture!("18", "-depths"), sample_with_depths(), older!("-depths")),
@@ -7175,7 +7408,7 @@ pub(crate) mod tests {
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v18.replace("\"formatVersion\": 18", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v18, 18).trim()
             );
             for (older, version) in [(v17, 17), (v16, 16)] {
                 let Some(older) = older else { continue };
@@ -7195,6 +7428,178 @@ pub(crate) mod tests {
             pocket["task"]["fromModel"],
             serde_json::json!({ "toModel": { "allowance": 0.3, "start": 2.0, "deepest": 12.0 } })
         );
+    }
+
+    /// Version 19 lets a start be typed for a shape (`fromModel.starts`) and
+    /// both ends for a level of an outline (`fromModel.levelCuts`), and says
+    /// by them what was left above the floors (`fromModel.leave`). The
+    /// fixtures load as the samples and are written back as they were; a
+    /// version 18 file becomes the same. `leave` stays where the outline's
+    /// areas have no keys. The one test of this version's fixtures: to
+    /// renumber it, rename the fixtures and the numbers here.
+    #[test]
+    fn version_19_fixtures_load_and_are_what_version_18_becomes() {
+        macro_rules! both {
+            ($name:literal) => {
+                (
+                    include_str!(concat!("../tests/fixtures/project-v19", $name, ".json")),
+                    Some(include_str!(concat!("../tests/fixtures/project-v18", $name, ".json"))),
+                )
+            };
+        }
+        for ((v19, v18), sample) in [
+            (both!(""), sample()),
+            (both!("-model"), sample_with_model()),
+            (both!("-model-shapes"), sample_with_outline_shapes()),
+            (both!("-levels"), sample_with_level_ends()),
+            (both!("-tabs"), sample_with_placed_tabs()),
+            (both!("-hole-tabs"), sample_with_hole_tabs()),
+            (both!("-depths"), sample_with_depths()),
+            (both!("-widths"), sample_with_widths()),
+            (both!("-plain-edges"), sample_with_plain_edges()),
+            (both!("-partial-edges"), sample_with_partial_edges()),
+            (both!("-to-model"), sample_with_to_model()),
+            ((include_str!("../tests/fixtures/project-v19-typed-ends.json"), None), sample_with_typed_ends()),
+        ] {
+            assert!(v19.contains("\"formatVersion\": 19"));
+            let project = project_from_file_json(v19).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(project_to_file_json(&project).trim(), v19.trim());
+            if let Some(v18) = v18 {
+                assert_eq!(project_from_file_json(v18).unwrap(), sample);
+                assert_eq!(keyed_as_written_now(v18, 18).trim(), v19.trim());
+            }
+        }
+        // Kept in the pocket whose outline's areas have no keys, and nowhere
+        // else.
+        let leave = |text: &str| text.contains("\"leave\": 0.5");
+        assert!(leave(include_str!("../tests/fixtures/project-v19-model-shapes.json")));
+        assert!(leave(include_str!("../tests/fixtures/project-v18-levels.json")));
+        assert!(!leave(include_str!("../tests/fixtures/project-v19-levels.json")));
+        // Everything typed as the file has it.
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/project-v19-typed-ends.json")).unwrap();
+        let tie = |id: &str| {
+            file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["task"]["fromModel"].clone()
+        };
+        assert_eq!(
+            tie("m-pocket"),
+            serde_json::json!({
+                "margin": 0.0,
+                "levelCuts": { "13": { "area@20.00,0.00,-4.00": { "depth": 11.5 }, "area@15.00,0.00,-7.00": { "depth": 14.5 } } },
+                "starts": { "12": 14.0 },
+                "built": { "12": [14.5, 18.0], "13": [0.0, 14.5] },
+                "builtLevels": { "13": { "area@20.00,0.00,-4.00": [0.0, 11.5] } },
+                "builtStock": 18.0
+            })
+        );
+        assert_eq!(
+            tie("m-levels"),
+            serde_json::json!({
+                "levels": { "13": ["area@15.00,0.00,-7.00"] },
+                "levelCuts": { "13": { "area@15.00,0.00,-7.00": { "start": 2.0, "depth": 14.25 } } }
+            })
+        );
+        assert_eq!(tie("m-drill"), serde_json::json!({ "starts": { "14": 0.0 }, "depths": { "14": 16.0 } }));
+    }
+
+    /// A file of version 18 whose step leaves material, and that is damaged
+    /// elsewhere, is refused for what is wrong with it: if this fails, the
+    /// upgrade hides the fault or stops the app.
+    #[test]
+    fn a_damaged_version_18_file_is_refused_for_its_own_fault() {
+        let text = include_str!("../tests/fixtures/project-v18-levels.json");
+        let with = |change: &dyn Fn(&mut serde_json::Value)| {
+            let mut file: serde_json::Value = serde_json::from_str(text).unwrap();
+            change(&mut file);
+            project_from_file_json(&file.to_string()).unwrap_err().to_string()
+        };
+        let said = with(&|file| file["project"]["steps"][2]["task"]["fromModel"]["leave"] = 11.0.into());
+        assert!(said.contains("the material left above the floors must be from 0 to 10 mm"), "{said}");
+        let said = with(&|file| file["project"]["steps"][2]["task"]["fromModel"]["levels"] = 3.into());
+        assert!(said.contains("invalid type"), "{said}");
+        let said = with(&|file| file["project"] = serde_json::Value::Null);
+        assert!(said.starts_with("The file is damaged or incomplete"), "{said}");
+    }
+
+    /// What is typed of the levels and the starts is held to its limits as a
+    /// file is read, all but the stock's thickness; an entry that says
+    /// nothing is dropped; and what a step is kept by holds all of it but what
+    /// it was last generated as.
+    #[test]
+    fn typed_starts_and_levels_are_checked_and_an_empty_one_is_dropped() {
+        const KEY: &str = "area@15.00,0.00,-7.00";
+        let with = |change: &dyn Fn(&mut FromModel)| {
+            let mut p = sample_with_typed_ends();
+            change(p.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap());
+            p
+        };
+        let refused = |change: &dyn Fn(&mut FromModel), words: &str| {
+            let said = with(change).validate().unwrap_err();
+            assert!(said.contains(words), "{said}");
+        };
+        for bad in [-0.1, 100_000.5, f64::NAN, f64::INFINITY] {
+            refused(&|tie| tie.starts = [(12, bad)].into(), "the start typed for shape 12 must be from 0 to 100000 mm");
+            let start = LevelEnds { start: Some(bad), depth: None };
+            refused(
+                &|tie| tie.level_cuts = [(13, [(KEY.to_string(), start)].into())].into(),
+                "the start typed for a level of shape 13 must be from 0 to 100000 mm",
+            );
+        }
+        for bad in [0.0, -1.0, 100_000.5, f64::NAN] {
+            let depth = LevelEnds { start: Some(0.0), depth: Some(bad) };
+            refused(
+                &|tie| tie.level_cuts = [(13, [(KEY.to_string(), depth)].into())].into(),
+                "the depth typed for a level of shape 13 must be more than 0 mm, at most 100000 mm",
+            );
+        }
+        let none = LevelEnds::default();
+        refused(&|tie| tie.level_cuts = [(13, [(KEY.to_string(), none)].into())].into(), "has neither a start nor a depth");
+        let fine = LevelEnds { start: None, depth: Some(1.0) };
+        for key in ["", " ", &"k".repeat(Feature::MOST_KEY + 1)] {
+            refused(&|tie| tie.level_cuts = [(13, [(key.to_string(), fine)].into())].into(), "a level typed on shape 13 has a key that is missing");
+            refused(&|tie| tie.built_levels = [(13, [(key.to_string(), [0.0, 1.0])].into())].into(), "a level kept on shape 13 has a key that is missing");
+        }
+        for bad in [[1.0, 1.0], [-1.0, 1.0], [0.0, f64::NAN], [0.0, 100_001.0]] {
+            refused(
+                &|tie| tie.built_levels = [(13, [(KEY.to_string(), bad)].into())].into(),
+                "what a level of shape 13 was cut as when last generated",
+            );
+        }
+        // Past the stock, a shape the step does not hold and a level there is
+        // none of: no fault of the file.
+        let far = with(&|tie| {
+            tie.starts = [(12, 400.0), (77, 1.0)].into();
+            tie.level_cuts = [(13, [("gone".to_string(), fine)].into()), (99, [(KEY.to_string(), fine)].into())].into();
+        });
+        far.validate().unwrap();
+        assert_eq!(project_from_file_json(&project_to_file_json(&far)).unwrap(), far);
+
+        // `{}` says neither, and is none; an outline left with none neither.
+        let tie: FromModel = serde_json::from_value(serde_json::json!({
+            "levelCuts": { "13": { "a": {}, "b": { "start": 0.0 } }, "14": { "a": { "depth": null } } }
+        }))
+        .unwrap();
+        assert_eq!(tie.level_cuts, [(13, [("b".to_string(), LevelEnds { start: Some(0.0), depth: None })].into())].into());
+        assert_eq!(serde_json::to_value(&tie).unwrap(), serde_json::json!({ "levelCuts": { "13": { "b": { "start": 0.0 } } } }));
+
+        // To the thousandth, and none of it while the pocket clears down to
+        // the part.
+        let mut tie = FromModel {
+            starts: [(12, 1.00049)].into(),
+            level_cuts: [(13, [(KEY.to_string(), LevelEnds { start: Some(2.0004), depth: Some(3.0006) })].into())].into(),
+            built_levels: [(13, [(KEY.to_string(), [2.0, 3.0])].into())].into(),
+            ..FromModel::default()
+        };
+        assert_eq!(tie.start_of(12), Some(1.0));
+        assert_eq!(tie.start_of(13), None);
+        assert_eq!(tie.level_ends(13, KEY), LevelEnds { start: Some(2.0), depth: Some(3.001) });
+        assert!(tie.level_ends(13, "other").is_empty() && tie.level_ends(14, KEY).is_empty());
+        let kept = tie.as_cut();
+        assert!(kept.built_levels.is_empty());
+        assert_eq!((&kept.starts, &kept.level_cuts), (&tie.starts, &tie.level_cuts));
+        tie.to_model = Some(ToModel::default());
+        assert!(tie.level_ends(13, KEY).is_empty());
     }
 
     /// `toModel` present, also as `{}`, is on; each number is left out at
@@ -7311,7 +7716,7 @@ pub(crate) mod tests {
             ),
             (
                 include_str!("../tests/fixtures/project-v15-levels.json"),
-                sample_with_levels(),
+                sample_with_level_ends(),
                 Some(include_str!("../tests/fixtures/project-v14-levels.json")),
             ),
             (
@@ -7340,7 +7745,7 @@ pub(crate) mod tests {
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v15.replace("\"formatVersion\": 15", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                keyed_as_written_now(v15, 15).trim()
             );
             if let Some(v14) = v14 {
                 assert_eq!(v14.replace("\"formatVersion\": 14", "\"formatVersion\": 15").trim(), v15.trim());
@@ -7744,7 +8149,7 @@ pub(crate) mod tests {
         .unwrap();
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-levels.json"),
-            project_to_file_json(&sample_with_levels()),
+            project_to_file_json(&sample_with_level_ends()),
         )
         .unwrap();
         std::fs::write(
@@ -7780,6 +8185,11 @@ pub(crate) mod tests {
         std::fs::write(
             format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-to-model.json"),
             project_to_file_json(&sample_with_to_model()),
+        )
+        .unwrap();
+        std::fs::write(
+            format!("{dir}/project-v{PROJECT_FORMAT_VERSION}-typed-ends.json"),
+            project_to_file_json(&sample_with_typed_ends()),
         )
         .unwrap();
         std::fs::write(

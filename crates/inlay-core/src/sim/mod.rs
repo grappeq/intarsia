@@ -185,6 +185,17 @@ impl HeightMap {
         most
     }
 
+    /// How far material beside or under a straight tool of `radius` stands
+    /// above its cutting edges on a move, before the move cuts: more than
+    /// `flutes` above the lowest its tip is. A wall the tool cuts along stands
+    /// right at its side, so the cells up to one past its radius count: the
+    /// first whose middle the tool leaves standing. 0 where there is none.
+    pub fn beside_the_flutes(&self, radius: f64, from: P3, to: P3, flutes: f64) -> f64 {
+        // Level underneath and a cell wider: what it meets is what of the
+        // material within that stands above the edges.
+        self.rubbed(&ToolProfile::flat(2.0 * (radius + self.cell)), from, to, flutes)
+    }
+
     /// How far material stands above the underside of `shank` on a move,
     /// before the move cuts: of the cells the axis comes within the shank's
     /// reach of, but never within the cutter's `radius`, as those the move
@@ -647,7 +658,12 @@ pub fn cut_ahead(map: &mut HeightMap, segments: &[Segment], tools: &HashMap<u32,
 /// How far material may stand above a shank's underside before it is
 /// reported, mm. The underside is flat and a cell's height is a height, so
 /// it is no more than a rounding's worth.
-const SHANK_SLACK: f64 = 0.05;
+pub(crate) const SHANK_SLACK: f64 = 0.05;
+
+/// How far material may stand above where a straight tool's cutting edges
+/// end before it is reported, mm: what the file's thousandths and the
+/// grid's heights round off.
+pub(crate) const FLUTE_SLACK: f64 = 0.002;
 
 /// The one run of the moves behind the functions above: with `holder`, the
 /// least stick-out of each tool is worked out; with `shanks`, a shank wider
@@ -726,12 +742,18 @@ fn run_segments(
                 // wide chamfer's layers do: what counts is material its part
                 // above the flutes would take. Allowing for a cell's width,
                 // over which its flank rises at its slope.
+                //
+                // A straight tool likewise: it may go deeper than its edges
+                // are long where the material round it is gone down to them,
+                // as in a pocket cleared before. Buried past them along a
+                // wall, it rubs. No deeper than they are long, it never does.
                 let shaped = profile.slope > 0.0 || profile.round > 0.0;
                 let rubs = if shaped {
                     let slack = map.cell * profile.slope.max(1.0) + 0.02;
                     map.rubbed(profile, from, to, flutes) > slack
                 } else {
                     -lowest > flutes + 1e-9
+                        && map.beside_the_flutes(profile.radius, from, to, flutes) > FLUTE_SLACK
                 };
                 if rubs {
                     report(line, format!("cuts {:.2} mm deep, but the tool's cutting edges are only {flutes:.2} mm long", -lowest));
@@ -1386,6 +1408,145 @@ mod tests {
             .filter(|p| p.message.starts_with("the shank, "))
             .map(|p| p.line)
             .collect()
+    }
+
+    /// A wall the bit comes near only between the ends of a move: the corner
+    /// of the wood beside a diagonal. If this fails, a bit is buried past its
+    /// edges on the way between two places that are both clear.
+    #[test]
+    fn a_diagonal_move_past_a_corner_of_the_wood_is_judged_all_along_it() {
+        // Low everywhere but where X and Y are both past 10.
+        let corner = || {
+            let mut map = HeightMap::new(40.0, 20.0, CELL);
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let [x, y] = map.centre(ix, iy);
+                    if x < 10.0 || y < 10.0 {
+                        map.z[iy * map.nx + ix] = -2.0;
+                    }
+                }
+            }
+            map
+        };
+        // Its middle passes the corner at 0.42 mm, less than its radius, and
+        // at 0.85, clear of it.
+        let past = |from: &str, to: &str| format!("G0 X{from} Y6.000\nG1 Z-4.000 F90\nG1 X6.000 Y{to} F300\n");
+        assert_eq!(edge_lines(&run_onto(&mut corner(), short_bit(), &past("13.400", "13.400"))), [10]);
+        assert_eq!(run_onto(&mut corner(), short_bit(), &past("12.800", "12.800")), []);
+    }
+
+    /// The grid's cells: a wall that stands a cell away from the bit's side
+    /// is not beside it, and one nearer than that is.
+    #[test]
+    fn a_wall_one_cell_away_is_not_beside_the_bit() {
+        let down = |x: f64| format!("G0 X{x:.3} Y8.000\nG1 Z-4.000 F90\nG1 Y12.000 F300\n");
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), &down(14.5 - CELL)), []);
+        assert_eq!(edge_lines(&run_onto(&mut with_a_pit(2.0), short_bit(), &down(14.5 - 0.2 * CELL))), [9, 10]);
+    }
+
+    /// Down a ramp and round a helix into a pit: clear of its walls they go
+    /// deeper than the edges are long, along a wall or in fresh wood they are
+    /// told of.
+    #[test]
+    fn a_ramp_and_a_helix_into_a_pit_are_judged_as_a_straight_move_is() {
+        let ramp = |y: &str| format!("G0 X8.000 Y{y}\nG1 Z-2.000 F90\nG1 X12.000 Z-4.000 F90\n");
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), &ramp("10.000")), []);
+        assert_eq!(edge_lines(&run_onto(&mut with_a_pit(2.0), short_bit(), &ramp("5.500"))), [10]);
+        assert_eq!(edge_lines(&run_small(short_bit(), &ramp("10.000"))), [10]);
+        // A turn of 2 mm radius round X10 Y10, and one that comes to the
+        // wall at X15.
+        let told = |problems: Vec<SimProblem>| {
+            let mut lines = edge_lines(&problems);
+            lines.dedup();
+            lines
+        };
+        let helix = |x: &str| format!("G0 X{x} Y10.000\nG1 Z-2.000 F90\nG3 X{x} Y10.000 I-2.000 J0.000 Z-4.000 F90\n");
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), &helix("12.000")), []);
+        assert_eq!(told(run_onto(&mut with_a_pit(2.0), short_bit(), &helix("14.500"))), [10]);
+        assert_eq!(told(run_small(short_bit(), &helix("12.000"))), [10]);
+    }
+
+    /// Past the stock's edge there is no wood: a bit beside the stock goes as
+    /// deep as it likes, and one that runs along the edge half in it is told
+    /// of, as are its corners.
+    #[test]
+    fn at_the_stocks_edge_only_the_wood_of_the_stock_counts() {
+        let along = |y: &str| format!("G0 X5.000 Y{y}\nG1 Z-4.000 F90\nG1 X10.000 F300\n");
+        for y in ["-0.600", "20.600"] {
+            assert_eq!(run_small(short_bit(), &along(y)), [], "{y}");
+        }
+        for y in ["-0.400", "0.000", "20.000"] {
+            assert_eq!(edge_lines(&run_small(short_bit(), &along(y))), [9, 10], "{y}");
+        }
+        // From outside it into it, past its corner.
+        let corner = "G0 X-2.000 Y1.000\nG1 Z-4.000 F90\nG1 X1.000 Y-2.000 F300\n";
+        assert_eq!(run_small(short_bit(), corner), []);
+        let into = "G0 X-2.000 Y2.000\nG1 Z-4.000 F90\nG1 X2.000 Y-1.000 F300\n";
+        assert_eq!(edge_lines(&run_small(short_bit(), into)), [10]);
+    }
+
+    /// A 1 mm bit with 2.5 mm cutting edges, no wider above them.
+    fn short_bit() -> Tool {
+        small_bit(Some(2.5), None, 1.0)
+    }
+
+    /// A block 40 by 20 mm with a pit from X5 Y5 to X15 Y15, `deep` mm deep.
+    fn with_a_pit(deep: f32) -> HeightMap {
+        let mut map = HeightMap::new(40.0, 20.0, CELL);
+        for iy in 0..map.ny {
+            for ix in 0..map.nx {
+                let [x, y] = map.centre(ix, iy);
+                if (5.0..15.0).contains(&x) && (5.0..15.0).contains(&y) {
+                    map.z[iy * map.nx + ix] = -deep;
+                }
+            }
+        }
+        map
+    }
+
+    fn edge_lines(problems: &[SimProblem]) -> Vec<u32> {
+        problems
+            .iter()
+            .filter(|p| p.message.ends_with("deep, but the tool's cutting edges are only 2.50 mm long"))
+            .map(|p| p.line)
+            .collect()
+    }
+
+    #[test]
+    fn an_end_mill_may_go_deeper_than_its_edges_are_long_where_the_wood_round_it_is_gone() {
+        // Out in the pit, 4 mm below the surface and 2 below the pit's floor.
+        let dig = "G1 Z-4.000 F90\nG1 X12.000 F300\n";
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), dig), []);
+        // In the fresh block it is buried past its edges.
+        assert_eq!(edge_lines(&run_small(short_bit(), dig)), [8, 9]);
+        // Right at the limit, the floor 2.5 mm above its tip, and a hair past it.
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), "G1 Z-4.500 F90\n"), []);
+        assert_eq!(edge_lines(&run_onto(&mut with_a_pit(2.0), short_bit(), "G1 Z-4.510 F90\n")), [8]);
+        // At the limit of heights the grid's numbers do not hold exactly.
+        assert_eq!(run_onto(&mut with_a_pit(1.7), short_bit(), "G1 Z-4.200 F90\nG1 X12.000 F300\n"), []);
+    }
+
+    #[test]
+    fn an_end_mill_buried_past_its_edges_along_a_wall_is_reported() {
+        // Along the pit's wall at X15, its side right at it: all the wood
+        // under it is low, and the wall beside it stands to the surface.
+        let down = |x: &str| format!("G0 X{x} Y8.000\nG1 Z-4.000 F90\nG1 Y12.000 F300\n");
+        assert_eq!(edge_lines(&run_onto(&mut with_a_pit(2.0), short_bit(), &down("14.500"))), [9, 10]);
+        // Clear of it by half a millimetre, it is not.
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), &down("14.000")), []);
+        // Past the edges by a hair along the wall, and right at them.
+        let at = |z: &str| format!("G0 X14.500 Y8.000\nG1 Z{z} F90\nG1 Y12.000 F300\n");
+        assert_eq!(edge_lines(&run_onto(&mut with_a_pit(2.0), short_bit(), &at("-2.510"))), [9, 10]);
+        assert_eq!(run_onto(&mut with_a_pit(2.0), short_bit(), &at("-2.500")), []);
+    }
+
+    #[test]
+    fn a_straight_bit_is_never_found_past_its_edges_where_it_goes_no_deeper_than_they_are_long() {
+        // Wood glued on stands 3 mm above the surface beside it.
+        let mut map = with_a_pit(2.0);
+        map.z.iter_mut().filter(|z| **z == 0.0).for_each(|z| *z = 3.0);
+        let body = "G0 X14.500 Y8.000\nG1 Z-2.500 F90\nG1 Y12.000 F300\n";
+        assert!(edge_lines(&run_onto(&mut map, short_bit(), body)).is_empty());
     }
 
     #[test]

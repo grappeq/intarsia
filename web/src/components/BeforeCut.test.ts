@@ -59,6 +59,13 @@ describe("the marks of what to do before a step tied to the model", () => {
     ]);
   });
 
+  it("give the file that counts on wood being gone its own mark, after a joined file's step name too", () => {
+    const said = 'Run this after "outer" is done: it takes away wood this file counts on being gone.';
+    const groups = byKind([said, `Step 2: Inner: ${said}`], KINDS, OTHER, false, ["Step 2: Inner"]);
+    expect(groups.map((g) => g.title)).toEqual(["Wood taken away first"]);
+    expect(groups[0].sentences).toEqual([said]);
+  });
+
   it("leave what drawn steps say of the material above their start where it was", () => {
     const groups = byKind(
       [

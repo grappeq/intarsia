@@ -39,6 +39,8 @@ export interface Target {
   key?: string;
   /** Other shapes pointed at together with `shape`, whole, as at the button that adds the shapes alike to a picked one; `shape` is then the first of all. Missing for one shape or level. */
   also?: number[];
+  /** Other levels of outlines pointed at together with the level `shape` and `key` name, as at a row of several levels. */
+  alsoLevels?: { shape: number; key: string }[];
 }
 
 /** The shapes a target points at, whole: its own and those it names beside. A level of a shape points at none whole. */
@@ -47,6 +49,10 @@ export function targetShapes(target: Target | null | undefined): number[] {
   return target.key !== undefined ? [] : [target.shape, ...(target.also ?? [])];
 }
 
+/** Whether a level is among those pointed at: the level the target names, or one of those beside it. */
+export const pointedLevel = (target: Target | null | undefined, shape: number, key: string): boolean =>
+  !!target && ((target.shape === shape && target.key === key) || (target.alsoLevels ?? []).some((l) => l.shape === shape && l.key === key));
+
 /** Whether a shape is among those pointed at, whole: where a level or a row of a level is pointed at, none is. */
 export const pointedWhole = (target: Target | null | undefined, shape: number): boolean => targetShapes(target).includes(shape);
 
@@ -54,12 +60,21 @@ export const pointedWhole = (target: Target | null | undefined, shape: number): 
 export function sameTargets(a: Target | null | undefined, b: Target | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   const [x, y] = [a.also ?? [], b.also ?? []];
-  return a.shape === b.shape && a.key === b.key && x.length === y.length && x.every((id, n) => id === y[n]);
+  const [p, q] = [a.alsoLevels ?? [], b.alsoLevels ?? []];
+  return a.shape === b.shape && a.key === b.key && x.length === y.length && x.every((id, n) => id === y[n]) && p.length === q.length && p.every((l, n) => l.shape === q[n].shape && l.key === q[n].key);
 }
 
 /** The target that points at all of these shapes at once: the first, with the others beside it. Null for none. */
 export function targetOf(shapes: readonly number[]): Target | null {
   return shapes.length === 0 ? null : { shape: shapes[0], ...(shapes.length > 1 ? { also: shapes.slice(1) } : {}) };
+}
+
+/** The target that points at all of these members at once: shapes whole, or levels, the first with the others beside it. Null for none. */
+export function targetOfMembers(members: readonly { shape: number; key?: string }[]): Target | null {
+  const levels = members.filter((m): m is { shape: number; key: string } => m.key !== undefined);
+  if (levels.length === 0) return targetOf(members.map((m) => m.shape));
+  const [first, ...rest] = levels;
+  return { shape: first.shape, key: first.key, ...(rest.length > 0 ? { alsoLevels: rest.map(({ shape, key }) => ({ shape, key })) } : {}) };
 }
 
 /**
@@ -248,14 +263,42 @@ export function withLevelsPruned(project: Project): Project {
  */
 export function stepsWithLevelsCarried(steps: Step[], keys: ReadonlyMap<number, ReadonlyMap<string, string>>): Step[] {
   if (keys.size === 0) return steps;
+  // What is typed or recorded goes on under the new key; where two old keys come to one level, the number is kept only if both agree, else none.
+  const carriedKeys = <T>(by: ReadonlyMap<string, string> | undefined, typed: Record<string, T>): Record<string, T> => {
+    if (!by) return typed;
+    const out: Record<string, T> = {};
+    const clash = new Set<string>();
+    for (const [key, value] of Object.entries(typed)) {
+      const to = by.get(key) ?? key;
+      if (Object.hasOwn(out, to) && JSON.stringify(out[to]) !== JSON.stringify(value)) clash.add(to);
+      else out[to] = value;
+    }
+    for (const to of clash) delete out[to];
+    return out;
+  };
   return steps.map((step) => {
-    const levels = tieOf(step)?.levels;
-    if (!levels || !Object.keys(levels).some((id) => keys.has(Number(id)))) return step;
-    const carried = Object.fromEntries(Object.entries(levels).map(([id, picked]) => {
+    const tie = tieOf(step);
+    const named = [tie?.levels, tie?.levelCuts, tie?.builtLevels];
+    if (!tie || !named.some((by) => by && Object.keys(by).some((id) => keys.has(Number(id))))) return step;
+    // Each level picked, typed for or recorded, goes on under its new key; two that come to one are one.
+    const carried = Object.fromEntries(Object.entries(tie.levels ?? {}).map(([id, picked]) => {
       const by = keys.get(Number(id));
       return [id, by ? [...new Set(picked.map((key) => by.get(key) ?? key))] : picked];
     }));
-    return withLevels(step, carried);
+    const next: typeof tie = { ...tie };
+    const carriedAll = <T>(all: Record<string, Record<string, T>>): Record<string, Record<string, T>> =>
+      Object.fromEntries(Object.entries(all).map(([id, typed]) => [id, carriedKeys(keys.get(Number(id)), typed)] as const).filter(([, typed]) => Object.keys(typed).length > 0));
+    if (tie.levelCuts) {
+      const levelCuts = carriedAll(tie.levelCuts);
+      if (Object.keys(levelCuts).length > 0) next.levelCuts = levelCuts;
+      else delete next.levelCuts;
+    }
+    if (tie.builtLevels) {
+      const builtLevels = carriedAll(tie.builtLevels);
+      if (Object.keys(builtLevels).length > 0) next.builtLevels = builtLevels;
+      else delete next.builtLevels;
+    }
+    return withLevels(withTie(step, next), carried);
   });
 }
 

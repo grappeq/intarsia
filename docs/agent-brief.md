@@ -23,6 +23,16 @@ default 0) and `deepest` (the greatest depth, more than `start`; leave it out fo
 share a depth: one bit from 0 to a depth, a longer one from there. It has no finishing pass along the walls. A tool's
 shank meeting material is a problem of the file like any other: report it, and do not run the file.
 
+## Starts and ends on a 3D part
+
+A step tied to a part may have a start and an end typed for a shape: `task.fromModel.starts` (by shape id, mm below the
+stock's top, for a pocket, a contour or a drilling) and `depths` (the end), and for each level of a pocket on the
+outline `levelCuts` (by the outline's id and the level's key, `{ start, depth }`). Material left above a floor is a
+`depths` or `levelCuts` number that much shallower than the part's; `leave` is refused. `project_get` gives each cut
+under `cuts`, with the part's own numbers beside what is typed. A short end mill is judged from the wood that stands
+at that point of the list, and a file that counts on an earlier step taking wood away says in `before` which one to
+run first: report it.
+
 ## What the service is
 
 `https://tools.example` is my **inlay-cam** server: the app I make CNC files with, and the

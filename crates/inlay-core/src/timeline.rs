@@ -8,7 +8,7 @@
 //! run into.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -22,6 +22,7 @@ use crate::parts::Parts;
 use crate::gcode::Segment;
 use crate::geom::boolean::union;
 use crate::geom::{Point, Region};
+use crate::ops::rest::Cells;
 use crate::progress::{self, Stage};
 use crate::project::{Check, InsertStyle, ModelCheckKind, Project, Step, Task};
 use crate::sim::{self, HeightMap, SimProblem};
@@ -587,15 +588,30 @@ struct Outcome {
     snapshot: Rc<Snapshot>,
     /// The stock after the step.
     after: Option<Rc<Workpiece>>,
+    /// Every step up to it and it could be made.
+    whole: bool,
     /// What the steps up to it asked of the parts, the step's own with it:
     /// what the steps after it are checked with.
     asked: Rc<Asked>,
 }
 
+impl Outcome {
+    /// Its problems and the least stick-outs of its tools, where it begins in
+    /// its file at line `start`.
+    fn from(&self, start: u32) -> (Vec<SimProblem>, Vec<crate::stick_out::Held>) {
+        let problems = self.problems.iter();
+        let leasts = self.leasts.iter();
+        (
+            problems.map(|(line, message)| SimProblem { line: start + line, message: message.clone() }).collect(),
+            leasts.map(|l| crate::stick_out::Held { line: start + l.line, ..l.clone() }).collect(),
+        )
+    }
+}
+
 /// What taking a project's stock through its list came to last time. Given
 /// to [`timeline_with`] again, only the steps from the first that changed
 /// are built, glued and cut anew.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Cache {
     plugs: HashMap<u64, Rc<Result<Preview, Vec<String>>>>,
     builds: HashMap<u64, Rc<Result<Built, Vec<String>>>>,
@@ -608,8 +624,16 @@ pub struct Cache {
     named: Option<(u64, Vec<(Places, Vec<Judged>)>)>,
     /// Where the parts checked overlap, by the key of the check.
     overlaps: Option<(u64, Vec<Overlap>)>,
+    /// The step, by its key, that [`wood_before`] asked for the stock after
+    /// last: that is kept too, where it stands too far up the list for the
+    /// list to keep it.
+    stood: Option<u64>,
     /// How many steps the last call did anew.
     pub redone: usize,
+    /// How many steps have cut the stock, in all the calls so far. A step
+    /// done anew for another check alone, on a stock that is kept, cuts
+    /// nothing.
+    pub cuts: usize,
 }
 
 #[cfg(test)]
@@ -617,6 +641,11 @@ impl Cache {
     /// Forgets the files of the steps, keeping the stock after each.
     pub(crate) fn drop_builds(&mut self) {
         self.builds.clear();
+    }
+
+    /// After how many steps the stock is kept.
+    pub(crate) fn stocks(&self) -> usize {
+        self.outcomes.values().filter(|outcome| outcome.after.is_some()).count()
     }
 }
 
@@ -669,6 +698,98 @@ pub fn timeline_given(
     check: Option<&Maps>,
     parts: &Parts,
 ) -> Result<Timeline, Vec<String>> {
+    taken_through(project, cache, check, parts, project.steps.len())
+}
+
+/// What each step of a list is kept by: see [`keys_of`].
+struct Keys {
+    /// Of everything that is not a step.
+    base: u64,
+    /// Each step as it is cut.
+    texts: Vec<String>,
+    /// Of a pocket that clears down to the part, which of its parts are at
+    /// hand; None for every other step.
+    at_hand: Vec<Option<String>>,
+    /// Of what each step came to.
+    keys: Vec<u64>,
+}
+
+/// What each step of the list hangs on, as a number: everything that is not
+/// a step, then every step up to it. A glue-up or a sawing also hangs on its
+/// inlay, wherever in the list that is.
+fn keys_of(project: &Project, parts: &Parts) -> Keys {
+    // What a step was last generated as changes nothing it cuts: kept by
+    // without it. Where a step tied to the model starts its cuts may hang on
+    // any other step, one after it too: on what that is typed to leave on a
+    // floor.
+    let text = |step: &Step| {
+        let cut = Step {
+            from_model: step.from_model.as_ref().map(|f| f.as_cut()),
+            ..step.clone()
+        };
+        serde_json::to_string(&cut).unwrap_or_default() + &crate::heights::hangs_on(project, step)
+    };
+    // Nothing of the check: what the stock and the files are hangs on
+    // nothing of it.
+    let base = {
+        let mut bare = project.clone();
+        bare.steps.clear();
+        bare.check = Check::default();
+        hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default()])
+    };
+    let texts: Vec<String> = project.steps.iter().map(text).collect();
+    // Of a pocket that clears down to the part, which of its parts are at
+    // hand; None for every other step.
+    let at_hand: Vec<Option<String>> = project
+        .steps
+        .iter()
+        .map(|step| crate::parts::at_hand_key(project, step, parts))
+        .collect();
+    let mut keys: Vec<u64> = Vec::with_capacity(project.steps.len());
+    for (index, step) in project.steps.iter().enumerate() {
+        let before = keys.last().copied().unwrap_or(base);
+        let other: String = match &step.task {
+            Task::Glue { inlay_id } | Task::Saw { inlay_id, .. } => project
+                .steps
+                .iter()
+                .position(|s| &s.id == inlay_id)
+                .map_or(String::new(), |at| texts[at].clone()),
+            // Its margin is that of the inlays its shapes belong to.
+            Task::Facing {
+                margin_auto: true, ..
+            } => project
+                .steps
+                .iter()
+                .enumerate()
+                .filter(|(_, other)| {
+                    other.task.is_inlay()
+                        && other
+                            .region_ids
+                            .iter()
+                            .any(|id| step.region_ids.contains(id))
+                })
+                .map(|(at, _)| texts[at].as_str())
+                .collect(),
+            _ => String::new(),
+        };
+        keys.push(match &at_hand[index] {
+            Some(here) => hash_of(before, &[texts[index].as_str(), other.as_str(), here.as_str()]),
+            None => hash_of(before, &[texts[index].as_str(), other.as_str()]),
+        });
+    }
+    Keys { base, texts, at_hand, keys }
+}
+
+/// As [`timeline_given`], through the first `count` steps of the list alone:
+/// what stands below them is not built, cut or said, and what `cache` holds
+/// of it stays.
+fn taken_through(
+    project: &Project,
+    cache: &mut Cache,
+    check: Option<&Maps>,
+    parts: &Parts,
+    count: usize,
+) -> Result<Timeline, Vec<String>> {
     let design = project
         .design
         .as_ref()
@@ -715,68 +836,17 @@ pub fn timeline_given(
     });
     let (nx, ny) = (grid.nx, grid.ny);
     let stride = nx.max(ny).div_ceil(DISPLAY_CELLS).max(1);
-    let count = project.steps.len();
 
-    // What a step's outcome hangs on: everything that is not a step, then
-    // every step up to it. A glue-up or a sawing also hangs on its inlay,
-    // wherever in the list that is.
-    // What a step was last generated as changes nothing it cuts: kept by
-    // without it.
-    let text = |step: &Step| {
-        let cut = Step {
-            from_model: step.from_model.as_ref().map(|f| f.as_cut()),
-            ..step.clone()
-        };
-        serde_json::to_string(&cut).unwrap_or_default()
-    };
-    // Nothing of the check: what the stock and the files are hangs on
-    // nothing of it.
-    let base = {
-        let mut bare = project.clone();
-        bare.steps.clear();
-        bare.check = Check::default();
-        hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default()])
-    };
-    let texts: Vec<String> = project.steps.iter().map(text).collect();
-    // Of a pocket that clears down to the part, which of its parts are at
-    // hand; None for every other step.
-    let at_hand: Vec<Option<String>> = project
-        .steps
-        .iter()
-        .map(|step| crate::parts::at_hand_key(project, step, parts))
-        .collect();
-    let mut keys: Vec<u64> = Vec::with_capacity(count);
-    for (index, step) in project.steps.iter().enumerate() {
-        let before = keys.last().copied().unwrap_or(base);
-        let other: String = match &step.task {
-            Task::Glue { inlay_id } | Task::Saw { inlay_id, .. } => project
-                .steps
-                .iter()
-                .position(|s| &s.id == inlay_id)
-                .map_or(String::new(), |at| texts[at].clone()),
-            // Its margin is that of the inlays its shapes belong to.
-            Task::Facing {
-                margin_auto: true, ..
-            } => project
-                .steps
-                .iter()
-                .enumerate()
-                .filter(|(_, other)| {
-                    other.task.is_inlay()
-                        && other
-                            .region_ids
-                            .iter()
-                            .any(|id| step.region_ids.contains(id))
-                })
-                .map(|(at, _)| texts[at].as_str())
-                .collect(),
-            _ => String::new(),
-        };
-        keys.push(match &at_hand[index] {
-            Some(here) => hash_of(before, &[texts[index].as_str(), other.as_str(), here.as_str()]),
-            None => hash_of(before, &[texts[index].as_str(), other.as_str()]),
-        });
+    // What a step's outcome hangs on.
+    let Keys { base, texts, at_hand, keys: of_all } = keys_of(project, parts);
+    let keys = &of_all[..count];
+    if count < of_all.len() {
+        cache.stood = keys.last().copied();
     }
+    // Where the stock after a step is kept: near the end of the whole list,
+    // and where it was asked for.
+    let stood = cache.stood;
+    let keeps = |index: usize| index + KEPT_STOCKS >= of_all.len() || stood == Some(of_all[index]);
 
     // Every inlay's plug or inserts, simulated on their own board: what a
     // glue-up puts on the stock, and a file to cut either way.
@@ -788,6 +858,11 @@ pub fn timeline_given(
         }
         let key = hash_of(base, &[texts[index].as_str()]);
         used_plugs.insert(key);
+        // Through a part of the list, only what is glued in there.
+        let glued_in = |s: &Step| matches!(&s.task, Task::Glue { inlay_id } if *inlay_id == step.id);
+        if count < project.steps.len() && !project.steps[..count].iter().any(glued_in) {
+            continue;
+        }
         let plug = cache
             .plugs
             .entry(key)
@@ -811,20 +886,29 @@ pub fn timeline_given(
                 .is_some_and(|outcome| check_key.is_none() || outcome.check == check_key)
         })
         .count();
+    // A stock kept without the check does not say who cut into a part.
+    let goes_on = |stock: &Rc<Workpiece>| checked.is_empty() || !stock.cut_by.is_empty();
     let kept_before = |at: usize| {
         (0..=at)
             .rev()
-            .find(|&r| r == 0 || cache.outcomes[&keys[r - 1]].after.is_some())
+            .find(|&r| r == 0 || cache.outcomes[&keys[r - 1]].after.as_ref().is_some_and(goes_on))
             .unwrap_or(0)
     };
     let mut resume = kept_before(known);
     // A step built on the stock as it stands at its place, whose file is not
     // kept, is built again on that stock: from before it. The stock where the
     // list goes on is that of a later place.
+    let stands: Vec<bool> = project
+        .steps
+        .iter()
+        .take(count)
+        .map(|step| !project.is_suppressed(step) && build::stands_on_the_stock(project, step))
+        .collect();
     let on_the_stock = |index: usize| {
         let step = &project.steps[index];
         !project.is_suppressed(step)
             && (is_rest(&step.task)
+                || stands[index]
                 || matches!(
                     step.task,
                     Task::Facing {
@@ -876,7 +960,9 @@ pub fn timeline_given(
         texts: &texts,
         at_hand: &at_hand,
         parts,
-        keys: &keys,
+        keys,
+        keeps: &keeps,
+        stands: &stands,
         resume,
         stride,
         stock,
@@ -900,7 +986,7 @@ pub fn timeline_given(
     // is among them wherever it stands, the machine does not stop for it.
     let mut run: Vec<usize> = Vec::new();
     for index in 0..=count {
-        let step = project.steps.get(index);
+        let step = project.steps.get(index).filter(|_| index < count);
         if step.is_some_and(|s| !s.task.is_by_hand() || project.is_suppressed(s)) {
             run.push(index);
             continue;
@@ -988,9 +1074,21 @@ pub fn timeline_given(
 
     // What is not part of this list any more is let go.
     let Pass {
-        cache, used_builds, ..
+        cache, mut used_builds, ..
     } = pass;
-    cache.outcomes.retain(|key, _| keys.contains(key));
+    // The files of the steps below, by either of the keys [`Pass::part`] may
+    // keep them by.
+    for index in count..of_all.len() {
+        used_builds.insert(hash_of(of_all[index], &["part"]));
+        used_builds.insert(own_part_key(base, &texts[index], at_hand[index].as_deref()));
+    }
+    cache.stood = stood.filter(|key| of_all.contains(key));
+    cache.outcomes.retain(|key, _| of_all.contains(key));
+    for (_, key) in of_all.iter().enumerate().filter(|(index, _)| !keeps(*index)) {
+        if let Some(outcome) = cache.outcomes.get_mut(key) {
+            outcome.after = None;
+        }
+    }
     cache.builds.retain(|key, _| used_builds.contains(key));
     cache.plugs.retain(|key, _| used_plugs.contains(key));
 
@@ -1220,6 +1318,15 @@ pub fn file_numbers(project: &Project) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// What the file of a step is kept by that hangs on the step itself alone,
+/// and of a pocket that clears down to the part on which parts are at hand.
+fn own_part_key(base: u64, text: &str, at_hand: Option<&str>) -> u64 {
+    match at_hand {
+        Some(here) => hash_of(base, &[text, "part", here]),
+        None => hash_of(base, &[text, "part"]),
+    }
+}
+
 /// What one part cuts the stock with: its moves, the tools by their
 /// numbers, how deep the stock goes, and the line of its file it begins on.
 type Stretch = (Vec<Segment>, HashMap<u32, Tool>, f64, u32);
@@ -1236,6 +1343,12 @@ struct Pass<'a> {
     /// The placed parts at hand.
     parts: &'a Parts,
     keys: &'a [u64],
+    /// Whether the stock after a step is to be kept.
+    keeps: &'a dyn Fn(usize) -> bool,
+    /// Which of the steps stand on the stock as it is at their place, though
+    /// they do not clear only what is left: see
+    /// [`build::stands_on_the_stock`].
+    stands: &'a [bool],
     /// The first step that is done anew. The stock is the one after the
     /// step before it.
     resume: usize,
@@ -1342,7 +1455,15 @@ impl Pass<'_> {
         }
         let snapshot = Rc::new(snapshot);
         self.last_snapshot = snapshot.clone();
-        let after = (index + KEPT_STOCKS >= self.keys.len()).then(|| Rc::new(self.stock.clone()));
+        let after = (self.keeps)(index).then(|| Rc::new(self.stock.clone()));
+        // What is known of it with a check is not given up for this, which
+        // is the same without.
+        if self.check_key.is_none() {
+            if let Some(known) = self.cache.outcomes.get_mut(&self.keys[index]).filter(|known| known.check.is_some()) {
+                known.after = known.after.take().or(after);
+                return snapshot;
+            }
+        }
         self.cache.outcomes.insert(
             self.keys[index],
             Outcome {
@@ -1373,6 +1494,8 @@ impl Pass<'_> {
                 check: self.check_key,
                 snapshot: snapshot.clone(),
                 after,
+                // Of a file's steps, those after it are built by now too.
+                whole: !self.failed.iter().any(|&failed| failed <= index),
                 asked: self.asked.clone(),
             },
         );
@@ -1383,14 +1506,7 @@ impl Pass<'_> {
     /// file now.
     fn known(&mut self, index: usize, went: &mut StepRun, start: u32) -> Rc<Snapshot> {
         let outcome = &self.cache.outcomes[&self.keys[index]];
-        went.problems = outcome
-            .problems
-            .iter()
-            .map(|(line, message)| SimProblem {
-                line: start + line,
-                message: message.clone(),
-            })
-            .collect();
+        (went.problems, went.leasts) = outcome.from(start);
         if went.by_hand {
             went.errors = outcome.errors.clone();
         }
@@ -1401,14 +1517,6 @@ impl Pass<'_> {
         went.cut_loose = outcome.cut_loose.clone();
         went.feed_minutes = outcome.feeding.map(|f| f.minutes);
         went.air_minutes = outcome.feeding.map(|f| f.air);
-        went.leasts = outcome
-            .leasts
-            .iter()
-            .map(|l| crate::stick_out::Held {
-                line: start + l.line,
-                ..l.clone()
-            })
-            .collect();
         let snapshot = outcome.snapshot.clone();
         self.asked = outcome.asked.clone();
         if went.against.len() == self.last_held.len() {
@@ -1416,6 +1524,14 @@ impl Pass<'_> {
         }
         self.last_snapshot = snapshot.clone();
         snapshot
+    }
+
+    /// The stock after step `index`, where it is kept though the step is done
+    /// anew: for another check, or for a file that is not kept. What the step
+    /// cuts hangs on nothing of either.
+    fn cut_already(&self, index: usize) -> Option<(Rc<Workpiece>, &Outcome)> {
+        let outcome = self.cache.outcomes.get(&self.keys[index])?;
+        Some((outcome.after.clone()?, outcome))
     }
 
     /// The stock over each part checked that `touched` reaches, before an
@@ -1611,12 +1727,14 @@ impl Pass<'_> {
     /// The file of one part cut from the stock, as it was built last time
     /// or anew. A facing that takes the material above the surface from the
     /// list is given what stands on `on`, the stock as it is when the
-    /// facing gets to it, and a pocket that clears only what is left that
-    /// stock itself.
+    /// facing gets to it, and a pocket that clears only what is left or
+    /// [`build::stands_on_the_stock`] that stock itself. `ahead` is the stock
+    /// after each entry before it that is cut on `on` alone as yet.
     fn part(
         &mut self,
         index: usize,
         on: Option<&Workpiece>,
+        ahead: &[(usize, Rc<Snapshot>)],
     ) -> (Rc<Result<Built, Vec<String>>>, Option<f64>) {
         let step = &self.project.steps[index];
         let listed = matches!(
@@ -1635,22 +1753,35 @@ impl Pass<'_> {
                 ..
             }
         );
-        // A pocket that clears only what is left hangs on the stock, which
-        // hangs on every step above it, as its key does.
-        let rest = is_rest(&step.task);
+        // A pocket built on the stock hangs on it, which hangs on every step
+        // above it, as its key does.
+        let rest = is_rest(&step.task) || self.stands[index];
         let key = if listed || hangs || rest {
             hash_of(self.keys[index], &["part"])
-        } else if let Some(here) = &self.at_hand[index] {
-            hash_of(self.base, &[self.texts[index].as_str(), "part", here.as_str()])
         } else {
-            hash_of(self.base, &[self.texts[index].as_str(), "part"])
+            own_part_key(self.base, &self.texts[index], self.at_hand[index].as_deref())
         };
         self.used_builds.insert(key);
         if rest {
             if !self.cache.builds.contains_key(&key) {
                 progress::report(Stage::Build, index, self.project.steps.len());
-                let stock = &on.unwrap_or(&self.stock).map;
-                let built = build::build_given(self.project, &step.id, Part::Pocket, None, Some(stock), self.parts);
+                let map = &on.unwrap_or(&self.stock).map;
+                let shots: Vec<(usize, Rc<Snapshot>)> = (0..index)
+                    .filter_map(|i| {
+                        let cut = ahead.iter().find(|(at, _)| *at == i).map(|(_, shot)| shot);
+                        let shot = cut.or_else(|| self.cache.outcomes.get(&self.keys[i]).map(|o| &o.snapshot))?;
+                        Some((i, shot.clone()))
+                    })
+                    .collect();
+                let (stride, nx) = (self.stride, map.nx.div_ceil(self.stride));
+                let cell = map.cell * stride as f64;
+                let taken_by = |over: &[Region], depth: f64| {
+                    let tolerance = crate::ops::rest::ON_THE_FLOOR;
+                    let deep = (tolerance - depth) as f32;
+                    lowered(&shots, nx, cell, over, |before, after| before > deep && after <= deep)
+                };
+                let stock = build::OnStock { map, whole: self.failed.is_empty(), taken_by: Some(&taken_by) };
+                let built = build::build_listed(self.project, &step.id, Part::Pocket, None, Some(stock), self.parts);
                 self.cache.builds.insert(key, Rc::new(built));
             }
             return (self.cache.builds[&key].clone(), None);
@@ -1704,6 +1835,7 @@ impl Pass<'_> {
                     ..
                 }
             ) || is_rest(&project.steps[index].task)
+                || self.stands[index]
         };
 
         // The parts, in order. A facing that takes its height from the
@@ -1711,6 +1843,9 @@ impl Pass<'_> {
         // it: those are run on a copy, each from its own file, which cuts
         // the same material as its stretch of the joined one.
         let mut ahead: Option<Workpiece> = None;
+        // The stock after each of those, thinned, for the pockets that say
+        // which steps took away what they count on being gone.
+        let mut shots: Vec<(usize, Rc<Snapshot>)> = Vec::new();
         let mut parts: Vec<Rc<Result<Built, Vec<String>>>> = Vec::new();
         let mut starts_above: Vec<Option<f64>> = Vec::new();
         // For each pocket that clears only what is left, the steps above it
@@ -1722,14 +1857,18 @@ impl Pass<'_> {
             } else {
                 Vec::new()
             });
-            let (part, standing) = self.part(index, ahead.as_ref());
+            let (part, standing) = self.part(index, ahead.as_ref(), &shots);
             if part.is_err() {
                 self.failed.push(index);
             }
             let more = cutting[k + 1..]
                 .iter()
                 .any(|&later| later >= self.resume && listed(later));
-            if let (true, true, Ok(built)) = (more, index >= self.resume, part.as_ref()) {
+            let already = (more && index >= self.resume && part.is_ok()).then(|| self.cut_already(index)).flatten();
+            if let Some((stock, outcome)) = already {
+                shots.push((index, outcome.snapshot.clone()));
+                ahead = Some((*stock).clone());
+            } else if let (true, true, Ok(built)) = (more, index >= self.resume, part.as_ref()) {
                 progress::report(Stage::Ahead, index, project.steps.len());
                 let copy = ahead.get_or_insert_with(|| self.stock.clone());
                 sim::cut_ahead(
@@ -1739,6 +1878,7 @@ impl Pass<'_> {
                     built.stock.thickness + built.stock.through,
                 );
                 copy.settle();
+                shots.push((index, Rc::new(copy.snapshot(self.stride))));
             }
             parts.push(part);
             starts_above.push(standing);
@@ -1863,12 +2003,29 @@ impl Pass<'_> {
                     let bottom = project.base.thickness;
                     let before = sim::reaches_bottom(&segments, bottom)
                         .then(|| self.stock.map.material(bottom));
-                    let (feeding, leasts);
-                    let holder = crate::stick_out::holder_of(&project.machine);
-                    (went.problems, feeding, leasts) =
-                        sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
-                    went.leasts = crate::stick_out::held(&leasts, &tools);
-                    self.stock.settle();
+                    let already = self.cut_already(index).and_then(|(stock, outcome)| {
+                        let (problems, leasts) = outcome.from(start);
+                        Some((stock, problems, outcome.feeding?, leasts))
+                    });
+                    let feeding = match already {
+                        Some((stock, problems, feeding, leasts)) => {
+                            (went.problems, went.leasts) = (problems, leasts);
+                            // All but who cut into a part, which the check says.
+                            let cut_by = std::mem::take(&mut self.stock.cut_by);
+                            self.stock = Workpiece { cut_by, ..(*stock).clone() };
+                            feeding
+                        }
+                        None => {
+                            let (feeding, leasts);
+                            let holder = crate::stick_out::holder_of(&project.machine);
+                            (went.problems, feeding, leasts) =
+                                sim::simulate_segments_held(&mut self.stock.map, &segments, &tools, thickness, holder);
+                            went.leasts = crate::stick_out::held(&leasts, &tools);
+                            self.stock.settle();
+                            self.cache.cuts += 1;
+                            feeding
+                        }
+                    };
                     went.feed_minutes = Some(feeding.minutes);
                     went.air_minutes = Some(feeding.air);
                     if !without[k].is_empty() {
@@ -1968,12 +2125,12 @@ pub fn starts_above_given(project: &Project, step_id: &str, cache: &mut Cache, p
         .starts_above
 }
 
-/// For a pocket that clears only what is left: its file as the list makes
-/// it, on the stock as it stands when the list gets to it, which is the
+/// For a pocket that clears only what is left, or one that
+/// [`build::stands_on_the_stock`]: its file as the list makes it, on the stock as it stands when the list gets to it, which is the
 /// file its part of the stock's file is. Takes the stock through the list
 /// for it, going on from what `cache` holds. One that is suppressed has no
-/// file in the list: it is built by itself, which clears the whole of its
-/// shapes and says so. `None` for any other step.
+/// file in the list: it is built by itself, on a stock that is not known,
+/// which for what is left clears the whole of its shapes and says so. `None` for any other step.
 pub fn listed_part(project: &Project, step_id: &str, cache: &mut Cache) -> Option<Result<Built, Vec<String>>> {
     listed_part_given(project, step_id, cache, &Parts::none())
 }
@@ -1987,7 +2144,7 @@ pub fn listed_part_given(
     parts: &Parts,
 ) -> Option<Result<Built, Vec<String>>> {
     let step = project.steps.iter().find(|s| s.id == step_id)?;
-    if !is_rest(&step.task) {
+    if !is_rest(&step.task) && !build::stands_on_the_stock(project, step) {
         return None;
     }
     let timeline = match timeline_given(project, cache, None, parts) {
@@ -2003,6 +2160,155 @@ pub fn listed_part_given(
         Some(part) => (*part).clone(),
         None => build::build_given(project, step_id, Part::Pocket, None, None, parts),
     })
+}
+
+/// The steps of `shots`, each with the stock after it, thinned to blocks of
+/// `cell` mm, `nx` to a row, that lowered the stock somewhere in `over`, from
+/// a height to another that `counts`. The stock begins at its surface.
+fn lowered(
+    shots: &[(usize, Rc<Snapshot>)],
+    nx: usize,
+    cell: f64,
+    over: &[Region],
+    counts: impl Fn(f32, f32) -> bool,
+) -> Vec<usize> {
+    let Some(ny) = shots.first().map(|(_, shot)| shot.heights.len() / nx.max(1)) else {
+        return Vec::new();
+    };
+    // The blocks whose middles lie in it. Its regions may overlap.
+    let blocks = over
+        .iter()
+        .map(|region| Cells::on(cell, [nx, ny], std::slice::from_ref(region)))
+        .reduce(|all, its| all.either(&its));
+    let at: Vec<usize> =
+        blocks.iter().flat_map(Cells::spans).flat_map(|(iy, from, to)| iy * nx + from..iy * nx + to).collect();
+    let mut stood: Vec<f32> = vec![0.0; at.len()];
+    let mut found = Vec::new();
+    for (index, shot) in shots {
+        let mut any = false;
+        for (stood, &block) in stood.iter_mut().zip(&at) {
+            let stands = shot.heights[block];
+            any |= counts(*stood, stands);
+            *stood = stands;
+        }
+        if any {
+            found.push(*index);
+        }
+    }
+    found
+}
+
+/// The wood before a step, for the page: see [`wood_before`]. All depths mm
+/// below the stock's surface, larger is deeper.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WoodBefore {
+    /// Over each shape the step holds.
+    pub shapes: BTreeMap<u32, build::Wood>,
+    /// Of a pocket on a part's outline: over each level of the outline, by
+    /// its shape id and the level's key.
+    pub levels: BTreeMap<u32, BTreeMap<String, build::Wood>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<WoodLine>,
+    /// The names of the steps whose cuts lowered the wood over the shapes, in
+    /// the list's order.
+    pub after: Vec<String>,
+}
+
+/// The wood along a line across the stock.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WoodLine {
+    /// How long the line is, mm.
+    pub length: f64,
+    /// How deep the wood stands at even places from its first point to its
+    /// last. Where there is none, cut right through or past the stock's
+    /// edge, the stock's thickness.
+    pub wood: Vec<f64>,
+}
+
+/// The wood is looked at along a line at no more places than this.
+const MOST_ALONG: usize = 600;
+
+/// The wood as it stands before step `step_id`, a pocket, a contour or a
+/// drilling tied to the model: over and beside its shapes and levels
+/// ([`build::Wood`]), and along `line` where one is given. None for any other
+/// step, and where the stock cannot be worked out.
+///
+/// Where `cache` holds the stock before the step, as it does of the last steps
+/// of a list that was taken through and of the step asked of last, nothing is
+/// built or cut. Else the steps before it are, going on from what `cache`
+/// holds, and what they came to is kept in it: the list taken through
+/// afterwards, checked or not, builds and cuts none of them again.
+pub fn wood_before(
+    project: &Project,
+    step_id: &str,
+    line: Option<[Point; 2]>,
+    cache: &mut Cache,
+    parts: &Parts,
+) -> Option<WoodBefore> {
+    let index = project.steps.iter().position(|s| s.id == step_id)?;
+    let step = &project.steps[index];
+    step.from_model.as_ref()?;
+    if !matches!(step.task, Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. }) {
+        return None;
+    }
+    let grid = Grid::of(project)?;
+    let keys = keys_of(project, parts).keys;
+    let stock = match index.checked_sub(1) {
+        None => Rc::new(Workpiece::on(grid, false)),
+        Some(last) => {
+            let kept = |cache: &Cache| cache.outcomes.get(&keys[last]).and_then(|outcome| outcome.after.clone());
+            match kept(cache) {
+                Some(stock) => stock,
+                None => {
+                    // The fresh stock as it was checked stays.
+                    let first = cache.first.take();
+                    let gone = taken_through(project, cache, None, parts, index);
+                    cache.first = first.or(cache.first.take());
+                    gone.ok()?;
+                    kept(cache)?
+                }
+            }
+        }
+    };
+    let whole = index == 0 || cache.outcomes.get(&keys[index - 1]).is_some_and(|last| last.whole);
+    let found = build::wood_over(project, step, &stock.map, whole)?;
+    let stride = grid.nx.max(grid.ny).div_ceil(DISPLAY_CELLS).max(1);
+    let shots: Vec<(usize, Rc<Snapshot>)> = keys[..index]
+        .iter()
+        .enumerate()
+        .filter_map(|(i, key)| Some((i, cache.outcomes.get(key)?.snapshot.clone())))
+        .collect();
+    let least = crate::ops::rest::ON_THE_FLOOR as f32;
+    let after = lowered(&shots, grid.nx.div_ceil(stride), grid.cell * stride as f64, &found.regions, |before, after| {
+        before > after + least
+    });
+    Some(WoodBefore {
+        shapes: found.shapes,
+        levels: found.levels,
+        line: line.map(|ends| wood_along(&stock.map, ends, project.base.thickness)),
+        after: after.into_iter().map(|i| project.steps[i].name.clone()).collect(),
+    })
+}
+
+/// The wood of `map`, in a stock `thickness` thick, along the line from
+/// `from` to `to`.
+fn wood_along(map: &HeightMap, [from, to]: [Point; 2], thickness: f64) -> WoodLine {
+    let length = crate::geom::distance(from, to);
+    let places = ((length / map.cell).ceil().max(1.0) as usize).min(MOST_ALONG);
+    let wood = (0..=places)
+        .map(|k| {
+            let t = k as f64 / places as f64;
+            let [x, y] = [from[0] + t * (to[0] - from[0]), from[1] + t * (to[1] - from[1])];
+            // On the stock's far edges the last cell.
+            let on_edge = |v: f64, n: usize| if v >= 0.0 && v <= n as f64 * map.cell { v.min((n as f64 - 0.5) * map.cell) } else { v };
+            let top = map.sample(on_edge(x, map.nx), on_edge(y, map.ny));
+            let deep = top.map_or(thickness, |top| (-f64::from(top)).min(thickness));
+            (deep * 1000.0).round() / 1000.0 + 0.0
+        })
+        .collect();
+    WoodLine { length: (length * 1000.0).round() / 1000.0, wood }
 }
 
 /// For a facing: what there is to say when more material stands where it cuts
@@ -5086,6 +5392,48 @@ mod tests {
         assert_eq!(resumed, timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap());
     }
 
+    /// The wood before a step with an inlay glued in above it, sawn flush and
+    /// faced, and one whose glue-up is below it: worked out through a part of
+    /// the list, and the list after it, with what each step took of the part,
+    /// as from a fresh start. If this fails, a look at a step's wood changes
+    /// what the next Generate says.
+    #[test]
+    fn the_wood_asked_for_before_the_list_leaves_the_list_as_from_a_fresh_start() {
+        let inlay = project().steps.remove(0);
+        let mut p = on_block(vec![
+            inlay,
+            glue_up(),
+            listed_trim(2.0),
+            drawn_pocket("into", 21, 4.0),
+            tied_pocket("tied", 20, 0.0),
+            drawn_pocket("after", 0, 1.0),
+        ]);
+        let maps = maps_of(&p, &[(1, plate_with_pocket())]);
+        for glued_at in [1, 5] {
+            let glue = p.steps.iter().position(|s| s.id == "glue").unwrap();
+            let glue = p.steps.remove(glue);
+            p.steps.insert(glued_at, glue);
+            p.validate().unwrap();
+            let fresh = timeline_with(&p, &mut Cache::default(), Some(&maps)).unwrap();
+            // With nothing glued in as yet there is nothing to trim.
+            let wrong = fresh.steps.iter().filter(|s| !s.errors.is_empty()).count();
+            assert_eq!(wrong, (glued_at == 5) as usize, "{:?}", fresh.steps.iter().map(|s| &s.errors).collect::<Vec<_>>());
+            assert!(fresh.steps.iter().any(|s| s.against[0].cut_into.is_some()));
+            let wood = |cache: &mut Cache| wood_before(&p, "tied", None, cache, &Parts::none()).unwrap();
+            let mut cache = Cache::default();
+            let told = wood(&mut cache);
+            let above = cache.cuts;
+            assert!(above > 0);
+            assert_eq!(timeline_with(&p, &mut cache, Some(&maps)).unwrap(), fresh);
+            // Only the steps from it on have cut anew.
+            let mut alone = Cache::default();
+            timeline_with(&p, &mut alone, Some(&maps)).unwrap();
+            assert_eq!(cache.cuts, alone.cuts);
+            assert_eq!(wood(&mut alone), told);
+            assert_eq!(alone.cuts, cache.cuts);
+        }
+    }
+
     #[test]
     fn an_entry_that_changes_nothing_over_a_part_takes_what_it_had() {
         // A small plate at the corner, and a pocket of the L, far from it.
@@ -6632,7 +6980,8 @@ mod rest {
         let text = include_str!("../tests/fixtures/project-v12-levels.json");
         let mut p = crate::project::project_from_file_json(text).unwrap();
         let at = p.steps.iter().position(|s| s.id == "m-pocket").unwrap();
-        assert!(p.steps[at].from_model.as_ref().unwrap().leave > 0.0);
+        let tie = p.steps[at].from_model.as_ref().unwrap();
+        assert!(tie.leave == 0.0 && tie.level_cuts[&13].len() == 2, "said by the ends typed: {tie:?}");
         let before = timeline(&p).unwrap();
         let mut again = p.steps[at].clone();
         again.id = "m-again".into();

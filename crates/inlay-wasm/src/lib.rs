@@ -1003,8 +1003,9 @@ fn preview_part_now(
         other => return Err(JsError::new(&format!("Unknown part \"{other}\"."))),
     };
     let parts = parts_for(&project);
-    // A pocket that clears only what is left is the file the list made for
-    // it, on the stock as it stands at its place: the stock is taken through
+    // A pocket that clears only what is left, or that stands on the stock by
+    // a start typed or a short bit, is the file the list made for it, on the
+    // stock as it stands at its place: the stock is taken through
     // the list for it, from what is kept. By itself it is simulated on a
     // fresh board with what the steps before cut to its floor taken out.
     if part == build::Part::Pocket {
@@ -1070,6 +1071,35 @@ pub fn one_track_widths(tools_json: &str, tip_clearance: f64) -> Result<String, 
     Ok(to_json(&build::one_track_widths(&tools, tip_clearance)))
 }
 
+/// The wood as it stands before a pocket, a contour or a drilling tied to the
+/// model, all depths mm below the stock's surface, as JSON:
+/// `{"shapes": {"7": {"over", "reachFrom"}}, "levels": {"0": {"area@…": …}},
+/// "line": {"length", "wood": […]}, "after": ["Facing 1"]}`. `line_json` is
+/// a line across the stock, `[[x, y], [x, y]]`, or `null`: without one there
+/// is no `line`. `None` for any other step, and where the stock cannot be
+/// worked out. The list is gone on with from what is kept, which stays as
+/// it is.
+#[wasm_bindgen(js_name = stepWood)]
+pub fn step_wood(project_json: &str, step_id: &str, line_json: Option<String>) -> Result<Option<String>, JsError> {
+    watched(|| step_wood_of(project_json, step_id, line_json.as_deref()).map_err(|e| JsError::new(&e)))
+}
+
+/// [`step_wood`] with its failure as text, which is tested natively.
+fn step_wood_of(project_json: &str, step_id: &str, line_json: Option<&str>) -> Result<Option<String>, String> {
+    let bad = |e: serde_json::Error| format!("Internal error: bad project data ({e})");
+    let project: Project = serde_json::from_str(project_json).map_err(bad)?;
+    project.validate()?;
+    let line: Option<[[f64; 2]; 2]> =
+        serde_json::from_str(line_json.unwrap_or("null")).map_err(|e| format!("Internal error: bad line data ({e})"))?;
+    if line.iter().flatten().flatten().any(|v| !v.is_finite()) {
+        return Err("Internal error: bad line data (a place that is no number)".into());
+    }
+    let parts = parts_for(&project);
+    let wood = TIMELINE
+        .with(|kept| inlay_core::timeline::wood_before(&project, step_id, line, &mut kept.borrow_mut(), &parts));
+    Ok(wood.map(|wood| to_json(&wood)))
+}
+
 /// From where to where a step cuts each of its shapes, as JSON:
 /// `{"cuts": ShapeCut[]}`, or `{"refused": ["…"]}` with everything that keeps
 /// it from being cut as it is. `None` for a step not in the project.
@@ -1088,6 +1118,7 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
     };
     let thickness = project.base.thickness;
     let built = step.from_model.as_ref().map(|f| f.built.clone()).unwrap_or_default();
+    let built_levels = step.from_model.as_ref().map(|f| f.built_levels.clone()).unwrap_or_default();
     let then = step
         .from_model
         .as_ref()
@@ -1100,10 +1131,26 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
         match inlay_core::heights::shape_cuts(&project, step) {
             Ok(cuts) => {
                 let cuts: Vec<CutSince> = cuts
-                    .iter()
-                    .map(|cut| {
-                        let was = inlay_core::heights::was(cut, &built, thickness, then);
+                    .into_iter()
+                    .map(|mut cut| {
+                        let was = inlay_core::heights::was(&cut, &built, thickness, then);
+                        // Each level with what is said of it, in place of
+                        // the levels alone.
+                        let its = built_levels.get(&cut.shape);
+                        let levels = std::mem::take(&mut cut.levels)
+                            .into_iter()
+                            .map(|level| {
+                                let was = its.and_then(|its| inlay_core::heights::level_was(&level, its, thickness, then));
+                                LevelSince {
+                                    recorded: level.recorded(),
+                                    was_through: was.is_some_and(|w| inlay_core::heights::went_through(w, then)),
+                                    was,
+                                    level,
+                                }
+                            })
+                            .collect();
                         CutSince {
+                            levels,
                             recorded: cut.recorded(thickness),
                             was_through: was.is_some_and(|w| inlay_core::heights::went_through(w, then)),
                             // Past the bottom then: to a depth typed.
@@ -1113,7 +1160,7 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
                             was,
                             end: end(cut.depth, cut.through),
                             part_end: cut.part.as_ref().and_then(|part| end(part.depth, part.through)),
-                            widest: inlay_core::heights::widest_typed(&project, step, cut),
+                            widest: inlay_core::heights::widest_typed(&project, step, &cut),
                             cut,
                         }
                     })
@@ -1133,12 +1180,16 @@ fn step_cuts_of(project_json: &str, step_id: &str) -> Result<Option<String>, Str
 /// surface, a cut right through as the part has it the step's through cut
 /// past the bottom, and of one with a depth typed, where the part alone
 /// ends it; and of a chamfer's edge that takes a width, bevelled or plain,
-/// the most its width may be typed (`heights::widest_typed`).
+/// the most its width may be typed (`heights::widest_typed`). Of a pocket on
+/// a part's outline, `levels`, each level it clears that has a key, with as
+/// much said of it ([`LevelSince`]).
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CutSince<'a> {
+struct CutSince {
     #[serde(flatten)]
-    cut: &'a inlay_core::heights::ShapeCut,
+    cut: inlay_core::heights::ShapeCut,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    levels: Vec<LevelSince>,
     recorded: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     was: Option<[f64; 2]>,
@@ -1152,6 +1203,23 @@ struct CutSince<'a> {
     part_end: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     widest: Option<f64>,
+}
+
+/// A level of a part's outline as [`step_cuts`] gives it: with what the page
+/// writes into `fromModel.builtLevels` at a Generate, null for one with
+/// nothing to cut, and what `builtLevels` held of it where that differs, with
+/// whether that went right through the stock it was taken in. Its `depth` is
+/// where it ends, right through or not.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LevelSince {
+    #[serde(flatten)]
+    level: inlay_core::heights::LevelCut,
+    recorded: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    was: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    was_through: bool,
 }
 
 /// Both parts of a V-carve inlay simulated and fitted together.
@@ -1713,6 +1781,128 @@ mod tests {
         assert!(shapes.as_array().unwrap().iter().all(|s| s["feature"]["kind"] != "hole"));
     }
 
+    /// The wood before a tied step reaches the page as the plan has it, with
+    /// and without a line, for the step that stands where the list has it.
+    #[test]
+    fn the_wood_before_a_step_reaches_the_page() {
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v19-typed-ends.json");
+        let project = project::project_from_file_json(text).unwrap();
+        let json = serde_json::to_string(&project).unwrap();
+        let wood = |line: Option<&str>| -> serde_json::Value {
+            serde_json::from_str(&step_wood_of(&json, "m-pocket", line).unwrap().unwrap()).unwrap()
+        };
+        let got = wood(Some("[[0, 5], [30, 5]]"));
+        let number = |v: &serde_json::Value| v.as_f64().unwrap_or_else(|| panic!("{got}"));
+        for key in [TOP, POCKET] {
+            let level = &got["levels"]["13"][key];
+            assert!(number(&level["over"]) >= number(&level["reachFrom"]), "{got}");
+        }
+        assert!(number(&got["shapes"]["13"]["over"]) >= 0.0);
+        assert_eq!(got["line"]["length"], 30.0);
+        assert!(got["line"]["wood"].as_array().unwrap().len() > 100);
+        assert!(got["after"].is_array());
+        // Without one, and with the null a page may give for it.
+        assert_eq!(wood(None), wood(Some("null")));
+        assert!(wood(None).get("line").is_none());
+        // No step, and no line.
+        assert_eq!(step_wood_of(&json, "nothing", None), Ok(None));
+        assert!(step_wood_of(&json, "m-pocket", Some("[[0, 5]]")).unwrap_err().contains("bad line data"));
+        assert!(step_wood(&json, "m-pocket", Some("[[0, 5], [30, 5]]".into())).ok().unwrap().is_some());
+    }
+
+    /// A pocket with a bit too short for it from the surface is shown as the
+    /// list makes it, after the pocket round it, and refused without that one.
+    #[test]
+    fn a_pocket_a_short_bit_clears_after_another_is_shown_as_the_list_makes_it() {
+        use inlay_core::tools::{CuttingSettings, Material, Tool, ToolKind};
+        let tool = |id: &str, flutes: f64| Tool {
+            id: id.into(),
+            flute_length: Some(flutes),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 600.0, 90.0, 1.0, 1.0)],
+            ..Tool::new(id, ToolKind::FlatEnd, 3.0)
+        };
+        let pocket = |id: &str, shape: u32, depth: f64, start: f64, tool: &str| {
+            serde_json::json!({"id": id, "name": id, "regionIds": [shape], "task": {"type": "pocket", "depth": depth,
+                "startDepth": start, "clearingToolIds": [tool]}})
+        };
+        let project = |first: serde_json::Value| {
+            serde_json::json!({
+                "id": "p", "name": "n",
+                "design": {"sourceName": "", "width": 60, "height": 40, "regions": [
+                    {"id": 0, "outer": [[5, 5], [35, 5], [35, 25], [5, 25]], "holes": []},
+                    {"id": 1, "outer": [[10, 10], [30, 10], [30, 20], [10, 20]], "holes": []}]},
+                "tools": [tool("long", 20.0), tool("short", 5.0)],
+                "steps": [first, pocket("in", 1, 8.0, 4.0, "short")],
+            })
+            .to_string()
+        };
+        let listed = |json: &str| {
+            let project: Project = serde_json::from_str(json).unwrap();
+            TIMELINE.with(|kept| inlay_core::timeline::listed_part(&project, "in", &mut kept.borrow_mut()).unwrap())
+        };
+        let after = project(pocket("out", 0, 4.0, 0.0, "long"));
+        assert_eq!(listed(&after).err(), None);
+        let shown = preview_part_now(&after, "in", "pocket").ok().unwrap();
+        let info: serde_json::Value = serde_json::from_str(&shown.info()).unwrap();
+        assert_eq!(info["problems"], serde_json::json!([]));
+        let before = info["built"]["before"].to_string();
+        assert!(before.contains("Run this after \\\"out\\\" is done"), "{before}");
+        // With a shallower one above it, not.
+        let errors = listed(&project(pocket("out", 0, 2.0, 0.0, "long"))).unwrap_err();
+        assert_eq!(
+            errors,
+            ["The cut goes 8 mm deep, but \"short\" reaches only 7 mm there: the wood beside it stands from 2 mm."]
+        );
+    }
+
+    /// Each level of a part's outline reaches the page with its key, from
+    /// where to where it is cut, the part's own beside it where one is typed,
+    /// what a Generate records of it and what it was then. If this fails, a
+    /// level's row has no numbers, or the page cannot say what it was.
+    #[test]
+    fn the_levels_a_pocket_clears_reach_the_page_one_by_one() {
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let text = include_str!("../../inlay-core/tests/fixtures/project-v19-typed-ends.json");
+        let mut project = project::project_from_file_json(text).unwrap();
+        let tie = project.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap();
+        tie.built_levels.insert(13, [(TOP.to_string(), [0.0, 12.0]), (POCKET.to_string(), [11.5, 14.5])].into());
+        let levels = |project: &Project| -> serde_json::Value {
+            let json = serde_json::to_string(project).unwrap();
+            let answer: serde_json::Value = serde_json::from_str(&step_cuts_of(&json, "m-pocket").unwrap().unwrap()).unwrap();
+            let cuts = answer["cuts"].as_array().unwrap();
+            assert!(cuts.iter().filter(|c| c["shape"] != 13).all(|c| c.get("levels").is_none()));
+            cuts.iter().find(|c| c["shape"] == 13).unwrap()["levels"].clone()
+        };
+        assert_eq!(
+            levels(&project),
+            // Without an end of its own the pocket's level would start on what
+            // the top's leaves, so that is its start beside it.
+            serde_json::json!([
+                { "key": TOP, "letter": "Top", "start": 0.0, "depth": 11.5, "through": false,
+                  "part": { "start": 0.0, "depth": 12.0, "through": false }, "recorded": [0.0, 11.5], "was": [0.0, 12.0] },
+                { "key": POCKET, "letter": "A", "start": 11.5, "depth": 14.5, "through": false,
+                  "part": { "start": 11.5, "depth": 15.0, "through": false }, "recorded": [11.5, 14.5] },
+            ])
+        );
+        // One the level round it takes away: why, and nothing to record. The
+        // other right through, as typed.
+        let tie = project.steps.iter_mut().find(|s| s.id == "m-pocket").unwrap().from_model.as_mut().unwrap();
+        let ends = project::LevelEnds { start: Some(1.0), depth: Some(18.5) };
+        tie.level_cuts = [(13, [(TOP.to_string(), ends)].into())].into();
+        tie.built_levels = [(13, [(TOP.to_string(), [0.0, 18.0])].into())].into();
+        let got = levels(&project);
+        assert_eq!(
+            got[0],
+            serde_json::json!({ "key": TOP, "letter": "Top", "start": 1.0, "depth": 18.5, "through": true,
+                "part": { "start": 0.0, "depth": 12.0, "through": false }, "recorded": [1.0, 18.5], "was": [0.0, 18.0], "wasThrough": true })
+        );
+        assert_eq!(got[1]["recorded"], serde_json::Value::Null);
+        assert_eq!(got[1]["nothingToCut"], "Level A (15 mm deep) has nothing left to cut: Top round it is cleared to 18.5 mm.");
+    }
+
     #[test]
     fn a_steps_cuts_reach_the_page_as_the_core_has_them() {
         let text = include_str!("../../inlay-core/tests/fixtures/project-v6-model-shapes.json");
@@ -1746,7 +1936,7 @@ mod tests {
         assert_eq!(
             typed(16.0),
             serde_json::json!({ "shape": 12, "start": 14.5, "depth": 16.0, "through": false, "side": "inside", "recorded": [14.5, 16.0],
-                  "end": 16.0, "part": { "depth": null, "through": true }, "partEnd": 18.2,
+                  "end": 16.0, "part": { "start": 14.5, "depth": null, "through": true }, "partEnd": 18.2,
                   "was": [14.5, 18.0], "wasThrough": true })
         );
         // Generated so, and typed deeper since: it went right through, 0.5
@@ -1763,7 +1953,7 @@ mod tests {
         assert_eq!(
             typed(18.5),
             serde_json::json!({ "shape": 12, "start": 14.5, "depth": 18.5, "through": true, "side": "inside", "recorded": [14.5, 18.5],
-                  "end": 18.5, "part": { "depth": null, "through": true }, "partEnd": 18.2,
+                  "end": 18.5, "part": { "start": 14.5, "depth": null, "through": true }, "partEnd": 18.2,
                   "was": [14.5, 18.0], "wasThrough": true })
         );
 
@@ -2528,8 +2718,8 @@ mod model_map_tests {
 mod build_parts_tests {
     use super::*;
 
-    const WITH_TO_MODEL: &str = include_str!("../../inlay-core/tests/fixtures/project-v18-to-model.json");
-    const WITHOUT: &str = include_str!("../../inlay-core/tests/fixtures/project-v18.json");
+    const WITH_TO_MODEL: &str = include_str!("../../inlay-core/tests/fixtures/project-v19-to-model.json");
+    const WITHOUT: &str = include_str!("../../inlay-core/tests/fixtures/project-v19.json");
 
     fn project_text(file: &str) -> String {
         project_from_file(file).unwrap_or_else(|_| panic!("the fixture is a project file"))

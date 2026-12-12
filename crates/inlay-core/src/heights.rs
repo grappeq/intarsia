@@ -4,17 +4,20 @@
 //! step tied to the model ([`Step::from_model`]) cuts each of its shapes, a
 //! model's, from the top to the floor that the model gives that shape: the
 //! heights of its [`Feature`], measured from the stock's bottom, made into
-//! depths below the stock's surface. A depth typed for a shape
-//! ([`crate::project::FromModel::depths`]) takes the place of where the
-//! model has its cut end.
+//! depths below the stock's surface. A start and a depth typed for a shape
+//! ([`crate::project::FromModel::starts`], [`crate::project::FromModel::depths`]),
+//! or for a level of a part's outline ([`crate::project::FromModel::level_cuts`]),
+//! take the place of where the model has its cut start and end.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::geom::boolean::{difference, intersection};
+use crate::geom::Region;
 use crate::project::{
-    DesignRegion, Feature, FeatureKind, FlatArea, HoleEnd, HoleShape, ModelCheckKind, PlacedModel,
-    Project, Side, Step, Task,
+    DesignRegion, Feature, FeatureKind, FlatArea, FromModel, HoleEnd, HoleShape, LevelEnds,
+    ModelCheckKind, PlacedModel, Project, Side, Step, Task,
 };
 use crate::tools::ToolKind;
 
@@ -57,9 +60,11 @@ pub struct ShapeCut {
     /// nothing else to cut.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nothing_to_cut: Option<String>,
-    /// Of a shape with a depth typed for it
-    /// ([`crate::project::FromModel::depths`]), where its `depth` is that
-    /// depth: what the part alone would cut of it. None for every other.
+    /// Of a shape with a start or a depth typed for it
+    /// ([`crate::project::FromModel::starts`],
+    /// [`crate::project::FromModel::depths`]), where its `start` or its
+    /// `depth` is that one: what the part alone would cut of it. None for
+    /// every other.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part: Option<PartCut>,
     /// Of a part's plain edge in a chamfer: whose its `width` is. None for
@@ -67,6 +72,48 @@ pub struct ShapeCut {
     /// the one typed for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width_from: Option<WidthFrom>,
+    /// Of a part's outline in a pocket: how each of the levels it clears is
+    /// cut, in the order the outline keeps them, where they have keys to be
+    /// told apart by. `start` and `depth` are then from where the highest of
+    /// them starts to where the deepest ends. Empty for every other shape.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<LevelCut>,
+}
+
+/// How a pocket cuts one level of a part's outline: see [`ShapeCut::levels`].
+/// Depths are mm below the stock's surface.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelCut {
+    /// The level's [`FlatArea::key`].
+    pub key: String,
+    /// What the level is called, "G" or "Top", as every sentence said of it
+    /// has it, without its outline: see [`level_letters`].
+    pub letter: String,
+    pub start: f64,
+    pub depth: f64,
+    /// It goes right through the stock, to a depth typed.
+    pub through: bool,
+    /// Why nothing of it is cut: what is typed for it, or a level round it
+    /// that is cleared as deep as it is. It is then left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nothing_to_cut: Option<String>,
+    /// Of a level with a start or a depth typed: what the part alone would
+    /// cut of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<PartCut>,
+    /// Nothing of it is cut by what is typed, for it or for a level round
+    /// it, and not as the part has it: a build says so.
+    #[serde(skip)]
+    pub by_typing: bool,
+}
+
+impl LevelCut {
+    /// What `fromModel.builtLevels` keeps of the level: see
+    /// [`ShapeCut::recorded`].
+    pub fn recorded(&self) -> Option<[f64; 2]> {
+        self.nothing_to_cut.is_none().then_some([self.start, self.depth])
+    }
 }
 
 /// Whose a plain edge's width is, in a chamfer tied to the part: see
@@ -115,11 +162,14 @@ pub fn is_plain_edge(feature: &Feature) -> bool {
     feature.kind == FeatureKind::Edge && feature.edge.as_ref().is_some_and(crate::edges::is_plain)
 }
 
-/// Where the part alone ends the cut of a shape that has a depth typed for
-/// it: see [`ShapeCut::part`].
+/// Where the part alone starts and ends the cut of a shape or a level that
+/// has a start or a depth typed for it: see [`ShapeCut::part`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartCut {
+    /// As [`ShapeCut::start`]: with nothing typed for it, so on what another
+    /// shape or level is typed to leave on the floor it starts on.
+    pub start: f64,
     /// As [`ShapeCut::depth`]: None for a cut right through.
     pub depth: Option<f64>,
     /// It goes right through the stock, the step's `throughCut` past its
@@ -164,19 +214,32 @@ pub const SAME_CUT: f64 = 0.001;
 pub fn was(cut: &ShapeCut, built: &BTreeMap<u32, [f64; 2]>, thickness: f64, then: f64) -> Option<[f64; 2]> {
     let before = *built.get(&cut.shape)?;
     match cut.recorded(thickness) {
-        Some(now) => {
-            let start = (now[0] - before[0]).abs() > SAME_CUT;
-            let changed = match (cut.through, went_through(before, then)) {
-                (true, true) => start || ((now[1] - thickness) - (before[1] - then)).abs() > SAME_CUT,
-                // Through then and not now, or now and not then, is a
-                // change, at the same depth too: the stock's thickness moved.
-                (true, false) | (false, true) => true,
-                (false, false) => start || (now[1] - before[1]).abs() > SAME_CUT,
-            };
-            changed.then_some(before)
-        }
+        Some(now) => differs(now, cut.through, before, thickness, then).then_some(before),
         None if cut.nothing_to_cut.is_some() => Some(before),
         None => None,
+    }
+}
+
+/// [`was`] of one level of a part's outline: what `fromModel.builtLevels`
+/// held of it, where that differs from what it is cut as now.
+pub fn level_was(cut: &LevelCut, built: &BTreeMap<String, [f64; 2]>, thickness: f64, then: f64) -> Option<[f64; 2]> {
+    let before = *built.get(&cut.key)?;
+    match cut.recorded() {
+        Some(now) => differs(now, cut.through, before, thickness, then).then_some(before),
+        None => Some(before),
+    }
+}
+
+/// Whether a cut from and to `now`, right through or not, differs from
+/// `before`, kept in a stock `then` thick: see [`was`].
+fn differs(now: [f64; 2], through: bool, before: [f64; 2], thickness: f64, then: f64) -> bool {
+    let start = (now[0] - before[0]).abs() > SAME_CUT;
+    match (through, went_through(before, then)) {
+        (true, true) => start || ((now[1] - thickness) - (before[1] - then)).abs() > SAME_CUT,
+        // Through then and not now, or now and not then, is a change, at
+        // the same depth too: the stock's thickness moved.
+        (true, false) | (false, true) => true,
+        (false, false) => start || (now[1] - before[1]).abs() > SAME_CUT,
     }
 }
 
@@ -202,48 +265,39 @@ const NAMED: usize = 4;
 /// mm deeper; shape 4 now goes right through, was 5 mm deep." Of more than
 /// five, four are named and the rest summed up ("and 7 more"). None where
 /// nothing changed, or the step was never generated.
-pub fn since_built(step: &Step, cuts: &[ShapeCut], thickness: f64) -> Option<String> {
+///
+/// Of a part's outline each level that is cut otherwise is named, by its
+/// letter. Of a file from before version 19, which kept from where to where
+/// the outline was cut and not each level, the outline is said to be.
+pub fn since_built(project: &Project, step: &Step, cuts: &[ShapeCut]) -> Option<String> {
+    let thickness = project.base.thickness;
     let from_model = step.from_model.as_ref()?;
+    let names = LevelNames::of(project, step);
+    let outlines = cuts.iter().filter(|cut| !cut.levels.is_empty()).count();
     let built = &from_model.built;
     let then = built_in(from_model, thickness);
     let mm = millimetres;
     let changed: Vec<String> = cuts
         .iter()
-        .filter_map(|cut| {
-            let before = was(cut, built, thickness, then)?;
+        .flat_map(|cut| {
             let n = cut.shape;
-            let Some(now) = cut.recorded(thickness) else {
-                return Some(format!("shape {n} has nothing to cut now"));
+            let whole = |named: &str| {
+                let before = was(cut, built, thickness, then)?;
+                changed_said(named, cut.recorded(thickness), cut.through, before, thickness, then)
             };
-            let start = match now[0] - before[0] {
-                d if d > SAME_CUT => Some(format!("starts {} mm deeper", mm(d))),
-                d if d < -SAME_CUT => Some(format!("starts {} mm higher", mm(-d))),
-                _ => None,
-            };
-            let through_before = went_through(before, then);
-            // How far past the stock's bottom a cut right through ends: 0 as
-            // the part has it, more to a depth typed.
-            let (past_now, past_then) = (now[1] - thickness, before[1] - then);
-            let end = match (cut.through, through_before) {
-                (true, true) if (past_now - past_then).abs() > SAME_CUT => Some(match (past_now > SAME_CUT, past_then > SAME_CUT) {
-                    (true, true) => format!("is cut right through to {} mm, was {}", mm(now[1]), mm(before[1])),
-                    (true, false) => format!("is cut right through to {} mm, was through as the part has it", mm(now[1])),
-                    _ => format!("is cut right through as the part has it, was to {} mm", mm(before[1])),
-                }),
-                (true, false) => Some(format!("now goes right through, was {} mm deep", mm(before[1]))),
-                (false, true) => Some(format!("no longer goes right through: it is cut {} mm deep", mm(now[1]))),
-                (false, false) if (now[1] - before[1]).abs() > SAME_CUT => {
-                    Some(format!("is cut {} mm deep, was {}", mm(now[1]), mm(before[1])))
-                }
-                _ => None,
-            };
-            let said = match (start, end) {
-                (Some(s), Some(e)) => format!("{s} and {e}"),
-                (Some(s), None) => s,
-                (None, Some(e)) => e,
-                (None, None) => return None,
-            };
-            Some(format!("shape {n} {said}"))
+            match (cut.levels.as_slice(), from_model.built_levels.get(&n)) {
+                ([], _) => whole(&format!("shape {n}")).into_iter().collect(),
+                ([one], None) => whole(names.called(n, &one.key).unwrap_or_default()).into_iter().collect(),
+                (_, None) if outlines > 1 => whole(&format!("the part's outline, shape {n},")).into_iter().collect(),
+                (_, None) => whole("the part's outline").into_iter().collect(),
+                (levels, Some(built)) => levels
+                    .iter()
+                    .filter_map(|level| {
+                        let before = level_was(level, built, thickness, then)?;
+                        changed_said(names.called(n, &level.key)?, level.recorded(), level.through, before, thickness, then)
+                    })
+                    .collect::<Vec<String>>(),
+            }
         })
         .collect();
     if changed.is_empty() {
@@ -262,6 +316,51 @@ pub fn since_built(step: &Step, cuts: &[ShapeCut], thickness: f64) -> Option<Str
         String::new()
     };
     Some(format!("Since it was last generated: {stock}{listed}."))
+}
+
+/// What of `named`, a shape or a level, is cut otherwise `now` than `before`:
+/// "shape 13 is cut 6 mm deep, was 5". See [`since_built`].
+fn changed_said(
+    named: &str,
+    now: Option<[f64; 2]>,
+    through: bool,
+    before: [f64; 2],
+    thickness: f64,
+    then: f64,
+) -> Option<String> {
+    let mm = millimetres;
+    let Some(now) = now else {
+        return Some(format!("{named} has nothing to cut now"));
+    };
+    let start = match now[0] - before[0] {
+        d if d > SAME_CUT => Some(format!("starts {} mm deeper", mm(d))),
+        d if d < -SAME_CUT => Some(format!("starts {} mm higher", mm(-d))),
+        _ => None,
+    };
+    let through_before = went_through(before, then);
+    // How far past the stock's bottom a cut right through ends: 0 as
+    // the part has it, more to a depth typed.
+    let (past_now, past_then) = (now[1] - thickness, before[1] - then);
+    let end = match (through, through_before) {
+        (true, true) if (past_now - past_then).abs() > SAME_CUT => Some(match (past_now > SAME_CUT, past_then > SAME_CUT) {
+            (true, true) => format!("is cut right through to {} mm, was {}", mm(now[1]), mm(before[1])),
+            (true, false) => format!("is cut right through to {} mm, was through as the part has it", mm(now[1])),
+            _ => format!("is cut right through as the part has it, was to {} mm", mm(before[1])),
+        }),
+        (true, false) => Some(format!("now goes right through, was {} mm deep", mm(before[1]))),
+        (false, true) => Some(format!("no longer goes right through: it is cut {} mm deep", mm(now[1]))),
+        (false, false) if (now[1] - before[1]).abs() > SAME_CUT => {
+            Some(format!("is cut {} mm deep, was {}", mm(now[1]), mm(before[1])))
+        }
+        _ => None,
+    };
+    let said = match (start, end) {
+        (Some(s), Some(e)) => format!("{s} and {e}"),
+        (Some(s), None) => s,
+        (None, Some(e)) => e,
+        (None, None) => return None,
+    };
+    Some(format!("{named} {said}"))
 }
 
 /// True for a shape of a model's part, which the app writes from the model.
@@ -313,7 +412,7 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                     continue;
                 }
                 // A pocket that clears down to the part: on its outline alone,
-                // its levels, depths and leave kept and not used.
+                // its levels, starts, depths and leave kept and not used.
                 if let (Some(to_model), Task::Pocket { .. }) = (&tied.to_model, &step.task) {
                     let cut = if feature.kind == FeatureKind::Outline {
                         tied.width_of(id)
@@ -330,10 +429,13 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                     }
                     continue;
                 }
-                let typed = tied.depth_of(id);
+                let typed = LevelEnds { start: tied.start_of(id), depth: tied.depth_of(id) };
                 let width = tied.width_of(id);
                 let refused = typed
+                    .depth
                     .and_then(|depth| typed_refused(project, step, id, feature, depth))
+                    .or_else(|| typed.start.and_then(|start| start_refused(project, step, id, feature, start)))
+                    .or_else(|| level_refused(project, step, id, feature))
                     .or_else(|| width.and_then(|width| width_refused(project, step, id, feature, width)));
                 if let Some(problem) = refused {
                     problems.push(problem);
@@ -345,7 +447,8 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                     (Some(w), Some((own, angle))) if angle > 0.0 => depth + (w - own) / angle.to_radians().tan(),
                     _ => depth,
                 };
-                to_the_model(project, step, id, feature, tied.leave, left_above(project, step, feature), typed)
+                let (feature, above) = &from_where_it_begins(project, step, region, feature, typed);
+                to_the_model(project, step, &format!("shape {id}"), id, feature, tied.leave, *above, typed)
                     .and_then(|cut| match (width, feature.edge.and_then(|e| e.angle)) {
                         (Some(w), Some(angle)) => width_past_the_stock(project, id, w, angle, cut.start).map_or(Ok(cut), Err),
                         _ => Ok(cut),
@@ -369,10 +472,258 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
         }
     }
     if problems.is_empty() {
+        if let (Some(tied), Task::Pocket { .. }) = (tied, &step.task) {
+            taken_by_a_level(regions, tied, &mut cuts, project.base.thickness, &LevelNames::of(project, step));
+        }
         Ok(cuts)
     } else {
         Err(problems)
     }
+}
+
+/// Marks each shape of a pocket that lies in a level of an outline it clears
+/// too, a round hole in a level's floor say, and of which that level leaves
+/// nothing: typed to end as deep as the shape does, and to start no lower.
+/// Cut after it the shape would be cut in air.
+fn taken_by_a_level(regions: &[DesignRegion], tied: &FromModel, cuts: &mut [ShapeCut], thickness: f64, names: &LevelNames) {
+    if tied.level_cuts.is_empty() || tied.to_model.is_some() {
+        return;
+    }
+    let region = |id: u32| regions.iter().find(|r| r.id == id);
+    let mut typed: Vec<(u32, LevelCut, Region)> = Vec::new();
+    for cut in cuts.iter() {
+        let Some(outline) = region(cut.shape).and_then(|r| r.feature.as_ref()) else {
+            continue;
+        };
+        for level in cut.levels.iter().filter(|l| l.part.is_some() && l.nothing_to_cut.is_none()) {
+            if let Some(area) = outline.areas.iter().find(|a| a.key == level.key) {
+                typed.push((cut.shape, level.clone(), area.region()));
+            }
+        }
+    }
+    for cut in cuts.iter_mut().filter(|cut| cut.nothing_to_cut.is_none() && cut.levels.is_empty()) {
+        let Some(lies) = region(cut.shape).map(DesignRegion::to_region) else {
+            continue;
+        };
+        // One right through as the part has it: below the stock there is
+        // nothing to take away.
+        let depth = cut.depth.unwrap_or(thickness);
+        let round = typed.iter().find(|(_, level, area)| {
+            level.depth >= depth - SAME_CUT
+                && level.start <= cut.start + SAME_CUT
+                && difference(&lies, std::slice::from_ref(area)).iter().map(Region::area).sum::<f64>() <= OVERLAP
+        });
+        if let Some((outline, level, _)) = round {
+            let named = format!("Shape {}", cut.shape);
+            cut.nothing_to_cut = names.called(*outline, &level.key).map(|round| nothing_left(&named, round, level.depth));
+        }
+    }
+}
+
+/// What is said of `named`, a shape or a level, that a level round it takes
+/// all of away: "Level G (12 mm deep) has nothing left to cut: level C round
+/// it is cleared to 13 mm."
+fn nothing_left(named: &str, round: &str, depth: f64) -> String {
+    format!("{} has nothing left to cut: {round} round it is cleared to {} mm.", capital(named), millimetres(depth))
+}
+
+/// What the levels of a part's outline are called, each by its key: the one
+/// rule, which the page and the agents take from [`LevelCut::letter`]. In
+/// the order of the outline's list, the highest floor first, A, B and so on
+/// to Z, then AA, AB. A level that is the part's own top, with nothing of the
+/// part higher than it, has no letter: it is "Top", a second one "Top 2", and
+/// the letters begin with the first level below. A level without a key, as a
+/// file from before version 10 has it, cannot be told apart and is not among
+/// them. Neither the stock nor what a step clears moves a letter.
+pub fn level_letters(project: &Project, outline: &Feature) -> Vec<(String, String)> {
+    if outline.kind != FeatureKind::Outline {
+        return Vec::new();
+    }
+    let part = project.design.iter().flat_map(|d| &d.models).find(|m| m.id == outline.model);
+    let highest = part.map_or(f64::INFINITY, |m| m.lift + m.size[2]);
+    let mut areas: Vec<&FlatArea> = outline.areas.iter().filter(|a| !a.key.is_empty()).collect();
+    areas.sort_by(|a, b| b.floor.total_cmp(&a.floor));
+    let tops = areas.iter().filter(|a| a.floor >= highest - SAME_CUT).count();
+    areas
+        .iter()
+        .enumerate()
+        .map(|(at, area)| {
+            let letter = match at {
+                0 if tops > 0 => "Top".to_string(),
+                at if at < tops => format!("Top {}", at + 1),
+                at => letters(at - tops),
+            };
+            (area.key.clone(), letter)
+        })
+        .collect()
+}
+
+/// The `at`th of A, B ... Z, AA, AB, counted from 0.
+fn letters(mut at: usize) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(b'A' + (at % 26) as u8);
+        if at < 26 {
+            break;
+        }
+        at = at / 26 - 1;
+    }
+    out.iter().rev().map(|&c| c as char).collect()
+}
+
+/// What a step cuts, as a sentence names it: a shape by its id, or, with a
+/// key, a level of the part's outline that the id is of.
+pub(crate) type Named = (u32, Option<String>);
+
+/// What the sentences said of a step call the levels of the outlines it
+/// holds: by their letters ([`level_letters`]), with the outline's id before
+/// the letter where the step holds more than one outline with levels.
+pub(crate) struct LevelNames {
+    /// By outline and key, what the level is called and how deep the part
+    /// has its floor, mm below the surface.
+    of: BTreeMap<(u32, String), (String, f64)>,
+}
+
+impl LevelNames {
+    pub(crate) fn of(project: &Project, step: &Step) -> LevelNames {
+        let mut outlines: Vec<(u32, &Feature, Vec<(String, String)>)> = Vec::new();
+        for region in project.design.iter().flat_map(|d| &d.regions).filter(|r| step.region_ids.contains(&r.id)) {
+            let Some(outline) = &region.feature else { continue };
+            let its = level_letters(project, outline);
+            if !its.is_empty() {
+                outlines.push((region.id, outline, its));
+            }
+        }
+        let several = outlines.len() > 1;
+        let mut of = BTreeMap::new();
+        for (id, outline, its) in outlines {
+            for (key, letter) in its {
+                let called = match (letter.starts_with("Top"), several) {
+                    (true, true) => format!("{id} {letter}"),
+                    (true, false) => letter,
+                    (false, true) => format!("level {id}{letter}"),
+                    (false, false) => format!("level {letter}"),
+                };
+                let deep = outline.areas.iter().find(|a| a.key == key).map_or(0.0, |a| project.base.thickness - a.floor);
+                of.insert((id, key), (called, deep));
+            }
+        }
+        LevelNames { of }
+    }
+
+    /// "level G", or "level 13G"; None for one without a key.
+    pub(crate) fn called(&self, outline: u32, key: &str) -> Option<&str> {
+        self.of.get(&(outline, key.to_string())).map(|(called, _)| called.as_str())
+    }
+
+    /// "level G (12 mm deep)", by how deep the part has its floor; one
+    /// without a key by that alone.
+    pub(crate) fn with_its_depth(&self, outline: u32, key: &str, deep: f64) -> String {
+        match self.of.get(&(outline, key.to_string())) {
+            Some((called, deep)) => format!("{called} ({} mm deep)", millimetres(*deep)),
+            None => format!("the level {} mm deep of shape {outline}, the part's outline", millimetres(deep)),
+        }
+    }
+
+    /// "level G", "levels C and G", "levels C and G and shape 7": see
+    /// [`list_of_shapes`]. Each once, the levels first.
+    pub(crate) fn list(&self, all: &[Named]) -> String {
+        let (mut tops, mut levels, mut shapes) = (Vec::new(), Vec::new(), Vec::new());
+        for (id, key) in all {
+            match key.as_ref().and_then(|key| self.called(*id, key)) {
+                Some(called) => match called.strip_prefix("level ") {
+                    Some(letter) if !levels.contains(&letter) => levels.push(letter),
+                    None if !tops.contains(&called) => tops.push(called),
+                    _ => {}
+                },
+                None if !shapes.contains(id) => shapes.push(*id),
+                None => {}
+            }
+        }
+        let mut said: Vec<String> = tops.iter().map(|top| top.to_string()).collect();
+        match levels.as_slice() {
+            [] => {}
+            [one] => said.push(format!("level {one}")),
+            [rest @ .., last] => said.push(format!("levels {} and {last}", rest.join(", "))),
+        }
+        if !shapes.is_empty() {
+            said.push(list_of_shapes(&shapes));
+        }
+        match said.as_slice() {
+            [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => said.concat(),
+        }
+    }
+
+    /// How many [`LevelNames::list`] names.
+    pub(crate) fn count(&self, all: &[Named]) -> usize {
+        let each: std::collections::BTreeSet<Named> =
+            all.iter().map(|(id, key)| (*id, key.clone().filter(|key| self.called(*id, key).is_some()))).collect();
+        each.len()
+    }
+
+    /// "level G is", "levels C and G are", "shape 3 is", with the verb given
+    /// for one and for more: see [`shapes_named`].
+    pub(crate) fn named(&self, all: &[Named], one: &str, many: &str) -> String {
+        format!("{} {}", self.list(all), if self.count(all) == 1 { one } else { many })
+    }
+}
+
+/// Why a start typed for shape `id` is refused, in a sentence, or None where
+/// it is taken: as a depth typed is ([`typed_refused`]), and where it is not
+/// above the stock's bottom.
+fn start_refused(project: &Project, step: &Step, id: u32, feature: &Feature, start: f64) -> Option<String> {
+    match step.task {
+        Task::Chamfer { .. } => Some(format!(
+            "A start is typed for shape {id}, and a chamfer shapes each edge as the part has it: take the start typed out."
+        )),
+        Task::Pocket { .. } if feature.kind == FeatureKind::Outline => Some(format!(
+            "A start is typed for shape {id}, the part's outline, and a pocket on it clears each level from its own start: take the start typed out, or type one for a level."
+        )),
+        _ if not_above_the_bottom(project, start) => Some(format!(
+            "The start typed for shape {id}, {} mm, is not above the stock's bottom: type less than {} mm.",
+            millimetres(start),
+            millimetres(project.base.thickness)
+        )),
+        _ => None,
+    }
+}
+
+/// Whether a start typed lies on the stock's bottom or below it, to the
+/// thousandth.
+fn not_above_the_bottom(project: &Project, start: f64) -> bool {
+    start >= FromModel::to_thousandths(project.base.thickness) - 1e-9
+}
+
+/// Why a start or a depth typed for a level that a pocket clears of the
+/// outline `id` is refused, in a sentence, or None: each as it is for a
+/// shape. What is typed for a level it does not clear is not used, and is
+/// no refusal.
+fn level_refused(project: &Project, step: &Step, id: u32, feature: &Feature) -> Option<String> {
+    let tied = step.from_model.as_ref()?;
+    if !(matches!(step.task, Task::Pocket { .. }) && feature.kind == FeatureKind::Outline && tied.level_cuts.contains_key(&id)) {
+        return None;
+    }
+    let most = FromModel::deepest_typed(project.base.thickness);
+    let names = LevelNames::of(project, step);
+    picked_areas(step, id, feature).into_iter().find_map(|area| {
+        let typed = tied.level_ends(id, &area.key);
+        let named = names.with_its_depth(id, &area.key, project.base.thickness - area.floor);
+        if let Some(depth) = typed.depth.filter(|depth| *depth > most + 1e-9) {
+            return Some(format!(
+                "The depth typed for {named}, {} mm, is more than {} mm past the stock's bottom: type at most {} mm.",
+                millimetres(depth),
+                millimetres(FromModel::MOST_PAST),
+                millimetres(most)
+            ));
+        }
+        let start = typed.start.filter(|start| not_above_the_bottom(project, *start))?;
+        Some(format!(
+            "The start typed for {named}, {} mm, is not above the stock's bottom: type less than {} mm.",
+            millimetres(start),
+            millimetres(project.base.thickness)
+        ))
+    })
 }
 
 /// Why a depth typed for shape `id` is refused, in a sentence, or None
@@ -504,26 +855,25 @@ fn step_width_refused(project: &Project, id: u32, width: f64, angle: f64, start:
 /// typed, by the user's wish, and is still a cut into the part: said with
 /// what the check against the part finds, which it explains. (A bevel typed
 /// wider than the part's is asked for, and no cut into the part: see
-/// `asked`.) In the step's order; empty for none.
-pub fn typed_past_the_part(project: &Project, step: &Step) -> Vec<u32> {
+/// `asked`.) Of a part's outline each level that is. In the step's order;
+/// empty for none.
+pub(crate) fn typed_past_the_part(project: &Project, step: &Step) -> Vec<Named> {
     if step.from_model.is_none() || !step.task.can_take_heights_from_the_model() {
         return Vec::new();
     }
     let cuts = shape_cuts(project, step).unwrap_or_default();
-    let mut out = Vec::new();
-    for &id in &step.region_ids {
-        if out.contains(&id) {
-            continue;
+    let past = |part: &Option<PartCut>, depth: Option<f64>| {
+        part.as_ref().is_some_and(|part| {
+            !part.through && !part.nothing && part.depth.zip(depth).is_some_and(|(own, typed)| typed > own + SAME_CUT)
+        })
+    };
+    let mut out: Vec<Named> = Vec::new();
+    for cut in cuts.iter().filter(|cut| cut.nothing_to_cut.is_none()) {
+        if past(&cut.part, cut.depth) {
+            out.push((cut.shape, None));
         }
-        let deeper = cuts.iter().find(|cut| cut.shape == id).is_some_and(|cut| {
-            cut.nothing_to_cut.is_none()
-                && cut.part.as_ref().is_some_and(|part| {
-                    !part.through && !part.nothing && part.depth.zip(cut.depth).is_some_and(|(own, typed)| typed > own + SAME_CUT)
-                })
-        });
-        if deeper {
-            out.push(id);
-        }
+        let levels = cut.levels.iter().filter(|level| level.nothing_to_cut.is_none() && past(&level.part, Some(level.depth)));
+        out.extend(levels.map(|level| (cut.shape, Some(level.key.clone()))));
     }
     out
 }
@@ -533,14 +883,14 @@ pub fn typed_past_the_part(project: &Project, step: &Step) -> Vec<u32> {
 /// it is so cut as typed, by the user's wish, and how to have the part's
 /// own again. None where there is none.
 pub fn typed_past_said(project: &Project, step: &Step) -> Option<String> {
-    let ids = typed_past_the_part(project, step);
-    if ids.is_empty() {
+    let its = typed_past_the_part(project, step);
+    if its.is_empty() {
         return None;
     }
-    let one = ids.len() == 1;
+    let one = its.len() == 1;
     Some(format!(
         "{} a depth typed deeper than the part has {}: cut as typed. Give {} the part's own again to keep to the part.",
-        capital(&shapes_named(&ids, "has", "have")),
+        capital(&LevelNames::of(project, step).named(&its, "has", "have")),
         if one { "it" } else { "them" },
         if one { "it" } else { "them" },
     ))
@@ -675,6 +1025,7 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
         nothing_to_cut: None,
         part: None,
         width_from: None,
+        levels: Vec::new(),
     };
     match *task {
         Task::Pocket {
@@ -727,6 +1078,8 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
 /// [`outline_areas`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct AreaCut {
+    /// Which level it is: its [`FlatArea::key`].
+    pub key: String,
     /// Where it lies, mm, as the outline's shapes lie.
     pub region: crate::geom::Region,
     /// How deep the cut starts and ends, mm below the stock's surface.
@@ -776,36 +1129,88 @@ pub fn lost_levels_said(shape: u32, lost: usize) -> String {
     )
 }
 
-/// What a pocket tied to the model clears of a part's outline, shape
-/// `shape`: each of the areas the outline keeps, of the levels the step
-/// picked on it or of all where it picked none ([`picked_areas`]), from its
-/// top to its floor, less what is left above the floor, as a pocket on the
-/// area alone would. Those with nothing to cut are left out. Fails where an
-/// area begins above the stock's surface.
+/// One level a pocket clears of a part's outline, as [`cleared_levels`]
+/// works it out.
+struct ClearedLevel<'a> {
+    area: &'a FlatArea,
+    /// The level as a shape of its own: an area, its top where the material
+    /// above it really begins.
+    feature: Feature,
+    /// How much higher than its top it starts: [`left_above`].
+    above: f64,
+    cut: ShapeCut,
+    /// Nothing of it is cut by what is typed: [`LevelCut::by_typing`].
+    by_typing: bool,
+}
+
+/// How a pocket tied to the model cuts each level it clears of a part's
+/// outline, shape `shape`: each of the areas the outline keeps, of those the
+/// step picked on it or of all where it picked none ([`picked_areas`]), from
+/// its top to its floor, less what is left above the floor, as a pocket on
+/// the area alone would; or from the start and to the depth typed for it
+/// ([`crate::project::FromModel::level_cuts`]). In the order the outline
+/// keeps them, also those with nothing to cut. Fails where an area begins
+/// above the stock's surface.
 ///
-/// A level picked without the level round it starts where its material really
-/// begins: at the stock's surface, unless a step before it in the list
-/// clears down to the floor its top is on ([`material_above_gone`]).
-pub fn outline_areas(
+/// A level starts where its material really begins: at the floor, as it is
+/// really cut, of the deepest of the levels it lies in that is cleared, by
+/// this step or by one before it in the list ([`floor_round`]), and at the
+/// stock's surface where none is. So where the one right round it is left
+/// out, it starts on the one round that: to clear a level takes the wood over
+/// all that lies in it. A level typed to start no higher than it ends is not
+/// cleared. With a start typed for it, it starts there, whatever lies above.
+///
+/// A level's area holds the deeper ones inside it. So of a level that lies in
+/// one cleared as deep as it is, or deeper, as typed, nothing is left to cut.
+fn cleared_levels<'a>(
     project: &Project,
     step: &Step,
     shape: u32,
-    outline: &Feature,
+    outline: &'a Feature,
     leave: f64,
-) -> Result<Vec<AreaCut>, String> {
-    let mut out = Vec::new();
+) -> Result<Vec<ClearedLevel<'a>>, String> {
+    let thickness = project.base.thickness;
+    let tie = step.from_model.as_ref();
     let picked = picked_areas(step, shape, outline);
-    let some = step.from_model.as_ref().and_then(|tie| tie.levels_of(shape)).is_some();
-    for &area in &picked {
-        let top = match area.top {
-            Some(top)
-                if some
-                    && !picked.iter().any(|a| (a.floor - top).abs() <= ON_THE_BOTTOM)
-                    && !material_above_gone(project, step, outline.model, top) =>
-            {
-                None
+    let some = tie.and_then(|tie| tie.levels_of(shape)).is_some();
+    let ends = |area: &FlatArea| tie.map_or_else(LevelEnds::default, |tie| tie.level_ends(shape, &area.key));
+    let any_typed = picked.iter().any(|area| !ends(area).is_empty());
+    // The highest first, so that what is cleared round each is known.
+    let mut from_the_top: Vec<usize> = (0..picked.len()).collect();
+    from_the_top.sort_by(|a, b| picked[*b].floor.total_cmp(&picked[*a].floor));
+    let mut worked_out: Vec<(usize, ClearedLevel)> = Vec::new();
+    let names = LevelNames::of(project, step);
+    for at in from_the_top {
+        let area = picked[at];
+        let typed = ends(area);
+        let end = typed.depth.unwrap_or(thickness - area.floor);
+        let (top, above) = match area.top {
+            None => (None, 0.0),
+            // All of them, as the part has them: the one round it is cleared.
+            Some(top) if !some && !any_typed => {
+                let above = lifted(project, step, outline.model, top, &area.region());
+                (Some(top), if ends_below(thickness - top - above, end, thickness) { above } else { above.max(0.0) })
             }
-            top => top,
+            Some(top) => {
+                let lies = area.region();
+                // Whether this step clears what it clears of the level round
+                // it at height `floor`.
+                let in_this_step = |floor: f64| {
+                    let mut round = worked_out
+                        .iter()
+                        .filter(|(_, l)| (l.area.floor - floor).abs() <= ON_THE_BOTTOM && overlap(&l.area.region(), &lies))
+                        .peekable();
+                    if round.peek().is_some() {
+                        round.all(|(_, l)| l.cut.nothing_to_cut.is_none())
+                    } else {
+                        // No level has its floor there: all are cleared, and
+                        // so is what is over it.
+                        !some && (floor - top).abs() <= ON_THE_BOTTOM
+                    }
+                };
+                let gone = |floor: f64| in_this_step(floor) || material_above_gone(project, step, outline.model, floor, &lies);
+                floor_round(project, step, outline.model, &outline.areas, top, &lies, end, &gone).map_or((None, 0.0), |(top, above)| (Some(top), above))
+            }
         };
         let feature = Feature {
             kind: FeatureKind::Area,
@@ -818,29 +1223,102 @@ pub fn outline_areas(
             areas: Vec::new(),
             ..outline.clone()
         };
-        let above = left_above(project, step, &feature);
-        let cut = to_the_model(project, step, shape, &feature, leave, above, None)?;
-        if cut.nothing_to_cut.is_some() {
-            continue;
-        }
-        if let Some(depth) = cut.depth {
-            let placed = match project.design.as_ref() {
-                Some(design) => design.placed_area(area),
-                None => area.clone(),
-            };
-            out.push(AreaCut {
-                region: placed.region(),
-                start: cut.start,
-                depth,
-                open: area.open,
-            });
+        let named = names.with_its_depth(shape, &area.key, thickness - area.floor);
+        let cut = to_the_model(project, step, &named, shape, &feature, leave, above, typed)?;
+        let by_typing = cut.nothing_to_cut.is_some() && !typed.is_empty();
+        worked_out.push((at, ClearedLevel { area, feature, above, cut, by_typing }));
+    }
+    worked_out.sort_by_key(|(at, _)| *at);
+    let mut out: Vec<ClearedLevel> = worked_out.into_iter().map(|(_, level)| level).collect();
+    if any_typed {
+        // Of each level, the one it lies in that takes all of it away.
+        let taken: Vec<Option<String>> = out
+            .iter()
+            .map(|level| {
+                let depth = level.cut.depth.filter(|_| level.cut.nothing_to_cut.is_none())?;
+                let round = out.iter().find(|round| {
+                    round.area.floor > level.area.floor + ON_THE_BOTTOM
+                        && round.cut.nothing_to_cut.is_none()
+                        && round.cut.depth.is_some_and(|d| d >= depth - SAME_CUT)
+                        && round.cut.start <= level.cut.start + SAME_CUT
+                        && overlap(&round.area.region(), &level.area.region())
+                })?;
+                let deep = |level: &ClearedLevel| thickness - level.area.floor;
+                let called = match names.called(shape, &round.area.key) {
+                    Some(called) => called.to_string(),
+                    None => names.with_its_depth(shape, &round.area.key, deep(round)),
+                };
+                Some(nothing_left(&names.with_its_depth(shape, &level.area.key, deep(level)), &called, round.cut.depth?))
+            })
+            .collect();
+        for (level, taken) in out.iter_mut().zip(taken) {
+            if taken.is_some() {
+                level.by_typing = true;
+                level.cut.nothing_to_cut = taken;
+            }
         }
     }
     Ok(out)
 }
 
+/// Two shapes that share less than this, mm², lie beside each other: what the
+/// rounding of two outlines that run along each other leaves.
+const OVERLAP: f64 = 0.01;
+
+/// Whether two shapes share more than the rounding of their outlines.
+fn overlap(a: &Region, b: &Region) -> bool {
+    let extent = |r: &Region| {
+        r.outer.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| {
+            [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]
+        })
+    };
+    let (p, q) = (extent(a), extent(b));
+    p[0] < q[2]
+        && q[0] < p[2]
+        && p[1] < q[3]
+        && q[1] < p[3]
+        && intersection(a, std::slice::from_ref(b)).iter().map(Region::area).sum::<f64>() > OVERLAP
+}
+
+/// Whether a cut typed to start at its end, or below it, cuts nothing: the
+/// end typed, or `own`, the part's.
+fn ends_where_it_starts(typed: LevelEnds, own: f64) -> bool {
+    typed.start.is_some_and(|start| typed.depth.unwrap_or(own) <= start)
+}
+
+/// What a pocket tied to the model clears of a part's outline, shape
+/// `shape`, each area from where to where it is cut ([`cleared_levels`]).
+/// Those with nothing to cut are left out. Fails where an area begins above
+/// the stock's surface.
+pub fn outline_areas(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    outline: &Feature,
+    leave: f64,
+) -> Result<Vec<AreaCut>, String> {
+    Ok(cleared_levels(project, step, shape, outline, leave)?
+        .into_iter()
+        .filter(|level| level.cut.nothing_to_cut.is_none())
+        .filter_map(|ClearedLevel { area, cut, .. }| {
+            let placed = match project.design.as_ref() {
+                Some(design) => design.placed_area(area),
+                None => area.clone(),
+            };
+            Some(AreaCut {
+                key: area.key.clone(),
+                region: placed.region(),
+                start: cut.start,
+                depth: cut.depth?,
+                open: area.open,
+            })
+        })
+        .collect())
+}
+
 /// A pocket on a part's outline: from where its shallowest area starts to
-/// where its deepest ends. See [`outline_areas`].
+/// where its deepest ends, and how each of its levels is cut. See
+/// [`cleared_levels`].
 fn outline_pocket(
     project: &Project,
     step: &Step,
@@ -848,47 +1326,75 @@ fn outline_pocket(
     feature: &Feature,
     leave: f64,
 ) -> Result<ShapeCut, String> {
-    let areas = outline_areas(project, step, shape, feature, leave)?;
-    let start = areas.iter().map(|a| a.start).fold(f64::INFINITY, f64::min);
-    let depth = areas.iter().map(|a| a.depth).fold(f64::NEG_INFINITY, f64::max);
+    let cleared = cleared_levels(project, step, shape, feature, leave)?;
+    let letters = level_letters(project, feature);
+    let cut: Vec<(f64, f64)> = cleared
+        .iter()
+        .filter(|level| level.cut.nothing_to_cut.is_none())
+        .filter_map(|level| Some((level.cut.start, level.cut.depth?)))
+        .collect();
+    let start = cut.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
+    let depth = cut.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);
     let picked = step.from_model.as_ref().and_then(|tie| tie.levels_of(shape)).is_some();
     let nothing_to_cut = if feature.areas.is_empty() {
         Some(format!(
             "Shape {shape}, the part's outline, has no flat floor above the part's bottom to clear down to."
         ))
-    } else if picked && picked_areas(step, shape, feature).is_empty() {
+    } else if picked && cleared.is_empty() {
         Some(lost_levels_said(shape, lost_levels(step, shape, feature).len()))
-    } else if picked && areas.is_empty() && leave > 0.0 {
+    } else if !cut.is_empty() {
+        None
+    } else if let (true, [level]) = (picked || cleared.iter().any(|level| level.by_typing), cleared.as_slice()) {
+        // One level alone says why itself.
+        level.cut.nothing_to_cut.clone()
+    } else if cleared.iter().any(|level| level.by_typing) {
+        Some(format!(
+            "Shape {shape}, the part's outline, has nothing to cut: none of the levels cleared on it ends below where it starts, as typed."
+        ))
+    } else if picked && leave > 0.0 {
         Some(format!(
             "Leaving {} mm above the floors leaves nothing of the levels picked on shape {shape}, the part's outline, to cut.",
             millimetres(leave)
         ))
-    } else if picked && areas.is_empty() {
+    } else if picked {
         Some(format!(
             "The levels picked on shape {shape}, the part's outline, have nothing to cut: no floor of them lies below its top."
         ))
-    } else if areas.is_empty() && leave > 0.0 {
+    } else if leave > 0.0 {
         Some(format!(
             "Leaving {} mm above the floors leaves nothing of shape {shape}, the part's outline, to cut.",
             millimetres(leave)
         ))
-    } else if areas.is_empty() {
+    } else {
         Some(format!(
             "Shape {shape}, the part's outline, has nothing to cut: no floor of the part lies below its top."
         ))
-    } else {
-        None
     };
     Ok(ShapeCut {
         shape,
-        start: if areas.is_empty() { 0.0 } else { start },
-        depth: Some(if areas.is_empty() { 0.0 } else { depth }),
-        through: false,
+        start: if cut.is_empty() { 0.0 } else { start },
+        depth: Some(if cut.is_empty() { 0.0 } else { depth }),
+        through: cleared.iter().any(|level| level.cut.nothing_to_cut.is_none() && level.cut.through),
         side: Some(Side::Inside),
         width: None,
         nothing_to_cut,
         part: None,
         width_from: None,
+        // An area without a key cannot be told from the others.
+        levels: cleared
+            .into_iter()
+            .filter(|level| !level.area.key.is_empty())
+            .map(|level| LevelCut {
+                key: level.area.key.clone(),
+                letter: letters.iter().find(|(key, _)| *key == level.area.key).map(|(_, letter)| letter.clone()).unwrap_or_default(),
+                start: level.cut.start,
+                depth: level.cut.depth.unwrap_or(0.0),
+                through: level.cut.through && level.cut.nothing_to_cut.is_none(),
+                nothing_to_cut: level.cut.nothing_to_cut,
+                part: level.cut.part,
+                by_typing: level.by_typing,
+            })
+            .collect(),
     })
 }
 
@@ -948,6 +1454,7 @@ fn down_to_the_part(
         nothing_to_cut,
         part: None,
         width_from: None,
+        levels: Vec::new(),
     }
 }
 
@@ -1005,7 +1512,7 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
     let ids: Vec<u32> = cuts
         .iter()
         // A shape with a depth typed is cut to it, and none is left on it.
-        .filter(|cut| cut.nothing_to_cut.is_none() && cut.part.is_none())
+        .filter(|cut| cut.nothing_to_cut.is_none() && tied.depth_of(cut.shape).is_none())
         .filter(|cut| {
             let feature = regions
                 .iter()
@@ -1057,50 +1564,63 @@ pub fn cut_short(step: &Step, cuts: &[ShapeCut]) -> Option<String> {
     ))
 }
 
-/// A model's shape cut by a step tied to the model: from its top to its
-/// floor, less what is left above the floor, or to `typed`, a depth typed
-/// for it, with nothing left above it. It starts `above` higher than its
-/// top, by the material that may be left above the floor its top is on, and
-/// does so whatever depth is typed. A pocket on the part's outline clears
-/// the areas it keeps: see [`outline_areas`].
+/// A model's shape cut by a step tied to the model, `named` so where
+/// something is said of it: from its top to its floor, less what is left above
+/// the floor. It starts `above` higher than its top, by the material that may
+/// be left above the floor its top is on. A start typed for it is where it
+/// starts whatever lies above, and a depth typed where it ends, with nothing
+/// left above it; a depth typed alone moves its start by nothing. A pocket on
+/// the part's outline clears the areas it keeps: see [`outline_areas`].
+#[allow(clippy::too_many_arguments)]
 fn to_the_model(
     project: &Project,
     step: &Step,
+    named: &str,
     shape: u32,
     feature: &Feature,
     leave: f64,
     above: f64,
-    typed: Option<f64>,
+    typed: LevelEnds,
 ) -> Result<ShapeCut, String> {
-    let own = part_cut(project, step, shape, feature, leave, above)?;
-    let Some(typed) = typed else {
+    let own = part_cut(project, step, named, shape, feature, leave, above)?;
+    if typed.is_empty() {
         return Ok(own);
-    };
+    }
     let thickness = project.base.thickness;
     let part = Some(PartCut {
+        start: own.start,
         depth: own.depth,
         through: own.through,
         nothing: own.nothing_to_cut.is_some(),
     });
     // A shape that begins at the stock's bottom has nothing to cut, however
     // deep it is typed; it says the depth typed, which its row shows.
-    if own.start >= thickness - ON_THE_BOTTOM {
+    if typed.start.is_none() && own.start >= thickness - ON_THE_BOTTOM {
         return Ok(ShapeCut {
-            depth: Some(typed),
+            depth: typed.depth,
             part,
             ..own
         });
     }
-    let nothing_to_cut = (typed <= own.start).then(|| {
-        format!(
-            "Shape {shape} has nothing to cut: the depth typed, {} mm, is not below where its cut starts, {} mm.",
-            millimetres(typed),
-            millimetres(own.start)
-        )
+    let start = typed.start.unwrap_or(own.start);
+    let (depth, through) = match typed.depth {
+        Some(depth) => (Some(depth), depth >= thickness - ON_THE_BOTTOM),
+        None if feature.floor <= ON_THE_BOTTOM => (None, true),
+        None => (own.depth, false),
+    };
+    let end = depth.unwrap_or(thickness);
+    let nothing_to_cut = (end <= start).then(|| {
+        let (named, start, end) = (capital(named), millimetres(start), millimetres(end));
+        match (typed.start, typed.depth) {
+            (None, _) => format!("{named} has nothing to cut: the depth typed, {end} mm, is not below where its cut starts, {start} mm."),
+            (_, None) => format!("{named} has nothing to cut: the start typed, {start} mm, is not above where its cut ends, {end} mm."),
+            _ => format!("{named} has nothing to cut: the start typed, {start} mm, is not above the depth typed, {end} mm."),
+        }
     });
     Ok(ShapeCut {
-        depth: Some(typed),
-        through: nothing_to_cut.is_none() && typed >= thickness - ON_THE_BOTTOM,
+        start,
+        depth,
+        through: nothing_to_cut.is_none() && through,
         nothing_to_cut,
         part,
         ..own
@@ -1204,6 +1724,7 @@ pub fn cut_kinds_for_screens() -> serde_json::Value {
 fn part_cut(
     project: &Project,
     step: &Step,
+    named: &str,
     shape: u32,
     feature: &Feature,
     leave: f64,
@@ -1259,7 +1780,8 @@ fn part_cut(
     let top = feature.top.unwrap_or(thickness);
     if top > thickness + ON_THE_BOTTOM {
         return Err(format!(
-            "Shape {shape} begins {} mm up, above the surface of the stock, which is {} mm thick.",
+            "{} begins {} mm up, above the surface of the stock, which is {} mm thick.",
+            capital(named),
             millimetres(top),
             millimetres(thickness)
         ));
@@ -1290,13 +1812,14 @@ fn part_cut(
         nothing_to_cut: Some(why),
         part: None,
         width_from: None,
+        levels: Vec::new(),
     };
     if feature.floor <= ON_THE_BOTTOM {
         // A cut right through has to begin above the stock's bottom.
         if top <= ON_THE_BOTTOM {
             return Ok(nothing(
                 Some(thickness),
-                format!("Shape {shape} has nothing to cut: it begins at the stock's bottom."),
+                format!("{} has nothing to cut: it begins at the stock's bottom.", capital(named)),
             ));
         }
         return Ok(ShapeCut {
@@ -1309,6 +1832,7 @@ fn part_cut(
             nothing_to_cut: None,
             part: None,
             width_from: None,
+            levels: Vec::new(),
         });
     }
     // A drill goes down to the point of a hole that ends in one.
@@ -1331,12 +1855,12 @@ fn part_cut(
             Some(depth),
             if leave > 0.0 && thickness - floor > begins {
                 format!(
-                    "Leaving {} mm above the floor leaves nothing of shape {shape} to cut: it is {} mm from its top to its floor.",
+                    "Leaving {} mm above the floor leaves nothing of {named} to cut: it is {} mm from its top to its floor.",
                     millimetres(leave),
                     millimetres(thickness - floor - begins)
                 )
             } else {
-                format!("Shape {shape} has nothing to cut: its floor is not below its top.")
+                format!("{} has nothing to cut: its floor is not below its top.", capital(named))
             },
         ));
     }
@@ -1350,6 +1874,7 @@ fn part_cut(
         nothing_to_cut: None,
         part: None,
         width_from: None,
+        levels: Vec::new(),
     })
 }
 
@@ -1385,6 +1910,7 @@ fn plain_edge_cut(project: &Project, step: &Step, shape: u32, start: f64, side: 
             nothing_to_cut: Some(format!("Shape {shape} has nothing to cut: it is a plain edge at the stock's bottom.")),
             part: None,
             width_from: None,
+            levels: Vec::new(),
         });
     }
     let (width, from, down) = match plain_cut(project, step) {
@@ -1438,6 +1964,7 @@ fn plain_edge_cut(project: &Project, step: &Step, shape: u32, start: f64, side: 
         nothing_to_cut: None,
         part: None,
         width_from: Some(from),
+        levels: Vec::new(),
     })
 }
 
@@ -1465,65 +1992,212 @@ pub fn widest_typed(project: &Project, step: &Step, cut: &ShapeCut) -> Option<f6
     Some(widest_bevel(project.base.thickness, cut.start, angle, longest))
 }
 
-/// How much higher than its top a model's shape is to start: the most material
-/// that may be left above the floor its top is on, by this step or by any
-/// other step tied to the model that holds a shape of the same part with
-/// that floor, whichever cuts it. A cut begun too high only cuts air; one
-/// begun below material that is there by less than the plunge clearance would
-/// be fed straight down into it. None for a shape with no top of its own,
-/// which begins at the stock's surface. A chamfer leaves nothing above a
-/// floor, and is no such step.
-///
-/// A chamfer's own edge is not raised: its bevel is shaped from the edge's
-/// own top, where the model has it, and would be cut that much too high.
-/// What is left above it, if anything, its bit's flank takes on the way.
-fn left_above(project: &Project, step: &Step, feature: &Feature) -> f64 {
-    if matches!(step.task, Task::Chamfer { .. }) {
-        return 0.0;
+/// Where the wood over a cut that lies over `lies` of part `model` begins:
+/// the floor, as really cut, of the deepest of the levels it lies in that is
+/// `gone`, cleared before it. The floor's height, and how much higher than it
+/// the cut is to start ([`lifted`]). `areas` are the levels of the part's
+/// outlines, `top` the height of the one right round the cut, or of what else
+/// its top is on. A level cleared as deep as the cut's `end`, or deeper, is
+/// passed over for one that is not, and with none but such ones the cut starts
+/// where the part has that level's floor: that nothing is left of it is said
+/// where it is found out. None where none is gone: the wood then stands from
+/// the stock's surface.
+#[allow(clippy::too_many_arguments)]
+fn floor_round(
+    project: &Project,
+    step: &Step,
+    model: u32,
+    areas: &[FlatArea],
+    top: f64,
+    lies: &Region,
+    end: f64,
+    gone: &dyn Fn(f64) -> bool,
+) -> Option<(f64, f64)> {
+    let mut floors: Vec<f64> = vec![top];
+    for area in areas.iter().filter(|a| a.floor > top + ON_THE_BOTTOM) {
+        if !floors.iter().any(|f| (f - area.floor).abs() <= ON_THE_BOTTOM) && overlap(&area.region(), lies) {
+            floors.push(area.floor);
+        }
     }
-    left_on_the_floor_under(project, step, feature)
+    let thickness = project.base.thickness;
+    let cleared: Vec<(f64, f64)> =
+        floors.into_iter().filter(|floor| gone(*floor)).map(|floor| (floor, lifted(project, step, model, floor, lies))).collect();
+    let lowest = |a: &(f64, f64), b: &(f64, f64)| (a.0 + a.1).total_cmp(&(b.0 + b.1));
+    let left = cleared.iter().copied().filter(|(floor, above)| ends_below(thickness - floor - above, end, thickness));
+    left.min_by(lowest)
+        .or_else(|| cleared.iter().copied().min_by(lowest).map(|(floor, above)| (floor, above.max(0.0))))
 }
 
-/// The most material that tied steps may leave on the floor a model's shape's
-/// top is on: this step's own `leave`, but for a chamfer's, which leaves
-/// nothing, and that of every other step tied to the model that holds a
-/// shape of the same part with that floor. 0 for a shape with no top of its
-/// own. A chamfer, whose bevel is not raised by it, comes down to its edge
-/// from that much higher.
-pub(crate) fn left_on_the_floor_under(project: &Project, step: &Step, feature: &Feature) -> f64 {
-    let Some(top) = feature.top else {
-        return 0.0;
+/// Whether a cut that starts at `start` and ends at `end` has something to
+/// cut in a stock `thickness` thick.
+fn ends_below(start: f64, end: f64, thickness: f64) -> bool {
+    start < end.min(thickness) - SAME_CUT
+}
+
+/// How much higher than the floor at height `floor` of part `model` a cut
+/// that starts on it, over `lies`, is to start: the most material that may be
+/// left above that floor, by this step or by any other step tied to the model
+/// that holds a shape of the same part with that floor, whichever cuts it
+/// ([`left_on_the_floor`]). A cut begun too high only cuts air; one begun
+/// below material that is there by less than the plunge clearance would be fed
+/// straight down into it. Less than 0, where nothing is left and this step or
+/// one before it is typed to cut that floor deeper than the part has it.
+fn lifted(project: &Project, step: &Step, model: u32, floor: f64, lies: &Region) -> f64 {
+    let left = left_on_the_floor(project, step, model, floor, lies);
+    if left > 0.0 {
+        return left;
+    }
+    let deeper = cleared_before(project, step)
+        .chain(Some(step))
+        .map(|s| -typed_short_of_the_floor(project, s, model, floor, lies, true))
+        .fold(0.0, f64::max);
+    -deeper
+}
+
+/// A model's shape with an id of its own as step `step` cuts it, `typed` so:
+/// its top where the wood over it really begins, and how much higher than
+/// that it starts. Its own top, where what is right round it is cleared by
+/// this step or by one before it; where that is not and a level further out
+/// is, that one's floor ([`floor_round`]). Where none is, its own top still:
+/// the wood over it is then to be gone otherwise, faced off or cleared by a
+/// drawn step or by hand, which its file says, and the list where it is not.
+///
+/// An edge of a chamfer is not raised: its bevel is shaped from the edge's
+/// own top, where the model has it, and would be cut that much too high.
+/// What is left above it, if anything, its bit's flank takes on the way.
+fn from_where_it_begins(project: &Project, step: &Step, region: &DesignRegion, feature: &Feature, typed: LevelEnds) -> (Feature, f64) {
+    let Some(top) = feature.top.filter(|_| !matches!(step.task, Task::Chamfer { .. })) else {
+        return (feature.clone(), 0.0);
     };
-    // A pocket that clears down to the part keeps its `leave` and does not
-    // use it.
-    let leaves = |s: &Step| -> Option<f64> {
-        let tie = s.from_model.as_ref()?;
-        (s.task.can_take_heights_from_the_model() && !matches!(s.task, Task::Chamfer { .. }) && tie.to_model.is_none())
-            .then_some(tie.leave)
+    let lies = region.to_region();
+    let model = feature.model;
+    let areas: Vec<FlatArea> = project
+        .design
+        .iter()
+        .flat_map(|d| &d.regions)
+        .filter_map(|r| r.feature.as_ref())
+        .filter(|f| f.model == model && f.kind == FeatureKind::Outline && !f.lost)
+        .flat_map(|f| f.areas.iter().cloned())
+        .collect();
+    let gone = |floor: f64| {
+        (leaves_by_its_ends(step) && holds_the_floor(project, step, model, floor, Some(&lies)))
+            || material_above_gone(project, step, model, floor, &lies)
     };
-    let others = project
+    let end = typed.depth.unwrap_or(project.base.thickness - feature.floor);
+    let (top, above) = floor_round(project, step, model, &areas, top, &lies, end, &gone)
+        .unwrap_or_else(|| (top, left_on_the_floor(project, step, model, top, &lies)));
+    (Feature { top: Some(top), ..feature.clone() }, above)
+}
+
+/// [`left_on_the_floor`] of shape `shape` of the drawing; 0 for one
+/// that is no shape of a part.
+pub(crate) fn left_under_shape(project: &Project, step: &Step, shape: u32) -> f64 {
+    let region = project.design.iter().flat_map(|d| &d.regions).find(|r| r.id == shape);
+    region.map_or(0.0, |r| {
+        let Some((feature, top)) = r.feature.as_ref().and_then(|f| Some((f, f.top?))) else {
+            return 0.0;
+        };
+        left_on_the_floor(project, step, feature.model, top, &r.to_region())
+    })
+}
+
+/// The most material that tied steps may leave on the floor at height `top`
+/// of part `model` where `lies` is. By an end typed short of that floor, for
+/// a shape or a level it is the floor of and that lies there, in this step or
+/// any other tied to the model that is not left out of the files: what the end
+/// is short by. And by a step's `leave`, where it still has one: this step's
+/// own, and that of every other step tied to the model that holds a shape of
+/// the same part with that floor, left out or not, as version 18 had it, so
+/// that its files are cut as they were ([`leave_as_typed_ends`]). A chamfer leaves nothing, nor does a pocket that clears down to
+/// the part by either, which it keeps and does not use. A chamfer, whose
+/// bevel is not raised by it, comes down to its edge from that much higher.
+fn left_on_the_floor(project: &Project, step: &Step, model: u32, top: f64, lies: &Region) -> f64 {
+    let leaves = |s: &&Step| leaves_by_its_ends(s);
+    let by_leave = project
         .steps
         .iter()
-        .filter(|s| s.id != step.id && holds_the_floor(project, s, feature.model, top))
-        .filter_map(leaves);
-    leaves(step)
-        .into_iter()
-        .chain(others)
-        .fold(0.0, f64::max)
+        .filter(|s| s.id != step.id)
+        .filter(leaves)
+        .filter(|s| s.from_model.as_ref().is_some_and(|tie| tie.leave > 0.0) && holds_the_floor(project, s, model, top, None))
+        .chain(Some(step).filter(leaves))
+        .filter_map(|s| Some(s.from_model.as_ref()?.leave));
+    let typed_short = project
+        .steps
+        .iter()
+        .filter(leaves)
+        // One left out of the files cuts nothing, and leaves nothing.
+        .filter(|s| !s.suppressed || s.id == step.id)
+        .map(|s| typed_short_of_the_floor(project, s, model, top, lies, false));
+    by_leave.chain(typed_short).fold(0.0, f64::max)
+}
+
+/// Whether a step leaves material on the part's floors by where its cuts
+/// end: one tied to the model that cuts to them, and no chamfer.
+fn leaves_by_its_ends(s: &Step) -> bool {
+    s.task.can_take_heights_from_the_model()
+        && !matches!(s.task, Task::Chamfer { .. })
+        && s.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
+}
+
+/// How far short of the floor at height `floor` of part `model` step `s` is
+/// typed to end where `lies` is: the most of its shapes and of the levels it
+/// clears that have that floor and lie there. 0 where none is short of it by
+/// more than the rounding to a thousandth. With `past`, how far past it, less
+/// than 0, of those that are cut at all.
+fn typed_short_of_the_floor(project: &Project, s: &Step, model: u32, floor: f64, lies: &Region, past: bool) -> f64 {
+    let Some(tie) = s.from_model.as_ref().filter(|tie| !(tie.depths.is_empty() && tie.level_cuts.is_empty())) else {
+        return 0.0;
+    };
+    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    let deep = project.base.thickness - floor;
+    let on = |at: f64| (at - floor).abs() <= ON_THE_BOTTOM;
+    let way = if past { -1.0 } else { 1.0 };
+    let counts = |ends: LevelEnds| !past || !ends_where_it_starts(ends, deep);
+    let mut most = 0.0;
+    let mut take = |short: f64, region: &dyn Fn() -> Region| {
+        let far = short * way;
+        if far > SAME_CUT && far > most && overlap(&region(), lies) {
+            most = far;
+        }
+    };
+    for id in &s.region_ids {
+        let Some(region) = regions.iter().find(|r| r.id == *id) else { continue };
+        let Some(f) = region.feature.as_ref().filter(|f| f.model == model) else { continue };
+        if matches!(s.task, Task::Pocket { .. }) && f.kind == FeatureKind::Outline {
+            for area in picked_areas(s, *id, f).into_iter().filter(|a| on(a.floor)) {
+                let ends = tie.level_ends(*id, &area.key);
+                if let Some(depth) = ends.depth.filter(|_| counts(ends)) {
+                    take(deep - depth, &|| area.region());
+                }
+            }
+        } else if let Some(depth) = tie.depth_of(*id).filter(|depth| on(f.floor) && counts(LevelEnds { start: tie.start_of(*id), depth: Some(*depth) })) {
+            // Of a pointed hole drilled, the point is typed, and its floor is
+            // where its full width ends.
+            let point = match (&s.task, f.hole.and_then(|hole| hole.tip.filter(|_| hole.end == HoleEnd::Point))) {
+                (Task::Drill { .. }, Some(tip)) => f.floor - tip,
+                _ => 0.0,
+            };
+            take(deep - (depth - point), &|| region.to_region());
+        }
+    }
+    most * way
 }
 
 /// Whether step `s` holds a shape of part `model` whose floor is at height
-/// `floor`: a pocket on the outline holds the floors of the areas it keeps,
-/// of the levels it picked alone where it picked some. A pocket that clears
-/// down to the part, its levels not used, holds the floors of all the areas
-/// its outlines keep that it clears down to: with no material left on the
-/// part, below its start and no deeper than it reaches
-/// ([`reached_down_to_the_part`]). Not its part's bottom, which it never goes
-/// down to.
-fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool {
+/// `floor`, and, where `over` is given, that lies there and is not typed to
+/// start no higher than it ends, which clears nothing of it: a pocket on the
+/// outline holds the floors of the areas it keeps, of the levels it picked
+/// alone where it picked some. A pocket that clears down to the part, its
+/// levels not used, holds the floors of all the areas its outlines keep that
+/// it clears down to: with no material left on the part, below its start and
+/// no deeper than it reaches ([`reached_down_to_the_part`]). Not its part's
+/// bottom, which it never goes down to.
+fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64, over: Option<&Region>) -> bool {
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let pocket = matches!(s.task, Task::Pocket { .. });
-    if let (true, Some(to_model)) = (pocket, s.from_model.as_ref().and_then(|tie| tie.to_model.as_ref())) {
+    let tie = s.from_model.as_ref();
+    let there = |region: &dyn Fn() -> Region| over.is_none_or(|lies| overlap(&region(), lies));
+    if let (true, Some(to_model)) = (pocket, tie.and_then(|tie| tie.to_model.as_ref())) {
         // Its levels begin a hundredth below the start, as the levels have
         // it, and end where it reaches.
         let depth = project.base.thickness - floor;
@@ -1538,32 +2212,42 @@ fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64) -> bool 
                     .is_some_and(|f| {
                         f.model == model
                             && f.kind == FeatureKind::Outline
-                            && f.areas.iter().any(|a| (a.floor - floor).abs() <= ON_THE_BOTTOM)
+                            && f.areas.iter().any(|a| (a.floor - floor).abs() <= ON_THE_BOTTOM && there(&|| a.region()))
                             && depth <= reached_down_to_the_part(project, s, f, to_model) + ON_THE_BOTTOM
                     })
             });
     }
     let on = |at: f64| (at - floor).abs() <= ON_THE_BOTTOM;
+    let deep = project.base.thickness - floor;
+    let clears = |typed: LevelEnds| over.is_none() || !ends_where_it_starts(typed, deep);
+    let ends_of = |id: u32| tie.map_or_else(LevelEnds::default, |tie| LevelEnds { start: tie.start_of(id), depth: tie.depth_of(id) });
+    let level_ends = |id: u32, key: &str| tie.map_or_else(LevelEnds::default, |tie| tie.level_ends(id, key));
     s.region_ids.iter().any(|id| {
-        regions
-            .iter()
-            .find(|r| r.id == *id)
-            .and_then(|r| r.feature.as_ref())
-            .is_some_and(|f| {
+        regions.iter().find(|r| r.id == *id).is_some_and(|r| {
+            r.feature.as_ref().is_some_and(|f| {
                 f.model == model
-                    && (on(f.floor)
+                    && ((on(f.floor) && clears(ends_of(*id)) && there(&|| r.to_region()))
                         || (pocket
                             && f.kind == FeatureKind::Outline
-                            && picked_areas(s, *id, f).iter().any(|a| on(a.floor))))
+                            && picked_areas(s, *id, f)
+                                .iter()
+                                .any(|a| on(a.floor) && clears(level_ends(*id, &a.key)) && there(&|| a.region()))))
             })
+        })
     })
 }
 
 /// Whether the material of part `model` above the floor at height `floor` is
-/// gone before `step` runs: a step before it in the list, tied to the model,
-/// left in the files and clearing floors, holds that floor
+/// gone over `lies` before `step` runs: a step before it in the list, tied to
+/// the model, left in the files and clearing floors, holds that floor there
 /// ([`holds_the_floor`]).
-fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64) -> bool {
+fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64, lies: &Region) -> bool {
+    cleared_before(project, step).any(|s| holds_the_floor(project, s, model, floor, Some(lies)))
+}
+
+/// The steps before `step` in the list that clear a part's floors: tied to
+/// the model, left in the files, and no chamfer.
+fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Item = &'a Step> {
     project
         .steps
         .iter()
@@ -1574,7 +2258,167 @@ fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64) -
                 && s.task.can_take_heights_from_the_model()
                 && !matches!(s.task, Task::Chamfer { .. })
         })
-        .any(|s| holds_the_floor(project, s, model, floor))
+}
+
+/// What a step tied to the model cuts that its own numbers and the steps
+/// before it do not say, as a text: from where to where, which an end typed in
+/// a step after it may move ([`left_on_the_floor`]). What is kept of a
+/// step is kept by it too. Empty for a step that is not tied.
+pub(crate) fn hangs_on(project: &Project, step: &Step) -> String {
+    if step.from_model.is_none() || !step.task.can_take_heights_from_the_model() {
+        return String::new();
+    }
+    let left: Vec<f64> = step.region_ids.iter().map(|id| left_under_shape(project, step, *id)).collect();
+    format!("{:?} {left:?}", shape_cuts(project, step))
+}
+
+/// What each step tied to the model that leaves material above the floors
+/// holds in place of its `leave`, with the steps' places in the list: each
+/// shape and each level it cuts to a floor, with no end typed, is given the
+/// part's end less what was left, to the thousandth of a mm; of a hole
+/// drilled to its point, the point's. So every step cuts as it did.
+///
+/// - What is cut right through or down to the part's own bottom had none
+///   left, and is given none. A chamfer, and a pocket that clears down to the
+///   part, left none: theirs goes.
+/// - A shape of which that left nothing is typed to start where it ends, and
+///   has nothing to cut still.
+/// - Where a shape started higher for what some step left on a floor, and
+///   would not now (the step's own `leave` raised every shape of it, also
+///   over floors no step left anything on), the start it had is typed for it.
+/// - A pocket on an outline with areas without keys, from before version 10,
+///   keeps its `leave`: their ends cannot be kept by level.
+pub(crate) fn leave_as_typed_ends(project: &Project) -> Vec<(usize, FromModel)> {
+    let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
+    let shapes = |step: &Step| -> Vec<(u32, &DesignRegion, &Feature)> {
+        let mut ids: Vec<u32> = Vec::new();
+        step.region_ids
+            .iter()
+            .filter(|id| !ids.contains(id) && { ids.push(**id); true })
+            .filter_map(|id| {
+                let region = regions.iter().find(|r| r.id == *id)?;
+                Some((*id, region, region.feature.as_ref()?))
+            })
+            .collect()
+    };
+    let of_levels = |step: &Step, feature: &Feature| matches!(step.task, Task::Pocket { .. }) && feature.kind == FeatureKind::Outline;
+    let mut turned = project.clone();
+    for (step, after) in project.steps.iter().zip(&mut turned.steps) {
+        let (Some(tie), Some(new)) = (&step.from_model, &mut after.from_model) else { continue };
+        if tie.leave <= 0.0 {
+            continue;
+        }
+        if leaves_by_its_ends(step) {
+            let its = shapes(step);
+            let keyless = |(id, _, f): &(u32, &DesignRegion, &Feature)| {
+                of_levels(step, f) && picked_areas(step, *id, f).iter().any(|a| a.key.is_empty())
+            };
+            if its.iter().any(keyless) {
+                continue;
+            }
+            for (id, region, feature) in its {
+                if of_levels(step, feature) {
+                    for level in cleared_levels(project, step, id, feature, tie.leave).unwrap_or_default() {
+                        let typed = tie.level_ends(id, &level.area.key);
+                        if typed.depth.is_some() {
+                            continue;
+                        }
+                        if let Some(ends) = end_less(project, step, id, &level.feature, tie.leave, level.above) {
+                            let start = typed.start.or(ends.start);
+                            new.level_cuts.entry(id).or_default().insert(level.area.key.clone(), LevelEnds { start, ..ends });
+                        }
+                    }
+                } else if tie.depth_of(id).is_none() {
+                    let typed = LevelEnds { start: tie.start_of(id), depth: None };
+                    let (feature, above) = &from_where_it_begins(project, step, region, feature, typed);
+                    let Some(ends) = end_less(project, step, id, feature, tie.leave, *above) else { continue };
+                    new.depths.extend(ends.depth.map(|depth| (id, depth)));
+                    if let (Some(start), None) = (ends.start, tie.start_of(id)) {
+                        new.starts.insert(id, start);
+                    }
+                }
+            }
+        }
+        new.leave = 0.0;
+    }
+    // Where each shape and level that has something to cut starts.
+    let starts = |project: &Project, step: &Step| -> Vec<(u32, Option<String>, f64)> {
+        let Some(tie) = step.from_model.as_ref().filter(|_| leaves_by_its_ends(step)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (id, region, feature) in shapes(step) {
+            if of_levels(step, feature) {
+                for level in cleared_levels(project, step, id, feature, tie.leave).unwrap_or_default() {
+                    if level.cut.nothing_to_cut.is_none() && !level.area.key.is_empty() {
+                        out.push((id, Some(level.area.key.clone()), level.cut.start));
+                    }
+                }
+            } else {
+                let typed = LevelEnds { start: tie.start_of(id), depth: tie.depth_of(id) };
+                let (feature, above) = &from_where_it_begins(project, step, region, feature, typed);
+                if let Ok(cut) = to_the_model(project, step, "", id, feature, tie.leave, *above, typed) {
+                    if cut.nothing_to_cut.is_none() {
+                        out.push((id, None, cut.start));
+                    }
+                }
+            }
+        }
+        out
+    };
+    let moved: Vec<Vec<(u32, Option<String>, f64)>> = project
+        .steps
+        .iter()
+        .zip(&turned.steps)
+        .map(|(before, after)| {
+            let now = starts(&turned, after);
+            let same = |was: &(u32, Option<String>, f64)| {
+                now.iter().any(|n| (n.0, &n.1) == (was.0, &was.1) && (n.2 - was.2).abs() <= SAME_CUT)
+            };
+            starts(project, before).into_iter().filter(|was| !same(was)).collect()
+        })
+        .collect();
+    for (step, moved) in turned.steps.iter_mut().zip(moved) {
+        let Some(tie) = step.from_model.as_mut() else { continue };
+        for (id, key, start) in moved {
+            let start = FromModel::to_thousandths(start);
+            match key {
+                Some(key) => tie.level_cuts.entry(id).or_default().entry(key).or_default().start = Some(start),
+                None => {
+                    tie.starts.insert(id, start);
+                }
+            }
+        }
+    }
+    turned
+        .steps
+        .into_iter()
+        .zip(&project.steps)
+        .enumerate()
+        .filter(|(_, (after, before))| after.from_model != before.from_model)
+        .filter_map(|(index, (after, _))| Some((index, after.from_model?)))
+        .collect()
+}
+
+/// Where a shape or a level ends with `leave` left above its floor, as an end
+/// typed, with a start typed as well where that leaves nothing of it: see
+/// [`leave_as_typed_ends`]. None where none is left on it, and where the step
+/// does not cut it or the part itself has nothing of it to cut.
+fn end_less(project: &Project, step: &Step, shape: u32, feature: &Feature, leave: f64, above: f64) -> Option<LevelEnds> {
+    if on_its_bottom(project, feature) {
+        return None;
+    }
+    let cut = part_cut(project, step, "", shape, feature, leave, above).ok().filter(|cut| !cut.through)?;
+    let own = cut.depth?;
+    let depth = FromModel::to_thousandths(own).max(0.001);
+    if cut.nothing_to_cut.is_none() {
+        return Some(LevelEnds { start: None, depth: Some(depth) });
+    }
+    let begins = feature.top.map_or(0.0, |top| (project.base.thickness - top).max(0.0));
+    (own + leave > begins).then(|| LevelEnds {
+        start: Some(FromModel::to_thousandths(begins).max(depth)),
+        depth: Some(depth),
+    })
 }
 
 /// "shape 3 is" or "shapes 3, 4 and 7 are", with the verb given for each.
@@ -1687,6 +2531,7 @@ mod tests {
             nothing_to_cut: None,
             part: None,
             width_from: None,
+            levels: Vec::new(),
         }
     }
 
@@ -2202,9 +3047,10 @@ mod tests {
         // The way through starts on the floor at 3, 15 deep, which the
         // pocket on the whole outline leaves 0.5 on.
         assert_eq!(cuts(&p, "m-drill")[0].start, 14.5);
-        // Picking the top level alone, at 6, it leaves nothing at 3.
+        // Picking the top level alone, at 6, it leaves nothing at 3, and the
+        // way through starts on what it leaves at 6, 12 deep, and no deeper.
         step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().levels = [(13, vec!["area@20.00,0.00,-4.00".into()])].into();
-        assert_eq!(cuts(&p, "m-drill")[0].start, 15.0);
+        assert_eq!(cuts(&p, "m-drill")[0].start, 11.5);
         // Picking the pocket's level, it does.
         step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().levels = [(13, vec!["area@15.00,0.00,-7.00".into()])].into();
         assert_eq!(cuts(&p, "m-drill")[0].start, 14.5);
@@ -2494,7 +3340,7 @@ mod tests {
     fn since(p: &Project, built: &[(u32, [f64; 2])]) -> Option<String> {
         let mut p = p.clone();
         step_mut(&mut p, "m-pocket").from_model.as_mut().unwrap().built = built.iter().copied().collect();
-        since_built(step_of(&p, "m-pocket"), &cuts(&p, "m-pocket"), p.base.thickness)
+        since_built(&p, step_of(&p, "m-pocket"), &cuts(&p, "m-pocket"))
     }
 
     const AS_BUILT: [(u32, [f64; 2]); 3] = [(10, [0.0, 11.5]), (11, [11.5, 14.5]), (12, [14.5, 18.0])];
@@ -2556,22 +3402,22 @@ mod tests {
     /// screen.
     #[test]
     fn many_changed_shapes_are_summed_up() {
-        let mut p = sample_with_model_shapes();
-        let step = step_mut(&mut p, "m-pocket");
+        let p = sample_with_model_shapes();
+        let mut step = step_of(&p, "m-pocket").clone();
         for (n, said) in [
             (5, "Since it was last generated: shape 1 is cut 3 mm deep, was 2; shape 2 is cut 3 mm deep, was 2; shape 3 is cut 3 mm deep, was 2; shape 4 is cut 3 mm deep, was 2; shape 5 is cut 3 mm deep, was 2."),
             (11, "Since it was last generated: shape 1 is cut 3 mm deep, was 2; shape 2 is cut 3 mm deep, was 2; shape 3 is cut 3 mm deep, was 2; shape 4 is cut 3 mm deep, was 2; and 7 more."),
         ] {
             step.from_model.as_mut().unwrap().built = (1..=n).map(|k| (k, [0.0, 2.0])).collect();
             let cuts: Vec<ShapeCut> = (1..=n).map(|k| cut(k, 0.0, 3.0)).collect();
-            assert_eq!(since_built(step, &cuts, 18.0).unwrap(), said);
+            assert_eq!(since_built(&p, &step, &cuts).unwrap(), said);
         }
         // A step never tied says nothing.
         let untied = Step {
             from_model: None,
-            ..step.clone()
+            ..step
         };
-        assert_eq!(since_built(&untied, &[cut(1, 0.0, 3.0)], 18.0), None);
+        assert_eq!(since_built(&p, &untied, &[cut(1, 0.0, 3.0)]), None);
     }
 
     /// What `stepCuts` gives the page as `was`: what `built` held, where it
@@ -2649,7 +3495,7 @@ mod tests {
     }
 
     fn note(p: &Project, id: &str) -> Option<String> {
-        since_built(step_of(p, id), &cuts(p, id), p.base.thickness)
+        since_built(p, step_of(p, id), &cuts(p, id))
     }
 
     /// The stock made thicker or thinner since the step was last generated:
@@ -2701,7 +3547,9 @@ mod tests {
     /// another thickness.
     #[test]
     fn each_clause_is_true_in_a_stock_of_another_thickness() {
-        let mut step = step_of(&sample_with_model_shapes(), "m-pocket").clone();
+        let mut p = sample_with_model_shapes();
+        p.base.thickness = 20.0;
+        let mut step = step_of(&p, "m-pocket").clone();
         let through = |shape: u32, start: f64| ShapeCut {
             depth: None,
             through: true,
@@ -2711,7 +3559,7 @@ mod tests {
             let tie = step.from_model.as_mut().unwrap();
             tie.built = [(now.shape, then)].into();
             tie.built_stock = stock;
-            since_built(&step, &[now], 20.0)
+            since_built(&p, &step, &[now])
         };
         let stock = "Since it was last generated: the stock is 20 mm thick, was 18; ";
         for (now, then, said) in [
@@ -2783,9 +3631,528 @@ mod tests {
         step_mut(project, id).from_model.as_mut().unwrap()
     }
 
+    /// A project as a file of version 18 has it, read: what its steps left
+    /// above the floors is turned into ends typed.
+    fn read_from_version_18(p: &Project) -> Project {
+        let now = format!("\"formatVersion\": {}", crate::project::PROJECT_FORMAT_VERSION);
+        let text = crate::project::project_to_file_json(p);
+        assert_eq!(text.matches(&now).count(), 1);
+        crate::project::project_from_file_json(&text.replace(&now, "\"formatVersion\": 18")).unwrap()
+    }
+
+    /// From where to where each step tied to the model cuts each shape and
+    /// each level, "nothing" where there is none to cut, or why it cannot.
+    fn all_cuts(p: &Project) -> Vec<(String, Vec<[f64; 2]>)> {
+        let mut out = Vec::new();
+        for step in p.steps.iter().filter(|s| s.from_model.is_some()) {
+            match shape_cuts(p, step) {
+                Err(said) => out.push((format!("{} {said:?}", step.id), Vec::new())),
+                Ok(cuts) => {
+                    for cut in cuts {
+                        // One with no end goes to the stock's bottom.
+                        let ends = |start: f64, depth: Option<f64>| vec![[start, depth.unwrap_or(-1.0)]];
+                        let of = |name: String, nothing: bool, through: bool, at: Vec<[f64; 2]>| {
+                            if nothing { (format!("{name} nothing"), Vec::new()) } else { (format!("{name} {through}"), at) }
+                        };
+                        out.push(of(format!("{} {}", step.id, cut.shape), cut.nothing_to_cut.is_some(), cut.through, ends(cut.start, cut.depth)));
+                        for level in cut.levels {
+                            out.push(of(
+                                format!("{} {} {}", step.id, cut.shape, level.key),
+                                level.nothing_to_cut.is_some(),
+                                level.through,
+                                ends(level.start, Some(level.depth)),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// A file of version 18 whose steps left material above the floors is
+    /// cut as it was, every shape and level from where to where it was, to
+    /// the thousandth of a mm: nested shapes, levels picked, a pointed hole
+    /// drilled, contours and cuts right through, in either order, whatever
+    /// was left, also where that left nothing of a shape. If this fails,
+    /// opening an old project changes what its files cut.
+    #[test]
+    fn a_version_18_file_that_left_material_above_the_floors_is_cut_as_it_was() {
+        use crate::project::tests::{sample_with_levels, sample_with_outline_shapes};
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let leaving = |mut p: Project, leave: [f64; 2]| {
+            for (i, step) in p.steps.iter_mut().filter(|s| s.from_model.is_some()).enumerate() {
+                step.from_model.as_mut().unwrap().leave = leave[i % 2];
+            }
+            p
+        };
+        let picked = |keys: &[&str]| {
+            let mut p = sample_with_levels();
+            tie(&mut p, "m-pocket").levels = [(13, keys.iter().map(|k| k.to_string()).collect())].into();
+            p
+        };
+        // The steps the other way round.
+        let turned_round = || {
+            let mut p = sample_with_levels();
+            p.steps.reverse();
+            p
+        };
+        // With a depth typed for some, which is kept.
+        let with_depths = || {
+            let mut p = sample_with_levels();
+            tie(&mut p, "m-pocket").depths = [(12, 16.5)].into();
+            tie(&mut p, "m-drill").depths = [(14, 15.75)].into();
+            p
+        };
+        // The shapes of their own, with the outline in none of the pockets.
+        let no_outline = || {
+            let mut p = sample_with_model_shapes();
+            step_mut(&mut p, "m-drill").region_ids = vec![14, 12];
+            p
+        };
+        // The pocket in the top alone, and a drilling from its floor.
+        let inner_alone = || {
+            let mut p = sample_with_model_shapes();
+            step_mut(&mut p, "m-pocket").region_ids = vec![11];
+            step_mut(&mut p, "m-drill").region_ids = vec![12, 14];
+            p
+        };
+        let thin = || {
+            let mut p = sample_with_levels();
+            p.base.thickness = 10.0;
+            p
+        };
+        let mut files = 0;
+        for (name, made) in [
+            ("the levels", sample_with_levels()),
+            ("the top picked", picked(&[TOP])),
+            ("the pocket picked", picked(&[POCKET])),
+            ("both picked", picked(&[POCKET, TOP])),
+            ("the steps turned round", turned_round()),
+            ("depths typed", with_depths()),
+            ("shapes of their own", no_outline()),
+            ("the inner alone", inner_alone()),
+            ("a thinner stock", thin()),
+            ("levels without keys", sample_with_outline_shapes()),
+        ] {
+            for leave in [[0.5, 0.5], [0.5, 0.0], [0.0, 0.7], [1.23456, 0.4], [3.0, 3.0], [0.2, 4.0], [8.0, 1.0], [10.0, 10.0]] {
+                let before = leaving(made.clone(), leave);
+                if before.validate().is_err() {
+                    continue;
+                }
+                let after = read_from_version_18(&before);
+                let (was, is) = (all_cuts(&before), all_cuts(&after));
+                assert_eq!(was.len(), is.len(), "{name} {leave:?}");
+                for (was, is) in was.iter().zip(&is) {
+                    assert_eq!(was.0, is.0, "{name} {leave:?}");
+                    for (a, b) in was.1.iter().zip(&is.1) {
+                        assert!((0..2).all(|k| (a[k] - b[k]).abs() <= 0.001 + 1e-9), "{name} {leave:?} {}: {a:?} is {b:?}", was.0);
+                    }
+                }
+                // None of it is left in the file but where the levels have
+                // no keys to keep it by; and read again, nothing changes.
+                for step in &after.steps {
+                    let Some(tie) = &step.from_model else { continue };
+                    let keyless = name == "levels without keys" && matches!(step.task, Task::Pocket { .. }) && step.region_ids.contains(&13);
+                    if !keyless {
+                        assert_eq!(tie.leave, 0.0, "{name} {leave:?} {}", step.id);
+                    }
+                    for depth in tie.depths.values().chain(tie.starts.values()) {
+                        assert_eq!(FromModel::to_thousandths(*depth), *depth);
+                    }
+                }
+                assert_eq!(read_from_version_18(&after), after, "{name} {leave:?}");
+                files += 1;
+            }
+        }
+        assert_eq!(files, 80);
+    }
+
+    /// What each kind of step is left with once its `leave` is read: the
+    /// ends of what it cut to a floor, and nothing for what had none left. If
+    /// this fails, a step shows ends nobody typed on shapes that had none, or
+    /// keeps a number that is no longer used.
+    #[test]
+    fn what_was_left_above_the_floors_is_typed_for_what_is_cut_to_a_floor_alone() {
+        use crate::project::tests::sample_with_levels;
+        let mut p = sample_with_levels();
+        for step in p.steps.iter_mut() {
+            if let Some(tie) = &mut step.from_model {
+                tie.leave = 0.5;
+            }
+        }
+        let read = read_from_version_18(&p);
+        let of = |id: &str| step_of(&read, id).from_model.clone().unwrap();
+        // The levels by their keys, and none for the way right through.
+        let pocket = of("m-pocket");
+        assert!(pocket.depths.is_empty() && pocket.starts.is_empty(), "{pocket:?}");
+        let ends: Vec<LevelEnds> = pocket.level_cuts[&13].values().copied().collect();
+        assert_eq!(ends, [LevelEnds { start: None, depth: Some(14.5) }, LevelEnds { start: None, depth: Some(11.5) }]);
+        // The pointed hole: its point's depth, 16.6, less what was left.
+        assert_eq!(of("m-drill").depths, [(14, 16.1)].into());
+        // The contour goes right through the one part, and down to the
+        // lifted one's bottom: none was left under either.
+        assert!(of("m-contour").depths.is_empty() && of("m-contour").starts.is_empty());
+        // A chamfer left none, nor does a pocket down to the part.
+        assert_eq!(of("m-chamfer"), FromModel { leave: 0.0, ..step_of(&p, "m-chamfer").from_model.clone().unwrap() });
+        let mut down = p.clone();
+        tie(&mut down, "m-pocket").to_model = Some(crate::project::ToModel::default());
+        let down = read_from_version_18(&down);
+        let tie_down = step_of(&down, "m-pocket").from_model.as_ref().unwrap();
+        assert!(tie_down.leave == 0.0 && tie_down.level_cuts.is_empty() && tie_down.depths.is_empty(), "{tie_down:?}");
+
+        // What left nothing of a shape is typed so, and cuts nothing still.
+        let mut p = sample_with_model_shapes();
+        step_mut(&mut p, "m-pocket").region_ids = vec![11];
+        tie(&mut p, "m-pocket").leave = 4.0;
+        assert!(cuts(&p, "m-pocket")[0].nothing_to_cut.is_some());
+        let read = read_from_version_18(&p);
+        assert!(cuts(&read, "m-pocket")[0].nothing_to_cut.is_some());
+        let kept = step_of(&read, "m-pocket").from_model.as_ref().unwrap();
+        assert!(kept.starts[&11] >= kept.depths[&11], "{kept:?}");
+        // The shape over a floor only the step's own number raised it above
+        // keeps the start it had, typed.
+        let mut p = sample_with_model_shapes();
+        p.steps.retain(|s| s.from_model.is_none() || s.id == "m-drill");
+        let was = cuts(&p, "m-drill")[0].start;
+        let read = read_from_version_18(&p);
+        assert!((cuts(&read, "m-drill")[0].start - was).abs() < 1e-9);
+    }
+
+    /// A start typed for a shape of a pocket, a contour or a drilling is
+    /// where its cut starts, whatever lies above, and its end is the part's
+    /// still; with both typed, both are as typed. If this fails, a cut does
+    /// not start where the user typed it.
+    #[test]
+    fn a_start_typed_is_where_the_shapes_cut_starts() {
+        let mut p = sample_with_model_shapes();
+        tie(&mut p, "m-pocket").leave = 0.0;
+        let own = cuts(&p, "m-pocket")[1].clone();
+        assert_eq!((own.start, own.depth), (12.0, Some(15.0)));
+        tie(&mut p, "m-pocket").starts = [(11, 3.0004)].into();
+        let got = cuts(&p, "m-pocket")[1].clone();
+        assert_eq!((got.start, got.depth, got.through), (3.0, Some(15.0), false));
+        assert_eq!(got.part, Some(PartCut { start: 12.0, depth: Some(15.0), through: false, nothing: false }));
+        assert_eq!(got.recorded(18.0), Some([3.0, 15.0]));
+        // Nothing left on its floor by it, and the shapes round it as they
+        // were.
+        assert_eq!(cuts(&p, "m-pocket")[0].part, None);
+        assert_eq!(cuts(&p, "m-pocket")[2].start, 15.0);
+        // Both.
+        tie(&mut p, "m-pocket").depths = [(11, 14.0)].into();
+        let got = cuts(&p, "m-pocket")[1].clone();
+        assert_eq!((got.start, got.depth), (3.0, Some(14.0)));
+        // On the surface.
+        tie(&mut p, "m-pocket").starts = [(11, 0.0), (12, 0.0)].into();
+        assert_eq!(cuts(&p, "m-pocket")[1].start, 0.0);
+        let through = cuts(&p, "m-pocket")[2].clone();
+        assert_eq!((through.start, through.depth, through.through), (0.0, None, true));
+        // Typed, it wins over what another step leaves on the floor, which
+        // the hole without one starts on.
+        tie(&mut p, "m-pocket").depths = [(11, 13.0)].into();
+        step_mut(&mut p, "m-drill").region_ids = vec![12];
+        tie(&mut p, "m-drill").leave = 0.0;
+        assert_eq!(cuts(&p, "m-drill")[0].start, 13.0);
+        tie(&mut p, "m-drill").starts = [(12, 14.5)].into();
+        assert_eq!(cuts(&p, "m-drill")[0].start, 14.5);
+        // A contour's, right through still.
+        tie(&mut p, "m-contour").starts = [(13, 2.5)].into();
+        let got = cuts(&p, "m-contour")[0].clone();
+        assert_eq!((got.start, got.depth, got.through), (2.5, None, true));
+        assert_eq!(got.part.unwrap().start, 0.0);
+
+        // At its end or below it: nothing to cut, in words; with the end
+        // typed too, by both.
+        let mut p = sample_with_model_shapes();
+        tie(&mut p, "m-pocket").leave = 0.0;
+        tie(&mut p, "m-pocket").starts = [(11, 15.0)].into();
+        let none = cuts(&p, "m-pocket")[1].clone();
+        assert_eq!(
+            none.nothing_to_cut.as_deref(),
+            Some("Shape 11 has nothing to cut: the start typed, 15 mm, is not above where its cut ends, 15 mm.")
+        );
+        assert_eq!(none.recorded(18.0), None);
+        tie(&mut p, "m-pocket").depths = [(11, 4.0)].into();
+        assert_eq!(
+            cuts(&p, "m-pocket")[1].nothing_to_cut.as_deref(),
+            Some("Shape 11 has nothing to cut: the start typed, 15 mm, is not above the depth typed, 4 mm.")
+        );
+        // Entries for shapes the step does not hold say nothing.
+        tie(&mut p, "m-pocket").starts = [(14, 400.0), (99, 1.0)].into();
+        tie(&mut p, "m-pocket").depths = BTreeMap::new();
+        assert_eq!(cuts(&p, "m-pocket"), {
+            tie(&mut p, "m-pocket").starts = BTreeMap::new();
+            cuts(&p, "m-pocket")
+        });
+    }
+
+    /// What is typed where no start is taken, or past the stock, is refused
+    /// in words, as the step is built. If this fails, a start typed is
+    /// dropped without a word, or a tool goes down where there is no stock.
+    #[test]
+    fn a_start_that_cannot_be_is_refused_in_words() {
+        use crate::project::tests::sample_with_level_ends;
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let mut p = sample_with_level_ends();
+        tie(&mut p, "m-pocket").starts = [(12, 18.0)].into();
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "The start typed for shape 12, 18 mm, is not above the stock's bottom: type less than 18 mm."
+        );
+        tie(&mut p, "m-pocket").starts = [(13, 1.0)].into();
+        assert_eq!(
+            refused(&p, "m-pocket"),
+            "A start is typed for shape 13, the part's outline, and a pocket on it clears each level from its own start: \
+             take the start typed out, or type one for a level."
+        );
+        tie(&mut p, "m-pocket").starts = BTreeMap::new();
+        tie(&mut p, "m-chamfer").starts = [(15, 1.0)].into();
+        assert_eq!(
+            refused(&p, "m-chamfer"),
+            "A start is typed for shape 15, and a chamfer shapes each edge as the part has it: take the start typed out."
+        );
+        let mut level = |start: Option<f64>, depth: Option<f64>| {
+            tie(&mut p, "m-pocket").level_cuts = [(13, [(POCKET.to_string(), LevelEnds { start, depth })].into())].into();
+            shape_cuts(&p, step_of(&p, "m-pocket")).map_err(|said| said[0].clone())
+        };
+        assert_eq!(
+            level(None, Some(20.5)).unwrap_err(),
+            "The depth typed for level A (15 mm deep), 20.5 mm, \
+             is more than 2 mm past the stock's bottom: type at most 20 mm."
+        );
+        assert_eq!(
+            level(Some(18.0), None).unwrap_err(),
+            "The start typed for level A (15 mm deep), 18 mm, \
+             is not above the stock's bottom: type less than 18 mm."
+        );
+        // As deep as 2 mm past it, right through.
+        let through = level(Some(0.0), Some(20.0)).unwrap();
+        let level = through.iter().find(|c| c.shape == 13).unwrap().levels.iter().find(|l| l.key == POCKET).unwrap().clone();
+        assert!(level.through && level.depth == 20.0);
+    }
+
+    /// Each level an outline's pocket clears is told by its key: from where
+    /// to where it is cut, what the part has beside it where an end is typed,
+    /// what it was last generated as, and where it is typed past the part. If
+    /// this fails, a level's row shows another's numbers, or no "was".
+    #[test]
+    fn the_levels_of_an_outline_are_told_one_by_one() {
+        use crate::project::tests::{sample_with_levels, sample_with_outline_shapes};
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let mut p = sample_with_levels();
+        tie(&mut p, "m-pocket").leave = 0.0;
+        let level = |p: &Project, key: &str| {
+            let cut = cuts(p, "m-pocket").into_iter().find(|c| c.shape == 13).unwrap();
+            cut.levels.into_iter().find(|l| l.key == key)
+        };
+        let plain = level(&p, TOP).unwrap();
+        assert_eq!((plain.start, plain.depth, plain.through, &plain.part), (0.0, 12.0, false, &None));
+        assert_eq!(plain.recorded(), Some([0.0, 12.0]));
+        // Typed, with the part's own beside it; the outline as a whole goes
+        // as deep as its deepest.
+        let ends = LevelEnds { start: Some(1.0), depth: Some(16.0) };
+        tie(&mut p, "m-pocket").level_cuts = [(13, [(POCKET.to_string(), ends)].into())].into();
+        let typed = level(&p, POCKET).unwrap();
+        assert_eq!((typed.start, typed.depth), (1.0, 16.0));
+        assert_eq!(typed.part, Some(PartCut { start: 12.0, depth: Some(15.0), through: false, nothing: false }));
+        assert_eq!(level(&p, TOP), Some(plain));
+        let whole = cuts(&p, "m-pocket").into_iter().find(|c| c.shape == 13).unwrap();
+        assert_eq!((whole.start, whole.depth), (0.0, Some(16.0)));
+        // Deeper than the part, by a level: the level is said.
+        assert_eq!(typed_past_the_part(&p, step_of(&p, "m-pocket")), [(13, Some(POCKET.to_string()))]);
+        assert_eq!(
+            typed_past_said(&p, step_of(&p, "m-pocket")).unwrap(),
+            "Level A has a depth typed deeper than the part has it: cut as typed. Give it the part's own again to keep to the part."
+        );
+        // A level not picked is told nothing of, typed or not.
+        tie(&mut p, "m-pocket").levels = [(13, vec![TOP.into()])].into();
+        assert!(level(&p, POCKET).is_none() && level(&p, TOP).is_some());
+        assert!(typed_past_the_part(&p, step_of(&p, "m-pocket")).is_empty());
+        tie(&mut p, "m-pocket").levels = BTreeMap::new();
+
+        // What it was last generated as, to the thousandth; of another
+        // thickness, by what it was then.
+        let typed = level(&p, POCKET).unwrap();
+        let built = |ends: [f64; 2]| BTreeMap::from([(POCKET.to_string(), ends)]);
+        assert_eq!(level_was(&typed, &built([1.0, 16.0004]), 18.0, 18.0), None);
+        assert_eq!(level_was(&typed, &built([12.0, 15.0]), 18.0, 18.0), Some([12.0, 15.0]));
+        assert_eq!(level_was(&typed, &BTreeMap::new(), 18.0, 18.0), None);
+        // Said once for the step, by each level that changed.
+        let mut q = p.clone();
+        let whole = cuts(&q, "m-pocket").iter().map(|c| (c.shape, c.recorded(18.0).unwrap())).collect();
+        tie(&mut q, "m-pocket").built = whole;
+        tie(&mut q, "m-pocket").built_levels = [(13, built([1.0, 16.0]))].into();
+        let since = |p: &Project| since_built(p, step_of(p, "m-pocket"), &cuts(p, "m-pocket"));
+        assert_eq!(since(&q), None);
+        tie(&mut q, "m-pocket").built_levels.get_mut(&13).unwrap().insert(TOP.into(), [0.0, 11.0]);
+        assert_eq!(since(&q).unwrap(), "Since it was last generated: Top is cut 12 mm deep, was 11.");
+        // With no keys there are none to tell, and down to the part neither.
+        assert!(cuts(&sample_with_outline_shapes(), "m-pocket").iter().all(|c| c.levels.is_empty()));
+        tie(&mut p, "m-pocket").to_model = Some(crate::project::ToModel::default());
+        step_mut(&mut p, "m-pocket").region_ids = vec![13];
+        assert!(cuts(&p, "m-pocket")[0].levels.is_empty());
+    }
+
+    /// A pocket typed for one level of an outline whose every level is
+    /// nothing says why, by that level where it is the only one; and an
+    /// outline left with none is refused as any shape is. If this fails, a
+    /// pocket with no cut left does not say whose doing it is.
+    #[test]
+    fn an_outline_with_no_level_left_says_so() {
+        use crate::project::tests::sample_with_levels;
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let mut p = sample_with_levels();
+        tie(&mut p, "m-pocket").leave = 0.0;
+        tie(&mut p, "m-pocket").levels = [(13, vec![TOP.into()])].into();
+        let none = |start: f64| LevelEnds { start: Some(start), depth: None };
+        tie(&mut p, "m-pocket").level_cuts = [(13, [(TOP.to_string(), none(12.0)), (POCKET.to_string(), none(15.0))].into())].into();
+        let said = |p: &Project| cuts(p, "m-pocket").into_iter().find(|c| c.shape == 13).unwrap().nothing_to_cut.unwrap();
+        assert_eq!(
+            said(&p),
+            "Top (12 mm deep) has nothing to cut: \
+             the start typed, 12 mm, is not above where its cut ends, 12 mm."
+        );
+        tie(&mut p, "m-pocket").levels = BTreeMap::new();
+        assert_eq!(
+            said(&p),
+            "Shape 13, the part's outline, has nothing to cut: none of the levels cleared on it ends below where it starts, as typed."
+        );
+    }
+
+    /// What the levels of an outline with its floors at these heights are
+    /// called, in a part 12 mm high lifted by 1, in a stock `thickness` thick.
+    fn called(floors: &[f64], thickness: f64) -> Vec<String> {
+        let (p, feature) = with_floors(floors, thickness);
+        level_letters(&p, &feature).into_iter().map(|(_, letter)| letter).collect()
+    }
+
+    fn with_floors(floors: &[f64], thickness: f64) -> (Project, Feature) {
+        let mut p = crate::project::tests::sample_with_levels();
+        p.base.thickness = thickness;
+        let outline = feature_mut(&mut p, 13);
+        let like = outline.areas[0].clone();
+        outline.areas = floors.iter().enumerate().map(|(i, f)| FlatArea { key: format!("k{i}"), floor: *f, ..like.clone() }).collect();
+        let outline = outline.clone();
+        let part = p.design.as_mut().unwrap().models.iter_mut().find(|m| m.id == outline.model).unwrap();
+        part.lift = 1.0;
+        part.size[2] = 12.0;
+        (p, outline)
+    }
+
+    /// The letters of the levels: the highest floor first, the part's own top
+    /// left out of the count and called "Top", whatever the stock; after Z
+    /// comes AA. If this fails, the page's letters and the sentences' part.
+    #[test]
+    fn levels_are_lettered_from_the_first_below_the_parts_top() {
+        for thickness in [13.0, 13.5, 30.0] {
+            assert_eq!(called(&[13.0, 9.0, 5.0], thickness), ["Top", "A", "B"]);
+            // No flat as high as the part, under a dome say: no top.
+            assert_eq!(called(&[12.9, 9.0, 5.0], thickness), ["A", "B", "C"]);
+            assert_eq!(called(&[13.0, 13.0, 9.0, 13.0, 9.0], thickness), ["Top", "Top 2", "Top 3", "A", "B"]);
+        }
+        // By their heights, also where they are not in that order.
+        let (p, feature) = with_floors(&[5.0, 13.0, 9.0], 20.0);
+        let letters: Vec<(String, String)> = level_letters(&p, &feature);
+        let said: Vec<(&str, &str)> = letters.iter().map(|(k, l)| (k.as_str(), l.as_str())).collect();
+        assert_eq!(said, [("k1", "Top"), ("k2", "A"), ("k0", "B")]);
+        // Past Z.
+        let many: Vec<f64> = (0..55).map(|k| 12.0 - 0.1 * k as f64).collect();
+        let letters = called(&many, 20.0);
+        assert_eq!((&letters[0][..], &letters[25][..], &letters[26][..], &letters[27][..]), ("A", "Z", "AA", "AB"));
+        assert_eq!((&letters[51][..], &letters[52][..]), ("AZ", "BA"));
+        // One without a key is not among them, nor is any other shape's.
+        let (p, mut feature) = with_floors(&[13.0, 9.0, 5.0], 20.0);
+        feature.areas[1].key.clear();
+        assert_eq!(level_letters(&p, &feature).len(), 2);
+        feature.kind = FeatureKind::Area;
+        assert!(level_letters(&p, &feature).is_empty());
+    }
+
+    /// A level keeps its letter whichever of them a step clears, and each of
+    /// [`ShapeCut::levels`] has it.
+    #[test]
+    fn a_level_keeps_its_letter_whatever_the_step_clears() {
+        let letters = |p: &Project| -> Vec<(String, String)> {
+            let cut = cuts(p, "m-pocket").into_iter().find(|c| c.shape == 13).unwrap();
+            cut.levels.into_iter().map(|l| (l.key, l.letter)).collect()
+        };
+        let mut p = crate::project::tests::sample_with_levels();
+        let all = letters(&p);
+        assert_eq!(all.iter().map(|l| &l.1[..]).collect::<Vec<_>>(), ["Top", "A"]);
+        tie(&mut p, "m-pocket").levels = [(13, vec![all[1].0.clone()])].into();
+        assert_eq!(letters(&p), all[1..]);
+        p.base.thickness += 3.0;
+        assert_eq!(letters(&p), all[1..]);
+    }
+
+    /// In a step with two outlines that have levels, each is called with its
+    /// outline's id; levels and shapes are listed in one. If this fails, "B"
+    /// may be either of two levels.
+    #[test]
+    fn levels_of_two_outlines_are_called_with_the_outlines_id() {
+        let (mut p, _) = with_floors(&[13.0, 9.0, 5.0], 20.0);
+        let design = p.design.as_mut().unwrap();
+        let mut other = design.regions.iter().find(|r| r.id == 13).unwrap().clone();
+        other.id = 40;
+        design.regions.push(other);
+        let mut step = step_of(&p, "m-pocket").clone();
+        let key = |k: usize| Some(format!("k{k}"));
+        step.region_ids = vec![12, 13];
+        let one = LevelNames::of(&p, &step);
+        assert_eq!(one.named(&[(13, key(1))], "is", "are"), "level A is");
+        assert_eq!(one.with_its_depth(13, "k1", 0.0), "level A (11 mm deep)");
+        assert_eq!(one.list(&[(12, None), (13, key(2)), (13, key(0)), (13, key(1)), (13, key(1))]), "Top, levels B and A and shape 12");
+        assert_eq!(one.count(&[(12, None), (13, key(2)), (13, key(1)), (13, key(1))]), 3);
+        step.region_ids = vec![13, 40];
+        let two = LevelNames::of(&p, &step);
+        assert_eq!(two.list(&[(13, key(1)), (40, key(2))]), "levels 13A and 40B");
+        assert_eq!(two.named(&[(40, key(0))], "is", "are"), "40 Top is");
+        // One without a letter is said by its depth.
+        assert_eq!(two.with_its_depth(13, "", 7.0), "the level 7 mm deep of shape 13, the part's outline");
+    }
+
+    /// What changed since a step was last generated, by level where that was
+    /// kept; of a file from before it was, the one level cleared, or the
+    /// part's outline. If this fails, the page says "shape 0 is cut 18 mm
+    /// deep" of a level it calls G.
+    #[test]
+    fn what_changed_of_an_outline_is_said_by_level() {
+        const TOP: &str = "area@20.00,0.00,-4.00";
+        const POCKET: &str = "area@15.00,0.00,-7.00";
+        let mut p = crate::project::tests::sample_with_levels();
+        step_mut(&mut p, "m-pocket").region_ids = vec![13];
+        tie(&mut p, "m-pocket").leave = 0.0;
+        tie(&mut p, "m-pocket").built = [(13, [0.0, 14.0])].into();
+        let said = |p: &Project| note(p, "m-pocket").map(|s| s.replace("Since it was last generated: ", ""));
+        assert_eq!(said(&p).unwrap(), "the part's outline is cut 15 mm deep, was 14.");
+        let built = |p: &mut Project, top: [f64; 2], pocket: [f64; 2]| {
+            tie(p, "m-pocket").built_levels = [(13, [(TOP.to_string(), top), (POCKET.to_string(), pocket)].into())].into();
+        };
+        built(&mut p, [0.0, 12.0], [12.0, 14.0]);
+        assert_eq!(said(&p).unwrap(), "level A is cut 15 mm deep, was 14.");
+        built(&mut p, [0.0, 11.0], [11.0, 18.0]);
+        assert_eq!(
+            said(&p).unwrap(),
+            "Top is cut 12 mm deep, was 11; level A starts 1 mm deeper and no longer goes right through: it is cut 15 mm deep."
+        );
+        built(&mut p, [0.0, 12.0], [12.0, 15.0]);
+        assert_eq!(said(&p), None);
+        tie(&mut p, "m-pocket").level_cuts = [(13, [(TOP.to_string(), LevelEnds { start: None, depth: Some(16.0) })].into())].into();
+        assert_eq!(said(&p).unwrap(), "Top is cut 16 mm deep, was 12; level A has nothing to cut now.");
+        // The one level cleared, of a file that kept the outline's alone.
+        tie(&mut p, "m-pocket").level_cuts = BTreeMap::new();
+        tie(&mut p, "m-pocket").built_levels = BTreeMap::new();
+        tie(&mut p, "m-pocket").levels = [(13, vec![POCKET.into()])].into();
+        assert_eq!(said(&p).unwrap(), "level A is cut 15 mm deep, was 14.");
+    }
+
     fn typed(cut: ShapeCut, depth: Option<f64>, through: bool) -> ShapeCut {
         ShapeCut {
             part: Some(PartCut {
+                start: cut.start,
                 depth,
                 through,
                 nothing: false,
@@ -2811,7 +4178,7 @@ mod tests {
         tie(&mut p, "m-drill").depths = [(14, 17.25)].into();
         let typed = cuts(&p, "m-drill")[0].clone();
         assert_eq!((typed.depth, typed.through), (Some(17.25), false));
-        assert_eq!(typed.part, Some(PartCut { depth: Some(16.6), through: false, nothing: false }));
+        assert_eq!(typed.part, Some(PartCut { start: 11.5, depth: Some(16.6), through: false, nothing: false }));
         tie(&mut p, "m-drill").depths = [(14, 19.0)].into();
         assert_eq!(cuts(&p, "m-drill")[0].through, true);
         tie(&mut p, "m-drill").depths = [(14, 20.5)].into();
@@ -2916,7 +4283,7 @@ mod tests {
     fn a_depth_typed_deeper_than_the_parts_is_told_as_typed() {
         let mut p = sample_with_model_shapes();
         tie(&mut p, "m-drill").depths = [(14, 17.0)].into();
-        assert_eq!(typed_past_the_part(&p, step_of(&p, "m-drill")), [14]);
+        assert_eq!(typed_past_the_part(&p, step_of(&p, "m-drill")), [(14, None)]);
         assert!(typed_past_said(&p, step_of(&p, "m-drill")).unwrap().starts_with("Shape 14 has a depth typed deeper than the part has it"));
         tie(&mut p, "m-drill").depths = [(14, 16.0)].into();
         assert!(typed_past_the_part(&p, step_of(&p, "m-drill")).is_empty());
@@ -2933,7 +4300,8 @@ mod tests {
         let got = cuts(&p, "m-pocket");
         assert_eq!(got[0], on(Side::Inside, cut(10, 0.0, 11.5)));
         assert_eq!(got[1], typed(on(Side::Inside, cut(11, 11.5, 13.0)), Some(14.5), false));
-        assert_eq!(got[2], on(Side::Inside, through(12, 14.5)));
+        // The way through in its floor, at 15, starts on what is left there.
+        assert_eq!(got[2], on(Side::Inside, through(12, 13.0)));
         // Below the part's floor too, with nothing left above it: the check
         // against the part says what it cuts into.
         tie(&mut p, "m-pocket").depths = [(11, 16.0)].into();
@@ -2984,7 +4352,7 @@ mod tests {
         );
         // On the page, what the part has beside it.
         let json = serde_json::to_value(&got[0]).unwrap();
-        assert_eq!(json["part"], serde_json::json!({ "depth": null, "through": true }));
+        assert_eq!(json["part"], serde_json::json!({ "start": 0.0, "depth": null, "through": true }));
         assert!(serde_json::to_value(&cuts(&p, "m-pocket")[0]).unwrap().get("part").is_none());
         // A shape that begins at the stock's bottom has nothing to cut,
         // however deep it is typed; its row shows the depth typed.
@@ -3061,7 +4429,7 @@ mod tests {
     #[test]
     fn a_depth_typed_since_the_step_was_generated_is_a_change() {
         let mut p = sample_with_model_shapes();
-        let since = |p: &Project| since_built(step_of(p, "m-pocket"), &cuts(p, "m-pocket"), 18.0);
+        let since = |p: &Project| since_built(p, step_of(p, "m-pocket"), &cuts(p, "m-pocket"));
         assert_eq!(since(&p), None);
         // Generated right through as the part has it; now typed past it.
         tie(&mut p, "m-pocket").depths = [(12, 18.5)].into();
@@ -3093,7 +4461,11 @@ mod tests {
         // A blind cut typed otherwise.
         tie(&mut p, "m-pocket").depths = [(11, 13.0)].into();
         tie(&mut p, "m-pocket").built.insert(12, [14.5, 18.0]);
-        assert_eq!(since(&p).unwrap(), "Since it was last generated: shape 11 is cut 13 mm deep, was 14.5.");
+        // The way through in its floor starts on what is left standing there.
+        assert_eq!(
+            since(&p).unwrap(),
+            "Since it was last generated: shape 11 is cut 13 mm deep, was 14.5; shape 12 starts 1.5 mm higher."
+        );
     }
 
     /// What is left above the floors is not left on a shape with a depth
@@ -3208,7 +4580,7 @@ mod tests {
         let recorded = own.recorded(18.0).unwrap();
         assert_eq!(recorded[0], 15.0);
         tie(&mut p, "m-chamfer").built = [(17, recorded)].into();
-        let since = |p: &Project| since_built(step_of(p, "m-chamfer"), &cuts(p, "m-chamfer"), 18.0);
+        let since = |p: &Project| since_built(p, step_of(p, "m-chamfer"), &cuts(p, "m-chamfer"));
         assert_eq!(since(&p), None);
         set_chamfer(&mut p, |width, _| *width = 0.5);
         assert_eq!(
@@ -3391,7 +4763,7 @@ mod tests {
         assert_eq!((now.start, now.width, now.width_from), (12.0, Some(1.25), Some(WidthFrom::Row)));
         assert!((now.depth.unwrap() - (12.0 + 1.25 / tan30)).abs() < 1e-9);
         assert_eq!(
-            since_built(step_of(&p, "m-chamfer"), &cuts(&p, "m-chamfer"), 18.0).unwrap(),
+            since_built(&p, step_of(&p, "m-chamfer"), &cuts(&p, "m-chamfer")).unwrap(),
             format!("Since it was last generated: shape 15 is cut {} mm deep, was 13.", millimetres(12.0 + 1.25 / tan30))
         );
         let step = step_of(&p, "m-chamfer");
@@ -3429,6 +4801,7 @@ mod tests {
             nothing_to_cut: None,
             part: None,
             width_from: None,
+            levels: Vec::new(),
         };
         // The stock is 18 thick; the part's flat areas have their floors at
         // 6 and 3, 12 and 15 down; it stands on the bottom.

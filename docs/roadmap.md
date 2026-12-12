@@ -49,6 +49,12 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **A pocket down to the part.** Nothing of it has been cut. To watch for: the stairs it
   leaves on a slope, a floor after it that a later step starts on, and how much time the
   lifts between levels cost.
+- **From and To, and the wood that stands.** A start typed for a shape or a level, a To
+  typed short of a floor to leave material on it, and a short end mill let down into wood
+  by its reach. Nothing of it has been cut. To watch for: that a pocket cut from a typed
+  start meets the wood the simulation says it does, a short bit that is let into an inner
+  pocket after the outer is cleared round it, and the "Run this after" line against the
+  order the files are run in.
 - **The brass job with "Only what is left".** A 1 mm tool over the whole part took 468
   minutes. The small case of it went from 9.99 minutes to 0.83; the job's own time has
   not been measured, as its file is not in the repository.
@@ -68,6 +74,11 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **A pocket down to the part, on a large real part.** How long its paths take in a
   browser and how much memory they need were not measured; it was looked at on a small
   hand-made part only, and before the holder's check was merged in.
+- **The depth table and the side view, in the page.** Grouped rows, levels lettered A, B,
+  C, From and To, the warnings with their buttons, and the dragged lines of the side view
+  were looked at in tests, not by hand on a real part: how the table reads with a part of
+  many levels, dragging on a phone, and one pocket inside another with the wood known and
+  not.
 - **A bevel along part of a rim, in the page.** It was looked at on one hand-made part
   before its last mends. Picking a stretch in 3D was not tried by hand.
 - **A whole step with the holder's numbers set.** Only the rows under Settings, Machine
@@ -259,6 +270,25 @@ Looked at, and left for the reason given. None is waiting to be built.
     flat levels' own are kept.
   - A tool is refused beyond 500 levels, and told to take a larger stepdown.
   - A flat end mill leaves its rounding in a corner of the stock.
+- **From and To, and a bit's reach**:
+  - A contour and a drilling take a start, and a bit's reach is measured from the stock's
+    surface for them, as before: only a pocket is measured from the wood that stands.
+  - A pocket down to the part is measured from the surface too.
+  - Where a step above could not be made, the reach is measured from the surface, and the
+    pocket's file may be refused or run on wood that is gone by hand.
+  - No one number leaves material over all the floors of a step any more: a finishing
+    step on a part types a To for each shape or level, or a group of them. A project that
+    had "Leave above the floors" opens with each end typed so; only an outline whose areas
+    have no keys (from before version 10) keeps the number, until the part's file is read.
+  - Wood glued in that stands above the stock's surface is not counted where the bit goes
+    no deeper than its cutting edges are long: its shank may rub there, and nothing says so.
+  - A step that is refused still counts as having cleared its levels: one after it starts on
+    their floors. Its file is marked "Do not run this" where that is in standing wood, and
+    is right once the refused step is mended.
+  - Undo is the drawing's alone: a depth typed is taken back by the part's number under its
+    row, not by Undo.
+  - The side view cuts one line across the middle of the picked row's first shape, and
+    shows no more of the part than that.
 - **A sliver under about 0.04 mm** that a tool clearing down to the part skips may stand
   above a later tool's level.
 - **A bevel along part of a rim**:

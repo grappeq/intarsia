@@ -1054,16 +1054,16 @@ whole part.
 
 Click a part's surfaces into a pocket, a contour, a chamfer or a drilling, or pick them
 and choose the operation: the step then takes its **depths from the part**. Each shape
-is cut from its own top to its own floor, and there is no start to type; a depth is typed
-only for a shape you want to end elsewhere (below). The panel shows a row to a shape, from
-where to where it is cut, in mm below the surface:
+is cut from its own top to its own floor, unless you type a start or an end for it (below).
+The panel is a table with **From** and **To** in mm below the surface. A row holds shapes
+that are alike and cut alike, and an edit of it is an edit of them all (below):
 
 - for a pocket on the outline, from the top of its highest level to its deepest floor:
   it clears all the material above the part, level by level, and never below its surface.
-  With some levels picked, it clears those alone, each listed under the outline, and leaves
-  the others standing. A level picked without the level round it is cleared from the
-  stock's surface, unless a step before it clears that level;
-- "6 to 11 mm": where it starts, then its end in a field;
+  With some levels picked, it clears those alone, each with a row of its own, and leaves
+  the others standing. A level starts on the floor of the deepest level round it that is
+  cleared, in the same step or one before it, and at the stock's surface where none is;
+- where it starts in the **From** field, where it ends in the **To** field;
 - the outline of a contour and the ways through: "through" where the part stands on the
   stock's bottom, the field showing where the cut really ends ("12.2 mm through"), and a
   depth where the part is lifted off it. A contour leaves tabs on what it cuts through;
@@ -1079,26 +1079,96 @@ where to where it is cut, in mm below the surface:
   says so;
 - "was 5", "was through" or "was 2 to 5 mm" after the numbers, where the shape is cut
   otherwise than when the step was last generated, as when the part's file, its side up,
-  what is left above the floors or the stock's thickness changed since; a chamfer's row says
+  a start or an end typed or the stock's thickness changed since; a chamfer's row says
   "changed", with what it was when you point at it. The step's line in the list says
   "changed" too. A shape added to the step since, or one that had nothing to cut then and
   has a cut now, is not marked: there is nothing it was.
 
-To end a shape of a pocket, a contour or a drilling elsewhere, type a depth in its row's field:
+To start or end a shape of a pocket, a contour or a drilling elsewhere, type in its row's **From**
+or **To** field:
 
-- Enter, or leaving the field, takes it, and the row says **typed**.
-- **Part's: 12.2** gives the part's depth back; typing that number does too.
-- The cut still starts where the part has it; nothing is left above a depth typed.
-- At or past the stock's thickness, up to 2 mm past, it goes right through, with tabs.
-- A way through typed shorter says **not through**: no tabs, and the file says so.
-- Below the part's floor it cuts into the part; the stock step by step says so.
-- Depths go to the thousandth of a mm, as the G-code does.
-- A depth typed stays as typed when the part is moved, turned or lifted: check it then.
-- Of a drilling: a hole ending in a point moves whole, its point to the depth typed; a flat
+- Enter, or leaving the field, takes it. The part's number is grey; a typed one has a blue frame,
+  and under the row **Part's: 3 to 22.75** gives both back. Typing the part's number does too.
+- From is 0 or more, and above the stock's bottom. The cut starts there, whatever lies above:
+  wood standing above it is warned of (below).
+- To is more than 0. At or past the stock's thickness, up to 2 mm past, the cut goes right
+  through, with tabs. A way through typed shorter says **not through**: no tabs, and the file
+  says so.
+- A start at or below the end leaves nothing to cut, and the row says so.
+- A To below the part's floor cuts into the part, and the row says "0.75 mm into the part";
+  the stock step by step says so too.
+- Of a drilling: a hole ending in a point moves whole, its point to the To typed; a flat
   hole has its floor there; a hole right through has its full width end there, the point
   below it. At or past the stock's thickness any hole goes right through.
-- Not for a pocket on the outline or a chamfer.
+- Numbers go to the thousandth of a mm, as the G-code does, and stay as typed when the part
+  is moved, turned or lifted: check them then.
+- **To leave material on a floor, type a To that much higher** than the part's (a smaller
+  number): a To 0.3 mm higher leaves 0.3 mm. A step that comes to the same floor starts
+  that much higher, as it would for material left. *Leave above the floors*, one number for
+  every floor of a step, is gone: a project that had it opens with each end typed so, and
+  cuts as before. The step keeps it only on an outline whose areas have no keys yet (a
+  project from before version 10, until the part's file is read); the panel says so in a
+  line with **Take it away**.
+- Not for a chamfer, which has no From or To. A pocket on the outline has them for each level.
 - Pointing at a shape in the drawing lights its row and brings it into view.
+
+**Rows and levels.** Shapes of one kind and size (to 0.01 mm) with the same depths in the part
+and the same start and end as cut share a row: "5 areas", the size ("39.5 × 6.5 mm", or "Ø 7.6 mm"
+for a round one), and which ("A to E", "7, 8"). The triangle opens a kind, a row to each shape; one
+changed gets a row of its own. The **X** takes the group out of the step.
+Levels of an outline have no number: they are lettered A, B, C by place in the outline's list
+(highest floor first), with the outline's number before the letter where the step has more
+than one outline. The part's own top is called *Top*, and has no row while it lies at the stock's surface. An outline whose levels can be told apart has no row of its own, but its
+cleared levels have, also where all are cleared. With *Only what is left* ticked, a From with
+nothing typed shows where the wood stands, when that is known and deeper.
+
+**Warnings** under a row are one line each, some with a button that types the number that mends them:
+
+- "Wood still stands here from 3 mm", **Start at 3**: a start typed below where the wood is.
+  Said only for a start typed, and where the stock is worked out. Glued-in material above the
+  surface is said too ("Wood stands 1.2 mm above the surface here"), with no button.
+- "Too deep for this bit: it reaches 12 mm here", **Stop at 12**: of a pocket's end mill whose
+  cutting edges are shorter than the cut is deep (below).
+- "0.75 mm into the part", for a To typed past the part's floor.
+
+The file is made all the same: the wood may have been cleared by hand. Where the simulation
+finds a fast move going through it, the file begins "Do not run this file".
+
+**Wood above a start, and a bit's reach.** A pocket with a start typed, or an end mill whose
+cutting edges are shorter than its deepest cut, is cut on the stock as it stands when the list gets
+to it, as one with *Only what is left* is: the steps above it matter, and a change of one
+makes it again. How far such a bit reaches is measured from the wood that stands over and beside
+each cut (within 0.5 mm of it), as it stands when the bit gets there, less what the pocket's own
+shallower levels have cleared round it, and not from the stock's surface. Where the file is
+right only because earlier steps took that wood away, its notes say "Run this after "Pocket 1" is
+done: it takes away wood this file counts on being gone." A bit that reaches too short is refused,
+with how far it does reach there. A wider shank is looked at in the same way. Where the stock is
+not known, or a step above could not be made, the reach is measured from the surface, as before. This is
+so for pockets only: a contour, a drilling and a pocket down to the part are measured from the
+surface.
+
+**One pocket inside another.** A level holds the deeper ones inside it, and the rules go for each. Cleared in one step
+with the part's numbers, the outer is cut first and the inner from the outer's floor. An outer
+that ends shallower than the part leaves wood, and the inner starts on it; one that ends at
+or below the inner's floor takes all of it, and the inner has nothing left to cut. An inner
+typed to start higher than the outer's floor cuts air there; deeper, wood unless it is gone. In
+two steps, either one first, the inner starts on what the outer leaves. Of three, one in the other,
+with the middle one left out, the innermost starts on the outermost's floor. A short bit reaches the inner's
+floor from the outer's, where the outer is cleared round it first and wide enough for the shank; otherwise the inner is refused.
+Inner pockets in outers of different depths are not alike, and have rows apart.
+
+**The side view**, under the drawing, is for a pocket, a contour or a drilling that takes its
+depths from a part. It cuts across the middle of the first shape of the picked row, across its
+narrow side (a dashed line in the drawing says where), to scale. It shows the wood as it
+stands before the step, the part's floors, what the step cuts (the picked row stronger) and the
+first bit standing at the end of the cut, with a line of words ("12 mm of wood beside the bit,
+12 mm of cutting edge: reaches"). The **From** and **To** lines can be dragged, in steps of
+0.25 mm, and hold on to the top of the wood and the part's start (From), and the part's floor and the
+bit's reach (To); a click on a line changes nothing, and a drag types the number once, as the field does. The lines take
+the arrow keys as well (Shift for ten steps; Home and End go to the ends). A number typed stays until you give the part's
+number back: **Part's: 3 to 22.75** under the row does that, and typing the part's own number is none typed. Steps have no
+undo of their own. Picking a row, a field or a shape in the side view picks it in all
+three places. It can be closed, and the browser remembers.
 
 To bevel an edge of a chamfer wider or narrower than the part has it, type a width in its row:
 
@@ -1117,8 +1187,8 @@ To bevel an edge of a chamfer wider or narrower than the part has it, type a wid
 - A rounded edge is as wide as its bit's radius: a width typed for it is refused under the row.
 - Widths go to the thousandth of a mm.
 
-Each row ends in an **X** that takes its shape out of the step, with the depth or width typed
-for it and the levels picked of it; a level's row has its own **X**, which takes that level out,
+Each row ends in an **X** that takes its shapes out of the step, with the start, depth or width typed
+for them and the levels picked of them; a level's row has its own **X**, which takes that level out,
 and the outline with its last level; it works as a click on the shape in the drawing, and on a lost shape
 too. One undo takes it back. A row of a hole or an edge that has others of the part like it
 (the same width and depth, the same bevel) offers **+ 3 alike**, once for the group, on its
@@ -1137,11 +1207,7 @@ export tab marks a step "changed" and shows that sentence with its file, before 
 download it. Undo of the drawing leaves the record as it is: it says what the files last
 made cut. A shape taken out of the step, or deleted, leaves the record with it.
 
-**Leave above the floors** leaves that much material on every floor, for a finishing step
-later. Nothing is left on the outline or the ways through: they go to the part's bottom,
-and the build says so in a note when a step asks for material and has such shapes. To leave
-material there, draw a shape with its own depth.
-A chamfer leaves nothing, and has no such field. A pocket on the outline has a
+A pocket on the outline has a
 **Clear round the part**, 6 mm unless you change it: a ring that wide round the outline is cleared too,
 down to the part's lowest level open to the side, so that the tool runs on past the open
 edges into the waste. With some levels picked, the ring is cleared only within that
@@ -1166,8 +1232,8 @@ It has three numbers, and one line under them that says where the levels run and
 - **Start at**: how far below the surface the levels begin, 0 to 100000 mm. The material above is taken to be gone. 0 for the surface.
 - **No deeper than**: the deepest level. Empty, it is as deep as the part goes. It must be more than *Start at*.
 
-*Leave above the floors* is not used then. It, the levels you picked and the depths you typed are kept,
-and come back when you choose *Its flat levels* again. *Clear round the part* works as before.
+The levels you picked and the starts and ends you typed are kept, and not used then;
+they come back when you choose *Its flat levels* again. *Clear round the part* works as before.
 *Only what is left* is not for such a pocket yet: choosing *Down to the part* takes its tick off,
 and the tick is not shown while it is chosen.
 The choice is for a pocket whose shapes are all a part's outlines.

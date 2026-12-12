@@ -364,6 +364,37 @@ export function sayingsByShape(texts: readonly string[], toolNames: readonly str
   return out;
 }
 
+/** The ids (`shape/key`) of the levels a sentence names: "level G", or "13G" where the step has more than one outline. */
+export function levelsNamed(sentence: string, levels: readonly { shape: number; key?: string; letter?: string }[]): string[] {
+  const outlines = new Set(levels.filter((l) => l.key !== undefined).map((l) => l.shape)).size;
+  const out: string[] = [];
+  for (const l of levels) {
+    if (l.key === undefined || !l.letter) continue;
+    const letter = l.letter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const named = new RegExp(`\\b[Ll]evel ${letter}\\b`).test(sentence) || (outlines > 1 && new RegExp(`\\b${l.shape}${letter}\\b`).test(sentence));
+    if (named) out.push(`${l.shape}/${l.key}`);
+  }
+  return out;
+}
+
+/**
+ * The sentences that go to each member's row, by its id (`shape` or `shape/key`): a shape's are those that name it; a level's are those
+ * that name it by its letter, and those that name its outline and none of the outline's levels.
+ */
+export function sayingsByMember(texts: readonly string[], members: readonly { shape: number; key?: string; letter?: string }[], toolNames: readonly string[] = []): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const add = (id: string, text: string) => out.set(id, [...(out.get(id) ?? []), text]);
+  for (const text of texts) {
+    const shapes = shapesNamed(text, toolNames);
+    const levels = levelsNamed(text, members);
+    for (const m of members) {
+      const id = m.key === undefined ? String(m.shape) : `${m.shape}/${m.key}`;
+      if (m.key === undefined ? shapes.includes(m.shape) : levels.includes(id) || (shapes.includes(m.shape) && !levels.some((l) => l.startsWith(`${m.shape}/`)))) add(id, text);
+    }
+  }
+  return out;
+}
+
 /** The heading over a step's rows: depths from the part, but a chamfer's rows are edges, which are no depths. */
 export function cutsHeading(type: string, parts: readonly string[]): string {
   return `${type === "chamfer" ? "Edges" : "Depths"} from ${parts.length > 0 ? parts.map((name) => `"${name}"`).join(" and ") : "the part"}.`;

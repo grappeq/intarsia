@@ -25,6 +25,27 @@ export function builtFrom(step: Pick<Step, "regionIds">, cuts: readonly ShapeCut
   return out;
 }
 
+/** By outline's shape id, by level key: where the level's cut started and ended, as `BuiltPairs` has it of a shape. */
+export type BuiltLevelPairs = Record<string, Record<string, [number, number]>>;
+
+/** The pairs the core gives for each level a generated pocket cleared, by outline and key, for the step's present outlines only. */
+export function builtLevelsFrom(step: Pick<Step, "regionIds">, cuts: readonly ShapeCut[]): BuiltLevelPairs {
+  const out: BuiltLevelPairs = {};
+  for (const cut of cuts) {
+    if (!step.regionIds.includes(cut.shape)) continue;
+    for (const level of cut.levels ?? []) {
+      if (!Array.isArray(level.recorded)) continue;
+      (out[String(cut.shape)] ??= {})[level.key] = [level.recorded[0], level.recorded[1]];
+    }
+  }
+  return out;
+}
+
+const sameLevelPairs = (a: BuiltLevelPairs | undefined, b: BuiltLevelPairs): boolean => {
+  const [x, y] = [Object.entries(a ?? {}), Object.entries(b)];
+  return x.length === y.length && x.every(([id, keys]) => samePairs(keys, b[id] ?? {}));
+};
+
 const samePairs = (a: BuiltPairs | undefined, b: BuiltPairs): boolean => {
   const [x, y] = [Object.entries(a ?? {}), Object.entries(b)];
   return x.length === y.length && x.every(([id, pair]) => b[id] !== undefined && b[id][0] === pair[0] && b[id][1] === pair[1]);
@@ -34,38 +55,47 @@ const samePairs = (a: BuiltPairs | undefined, b: BuiltPairs): boolean => {
 const keptOf = (pairs: BuiltPairs, step: Pick<Step, "regionIds">, design: Design | null) =>
   Object.fromEntries(Object.entries(pairs).filter(([id]) => step.regionIds.includes(Number(id)) && (!design || design.regions.some((r) => r.id === Number(id)))));
 
+/** Of a step's record of its levels, the outlines it still holds that are in the drawing. */
+const keptLevelsOf = (pairs: BuiltLevelPairs, step: Pick<Step, "regionIds">, design: Design | null): BuiltLevelPairs =>
+  Object.fromEntries(Object.entries(pairs).filter(([id]) => step.regionIds.includes(Number(id)) && (!design || design.regions.some((r) => r.id === Number(id)))));
+
 /**
  * The project with `built` written into its tied steps, by step id, each for the step's present shapes only, with `stock`, the
  * thickness of the stock they were cut in. The project itself where nothing changes: a step not there, not tied, or holding these
  * pairs, of this stock, already.
  */
-export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number): Project {
+export function withBuilt(project: Project, built: Readonly<Record<string, BuiltPairs>>, stock: number, builtLevels: Readonly<Record<string, BuiltLevelPairs>> = {}): Project {
   let changed = false;
   const steps = project.steps.map((step) => {
     const pairs = built[step.id];
     const tie = tieOf(step);
     if (!pairs || !tie || !canTie(step.task)) return step;
     const kept: BuiltPairs = keptOf(pairs, step, project.design);
-    if (samePairs(tie.built, kept) && tie.builtStock === stock) return step;
+    const levels: BuiltLevelPairs = keptLevelsOf(builtLevels[step.id] ?? {}, step, project.design);
+    if (samePairs(tie.built, kept) && sameLevelPairs(tie.builtLevels, levels) && tie.builtStock === stock) return step;
     changed = true;
-    return { ...step, task: { ...step.task, fromModel: { ...tie, built: kept, builtStock: stock } } } as Step;
+    const { builtLevels: _was, ...rest } = tie;
+    return { ...step, task: { ...step.task, fromModel: { ...rest, built: kept, ...(Object.keys(levels).length > 0 ? { builtLevels: levels } : {}), builtStock: stock } } } as Step;
   });
   return changed ? { ...project, steps } : project;
 }
 
 /**
- * The project with each tied step's record held to the shapes the step holds and the drawing has: for wherever a shape leaves a
- * step or the drawing. The project itself where nothing changes.
+ * The project with each tied step's record, of its shapes and of its outlines' levels, held to the shapes the step holds and the
+ * drawing has: for wherever a shape leaves a step or the drawing. The project itself where nothing changes.
  */
 export function withBuiltPruned(project: Project): Project {
   let changed = false;
   const steps = project.steps.map((step) => {
     const tie = tieOf(step);
-    if (!tie?.built || !canTie(step.task)) return step;
-    const kept = keptOf(tie.built, step, project.design);
-    if (Object.keys(kept).length === Object.keys(tie.built).length) return step;
+    if ((!tie?.built && !tie?.builtLevels) || !canTie(step.task)) return step;
+    const kept = keptOf(tie.built ?? {}, step, project.design);
+    const levels = keptLevelsOf(tie.builtLevels ?? {}, step, project.design);
+    const same = Object.keys(kept).length === Object.keys(tie.built ?? {}).length && Object.keys(levels).length === Object.keys(tie.builtLevels ?? {}).length;
+    if (same) return step;
     changed = true;
-    return { ...step, task: { ...step.task, fromModel: { ...tie, built: kept } } } as Step;
+    const { built: _a, builtLevels: _b, ...rest } = tie;
+    return { ...step, task: { ...step.task, fromModel: { ...rest, ...(tie.built ? { built: kept } : {}), ...(Object.keys(levels).length > 0 ? { builtLevels: levels } : {}) } } } as Step;
   });
   return changed ? { ...project, steps } : project;
 }
@@ -85,8 +115,8 @@ export function pairWords(pair: readonly [number, number], through: boolean, sta
 }
 
 /**
- * What a row adds where its cut is not as when the step was last generated: "was 5" where only the end moved, "was through", or
- * the whole of what it was, "was 2 to 5 mm", where the start moved too, each number to as many decimals as it takes to read
+ * What a row adds where its cut is not as when the step was last generated: "was 2 to 5", start and end, "was through", or
+ * "was 2 mm to through", each number to as many decimals as it takes to read
  * otherwise than now; with the sentence for its title. For a chamfer, whose numbers are its edge's and not those of its row,
  * "changed", the numbers in the title alone. Nothing for a cut as it was, nor for one that went through and goes through from
  * where it started, whatever the stock's thickness then and now: unless a depth typed has it end elsewhere past the bottom, now or
@@ -103,7 +133,8 @@ export function wasWords(cut: ShapeCut, type?: Task["type"]): { text: string; ti
   const then = past ? `${start > 0.0005 ? `${oldNumber(start, cut.start)} to ` : ""}${oldNumber(end, endNow(cut))} mm, right through` : pairWords(cut.was, through, oldNumber(start, cut.start), oldNumber(end, endNow(cut)));
   const title = `When the step was last generated, this shape was cut ${then}${through ? "" : " below the surface"}: generate it again for files that cut it as it is now.`;
   if (type === "chamfer") return { text: "changed", title };
-  const text = sameStart ? (through && !past ? "was through" : `was ${oldNumber(end, endNow(cut))}`) : `was ${then}`;
+  // One form for what it was: "was 2 to 13", the start too where it did not move; through, or past the bottom, as it says it.
+  const text = through && !past ? (sameStart ? "was through" : `was ${then}`) : `was ${oldNumber(start, cut.start)} to ${oldNumber(end, endNow(cut))}`;
   return { text, title };
 }
 
@@ -125,7 +156,7 @@ export function stepsBuiltIn(result: Pick<StockTimeline, "steps" | "files">): st
 }
 
 /** Whether a step was generated tied to the model and has a record of what it cut: only such a step can have changed since. */
-export const wasGenerated = (step: Pick<Step, "task">): boolean => Object.keys(tieOf(step)?.built ?? {}).length > 0;
+export const wasGenerated = (step: Pick<Step, "task">): boolean => Object.keys(tieOf(step)?.built ?? {}).length > 0 || Object.keys(tieOf(step)?.builtLevels ?? {}).length > 0;
 
 /** The steps of a project the core is to be asked of whether they changed since they were last generated: those with a record. */
 export const stepsToAsk = (project: Pick<Project, "steps">): string[] => project.steps.filter(wasGenerated).map((step) => step.id);

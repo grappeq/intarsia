@@ -526,6 +526,17 @@ export interface FromModel {
    */
   depths?: Record<string, number>;
   /**
+   * Of a Pocket, a Contour or a drilling: by shape id, the start typed for the shape ("From"), mm below the stock's top, where its
+   * cut starts whatever lies above, in place of where the part has its material begin. 0 up to under the stock's thickness. Not for
+   * a Pocket on a part's outline (see `levelCuts`) or a chamfer. Never empty. Since version 19.
+   */
+  starts?: Record<string, number>;
+  /**
+   * Of a Pocket on a part's outline: by the outline's shape id, by a level's `key`, the start and the end typed for that level, each
+   * optional and never both missing. It says nothing of which levels are cleared: that stays `levels`. Never empty. Since version 19.
+   */
+  levelCuts?: Record<string, Record<string, LevelEnds>>;
+  /**
    * Of a chamfer: by shape id, the bevel's width typed for an edge, mm seen from above, in place of the part's; kept to the
    * thousandth, more than 0. Not for a rounded edge. A bevel typed wider than the part's is asked for, and no cut into the part.
    * Never empty. Since version 15.
@@ -533,6 +544,8 @@ export interface FromModel {
   widths?: Record<string, number>;
   /** By shape id: where its cut started and ended when the step was last generated, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it. */
   built?: Record<string, [number, number]>;
+  /** As `built`, of each level a Pocket on a part's outline cleared: by outline id, by level key, `[start, end]`. Since version 19. */
+  builtLevels?: Record<string, Record<string, [number, number]>>;
   /** The stock's thickness, mm, when `built` was written: what tells, with it, whether an old cut went right through. */
   builtStock?: number;
   /**
@@ -541,6 +554,12 @@ export interface FromModel {
    * Not with `rest` ("only what is left") yet. Since version 18.
    */
   toModel?: ToModel;
+}
+
+/** The start and the end typed for a level of a part's outline (`FromModel.levelCuts`), mm below the stock's top. */
+export interface LevelEnds {
+  start?: number;
+  depth?: number;
 }
 
 /** How a Pocket clears down to the part (`FromModel.toModel`). Depths are mm below the stock's surface. */
@@ -591,11 +610,66 @@ export interface ShapeCut {
   /** Where the old cut went right through: how far past the stock's bottom it went, mm, to a depth typed. Missing for none past it. */
   wasPast?: number;
   /** Of a shape with a depth typed for it (`fromModel.depths`), whose `depth` is that depth: what the part alone cuts of it. */
-  part?: { depth: number | null; through: boolean; nothing?: boolean };
+  part?: PartCut;
+  /**
+   * Of a Pocket on a part's outline: how each level it clears is cut, in the order the outline keeps them, for those with a key;
+   * missing for an outline without keys and for a step with `toModel`. `start` and `depth` of the shape are then from where the
+   * highest starts to where the deepest ends.
+   */
+  levels?: LevelCut[];
   /** Where the cut ends, mm below the surface: a cut right through as the part has it `throughCut` past the bottom. Of a step tied to the model; missing for a cut with no depth of its own. */
   end?: number;
   /** Of a shape with a depth typed: where the part alone ends its cut, as `end` says it. */
   partEnd?: number;
+}
+
+/** What the part alone cuts of a shape or a level that has a start or a depth typed: the row's cut with nothing typed. */
+export interface PartCut {
+  start: number;
+  depth: number | null;
+  through: boolean;
+  nothing?: boolean;
+}
+
+/** How a Pocket cuts one level of a part's outline (`ShapeCut.levels`). Depths are mm below the stock's surface. */
+export interface LevelCut {
+  key: string;
+  /** What the level is called, from the core's own rule: "A", "B", ... after "Top", the part's own top; "Top 2" where another is a top too. */
+  letter: string;
+  start: number;
+  /** Where it ends, a cut right through included (`through`). */
+  depth: number;
+  through: boolean;
+  /** Why nothing of it is cut. */
+  nothingToCut?: string;
+  /** Where a start or a depth is typed for it: what the part alone would cut. */
+  part?: PartCut;
+  /** What a Generate records of it in `fromModel.builtLevels`; null where there is nothing to cut. */
+  recorded: [number, number] | null;
+  /** What `builtLevels` held of it, where that differs from `recorded`. */
+  was?: [number, number];
+  /** Where there is a `was`: the old cut went right through. */
+  wasThrough?: true;
+}
+
+/** The wood that stands over a shape or a level before its step cuts, mm below the surface, larger is deeper (`stepWood`). */
+export interface WoodAt {
+  /** The highest wood over it before the step. */
+  over: number;
+  /** The wood a bit's reach is measured from there, as the build measures it, the step's own earlier bands counted. */
+  reachFrom: number;
+}
+
+/** What `stepWood` answers for a tied pocket, contour or drilling: null where the stock cannot be worked out. */
+export interface StepWood {
+  /** By shape id. */
+  shapes: Record<string, WoodAt>;
+  /** By outline id, by level key. */
+  levels: Record<string, Record<string, WoodAt>>;
+  /** Of a line across the stock, where one was asked for: the wood's heights at even places from its first point to its last. */
+  line?: { length: number; wood: number[] };
+  /** The steps whose cuts lowered the wood there, by name. */
+  after: string[];
 }
 
 /** The shapes cleared to a flat floor. */

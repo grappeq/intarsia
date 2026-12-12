@@ -88,6 +88,8 @@ export const KINDS: Kind[] = [
   // A step tied to the model whose shapes start below the surface, as those of a part inside another do: what is above them is
   // cut first. What drawn steps say of the material above their start stays where it was, under "Before cutting".
   { title: "Material above first", begins: /^Run this after the material above/, glyph: "M2 13h12M4 9h8M6 5h4M8 2v2" },
+  // A step tied to the model that takes away wood another step's file counts on being gone: that step's file is run first.
+  { title: "Wood taken away first", begins: /^Run this after .* is done: it takes away wood/, glyph: "M2 13h12M4 9h8M8 2v7M5.5 6.5L8 9l2.5-2.5" },
 ];
 export const OTHER: Kind = { title: "Before cutting", begins: /./, glyph: "M8 3v6M8 12v.5" };
 

@@ -1600,14 +1600,16 @@ mod tests {
             nothing_to_cut: None,
             part: None,
             width_from: None,
+            levels: Vec::new(),
         };
         // On the outline, the material above the part's top from the surface
         // and the counterbore from the part's top as a whole disc; the hole
         // from the counterbore's floor right through.
-        assert_eq!(
-            shape_cuts(&project, &step).unwrap(),
-            [cut(outline, 0.0, Some(5.0)), cut(hole, 5.0, None)]
-        );
+        let mut cuts = shape_cuts(&project, &step).unwrap();
+        let levels = std::mem::take(&mut cuts[0].levels);
+        assert_eq!(cuts, [cut(outline, 0.0, Some(5.0)), cut(hole, 5.0, None)]);
+        let levels: Vec<(f64, f64)> = levels.iter().map(|level| (level.start, level.depth)).collect();
+        assert_eq!(levels, [(0.0, 2.0), (2.0, 5.0)]);
         let feature = project.design.as_ref().unwrap().regions[2].feature.clone().unwrap();
         let areas = crate::heights::outline_areas(&project, &step, outline, &feature, 0.0).unwrap();
         let heights: Vec<(f64, f64, bool)> = areas.iter().map(|a| (a.start, a.depth, a.open)).collect();

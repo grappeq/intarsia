@@ -13,8 +13,6 @@ import {
   depthTyped,
   depthsOf,
   depthsProblem,
-  fieldShows,
-  fieldTaken,
   isShapeKey,
   takesDepth,
   withDepth,
@@ -84,10 +82,11 @@ describe("a depth typed for a shape", () => {
     expect(depthTyped("14.0004", 12)).toEqual({ depth: 14 });
     expect(depthTyped("12.0006", 12)).toEqual({ depth: 12.001 });
     expect(depthTyped("12.0004", 12)).toEqual({ depth: 12 });
-    expect(depthTyped("0.0004", 12)).toEqual({ refused: "From more than 0 to 14 mm." });
+    expect(depthTyped("0.0004", 12)).toEqual({ refused: "To must be more than 0." });
     // Only digits and a point: what Number would read otherwise is no depth.
-    for (const bad of ["0", "-1", "14.01", "14.0006", "deep", "1e400", "1e1", "0x10", "Infinity", "+5", "5 mm", "1.2.3"])
-      expect(depthTyped(bad, 12), bad).toEqual({ refused: "From more than 0 to 14 mm." });
+    for (const bad of ["deep", "1e400", "1e1", "0x10", "Infinity", "+5", "5 mm", "1.2.3"]) expect(depthTyped(bad, 12), bad).toEqual({ refused: "Type a number in mm." });
+    for (const bad of ["0", "-1"]) expect(depthTyped(bad, 12), bad).toEqual({ refused: "To must be more than 0." });
+    for (const bad of ["14.01", "14.0006"]) expect(depthTyped(bad, 12), bad).toEqual({ refused: "To can be at most 14 mm." });
     // An agent's depth is held to the same.
     expect(depthsProblem(tied("pocket", [11], { "11": 14.0004 }), design, 12)).toBeNull();
     expect(depthsProblem(tied("pocket", [11], { "11": 14.0006 }), design, 12)).toMatch(/^The depth typed for shape 11 must be/);
@@ -122,47 +121,18 @@ describe("a depth typed for a shape", () => {
     expect(isShapeKey("0") && isShapeKey("12")).toBe(true);
   });
 
-  it("shows in its field, once taken, what the step holds: the part's own where that or nothing was typed", () => {
-    expect(fieldShows(9, 12.2, 12.2)).toBe("9");
-    expect(fieldShows(12.2004, 12.2, 12.2)).toBe("12.2");
-    expect(fieldShows(12.204, 12.2, 12.2)).toBe("12.204");
-    expect(fieldShows(undefined, 12.2, 9)).toBe("12.2");
-    expect(fieldShows(9.1256, 12.2, 12.2)).toBe("9.126");
-    // Where the part has nothing to cut, emptied: what it showed.
-    expect(fieldShows(undefined, null, 4)).toBe("4");
-  });
-
-  it("is taken from its field once, and what is no depth is said and, on leaving, put back", () => {
-    const step = tied("contour", [12]);
-    // Typed: the step with it.
-    const typed = fieldTaken(step, 12, "9", "12.2", 12.2, 12.2, 12, false);
-    expect(typed).toMatchObject({ text: "9", refused: null, change: { depth: 9 } });
-    const held = typed.change!.step;
-    expect(depthsOf(held)).toEqual({ "12": 9 });
-    // Enter, then leaving the field: the second finds the step as typed, and does nothing.
-    expect(fieldTaken(held, 12, "9", "12.2", 12.2, 12.2, 12, true)).toEqual({ text: "9", refused: null });
-    expect(fieldTaken(held, 12, "9", "9", 12.2, 9, 12, true)).toEqual({ text: "9", refused: null });
-    // The part's own typed again where none is typed: nothing to do.
-    expect(fieldTaken(step, 12, "12.2004", "12.2", 12.2, 12.2, 12, false)).toEqual({ text: "12.2", refused: null });
-    // No depth: said, kept to mend on Enter, put back on leaving.
-    expect(fieldTaken(held, 12, "20", "9", 12.2, 9, 12, false)).toEqual({ text: "20", refused: "From more than 0 to 14 mm." });
-    expect(fieldTaken(held, 12, "20", "9", 12.2, 9, 12, true)).toEqual({ text: "9", refused: "From more than 0 to 14 mm." });
-    // Emptied: the part's own again.
-    expect(fieldTaken(held, 12, "", "9", 12.2, 9, 12, true)).toMatchObject({ text: "12.2", change: { depth: undefined } });
-  });
-
   it("is none where an agent types the part's own end, to the thousandth", () => {
     const step = tied("pocket", [11, 12], { "11": 9, "12": 12.2004 });
     const cuts: ShapeCut[] = [
-      cut({ shape: 11, depth: 9, part: { depth: 9, through: false }, partEnd: 9 }),
-      cut({ shape: 12, depth: 12.2004, through: true, part: { depth: null, through: true }, partEnd: 12.2 }),
+      cut({ shape: 11, depth: 9, part: { start: 0, depth: 9, through: false }, partEnd: 9 }),
+      cut({ shape: 12, depth: 12.2004, through: true, part: { start: 0, depth: null, through: true }, partEnd: 12.2 }),
     ];
     expect(depthsOf(withOwnDepthsDropped(step, cuts))).toEqual({});
     const kept = tied("pocket", [11, 12], { "11": 8, "12": 12.5 });
     expect(withOwnDepthsDropped(kept, cuts)).toBe(kept);
     // Where the part has nothing to cut, a depth typed is kept.
     const nothing = tied("pocket", [11], { "11": 4 });
-    expect(withOwnDepthsDropped(nothing, [cut({ shape: 11, depth: 4, part: { depth: 4, through: false, nothing: true }, partEnd: 4 })])).toBe(nothing);
+    expect(withOwnDepthsDropped(nothing, [cut({ shape: 11, depth: 4, part: { start: 0, depth: 4, through: false, nothing: true }, partEnd: 4 })])).toBe(nothing);
   });
 
   it("decides whether a tied contour goes right through, for a V-bit, as the core does", () => {
@@ -219,29 +189,29 @@ describe("the row of a shape that takes a depth", () => {
   });
 
   it("with a depth typed, says so, gives the part's own beside it, and a cut through typed short is not through", () => {
-    const short = cut({ depth: 9, end: 9, part: { depth: null, through: true }, partEnd: 12.2 });
+    const short = cut({ depth: 9, end: 9, part: { start: 0, depth: null, through: true }, partEnd: 12.2 });
     expect(rowEnd(short)).toEqual({ value: 9, chip: { text: "not through", warn: true }, typed: true, own: 12.2 });
     expect(ownWords(12.2)).toBe("Part's: 12.2");
     const row = cutRow(short, feature({ floor: 0, top: 18 }), "contour", 18);
     expect(row.title).toContain("Cut to 9 mm, the depth typed.");
     expect(row.title).toContain("not cut free, and has no tabs");
     // Typed past the bottom: through still.
-    const past = cut({ depth: 12.5, through: true, end: 12.5, part: { depth: null, through: true }, partEnd: 12.2 });
+    const past = cut({ depth: 12.5, through: true, end: 12.5, part: { start: 0, depth: null, through: true }, partEnd: 12.2 });
     expect(rowEnd(past)).toEqual({ value: 12.5, chip: { text: "through" }, typed: true, own: 12.2 });
     expect(cutRow(past, feature({ floor: 0, top: 18 }), "contour", 12).title).toContain("Cut right through to 12.5 mm, the depth typed.");
     // Typed above where it starts: nothing to cut, the field kept to mend it.
-    const none = cut({ start: 6, depth: 5, end: 5, nothingToCut: "Shape 12 has nothing to cut.", part: { depth: 11, through: false }, partEnd: 11 });
+    const none = cut({ start: 6, depth: 5, end: 5, nothingToCut: "Shape 12 has nothing to cut.", part: { start: 0, depth: 11, through: false }, partEnd: 11 });
     expect(cutRow(none, feature({ top: 12 }), "pocket", 18)).toMatchObject({ nothing: true, end: { value: 5, chip: { text: "nothing to cut", warn: true }, typed: true, own: 11 } });
     // Where the part alone has nothing to cut.
-    expect(rowEnd(cut({ depth: 4, part: { depth: 3, through: false, nothing: true } }))?.own).toBeNull();
+    expect(rowEnd(cut({ depth: 4, part: { start: 0, depth: 3, through: false, nothing: true } }))?.own).toBeNull();
     expect(ownWords(null)).toBe("Part's: none");
     // Not typed, nothing to cut: words alone.
     expect(cutRow(cut({ nothingToCut: "Shape 12 has nothing to cut." }), feature(), "pocket", 18).end).toBeUndefined();
   });
 
   it("says what it was cut to when last generated after the field", () => {
-    const row = cutRow(cut({ depth: 9, end: 9, part: { depth: 11, through: false }, partEnd: 11, recorded: [0, 9], was: [0, 11] }), feature(), "pocket", 18);
-    expect(row).toMatchObject({ changed: true, after: "was 11", text: "0 to 9 mm, was 11" });
+    const row = cutRow(cut({ depth: 9, end: 9, part: { start: 0, depth: 11, through: false }, partEnd: 11, recorded: [0, 9], was: [0, 11] }), feature(), "pocket", 18);
+    expect(row).toMatchObject({ changed: true, after: "was 0 to 11", text: "0 to 9 mm, was 0 to 11" });
   });
 
   it("is the row brought into view when its shape or its level is pointed at", () => {
@@ -275,17 +245,17 @@ describe("the row of a shape that takes a depth", () => {
 describe("a depth typed since the step was last generated", () => {
   it("is a change, and reads as what it was cut to then", () => {
     // Through as the part has it then, typed past the bottom now.
-    const typedNow = cut({ depth: 12.5, through: true, recorded: [0, 12.5], part: { depth: null, through: true }, was: [0, 12], wasThrough: true });
+    const typedNow = cut({ depth: 12.5, through: true, recorded: [0, 12.5], part: { start: 0, depth: null, through: true }, was: [0, 12], wasThrough: true });
     expect(wasWords(typedNow)?.text).toBe("was through");
     // Typed past the bottom then, deeper now.
-    const deeper = cut({ depth: 13, through: true, recorded: [0, 13], part: { depth: null, through: true }, was: [0, 12.5], wasThrough: true, wasPast: 0.5 });
-    expect(wasWords(deeper)?.text).toBe("was 12.5");
+    const deeper = cut({ depth: 13, through: true, recorded: [0, 13], part: { start: 0, depth: null, through: true }, was: [0, 12.5], wasThrough: true, wasPast: 0.5 });
+    expect(wasWords(deeper)?.text).toBe("was 0 to 12.5");
     expect(wasWords(deeper)?.title).toContain("was cut 12.5 mm, right through:");
     // Typed then, the part's own now.
     const own = cut({ depth: null, through: true, recorded: [0, 12], was: [0, 12.5], wasThrough: true, wasPast: 0.5 });
-    expect(wasWords(own)?.text).toBe("was 12.5");
+    expect(wasWords(own)?.text).toBe("was 0 to 12.5");
     // Through then as the part has it, typed short now.
-    expect(wasWords(cut({ depth: 9, recorded: [0, 9], part: { depth: null, through: true }, was: [0, 12], wasThrough: true }))?.text).toBe("was through");
+    expect(wasWords(cut({ depth: 9, recorded: [0, 9], part: { start: 0, depth: null, through: true }, was: [0, 12], wasThrough: true }))?.text).toBe("was through");
     // For agents, the depth beside "through", then and now.
     expect(changedSinceBuilt([deeper, typedNow, own])).toEqual([
       { shape: 12, was: { from: 0, to: "through", depth: 12.5 }, now: { from: 0, to: "through", depth: 13 } },

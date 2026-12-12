@@ -84,7 +84,7 @@ describe("what a tied step cuts of a shape, in a row", () => {
     expect(row.text).toBe("Ø 3, point 118°, tip 16.6 mm");
     expect(row.end).toEqual({ from: "Ø 3, to tip", value: 16.6, typed: false, own: 16.6, title: "Where the drill's point ends, mm below the top: the whole hole moves with it." });
     // Typed: the part's own beside it, and no word of the part's full width.
-    const typed = cutRow(cut({ start: 2, depth: 15, end: 15, part: { depth: 16.6, through: false }, partEnd: 16.6 }), point, "drill", 18);
+    const typed = cutRow(cut({ start: 2, depth: 15, end: 15, part: { start: 0, depth: 16.6, through: false }, partEnd: 16.6 }), point, "drill", 18);
     expect(typed.end).toMatchObject({ from: "Ø 3, 2 to tip", value: 15, typed: true, own: 16.6 });
     expect(typed.title).toBe("From 2 mm down to the point, 15 mm deep. Drilled to 15 mm, the depth typed.");
     const flat = cutRow(cut({ depth: 5, end: 5 }), feature({ kind: "hole", floor: 13, hole: { diameter: 6, end: "flat" } }), "drill", 18);
@@ -92,7 +92,7 @@ describe("what a tied step cuts of a shape, in a row", () => {
     const through = cutRow(cut({ depth: null, through: true, end: 18.5 }), feature({ kind: "hole", floor: 0, hole: { diameter: 6, end: "through" } }), "drill", 18);
     expect(through.end).toMatchObject({ value: 18.5, chip: { text: "through" }, title: "Where the hole's full width ends, mm below the top: the drill's point goes past it." });
     // Typed short of the bottom: not through.
-    const short = cutRow(cut({ depth: 10, end: 10, part: { depth: null, through: true }, partEnd: 18.5 }), feature({ kind: "hole", floor: 0, hole: { diameter: 6, end: "through" } }), "drill", 18);
+    const short = cutRow(cut({ depth: 10, end: 10, part: { start: 0, depth: null, through: true }, partEnd: 18.5 }), feature({ kind: "hole", floor: 0, hole: { diameter: 6, end: "through" } }), "drill", 18);
     expect(short.end).toMatchObject({ value: 10, chip: { text: "not through", warn: true }, typed: true, own: 18.5 });
   });
 });
@@ -219,6 +219,7 @@ const NAMING: [string, number[]][] = [
   ["Nothing is left of shape 10 once it is kept within the stock and the part's outline and off the other parts, so it is not cut.", [10]],
   ["Shape 16 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.", [16]],
   ["The cut goes 18.2 mm deep, but the cutting edges are only 12 mm long.", []],
+  ['The cut goes 15 mm deep, but "Ø2×12" reaches only 12 mm there: the wood beside it stands from 0 mm.', []],
 ];
 
 describe("the shapes the core's sentences name", () => {

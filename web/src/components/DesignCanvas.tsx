@@ -6,11 +6,15 @@ import { partCaption, partOfShape, partPickable, partsIn, selectionBox, selectio
 import { bandPicks, dragBegins, pressDown, pressUp, pressedOn, type Hold } from "../state/press";
 import { boxPath, outlinePath } from "../model/outline";
 import { shapeLabel } from "../model/features";
-import { isLevelPicked, levelLabel, levelsOf, pointedWhole, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
+import { isLevelPicked, levelLabel, levelsOf, pointedLevel, pointedWhole, pointingAt, stepPicked, wholePartOf, type Picked, type Target } from "../model/levels";
 import { unreadNote } from "../model/outlines";
 import { modelsWhere } from "../storage/home";
 import { Parts3D } from "./Parts3D";
 import { nothingClicked } from "../model/pickFace";
+import { SideView } from "./SideView";
+import type { Member } from "../model/depths";
+import { levelMarks, markHalf, memberPicked } from "../model/sideView";
+import { useSideOpen, useSideSource } from "../state/sideView";
 import { drawnStepOpen, keptPickView, PICK_VIEW_KEY, pickIn3d, solidShown } from "../state/solidView";
 
 import type { KeptCamera } from "./Viewer3D";
@@ -72,6 +76,9 @@ function regionPath(region: DesignRegion, design: Design): string {
   if (along) return ringPath(stretchPoints(region.outer, along), on, true);
   return ringPath(region.outer, on) + region.holes.map((h) => ringPath(h, on)).join("");
 }
+
+/** No members: one array, so that what hangs on it is not worked out anew at each render. */
+const NO_MEMBERS: readonly Member[] = [];
 
 /** Whether shapes are picked in 3D, as this browser keeps it. */
 function readPickView(): boolean {
@@ -161,7 +168,7 @@ function handleName(hx: number, hy: number): string {
 const mm = (v: number) => fmt(Math.round(v * 100) / 100);
 
 export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
-  const { project, selection, selectedLevels, hovered, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode, lists } = useApp();
+  const { project, selection, selectedLevels, hovered, selectedParts, activeStepId, arranging, drawTool, drawOptions, activeLayer, tabMode, lists, pickedGroup } = useApp();
   const dispatch = useDispatch();
   const svg = useRef<SVGSVGElement>(null);
   const clip = useId();
@@ -212,6 +219,13 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   // An outline of which only some levels are picked is not marked itself: its levels are.
   const inPart = (id: number) => levelsShown && picked.ids.includes(id) && picked.levels[String(id)] !== undefined;
   const stock = stockColor(project, lists);
+  // The side view's cut and the picked row, while the open step has one: its line is dashed, its shapes and levels lit, its levels lettered.
+  const sideSource = useSideSource();
+  const sideOpen = useSideOpen();
+  const side = !arranging && active && sideSource?.stepId === active.id ? sideSource : null;
+  const litMembers = side && pickedGroup?.stepId === side.stepId ? pickedGroup.members : NO_MEMBERS;
+  // An outline whose levels carry letters has no id tag of its own: the letters stand for it.
+  const lettered = useMemo(() => new Set(side ? side.groups.flatMap((g) => g.members).filter((m) => m.key !== undefined).map((m) => m.shape) : []), [side]);
   // A step that takes its depths from the part: its shapes show which are cut and which have nothing to cut, and carry their numbers.
   const tied = active && !arranging && tieOf(active) !== undefined ? active : undefined;
   const nothing = useNothingToCut(tied, tied !== undefined);
@@ -241,9 +255,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [stock]);
   // What depends on the step is its shapes' numbers, not the step: a typed depth does not work the tags out again.
   // The shapes pointed at whole beside them, as at the button that adds the shapes alike, are tagged too while they are pointed at.
-  const tagged = tied ? taggedShapes(tied.regionIds, hovered) : [];
+  const tagged = tied ? taggedShapes(tied.regionIds, hovered).filter((id) => !lettered.has(id)) : [];
   const tiedKey = tagged.join(",");
   const tags = useMemo(() => tagsOf(tagged, design, project.base.thickness, tied && { type: tied.task.type }), [tiedKey, design.regions, project.base.thickness, tied?.task.type]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The letters of the levels, each where no other level lies and no other mark stands.
+  const levelLetters = useMemo(
+    () => (side && pixel > 0 ? levelMarks(design, side.groups.flatMap((g) => g.members), litMembers, 8.5 * pixel, tags.map((t) => ({ x: t.x, y: t.y }))) : []),
+    [side, design, litMembers, pixel, tags],
+  );
   // While a step is open, pointing at a shape in the drawing points at its row, as it does in the 3D view.
   const pointAt = (target: Target) => (active && !arranging ? pointingAt((t) => dispatch({ type: "hoverTarget", target: t }), target) : {});
   // Placing the open step's tabs, or keeping its edges free: a click on the drawing does that and picks no shape.
@@ -724,6 +743,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
     )} mm from the bottom`;
 
   return (
+    <div className="canvas-column">
     <div className="canvas-wrap">
       <svg
         ref={svg}
@@ -845,7 +865,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}`}
+              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -891,7 +911,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                     data-level={key}
                     d={regionPath({ ...region, outer: area.outer, holes: area.holes ?? [] }, design)}
                     fillRule="evenodd"
-                    className={`region level${on ? (active ? " active used" : " selected") : ""}${hovered?.shape === id && hovered.key === key ? " hovered" : ""}${tiedLook(id)}`}
+                    className={`region level${on ? (active ? " active used" : " selected") : ""}${pointedLevel(hovered, id, key) ? " hovered" : ""}${memberPicked(litMembers, id, key) ? " lit" : ""}${tiedLook(id)}`}
                     transform={along(id, part)}
                     tabIndex={0}
                     role="button"
@@ -942,6 +962,29 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 </g>
               );
             })}
+          </g>
+        )}
+        {side && sideOpen && side.line && (
+          // Where the side view cuts: dashed across the stock, and what is cut along it lettered where it lies.
+          <g className="side-cut-line" aria-hidden="true" pointerEvents="none">
+            <line x1={side.line.from[0]} y1={height - side.line.from[1]} x2={side.line.to[0]} y2={height - side.line.to[1]} style={{ strokeWidth: 2 * pixel, strokeDasharray: `${8 * pixel} ${5 * pixel}` }} />
+            {pixel > 0 && (
+              <text x={side.line.from[0] + 4 * pixel} y={height - side.line.from[1] + 14 * pixel} style={{ fontSize: 10.5 * pixel }}>
+                Side view cuts here
+              </text>
+            )}
+          </g>
+        )}
+        {side && pixel > 0 && levelLetters.length > 0 && (
+          <g className="shape-tags level-marks" aria-hidden="true" pointerEvents="none">
+            {levelLetters.map((mark) => (
+              <g key={mark.id} className={`shape-tag level-mark${mark.picked ? " hot" : ""}`}>
+                <rect x={mark.x - markHalf(mark.text, pixel)} y={height - mark.y - 8.5 * pixel} width={2 * markHalf(mark.text, pixel)} height={17 * pixel} rx={8.5 * pixel} />
+                <text x={mark.x} y={height - mark.y} style={{ fontSize: 10.5 * pixel }}>
+                  {mark.text}
+                </text>
+              </g>
+            ))}
           </g>
         )}
         {cuttable.length > 0 && (
@@ -1156,6 +1199,9 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           {readout}
         </p>
       )}
+    </div>
+    {/* Under the drawing, not under the 3D view that stands in its place. */}
+    {!(solid && hasModels) && <SideView />}
     </div>
   );
 }

@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StockTimeline, SvgImport, Tool, ToolLibrary } from "./types";
+import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepWood, StockTimeline, SvgImport, Tool, ToolLibrary } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -121,6 +121,12 @@ export interface CoreApi {
    * to its floor. Else everything that keeps it from being cut as it is, in words. Null for a step not in the project.
    */
   stepCuts(project: Project, stepId: string): { cuts: ShapeCut[] } | { refused: string[] } | null;
+  /**
+   * Of a tied pocket, contour or drilling: by shape and by level the highest wood over it and beside it, and, for `line` (two
+   * points on the stock, mm), the wood's heights along it, for the side view. May take long: it works the stock out step by step.
+   * Null where the stock cannot be worked out, and while this build of the core has no such call (slice 2).
+   */
+  stepWood(project: Project, stepId: string, line: [[number, number], [number, number]] | null): StepWood | null;
   /**
    * Takes the stock through every inlay and operation of the project, in the order of the list, and makes the files for the
    * stock. Fails only for a project without a drawing. Each part of the drawing's models is checked against on the way, by its

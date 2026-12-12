@@ -6,7 +6,7 @@ import { isCancelled } from "../core/calls";
 import { core } from "../core/client";
 import type { CoreProgress } from "../core/protocol";
 import type { Built, Part, PocketPreview, Project, Step, StockTimeline } from "../core/types";
-import { builtFrom, stepsBuiltIn, type BuiltPairs } from "../model/built";
+import { builtFrom, builtLevelsFrom, stepsBuiltIn, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
 import { isTied } from "../model/tie";
 import { bothLacking, withBuildParts } from "../model/buildParts";
 import type { GivenMaps } from "../model/maps";
@@ -320,7 +320,7 @@ let begins = 0;
 export const buildBegins = (): number => ++begins;
 
 /** What `recordBuilt` gives the store. */
-export type RecordAction = { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; stock: number; begun: number };
+export type RecordAction = { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; builtLevels?: Record<string, BuiltLevelPairs>; stock: number; begun: number };
 
 /**
  * Records what the tied steps among `stepIds` cut, as the files of `project` whose making began at `begun` (`buildBegins`) cut
@@ -331,15 +331,20 @@ export type RecordAction = { type: "recordBuilt"; projectId: string; built: Reco
  */
 export async function recordBuilt(project: Project, stepIds: readonly string[], apply: (action: RecordAction) => unknown, begun: number): Promise<void> {
   const built: Record<string, BuiltPairs> = {};
+  const builtLevels: Record<string, BuiltLevelPairs> = {};
   for (const step of project.steps.filter((s) => stepIds.includes(s.id) && isTied(s))) {
     try {
       const answer = await core.call("stepCuts", project, step.id);
-      if (answer && "cuts" in answer && answer.cuts.every((cut) => cut.recorded !== undefined)) built[step.id] = builtFrom(step, answer.cuts);
+      if (answer && "cuts" in answer && answer.cuts.every((cut) => cut.recorded !== undefined)) {
+        built[step.id] = builtFrom(step, answer.cuts);
+        // The levels an outline was cleared as, level by level.
+        builtLevels[step.id] = builtLevelsFrom(step, answer.cuts);
+      }
     } catch {
       // Not recorded: the step says nothing of what changed until it is generated again.
     }
   }
-  if (Object.keys(built).length > 0) await apply({ type: "recordBuilt", projectId: project.id, built, stock: project.base.thickness, begun });
+  if (Object.keys(built).length > 0) await apply({ type: "recordBuilt", projectId: project.id, built, builtLevels, stock: project.base.thickness, begun });
 }
 
 /** The steps an output made the files of: its step, where every part of it was made and nothing was refused. */

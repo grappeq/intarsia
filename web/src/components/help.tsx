@@ -583,12 +583,8 @@ export const HELP = {
   },
   fromModel: {
     title: "Depths from the part",
-    text: "Each shape is cut from its own top to its own floor, as the part has them. A depth typed in a Pocket's, a Contour's or a drilling's row ends that shape there instead, right through at or past the stock's thickness; for a hole ending in a point it is where the point ends. A width typed in a chamfer's row bevels that edge as wide; wider than the part's is asked for, not a cut into the part. Part's gives the part's own back. A Pocket on the outline clears all the material above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, its depths go with it; a depth typed stays as typed. The X at the end of a row takes its shape, or its level, out; \"+ N alike\" picks the part's other shapes like it. In the drawing and in 3D, a shape the open step cannot cut lets the pointer through to what lies under it.",
+    text: "Alike shapes, or levels of the part's outline, share a row: each is cut from From down to To, as the part has them. The part's number is grey, one typed has a blue frame, and Part's gives it back. A From lower than the surface leaves wood above the cut; a To short of the part's floor leaves wood on it, and at or past the stock's thickness cuts right through; for a hole ending in a point it is where the point ends. The side view under the drawing cuts across the picked row to scale, with the first bit: drag its From and To lines, or move them with the arrow keys. A width typed in a chamfer's row bevels that edge as wide; wider than the part's is asked for, not a cut into the part. A Pocket on the outline clears all the material above the part, level by level, or only the levels picked, and never below its surface. A shape inside another starts on that one's floor, so cut the one round it first, in this step or an earlier one. When the part is moved, turned or lifted, its depths go with it; a depth typed stays as typed. The X at the end of a row takes its shapes, or its levels, out; \"+ N alike\" picks the part's other shapes like it. In the drawing and in 3D, a shape the open step cannot cut lets the pointer through to what lies under it.",
     picture: PART_DEPTHS,
-  },
-  leaveAbove: {
-    title: "Leave above the floors",
-    text: "Material left on every floor, to be taken off later by a finishing step. A cut right through the part still goes through, and a shape with a depth typed is cut to it. 0 cuts each floor as the part has it.",
   },
   toModelChoice: {
     title: "How the pocket clears",

@@ -202,29 +202,33 @@ describe("an agent adding a step on a part's shapes", () => {
 describe("an agent changing a tied step", () => {
   const tied = (): Step => ({ ...newStep("pocket", [11], [], initial.project.setup), id: "p", task: { type: "pocket", depth: 2, pattern: "offset", clearingToolIds: ["m"], fromModel: { built: { "11": [6, 11] } } } });
 
-  it("sets what is left above the floors and the margin round the part, keeping what was built", async () => {
-    const host = app([tied()]);
-    const changed = await run(host, "step_update", { id: "p", task: { fromModel: { leave: 0.5, margin: 0 } } });
+  it("sets the margin round the part, keeping what was built, and takes an old leave away", async () => {
+    const old: Step = { ...tied(), task: { ...tied().task, fromModel: { built: { "11": [6, 11] }, leave: 0.5 } } as Step["task"] };
+    const host = app([old]);
+    const changed = await run(host, "step_update", { id: "p", task: { fromModel: { margin: 0 } } });
     expect(changed.step.task.fromModel).toEqual({ built: { "11": [6, 11] }, leave: 0.5, margin: 0 });
     const wide = await run(host, "step_update", { id: "p", task: { fromModel: { margin: 12.5 } } });
     expect(wide.step.task.fromModel).toEqual({ built: { "11": [6, 11] }, leave: 0.5, margin: 12.5 });
-    // At its usual values, each is left out, as the file leaves it out.
+    // At its usual value the margin is left out, as the file leaves it out; a leave given as 0 or null goes.
     const back = await run(host, "step_update", { id: "p", task: { fromModel: { leave: 0, margin: 6 } } });
     expect(back.step.task.fromModel).toEqual({ built: { "11": [6, 11] } });
     expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin: 3 } } })).step.task.fromModel.margin).toBe(3);
     expect("margin" in (await run(host, "step_update", { id: "p", task: { fromModel: { margin: null } } })).step.task.fromModel).toBe(false);
   });
 
-  it("is refused a leave out of range, a setting it does not have, and a drawn shape", async () => {
+  it("is refused a leave, with what to type in its place, a setting it does not have, and a drawn shape", async () => {
     const host = app([tied()]);
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { leave: 11 } } })).refused).toBe("task.fromModel.leave must be a number from 0 to 10.");
+    for (const leave of [0.5, 11]) {
+      const refused = (await run(host, "step_update", { id: "p", task: { fromModel: { leave } } })).refused as string;
+      expect(refused).toMatch(/^task\.fromModel\.leave is gone: type where each cut ends instead, as depths .* levelCuts/);
+    }
     for (const margin of [-1, 1000.5, NaN, "6"]) {
       expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin } } })).refused).toBe("task.fromModel.margin must be a number from 0 to 1000.");
     }
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave, margin, depths, widths and toModel.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave, margin, depths, widths and toModel.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has margin, starts, depths, levelCuts, widths and toModel.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has margin, starts, depths, levelCuts, widths and toModel.");
     expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin, depths, widths, toModel }, or null.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { margin, starts, depths, levelCuts, widths, toModel }, or null.");
   });
 
   it("is refused an untie while it is on a model's shapes, and ties a step on drawn shapes to the model only on a model's shapes", async () => {
@@ -318,14 +322,14 @@ describe("an agent changing a tied step", () => {
     expect((await run(host, "step_update", { id: "p", task: { startDepth: -1 } })).refused).toBe("task.startDepth must be a number, 0 or more.");
   });
 
-  it("is refused what is left above floors on a chamfer, and a margin on a drilling or a chamfer", async () => {
+  it("is refused a leave on any step, and a margin on a drilling or a chamfer", async () => {
     const chamfer: Step = { ...newStep("chamfer", [11], [], initial.project.setup), id: "c" };
     const drill: Step = { ...newStep("drill", [12], [], initial.project.setup), id: "h" };
     const host = app([{ ...chamfer, task: { ...chamfer.task, fromModel: {} } as Step["task"] }, { ...drill, task: { ...drill.task, fromModel: {} } as Step["task"] }]);
-    expect((await run(host, "step_update", { id: "c", task: { fromModel: { leave: 1 } } })).refused).toBe("task.fromModel.leave is not for a chamfer: it shapes each edge whole, and leaves nothing above a floor.");
+    expect((await run(host, "step_update", { id: "c", task: { fromModel: { leave: 1 } } })).refused).toMatch(/^task\.fromModel\.leave is gone/);
     expect((await run(host, "step_update", { id: "h", task: { fromModel: { margin: 0 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
     expect((await run(host, "step_update", { id: "c", task: { fromModel: { margin: 8 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
-    expect((await run(host, "step_update", { id: "h", task: { fromModel: { leave: 1 } } })).step.task.fromModel).toEqual({ leave: 1 });
+    expect((await run(host, "step_update", { id: "h", task: { fromModel: { leave: 1 } } })).refused).toMatch(/^task\.fromModel\.leave is gone/);
   });
 
   it("is told what the core said when it could not read the step", async () => {

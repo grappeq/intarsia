@@ -34,11 +34,10 @@ pub struct LeftOver {
     pub top: Option<f64>,
 }
 
-/// Calls `row` for each row of `map`'s cells whose middles lie in `area`,
+/// Calls `row` for each row of a grid's cells whose middles lie in `area`,
 /// in order from the lowest, with the row's number and the cells of it that
 /// do: each span as its first cell and one past its last.
-fn rows_in(map: &HeightMap, area: &[Region], mut row: impl FnMut(usize, &[(usize, usize)])) {
-    let cell = map.cell;
+fn rows_in(cell: f64, [nx, ny]: [usize; 2], area: &[Region], mut row: impl FnMut(usize, &[(usize, usize)])) {
     let rings: Vec<&Vec<[f64; 2]>> = area.iter().flat_map(Region::rings).collect();
     let (low, high) = rings
         .iter()
@@ -47,33 +46,207 @@ fn rows_in(map: &HeightMap, area: &[Region], mut row: impl FnMut(usize, &[(usize
     if !low.is_finite() {
         return;
     }
-    let first = ((low / cell - 0.5).ceil().max(0.0) as usize).min(map.ny);
-    let end = ((high / cell - 0.5).ceil().max(0.0) as usize).min(map.ny);
-    let mut crossings: Vec<f64> = Vec::new();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    for iy in first..end.max(first) {
-        let y = (iy as f64 + 0.5) * cell;
-        // Where the row of cell middles crosses the area's rings: inside
-        // between the first and the second, the third and the fourth.
-        crossings.clear();
-        for ring in &rings {
-            for k in 0..ring.len() {
-                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+    let first = ((low / cell - 0.5).ceil().max(0.0) as usize).min(ny);
+    let end = ((high / cell - 0.5).ceil().max(0.0) as usize).min(ny);
+    // Where the rows of cell middles cross the area's rings: inside between
+    // the first and the second of a row, the third and the fourth.
+    let mut crossings: Vec<(usize, f64)> = Vec::new();
+    for ring in &rings {
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let (low, high) = (a[1].min(b[1]), a[1].max(b[1]));
+            // A row to spare on either side, and each looked at.
+            let from = ((low / cell - 1.5).floor().max(0.0) as usize).max(first);
+            let to = ((high / cell + 1.5).max(0.0) as usize).min(end);
+            for iy in from..to {
+                let y = (iy as f64 + 0.5) * cell;
                 if (a[1] <= y && y < b[1]) || (b[1] <= y && y < a[1]) {
-                    crossings.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+                    crossings.push((iy, a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])));
                 }
             }
         }
-        crossings.sort_by(f64::total_cmp);
+    }
+    crossings.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut crossings = crossings.as_slice();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for iy in first..end.max(first) {
+        let its = crossings.iter().take_while(|(row, _)| *row == iy).count();
         spans.clear();
-        for pair in crossings.as_chunks::<2>().0 {
-            let from = ((pair[0] / cell - 0.5).ceil().max(0.0) as usize).min(map.nx);
-            let to = ((pair[1] / cell - 0.5).ceil().max(0.0) as usize).min(map.nx);
+        for pair in crossings[..its].as_chunks::<2>().0 {
+            let from = ((pair[0].1 / cell - 0.5).ceil().max(0.0) as usize).min(nx);
+            let to = ((pair[1].1 / cell - 0.5).ceil().max(0.0) as usize).min(nx);
             if to > from {
                 spans.push((from, to));
             }
         }
+        crossings = &crossings[its..];
         row(iy, &spans);
+    }
+}
+
+/// The cells of a stock's grid whose middles lie in an area: worked out once,
+/// to ask many things of them. All of one grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cells {
+    /// The spans of every row one after another, from the lowest row, each as
+    /// its first cell and one past its last; in order within a row, where no
+    /// two meet or touch.
+    spans: Vec<(usize, usize)>,
+    /// Where those of each row end among them.
+    ends: Vec<usize>,
+}
+
+impl Cells {
+    /// None of the cells of `map`'s grid.
+    pub fn none(map: &HeightMap) -> Cells {
+        Cells { spans: Vec::new(), ends: vec![0; map.ny] }
+    }
+
+    /// Those of `area`, of regions that do not overlap, on `map`'s grid.
+    pub fn of(map: &HeightMap, area: &[Region]) -> Cells {
+        Cells::on(map.cell, [map.nx, map.ny], area)
+    }
+
+    /// Those of `area` on a grid of cells of `cell` mm, so many along x and
+    /// along y.
+    pub fn on(cell: f64, along: [usize; 2], area: &[Region]) -> Cells {
+        let mut cells = Cells { spans: Vec::new(), ends: Vec::with_capacity(along[1]) };
+        rows_in(cell, along, area, |iy, spans| {
+            cells.ends.resize(iy, cells.spans.len());
+            for &span in spans {
+                cells.add(iy, span);
+            }
+            cells.ends.push(cells.spans.len());
+        });
+        cells.ends.resize(along[1], cells.spans.len());
+        cells
+    }
+
+    /// Adds a span to row `iy`, the last there is as yet, where none of the
+    /// row begins after it.
+    fn add(&mut self, iy: usize, (from, to): (usize, usize)) {
+        let first = if iy == 0 { 0 } else { self.ends[iy - 1] };
+        match self.spans[first..].last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => self.spans.push((from, to)),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.spans.is_empty()
+    }
+
+    fn row(&self, iy: usize) -> &[(usize, usize)] {
+        &self.spans[if iy == 0 { 0 } else { self.ends[iy - 1] }..self.ends[iy]]
+    }
+
+    /// Those that are among the `others` too.
+    pub fn both(&self, others: &Cells) -> Cells {
+        self.by_row(others, |a, b, _, out| {
+            let (mut i, mut j) = (0, 0);
+            while i < a.len() && j < b.len() {
+                let (from, to) = (a[i].0.max(b[j].0), a[i].1.min(b[j].1));
+                if to > from {
+                    out.spans.push((from, to));
+                }
+                if a[i].1 < b[j].1 {
+                    i += 1;
+                } else {
+                    j += 1;
+                }
+            }
+        })
+    }
+
+    /// Those that are not among the `others`.
+    pub fn without(&self, others: &Cells) -> Cells {
+        self.by_row(others, |a, b, _, out| {
+            let mut j = 0;
+            for &(mut from, to) in a {
+                while j < b.len() && b[j].1 <= from {
+                    j += 1;
+                }
+                for &(gone, until) in b[j..].iter().take_while(|gone| gone.0 < to) {
+                    if gone > from {
+                        out.spans.push((from, gone));
+                    }
+                    from = until;
+                }
+                if to > from {
+                    out.spans.push((from, to));
+                }
+            }
+        })
+    }
+
+    /// These and the `others`.
+    pub fn either(&self, others: &Cells) -> Cells {
+        self.by_row(others, |mut a, mut b, iy, out| {
+            while let Some(span) = match (a.first(), b.first()) {
+                (Some(one), Some(other)) if other.0 < one.0 => b.split_off_first(),
+                (Some(_), _) => a.split_off_first(),
+                (None, _) => b.split_off_first(),
+            } {
+                out.add(iy, *span);
+            }
+        })
+    }
+
+    /// What `row` adds of each row of these and of the `others`.
+    fn by_row(&self, others: &Cells, row: impl Fn(&[(usize, usize)], &[(usize, usize)], usize, &mut Cells)) -> Cells {
+        let mut out = Cells {
+            spans: Vec::with_capacity(self.spans.len().max(others.spans.len())),
+            ends: Vec::with_capacity(self.ends.len()),
+        };
+        for iy in 0..self.ends.len() {
+            row(self.row(iy), others.row(iy), iy, &mut out);
+            out.ends.push(out.spans.len());
+        }
+        out
+    }
+
+    /// Each span, with the row it is of.
+    pub fn spans(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+        (0..self.ends.len()).flat_map(|iy| self.row(iy).iter().map(move |&(from, to)| (iy, from, to)))
+    }
+}
+
+/// How many cells of a row [`Tops`] holds the highest of, as one.
+const TOGETHER: usize = 64;
+
+/// A stock to be asked again and again how high it stands: with the highest
+/// of every [`TOGETHER`] cells of a row at hand, so that a wide area costs no
+/// look at each of its cells.
+pub struct Tops<'a> {
+    pub map: &'a HeightMap,
+    tops: Vec<f32>,
+    /// How many of them a row has.
+    along: usize,
+}
+
+impl<'a> Tops<'a> {
+    pub fn of(map: &'a HeightMap) -> Tops<'a> {
+        let highest = |cells: &[f32]| cells.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let tops = map.z.chunks(map.nx.max(1)).flat_map(|row| row.chunks(TOGETHER).map(highest)).collect();
+        Tops { map, tops, along: map.nx.div_ceil(TOGETHER) }
+    }
+
+    /// The highest the stock stands over `cells`, mm: None over none.
+    pub fn highest(&self, cells: &Cells) -> Option<f64> {
+        let mut top = f32::NEG_INFINITY;
+        for (iy, from, to) in cells.spans() {
+            let row = &self.map.z[iy * self.map.nx..(iy + 1) * self.map.nx];
+            // The whole blocks within it, and the cells on either side.
+            let (first, last) = (from.div_ceil(TOGETHER), to / TOGETHER);
+            if first < last {
+                let sides = row[from..first * TOGETHER].iter().chain(&row[last * TOGETHER..to]);
+                let whole = &self.tops[iy * self.along + first..iy * self.along + last];
+                top = sides.chain(whole).copied().fold(top, f32::max);
+            } else {
+                top = row[from..to].iter().copied().fold(top, f32::max);
+            }
+        }
+        top.is_finite().then_some(top as f64)
     }
 }
 
@@ -81,7 +254,7 @@ fn rows_in(map: &HeightMap, area: &[Region], mut row: impl FnMut(usize, &[(usize
 /// lie in it. None where none does.
 pub fn highest(map: &HeightMap, area: &[Region]) -> Option<f64> {
     let mut top = f32::NEG_INFINITY;
-    rows_in(map, area, |iy, spans| {
+    rows_in(map.cell, [map.nx, map.ny], area, |iy, spans| {
         for &(from, to) in spans {
             for z in &map.z[iy * map.nx + from..iy * map.nx + to] {
                 top = top.max(*z);
@@ -112,7 +285,7 @@ pub fn left_over(map: &HeightMap, area: &[Region], floor: f64) -> LeftOver {
         ]));
     };
     let mut last_row = 0;
-    rows_in(map, area, |iy, spans| {
+    rows_in(map.cell, [map.nx, map.ny], area, |iy, spans| {
         last_row = iy + 1;
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for &(from, to) in spans {
@@ -205,6 +378,49 @@ mod tests {
                     map.z[iy * map.nx + ix] = z;
                 }
             }
+        }
+    }
+
+    /// The cells of areas and what is worked out of them, against a look at
+    /// every cell of the grid. If this fails, how deep the wood stands over a
+    /// pocket is read beside it.
+    #[test]
+    fn cells_of_areas_taken_together_and_apart_are_those_a_look_at_each_finds() {
+        let map = HeightMap::new(40.0, 30.0, 0.1);
+        let holed = Region::with_holes(rect(5.03, 5.0, 25.0, 15.0), vec![rect_cw(8.0, 7.0, 12.0, 11.05)]);
+        let slanted = Region::new(vec![[-3.0, 2.0], [31.0, 9.0], [44.0, 33.0], [9.0, 14.03]]);
+        let areas = [vec![holed], vec![slanted], vec![Region::new(rect(1.0, 1.0, 9.0, 8.0)), Region::new(rect(20.0, 12.0, 26.0, 29.0))], Vec::new()];
+        let has = |cells: &Cells, ix: usize, iy: usize| cells.row(iy).iter().any(|&(from, to)| from <= ix && ix < to);
+        for a in &areas {
+            for b in &areas {
+                let [first, other] = [a, b].map(|area| Cells::of(&map, area));
+                let (both, without, either) = (first.both(&other), first.without(&other), first.either(&other));
+                for iy in 0..map.ny {
+                    for ix in 0..map.nx {
+                        let [in_a, in_b] = [a, b].map(|area| area.iter().any(|r| r.contains(map.centre(ix, iy))));
+                        let said = [&first, &both, &without, &either].map(|cells| has(cells, ix, iy));
+                        assert_eq!(said, [in_a, in_a && in_b, in_a && !in_b, in_a || in_b], "{ix} {iy}");
+                    }
+                }
+            }
+        }
+        assert!(Cells::of(&map, &[]).is_empty() && !Cells::of(&map, &areas[0]).is_empty());
+    }
+
+    #[test]
+    fn the_highest_over_cells_is_the_highest_of_any_of_them() {
+        let mut map = block();
+        for (k, z) in map.z.iter_mut().enumerate() {
+            *z = -((k * 7919 % 4001) as f32) / 1000.0;
+        }
+        let tops = Tops::of(&map);
+        for k in 0..60 {
+            let (x, y) = (0.3 * k as f64, 0.2 * k as f64);
+            let area = [Region::new(rect(x, y, x + 0.05 + 0.37 * k as f64, y + 0.15 + 0.1 * k as f64))];
+            let cells = Cells::of(&map, &area);
+            let by_hand = cells.spans().flat_map(|(iy, from, to)| map.z[iy * map.nx + from..iy * map.nx + to].iter().copied()).reduce(f32::max);
+            assert_eq!(tops.highest(&cells), by_hand.map(f64::from), "{k}");
+            assert_eq!(tops.highest(&cells), highest(&map, &area), "{k}");
         }
     }
 

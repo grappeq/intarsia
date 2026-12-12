@@ -121,6 +121,13 @@ const api: CoreApi = {
     const cuts = wasm.stepCuts(JSON.stringify(project), stepId);
     return cuts ? JSON.parse(cuts) : null;
   },
+  stepWood: (project, stepId, line) => {
+    // A core before slice 2 has no such call: the wood is then not known, as where the stock cannot be worked out.
+    const call = (wasm as unknown as Record<string, unknown>).stepWood;
+    if (typeof call !== "function") return null;
+    const wood = (call as (...args: unknown[]) => string | undefined)(JSON.stringify(project), stepId, line ? JSON.stringify(line) : undefined);
+    return wood ? JSON.parse(wood) : null;
+  },
   stockTimeline: (project, given) => {
     const text = JSON.stringify(project);
     giveParts(project, given);

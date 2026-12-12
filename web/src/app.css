@@ -784,6 +784,15 @@ input[aria-invalid="true"] {
 .region.dimmed {
   fill-opacity: 0.3;
 }
+/* The row picked in the side view's table: its shapes and levels lit, as the row is. */
+.region.lit,
+.region.level.lit {
+  stroke: var(--focus);
+  stroke-width: 3;
+  stroke-dasharray: none;
+  fill: var(--select);
+  fill-opacity: 0.45;
+}
 /* An open line: a stroke that nothing fills, wide enough to be clicked. */
 .region.line,
 .region.line.selected,
@@ -5046,6 +5055,105 @@ select.tool-number {
   font-size: 12px;
   color: var(--warn);
 }
+/* The depth table of a pocket, a contour or a drilling tied to the part: a row to each group of shapes alike, with From and To. The
+   part's number is grey, a typed one framed in the accent; the row picked is shaded with a bar at its left. */
+.cut-table.depth-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.cut-table.depth-table td:first-child {
+  width: auto;
+  color: inherit;
+}
+.cut-table.depth-table td.n {
+  width: 74px;
+}
+.cut-table.depth-table tr {
+  cursor: default;
+}
+.cut-table.depth-table tr.sel td {
+  background: var(--accent-soft);
+}
+.cut-table.depth-table tr.sel td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.cut-table.depth-table tr.hot:not(.sel) td {
+  background: color-mix(in srgb, var(--focus) 22%, transparent);
+}
+.cut-table.depth-table tr.say td {
+  border-top: 0;
+  padding-top: 0;
+  font-size: 12px;
+}
+.cut-table.depth-table tr.say .w {
+  display: block;
+  color: var(--warn);
+}
+.cut-table.depth-table tr.say .muted {
+  display: block;
+  color: var(--muted);
+}
+.cut-table.depth-table tr.say .cut-refused {
+  margin-top: 0;
+}
+.cut-table.depth-table .grp {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+.cut-table.depth-table .grp > i {
+  flex: none;
+  width: 20px;
+}
+.cut-table.depth-table .grp .tri {
+  flex: none;
+  width: 20px;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.cut-table.depth-table .grp-name {
+  display: block;
+}
+.cut-table.depth-table .grp-name small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cut-table.depth-table input.num {
+  width: 100%;
+  height: 32px;
+  padding: 2px 7px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.cut-table.depth-table input.num.typed {
+  border: 2px solid var(--accent);
+  padding: 1px 6px;
+  font-weight: 600;
+  color: var(--text);
+}
+.cut-table.depth-table input.num[aria-invalid="true"] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+@media (max-width: 820px) {
+  .cut-table.depth-table input.num {
+    height: 40px;
+    font-size: 16px;
+  }
+  .cut-table.depth-table .grp .tri,
+  .cut-table.depth-table .grp > i {
+    width: 32px;
+  }
+}
 /* A step's line whose shapes cut otherwise than when it was last generated. */
 .job .mark.changed {
   grid-column: 2;
@@ -5780,7 +5888,8 @@ button.export-show:focus-visible {
   stroke-width: 4;
 }
 /* The number tags of the open step's shapes, over the drawing: clicks go through them. */
-.shape-tag circle {
+.shape-tag circle,
+.shape-tag rect {
   fill: var(--surface);
   stroke: var(--select);
   stroke-width: 1.5;
@@ -5793,7 +5902,8 @@ button.export-show:focus-visible {
   dominant-baseline: central;
   font-variant-numeric: tabular-nums;
 }
-.shape-tag.hot circle {
+.shape-tag.hot circle,
+.shape-tag.hot rect {
   stroke: var(--focus);
   stroke-width: 2.5;
 }
@@ -6994,4 +7104,189 @@ span.layer-count {
 }
 .parts-3d-tip[hidden] {
   display: none;
+}
+
+/* The side view under the drawing, and where it cuts. */
+.canvas-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.side-cut-line line {
+  stroke: var(--focus);
+  vector-effect: none;
+}
+.side-cut-line text {
+  fill: var(--text);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+.level-mark rect {
+  stroke-dasharray: none;
+}
+.side-view {
+  flex: 0 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 6px 10px 8px;
+  min-width: 0;
+}
+.side-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.side-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+.side-head .link {
+  margin-left: auto;
+}
+.side-say {
+  margin: 2px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.side-say .warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+.side-box {
+  position: relative;
+  min-width: 0;
+}
+.side-svg {
+  display: block;
+  max-width: 100%;
+  user-select: none;
+}
+.side-svg text {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.side-stock {
+  fill: var(--stock);
+}
+.side-gone {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-dasharray: 4 3;
+}
+.side-surface {
+  stroke: var(--shape-edge);
+  stroke-width: 1.5;
+}
+.side-floor {
+  stroke: var(--text);
+  stroke-width: 1.25;
+  stroke-dasharray: 5 3;
+}
+.side-band rect {
+  fill: var(--select);
+  fill-opacity: 0.28;
+  stroke: var(--select);
+  stroke-width: 0.75;
+  cursor: pointer;
+}
+.side-band.picked rect {
+  fill-opacity: 0.65;
+  stroke-width: 1.5;
+}
+.side-band.hot rect {
+  stroke: var(--focus);
+  stroke-width: 2.5;
+}
+.side-bit .shank {
+  fill: color-mix(in srgb, var(--muted) 40%, var(--surface));
+  stroke: var(--text);
+}
+.side-bit .edge {
+  fill: color-mix(in srgb, var(--muted) 70%, var(--surface));
+  stroke: var(--text);
+}
+.side-bit.short .edge {
+  fill: var(--danger);
+}
+.side-line line {
+  stroke: var(--focus);
+  stroke-width: 1.5;
+}
+.side-line.dragging line {
+  stroke-width: 2.5;
+}
+.side-handles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* A line's handle is the pill at its right and a thin zone along it: the rest of the picture stays clickable. */
+.side-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  pointer-events: none;
+}
+.side-zone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  pointer-events: auto;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.side-grip {
+  position: absolute;
+  right: 4px;
+  height: 24px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  cursor: ns-resize;
+  touch-action: none;
+  padding: 0 8px;
+  border: 1px solid var(--focus);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.side-handle:focus-visible {
+  outline: none;
+}
+.side-handle:focus-visible .side-grip {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.side-handle.dragging .side-grip {
+  background: var(--focus);
+  color: var(--surface);
+}
+@media (max-width: 800px) {
+  /* Where the panels stand under the drawing: the stage grows by the side view, and the page scrolls. */
+  .stage:has(.side-view) {
+    flex: 0 0 auto;
+    min-height: 80vh;
+  }
+  .side-zone {
+    top: -10px;
+    height: 20px;
+  }
+  .side-grip {
+    height: 32px;
+    padding: 0 10px;
+  }
 }

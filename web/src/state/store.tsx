@@ -45,8 +45,8 @@ import { shapeHidden } from "../model/tiedLook";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
 import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
-import { withBuilt, withBuiltPruned, type BuiltPairs } from "../model/built";
-import { withDepthsPruned } from "../model/depths";
+import { withBuilt, withBuiltPruned, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
+import { withDepthsPruned, type Member } from "../model/depths";
 import { withDepthFollowing } from "../model/facingDepth";
 import { withOwnWidthsPruned, withWidthsPruned } from "../model/widths";
 import {
@@ -146,6 +146,12 @@ export interface AppState {
    * 3D view mark it. Not kept, and no step to undo.
    */
   hovered: Target | null;
+  /**
+   * Of the open step's depth table, the group (row) picked: by clicking its row or focusing its From or To field. The members of it,
+   * shapes, or levels by their key, and the step the table is of. For the side view and the marks in the drawing to show it. Not
+   * kept, no step to undo, and null while no table is shown.
+   */
+  pickedGroup: { stepId: string; members: Member[] } | null;
   /**
    * While the drawing is edited, the parts selected beside the shapes, by their models' ids: a part is selected as a whole, and its
    * shapes are never in `selection` then. Empty while shapes are picked: there a click picks one of a part's shapes.
@@ -279,6 +285,8 @@ export type Action =
   | { type: "clickWholePart"; shape: number; add?: boolean; take?: boolean; sure?: boolean }
   /** Points at a shape or a level from outside the drawing, or at nothing: see `hovered`. */
   | { type: "hoverTarget"; target: Target | null }
+  /** Picks a group of the open step's depth table, or none: see `pickedGroup`. */
+  | { type: "pickGroup"; stepId: string; members: Member[] | null }
   /** A click on a part, its outline or its name, while the drawing is edited: it is selected as a whole; with `add`, added or taken away. */
   | { type: "clickPart"; id: number; add?: boolean }
   /**
@@ -331,7 +339,7 @@ export type Action =
    * What tied steps cut when their files were just generated, by step id, written into project `projectId`'s steps: see
    * `recordBuilt` in work.ts. Not a step of the drawing to undo, and the files just made stay fresh.
    */
-  | { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; stock: number; begun: number };
+  | { type: "recordBuilt"; projectId: string; built: Record<string, BuiltPairs>; builtLevels?: Record<string, BuiltLevelPairs>; stock: number; begun: number };
 
 /** The state before anything is loaded. */
 export const initial: AppState = {
@@ -353,6 +361,7 @@ export const initial: AppState = {
   selection: [],
   selectedLevels: {},
   hovered: null,
+  pickedGroup: null,
   selectedParts: [],
   activeStepId: null,
   importReport: null,
@@ -613,6 +622,14 @@ function step(state: AppState, action: Action): AppState {
       return clickWholePart(state, action.shape, action.sure ? "add" : action.take ? "take" : action.add ? "add" : "toggle");
     case "hoverTarget":
       return sameTargets(state.hovered, action.target) ? state : { ...state, hovered: action.target };
+    case "pickGroup": {
+      const next = action.members && action.members.length > 0 ? { stepId: action.stepId, members: action.members } : null;
+      const was = state.pickedGroup;
+      if (!next || !was) return next === was || (!next && !was) ? state : { ...state, pickedGroup: next };
+      // The same members of the same step: nothing to do.
+      const same = was.stepId === next.stepId && was.members.length === next.members.length && was.members.every((m, i) => m.shape === next.members[i].shape && m.key === next.members[i].key);
+      return same ? state : { ...state, pickedGroup: next };
+    }
     case "setSelection": {
       const design = state.project.design;
       // Shapes on a hidden layer are not picked, nor those on a locked one while the drawing is edited.
@@ -666,7 +683,7 @@ function step(state: AppState, action: Action): AppState {
       const built = Object.fromEntries(Object.entries(action.built).filter(([id]) => !later(id)));
       if (Object.keys(built).length === 0) return state;
       const builtBegun = { ...state.builtBegun, ...Object.fromEntries(Object.keys(built).map((id) => [id, action.begun])) };
-      const project = withBuilt(state.project, built, action.stock);
+      const project = withBuilt(state.project, built, action.stock, action.builtLevels);
       if (project === state.project) return Object.keys(built).every((id) => state.builtBegun[id] === action.begun) ? state : { ...state, builtBegun };
       // Staleness is told by identity: what was made of the project as it was is of it as it is, the record aside. What was made
       // of an older project stays stale. Undo and redo are left as they are: they keep the steps, and so what they cut when generated.
