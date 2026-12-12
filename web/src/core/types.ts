@@ -763,9 +763,9 @@ export interface StickOut {
   number: number;
   toolId: string;
   name: string;
-  /** The least, mm; null where no seating works. */
+  /** The least, mm; null where nothing sets it. A bit no seating works for has it above `most`, and `said` null. */
   least: number | null;
-  /** The most, mm; null where no seating works. */
+  /** The most, mm; null where nothing sets it. */
   most: number | null;
   /** The line put among what to do before a run, or null. */
   said: string | null;

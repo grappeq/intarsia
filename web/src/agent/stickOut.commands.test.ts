@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const STICK = [
   { number: 1, toolId: "m", name: "Ø6", least: 14, most: 46, said: "\"Ø6\" must stick out 14 to 46 mm." },
-  { number: 2, toolId: "v", name: "V", least: null, most: null, said: "No seating of \"V\" works." },
+  { number: 2, toolId: "v", name: "V", least: 30, most: 10, said: null },
 ];
 const BUILT = { fileName: "p.nc", gcode: "", stock: { width: 200, height: 150, thickness: 18 }, stats: { lines: 1, cuttingLength: 1, minutes: 1, toolChangeMinutes: 0, toolChanges: 0, perTool: [] }, before: [STICK[0].said], warnings: [], notes: [], narrow: [], stickOut: STICK };
 const BARE = { ...BUILT, stickOut: undefined };
@@ -65,5 +65,11 @@ describe("an agent told how far each bit must stick out", () => {
     const timeline = await run(app(), "timeline_build", {});
     expect(timeline.files[0].stickOut).toEqual(STICK);
     expect(timeline.parts[0]).not.toHaveProperty("stickOut");
+  });
+
+  it("is given it with the files it exports, a bit no seating works for with its least above its most", async () => {
+    const exported = await run(app(), "gcode_export", {});
+    expect(exported.made[0].stickOut).toEqual(STICK);
+    expect(exported.made[0].stickOut[1]).toMatchObject({ said: null, least: 30, most: 10 });
   });
 });

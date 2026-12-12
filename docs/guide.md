@@ -1665,6 +1665,11 @@ stick out more than it can, or nothing), the file says why: it is refused where 
 heights show that alone, and otherwise has a problem at the move that asks the most, and
 is not one to run. Pick a longer bit, or a holder set higher, and make it again.
 
+A file exported for only some steps takes its numbers from the stock as the whole list
+leaves it before those steps, so the steps left out are taken to have been run. Where the
+holder stands against a wall of wood, its place is good to about one cell of the
+simulation's grid, for which the app allows.
+
 ## What the app does not do
 
 - It does not read text that is not outlines.

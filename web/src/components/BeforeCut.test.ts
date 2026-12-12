@@ -18,6 +18,11 @@ describe("the marks of what to do before cutting", () => {
     expect(groups.map((g) => g.title)).toEqual(["Stick-out"]);
   });
 
+  it("give a bit's stick-out its mark whatever its name holds, a double quote too", () => {
+    const said = "\"1/8\" end mill\" must stick out at least 14 mm.";
+    expect(byKind([said], KINDS, OTHER).map((g) => g.title)).toEqual(["Stick-out"]);
+  });
+
   it("know the spoilboard and the tape, and gather the rest under one mark", () => {
     const groups = byKind(
       [

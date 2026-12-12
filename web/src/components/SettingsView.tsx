@@ -245,10 +245,10 @@ function MachinePage() {
             <Num label="Holder height" unit="mm tall" optional min={SMALL} max={hold.holderHeight.max} value={machine.holderHeight} onChange={(v) => set({ holderHeight: v })} />
           </span>
         </Row>
-        <Row label="Spindle above it" what="Left empty, it is taken as wide as the holder.">
+        <Row label="Spindle above it" what="Needs the holder's height. Left empty, it is taken as wide as the holder.">
           <Num label="Spindle width" unit="mm wide" optional min={SMALL} max={hold.spindleDiameter.max} value={machine.spindleDiameter} onChange={(v) => set({ spindleDiameter: v })} />
         </Row>
-        <Row label="Grips at least" what="The least of a bit that must be inside the collet. A file that needs a bit to stick out further is refused.">
+        <Row label="Grips at least" what="The least of a bit that must be inside the collet. A file that needs a bit to stick out further is refused or flagged.">
           <Num label="Grips at least" unit="mm" optional min={SMALL} max={hold.minGrip.max} value={machine.minGrip} onChange={(v) => set({ minGrip: v })} />
         </Row>
       </Rows>
