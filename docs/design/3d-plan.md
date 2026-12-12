@@ -604,7 +604,7 @@ TypeScript:
 | `floor` | Height above the stock's bottom of the lowest a flat-floored cut may go without cutting into the model. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | An open area: how far it runs into the waste, the margin used. |
 | `hole` | `{ diameter, end: through\|flat\|point, angle?, tip? }`. |
-| `edge` | `{ side: outside\|inside, width, angle? \| radius? }`, the angle in degrees off upright. |
+| `edge` | `{ side: outside\|inside, width, angle? \| radius?, along? }`, the angle in degrees off upright. `along: { from, to }`, of a bevel or a rounding along part of its rim only: the stretch of the shape's outer ring it runs along, placed as a tab is (edge index plus fraction), forward from `from` to `to`. Since project version 18. |
 | `lost` | The feature is not in the model's present file. Such a shape is drawn dashed and cut by nothing. Missing: false. |
 
 - Heights are measured from the stock's bottom, not as depths. A change of the stock's
@@ -912,9 +912,24 @@ BTreeMap<u32,[f64;2]> }`.
   face, not an edge in part. Which side a band's faces look is told by a distance from
   its hole that is less than nothing inside it, so that faces beside the hole of a finely
   meshed rounding do not vote against it.
-- A bevel along part of an outline cannot be cut by today's chamfer, which goes round
-  whole rings only. It is named on the part's card ("A bevel or rounding along part of an
-  edge only: 2, not cut by a chamfer."): see (e) below.
+- A band that is no whole ring but one even strip is an edge along part of its rim: its
+  foot one line with two ends, the band as wide as its top, foot and angle or radius give
+  along it, its top meeting the part's top. Its region is the rim filled where the sharp
+  corner would be (the part's level faces at its top and every band with that top, in one
+  union): along the strip the foot, beyond it the rim as the part has it. The ring of that
+  union the foot lies on is its outline, the outer one for an outside edge, a hole for an
+  inside one, and `edge.along` the stretch of it the foot runs along, placed on the ring
+  as the shape is written. Two bevels on one rim are two shapes of one ring. Its key is
+  taken from its band, so two on one rim have keys of their own. A tied chamfer cuts it
+  along its stretch alone: each track is today's offset of the ring, cut to the stretch,
+  run from one end to the other and lifted. Past an end where the part goes on, the bit
+  stops short so as not to cut it, and says what it leaves ("1.2 mm² of the bevel of
+  shape 12 is left at its ends, ..."); where it cannot run anywhere along it so, the step
+  is refused. The check against the part judges it by its band beside the stretch, and a
+  bevel typed wider asks for that band alone. Only a chamfer cuts it. A band that is
+  neither a whole ring nor one even strip is still named on the part's card ("A bevel or
+  rounding along part of an edge that is not one even strip: 2, not cut by a chamfer."):
+  see (e) below.
 - A tied chamfer refuses each shape whose angle is more than 0.5 degrees from its V-bit's
   half-angle, or whose radius is more than 0.05 mm from its bit's corner radius. The
   floor beside an edge is read a hundredth beside where the tip runs, so that a bit whose
@@ -1244,8 +1259,8 @@ and "changed since generated" come after.
 - Decision 6's "the step holds no start and no depth" meets a `depth` that is required
   everywhere: the numbers stay in the file, unused while tied.
 - The table under [The approach](#the-approach) sends "a bevel on a level edge" to the
-  chamfer, but today's chamfer goes round whole rings only. A bevel along part of an edge
-  needs a chamfer along part of an outline, which the plan does not have.
+  chamfer, but the chamfer of stage 3 went round whole rings only. A bevel along part of
+  an edge needs a chamfer along part of an outline, which came later: see (e).
 - Decision 4's "written anew when the part is moved" is met by carrying the shapes.
 - Decision 4's margin, "the widest end mill of the project": a project's tools are only
   those its steps use, and a freshly placed part has none. The user's tool list is
@@ -1321,9 +1336,11 @@ and "changed since generated" come after.
   lowest point would cut into the part. This changes one bullet of decision 4. Not
   chosen: shapes now, refused by every stage 3 step.
 - **(e) A bevel along part of an edge.** Decided by the owner on 2026-11-30: named on the
-  card and not cut in stage 3. A chamfer along part of an outline, which would cut it, is
-  wanted by the owner later and is on the [roadmap](../roadmap.md): a slice of its own
-  of about 800 lines, which can be added without redoing anything of stage 3.
+  card and not cut in stage 3. A chamfer along part of an outline, which would cut it, was
+  wanted by the owner later, and came as a slice of its own: a bevel or a rounding along
+  part of a rim that is one even strip is an edge with a stretch (`edge.along`, project
+  version 18), which a tied chamfer cuts along that stretch and no further, stopping short
+  where the part goes on past an end. One that is no even strip is named still.
 - **(f) An inlay on a model's shapes.** Decided by the owner on 2026-11-30: there is none.
   An inlay is for drawn shapes, with typed numbers as today, and an inlay step refuses a
   model's shape with a word, when it is chosen and when it is built. So nothing of an
@@ -2033,6 +2050,8 @@ Grouped under the slices of [Stage 3 in slices](#stage-3-in-slices), in order.
 - [x] What cannot be seen from above is named
 - [x] A bevel along part of an edge, and sloped or curved faces, are named on the part's
       card
+- [x] A bevel or a rounding along part of a rim, one even strip, is an edge with a
+      stretch, which a tied chamfer cuts along it alone
 - [x] A chamfer's bit is held against everything of the part within its reach, and what
       a round bit leaves in a corner is said
 - [x] The panel says, before a file is made, when no V-bit of the tool list has a

@@ -777,6 +777,28 @@ pub fn follow_depths(
     path.retract();
 }
 
+/// Takes the tool's centre along open `runs`, each from its first point to
+/// its last, once at each of `depths` in turn: straight down at its first
+/// point, along it, and up at its last, so that it always cuts the same way.
+/// For shaping an edge along part of its rim, whose depths are planned for
+/// it (`ops::chamfer`). The depths are below `start`, where the edge lies:
+/// the material above it is gone already.
+pub fn follow_runs(path: &mut PathBuilder, runs: &[Vec<Point>], depths: &[f64], start: f64, feed: f64, plunge: f64) {
+    for run in runs.iter().filter(|r| r.len() >= 2) {
+        let mut above = start;
+        for &depth in depths {
+            let z = start + depth;
+            path.rapid_to(run[0], -above + path.clearance());
+            path.feed_to([run[0][0], run[0][1], -z], plunge);
+            for p in &run[1..] {
+                path.feed_to([p[0], p[1], -z], feed);
+            }
+            path.retract();
+            above = z;
+        }
+    }
+}
+
 /// Takes the tool's centre along open `lines`, from one end of each to the
 /// other and back, a pass deeper each way, down from `p.start` to `p.depth`.
 /// The tool goes down along the stretch it is about to cut, at `p.ramp`, so
@@ -1347,6 +1369,40 @@ mod tests {
             ramp: 0.0,
             finish: 0.0,
         }
+    }
+
+    /// Along open runs, at each depth in turn: down at the first point,
+    /// along to the last at that depth, and up, each pass the same way,
+    /// never cutting back along it nor round past its ends. If this fails, a
+    /// chamfer along part of a rim cuts past the end of its stretch or the
+    /// wrong way.
+    #[test]
+    fn runs_are_followed_one_way_at_each_depth() {
+        let mut path = PathBuilder::new(5.0);
+        path.start_tool(1, 12000);
+        follow_runs(&mut path, &[vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0]]], &[0.5, 1.0], 2.0, 600.0, 100.0);
+        let moves = path.finish();
+        let feeds: Vec<[f64; 3]> = moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Feed { to, .. } => Some(*to),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            feeds,
+            vec![[0.0, 0.0, -2.5], [10.0, 0.0, -2.5], [10.0, 5.0, -2.5], [0.0, 0.0, -3.0], [10.0, 0.0, -3.0], [10.0, 5.0, -3.0]]
+        );
+        // Each pass comes down fast only to above what the last one cut.
+        let rapids: Vec<[f64; 3]> = moves
+            .iter()
+            .filter_map(|m| match m {
+                Move::Rapid { to } => Some(*to),
+                _ => None,
+            })
+            .filter(|to| to[0] == 0.0 && to[1] == 0.0 && to[2] < 5.0)
+            .collect();
+        assert_eq!(rapids, vec![[0.0, 0.0, -2.0 + PLUNGE_CLEARANCE], [0.0, 0.0, -2.5 + PLUNGE_CLEARANCE]]);
     }
 
     fn run(parts: &[Region], p: &ProfileParams) -> (Vec<Move>, ProfileReport) {

@@ -19,7 +19,7 @@ use crate::ops::clear::{
     centres, clear_centres, finish_wall_pieces, finish_walls, raster_centres, tracks_within, ClearParams,
 };
 use crate::ops::profile::{
-    follow, follow_depths, follow_line, follow_with, profile, profile_with, Placed, ProfileError,
+    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, Placed, ProfileError,
     ProfileParams, ProfileReport, Tabs,
 };
 use crate::ops::vcarve::{
@@ -224,6 +224,26 @@ impl Gone {
             strips,
             areas: Vec::new(),
             lines: Vec::new(),
+        }
+    }
+
+    /// A strip `width` wide beside the outline of `region`, on one side,
+    /// along `stretch` alone: as [`Gone::beside`], along open lines.
+    fn beside_along(region: &Region, side: Side, width: f64, depth: f64, stretch: &crate::edges::Stretch) -> Gone {
+        let toward = if side == Side::Inside { -1.0 } else { 1.0 };
+        let mut lines = Vec::new();
+        for n in [1, 2, 4] {
+            let across = width / n as f64;
+            for i in 0..n {
+                let aside = (i as f64 + 0.5) * across;
+                let runs = stretch.runs_beside(&offset(std::slice::from_ref(region), toward * aside), aside);
+                lines.push((runs, across, depth));
+            }
+        }
+        Gone {
+            strips: Vec::new(),
+            areas: Vec::new(),
+            lines,
         }
     }
 
@@ -1915,6 +1935,9 @@ struct TiedShape {
     region: Region,
     feature: crate::project::Feature,
     cut: crate::heights::ShapeCut,
+    /// Of an edge along part of its rim: the stretch of its outline it runs
+    /// along, as it lies on the stock.
+    stretch: Option<crate::edges::Stretch>,
 }
 
 /// The shapes of a drilling or a chamfer tied to the model, one by one, and
@@ -1951,7 +1974,20 @@ fn tied_shapes(
         let Some(region) = design.placed_regions(&[cut.shape]).into_iter().next() else {
             continue;
         };
-        let within: Vec<Region> = intersection(&region, std::slice::from_ref(&stock))
+        // An edge along part of its rim lies where its band does.
+        let stretch = feature
+            .edge
+            .filter(|e| e.along.is_some())
+            .and_then(|_| design.placed_along(cut.shape))
+            .map(|points| crate::edges::Stretch { points });
+        let lies = match (&stretch, feature.edge) {
+            (Some(stretch), Some(edge)) => {
+                let band = stretch.band(&region, edge.side, cut.width.unwrap_or(edge.width).max(edge.width));
+                union(&band).into_iter().next().unwrap_or_else(|| region.clone())
+            }
+            _ => region.clone(),
+        };
+        let within: Vec<Region> = intersection(&lies, std::slice::from_ref(&stock))
             .into_iter()
             .filter(|r| r.area() > SLIVER_AREA)
             .collect();
@@ -1976,7 +2012,7 @@ fn tied_shapes(
             });
             continue;
         }
-        if region.area() - total_area(&within) > SLIVER_AREA {
+        if lies.area() - total_area(&within) > SLIVER_AREA {
             past_the_edge.push(cut.shape);
         }
         shapes.push(TiedShape {
@@ -1984,6 +2020,7 @@ fn tied_shapes(
             region,
             feature,
             cut: cut.clone(),
+            stretch,
         });
     }
     if shapes.is_empty() && !nothing.is_empty() {
@@ -2487,11 +2524,136 @@ struct EdgeRun<'a> {
     /// How deep the bit's tip goes.
     bottom: f64,
     /// Its tracks, each with the depths the tip goes round it at.
-    tracks: Vec<(Vec<Region>, Vec<f64>)>,
+    tracks: Vec<(Track, Vec<f64>)>,
     /// How far the last pass's axis is from the edge.
     aside: f64,
     /// What is to be cut beside the edge first, in words.
     firsts: Vec<String>,
+}
+
+/// Where a chamfer's bit runs beside an edge: round rings, for an edge all
+/// round, or along open runs, for one along part of its rim.
+#[derive(Debug, Clone)]
+enum Track {
+    Round(Vec<Region>),
+    Runs(Vec<Vec<Point>>),
+}
+
+impl Track {
+    /// Places along it, at every corner and at least every millimetre
+    /// between, for what lies under a bit that runs along it.
+    fn places(&self) -> Vec<Point> {
+        match self {
+            Track::Round(rings) => along(rings),
+            Track::Runs(runs) => along_runs(runs),
+        }
+    }
+
+    /// How far a point is from it, mm.
+    fn distance(&self, p: Point) -> f64 {
+        match self {
+            Track::Round(rings) => rings.iter().map(|t| t.distance_to_boundary(p)).fold(f64::INFINITY, f64::min),
+            Track::Runs(runs) => runs
+                .iter()
+                .flat_map(|r| {
+                    let one = (r.len() == 1).then(|| distance(p, r[0]));
+                    r.windows(2).map(move |w| point_segment_distance(p, w[0], w[1])).chain(one)
+                })
+                .fold(f64::INFINITY, f64::min),
+        }
+    }
+}
+
+/// Places along open runs, at every corner, both ends and at least every
+/// millimetre between.
+fn along_runs(runs: &[Vec<Point>]) -> Vec<Point> {
+    let mut out = Vec::new();
+    for run in runs {
+        for w in run.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let steps = distance(a, b).ceil().max(1.0) as usize;
+            for i in 0..steps {
+                let t = i as f64 / steps as f64;
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        out.extend(run.last());
+    }
+    out
+}
+
+/// The point `s` mm along an open run from its first point.
+fn point_on_run(run: &[Point], s: f64) -> Point {
+    let mut left = s.max(0.0);
+    for w in run.windows(2) {
+        let d = distance(w[0], w[1]);
+        if left <= d && d > 0.0 {
+            let t = left / d;
+            return [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t];
+        }
+        left -= d;
+    }
+    run[run.len() - 1]
+}
+
+/// How long an open run is, mm.
+fn run_length(run: &[Point]) -> f64 {
+    run.windows(2).map(|w| distance(w[0], w[1])).sum()
+}
+
+/// The part of an open run from `a` mm along it to `b` mm.
+fn run_between(run: &[Point], a: f64, b: f64) -> Vec<Point> {
+    let mut out = vec![point_on_run(run, a)];
+    let mut s = 0.0;
+    for w in run.windows(2) {
+        s += distance(w[0], w[1]);
+        if s > a + 1e-9 && s < b - 1e-9 {
+            out.push(w[1]);
+        }
+    }
+    out.push(point_on_run(run, b));
+    out.dedup_by(|x, y| distance(*x, *y) < 1e-9);
+    out
+}
+
+/// An open run cut short at each end as far as it must be for `clean` to
+/// hold of a bit at its end: from each end the first place it holds of, to a
+/// hundredth of a mm (taken a hair further in). None where it holds nowhere
+/// between what is cut off at the two ends. With how much is cut off at
+/// each end.
+fn trimmed(run: &[Point], clean: impl Fn(Point) -> bool) -> Option<(Vec<Point>, [f64; 2])> {
+    let length = run_length(run);
+    let reversed: Vec<Point> = run.iter().rev().copied().collect();
+    let from_end = |line: &[Point]| -> Option<f64> {
+        if clean(point_on_run(line, 0.0)) {
+            return Some(0.0);
+        }
+        let step = 0.25;
+        let mut s = step;
+        while s <= length + step {
+            let at = s.min(length);
+            if clean(point_on_run(line, at)) {
+                let (mut lo, mut hi) = (s - step, at);
+                while hi - lo > 0.005 {
+                    let mid = (lo + hi) / 2.0;
+                    if clean(point_on_run(line, mid)) {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                return Some(hi + 0.005);
+            }
+            s += step;
+        }
+        None
+    };
+    let a = from_end(run)?;
+    let b = from_end(&reversed)?;
+    if a + b >= length - 0.01 {
+        return None;
+    }
+    Some((run_between(run, a, length - b), [a, b]))
 }
 
 /// Places along tracks, at every corner and at least every millimetre
@@ -2535,7 +2697,7 @@ const BESIDE_THE_EDGE: f64 = 0.01;
 /// above the stock's bottom, is higher than the bit's surface, with the
 /// shape that says so. None where nothing is.
 fn reaching(
-    tracks: &[(Vec<Region>, Vec<f64>)],
+    tracks: &[(Track, Vec<f64>)],
     height: impl Fn(Point) -> Option<(u32, f64, bool)>,
     lift: impl Fn(f64) -> Option<f64>,
     body: f64,
@@ -2551,7 +2713,7 @@ fn reaching(
     let step = 0.25;
     for (track, depths) in tracks {
         let tip = top - depths.iter().copied().fold(0.0, f64::max);
-        for q in along(track) {
+        for q in track.places() {
             for k in 0..16 {
                 let a = k as f64 / 16.0 * std::f64::consts::TAU;
                 let mut inner = 0.0;
@@ -2593,12 +2755,14 @@ fn reaching(
 /// top), seen from above, mm², and the most material left there, mm: at each
 /// corner of the edge's outline that turns into the material by more than ten
 /// degrees, the edge as the model has it held against the surface the bit
-/// leaves.
+/// leaves. Of an edge along part of its rim, only the corners within its
+/// stretch, not at its ends.
 fn left_in_corners(
     region: &Region,
     side: Side,
     edge: &crate::project::EdgeShape,
-    tracks: &[(Vec<Region>, Vec<f64>)],
+    tracks: &[(Track, Vec<f64>)],
+    stretch: Option<&crate::edges::Stretch>,
     lift: impl Fn(f64) -> Option<f64>,
 ) -> (f64, f64) {
     let w = edge.width;
@@ -2632,6 +2796,12 @@ fn left_in_corners(
         let into_material = if side == Side::Inside { convex } else { !convex };
         if !into_material || turn < 10f64.to_radians() {
             continue;
+        }
+        if let Some(stretch) = stretch {
+            let ends = [stretch.points[0], stretch.points[stretch.points.len() - 1]];
+            if stretch.distance(v) > 1e-6 || ends.iter().any(|e| distance(*e, v) < 1e-6) {
+                continue;
+            }
         }
         let half = (w / (turn / 2.0).cos()).min(3.0 * w) + step;
         let cells = (half / step).ceil() as i64;
@@ -2674,8 +2844,7 @@ fn left_in_corners(
                     .iter()
                     .filter_map(|(track, depths)| {
                         let deepest = depths.iter().copied().fold(0.0, f64::max);
-                        let rho = track.iter().map(|t| t.distance_to_boundary(p)).fold(f64::INFINITY, f64::min);
-                        lift(rho).map(|l| deepest - l)
+                        lift(track.distance(p)).map(|l| deepest - l)
                     })
                     .fold(f64::NEG_INFINITY, f64::max);
                 let left = needed(d) - cut.max(0.0);
@@ -2687,6 +2856,74 @@ fn left_in_corners(
         }
     }
     (area, most)
+}
+
+/// How much of an edge along part of its rim a bit run along `tracks`
+/// (each with its depths below the edge's top) leaves standing near the
+/// ends of its stretch, where it stops short, seen from above, mm², the most
+/// material left there, mm, and at how many of the two ends: within `reach`
+/// of each end, the edge as the model has it held against the surface the
+/// bit leaves.
+fn left_at_ends(
+    region: &Region,
+    side: Side,
+    edge: &crate::project::EdgeShape,
+    stretch: &crate::edges::Stretch,
+    tracks: &[(Track, Vec<f64>)],
+    reach: [f64; 2],
+    lift: impl Fn(f64) -> Option<f64>,
+) -> (f64, f64, usize) {
+    let w = edge.width;
+    if w.is_nan() || w <= 0.0 || stretch.points.len() < 2 {
+        return (0.0, 0.0, 0);
+    }
+    let needed = |d: f64| match (edge.angle, edge.radius) {
+        (Some(angle), _) => (w - d).max(0.0) / angle.to_radians().tan(),
+        (None, Some(r)) => r - (r * r - (r - d.min(r)) * (r - d.min(r))).max(0.0).sqrt(),
+        _ => 0.0,
+    };
+    let step = (w / 15.0).clamp(0.02, 0.1);
+    let ends = [stretch.points[0], stretch.points[stretch.points.len() - 1]];
+    let mut seen = std::collections::HashSet::new();
+    let (mut area, mut most, mut at) = (0.0, 0.0f64, 0);
+    for (end, reach) in ends.iter().zip(reach) {
+        let mut here = 0.0;
+        let cells = (reach / step).ceil() as i64;
+        let (cx, cy) = ((end[0] / step).round() as i64, (end[1] / step).round() as i64);
+        for gx in cx - cells..=cx + cells {
+            for gy in cy - cells..=cy + cells {
+                let p = [gx as f64 * step, gy as f64 * step];
+                if distance(p, *end) > reach || !stretch.covers(p, w) || !seen.insert((gx, gy)) {
+                    continue;
+                }
+                let solid = (side == Side::Inside) != region.contains(p);
+                // How far into the material from where the corner was: from
+                // the stretch, which near an end at a corner of the outline
+                // is not the outline's nearest side.
+                let d = stretch.distance(p);
+                if !solid || d >= w {
+                    continue;
+                }
+                let cut = tracks
+                    .iter()
+                    .filter_map(|(track, depths)| {
+                        let deepest = depths.iter().copied().fold(0.0, f64::max);
+                        lift(track.distance(p)).map(|l| deepest - l)
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let left = needed(d) - cut.max(0.0);
+                if left > 0.05 {
+                    here += step * step;
+                    most = most.max(left);
+                }
+            }
+        }
+        if here > 0.0 {
+            area += here;
+            at += 1;
+        }
+    }
+    (area, most, at)
 }
 
 /// How high above its tip an edge bit's surface is at `rho` from its axis:
@@ -2716,29 +2953,35 @@ fn bit_lift(bit: &EdgeBit, rho: f64) -> Option<f64> {
 /// tip goes), those whose numbers read the same named together, as "0.25 mm
 /// inside the outline of shapes 7, 9, 11 and 12, 1.7 mm deep", the deepest
 /// first and the others after it, joined by "and".
-fn tip_runs(runs: &[(u32, Side, f64, f64)]) -> String {
+fn tip_runs(runs: &[(u32, Side, f64, f64, bool)]) -> String {
     use crate::heights::list_of_shapes;
     let mm = |v: f64| num((v * 100.0).round() / 100.0);
-    // By what is said of it: its side, how far aside, how deep.
-    let mut groups: Vec<(Side, String, String, f64, Vec<u32>)> = Vec::new();
-    for &(shape, side, aside, bottom) in runs {
+    // By what is said of it: its side, how far aside, how deep, and whether
+    // it runs along part of the outline only.
+    let mut groups: Vec<(Side, String, String, f64, Vec<u32>, bool)> = Vec::new();
+    for &(shape, side, aside, bottom, partial) in runs {
         let (aside, deep) = (mm(aside), mm(bottom));
-        match groups.iter_mut().find(|g| g.0 == side && g.1 == aside && g.2 == deep) {
+        match groups.iter_mut().find(|g| g.0 == side && g.1 == aside && g.2 == deep && g.5 == partial) {
             Some(group) => {
                 group.3 = group.3.max(bottom);
                 group.4.push(shape);
             }
-            None => groups.push((side, aside, deep, bottom, vec![shape])),
+            None => groups.push((side, aside, deep, bottom, vec![shape], partial)),
         }
     }
     groups.sort_by(|a, b| b.3.total_cmp(&a.3));
     let said: Vec<String> = groups
         .into_iter()
-        .map(|(side, aside, deep, _, mut shapes)| {
+        .map(|(side, aside, deep, _, mut shapes, partial)| {
             shapes.sort_unstable();
             shapes.dedup();
             let side = if side == Side::Inside { "inside" } else { "outside" };
-            format!("{aside} mm {side} the outline of {}, {deep} mm deep", list_of_shapes(&shapes))
+            let along = match (partial, shapes.len()) {
+                (false, _) => "",
+                (true, 1) => ", along part of it",
+                (true, _) => ", along part of each",
+            };
+            format!("{aside} mm {side} the outline of {}{along}, {deep} mm deep", list_of_shapes(&shapes))
         })
         .collect();
     match said.as_slice() {
@@ -2859,9 +3102,15 @@ fn chamfer_tied(
         let plan = plan_of(s);
         let start = s.cut.start;
         let bottom = start + plan.depth();
+        // An edge along part of its rim is cut along its stretch alone.
+        let stretch = s.stretch.as_ref();
+        let going = match stretch {
+            Some(_) => format!("Along shape {n}"),
+            None => format!("Going round shape {n}"),
+        };
         if bottom >= thickness {
             ctx.errors.push(format!(
-                "Going round shape {n}, the bit's tip would run {} mm deep, but the stock is only {} mm thick.",
+                "{going}, the bit's tip would run {} mm deep, but the stock is only {} mm thick.",
                 mm(bottom),
                 num(thickness)
             ));
@@ -2878,7 +3127,18 @@ fn chamfer_tied(
             beside_the_edge.push(aside >= 0.0);
             asides.push(aside);
             let track = offset(std::slice::from_ref(&s.region), toward * aside);
-            if track.is_empty() {
+            let track = match stretch {
+                Some(stretch) if !track.is_empty() => {
+                    let runs = stretch.runs_beside(&track, aside.abs());
+                    if runs.is_empty() {
+                        Track::Round(Vec::new())
+                    } else {
+                        Track::Runs(runs)
+                    }
+                }
+                _ => Track::Round(track),
+            };
+            if matches!(&track, Track::Round(t) if t.is_empty()) {
                 ctx.errors.push(if aside < 0.0 {
                     format!(
                         "Shape {n} is too narrow for its bevel, {} mm wide.",
@@ -2931,7 +3191,11 @@ fn chamfer_tied(
             // runs, is beside the wall the edge's foot goes down, and not on
             // the part's top.
             let probe = offset(std::slice::from_ref(&s.region), toward * (aside + BESIDE_THE_EDGE));
-            for q in along(&probe) {
+            // Along part of the rim, beside its stretch alone.
+            let beside_it = |q: Point| {
+                stretch.is_none_or(|st| st.distance(q) <= aside + BESIDE_THE_EDGE + 0.01 && !st.past_an_end(q))
+            };
+            for q in along(&probe).into_iter().filter(|q| beside_it(*q)) {
                 if !on_the_part(q) {
                     off_the_part = true;
                     continue;
@@ -2990,7 +3254,7 @@ fn chamfer_tied(
                 }
             };
             ctx.errors.push(format!(
-                "Going round shape {n}, the tip of \"{}\" would run {} mm deep, below the floor of shape {id} beside the edge, {} mm deep: {help}",
+                "{going}, the tip of \"{}\" would run {} mm deep, below the floor of shape {id} beside the edge, {} mm deep: {help}",
                 bit.name,
                 mm(bottom),
                 mm(limit)
@@ -3014,10 +3278,122 @@ fn chamfer_tied(
             ring.iter()
                 .all(|q| own.iter().any(|r| r.distance_to_boundary(*q) <= plan_width(s) + 0.05))
         };
+        // The box round each area, quick to ask first.
+        let boxes: Vec<[f64; 4]> = areas
+            .iter()
+            .map(|(_, r, ..)| {
+                r.outer.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
+                    [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+                })
+            })
+            .collect();
+        // The smallest area of the part that holds a place, and its floor.
+        let area_at = |q: Point| {
+            areas
+                .iter()
+                .zip(&boxes)
+                .filter(|(_, b)| q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])
+                .map(|(a, _)| a)
+                .filter(|(_, r, ..)| r.contains(q))
+                .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+                .map(|(id, _, floor, ..)| (*id, *floor))
+        };
+        let edge_top = thickness - start;
+        // Past an end of a stretch, the part as its areas have it, or else,
+        // on the material's side, standing to the edge's top: what the bit
+        // is never to cut into. Said as of the edge's own shape.
+        let past_the_ends = |q: Point| -> Option<(u32, f64, bool)> {
+            let stretch = stretch?;
+            if !on_the_part(q) || !stretch.past_an_end(q) {
+                return None;
+            }
+            let solid = (side == Side::Inside) != s.region.contains(q);
+            match area_at(q) {
+                Some((_, floor)) => Some((n, floor, true)),
+                None => solid.then_some((n, edge_top, true)),
+            }
+        };
+        // Along part of the rim, each run stops short as far as the bit must
+        // so as not to cut into the part past the ends of the stretch.
+        let mut trims: [f64; 2] = [0.0, 0.0];
+        if let Some(stretch) = stretch {
+            let lift = |rho: f64| bit_lift(&shape_of_bit, rho);
+            // Each end, and the way along the line square to the stretch
+            // there, a hair past it: where the part past the end comes
+            // nearest a bit beside the stretch, which rays out from its axis
+            // may pass between.
+            let points = &stretch.points;
+            let ends: Vec<(Point, Point)> = [(points[0], points[1]), (points[points.len() - 1], points[points.len() - 2])]
+                .into_iter()
+                .filter_map(|(end, next)| {
+                    let d = [next[0] - end[0], next[1] - end[1]];
+                    let l = d[0].hypot(d[1]);
+                    (l > 0.0).then(|| (end, [d[0] / l, d[1] / l]))
+                })
+                .collect();
+            // How near the axis of a bit at `q`, its tip at these depths, the
+            // part past the ends stands higher than its surface, mm.
+            let nearest_past = |q: Point, depths: &[f64]| -> Option<f64> {
+                let tip = edge_top - depths.iter().copied().fold(0.0, f64::max);
+                let mut nearest = reaching(&[(Track::Runs(vec![vec![q]]), depths.to_vec())], past_the_ends, lift, body, edge_top)
+                    .map(|(_, rho, _)| rho);
+                for (end, d) in &ends {
+                    let across = [-d[1], d[0]];
+                    let span = body + 0.5;
+                    let mut t = -span;
+                    while t <= span {
+                        let p = [end[0] + across[0] * t - d[0] * 0.01, end[1] + across[1] * t - d[1] * 0.01];
+                        let rho = distance(p, q);
+                        if rho <= body && nearest.is_none_or(|n| rho < n) {
+                            if let (Some((_, h, _)), Some(l)) = (past_the_ends(p), lift(rho)) {
+                                if h > tip + l + 0.01 {
+                                    nearest = Some(rho);
+                                }
+                            }
+                        }
+                        t += 0.02;
+                    }
+                }
+                nearest
+            };
+            for (track, depths) in tracks.iter_mut() {
+                let Track::Runs(runs) = track else {
+                    continue;
+                };
+                let mut kept = Vec::new();
+                for run in runs.iter() {
+                    let clean = |q: Point| nearest_past(q, depths).is_none();
+                    match trimmed(run, clean) {
+                        Some((run, [a, b])) => {
+                            trims = [trims[0].max(a), trims[1].max(b)];
+                            kept.push(run);
+                        }
+                        None => {
+                            let middle = point_on_run(run, run_length(run) / 2.0);
+                            // How near its axis the part past the ends comes,
+                            // halfway along.
+                            let rho = nearest_past(middle, depths).map_or(0.0, |rho| (rho - 0.01).max(0.0));
+                            let narrower = if rho < 0.05 {
+                                "no bit of this kind passes there.".to_string()
+                            } else {
+                                format!("choose a bit no more than {} mm wide.", num((2.0 * rho * 10.0).floor() / 10.0))
+                            };
+                            ctx.errors.push(format!(
+                                "{going}, \"{}\" would cut into the part past the ends of its {}, wherever it ran: {narrower}",
+                                bit.name,
+                                if s.feature.edge.is_some_and(|e| e.radius.is_some()) { "rounding" } else { "bevel" }
+                            ));
+                            return None;
+                        }
+                    }
+                }
+                *runs = kept;
+            }
+        }
         let mut hit: Option<(u32, f64, bool)> = None;
         for (track, depths) in &tracks {
             let tip = thickness - (start + depths.iter().copied().fold(0.0, f64::max));
-            for q in along(track) {
+            for q in track.places() {
                 for (id, region, _, top, _) in areas.iter().filter(|a| a.1.contains(q) && !a.4) {
                     // An island's height is for the check of all within reach
                     // below, which finds it.
@@ -3048,35 +3424,25 @@ fn chamfer_tied(
         // it, as well as what is beside the edge. The edge's own band is
         // what the bit shapes.
         if hit.is_none() {
-            // The box round each area, quick to ask first.
-            let boxes: Vec<[f64; 4]> = areas
-                .iter()
-                .map(|(_, r, ..)| {
-                    r.outer.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
-                        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
-                    })
-                })
-                .collect();
             hit = reaching(&tracks, |q: Point| {
                 let d = s.region.distance_to_boundary(q);
                 let solid = (side == Side::Inside) != s.region.contains(q);
-                if solid && d <= plan_width(s) + 0.05 {
+                // The edge's own band is what the bit shapes: along part of
+                // the rim, where its stretch runs.
+                let held = stretch.is_none_or(|st| st.covers(q, plan_width(s) + 0.05));
+                if solid && d <= plan_width(s) + 0.05 && held {
                     return None;
                 }
                 if !on_the_part(q) {
                     return None;
                 }
+                if let Some(past) = past_the_ends(q) {
+                    return Some(past);
+                }
                 // Where no area of the part holds it, nothing of the part's
                 // is known there: the part's shapes as written always have
                 // an area at its top, holding all of it.
-                areas
-                    .iter()
-                    .zip(&boxes)
-                    .filter(|(_, b)| q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])
-                    .map(|(a, _)| a)
-                    .filter(|(_, r, ..)| r.contains(q))
-                    .min_by(|a, b| a.1.area().total_cmp(&b.1.area()))
-                    .map(|(id, _, floor, ..)| (*id, *floor, true))
+                area_at(q).map(|(id, floor)| (id, floor, true))
             }, |rho| bit_lift(&shape_of_bit, rho), body, thickness - start)
             // A hundredth inside where it begins, so that a bit as wide as
             // said passes.
@@ -3091,15 +3457,22 @@ fn chamfer_tied(
                     num((2.0 * rho * 10.0).floor() / 10.0)
                 )
             };
-            ctx.errors.push(if known {
+            ctx.errors.push(if id == n {
                 format!(
-                    "Going round shape {n}, \"{}\" would cut into the wall of shape {id}, {} mm from its axis: {narrower}",
+                    "{going}, \"{}\" would cut into the part past the ends of its {}, {} mm from its axis: {narrower}",
+                    bit.name,
+                    if s.feature.edge.is_some_and(|e| e.radius.is_some()) { "rounding" } else { "bevel" },
+                    mm(rho)
+                )
+            } else if known {
+                format!(
+                    "{going}, \"{}\" would cut into the wall of shape {id}, {} mm from its axis: {narrower}",
                     bit.name,
                     mm(rho)
                 )
             } else {
                 format!(
-                    "Going round shape {n}, \"{}\" would come within {} mm of its axis to what stands in or round shape {id}, which is taken to stand to the stock's surface, to be safe, as how high it stands is not known: {narrower}",
+                    "{going}, \"{}\" would come within {} mm of its axis to what stands in or round shape {id}, which is taken to stand to the stock's surface, to be safe, as how high it stands is not known: {narrower}",
                     bit.name,
                     mm(rho)
                 )
@@ -3110,14 +3483,27 @@ fn chamfer_tied(
         if side == Side::Outside {
             let others = outlines_of(design, s.feature.model, false);
             let reach = aside + body;
-            let swept = offset(std::slice::from_ref(&s.region), reach);
+            // Along part of the rim, where its runs take it.
+            let swept = match stretch {
+                Some(_) => {
+                    let runs: Vec<Vec<Point>> = tracks
+                        .iter()
+                        .flat_map(|(t, _)| match t {
+                            Track::Runs(runs) => runs.clone(),
+                            Track::Round(_) => Vec::new(),
+                        })
+                        .collect();
+                    stroke(&runs, false, body)
+                }
+                None => offset(std::slice::from_ref(&s.region), reach),
+            };
             let into: f64 = swept
                 .iter()
                 .map(|r| total_area(&intersection(r, &others)))
                 .sum();
             if into > SLIVER_AREA {
                 ctx.errors.push(format!(
-                    "Going round shape {n}, \"{}\" reaches {} mm out from the edge, and another part lies within that: move the parts further apart.",
+                    "{going}, \"{}\" reaches {} mm out from the edge, and another part lies within that: move the parts further apart.",
                     bit.name,
                     mm(reach)
                 ));
@@ -3135,14 +3521,28 @@ fn chamfer_tied(
                 false => edge,
             };
             let edge = crate::project::EdgeShape { width: plan_width(s), ..edge };
-            let (area, most) = left_in_corners(&s.region, side, &edge, &tracks, |rho| bit_lift(&shape_of_bit, rho));
+            let (area, most) = left_in_corners(&s.region, side, &edge, &tracks, stretch, |rho| bit_lift(&shape_of_bit, rho));
+            let what = if edge.radius.is_some() { "rounding" } else { "bevel" };
             if area > SLIVER_AREA {
                 ctx.warnings.push(format!(
-                    "{} mm² of the {} of shape {n} is left in its corners, up to {} mm of material: a round bit does not reach into a corner.",
+                    "{} mm² of the {what} of shape {n} is left in its corners, up to {} mm of material: a round bit does not reach into a corner.",
                     num((area * 10.0).round() / 10.0),
-                    if edge.radius.is_some() { "rounding" } else { "bevel" },
                     mm(most)
                 ));
+            }
+            // And at the ends of its stretch, where it stops short.
+            if let Some(stretch) = stretch {
+                let reach = trims.map(|t| t + plan_width(s) + body + aside.abs() + 0.5);
+                let (area, most, ends) =
+                    left_at_ends(&s.region, side, &edge, stretch, &tracks, reach, |rho| bit_lift(&shape_of_bit, rho));
+                if area > SLIVER_AREA {
+                    ctx.warnings.push(format!(
+                        "{} mm² of the {what} of shape {n} is left at {}, up to {} mm of material: the bit stops short so as not to cut into the part past the end of the {what}.",
+                        num((area * 10.0).round() / 10.0),
+                        if ends > 1 { "its ends" } else { "its end" },
+                        mm(most)
+                    ));
+                }
             }
         }
         // It comes down from as much higher as tied steps leave on the
@@ -3171,7 +3571,10 @@ fn chamfer_tied(
         let above = run.start - run.approach;
         for (track, depths) in &run.tracks {
             let depths: Vec<f64> = depths.iter().map(|d| d + above).collect();
-            follow_depths(&mut path, track, &depths, run.approach, cutting.feed, cutting.plunge);
+            match track {
+                Track::Round(track) => follow_depths(&mut path, track, &depths, run.approach, cutting.feed, cutting.plunge),
+                Track::Runs(runs) => follow_runs(&mut path, runs, &depths, run.approach, cutting.feed, cutting.plunge),
+            }
         }
     }
     // What is to be cut first beside the edges, and where the tip runs round
@@ -3207,7 +3610,7 @@ fn chamfer_tied(
         let where_to = tip_runs(
             &runs
                 .iter()
-                .map(|run| (run.shape.shape, run.side, run.aside, run.bottom))
+                .map(|run| (run.shape.shape, run.side, run.aside, run.bottom, run.shape.stretch.is_some()))
                 .collect::<Vec<_>>(),
         );
         ctx.before.push(if rounding {
@@ -3228,13 +3631,20 @@ fn chamfer_tied(
             let instead = one_track_bit(ctx, bit, *width, tip_clearance)
                 .map(|t| format!(" \"{}\" would cut it from one track.", t.name))
                 .unwrap_or_default();
+            // Along each edge where every edge of that width runs along part
+            // of its rim.
+            let along_each = shapes
+                .iter()
+                .filter(|s| (plan_width(s) - width).abs() < 1e-9)
+                .all(|s| s.stretch.is_some());
             ctx.notes.push(format!(
-                "\"{}\" bevels {} mm from one track, so a {} mm bevel is cut in {} layers, {} times round each outline.{instead}",
+                "\"{}\" bevels {} mm from one track, so a {} mm bevel is cut in {} layers, {} times {}.{instead}",
                 bit.name,
                 num((plan.one_track * 100.0).floor() / 100.0),
                 num(*width),
                 plan.layers,
-                plan.passes.len()
+                plan.passes.len(),
+                if along_each { "along each edge" } else { "round each outline" }
             ));
         }
     }
@@ -3251,26 +3661,47 @@ fn chamfer_tied(
         .iter()
         .map(|run| {
             let region = std::slice::from_ref(&run.shape.region);
-            let beside = Gone::beside(region, run.side, run.aside + body + 0.2, run.bottom);
+            let width = run.aside + body + 0.2;
+            let beside = match &run.shape.stretch {
+                Some(stretch) => Gone::beside_along(&run.shape.region, run.side, width, run.bottom, stretch),
+                None => Gone::beside(region, run.side, width, run.bottom),
+            };
             if run.start > 0.0 {
                 let reach = if run.side == Side::Inside {
                     plan_width(run.shape) + body + 0.2
                 } else {
                     0.2
                 };
-                beside.and(Gone::over(&offset(region, reach), run.start))
+                let over = offset(region, reach);
+                // Along part of the rim, over its stretch alone.
+                let over = match &run.shape.stretch {
+                    Some(stretch) => {
+                        let near = stroke(std::slice::from_ref(&stretch.points), false, plan_width(run.shape) + width);
+                        over.iter().flat_map(|r| intersection(r, &near)).collect()
+                    }
+                    None => over,
+                };
+                beside.and(Gone::over(&over, run.start))
             } else {
                 beside
             }
         })
         .reduce(Gone::and);
+    // What it shapes: of an edge along part of its rim, its band.
+    let pocket = shapes
+        .iter()
+        .flat_map(|s| match (&s.stretch, s.cut.side) {
+            (Some(stretch), side) => stretch.band(&s.region, side.unwrap_or(Side::Outside), plan_width(s)),
+            (None, _) => vec![s.region.clone()],
+        })
+        .collect();
     Some(Cut {
         tools: vec![ProgramTool {
             number,
             tool: bit.clone(),
         }],
         moves: path.finish(),
-        pocket: shapes.iter().map(|s| s.region.clone()).collect(),
+        pocket,
         gone,
         ..Cut::default()
     })
@@ -17745,17 +18176,27 @@ pub(crate) mod tests {
     #[test]
     fn where_a_chamfers_tip_runs_is_said_by_edges_alike() {
         let said = tip_runs(&[
-            (12, Side::Inside, 0.25, 1.7),
-            (7, Side::Inside, 0.25, 1.7),
-            (0, Side::Outside, 0.25, 1.2),
-            (11, Side::Inside, 0.251, 1.699),
-            (9, Side::Inside, 0.25, 1.7),
+            (12, Side::Inside, 0.25, 1.7, false),
+            (7, Side::Inside, 0.25, 1.7, false),
+            (0, Side::Outside, 0.25, 1.2, false),
+            (11, Side::Inside, 0.251, 1.699, false),
+            (9, Side::Inside, 0.25, 1.7, false),
         ]);
         assert_eq!(
             said,
             "0.25 mm inside the outline of shapes 7, 9, 11 and 12, 1.7 mm deep, and 0.25 mm outside the outline of shape 0, 1.2 mm deep"
         );
-        assert_eq!(tip_runs(&[(3, Side::Outside, 0.2, 1.0)]), "0.2 mm outside the outline of shape 3, 1 mm deep");
+        assert_eq!(tip_runs(&[(3, Side::Outside, 0.2, 1.0, false)]), "0.2 mm outside the outline of shape 3, 1 mm deep");
+        // Along part of the outline: said so, and not named with those that
+        // go all round.
+        assert_eq!(
+            tip_runs(&[(3, Side::Outside, 0.2, 1.0, true), (4, Side::Outside, 0.2, 1.0, false), (5, Side::Outside, 0.2, 1.0, true)]),
+            "0.2 mm outside the outline of shapes 3 and 5, along part of each, 1 mm deep, and 0.2 mm outside the outline of shape 4, 1 mm deep"
+        );
+        assert_eq!(
+            tip_runs(&[(3, Side::Outside, 0.2, 1.0, true)]),
+            "0.2 mm outside the outline of shape 3, along part of it, 1 mm deep"
+        );
     }
 
     /// What is unsafe at the machine round an edge: the bit's tip below the

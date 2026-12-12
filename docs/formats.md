@@ -943,7 +943,13 @@ stock's bottom is cut right through, `throughCut` past it. A depth typed for a s
 (`depths`) ends its cut in place of the floor. A drilling goes down to the
 point of a hole that ends in one. The side a contour or chamfer runs on is the shape's:
 inside an area or a hole, outside an outline, the `side` of an edge; a chamfer is as wide as
-its edge, or as its width typed (`widths`). A plain edge, which has no width of its own, a
+its edge, or as its width typed (`widths`). An edge along part of its rim (`edge.along`) a
+chamfer cuts along its stretch alone: each pass from one end to the other, the bit lifted
+between; where the part goes on past an end, the bit stops short of it so as not to cut
+into it, the file's warnings saying how much of the bevel it leaves there, and the step is
+refused where it could run nowhere along the stretch so. The check against the part judges
+it by its band beside the stretch, and a width typed wider asks for that band alone. A
+plain edge, which has no width of its own, a
 chamfer bevels from its line's height at its V-bit's angle (45° where none is chosen yet),
 as wide as its width typed or else the task's own `width`, the foot as much below the top as
 that width over the tangent of the angle; a corner-rounding bit rounds it to its
@@ -966,7 +972,7 @@ A step tied to the model with none of these is written `"fromModel": {}`.
 Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` in
 `crates/inlay-core/src/heights.rs`. A shape named twice in a step is cut once. It refuses
 a step tied to the model unless every shape of it is a model's, each is of a kind the
-operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface or a plain edge; a chamfer: edges, plain ones too;
+operation cuts (a pocket: areas, holes and the outline; a contour: any but a surface, a plain edge or an edge along part of its rim; a chamfer: edges, plain ones and those along part of a rim too;
 a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
 higher than the stock's surface, a cut right through begins above the stock's bottom,
 each depth typed is one the step takes (see `depths`), each width (see `widths`; of a plain

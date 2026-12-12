@@ -1042,20 +1042,23 @@ impl Tied {
 
     /// Whether a step of this kind cuts a part's shape of kind `kind`,
     /// `round` where it is a round hole or an area with one, `plain` where it
-    /// is a plain edge, sharp, with no bevel or rounding of its own. A pocket
+    /// is a plain edge, sharp, with no bevel or rounding of its own,
+    /// `partial` where it is an edge along part of its rim only. A pocket
     /// clears what is inside a shape, which of an edge is the part itself,
     /// and of the outline the areas it keeps; a contour goes round any but a
-    /// plain edge, which is only a line on the part's top; a drilling takes
-    /// round holes, and would go down through the middle of anything else; a
-    /// chamfer has nothing to shape but an edge, plain or not. Nothing cuts a
-    /// sloped or curved face yet. The one rule: the page reads it from the
-    /// screens' values ([`cut_kinds_for_screens`]).
-    pub fn cuts(self, kind: FeatureKind, round: bool, plain: bool) -> bool {
+    /// plain edge, which is only a line on the part's top, or an edge along
+    /// part of its rim, which it would cut all the way round; a drilling
+    /// takes round holes, and would go down through the middle of anything
+    /// else; a chamfer has nothing to shape but an edge, plain, all round or
+    /// along part of its rim. Nothing cuts a sloped or curved face yet. The
+    /// one rule: the page reads it from the screens' values
+    /// ([`cut_kinds_for_screens`]).
+    pub fn cuts(self, kind: FeatureKind, round: bool, plain: bool, partial: bool) -> bool {
         use FeatureKind::{Area, Edge, Hole, Outline, Surface};
         match (self, kind) {
             (_, Surface) => false,
             (Tied::Pocket, kind) => matches!(kind, Outline | Area | Hole),
-            (Tied::Contour, kind) => !(plain && kind == Edge),
+            (Tied::Contour, kind) => !((plain || partial) && kind == Edge),
             (Tied::Chamfer, kind) => kind == Edge,
             (Tied::Drill, kind) => round && matches!(kind, Area | Hole),
         }
@@ -1064,28 +1067,30 @@ impl Tied {
 
 /// The shapes of a part each kind of step tied to it cuts, for the screens:
 /// by step type, the kinds of shape it cuts, as the file names them, with
-/// "area_with_hole" for an area that has a round hole and "edge_plain" for a
-/// plain edge, "edge" being one bevelled or rounded. As [`Tied::cuts`] says
-/// it, every kind asked of it.
+/// "area_with_hole" for an area that has a round hole, "edge_plain" for a
+/// plain edge and "edge_partial" for a bevel or a rounding along part of its
+/// rim (`edge.along`), "edge" being one bevelled or rounded all round. As
+/// [`Tied::cuts`] says it, every kind asked of it.
 pub fn cut_kinds_for_screens() -> serde_json::Value {
     use FeatureKind::{Area, Edge, Hole, Outline, Surface};
     // Each kind as a shape has it: a hole is always round, an area may be,
-    // an edge may be plain.
+    // an edge may be plain or along part of its rim.
     let shapes = [
-        ("outline", Outline, false, false),
-        ("area", Area, false, false),
-        ("area_with_hole", Area, true, false),
-        ("hole", Hole, true, false),
-        ("edge", Edge, false, false),
-        ("edge_plain", Edge, false, true),
-        ("surface", Surface, false, false),
+        ("outline", Outline, false, false, false),
+        ("area", Area, false, false, false),
+        ("area_with_hole", Area, true, false, false),
+        ("hole", Hole, true, false, false),
+        ("edge", Edge, false, false, false),
+        ("edge_plain", Edge, false, true, false),
+        ("edge_partial", Edge, false, false, true),
+        ("surface", Surface, false, false, false),
     ];
     Tied::ALL
         .iter()
         .map(|tied| {
             let kinds: Vec<&str> = shapes
                 .iter()
-                .filter(|(_, kind, round, plain)| tied.cuts(*kind, *round, *plain))
+                .filter(|(_, kind, round, plain, partial)| tied.cuts(*kind, *round, *plain, *partial))
                 .map(|(name, ..)| *name)
                 .collect();
             (tied.name().to_string(), serde_json::json!(kinds))
@@ -1109,8 +1114,10 @@ fn part_cut(
     }
     let round = feature.kind == FeatureKind::Hole || feature.hole.is_some();
     let plain = is_plain_edge(feature);
+    let partial = feature.edge.is_some_and(|edge| edge.along.is_some());
     let (what, side) = match feature.kind {
         FeatureKind::Edge if plain => ("a plain edge", feature.edge.map(|edge| edge.side)),
+        FeatureKind::Edge if partial => ("a bevel or rounding along part of its rim", feature.edge.map(|edge| edge.side)),
         FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. }) => {
             ("an area with no round hole", Some(Side::Inside))
         }
@@ -1131,7 +1138,7 @@ fn part_cut(
         Task::Drill { .. } => "drilling",
         _ => "step",
     };
-    let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round, plain));
+    let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round, plain, partial));
     // What is left above the floors is for a pocket, a contour and a
     // drilling: a chamfer shapes its edge whole. And it is for floors: a
     // shape whose floor is the part's own bottom, its outline or a way
@@ -1495,22 +1502,27 @@ mod tests {
     #[test]
     fn the_shapes_each_tied_step_cuts_are_one_table_for_the_core_and_the_page() {
         use FeatureKind::{Area, Edge, Hole, Outline, Surface};
-        assert!(Tied::Pocket.cuts(Outline, false, false) && Tied::Pocket.cuts(Area, false, false) && Tied::Pocket.cuts(Hole, true, false));
-        assert!(!Tied::Pocket.cuts(Edge, false, false) && !Tied::Pocket.cuts(Edge, false, true));
-        assert!(Tied::Contour.cuts(Edge, false, false) && Tied::Contour.cuts(Outline, false, false));
-        assert!(Tied::Chamfer.cuts(Edge, false, false) && !Tied::Chamfer.cuts(Outline, false, false) && !Tied::Chamfer.cuts(Hole, true, false));
-        assert!(Tied::Drill.cuts(Hole, true, false) && Tied::Drill.cuts(Area, true, false));
-        assert!(!Tied::Drill.cuts(Area, false, false) && !Tied::Drill.cuts(Outline, false, false) && !Tied::Drill.cuts(Edge, false, false));
+        assert!(Tied::Pocket.cuts(Outline, false, false, false) && Tied::Pocket.cuts(Area, false, false, false) && Tied::Pocket.cuts(Hole, true, false, false));
+        assert!(!Tied::Pocket.cuts(Edge, false, false, false) && !Tied::Pocket.cuts(Edge, false, true, false));
+        assert!(Tied::Contour.cuts(Edge, false, false, false) && Tied::Contour.cuts(Outline, false, false, false));
+        assert!(Tied::Chamfer.cuts(Edge, false, false, false) && !Tied::Chamfer.cuts(Outline, false, false, false) && !Tied::Chamfer.cuts(Hole, true, false, false));
+        assert!(Tied::Drill.cuts(Hole, true, false, false) && Tied::Drill.cuts(Area, true, false, false));
+        assert!(!Tied::Drill.cuts(Area, false, false, false) && !Tied::Drill.cuts(Outline, false, false, false) && !Tied::Drill.cuts(Edge, false, false, false));
         // A plain edge: a chamfer's alone.
-        assert!(Tied::Chamfer.cuts(Edge, false, true));
+        assert!(Tied::Chamfer.cuts(Edge, false, true, false));
         for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
-            assert!(!tied.cuts(Edge, false, true), "{tied:?}");
+            assert!(!tied.cuts(Edge, false, true, false), "{tied:?}");
+        }
+        // An edge along part of its rim: a chamfer's alone.
+        assert!(Tied::Chamfer.cuts(Edge, false, false, true));
+        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
+            assert!(!tied.cuts(Edge, false, false, true), "{tied:?}");
         }
         for tied in Tied::ALL {
-            assert!(!tied.cuts(Surface, false, false), "{tied:?}");
+            assert!(!tied.cuts(Surface, false, false, false), "{tied:?}");
         }
         let table = cut_kinds_for_screens();
-        assert_eq!(table["chamfer"], serde_json::json!(["edge", "edge_plain"]));
+        assert_eq!(table["chamfer"], serde_json::json!(["edge", "edge_plain", "edge_partial"]));
         assert_eq!(table["drill"], serde_json::json!(["area_with_hole", "hole"]));
         assert_eq!(table["pocket"], serde_json::json!(["outline", "area", "area_with_hole", "hole"]));
         assert_eq!(table["contour"], serde_json::json!(["outline", "area", "area_with_hole", "hole", "edge"]));

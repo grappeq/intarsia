@@ -55,16 +55,24 @@ pub struct Bevel {
     pub width: f64,
     /// Its slope, degrees off upright.
     pub angle: f64,
+    /// Of an edge along part of its rim: the stretch of the edge's line it
+    /// runs along, placed on the stock. The band beside it alone is asked.
+    pub stretch: Option<crate::edges::Stretch>,
 }
 
 impl Bevel {
     /// How low the bevel leaves the stock at `p`, in the stock's Z, the top
     /// face at 0: on the side of the material that stays and within its
     /// width of the edge's line, else None. The edge's line itself is the
-    /// bevel's foot.
+    /// bevel's foot. Of an edge along part of its rim, within its width of
+    /// the stretch and past neither of its ends.
     pub fn floor_at(&self, p: Point) -> Option<f64> {
         let staying = self.region.contains(p) == (self.side == Side::Outside);
-        let x = self.region.distance_to_boundary(p);
+        let x = match &self.stretch {
+            Some(stretch) if stretch.past_an_end(p) => return None,
+            Some(stretch) => stretch.distance(p),
+            None => self.region.distance_to_boundary(p),
+        };
         let tan = self.angle.to_radians().tan();
         (staying && x <= self.width && tan > 0.0).then(|| -(self.top + (self.width - x) / tan))
     }
@@ -123,6 +131,13 @@ pub fn bevels_of(project: &Project, step: &Step) -> Vec<Bevel> {
         let Some(region) = design.placed_regions(&[cut.shape]).into_iter().next() else {
             continue;
         };
+        let stretch = match edge.along {
+            Some(_) => match design.placed_along(cut.shape) {
+                Some(points) => Some(crate::edges::Stretch { points }),
+                None => continue,
+            },
+            None => None,
+        };
         out.push(Bevel {
             shape: cut.shape,
             model,
@@ -131,6 +146,7 @@ pub fn bevels_of(project: &Project, step: &Step) -> Vec<Bevel> {
             top: cut.start,
             width,
             angle,
+            stretch,
         });
     }
     out
@@ -212,13 +228,19 @@ pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&M
         if segments.is_empty() {
             continue;
         }
+        // The band is beside the stretch alone, of an edge along part of
+        // its rim; which side of the line a cell is on is of the whole ring.
+        let near_to: Vec<(Point, Point)> = match &bevel.stretch {
+            Some(stretch) => stretch.points.windows(2).map(|w| (w[0], w[1])).collect(),
+            None => segments.clone(),
+        };
         // The cells of the grid from `lo` to `hi`, as columns or rows.
         let first = |v: f64, n: usize| ((v / grid.cell).floor().max(0.0) as usize).min(n);
         let span = |lo: f64, hi: f64, n: usize| (first(lo - width, n), (first(hi + width, n - 1) + 1).min(n));
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        for &(a, _) in &segments {
-            lo = [lo[0].min(a[0]), lo[1].min(a[1])];
-            hi = [hi[0].max(a[0]), hi[1].max(a[1])];
+        for &(a, b) in &near_to {
+            lo = [lo[0].min(a[0]).min(b[0]), lo[1].min(a[1]).min(b[1])];
+            hi = [hi[0].max(a[0]).max(b[0]), hi[1].max(a[1]).max(b[1])];
         }
         let ((x0, x1), (y0, y1)) = (span(lo[0], hi[0], grid.nx), span(lo[1], hi[1], grid.ny));
         if x1 <= x0 || y1 <= y0 {
@@ -229,7 +251,7 @@ pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&M
         // segments it lies near: within the width, the nearest of all.
         let mut near = vec![f64::INFINITY; w * (y1 - y0)];
         let mut touched: Vec<usize> = Vec::new();
-        for &(a, b) in &segments {
+        for &(a, b) in &near_to {
             let (sx0, sx1) = span(a[0].min(b[0]), a[0].max(b[0]), grid.nx);
             let (sy0, sy1) = span(a[1].min(b[1]), a[1].max(b[1]), grid.ny);
             for iy in sy0.max(y0)..sy1.min(y1) {
@@ -266,6 +288,9 @@ pub fn floors(bevels: &[Bevel], grid: Grid, cut: Option<&[f32]>, part: Option<&M
             let xs = &row.as_ref().expect("made above").1;
             let inside = (xs.len() - xs.partition_point(|&x| x <= p[0])) % 2 == 1;
             if inside != (bevel.side == Side::Outside) {
+                continue;
+            }
+            if bevel.stretch.as_ref().is_some_and(|stretch| stretch.past_an_end(p)) {
                 continue;
             }
             let at = iy * grid.nx + ix;
@@ -422,6 +447,7 @@ mod tests {
             top: 1.0,
             width: 3.0,
             angle: 45.0,
+            stretch: None,
         }
     }
 
@@ -448,6 +474,33 @@ mod tests {
         // Steeper: 60° off upright, as deep at the foot as 3 / tan 60°.
         let steep = Bevel { angle: 60.0, ..bevel(Side::Outside) };
         assert!((steep.floor_at([10.0, 20.0]).unwrap() + 1.0 + 3.0 / 60f64.to_radians().tan()).abs() < 1e-9);
+    }
+
+    /// A bevel along part of its rim, the lower side of the square from 15
+    /// to 25, asks for its band beside that stretch alone: not past its
+    /// ends, nor beside the rest of the square, and the band walked asks
+    /// what every cell asked does. If this fails, a bevel typed wider along
+    /// part of a rim takes a cut into the sharp rim beyond as asked for.
+    #[test]
+    fn a_bevel_along_part_of_its_rim_asks_for_the_band_of_its_stretch_alone() {
+        let part = Bevel {
+            stretch: Some(crate::edges::Stretch { points: vec![[15.0, 10.0], [25.0, 10.0]] }),
+            ..bevel(Side::Outside)
+        };
+        assert!((part.floor_at([20.0, 10.0]).unwrap() + 4.0).abs() < 1e-9);
+        assert!((part.floor_at([15.0, 11.0]).unwrap() + 3.0).abs() < 1e-9);
+        assert_eq!(part.floor_at([14.5, 11.0]), None, "past an end");
+        assert_eq!(part.floor_at([25.5, 11.0]), None, "past the other");
+        assert_eq!(part.floor_at([11.0, 20.0]), None, "beside the rest of the rim");
+        assert_eq!(part.floor_at([20.0, 9.0]), None, "on the side cut away");
+        let grid = Grid { cell: 1.0, nx: 40, ny: 40 };
+        let mut walked = Vec::new();
+        floors(std::slice::from_ref(&part), grid, None, None, &mut walked);
+        let every = floors_everywhere(std::slice::from_ref(&part), grid);
+        let same = walked.iter().zip(&every).all(|(a, b)| (a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-6);
+        assert!(same);
+        // Ten cells along, three across.
+        assert_eq!(walked.iter().filter(|v| !v.is_nan()).count(), 30);
     }
 
     /// The cells asked are those whose centre a bevel asks for, each at the
