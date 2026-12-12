@@ -1386,12 +1386,19 @@ impl Stretch {
     /// all the stretch, give or take a [`LEAST_CHORD`], and on the far side
     /// of the line square to the stretch there ([`Stretch::ends`]).
     pub fn past_an_end(&self, p: Point) -> bool {
+        self.past(p, false)
+    }
+
+    /// As [`Stretch::past_an_end`], and with `on_the_line`, a point on the
+    /// line square to the stretch at an end but for the end itself as well.
+    fn past(&self, p: Point, on_the_line: bool) -> bool {
         let Some(ends) = self.ends() else {
             return true;
         };
         let d = self.distance(p);
         ends.iter().any(|&(end, along)| {
-            distance(p, end) <= d + LEAST_CHORD && (p[0] - end[0]) * along[0] + (p[1] - end[1]) * along[1] < -1e-9
+            let (off, ahead) = (distance(p, end), (p[0] - end[0]) * along[0] + (p[1] - end[1]) * along[1]);
+            off <= d + LEAST_CHORD && (ahead < -1e-9 || (on_the_line && ahead <= 1e-9 && off > 1e-9))
         })
     }
 
@@ -1407,8 +1414,12 @@ impl Stretch {
     /// as the rings go, and cut off where they leave it to a thousandth of
     /// a mm.
     pub fn runs_beside(&self, tracks: &[Region], aside: f64) -> Vec<Vec<Point>> {
+        // A track round a square corner at an end runs on along the line
+        // square to the stretch there, within a hair of the end: that is
+        // the next side, none of the stretch, and a bit on it would stand
+        // in the material by that hair.
         let reach = aside + 0.005 + 1e-3 * aside;
-        let beside = |p: Point| self.distance(p) <= reach && !self.past_an_end(p);
+        let beside = |p: Point| self.distance(p) <= reach && !self.past(p, true);
         let mut out = Vec::new();
         for ring in tracks.iter().flat_map(Region::rings) {
             let n = ring.len();
@@ -2252,6 +2263,96 @@ mod tests {
         assert_eq!(edges_of(&found.shapes).len(), 1, "{:?}", found.notes);
         let plain = plain_of(&found.shapes);
         assert!(plain.iter().any(|e| e.region.contains([30.0, 39.0])), "{:?}", plain.iter().map(|e| &e.region).collect::<Vec<_>>());
+    }
+
+    /// A block 40 by 30 by 10 whose top edge along y = 0 is rounded, of
+    /// radius `r` in `steps` facets, along each stretch of `strips` (from
+    /// x, to x) only, sharp between them and beyond.
+    fn side_rounded(strips: &[(f64, f64)], r: f64, steps: usize) -> Made {
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let prof: Vec<(f64, f64)> = (0..=steps)
+            .map(|k| {
+                let t = k as f64 / steps as f64 * std::f64::consts::FRAC_PI_2;
+                (r * (1.0 - t.cos()), 10.0 - r + r * t.sin())
+            })
+            .collect();
+        let mut m = Made::default();
+        let mut sharp: Vec<(f64, f64)> = Vec::new();
+        let mut x = 0.0;
+        for &(x0, x1) in strips {
+            if x0 > x {
+                sharp.push((x, x0));
+            }
+            x = x1;
+        }
+        if x < 40.0 {
+            sharp.push((x, 40.0));
+        }
+        let mut top = cap(&rect(0.0, r, 40.0, 30.0), 10.0);
+        let mut front = quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 10.0 - r), q(0.0, 0.0, 10.0 - r));
+        for &(a, b) in &sharp {
+            top.extend(cap(&rect(a, 0.0, b, r), 10.0));
+            front.extend(quad(q(a, 0.0, 10.0 - r), q(b, 0.0, 10.0 - r), q(b, 0.0, 10.0), q(a, 0.0, 10.0)));
+        }
+        m.add(plane([0.0, 0.0, 1.0]), top);
+        m.add(plane([0.0, -1.0, 0.0]), front);
+        for &(x0, x1) in strips {
+            let mut ts = Vec::new();
+            for w in prof.windows(2) {
+                ts.extend(quad(q(x0, w[0].0, w[0].1), q(x1, w[0].0, w[0].1), q(x1, w[1].0, w[1].1), q(x0, w[1].0, w[1].1)));
+            }
+            m.add(round(FaceKind::Cylinder, [1.0, 0.0, 0.0], [0.0, r, 10.0 - r], r), ts);
+            let mut pts: Vec<P3> = prof.iter().map(|&(y, z)| q(x0, y, z)).collect();
+            pts.push(q(x0, 0.0, 10.0));
+            if x0 > 0.0 {
+                m.add(plane([1.0, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+            }
+            let mut pts: Vec<P3> = prof.iter().map(|&(y, z)| q(x1, y, z)).collect();
+            pts.push(q(x1, 0.0, 10.0));
+            pts.reverse();
+            if x1 < 40.0 {
+                m.add(plane([-1.0, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+            }
+        }
+        for (x, n) in [(0.0, -1.0), (40.0, 1.0)] {
+            let cut = strips.iter().any(|&(a, b)| a <= x && x <= b);
+            let mut pts = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0)];
+            if cut {
+                pts.push(q(x, r, 10.0));
+                for &(y, z) in prof.iter().rev() {
+                    pts.push(q(x, y, z));
+                }
+            } else {
+                pts.push(q(x, 0.0, 10.0));
+            }
+            if n > 0.0 {
+                pts[1..].reverse();
+            }
+            m.add(plane([n, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+        }
+        m.add(plane([0.0, 1.0, 0.0]), quad(q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0), q(40.0, 30.0, 0.0)));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        m
+    }
+
+    /// A rounding of 2 along one side cut by a corner-rounding bit with no
+    /// tip, the part turned or not: the bit cuts nowhere into the part, to
+    /// a few thousandths, not even at the ends. If this fails, a run's first
+    /// point stands a hair up the next side round the corner at its end,
+    /// and the bit cuts into the steep foot of the rounding along the first
+    /// millimetres of the side.
+    #[test]
+    fn a_rounding_along_part_of_a_rim_is_cut_without_a_gouge_at_its_ends() {
+        let part = side_rounded(&[(0.0, 40.0)], 2.0, 24);
+        let bit = rounder(2.0, None);
+        for turn in [0.0, 71.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            assert_eq!(edges.len(), 1, "turned {turn}");
+            let (gouge, _) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.005, "turned {turn}: {gouge}");
+        }
     }
 
     /// The stretch of an edge along part of a rim, as its shape has it.
