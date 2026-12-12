@@ -524,6 +524,28 @@ pub(crate) mod fixtures {
         plate_with(POCKET)
     }
 
+    /// A block 40 by 30 by 10, sharp but for its top edge along y = 0,
+    /// bevelled 1.5 wide at 45° from end to end: a bevel along part of its
+    /// rim.
+    pub fn block_bevelled_along_one_side() -> Vec<Triangle> {
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let quad = |a, b, c, d| vec![[a, b, c], [a, c, d]];
+        let mut t: Vec<Triangle> = Vec::new();
+        t.extend(cap(&[[0.0, 1.5], [40.0, 1.5], [40.0, 30.0], [0.0, 30.0]], 10.0));
+        t.extend(quad(q(0.0, 0.0, 8.5), q(40.0, 0.0, 8.5), q(40.0, 1.5, 10.0), q(0.0, 1.5, 10.0)));
+        t.extend(quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 8.5), q(0.0, 0.0, 8.5)));
+        t.extend(quad(q(40.0, 30.0, 0.0), q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0)));
+        for (x, flip) in [(0.0, true), (40.0, false)] {
+            let mut ring = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0), q(x, 1.5, 10.0), q(x, 0.0, 8.5)];
+            if flip {
+                ring[1..].reverse();
+            }
+            t.extend((1..ring.len() - 1).map(|i| [ring[0], ring[i], ring[i + 1]]));
+        }
+        t.extend(cap_down(&[[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]], 0.0));
+        t
+    }
+
     /// As [`plate_with_pocket`], with a boss 6 by 6 standing on the
     /// pocket's floor up to height `top`.
     pub fn pocket_with_island(top: f64) -> Vec<Triangle> {

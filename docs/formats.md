@@ -253,9 +253,14 @@ of its flat levels alone, with material left on the part, where the levels start
 deep they go at the most: see "A step tied to the model" below. Nothing in an older file changes: every pocket in it clears
 its flat levels, as one without `toModel` does. The version is raised so that an older app
 refuses a file whose pocket it would cut as its flat levels, with no material left on the
-part. Version 17 is taken by a change made beside it, a chamfer along part of an outline,
-which comes first; until it is in, a file of version 16 or 17 is read as version 18 with
-nothing changed.
+part.
+
+Version 17: a part's edge may be a bevel or a rounding along part
+of its rim only: an `edge` with a stretch of its shape's outer ring (`along`), which a
+chamfer cuts along that stretch and no further: see "A model's part" and "A step tied to
+the model" below. Nothing in an older file changes: every edge in it goes all the way
+round, as an edge without a stretch does. The version is raised so that an older app
+refuses a file whose chamfer it would cut all the way round.
 
 Version 16: a chamfer that takes its numbers from the part may
 hold a plain edge of the part, sharp in the model (an `edge` with a `width` of 0 and
@@ -813,13 +818,13 @@ thickness changes none of them. Each is from 0 to 100000.
 |---|---|---|
 | `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
 | `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. |
-| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a face sloped or curved in height, which no operation cuts yet. |
+| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or along part of one (since version 17, with `edge.along`), or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a face sloped or curved in height, which no operation cuts yet. |
 | `top` | no | Where its material begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | no | Of an area written before version 8 only: open to the side, and how far it runs into the waste past the part, mm, more than 0. Such an area of a tied pocket or contour runs into the waste unless the step's `margin` is 0. |
 | `areas` | no | Of an outline only: the part's areas at flat heights that lie in it, at most 10000 with at most 1000000 points together, holes' too, which a pocket on the outline clears. Each is `{ "key", "outer", "holes", "top", "floor", "open" }`: `key` which level of the part it is, in the axes of the model's file as a shape's `key` is, so that a step's `levels` know it again after the part is moved, turned or lifted and its shapes are worked out anew, at most 255 characters, written by the app with no two alike in one outline (a key on two areas picks both), missing for an area written before version 10; `outer` and `holes` rings as a region's, `outer` of 3 points or more; `top` and `floor` heights as the shape's own, `top` no lower than `floor` and missing for the stock's surface; `open` `true` for an area that runs out to the side of the part, missing for false. Not written when empty. |
 | `hole` | no | Of an area or a hole only: `{ "diameter", "end", "angle", "tip" }`. `diameter` more than 0. `end` is `through`, `flat` or `point`; a shape of kind `hole` has one, and it ends in a point. Of a point only, and each may be missing: `angle`, the point's angle in degrees, between 0 and 180; `tip`, the height of the point, from 0 up to `floor`. |
-| `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the material is cut away. `width`: how wide it is seen from above, more than 0 but of a plain edge. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. A plain edge has neither, and a `width` of 0: its shape is its ring filled, `side` is where the air beside the line is, inside the ring (a hole, a pocket) or outside it (the part's outline, an island), and its `top` and `floor` are both the height of its line. |
+| `edge` | edge only, and required | `{ "side", "width", "angle" or "radius" }`. `side`: `outside` or `inside`, where the material is cut away. `width`: how wide it is seen from above, more than 0 but of a plain edge. A bevel has an `angle`, degrees off upright, between 0 and 90; a rounding a `radius`, more than 0; never both. A plain edge has neither, and a `width` of 0: its shape is its ring filled, `side` is where the air beside the line is, inside the ring (a hole, a pocket) or outside it (the part's outline, an island), and its `top` and `floor` are both the height of its line. `along` (since version 17), of a bevel or a rounding the part has along part of its rim only: `{ "from", "to" }`, the stretch of the shape's outer ring it runs along, from the place `from` forward in the order of the stored points to the place `to`, round past the last point where `to` is less than `from`. Places are counted as a tab's (`tabsAt`): the whole part the edge of the ring, from 0 (edge i runs from point i to point i + 1, the last back to point 0), the fraction how far along it; each a number, 0 or more and less than the ring's number of points, and `from` never `to`. The shape is then still a closed ring filled: the rim where the sharp corner would be, which along the stretch is the bevel's foot line seen from above, on its air side, and beyond it the rim as the part has it. Two bevels on one rim are two shapes of one ring, each with its own stretch. Missing for an edge all the way round, and never of a plain edge. |
 | `lost` | no | `true`: the feature is not in the model's present file. Such a shape is cut by nothing. Default `false`; not written when `false`. |
 
 Lengths other than heights are at most 100000.
@@ -1019,7 +1024,13 @@ stock's bottom is cut right through, `throughCut` past it. A depth typed for a s
 (`depths`) ends its cut in place of the floor. A drilling goes down to the
 point of a hole that ends in one. The side a contour or chamfer runs on is the shape's:
 inside an area or a hole, outside an outline, the `side` of an edge; a chamfer is as wide as
-its edge, or as its width typed (`widths`). A plain edge, which has no width of its own, a
+its edge, or as its width typed (`widths`). An edge along part of its rim (`edge.along`) a
+chamfer cuts along its stretch alone: each pass from one end to the other, the bit lifted
+between; where the part goes on past an end, the bit stops short of it so as not to cut
+into it, the file's warnings saying how much of the bevel it leaves there, and the step is
+refused where it could run nowhere along the stretch so. The check against the part judges
+it by its band beside the stretch, and a width typed wider asks for that band alone. A
+plain edge, which has no width of its own, a
 chamfer bevels from its line's height at its V-bit's angle (45° where none is chosen yet),
 as wide as its width typed or else the task's own `width`, the foot as much below the top as
 that width over the tangent of the angle; a corner-rounding bit rounds it to its
@@ -1043,7 +1054,7 @@ A step tied to the model with none of these is written `"fromModel": {}`.
 Where each shape of a step is cut, or why it cannot be, is said by `shape_cuts` in
 `crates/inlay-core/src/heights.rs`. A shape named twice in a step is cut once. It refuses
 a step tied to the model unless every shape of it is a model's, each is of a kind the
-operation cuts (a pocket: areas, holes and the outline, and the outline alone where it clears down to the part; a contour: any but a surface or a plain edge; a chamfer: edges, plain ones too;
+operation cuts (a pocket: areas, holes and the outline, and the outline alone where it clears down to the part; a contour: any but a surface, a plain edge or an edge along part of its rim; a chamfer: edges, plain ones and those along part of a rim too;
 a drilling: round holes, that is a `hole`, or an `area` with a `hole`), each begins no
 higher than the stock's surface, a cut right through begins above the stock's bottom,
 each depth typed is one the step takes (see `depths`), each width (see `widths`; of a plain

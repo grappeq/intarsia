@@ -91,7 +91,7 @@ export const CHECKS: NoteKind[] = [
   { title: "Needs an end mill that cuts at its centre", says: /is plunged straight down/, glyph: G.plunge },
   { title: "Not drilled to full width", says: /drill's point is .* long, so a hole this shallow/, glyph: G.depth },
   // A tied chamfer's round bit, which does not reach into a corner of an edge.
-  { title: "Left in the corners", says: /is left in its corners/, glyph: G.corner },
+  { title: "Left in the corners", says: /is left in its corners|is left at (?:its end|its ends),/, glyph: G.corner },
   // Found by the simulation, where a step or a file cuts a piece of the stock or of a board loose.
   { title: "Cut free", says: CUT_FREE, glyph: G.loose },
   // Found as the stock is taken through the list: a step tied to the model that cuts into a part of it.

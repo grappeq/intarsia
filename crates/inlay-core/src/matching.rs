@@ -21,6 +21,11 @@
 //!   over where it lay. So a part made thicker on top finds its rims again
 //!   higher, and a hole's top rim, the hole counterbored, does not follow the
 //!   hole down to the counterbore's floor.
+//! - **An edge along part of its rim** only ever an edge along part of its
+//!   rim, of the same side and bevel or rounding, whose outline overlaps as
+//!   any other's does, and whose band, beside its stretch, shares some of
+//!   the old one's: the most shared first. So two bevels on one rim, of one
+//!   outline, keep each to its own stretch.
 //! - **A plain edge and a bevel or a rounding on the same rim**: an edge
 //!   the new file bevels or rounds where it was sharp, or leaves sharp where
 //!   it was bevelled or rounded, is the same edge. Of the same side, the
@@ -88,8 +93,9 @@ enum Sort {
     Area,
     Outline,
     Surface,
-    /// Of a side, and how it is shaped.
-    Edge(crate::project::Side, Profile),
+    /// Of a side, how it is shaped, and whether along part of its rim
+    /// only.
+    Edge(crate::project::Side, Profile, bool),
 }
 
 /// How an edge is shaped.
@@ -115,6 +121,7 @@ fn sort_of(feature: &Feature) -> Sort {
                 Some(e) if crate::edges::is_plain(&e) => Profile::Plain,
                 _ => Profile::Bevel,
             },
+            feature.edge.is_some_and(|e| e.along.is_some()),
         ),
     }
 }
@@ -122,7 +129,9 @@ fn sort_of(feature: &Feature) -> Sort {
 /// Whether two sorts are a plain edge and a bevel or rounding of one side.
 fn plain_and_shaped(a: Sort, b: Sort) -> bool {
     match (a, b) {
-        (Sort::Edge(s, p), Sort::Edge(t, q)) => s == t && p != q && (p == Profile::Plain || q == Profile::Plain),
+        (Sort::Edge(s, p, a), Sort::Edge(t, q, b)) => {
+            s == t && p != q && (p == Profile::Plain || q == Profile::Plain) && !a && !b
+        }
         _ => false,
     }
 }
@@ -166,7 +175,7 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
         if found[i].is_some() {
             continue;
         }
-        let plain = matches!(o.sort, Sort::Edge(_, Profile::Plain));
+        let plain = matches!(o.sort, Sort::Edge(_, Profile::Plain, _));
         let held = plain && at_its_height(o);
         for (j, n) in news.iter().enumerate() {
             if taken[j] || o.sort != n.sort {
@@ -187,7 +196,17 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
                     pairs.push((level, -apart, -floors, i, j));
                 }
             } else if let Some(overlap) = overlap(o, n) {
-                pairs.push((level, overlap, -floors, i, j));
+                // Along part of a rim, by the band of its stretch as well.
+                match (&o.band, &n.band) {
+                    (Some(a), Some(b)) => {
+                        let shared: f64 = intersection(a, std::slice::from_ref(b)).iter().map(Region::area).sum();
+                        let share = shared / (a.area() + b.area() - shared);
+                        if share > SLACK {
+                            pairs.push((level, share, -floors, i, j));
+                        }
+                    }
+                    _ => pairs.push((level, overlap, -floors, i, j)),
+                }
             }
         }
     }
@@ -228,7 +247,7 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
 /// the other's height of its top, and every corner of each ring within the
 /// other's width of the other ring. None where they are not.
 fn same_rim(a: &Measured, b: &Measured) -> Option<f64> {
-    let (plain, shaped) = if matches!(a.sort, Sort::Edge(_, Profile::Plain)) { (a, b) } else { (b, a) };
+    let (plain, shaped) = if matches!(a.sort, Sort::Edge(_, Profile::Plain, _)) { (a, b) } else { (b, a) };
     let height = (shaped.top - shaped.floor).max(0.0);
     let width = shaped.width?;
     if !(width.is_finite() && (plain.top - shaped.top).abs() <= height + SLACK) {
@@ -365,6 +384,8 @@ struct Measured<'a> {
     high: Point,
     centre: Point,
     radius: Option<f64>,
+    /// Of an edge along part of its rim, its band beside its stretch.
+    band: Option<Region>,
 }
 
 impl<'a> Measured<'a> {
@@ -383,6 +404,13 @@ impl<'a> Measured<'a> {
             high,
             centre: centre_of(&region.outer).unwrap_or([(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0]),
             radius: feature.hole.map(|h| h.diameter / 2.0),
+            band: feature.edge.and_then(|edge| {
+                let stretch = crate::edges::Stretch::of(region, &edge)?;
+                stretch
+                    .band(region, edge.side, edge.width)
+                    .into_iter()
+                    .max_by(|a, b| a.area().total_cmp(&b.area()))
+            }),
         }
     }
 }
@@ -733,6 +761,7 @@ mod tests {
                     width: 1.5,
                     angle: (!rounding).then_some(45.0),
                     radius: rounding.then_some(1.5),
+                    along: None,
                 }),
                 ..feature(key, FeatureKind::Edge, 8.5)
             },
@@ -743,18 +772,61 @@ mod tests {
         assert_eq!(match_features(&old(&was), &[edge("edge@b", Side::Outside, true)]), [None]);
     }
 
+    /// Two bevels along one side of a block's rim, each along its own
+    /// stretch, of one outline: matched each to its own, when their keys say
+    /// nothing, the block found again a little moved, and either alone; never
+    /// to the bevel all round, nor it to them. If this fails, two chamfers
+    /// of one rim swap their stretches, or one takes both.
+    #[test]
+    fn two_bevels_along_one_rim_keep_each_to_its_stretch() {
+        use crate::project::{Along, EdgeShape, Side};
+        let edge = |key: &str, dx: f64, along: Option<(f64, f64)>| Found {
+            region: Region::new(rect(dx, 0.0, 40.0 + dx, 30.0)),
+            feature: Feature {
+                edge: Some(EdgeShape {
+                    side: Side::Outside,
+                    width: 1.5,
+                    angle: Some(45.0),
+                    radius: None,
+                    along: along.map(|(from, to)| Along { from, to }),
+                }),
+                ..feature(key, FeatureKind::Edge, 8.5)
+            },
+        };
+        // From 0 to 15 and from 25 to 40 along the lower side.
+        let was = [edge("edge@a#1", 0.0, Some((0.0, 0.375))), edge("edge@a#2", 0.0, Some((0.625, 1.0)))];
+        let now = [edge("edge@b#1", 0.3, Some((0.625, 1.0))), edge("edge@b#2", 0.3, Some((0.0, 0.375)))];
+        assert_eq!(match_features(&old(&was), &now), [Some(1), Some(0)]);
+        assert_eq!(match_features(&old(&was), &now[..1]), [None, Some(0)]);
+        // Not the bevel all round, either way.
+        let round = [edge("edge@c", 0.0, None)];
+        assert_eq!(match_features(&old(&was), &round), [None, None]);
+        assert_eq!(match_features(&old(&round), &was), [None]);
+        // Nor a plain edge on its rim.
+        let plain = Found {
+            feature: Feature {
+                top: Some(10.0),
+                edge: Some(EdgeShape { side: Side::Outside, width: 0.0, angle: None, radius: None, along: None }),
+                ..feature("edge@d/plain-out", FeatureKind::Edge, 10.0)
+            },
+            ..edge("edge@d", 0.0, None)
+        };
+        assert_eq!(match_features(&old(&was), std::slice::from_ref(&plain)), [None, None]);
+    }
+
     /// An edge of a side on the ring `[x0, y0, x1, y1]`, from `top` down to
     /// `floor`: plain where `shape` is none, else a bevel or a rounding of
     /// that width.
     fn rim(key: &str, side: crate::project::Side, ring: [f64; 4], top: f64, shape: Option<(f64, bool)>) -> Found {
         use crate::project::EdgeShape;
         let edge = match shape {
-            None => EdgeShape { side, width: 0.0, angle: None, radius: None },
+            None => EdgeShape { side, width: 0.0, angle: None, radius: None, along: None },
             Some((width, rounding)) => EdgeShape {
                 side,
                 width,
                 angle: (!rounding).then_some(45.0),
                 radius: rounding.then_some(width),
+                along: None,
             },
         };
         let floor = top - shape.map_or(0.0, |(w, _)| w);

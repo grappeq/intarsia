@@ -1223,9 +1223,24 @@ outside, foot 4 mm deep"): a bevel 45° off upright is cut by a 90° V-bit. A ch
 it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is made, the row
 says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
 edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
-part's row names what it cannot give: an
-edge bevelled along part of its length ("2 bevels along part of an edge: not cut"), which no chamfer cuts; the area of
+part's row names what it cannot give: the area of
 faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 sloped faces: not cut by this app yet"), which this version of the app does not cut.
+
+A bevel or rounding that runs along only part of a rim is a shape too, and a chamfer cuts it
+along that stretch only:
+
+- In the drawing it is shown with the part's other shapes, not only while a chamfer is open
+  (a plain edge is the one that waits for a chamfer). It is a line along its stretch, with a
+  small tick square to it at each end. It is never filled, and it never shows the rest of the rim. Click
+  near the line to pick it; a click beside the rest of the rim, or inside it, does not.
+- In 3D the bevel's own faces light up, along the stretch, and a click on them picks it.
+- Its row says how far it runs: "1.5 mm, V-bit 90°, along 60 mm", or "r 3, along 32.5 mm".
+- The width, and the bit, are as for any bevel of the part.
+- Two bevels on one rim are two shapes. Shapes alike are of the same side, kind, width and
+  height, a rim of the same size, and a stretch as long; never a bevel all the way round.
+- The part's row counts it among its shapes, as any bevel.
+- A bevel along part of an edge that is not one even strip is not cut, and is named on the part's row
+  ("1 uneven bevel along an edge: not cut"), and no chamfer cuts it.
 
 A sharp level edge all the way round, which the model neither bevels nor rounds, is a
 **plain edge**: the rim of a hole, a way through or a pocket, or the part's top edge. It is a

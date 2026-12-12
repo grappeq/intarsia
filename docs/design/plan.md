@@ -4019,6 +4019,42 @@ What a file can say is the range each of its bits must stick out of the holder.
   A tool low beside untouched full-height stock is measured on every move, and was not
   timed.
 
+### A chamfer along part of an outline (2026-12-12)
+
+A bevel or a rounding that the model has along some of a rim, and not all the way round,
+is now a shape a chamfer tied to the model picks and cuts. Decision (e) of
+[3d-plan.md](3d-plan.md) says how it is found.
+
+- **Built.**
+  - An edge gains `along: { from, to }` (project version 17): the stretch of its outer
+    ring it runs along, placed as a tab is. Without it the edge goes all round. A file of
+    version 16 is read as it was.
+  - `edges.rs` finds a band that is one even strip as such an edge, however the part is
+    turned, and where two meet at a corner, mitred or not. A band that is no even strip is
+    still named on the card and not cut.
+  - Only a chamfer cuts it. A contour, a pocket and a drilling with depths from the part
+    refuse it in words.
+  - The path runs along the stretch and no further, ramped in along itself. The check of
+    the stock against the part takes the stretch's band alone.
+  - The page draws the stretch as a line with a tick at each end, picks it with a click in
+    the drawing and in 3D, and gives its length in the step's row. `step_add`,
+    `step_update` and `project_get` carry it.
+- **Decided.**
+  - By the owner: the bit never cuts into the part past an end of the stretch. Where air
+    is beyond the end the path runs to it; where the part goes on, sharp or higher or
+    bevelled otherwise, the path stops short and a warning says how much is left. Where it
+    could run nowhere the step is refused, with the widest bit that would pass, or that
+    none does.
+  - The shape is still a closed area, the whole rim, so that everything that takes shapes
+    takes it. Two bevels on one rim are two shapes on the same ring.
+  - A plain (sharp) edge along part of a rim is no shape: it has nothing to tell it by.
+  - A chamfer all round a rim still plunges straight, as before.
+- **Measured.** A part 520 x 60 mm with 301 areas and a stretch of 500 mm, release build:
+  the whole build 0.17 s with a V-bit of 6 mm, 0.96 s with one of 60 mm; finding where to
+  stop short at most 0.25 s where no place is clean. A fine scan of a rounding cut along a
+  stretch between square corners is within 0.0001 mm of the part.
+- **Not tried.** Nothing of it has been cut on the machine.
+
 ### A pocket down to the part (2026-12-12)
 
 Stage 5 of [3d-plan.md](3d-plan.md), slices 5.1 to 5.7. The owner agreed its proposal,

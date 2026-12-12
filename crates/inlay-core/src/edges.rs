@@ -83,13 +83,29 @@ use crate::toolpath::P3;
 pub struct Edge {
     /// Where the sharp corner was seen from above: the band's outer ring
     /// filled, for an outside edge, its hole filled for an inside one. Of a
-    /// plain edge, its ring filled.
+    /// plain edge, its ring filled. Of an edge along part of a rim, the rim
+    /// filled, or its hole: where the corner would be, along the stretch
+    /// the band's foot, beyond it the rim as the part has it.
     pub region: Region,
     /// The height of the part's top it is shaped from, and of its foot: of
     /// a plain edge, both the height of its line.
     pub top: f64,
     pub floor: f64,
+    /// Its `along` is never set here: the shape's ring is thinned when it is
+    /// written, and its stretch is placed on that ring ([`Edge::stretch`]).
     pub edge: EdgeShape,
+    /// Of an edge along part of a rim only: where its stretch lies.
+    pub stretch: Option<Stretched>,
+}
+
+/// Where an edge along part of a rim lies: its band seen from above, and of
+/// the stretch of its region's outer ring its foot runs along, one end, a
+/// point halfway along it and the other end, which say which way round the
+/// ring it goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stretched {
+    pub band: Region,
+    pub ends: [Point; 3],
 }
 
 /// Whether an edge is a plain one: sharp, of no width, neither a bevel nor
@@ -101,13 +117,17 @@ pub fn is_plain(edge: &EdgeShape) -> bool {
 /// What faces tell of a part beyond its holes.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Seen {
-    /// The edges with a bevel or a rounding all round.
+    /// The edges with a bevel or a rounding, all round or along part of a
+    /// rim.
     pub edges: Vec<Edge>,
     /// The plain edges, sharp all round.
     pub plain: Vec<Edge>,
     /// How much of the part's faces cannot be reached from above, mm².
     pub unreached: f64,
     pub notes: Vec<String>,
+    /// How many bevels or roundings along part of an edge are no shape, which
+    /// a note of [`edge_in_part`] counts.
+    pub in_part: usize,
 }
 
 /// Two edges are of one band where their tops and their feet are within
@@ -139,7 +159,7 @@ const BAND: f64 = 0.05;
 /// Sentences of what faces tell that is no shape, each of a kind of its
 /// own, for the part's row in the page's layers.
 pub fn edge_in_part(count: usize) -> String {
-    format!("A bevel or rounding along part of an edge only: {count}, not cut by a chamfer.")
+    format!("A bevel or rounding along part of an edge that is not one even strip: {count}, not cut by a chamfer.")
 }
 
 pub fn unreached_note(area: f64) -> String {
@@ -339,6 +359,23 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     }
     let mut edges = Vec::new();
     let mut in_part = 0;
+    // Each group's triangles seen from above, with its top: what a rim
+    // filled is made of, for an edge along part of it.
+    let from_above = |c: &Candidate| -> Vec<Region> {
+        outward(c.face)
+            .iter()
+            .filter_map(|(t, _, _)| {
+                let ring: Ring = t.iter().map(|p| [p[0], p[1]]).collect();
+                (crate::geom::ring_area(&ring).abs() > 1e-9).then(|| Region::new(ring))
+            })
+            .collect()
+    };
+    let every_band: Vec<(f64, Vec<Region>)> = groups
+        .iter()
+        .map(|g| (g[0].top, g.iter().flat_map(|c| from_above(c)).collect()))
+        .collect();
+    // The rims filled at each top, worked out once for each.
+    let mut filled_at: Vec<(f64, Rim)> = Vec::new();
     for group in groups {
         // The middles of the faces that go round an upright axis, which a
         // band of a dome or a cone to a point covers.
@@ -392,6 +429,19 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
                 cap = true;
                 continue;
             }
+            let shape = |side: Side| EdgeShape {
+                side,
+                width,
+                angle: match shaped {
+                    Shaped::Bevel(a) => Some(a),
+                    Shaped::Rounding(_) => None,
+                },
+                radius: match shaped {
+                    Shaped::Rounding(r) => Some(r),
+                    Shaped::Bevel(_) => None,
+                },
+                along: None,
+            };
             match side {
                 Some(side) => edges.push(Edge {
                     region: Region::new(match side {
@@ -400,20 +450,29 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
                     }),
                     top,
                     floor,
-                    edge: EdgeShape {
-                        side,
-                        width,
-                        angle: match shaped {
-                            Shaped::Bevel(a) => Some(a),
-                            Shaped::Rounding(_) => None,
-                        },
-                        radius: match shaped {
-                            Shaped::Rounding(r) => Some(r),
-                            Shaped::Bevel(_) => None,
-                        },
-                    },
+                    edge: shape(side),
+                    stretch: None,
                 }),
-                None => in_part += 1,
+                None if whole => in_part += 1,
+                None => {
+                    let filled = match filled_at.iter().find(|(t, _)| (t - top).abs() <= SAME) {
+                        Some((_, f)) => f,
+                        None => {
+                            filled_at.push((top, rim_filled(reading, top, &every_band)));
+                            &filled_at.last().expect("pushed").1
+                        }
+                    };
+                    match along_part(&band, &triangles, top, floor, width, filled) {
+                        Some((region, side, ends)) => edges.push(Edge {
+                            region,
+                            top,
+                            floor,
+                            edge: shape(side),
+                            stretch: Some(Stretched { band: band.clone(), ends }),
+                        }),
+                        None => in_part += 1,
+                    }
+                }
             }
         }
         if !cap {
@@ -460,11 +519,15 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     let plain = plain_edges(reading)
         .into_iter()
         .filter(|p| {
+            // Within an edge's width of its ring, at its heights: of an edge
+            // along part of a rim, of its band beside its stretch alone.
             !edges.iter().any(|e| {
                 let reach = e.edge.width + SAME;
-                p.top >= e.floor - SAME
-                    && p.top <= e.top + SAME
-                    && p.region.outer.iter().all(|c| e.region.distance_to_boundary(*c) <= reach)
+                let near = |c: Point| match &e.stretch {
+                    Some(st) => st.band.contains(c) || st.band.distance_to_boundary(c) <= SAME,
+                    None => e.region.distance_to_boundary(c) <= reach,
+                };
+                p.top >= e.floor - SAME && p.top <= e.top + SAME && p.region.outer.iter().all(|c| near(*c))
             })
         })
         .collect();
@@ -473,6 +536,7 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
         plain,
         unreached,
         notes,
+        in_part,
     }
 }
 
@@ -699,7 +763,9 @@ fn rings_of(pieces: &[Piece]) -> Vec<Edge> {
                 width: 0.0,
                 angle: None,
                 radius: None,
+                along: None,
             },
+            stretch: None,
         });
     }
     edges
@@ -860,6 +926,609 @@ fn centroid(t: &Triangle) -> P3 {
 
 fn perimeter(ring: &[Point]) -> f64 {
     (0..ring.len()).map(|i| distance(ring[i], ring[(i + 1) % ring.len()])).sum()
+}
+
+/// How far a band's foot may lie off the rim it runs along, mm, seen from
+/// above: what the union of triangles leaves of a line they share.
+const ON_THE_RIM: f64 = 0.01;
+
+/// The rims of a part at the height `top` filled, seen from above: its level
+/// faces there that look up, with the part under them and nothing over them,
+/// and every band of edge faces whose top is at that height. Where a rim has
+/// a bevel or a rounding along part of it, the rim filled is where the sharp
+/// corner would be: along the band its foot, beyond it the rim as the part
+/// has it, whatever bevel another band gives it there.
+fn rim_filled(reading: &Reading, top: f64, bands: &[(f64, Vec<Region>)]) -> Rim {
+    let solid = reading.solid();
+    let cos = UPRIGHT.cos();
+    let mut pieces: Vec<Region> = Vec::new();
+    for t in reading.part {
+        if t.iter().any(|p| (p[2] - top).abs() > SAME) {
+            continue;
+        }
+        let n = winding(t);
+        let l = norm(n);
+        if l < 1e-12 || n[2].abs() < cos * l {
+            continue;
+        }
+        let c = centroid(t);
+        if !(solid.holds([c[0], c[1], top - 10.0 * HAIR]) && !solid.holds([c[0], c[1], top + 10.0 * HAIR])) {
+            continue;
+        }
+        let ring: Ring = t.iter().map(|p| [p[0], p[1]]).collect();
+        if crate::geom::ring_area(&ring).abs() > 1e-9 {
+            pieces.push(Region::new(ring));
+        }
+    }
+    let level = union(&pieces);
+    for (at, band) in bands {
+        if (at - top).abs() <= SAME {
+            pieces.extend(band.iter().cloned());
+        }
+    }
+    // Closed by a hair: the top's triangles and a bevel's band meet along
+    // lines a union may not quite join, leaving a slit along the bevel's top
+    // or the band a piece of its own, and the bevel's faces would look into
+    // the material. Then each point put back where the union had it.
+    let exact = union(&pieces);
+    let filled = joined(&exact);
+    Rim { filled, level }
+}
+
+/// How far apart the pieces of a rim may lie and still be one, mm: well
+/// within [`ON_THE_RIM`].
+const JOINED: f64 = 1e-3;
+
+/// `regions` closed by [`JOINED`], so that pieces a hair apart are one and a
+/// slit a hair wide is none, with each point of what is left at the point
+/// of `regions` it is within a few hairs of: the closing moves every point
+/// a little and rounds a corner into several. Rings cleaned of what that
+/// leaves by [`unslit`].
+fn joined(regions: &[Region]) -> Vec<Region> {
+    use std::collections::HashMap;
+    let reach = 4.0 * JOINED;
+    let cell = |p: Point| ((p[0] / reach).floor() as i64, (p[1] / reach).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
+    for p in regions.iter().flat_map(|r| r.rings().flat_map(|g| g.iter().copied())) {
+        grid.entry(cell(p)).or_default().push(p);
+    }
+    let back = |p: Point| -> Point {
+        let (i, j) = cell(p);
+        let mut best: Option<(f64, Point)> = None;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for q in grid.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let d = distance(p, *q);
+                    if d <= reach && best.map_or(true, |(b, _)| d < b) {
+                        best = Some((d, *q));
+                    }
+                }
+            }
+        }
+        best.map_or(p, |(_, q)| q)
+    };
+    crate::geom::offset::close(regions, JOINED)
+        .iter()
+        .filter_map(|r| {
+            unslit(&Region {
+                outer: r.outer.iter().map(|p| back(*p)).collect(),
+                holes: r.holes.iter().map(|h| h.iter().map(|p| back(*p)).collect()).collect(),
+            })
+        })
+        .collect()
+}
+
+/// A region with what a union or a closing leaves in its rings taken out:
+/// a point on the one before it, a run out along a line and back; a hole
+/// of no area is none. None where nothing is left.
+fn unslit(region: &Region) -> Option<Region> {
+    const SLIT: f64 = 1e-6;
+    let clean = |ring: &Ring| -> Option<Ring> {
+        let mut ring = ring.clone();
+        loop {
+            let n = ring.len();
+            if n < 3 {
+                return None;
+            }
+            let back = (0..n).find(|&i| {
+                let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+                let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+                let (lu, lv) = (u[0].hypot(u[1]), v[0].hypot(v[1]));
+                // A point on its neighbour, or one the ring turns back at.
+                lu <= SLIT || lv <= SLIT || ((u[0] * v[1] - u[1] * v[0]).abs() <= SLIT * lu.max(lv) && u[0] * v[0] + u[1] * v[1] < 0.0)
+            });
+            match back {
+                Some(i) => {
+                    ring.remove(i);
+                }
+                None => break,
+            }
+        }
+        (crate::geom::ring_area(&ring).abs() > SLIT).then_some(ring)
+    };
+    let outer = clean(&region.outer)?;
+    Some(Region { outer, holes: region.holes.iter().filter_map(clean).collect() })
+}
+
+/// A part's rims at a height filled ([`rim_filled`]), and its level faces
+/// there alone.
+struct Rim {
+    filled: Vec<Region>,
+    level: Vec<Region>,
+}
+
+/// Of a band of edge faces that goes round no hole: the edge along part of
+/// a rim it is, as its region, its side and the ends and middle of its
+/// stretch; None where it is none. It is one where it is a clean strip:
+/// its foot, where its faces meet the wall below them, one line with two
+/// ends, the band as wide as its `width` along it (its area that width
+/// times the mean of its foot's and its top's lengths); that foot lying on
+/// a ring of the rim filled at its top (`filled`, see [`rim_filled`]), the
+/// stretch of the ring between its ends as long as it; and its faces
+/// looking to one side of that ring alike. Its region is that ring filled:
+/// the ring round the rim filled, an outside edge, the material inside it,
+/// or a hole of it, an inside edge.
+fn along_part(
+    band: &Region,
+    triangles: &[(Triangle, P3, f64)],
+    top: f64,
+    floor: f64,
+    width: f64,
+    rim: &Rim,
+) -> Option<(Region, Side, [Point; 3])> {
+    if !band.holes.is_empty() || !(width > 0.0) {
+        return None;
+    }
+    // Its own triangles: of a group, those within this band.
+    let mine: Vec<&(Triangle, P3, f64)> = triangles
+        .iter()
+        .filter(|(t, _, _)| {
+            let c = centroid(t);
+            let c = [c[0], c[1]];
+            band.contains(c) || band.distance_to_boundary(c) < 1e-6
+        })
+        .collect();
+    // Its foot and its top are sides of its triangles that no other of its
+    // triangles has: a rounding's facets near its top are nearly level, and
+    // a face may be cut in strips near its top or foot, and their sides
+    // within the band are of neither.
+    let side_of = |a: P3, b: P3| {
+        let (a, b) = (a.map(f64::to_bits), b.map(f64::to_bits));
+        if a <= b {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    let mut sides: std::collections::HashMap<([u64; 3], [u64; 3]), usize> = std::collections::HashMap::new();
+    for (t, _, _) in &mine {
+        for k in 0..3 {
+            *sides.entry(side_of(t[k], t[(k + 1) % 3])).or_default() += 1;
+        }
+    }
+    let (mut feet, mut tops, mut met) = (Vec::new(), 0.0, 0.0);
+    for (t, _, _) in &mine {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let (p, q) = ([a[0], a[1]], [b[0], b[1]]);
+            if distance(p, q) < 1e-9 || sides[&side_of(a, b)] > 1 {
+                continue;
+            }
+            if a[2].max(b[2]) <= floor + SAME {
+                feet.push((p, q));
+            }
+            let m = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0];
+            if a[2].min(b[2]) >= top - SAME {
+                tops += distance(p, q);
+                if rim.level.iter().any(|r| r.distance_to_boundary(m) <= ON_THE_RIM) {
+                    met += distance(p, q);
+                }
+            }
+        }
+    }
+    // Its top meets the part's top: a band of faces that does not is no
+    // bevel of a rim.
+    if met < 0.9 * tops || tops <= 0.0 {
+        return None;
+    }
+    let foot = chained(&feet)?;
+    // As wide as its width along it, give or take what its ends make of
+    // it: an end cut at a slant or on a curve by a neighbouring bevel,
+    // rounding or wall is off a straight one by up to half a square of
+    // the width.
+    let long: f64 = foot.windows(2).map(|w| distance(w[0], w[1])).sum();
+    if long <= 0.0 || (band.area() - width * (long + tops) / 2.0).abs() > BAND * band.area() + width * width {
+        return None;
+    }
+    // The piece of the rim filled the band lies in, by a point well inside
+    // it, and the ring of that piece its foot lies on.
+    let inner = mine
+        .iter()
+        .max_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(t, _, _)| {
+            let c = centroid(t);
+            [c[0], c[1]]
+        })?;
+    let piece = rim.filled.iter().find(|r| r.contains(inner))?;
+    let off = |ring: &Ring| -> f64 {
+        foot.iter()
+            .chain(foot.windows(2).map(|w| [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0]).collect::<Vec<_>>().iter())
+            .map(|p| ring_distance(ring, *p))
+            .fold(0.0, f64::max)
+    };
+    let (k, ring) = piece
+        .rings()
+        .enumerate()
+        .map(|(k, ring)| (k, ring, off(ring)))
+        .filter(|(_, _, d)| *d <= ON_THE_RIM)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(k, ring, _)| (k, ring.clone()))?;
+    let side = if k == 0 { Side::Outside } else { Side::Inside };
+    let region = Region::new(ring.clone());
+    // Its faces look away from the material: out of the ring filled for an
+    // outside edge, into it, a hole, for an inside one. Each face is judged
+    // by the piece of the foot nearest it, and which side of that piece is
+    // out of the ring filled: by the ring's boundary as a whole, a face near
+    // a corner would be judged by the side round the corner.
+    let step = (width / 4.0).min(BESIDE);
+    let outward: Vec<(Point, Point, [f64; 2])> = foot
+        .windows(2)
+        .filter_map(|w| {
+            let (p, q) = (w[0], w[1]);
+            let l = distance(p, q);
+            if l < 1e-9 {
+                return None;
+            }
+            let (m, across) = ([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], [-(q[1] - p[1]) / l, (q[0] - p[0]) / l]);
+            let left_in = region.contains([m[0] + across[0] * step, m[1] + across[1] * step]);
+            Some((p, q, if left_in { [-across[0], -across[1]] } else { across }))
+        })
+        .collect();
+    let (mut out, mut all) = (0usize, 0usize);
+    for (t, n, _) in &mine {
+        let l = n[0].hypot(n[1]);
+        if l < 0.1 {
+            continue;
+        }
+        let c = centroid(t);
+        let c = [c[0], c[1]];
+        let Some((_, _, away)) = outward
+            .iter()
+            .min_by(|a, b| crate::geom::point_segment_distance(c, a.0, a.1).total_cmp(&crate::geom::point_segment_distance(c, b.0, b.1)))
+        else {
+            continue;
+        };
+        all += 1;
+        out += (n[0] * away[0] + n[1] * away[1] > 0.0) as usize;
+    }
+    let alike = if side == Side::Outside { out } else { all - out };
+    if all == 0 || alike * 10 < all * 9 {
+        return None;
+    }
+    // The stretch: the foot's ends and its middle, and the ring between the
+    // ends the way through the middle as long as the foot.
+    let (a, b) = (foot[0], foot[foot.len() - 1]);
+    let middle = point_along(&foot, long / 2.0);
+    let n = ring.len() as f64;
+    let (pa, pm, pb) = (place_on(&ring, a), place_on(&ring, middle), place_on(&ring, b));
+    let forward = |x: f64, y: f64| (y - x).rem_euclid(n);
+    let (from, to) = if forward(pa, pm) <= forward(pa, pb) { (pa, pb) } else { (pb, pa) };
+    let along = length_between(&ring, from, to);
+    if (along - long).abs() > 0.01 * long + 0.05 {
+        return None;
+    }
+    Some((region, side, [a, middle, b]))
+}
+
+/// Pieces of a line joined end to end, where they make one line with two
+/// ends, each piece once: its points from one end to the other. None where
+/// they branch, close or fall apart.
+fn chained(pieces: &[(Point, Point)]) -> Option<Vec<Point>> {
+    const NEAR: f64 = 1e-5;
+    let mut corners: Vec<Point> = Vec::new();
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    let square = |p: Point| ((p[0] / NEAR).floor() as i64, (p[1] / NEAR).floor() as i64);
+    let mut corner_of = |p: Point| -> usize {
+        let (i, j) = square(p);
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for &c in grid.get(&(i + di, j + dj)).into_iter().flatten() {
+                    if distance(p, corners[c]) <= NEAR {
+                        return c;
+                    }
+                }
+            }
+        }
+        corners.push(p);
+        grid.entry((i, j)).or_default().push(corners.len() - 1);
+        corners.len() - 1
+    };
+    let mut ends: Vec<(usize, usize)> = Vec::new();
+    for &(p, q) in pieces {
+        let (a, b) = (corner_of(p), corner_of(q));
+        let key = (a.min(b), a.max(b));
+        if a != b && !ends.contains(&key) {
+            ends.push(key);
+        }
+    }
+    if ends.is_empty() {
+        return None;
+    }
+    let mut at: Vec<Vec<usize>> = vec![Vec::new(); corners.len()];
+    for (k, &(a, b)) in ends.iter().enumerate() {
+        at[a].push(k);
+        at[b].push(k);
+    }
+    if at.iter().any(|e| e.len() > 2) {
+        return None;
+    }
+    let loose: Vec<usize> = (0..corners.len()).filter(|&c| at[c].len() == 1).collect();
+    let [first, _] = loose[..] else {
+        return None;
+    };
+    let mut used = vec![false; ends.len()];
+    let mut line = vec![corners[first]];
+    let mut c = first;
+    while let Some(&k) = at[c].iter().find(|&&k| !used[k]) {
+        used[k] = true;
+        c = if ends[k].0 == c { ends[k].1 } else { ends[k].0 };
+        line.push(corners[c]);
+    }
+    used.iter().all(|u| *u).then_some(line)
+}
+
+/// The point `s` mm along a line from its first point.
+fn point_along(line: &[Point], s: f64) -> Point {
+    let mut left = s;
+    for w in line.windows(2) {
+        let d = distance(w[0], w[1]);
+        if d >= left && d > 0.0 {
+            let t = left / d;
+            return [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t];
+        }
+        left -= d;
+    }
+    line[line.len() - 1]
+}
+
+/// How far a point is from a closed ring, mm.
+fn ring_distance(ring: &[Point], p: Point) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .map(|k| crate::geom::point_segment_distance(p, ring[k], ring[(k + 1) % n]))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The place on a closed ring nearest a point, counted as a tab's place is
+/// ([`crate::project::TabAt`]): the edge, from 0, and how far along it. A
+/// place a hair from a point of the ring is that point's.
+pub(crate) fn place_on(ring: &[Point], p: Point) -> f64 {
+    let n = ring.len();
+    let mut best = (f64::INFINITY, 0.0);
+    for k in 0..n {
+        let (a, b) = (ring[k], ring[(k + 1) % n]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l2 = d[0] * d[0] + d[1] * d[1];
+        let t = if l2 > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = [a[0] + d[0] * t, a[1] + d[1] * t];
+        let far = distance(p, q);
+        if far < best.0 - 1e-12 {
+            best = (far, k as f64 + t);
+        }
+    }
+    let place = best.1;
+    let near = place.round();
+    let place = if (place - near).abs() < 1e-9 { near } else { place };
+    place.rem_euclid(n as f64)
+}
+
+/// How long a closed ring is from the place `from` forward to the place
+/// `to`, round past its last point where `to` is less, mm.
+fn length_between(ring: &[Point], from: f64, to: f64) -> f64 {
+    crate::project::stretch_points(&ring.to_vec(), from, to)
+        .map_or(0.0, |line| line.windows(2).map(|w| distance(w[0], w[1])).sum())
+}
+
+/// How long a chord the way into a stretch at an end is read along, mm:
+/// longer than any sliver a ring's thinning or a place a hair past a
+/// corner leaves, short beside a bevel.
+const LEAST_CHORD: f64 = 0.1;
+
+/// An edge along part of a rim, as a stretch of its ring seen from above:
+/// what the build, the check against the part and the matching of shapes
+/// ask of where its band lies. Its points run from one end of the stretch
+/// to the other along the ring.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stretch {
+    pub points: Vec<Point>,
+}
+
+impl Stretch {
+    /// The stretch of a part's edge, `region` its shape and `edge` what it
+    /// says of itself: None for an edge all round, and for one whose places
+    /// are off its ring.
+    pub fn of(region: &Region, edge: &EdgeShape) -> Option<Stretch> {
+        let along = edge.along?;
+        crate::project::stretch_points(&region.outer, along.from, along.to).map(|points| Stretch { points })
+    }
+
+    /// How far a point is from the stretch, mm.
+    pub fn distance(&self, p: Point) -> f64 {
+        self.points
+            .windows(2)
+            .map(|w| crate::geom::point_segment_distance(p, w[0], w[1]))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Each end of the stretch, with the way into the stretch from it, a
+    /// unit: along the chord to the point [`LEAST_CHORD`] along the stretch
+    /// (or half of it, where it is shorter), so that a sliver of a last
+    /// piece, an end a hair past a corner of the ring, does not turn it;
+    /// the chord from the last corner within a hundredth of the end, so
+    /// that a jog of the ring there, which a hundredth turns a tenth by
+    /// several degrees, does not turn it either. None where the stretch has
+    /// no length.
+    pub fn ends(&self) -> Option<[(Point, [f64; 2]); 2]> {
+        let long: f64 = self.points.windows(2).map(|w| distance(w[0], w[1])).sum();
+        if self.points.len() < 2 || long <= 0.0 {
+            return None;
+        }
+        let chord = LEAST_CHORD.min(long / 2.0);
+        let hair = (0.01f64).min(chord / 2.0);
+        let way = |points: &[Point]| -> Option<(Point, [f64; 2])> {
+            let end = points[0];
+            let (mut from, mut at, mut s) = (end, 0.0, 0.0);
+            for w in points.windows(2) {
+                s += distance(w[0], w[1]);
+                if s > hair {
+                    break;
+                }
+                (from, at) = (w[1], s);
+            }
+            let to = point_along(points, at + chord);
+            let along = [to[0] - from[0], to[1] - from[1]];
+            let l = along[0].hypot(along[1]);
+            (l > 0.0).then(|| (end, [along[0] / l, along[1] / l]))
+        };
+        let back: Vec<Point> = self.points.iter().rev().copied().collect();
+        Some([way(&self.points)?, way(&back)?])
+    }
+
+    /// Whether a point lies past an end of the stretch: nearest that end of
+    /// all the stretch, give or take a [`LEAST_CHORD`], and on the far side
+    /// of the line square to the stretch there ([`Stretch::ends`]).
+    pub fn past_an_end(&self, p: Point) -> bool {
+        self.past(p, false)
+    }
+
+    /// As [`Stretch::past_an_end`], and with `on_the_line`, a point on the
+    /// line square to the stretch at an end but for the end itself as well.
+    fn past(&self, p: Point, on_the_line: bool) -> bool {
+        let Some(ends) = self.ends() else {
+            return true;
+        };
+        let d = self.distance(p);
+        ends.iter().any(|&(end, along)| {
+            let (off, ahead) = (distance(p, end), (p[0] - end[0]) * along[0] + (p[1] - end[1]) * along[1]);
+            off <= d + LEAST_CHORD && (ahead < -1e-9 || (on_the_line && ahead <= 1e-9 && off > 1e-9))
+        })
+    }
+
+    /// Whether a point is within `width` of the stretch and past neither of
+    /// its ends: in its band, on whichever side of the ring.
+    pub fn covers(&self, p: Point, width: f64) -> bool {
+        self.distance(p) <= width && !self.past_an_end(p)
+    }
+
+    /// The stretches of `tracks`, rings `aside` from the ring the stretch is
+    /// on (its offsets, either way), that run beside the stretch: where they
+    /// are `aside` from it, to a hair, and past neither of its ends; each
+    /// as the rings go, and cut off where they leave it to a thousandth of
+    /// a mm.
+    pub fn runs_beside(&self, tracks: &[Region], aside: f64) -> Vec<Vec<Point>> {
+        // A track round a square corner at an end runs on along the line
+        // square to the stretch there, within a hair of the end: that is
+        // the next side, none of the stretch, and a bit on it would stand
+        // in the material by that hair.
+        let reach = aside + 0.005 + 1e-3 * aside;
+        let beside = |p: Point| self.distance(p) <= reach && !self.past(p, true);
+        let mut out = Vec::new();
+        for ring in tracks.iter().flat_map(Region::rings) {
+            let n = ring.len();
+            let mut points: Vec<Point> = Vec::new();
+            for k in 0..n {
+                let (a, b) = (ring[k], ring[(k + 1) % n]);
+                let steps = (distance(a, b) / 0.25).ceil().max(1.0) as usize;
+                for i in 0..steps {
+                    let t = i as f64 / steps as f64;
+                    points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                }
+            }
+            let m = points.len();
+            let held: Vec<bool> = points.iter().map(|p| beside(*p)).collect();
+            let Some(first_out) = held.iter().position(|h| !h) else {
+                if m > 1 {
+                    let mut run = points.clone();
+                    run.push(points[0]);
+                    out.push(run);
+                }
+                continue;
+            };
+            // Where a line from a place off it to one on it crosses its edge.
+            let crossing = |off: Point, on: Point| {
+                let (mut a, mut b) = (off, on);
+                for _ in 0..30 {
+                    let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                    if beside(mid) {
+                        b = mid;
+                    } else {
+                        a = mid;
+                    }
+                    if distance(a, b) < 1e-4 {
+                        break;
+                    }
+                }
+                b
+            };
+            let mut k = 1;
+            while k <= m {
+                let i = (first_out + k) % m;
+                if !held[i] {
+                    k += 1;
+                    continue;
+                }
+                let before = points[(i + m - 1) % m];
+                let mut run = vec![crossing(before, points[i])];
+                let mut j = i;
+                while held[j] {
+                    run.push(points[j]);
+                    k += 1;
+                    j = (j + 1) % m;
+                }
+                run.push(crossing(points[j], points[(j + m - 1) % m]));
+                run.dedup_by(|a, b| distance(*a, *b) < 1e-6);
+                if run.len() >= 2 && run.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>() > 1e-3 {
+                    out.push(run);
+                }
+            }
+        }
+        out
+    }
+
+    /// Its band seen from above, `width` wide on the material's side of
+    /// `region`, its outline: `side` says which.
+    pub fn band(&self, region: &Region, side: Side, width: f64) -> Vec<Region> {
+        let strip = crate::geom::offset::stroke(std::slice::from_ref(&self.points), false, width);
+        let own = std::slice::from_ref(region);
+        let near: Vec<Region> = strip
+            .iter()
+            .flat_map(|s| {
+                if side == Side::Inside {
+                    crate::geom::boolean::difference(s, own)
+                } else {
+                    crate::geom::boolean::intersection(s, own)
+                }
+            })
+            .collect();
+        // Past neither end: what a round end of the stroke adds is cut off
+        // by the line square to the stretch at that end.
+        let Some(ends) = self.ends() else {
+            return Vec::new();
+        };
+        near.into_iter()
+            .flat_map(|r| {
+                let mut kept = vec![r];
+                for (end, u) in ends {
+                    let v = [-u[1], u[0]];
+                    let far = 2.0 * width + 1.0;
+                    let at = |a: f64, b: f64| [end[0] + u[0] * a + v[0] * b, end[1] + u[1] * a + v[1] * b];
+                    let behind = Region::new(vec![at(-far, -far), at(0.0, -far), at(0.0, far), at(-far, far)]);
+                    kept = kept.iter().flat_map(|k| crate::geom::boolean::difference(k, std::slice::from_ref(&behind))).collect();
+                }
+                kept
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -1033,6 +1702,8 @@ mod tests {
         assert_eq!(shape.side, Side::Outside);
         assert!((shape.width - 1.5).abs() < 1e-9 && (shape.angle.unwrap() - 45.0).abs() < 1e-6, "{shape:?}");
         assert_eq!(shape.radius, None);
+        // All round: no stretch.
+        assert_eq!(shape.along, None);
         assert!((edge.feature.top.unwrap() - 10.0).abs() < 1e-9 && (edge.feature.floor - 8.5).abs() < 1e-9);
         assert!((area(&edge.region.outer) - 1200.0).abs() < 1e-6);
         assert!(edge.feature.key.starts_with("edge@") && edge.feature.key.ends_with("/w1.50"), "{}", edge.feature.key);
@@ -1275,35 +1946,733 @@ mod tests {
         assert!(edges[0].region.outer.iter().all(|p| (distance(*p, [20.0, 20.0]) - 20.0).abs() < 0.01));
     }
 
-    /// A bevel along one side of a block only: named, and no shape. If this
-    /// fails, a chamfer goes round the whole block and bevels sides the
-    /// model has square.
-    #[test]
-    fn a_bevel_along_part_of_an_edge_is_named() {
-        let mut m = Made::default();
-        let (w, drop) = (1.5, 1.5);
+    fn quad(a: P3, b: P3, c: P3, d: P3) -> Vec<Triangle> {
+        vec![[a, b, c], [a, c, d]]
+    }
+
+    /// A block 40 by 30 by 10 whose top edge along y = 0 is bevelled at 45°,
+    /// `w` wide, along each stretch of `strips` (from x, to x) only, sharp
+    /// between them and beyond.
+    fn side_bevelled(strips: &[(f64, f64)], w: f64) -> Made {
         let q = |x: f64, y: f64, z: f64| [x, y, z];
-        m.add(plane([0.0, 0.0, 1.0]), vec![[q(0.0, w, 10.0), q(40.0, w, 10.0), q(40.0, 30.0, 10.0)], [q(0.0, w, 10.0), q(40.0, 30.0, 10.0), q(0.0, 30.0, 10.0)]]);
-        let s = std::f64::consts::FRAC_1_SQRT_2;
-        m.add(plane([0.0, -s, s]), vec![[q(0.0, 0.0, 10.0 - drop), q(40.0, 0.0, 10.0 - drop), q(40.0, w, 10.0)], [q(0.0, 0.0, 10.0 - drop), q(40.0, w, 10.0), q(0.0, w, 10.0)]]);
-        m.add(plane([0.0, -1.0, 0.0]), vec![[q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 10.0 - drop)], [q(0.0, 0.0, 0.0), q(40.0, 0.0, 10.0 - drop), q(0.0, 0.0, 10.0 - drop)]]);
-        m.add(plane([0.0, 1.0, 0.0]), vec![[q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0)], [q(0.0, 30.0, 0.0), q(40.0, 30.0, 10.0), q(40.0, 30.0, 0.0)]]);
-        for x in [0.0, 40.0] {
-            let pts = [q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0), q(x, w, 10.0), q(x, 0.0, 10.0 - drop)];
-            m.add(plane([if x == 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0]), (1..4).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+        let mut m = Made::default();
+        // Where the rim is sharp, along y = 0.
+        let mut sharp: Vec<(f64, f64)> = Vec::new();
+        let mut x = 0.0;
+        for &(x0, x1) in strips {
+            if x0 > x {
+                sharp.push((x, x0));
+            }
+            x = x1;
         }
+        if x < 40.0 {
+            sharp.push((x, 40.0));
+        }
+        let mut top = cap(&rect(0.0, w, 40.0, 30.0), 10.0);
+        let mut front = quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 10.0 - w), q(0.0, 0.0, 10.0 - w));
+        for &(a, b) in &sharp {
+            top.extend(cap(&rect(a, 0.0, b, w), 10.0));
+            front.extend(quad(q(a, 0.0, 10.0 - w), q(b, 0.0, 10.0 - w), q(b, 0.0, 10.0), q(a, 0.0, 10.0)));
+        }
+        m.add(plane([0.0, 0.0, 1.0]), top);
+        m.add(plane([0.0, -1.0, 0.0]), front);
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        for &(x0, x1) in strips {
+            m.add(plane([0.0, -s, s]), quad(q(x0, 0.0, 10.0 - w), q(x1, 0.0, 10.0 - w), q(x1, w, 10.0), q(x0, w, 10.0)));
+            if x0 > 0.0 {
+                m.add(plane([1.0, 0.0, 0.0]), vec![[q(x0, 0.0, 10.0 - w), q(x0, w, 10.0), q(x0, 0.0, 10.0)]]);
+            }
+            if x1 < 40.0 {
+                m.add(plane([-1.0, 0.0, 0.0]), vec![[q(x1, 0.0, 10.0 - w), q(x1, 0.0, 10.0), q(x1, w, 10.0)]]);
+            }
+        }
+        for (x, n) in [(0.0, -1.0), (40.0, 1.0)] {
+            let cut = strips.iter().any(|&(a, b)| a <= x && x <= b);
+            let mut pts = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0)];
+            if cut {
+                pts.extend([q(x, w, 10.0), q(x, 0.0, 10.0 - w)]);
+            } else {
+                pts.push(q(x, 0.0, 10.0));
+            }
+            if n > 0.0 {
+                pts[1..].reverse();
+            }
+            m.add(plane([n, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+        }
+        m.add(plane([0.0, 1.0, 0.0]), quad(q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0), q(40.0, 30.0, 0.0)));
         m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        m
+    }
+
+    /// How a top edge of [`cornered`] is shaped: a bevel of 45° `w` wide, or
+    /// a rounding of radius `r` in `steps` facets.
+    #[derive(Clone, Copy)]
+    enum Rimmed {
+        Bevel(f64),
+        Rounding(f64, usize),
+    }
+
+    impl Rimmed {
+        /// Its profile across the edge, from the wall up to the top: how far
+        /// in from the wall, at what height, on a block 10 high.
+        fn profile(self) -> Vec<[f64; 2]> {
+            match self {
+                Rimmed::Bevel(w) => vec![[0.0, 10.0 - w], [w, 10.0]],
+                Rimmed::Rounding(r, steps) => (0..=steps)
+                    .map(|s| {
+                        let a = s as f64 / steps as f64 * std::f64::consts::FRAC_PI_2;
+                        [r - r * a.cos(), 10.0 - r + r * a.sin()]
+                    })
+                    .collect(),
+            }
+        }
+
+        fn deep(self) -> f64 {
+            match self {
+                Rimmed::Bevel(w) => w,
+                Rimmed::Rounding(r, _) => r,
+            }
+        }
+
+        /// How far in from the wall it is at height `z`, on its true
+        /// surface; 0 below its foot.
+        fn inset(self, z: f64) -> f64 {
+            let d = self.deep();
+            if z < 10.0 - d - 1e-12 {
+                return 0.0;
+            }
+            match self {
+                Rimmed::Bevel(w) => z - (10.0 - w),
+                Rimmed::Rounding(r, _) => {
+                    let h = (z - (10.0 - r)).clamp(0.0, r);
+                    r - (r * r - h * h).max(0.0).sqrt()
+                }
+            }
+        }
+    }
+
+    /// A block 40 by 30 by 10 whose top edge along y = 0 (`front`) and
+    /// along x = 0 (`left`) are shaped, each all along its side, the two
+    /// meeting at the corner where their faces cross, as a mitre.
+    fn cornered(front: Rimmed, left: Rimmed) -> Made {
+        let (pf, pl) = (front.profile(), left.profile());
+        let (df, dl) = (front.deep(), left.deep());
+        let mut levels: Vec<f64> = pf.iter().chain(pl.iter()).map(|p| p[1]).collect();
+        levels.sort_by(f64::total_cmp);
+        levels.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        let (ff, fl) = (|z: f64| front.inset(z), |z: f64| left.inset(z));
+        let corner = |z: f64| [fl(z), ff(z), z];
+        let centre = [20.0, 15.0, 5.0];
+        // Triangles of a polygon, turned to look out of the block.
+        let fan = |pts: Vec<P3>| -> Vec<Triangle> {
+            let mut pts = pts;
+            pts.dedup_by(|a, b| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs() < 1e-12);
+            (1..pts.len().saturating_sub(1))
+                .map(|i| {
+                    let t = [pts[0], pts[i], pts[i + 1]];
+                    let n = winding(&t);
+                    let c = centroid(&t);
+                    if n[0] * (c[0] - centre[0]) + n[1] * (c[1] - centre[1]) + n[2] * (c[2] - centre[2]) < 0.0 {
+                        [t[0], t[2], t[1]]
+                    } else {
+                        t
+                    }
+                })
+                .filter(|t| norm(winding(t)) > 1e-12)
+                .collect()
+        };
+        let strips = |deep: f64, far: &dyn Fn(f64) -> P3| -> Vec<Triangle> {
+            let mine: Vec<f64> = levels.iter().copied().filter(|z| *z >= 10.0 - deep - 1e-12).collect();
+            mine.windows(2).flat_map(|w| fan(vec![corner(w[0]), far(w[0]), far(w[1]), corner(w[1])])).collect()
+        };
+        let mut m = Made::default();
+        let front_faces = strips(df, &|z| [40.0, ff(z), z]);
+        let left_faces = strips(dl, &|z| [fl(z), 30.0, z]);
+        match front {
+            Rimmed::Bevel(_) => m.add(plane(norm_of(winding(&front_faces[0]))), front_faces),
+            Rimmed::Rounding(r, _) => m.add(round(FaceKind::Cylinder, [1.0, 0.0, 0.0], [0.0, r, 10.0 - r], r), front_faces),
+        }
+        match left {
+            Rimmed::Bevel(_) => m.add(plane(norm_of(winding(&left_faces[0]))), left_faces),
+            Rimmed::Rounding(r, _) => m.add(round(FaceKind::Cylinder, [0.0, 1.0, 0.0], [r, 0.0, 10.0 - r], r), left_faces),
+        }
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(fl(10.0), ff(10.0), 40.0, 30.0), 10.0));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        // The walls, each cut by the profiles that reach it.
+        let down: Vec<f64> = levels.iter().rev().copied().collect();
+        let mut front_wall = vec![[0.0, 0.0, 0.0], [40.0, 0.0, 0.0], [40.0, 0.0, 10.0 - df]];
+        front_wall.extend(down.iter().filter(|z| **z <= 10.0 - df + 1e-12).map(|z| [fl(*z), 0.0, *z]));
+        front_wall.push([0.0, 0.0, front_wall.last().unwrap()[2]]);
+        m.add(plane([0.0, -1.0, 0.0]), fan(front_wall));
+        let mut left_wall = vec![[0.0, 0.0, 0.0], [0.0, 30.0, 0.0], [0.0, 30.0, 10.0 - dl]];
+        left_wall.extend(down.iter().filter(|z| **z <= 10.0 - dl + 1e-12).map(|z| [0.0, ff(*z), *z]));
+        left_wall.push([0.0, 0.0, left_wall.last().unwrap()[2]]);
+        m.add(plane([-1.0, 0.0, 0.0]), fan(left_wall));
+        let mut right_wall = vec![[40.0, 0.0, 0.0], [40.0, 30.0, 0.0], [40.0, 30.0, 10.0]];
+        right_wall.extend(pf.iter().rev().map(|p| [40.0, p[0], p[1]]));
+        m.add(plane([1.0, 0.0, 0.0]), fan(right_wall));
+        let mut back_wall = vec![[0.0, 30.0, 0.0], [40.0, 30.0, 0.0], [40.0, 30.0, 10.0]];
+        back_wall.extend(pl.iter().rev().map(|p| [p[0], 30.0, p[1]]));
+        m.add(plane([0.0, 1.0, 0.0]), fan(back_wall));
+        m
+    }
+
+    /// The same part with each triangle of its flat faces split in four,
+    /// `times` over: small triangles near a corner, as a reader gives.
+    fn finer(made: &Made, times: usize) -> Made {
+        let mut m = Made::default();
+        for f in &made.faces {
+            let mut ts: Vec<Triangle> = made.triangles[f.first..f.first + f.count].to_vec();
+            if f.kind == FaceKind::Plane {
+                for _ in 0..times {
+                    let mid = |a: P3, b: P3| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
+                    ts = ts
+                        .iter()
+                        .flat_map(|t| {
+                            let (ab, bc, ca) = (mid(t[0], t[1]), mid(t[1], t[2]), mid(t[2], t[0]));
+                            [[t[0], ab, ca], [ab, t[1], bc], [ca, bc, t[2]], [ab, bc, ca]]
+                        })
+                        .collect();
+                }
+            }
+            m.add(PartFace { first: 0, count: 0, ..f.clone() }, ts);
+        }
+        m
+    }
+
+    fn norm_of(n: P3) -> [f64; 3] {
+        let l = norm(n);
+        [n[0] / l, n[1] / l, n[2] / l]
+    }
+
+    /// Bevels of 45° along two sides of a block, 1.5 and 1 wide, mitred
+    /// where they meet: both are edges along part of the rim, however the
+    /// part is turned, each as long as its side. If this fails, a bevel
+    /// whose end a neighbouring bevel cuts at a slant is named as no even
+    /// strip, at some turns or at all.
+    #[test]
+    fn two_bevels_mitred_at_a_corner_are_two_edges_at_any_turn() {
+        let coarse = cornered(Rimmed::Bevel(1.5), Rimmed::Bevel(1.0));
+        let fine = finer(&coarse, 4);
+        for (made, turn) in [(&coarse, 0.0), (&coarse, 37.0), (&coarse, 90.0), (&coarse, 213.0), (&coarse, 300.0), (&fine, 0.0), (&fine, 213.0)] {
+            let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "turned {turn}");
+            let edges = edges_of(&found.shapes);
+            let mut widths: Vec<f64> = edges.iter().map(|e| e.feature.edge.unwrap().width).collect();
+            widths.sort_by(f64::total_cmp);
+            assert_eq!(widths, vec![1.0, 1.5], "turned {turn}");
+            for e in &edges {
+                let long: f64 = stretch_of(e).windows(2).map(|w| distance(w[0], w[1])).sum();
+                // The narrower one's foot begins where the deeper one's
+                // face goes on below it, 0.5 from the corner.
+                let side = if e.feature.edge.unwrap().width == 1.5 { 40.0 } else { 29.5 };
+                assert!((long - side).abs() < 1e-3, "turned {turn}: {long}");
+            }
+        }
+    }
+
+    /// A bevel of 2 along one side and a rounding of 3 along the next,
+    /// meeting at the corner, as the project's test part has them: both are
+    /// edges along part of the rim. If this fails, the rounding whose end
+    /// the bevel cuts at a slant cannot be picked.
+    #[test]
+    fn a_bevel_and_a_rounding_meeting_at_a_corner_are_two_edges() {
+        // In facets few and many: a reader's facets near the top of a
+        // rounding are nearly level.
+        for (steps, turn) in [(8, 0.0), (8, 37.0), (40, 0.0), (40, 37.0), (40, 213.0)] {
+            let made = cornered(Rimmed::Bevel(2.0), Rimmed::Rounding(3.0, steps));
+            let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "turned {turn}");
+            let edges = edges_of(&found.shapes);
+            assert_eq!(edges.len(), 2, "turned {turn}: {:?}", found.shapes);
+            assert!(edges.iter().any(|e| e.feature.edge.unwrap().radius == Some(3.0)), "turned {turn}");
+        }
+    }
+
+    /// Other edges meeting at a corner, their ends cut at a slant by each
+    /// other: bevels of very different widths, two roundings, a rounding
+    /// and a deeper bevel. Each is an edge, at each turn.
+    #[test]
+    fn edges_of_all_kinds_meeting_at_a_corner_are_edges() {
+        let cases = [
+            (Rimmed::Bevel(3.0), Rimmed::Bevel(0.5)),
+            (Rimmed::Rounding(3.0, 40), Rimmed::Rounding(2.0, 40)),
+            (Rimmed::Rounding(2.0, 40), Rimmed::Bevel(3.0)),
+        ];
+        for (k, (front, left)) in cases.into_iter().enumerate() {
+            let made = cornered(front, left);
+            for turn in [0.0, 37.0, 213.0] {
+                let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+                assert_eq!(found.notes, Vec::<String>::new(), "case {k} turned {turn}");
+                assert_eq!(edges_of(&found.shapes).len(), 2, "case {k} turned {turn}");
+            }
+        }
+    }
+
+    /// A bevel along a stretch at a corner shorter than twice its width is
+    /// found as one away from the corner is. If this fails, a short bevel
+    /// that runs out at a corner is missed.
+    #[test]
+    fn a_short_bevel_at_a_corner_is_an_edge() {
+        for (strip, turn) in [((0.0, 2.0), 0.0), ((0.0, 0.8), 0.0), ((39.2, 40.0), 0.0), ((0.0, 2.0), 37.0), ((18.0, 20.0), 0.0)] {
+            let found = side_bevelled(&[strip], 1.5).found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "{strip:?} turned {turn}");
+            let edges = edges_of(&found.shapes);
+            assert_eq!(edges.len(), 1, "{strip:?} turned {turn}");
+            let long: f64 = stretch_of(edges[0]).windows(2).map(|w| distance(w[0], w[1])).sum();
+            assert!((long - (strip.1 - strip.0)).abs() < 1e-3, "{strip:?} turned {turn}: {long}");
+        }
+    }
+
+    /// [`side_bevelled`] along (10, 30) with a slot 2 deep near its back,
+    /// from (5, 28.6) to (35, 29.4): a pocket whose sharp rim lies within a
+    /// bevel's width of the block's back side, far from the bevel.
+    fn slotted() -> Made {
+        let w = 1.5;
+        let base = side_bevelled(&[(10.0, 30.0)], w);
+        let mut m = Made::default();
+        for f in &base.faces {
+            if f.normal == Some([0.0, 0.0, 1.0]) {
+                continue;
+            }
+            m.add(PartFace { first: 0, count: 0, ..f.clone() }, base.triangles[f.first..f.first + f.count].to_vec());
+        }
+        let mut top = Vec::new();
+        for r in [rect(0.0, w, 40.0, 28.6), rect(0.0, 29.4, 40.0, 30.0), rect(0.0, 28.6, 5.0, 29.4), rect(35.0, 28.6, 40.0, 29.4), rect(0.0, 0.0, 10.0, w), rect(30.0, 0.0, 40.0, w)] {
+            top.extend(cap(&r, 10.0));
+        }
+        m.add(plane([0.0, 0.0, 1.0]), top);
+        // Turned to look the way asked.
+        let facing = |t: Triangle, n: [f64; 3]| {
+            let k = winding(&t);
+            if k[0] * n[0] + k[1] * n[1] + k[2] * n[2] < 0.0 {
+                [t[0], t[2], t[1]]
+            } else {
+                t
+            }
+        };
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let walls = [
+            (q(5.0, 28.6, 8.0), q(35.0, 28.6, 8.0), q(35.0, 28.6, 10.0), q(5.0, 28.6, 10.0), [0.0, 1.0, 0.0]),
+            (q(5.0, 29.4, 8.0), q(35.0, 29.4, 8.0), q(35.0, 29.4, 10.0), q(5.0, 29.4, 10.0), [0.0, -1.0, 0.0]),
+            (q(5.0, 28.6, 8.0), q(5.0, 29.4, 8.0), q(5.0, 29.4, 10.0), q(5.0, 28.6, 10.0), [1.0, 0.0, 0.0]),
+            (q(35.0, 28.6, 8.0), q(35.0, 29.4, 8.0), q(35.0, 29.4, 10.0), q(35.0, 28.6, 10.0), [-1.0, 0.0, 0.0]),
+        ];
+        for (a, b, c, d, n) in walls {
+            m.add(plane(n), quad(a, b, c, d).into_iter().map(|t| facing(t, n)).collect());
+        }
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(5.0, 28.6, 35.0, 29.4), 8.0));
+        m
+    }
+
+    /// A slot near the back of a block bevelled along part of its front:
+    /// the slot's sharp rim is a plain edge, beside the bevel along the
+    /// front. If this fails, a bevel along part of a rim takes away every
+    /// plain edge within its width of any side of the rim.
+    #[test]
+    fn a_plain_edge_far_from_a_bevel_along_part_of_a_rim_is_kept() {
+        let found = slotted().found(&placing(Up::PlusZ, 0.0, [10.0, 10.0], 0.0));
+        assert_eq!(edges_of(&found.shapes).len(), 1, "{:?}", found.notes);
+        let plain = plain_of(&found.shapes);
+        assert!(plain.iter().any(|e| e.region.contains([30.0, 39.0])), "{:?}", plain.iter().map(|e| &e.region).collect::<Vec<_>>());
+    }
+
+    /// A block 40 by 30 by 10 whose top edge along y = 0 is rounded, of
+    /// radius `r` in `steps` facets, along each stretch of `strips` (from
+    /// x, to x) only, sharp between them and beyond.
+    fn side_rounded(strips: &[(f64, f64)], r: f64, steps: usize) -> Made {
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let prof: Vec<(f64, f64)> = (0..=steps)
+            .map(|k| {
+                let t = k as f64 / steps as f64 * std::f64::consts::FRAC_PI_2;
+                (r * (1.0 - t.cos()), 10.0 - r + r * t.sin())
+            })
+            .collect();
+        let mut m = Made::default();
+        let mut sharp: Vec<(f64, f64)> = Vec::new();
+        let mut x = 0.0;
+        for &(x0, x1) in strips {
+            if x0 > x {
+                sharp.push((x, x0));
+            }
+            x = x1;
+        }
+        if x < 40.0 {
+            sharp.push((x, 40.0));
+        }
+        let mut top = cap(&rect(0.0, r, 40.0, 30.0), 10.0);
+        let mut front = quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 10.0 - r), q(0.0, 0.0, 10.0 - r));
+        for &(a, b) in &sharp {
+            top.extend(cap(&rect(a, 0.0, b, r), 10.0));
+            front.extend(quad(q(a, 0.0, 10.0 - r), q(b, 0.0, 10.0 - r), q(b, 0.0, 10.0), q(a, 0.0, 10.0)));
+        }
+        m.add(plane([0.0, 0.0, 1.0]), top);
+        m.add(plane([0.0, -1.0, 0.0]), front);
+        for &(x0, x1) in strips {
+            let mut ts = Vec::new();
+            for w in prof.windows(2) {
+                ts.extend(quad(q(x0, w[0].0, w[0].1), q(x1, w[0].0, w[0].1), q(x1, w[1].0, w[1].1), q(x0, w[1].0, w[1].1)));
+            }
+            m.add(round(FaceKind::Cylinder, [1.0, 0.0, 0.0], [0.0, r, 10.0 - r], r), ts);
+            let mut pts: Vec<P3> = prof.iter().map(|&(y, z)| q(x0, y, z)).collect();
+            pts.push(q(x0, 0.0, 10.0));
+            if x0 > 0.0 {
+                m.add(plane([1.0, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+            }
+            let mut pts: Vec<P3> = prof.iter().map(|&(y, z)| q(x1, y, z)).collect();
+            pts.push(q(x1, 0.0, 10.0));
+            pts.reverse();
+            if x1 < 40.0 {
+                m.add(plane([-1.0, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+            }
+        }
+        for (x, n) in [(0.0, -1.0), (40.0, 1.0)] {
+            let cut = strips.iter().any(|&(a, b)| a <= x && x <= b);
+            let mut pts = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0)];
+            if cut {
+                pts.push(q(x, r, 10.0));
+                for &(y, z) in prof.iter().rev() {
+                    pts.push(q(x, y, z));
+                }
+            } else {
+                pts.push(q(x, 0.0, 10.0));
+            }
+            if n > 0.0 {
+                pts[1..].reverse();
+            }
+            m.add(plane([n, 0.0, 0.0]), (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect());
+        }
+        m.add(plane([0.0, 1.0, 0.0]), quad(q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0), q(40.0, 30.0, 0.0)));
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        m
+    }
+
+    /// A rounding of 2 along one side cut by a corner-rounding bit with no
+    /// tip, the part turned or not: the bit cuts nowhere into the part, to
+    /// a few thousandths, not even at the ends. If this fails, a run's first
+    /// point stands a hair up the next side round the corner at its end,
+    /// and the bit cuts into the steep foot of the rounding along the first
+    /// millimetres of the side.
+    #[test]
+    fn a_rounding_along_part_of_a_rim_is_cut_without_a_gouge_at_its_ends() {
+        let part = side_rounded(&[(0.0, 40.0)], 2.0, 24);
+        let bit = rounder(2.0, None);
+        for turn in [0.0, 71.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            assert_eq!(edges.len(), 1, "turned {turn}");
+            let (gouge, _) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.005, "turned {turn}: {gouge}");
+        }
+    }
+
+    /// A bevel along a stretch 1 long, the rim sharp past both ends: a bit
+    /// too wide for it is refused, naming a bit no wider than will pass,
+    /// and that bit, with a stepover it can take, cuts it, saying what is
+    /// left at both ends. A rounding along a stretch shorter than any
+    /// corner-rounding bit for it is refused, saying no bit of the kind
+    /// passes. If this fails, the refusal names a bit that is refused in
+    /// its turn, or says one end where both have material left.
+    #[test]
+    fn a_stretch_too_short_for_a_bit_names_one_that_passes_or_none() {
+        let part = side_bevelled(&[(10.0, 11.0)], 1.5);
+        let said = chamfered(&part, 10.0, vee(90.0, 6.0)).2.unwrap_err();
+        assert_eq!(said.len(), 1, "{said:?}");
+        let width: f64 = said[0]
+            .strip_suffix(" mm wide.")
+            .and_then(|t| t.rsplit("no more than ").next())
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("{said:?}"));
+        let mut bit = vee(90.0, width);
+        for c in bit.cutting.iter_mut() {
+            c.stepover = c.stepover.min(0.4 * width);
+        }
+        let built = chamfered(&part, 10.0, bit).2.unwrap_or_else(|e| panic!("{width}: {e:?}"));
+        assert!(built.warnings.iter().any(|w| w.contains("is left at its ends,")), "{:?}", built.warnings);
+        let said = chamfered(&side_rounded(&[(10.0, 13.0)], 2.0, 12), 10.0, rounder(2.0, None)).2.unwrap_err();
+        assert_eq!(said, vec!["Along shape 100, \"R2 corner rounding\" would cut into the part past the ends of its rounding, wherever it ran: no bit of this kind passes there.".to_string()]);
+    }
+
+    /// Bits narrower than a bevel is wide, along a stretch 1 long, the rim
+    /// sharp past both ends, the part turned or not: each cuts nowhere into
+    /// the part past the ends. If this fails, the bit's body, as deep at its
+    /// rim as at its axis, is let stand within a hair of an end's line, or a
+    /// bit run on the far side of the band is not looked at across from it:
+    /// the part past an end was sampled only within the bit's width of the
+    /// stretch's own line.
+    #[test]
+    fn narrow_bits_along_a_short_stretch_cut_nowhere_into_the_part() {
+        let part = side_bevelled(&[(19.5, 20.5)], 1.5);
+        for turn in [0.0, 33.0] {
+            for d in [0.9, 0.7, 0.6] {
+                let mut bit = vee(90.0, d);
+                for c in bit.cutting.iter_mut() {
+                    c.stepover = d / 2.0;
+                }
+                let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+                let built = built.unwrap_or_else(|e| panic!("Ø{d} turned {turn}: {e:?}"));
+                let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+                let (gouge, _) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+                assert!(gouge < 0.01, "Ø{d} turned {turn}: {gouge}");
+            }
+        }
+    }
+
+    /// A stretch whose ring jogs by four thousandths at its first end, as
+    /// the outline of a part turned by a degree may: the way into it there
+    /// is along it, and a rounding along a stretch 3 long from a corner of
+    /// the part turned 359° is cut as at 1°. If this fails, the jog turns
+    /// the line square to the stretch at that end by some degrees, a sliver
+    /// of the part along the next side counts as past the end, and the
+    /// stretch is refused for any bit.
+    #[test]
+    fn a_jog_at_an_end_of_a_stretch_does_not_turn_it() {
+        let st = Stretch { points: vec![[0.0, 0.004], [0.0, 0.0], [3.0, 0.0]] };
+        let [(_, first), (_, last)] = st.ends().unwrap();
+        assert!((first[0] - 1.0).abs() < 1e-12 && first[1].abs() < 1e-12, "{first:?}");
+        assert!((last[0] + 1.0).abs() < 1e-12 && last[1].abs() < 1e-12, "{last:?}");
+        let part = side_rounded(&[(0.0, 3.0)], 2.0, 24);
+        let bit = rounder(2.0, None);
+        for turn in [1.0, 359.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            let (gouge, _) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.01, "turned {turn}: {gouge}");
+        }
+    }
+
+    /// The stretch of an edge along part of a rim, as its shape has it.
+    fn stretch_of(f: &Found) -> Vec<Point> {
+        Stretch::of(&f.region, &f.feature.edge.unwrap()).unwrap().points
+    }
+
+    fn near(a: Point, b: Point) -> bool {
+        distance(a, b) < 1e-6
+    }
+
+    /// The band of a stretch is as wide as asked on the material's side of
+    /// the outline, and ends square at the ends of the stretch: along the
+    /// lower side of a block, 40 by 1.5 inside it for an outside edge, and
+    /// outside it for an inside one; and a place is past an end only beyond
+    /// the line square to the stretch there. If this fails, the check
+    /// against the part or the build takes the wrong cells as the bevel's.
+    /// A stretch whose last piece is a sliver, its end a hair past a corner
+    /// of the ring: its band and its ends are as they are without it. If
+    /// this fails, the sliver turns the line square to the stretch at that
+    /// end, and the band is cut short or comes out empty.
+    #[test]
+    fn a_sliver_at_an_end_of_a_stretch_does_not_turn_it() {
+        let block = Region::new(rect(5.0, 5.0, 45.0, 35.0));
+        let stretch = Stretch { points: vec![[5.0, 5.0], [45.0, 5.0], [45.0, 5.004]] };
+        let area = stretch.band(&block, Side::Outside, 1.5).iter().map(Region::area).sum::<f64>();
+        assert!((area - 60.0).abs() < 0.1, "{area}");
+        assert!(!stretch.past_an_end([44.9, 6.0]) && stretch.past_an_end([45.1, 4.0]));
+        let [_, (end, along)] = stretch.ends().unwrap();
+        assert!(distance(end, [45.0, 5.004]) < 1e-12 && along[0] < -0.99, "{along:?}");
+    }
+
+    /// A chamfer on an edge whose stretch is so short it has no band to
+    /// cut, as only a file changed by hand could hold: refused, saying so.
+    /// If this fails, the chamfer cuts the edge all the way round, or the
+    /// checks against the stock look at its whole ring.
+    #[test]
+    fn a_chamfer_on_an_edge_with_no_band_is_refused() {
+        let (mut project, shapes, built) = chamfered(&side_bevelled(&[(10.0, 30.0)], 1.5), 10.0, vee(90.0, 6.0));
+        assert!(built.is_ok(), "{built:?}");
+        let id = shapes.iter().find(|(_, f)| f.feature.edge.is_some_and(|e| e.along.is_some())).unwrap().0;
+        let region = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == id).unwrap();
+        region.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(crate::project::Along { from: 0.5, to: 0.5 + 1e-12 });
+        let errors = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_err();
+        assert_eq!(errors, vec![format!("Shape {id} has no band beside its stretch to cut, so it cannot be cut along it.")]);
+    }
+
+    #[test]
+    fn a_stretch_has_its_band_and_its_ends() {
+        let block = Region::new(rect(5.0, 5.0, 45.0, 35.0));
+        let stretch = Stretch { points: vec![[5.0, 5.0], [45.0, 5.0]] };
+        let area = |side: Side| stretch.band(&block, side, 1.5).iter().map(Region::area).sum::<f64>();
+        assert!((area(Side::Outside) - 60.0).abs() < 0.05, "{}", area(Side::Outside));
+        assert!((area(Side::Inside) - 60.0).abs() < 0.05, "{}", area(Side::Inside));
+        assert!(stretch.past_an_end([4.9, 6.0]) && stretch.past_an_end([45.1, 4.0]));
+        assert!(!stretch.past_an_end([5.1, 6.0]) && !stretch.past_an_end([20.0, 30.0]));
+        assert!(stretch.covers([5.1, 6.0], 1.5) && !stretch.covers([5.1, 7.0], 1.5));
+        // Round a corner: the offset of the block, 0.5 out, along the stretch
+        // from end to end and no further.
+        let track = crate::geom::offset::offset(std::slice::from_ref(&block), 0.5);
+        let runs = stretch.runs_beside(&track, 0.5);
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        let run = &runs[0];
+        let ends = [run[0], run[run.len() - 1]];
+        assert!(ends.iter().any(|e| distance(*e, [5.0, 4.5]) < 0.01) && ends.iter().any(|e| distance(*e, [45.0, 4.5]) < 0.01), "{run:?}");
+        assert!(run.iter().all(|p| (p[1] - 4.5).abs() < 0.01), "{run:?}");
+    }
+
+    /// A bevel along one side of a block, end to end: an edge along part of
+    /// the block's rim, outside, 1.5 wide at 45°, its shape the block's
+    /// outline where the corner was, its stretch that side from one corner
+    /// to the other, the way round its ring that runs along it. If this
+    /// fails, a chamfer goes round the whole block and bevels sides the
+    /// model has square, or none can be made of the bevel.
+    #[test]
+    fn a_bevel_along_one_side_of_a_block_is_an_edge_along_part_of_its_rim() {
+        let found = side_bevelled(&[(0.0, 40.0)], 1.5).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        let edges = edges_of(&found.shapes);
+        assert_eq!(edges.len(), 1, "{:?}", found.shapes);
+        let (edge, shape) = (edges[0], edges[0].feature.edge.unwrap());
+        assert_eq!(shape.side, Side::Outside);
+        assert!((shape.width - 1.5).abs() < 1e-9 && (shape.angle.unwrap() - 45.0).abs() < 1e-6, "{shape:?}");
+        assert!((edge.feature.top.unwrap() - 10.0).abs() < 1e-9 && (edge.feature.floor - 8.5).abs() < 1e-9);
+        assert!((area(&edge.region.outer) - 1200.0).abs() < 1e-6, "{:?}", edge.region.outer);
+        let along = shape.along.unwrap();
+        assert!(along.from.fract() == 0.0 && along.to.fract() == 0.0, "{along:?}");
+        let stretch = stretch_of(edge);
+        assert_eq!(stretch.len(), 2, "{stretch:?}");
+        assert!(near(stretch[0], [0.0, 0.0]) && near(stretch[1], [40.0, 0.0]), "{stretch:?}");
+        // What it is keyed by is its band, not the whole outline.
+        assert!(edge.feature.key.starts_with("edge@20.00,0.75,"), "{}", edge.feature.key);
+        assert!(edge.feature.validate_on(&edge.region.outer).is_ok());
+    }
+
+    /// A bevel along the middle of one side, sharp at both ends: the same,
+    /// its stretch from where it begins to where it ends. If this fails, a
+    /// chamfer cuts the sharp rim beyond.
+    #[test]
+    fn a_bevel_along_the_middle_of_a_side_is_an_edge_along_that_stretch() {
+        let found = side_bevelled(&[(10.0, 30.0)], 1.5).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        let edges = edges_of(&found.shapes);
+        assert_eq!(edges.len(), 1, "{:?}", found.shapes);
+        let shape = edges[0].feature.edge.unwrap();
+        assert_eq!((shape.side, shape.width), (Side::Outside, 1.5));
+        assert!((area(&edges[0].region.outer) - 1200.0).abs() < 1e-6);
+        let stretch = stretch_of(edges[0]);
+        assert!(near(stretch[0], [10.0, 0.0]) && near(*stretch.last().unwrap(), [30.0, 0.0]), "{stretch:?}");
+        assert!(stretch.iter().all(|p| p[1].abs() < 1e-9 && p[0] >= 10.0 - 1e-9 && p[0] <= 30.0 + 1e-9), "{stretch:?}");
+    }
+
+    /// The same placed turned, lifted and moved: the stretch is the same
+    /// side of the part, and its key the same. If this fails, a part moved
+    /// or turned loses its chamfer's shape.
+    #[test]
+    fn an_edge_along_part_of_a_rim_keeps_its_key_when_the_part_is_moved() {
+        let made = side_bevelled(&[(10.0, 30.0)], 1.5);
+        let here = made.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        let there = made.found(&placing(Up::PlusZ, 90.0, [50.0, 20.0], 2.0));
+        let (a, b) = (edges_of(&here.shapes), edges_of(&there.shapes));
+        assert_eq!((a.len(), b.len()), (1, 1));
+        assert_eq!(a[0].feature.key, b[0].feature.key);
+        let length = |f: &Found| stretch_of(f).windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
+        assert!((length(a[0]) - 20.0).abs() < 1e-6 && (length(b[0]) - 20.0).abs() < 1e-6);
+    }
+
+    /// The same turned by any angle: one edge along the side, 20 mm long,
+    /// with no note. If this fails, at some angles the top face and the
+    /// bevel meet along a line their union leaves a slit in, and the bevel
+    /// is named as no even strip and cannot be cut.
+    #[test]
+    fn a_bevel_along_part_of_a_rim_is_found_at_any_turn() {
+        let made = side_bevelled(&[(10.0, 30.0)], 1.5);
+        for turn in [7.0, 13.0, 30.0, 45.0, 60.0, 77.0, 120.0, 200.0, 311.0, -30.0] {
+            let found = made.found(&placing(Up::PlusZ, turn, [10.0, 10.0], 0.0));
+            assert_eq!(found.notes, Vec::<String>::new(), "turned {turn}");
+            let edges = edges_of(&found.shapes);
+            assert_eq!(edges.len(), 1, "turned {turn}: {:?}", found.shapes);
+            let long: f64 = stretch_of(edges[0]).windows(2).map(|w| distance(w[0], w[1])).sum();
+            assert!((long - 20.0).abs() < 1e-3, "turned {turn}: {long}");
+        }
+    }
+
+    /// A ring that runs out along a line and back is that ring without the
+    /// run; a hole that is nothing but a line is none, and so is a region.
+    #[test]
+    fn a_slit_a_union_leaves_is_taken_out() {
+        let square: Ring = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let slit: Ring = vec![[0.0, 0.0], [5.0, 0.0], [5.0, 4.0], [5.0, 2.0], [5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let cleaned = unslit(&Region::new(slit)).unwrap();
+        assert_eq!(cleaned.outer, vec![[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]);
+        let line: Ring = vec![[0.0, 0.0], [5.0, 0.0], [2.0, 0.0]];
+        assert_eq!(unslit(&Region { outer: square.clone(), holes: vec![line.clone()] }).unwrap().holes, Vec::<Ring>::new());
+        assert_eq!(unslit(&Region::new(line)), None);
+    }
+
+    /// Two squares a ten-thousandth apart are one rectangle, its corners
+    /// where the squares had them; one with a slit a hair wide is one with
+    /// none. If this fails, a bevel's band and the top beside it are two
+    /// pieces of a rim, and the bevel is no edge.
+    #[test]
+    fn pieces_a_hair_apart_are_joined_with_their_corners_kept() {
+        let a = Region::new(rect(0.0, 0.0, 10.0, 10.0));
+        let b = Region::new(rect(10.0001, 0.0, 20.0, 10.0));
+        let joined = joined(&[a, b]);
+        assert_eq!(joined.len(), 1, "{joined:?}");
+        let ring = &joined[0].outer;
+        assert!((joined[0].area() - 200.0).abs() < 1e-2, "{}", joined[0].area());
+        // Every point on the rectangle's sides, its four corners among them.
+        let on_side = |p: &Point| p[0].abs() < 1e-9 || (p[0] - 20.0).abs() < 1e-9 || p[1].abs() < 1e-9 || (p[1] - 10.0).abs() < 1e-9;
+        assert!(ring.iter().all(on_side), "{ring:?}");
+        for q in [[0.0, 0.0], [0.0, 10.0], [20.0, 0.0], [20.0, 10.0]] {
+            assert!(ring.iter().any(|p| distance(*p, q) < 1e-9), "{ring:?}");
+        }
+    }
+
+    /// Two bevels along one side, with the rim sharp between them: two
+    /// shapes of one ring, each along its own stretch, with keys of their
+    /// own. If this fails, the two are one shape cut all along the side, or
+    /// the second takes the first's place.
+    #[test]
+    fn two_bevels_on_one_rim_are_two_shapes() {
+        let found = side_bevelled(&[(0.0, 15.0), (25.0, 40.0)], 1.5).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, Vec::<String>::new());
+        let edges = edges_of(&found.shapes);
+        assert_eq!(edges.len(), 2, "{:?}", found.shapes);
+        assert_ne!(edges[0].feature.key, edges[1].feature.key);
+        assert!(edges.iter().all(|e| !e.feature.key.contains('#')), "{:?}", edges.iter().map(|e| &e.feature.key).collect::<Vec<_>>());
+        assert_eq!(edges[0].region, edges[1].region);
+        let mut stretches: Vec<Vec<Point>> = edges.iter().map(|e| stretch_of(e)).collect();
+        stretches.sort_by(|a, b| a[0][0].total_cmp(&b[0][0]));
+        assert!(near(stretches[0][0], [0.0, 0.0]) && near(*stretches[0].last().unwrap(), [15.0, 0.0]), "{stretches:?}");
+        assert!(near(stretches[1][0], [25.0, 0.0]) && near(*stretches[1].last().unwrap(), [40.0, 0.0]), "{stretches:?}");
+    }
+
+    /// A bevel along part of a side that is not one even strip, with a
+    /// patch in its middle that is another face: named, and no shape; the
+    /// patch, which ends as no edge does, is sloped. If this fails,
+    /// a chamfer cuts a bevel the part has as it has not.
+    #[test]
+    fn a_bevel_along_part_of_an_edge_that_is_not_one_strip_is_named() {
+        let w = 1.5;
+        let q = |x: f64, y: f64| [x, y, 8.5 + y];
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        let mut m = Made::default();
+        let mut base = side_bevelled(&[(10.0, 30.0)], w);
+        // The bevel's face is the one of its slope: made again with a hole.
+        let k = base.faces.iter().position(|f| f.normal == Some([0.0, -s, s])).unwrap();
+        base.faces.remove(k);
+        for f in &base.faces {
+            m.add(f.clone(), base.triangles[f.first..f.first + f.count].to_vec());
+        }
+        let cell = |x0: f64, y0: f64, x1: f64, y1: f64| quad(q(x0, y0), q(x1, y0), q(x1, y1), q(x0, y1));
+        let mut strip = cell(10.0, 0.0, 19.0, w);
+        strip.extend(cell(21.0, 0.0, 30.0, w));
+        strip.extend(cell(19.0, 0.0, 21.0, 0.5));
+        strip.extend(cell(19.0, 1.0, 21.0, w));
+        m.add(plane([0.0, -s, s]), strip);
+        m.add(plane([0.0, -s, s]), cell(19.0, 0.5, 21.0, 1.0));
         let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
-        assert!(edges_of(&found.shapes).is_empty());
-        assert_eq!(found.notes, [edge_in_part(1)]);
+        assert!(edges_of(&found.shapes).is_empty(), "{:?}", edges_of(&found.shapes));
+        assert_eq!(found.notes, [edge_in_part(1), sloped_note(1)]);
     }
 
     /// A disc with a bevel round its top, of one angle, but 1 wide round one
-    /// half and 1.5 round the other: not one edge, and named. If this fails,
-    /// a chamfer is run round the whole disc at one width, too narrow on
-    /// one half or cutting into the other.
+    /// half and 1.5 round the other: not one edge, but two along part of
+    /// the rim, each along its half. If this fails, a chamfer is run round
+    /// the whole disc at one width, too narrow on one half or cutting into
+    /// the other.
     #[test]
-    fn a_bevel_of_two_widths_round_a_ring_is_named() {
+    fn a_bevel_of_two_widths_round_a_ring_is_two_edges_along_part_of_it() {
         let n = 64;
         let at = |r: f64, k: usize, z: f64| {
             let a = k as f64 / n as f64 * std::f64::consts::TAU;
@@ -1353,8 +2722,23 @@ mod tests {
             [[0.0, 0.0, 0.0], [q[0], q[1], 0.0], [p[0], p[1], 0.0]]
         }).collect());
         let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
-        assert!(edges_of(&found.shapes).is_empty(), "{:?}", edges_of(&found.shapes));
-        assert_eq!(found.notes, [edge_in_part(2)]);
+        assert_eq!(found.notes, Vec::<String>::new());
+        let edges = edges_of(&found.shapes);
+        assert_eq!(edges.len(), 2, "{edges:?}");
+        let mut widths: Vec<f64> = edges.iter().map(|e| e.feature.edge.unwrap().width).collect();
+        widths.sort_by(f64::total_cmp);
+        assert_eq!(widths, [1.0, 1.5]);
+        assert_ne!(edges[0].feature.key, edges[1].feature.key);
+        for e in &edges {
+            // Each along its half, the foot at 18 and its width out.
+            let w = e.feature.edge.unwrap().width;
+            let stretch = stretch_of(e);
+            let long: f64 = stretch.windows(2).map(|p| distance(p[0], p[1])).sum();
+            let half = 32.0 * 2.0 * (18.0 + w) * (std::f64::consts::PI / 64.0).sin();
+            assert!((long - half).abs() < 0.01, "{w}: {long} {half}");
+            // The disc placed with its box at the origin: its middle at 19.5.
+            assert!(stretch.iter().all(|p| (distance(*p, [19.5, 19.5]) - 18.0 - w).abs() < 0.01), "{w}: {stretch:?}");
+        }
     }
 
     /// A block whose bottom edges are bevelled: they look down, are no
@@ -1583,7 +2967,7 @@ mod tests {
         }
         assert_eq!(unreached_note(790.4), "Not reached from above: 790 mm² of faces that look down or lie under what is higher.");
         assert_eq!(sloped_note(12), "Sloped or curved: 12 faces, cut to the part later.");
-        assert_eq!(edge_in_part(2), "A bevel or rounding along part of an edge only: 2, not cut by a chamfer.");
+        assert_eq!(edge_in_part(2), "A bevel or rounding along part of an edge that is not one even strip: 2, not cut by a chamfer.");
     }
 
     /// A part as the reader gives it, its numbers read as the page hands
@@ -1736,9 +3120,14 @@ mod tests {
         thickness: f64,
         bit: crate::tools::Tool,
     ) -> Chamfered {
+        chamfered_turned(made, thickness, bit, 0.0)
+    }
+
+    /// [`chamfered`] with the part turned by `turn` degrees.
+    fn chamfered_turned(made: &Made, thickness: f64, bit: crate::tools::Tool, turn: f64) -> Chamfered {
         let placed = PlacedModel {
             id: 1,
-            ..placing(Up::PlusZ, 0.0, [10.0, 10.0], 0.0)
+            ..placing(Up::PlusZ, turn, [10.0, 10.0], 0.0)
         };
         let found = made.found(&placed);
         let mut project = crate::project::tests::sample_with_model_shapes();
@@ -1779,7 +3168,12 @@ mod tests {
     /// it leaves is off the model's. Seen on a grid of `step` over where it
     /// cut.
     fn carved(made: &Made, built: &crate::build::Built, bit: &crate::tools::Tool, thickness: f64, edges: &[&Found]) -> (f64, f64) {
-        let placed = placing(Up::PlusZ, 0.0, [10.0, 10.0], 0.0);
+        carved_turned(made, built, bit, thickness, edges, 0.0)
+    }
+
+    /// [`carved`] with the part turned by `turn` degrees.
+    fn carved_turned(made: &Made, built: &crate::build::Built, bit: &crate::tools::Tool, thickness: f64, edges: &[&Found], turn: f64) -> (f64, f64) {
+        let placed = placing(Up::PlusZ, turn, [10.0, 10.0], 0.0);
         let laid = placed.place(&made.triangles);
         let solid = crate::holes::Solid::new(&laid);
         // Where the axis is, every tenth of a millimetre along the moves.
@@ -1824,8 +3218,13 @@ mod tests {
                         let shape = e.feature.edge.unwrap();
                         let d = e.region.distance_to_boundary([x, y]);
                         let solid = (shape.side == Side::Inside) != e.region.contains([x, y]);
-                        let corner = e.region.outer.iter().any(|c| distance(*c, [x, y]) < shape.width + reach + 0.5);
-                        if solid && d > 0.05 && d < shape.width - 0.05 && !corner {
+                        // Along part of the rim, its band alone, away from
+                        // the ends of its stretch.
+                        let stretch = Stretch::of(&e.region, &shape);
+                        let ends = stretch.iter().flat_map(|st| [st.points[0], st.points[st.points.len() - 1]]);
+                        let corner = e.region.outer.iter().copied().chain(ends).any(|c| distance(c, [x, y]) < shape.width + reach + 0.5);
+                        let held = stretch.as_ref().is_none_or(|st| st.covers([x, y], shape.width));
+                        if solid && held && d > 0.05 && d < shape.width - 0.05 && !corner {
                             off = off.max((top - cut).abs());
                         }
                     }
@@ -1896,6 +3295,233 @@ mod tests {
             let (gouge, off) = carved(&part, &built, &bit, 10.0, &edges);
             assert!(gouge < 0.03, "{tip:?}: {gouge}");
             assert!(off < 0.05, "{tip:?}: {off}");
+        }
+    }
+
+    /// The block of [`side_bevelled`], 40 by 30, with towers rising to 15
+    /// over x up to `x0` and from `x1` on, where `x1` is less than 40, and
+    /// its top edge along y = 0 bevelled 1.5 wide at 45° between them.
+    fn towered(x0: f64, x1: f64) -> Made {
+        let w = 1.5;
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let fan = |pts: Vec<P3>| -> Vec<Triangle> { (1..pts.len() - 1).map(|i| [pts[0], pts[i], pts[i + 1]]).collect() };
+        let mut m = Made::default();
+        m.add(plane([0.0, 0.0, 1.0]), cap(&rect(x0, w, x1, 30.0), 10.0));
+        let mut towers = cap(&rect(0.0, 0.0, x0, 30.0), 15.0);
+        let mut front = quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 8.5), q(0.0, 0.0, 8.5));
+        front.extend(quad(q(0.0, 0.0, 8.5), q(x0, 0.0, 8.5), q(x0, 0.0, 15.0), q(0.0, 0.0, 15.0)));
+        let mut back = quad(q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0), q(40.0, 30.0, 0.0));
+        back.extend(quad(q(0.0, 30.0, 10.0), q(0.0, 30.0, 15.0), q(x0, 30.0, 15.0), q(x0, 30.0, 10.0)));
+        if x1 < 40.0 {
+            towers.extend(cap(&rect(x1, 0.0, 40.0, 30.0), 15.0));
+            front.extend(quad(q(x1, 0.0, 8.5), q(40.0, 0.0, 8.5), q(40.0, 0.0, 15.0), q(x1, 0.0, 15.0)));
+            back.extend(quad(q(x1, 30.0, 10.0), q(x1, 30.0, 15.0), q(40.0, 30.0, 15.0), q(40.0, 30.0, 10.0)));
+        }
+        m.add(plane([0.0, 0.0, 1.0]), towers);
+        m.add(plane([0.0, -1.0, 0.0]), front);
+        m.add(plane([0.0, 1.0, 0.0]), back);
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        m.add(plane([0.0, -s, s]), quad(q(x0, 0.0, 8.5), q(x1, 0.0, 8.5), q(x1, w, 10.0), q(x0, w, 10.0)));
+        m.add(plane([1.0, 0.0, 0.0]), fan(vec![q(x0, 0.0, 8.5), q(x0, w, 10.0), q(x0, 30.0, 10.0), q(x0, 30.0, 15.0), q(x0, 0.0, 15.0)]));
+        m.add(plane([-1.0, 0.0, 0.0]), fan(vec![q(0.0, 0.0, 0.0), q(0.0, 0.0, 15.0), q(0.0, 30.0, 15.0), q(0.0, 30.0, 0.0)]));
+        if x1 < 40.0 {
+            m.add(plane([-1.0, 0.0, 0.0]), fan(vec![q(x1, 0.0, 8.5), q(x1, 0.0, 15.0), q(x1, 30.0, 15.0), q(x1, 30.0, 10.0), q(x1, w, 10.0)]));
+            m.add(plane([1.0, 0.0, 0.0]), fan(vec![q(40.0, 0.0, 0.0), q(40.0, 30.0, 0.0), q(40.0, 30.0, 15.0), q(40.0, 0.0, 15.0)]));
+        } else {
+            m.add(plane([1.0, 0.0, 0.0]), fan(vec![q(40.0, 0.0, 0.0), q(40.0, 30.0, 0.0), q(40.0, 30.0, 10.0), q(40.0, w, 10.0), q(40.0, 0.0, 8.5)]));
+        }
+        m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(0.0, 0.0, 40.0, 30.0), 0.0));
+        m
+    }
+
+    /// Where a built file's cutting moves run, x from and to, at their
+    /// deepest, below the stock's top.
+    fn fed(built: &crate::build::Built) -> (f64, f64, f64) {
+        built
+            .interpreted
+            .segments
+            .iter()
+            .filter(|s| !s.rapid)
+            .flat_map(|s| [s.from, s.to])
+            .fold((f64::INFINITY, f64::NEG_INFINITY, 0.0f64), |(lo, hi, deep), p| (lo.min(p[0]), hi.max(p[0]), deep.min(p[2])))
+    }
+
+    /// A bevel along one side of a block, end to end, with air past both
+    /// ends: a tied chamfer cuts it to the model from one end to the other,
+    /// its bit running right to the ends, and nothing of the rest of the
+    /// rim, which stays sharp. If this fails, the chamfer goes round the
+    /// whole block, or leaves the bevel short at the block's corners.
+    #[test]
+    fn a_chamfer_cuts_a_bevel_along_part_of_a_rim_and_nothing_else() {
+        let part = side_bevelled(&[(0.0, 40.0)], 1.5);
+        let bit = vee(90.0, 6.0);
+        let (_, shapes, built) = chamfered(&part, 10.0, bit.clone());
+        let built = built.unwrap_or_else(|e| panic!("{e:?}"));
+        let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+        assert_eq!(edges.len(), 1);
+        let (gouge, off) = carved(&part, &built, &bit, 10.0, &edges);
+        assert!(gouge < 0.02, "{gouge}");
+        assert!(off < 0.05, "{off}");
+        // From end to end of the side, the part placed at (10, 10), and
+        // nowhere past it: no move beside another side.
+        let (lo, hi, _) = fed(&built);
+        assert!((lo - 10.0).abs() < 0.02 && (hi - 50.0).abs() < 0.02, "{lo} {hi}");
+        assert!(built.interpreted.segments.iter().filter(|s| !s.rapid).all(|s| s.from[1] < 10.0 && s.to[1] < 10.0));
+        assert!(!built.warnings.iter().any(|w| w.contains("left at")), "{:?}", built.warnings);
+        // Said as along part of the outline.
+        assert!(built.before.iter().any(|b| b.contains(", along part of it,")), "{:?}", built.before);
+    }
+
+    /// The same bevel along the middle of a side with the part turned: the
+    /// chamfer is built, cuts it to the model without a gouge and says what
+    /// is left at its ends. If this fails, a turned part's bevel along part
+    /// of its rim is not found, or is cut past its ends.
+    #[test]
+    fn a_chamfer_along_part_of_a_rim_of_a_turned_part_cuts_its_bevel() {
+        let part = side_bevelled(&[(10.0, 30.0)], 1.5);
+        let bit = vee(90.0, 6.0);
+        for turn in [60.0, 311.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            assert_eq!(edges.len(), 1, "turned {turn}");
+            let (gouge, off) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.02, "turned {turn}: {gouge}");
+            assert!(off < 0.05, "turned {turn}: {off}");
+            assert!(built.warnings.iter().any(|w| w.contains("is left at its ends")), "turned {turn}: {:?}", built.warnings);
+        }
+    }
+
+    /// An edge whose stretch does not lie on its outline, as only a file
+    /// changed by hand could hold: the chamfer is refused, saying so. If this
+    /// fails, the chamfer cuts the edge all the way round, the rim the part
+    /// has sharp with it.
+    #[test]
+    fn a_chamfer_on_an_edge_whose_stretch_is_off_its_outline_is_refused() {
+        let bit = vee(90.0, 6.0);
+        let (mut project, shapes, built) = chamfered(&side_bevelled(&[(10.0, 30.0)], 1.5), 10.0, bit);
+        assert!(built.is_ok(), "{built:?}");
+        let id = shapes.iter().find(|(_, f)| f.feature.edge.is_some_and(|e| e.along.is_some())).unwrap().0;
+        let region = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == id).unwrap();
+        let n = region.outer.len() as f64;
+        region.feature.as_mut().unwrap().edge.as_mut().unwrap().along = Some(crate::project::Along { from: n + 1.0, to: 1.0 });
+        let errors = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_err();
+        assert_eq!(errors, vec![format!("The stretch of shape {id} does not lie on its outline, so it cannot be cut along it.")]);
+    }
+
+    /// Two bevels mitred at a corner, both in one chamfer: each is cut to
+    /// the model, and neither past its end into the other. If this fails,
+    /// the bit cuts a notch at the corner where the bevels meet.
+    #[test]
+    fn a_chamfer_of_two_bevels_mitred_at_a_corner_cuts_each_to_the_model() {
+        let part = cornered(Rimmed::Bevel(1.5), Rimmed::Bevel(1.0));
+        let bit = vee(90.0, 6.0);
+        for turn in [0.0, 213.0] {
+            let (_, shapes, built) = chamfered_turned(&part, 10.0, bit.clone(), turn);
+            let built = built.unwrap_or_else(|e| panic!("turned {turn}: {e:?}"));
+            let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+            assert_eq!(edges.len(), 2, "turned {turn}");
+            let (gouge, off) = carved_turned(&part, &built, &bit, 10.0, &edges, turn);
+            assert!(gouge < 0.02, "turned {turn}: {gouge}");
+            assert!(off < 0.05, "turned {turn}: {off}");
+        }
+    }
+
+    /// A bevel with air past one end and the rim sharp past the other, its
+    /// outline stored the other way round, as a hand-edited file or a
+    /// mirrored drawing could have it, its stretch the same: the file is
+    /// the same, the bit stopping short at the sharp end alone and the
+    /// warning of what is left there the same. If this fails, how far the
+    /// bit stops short at one end is taken for the other's.
+    #[test]
+    fn a_chamfer_along_part_of_a_rim_is_the_same_whichever_way_its_outline_goes() {
+        let bit = vee(90.0, 6.0);
+        let (mut project, shapes, built) = chamfered(&side_bevelled(&[(0.0, 25.0)], 1.5), 10.0, bit);
+        let built = built.unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(built.warnings.iter().any(|w| w.contains("is left at its end,")), "{:?}", built.warnings);
+        let id = shapes.iter().find(|(_, f)| shaped(f)).unwrap().0;
+        let region = project.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == id).unwrap();
+        let n = region.outer.len() as f64;
+        region.outer.reverse();
+        // A place p on the ring is n - 1 - p on the ring reversed, and the
+        // stretch goes forward from what was its end.
+        let edge = region.feature.as_mut().unwrap().edge.as_mut().unwrap();
+        let along = edge.along.unwrap();
+        let back = |p: f64| (n - 1.0 - p).rem_euclid(n);
+        edge.along = Some(crate::project::Along { from: back(along.to), to: back(along.from) });
+        let again = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(again.warnings, built.warnings);
+        let (lo, hi, deep) = fed(&built);
+        let (lo2, hi2, deep2) = fed(&again);
+        assert!((lo - lo2).abs() < 1e-6 && (hi - hi2).abs() < 1e-6 && (deep - deep2).abs() < 1e-6, "{lo} {hi} {deep} / {lo2} {hi2} {deep2}");
+    }
+
+    /// A bevel along the middle of one side, the rim sharp past both ends:
+    /// the bit stops short of each end, as far as it must so as not to cut
+    /// the sharp rim, and the file says how much of the bevel is left there.
+    /// If this fails, the chamfer cuts a notch into the rim the model has
+    /// sharp past the ends of its bevel.
+    #[test]
+    fn a_chamfer_stops_short_of_a_sharp_rim_past_the_ends_of_its_bevel() {
+        let part = side_bevelled(&[(10.0, 30.0)], 1.5);
+        let bit = vee(90.0, 6.0);
+        let (_, shapes, built) = chamfered(&part, 10.0, bit.clone());
+        let built = built.unwrap_or_else(|e| panic!("{e:?}"));
+        let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+        let (gouge, off) = carved(&part, &built, &bit, 10.0, &edges);
+        assert!(gouge < 0.02, "{gouge}");
+        assert!(off < 0.05, "{off}");
+        let (lo, hi, _) = fed(&built);
+        assert!(lo > 20.5 && hi < 39.5 && lo < 25.0 && hi > 35.0, "{lo} {hi}");
+        let id = shapes.iter().find(|(_, f)| shaped(f)).unwrap().0;
+        let said = built.warnings.iter().find(|w| w.contains("is left at its ends")).unwrap_or_else(|| panic!("{:?}", built.warnings));
+        assert!(said.contains(&format!("of the bevel of shape {id} is left at its ends, up to ")), "{said}");
+        assert!(said.ends_with("the bit stops short so as not to cut into the part past the end of the bevel."), "{said}");
+    }
+
+    /// A bevel between two towers that stand higher past its ends: a narrow
+    /// bit stops short of each tower, cutting neither, and says what it
+    /// leaves; one too wide to run anywhere along it without cutting a tower
+    /// is refused. If this fails, the bit's cone cuts into the towers' walls.
+    #[test]
+    fn a_chamfer_stops_short_of_a_higher_wall_past_its_ends_or_is_refused() {
+        let part = towered(15.0, 25.0);
+        let bit = vee(90.0, 6.0);
+        let (_, shapes, built) = chamfered(&part, 15.0, bit.clone());
+        let built = built.unwrap_or_else(|e| panic!("{e:?}"));
+        let edges: Vec<&Found> = shapes.iter().map(|(_, f)| f).filter(|f| shaped(f)).collect();
+        assert_eq!(edges.len(), 1, "{:?}", shapes);
+        assert!(edges[0].feature.edge.unwrap().along.is_some());
+        let (gouge, _) = carved(&part, &built, &bit, 15.0, &edges);
+        assert!(gouge < 0.02, "{gouge}");
+        let (lo, hi, _) = fed(&built);
+        assert!(lo > 25.5 && hi < 34.5, "{lo} {hi}");
+        assert!(built.warnings.iter().any(|w| w.contains("is left at its ends")), "{:?}", built.warnings);
+        // As wide as the towers are apart: refused.
+        let (_, _, built) = chamfered(&part, 15.0, vee(90.0, 24.0));
+        let said = built.unwrap_err();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].starts_with("Along shape ") && said[0].contains("would cut into the part past the ends of its bevel, wherever it ran: choose a bit no more than "), "{said:?}");
+    }
+
+    /// A bevel along part of a rim with a width typed for it, wider and
+    /// narrower: the bit cuts the band as typed, along the stretch alone.
+    /// If this fails, a typed width is lost on an edge along part of a rim.
+    #[test]
+    fn a_width_typed_for_a_bevel_along_part_of_a_rim_is_cut() {
+        let part = side_bevelled(&[(0.0, 40.0)], 1.5);
+        let bit = vee(90.0, 6.0);
+        let (mut project, shapes, built) = chamfered(&part, 10.0, bit.clone());
+        let (_, _, deep) = fed(&built.unwrap());
+        let id = shapes.iter().find(|(_, f)| shaped(f)).unwrap().0;
+        for (typed, deeper) in [(2.0, true), (1.0, false)] {
+            let step = &mut project.steps[0];
+            step.from_model.as_mut().unwrap().widths = [(id, typed)].into_iter().collect();
+            let built = crate::build::build(&project, "m-chamfer", crate::build::Part::Pocket).unwrap_or_else(|e| panic!("{typed}: {e:?}"));
+            let (lo, hi, d) = fed(&built);
+            assert!((lo - 10.0).abs() < 0.02 && (hi - 50.0).abs() < 0.02, "{typed}: {lo} {hi}");
+            // A bevel 0.5 wider or narrower at 45° goes 0.5 deeper or less deep.
+            assert!(((d - deep).abs() - 0.5).abs() < 0.02 && (d < deep) == deeper, "{typed}: {d} {deep}");
         }
     }
 
@@ -2271,7 +3897,8 @@ mod tests {
                     side: e.feature.edge.unwrap().side,
                     width: 0.0,
                     angle: None,
-                    radius: None
+                    radius: None,
+                    along: None,
                 }
             );
             e.feature.validate().unwrap();
