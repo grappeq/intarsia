@@ -43,6 +43,12 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   arcs with Z, about two to a turn. To watch for: that the machine runs them at an even
   speed and depth, as the firmware's source says it does, and how chips clear from the
   hole a helix opens in brass.
+- **A bevel along part of a rim.** A chamfer tied to the model cuts it along its stretch,
+  ramped in, and stops short where the part goes on past an end. To watch for: what is
+  left at such an end against what the warning says, and the corner where two meet.
+- **A pocket down to the part.** Nothing of it has been cut. To watch for: the stairs it
+  leaves on a slope, a floor after it that a later step starts on, and how much time the
+  lifts between levels cost.
 - **The brass job with "Only what is left".** A 1 mm tool over the whole part took 468
   minutes. The small case of it went from 9.99 minutes to 0.83; the job's own time has
   not been measured, as its file is not in the repository.
@@ -59,6 +65,16 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **An agent from the hosted page**, in Chrome, Edge and Firefox, where the browser asks
   whether the site may reach this computer. It was checked against a page on this
   computer.
+- **A pocket down to the part, on a large real part.** How long its paths take in a
+  browser and how much memory they need were not measured; it was looked at on a small
+  hand-made part only, and before the holder's check was merged in.
+- **A bevel along part of a rim, in the page.** It was looked at on one hand-made part
+  before its last mends. Picking a stretch in 3D was not tried by hand.
+- **A whole step with the holder's numbers set.** Only the rows under Settings, Machine
+  were looked at; a file's stick-out range was not seen in the page.
+- **A helix in the 3D view**, and its tick in a step's own setup. Seen in tests only.
+- **An agent changing the toolpath defaults.** The page asks the user to allow it; the
+  answer "Allow" was not tried in a browser, nor the commands through the relay.
 - **Undo after deleting a shape that an inlay used**, with the inlay changed since. The
   code keeps the inlay's present settings; it has not been tried in the app.
 - **The mark in the list for a step that runs mostly in the air.** Seen in tests, not in
@@ -131,6 +147,8 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   - Changes for a bit taken out of a step stay in the file.
   - A changed number is checked against the machine's top speed and the bit's width, and
     not by the feeds model.
+- **A chamfer all round a rim ramps in.** One along part of a rim does; one all round
+  still plunges straight down. Changing it moves G-code that tests hold by hash.
 - **Sawing as the machine would see it.** What the saw leaves is one typed height, level;
   a hand saw leaves neither.
 
@@ -227,6 +245,29 @@ Looked at, and left for the reason given. None is waiting to be built.
   - A middle line with stretches missing, which would leave material uncut, is not seen by
     the check.
   - Whether a very fine cluster is refused can go by its place on the grid.
+- **A ramp angle near nothing.** The plain ramp has no most to its legs: a slope of
+  a billionth built a path of 12 GB in a test. A helix has a most to its turns.
+- **A helix**: a hole about one and a half tools wide or narrower gets none; one or two
+  straight moves are made at a helix's foot; it always runs counter-clockwise, whatever
+  way the rings after it run.
+- **The holder is a cylinder**, and so is a spindle wider than it; no real machine's
+  holder is written into the app.
+- **A pocket down to the part**, more of it in [design/plan.md](design/plan.md):
+  - A start with material above it is reported as a rapid move through the stock, not
+    refused.
+  - Going back to "Its flat levels" drops the three numbers of "Down to the part"; the
+    flat levels' own are kept.
+  - A tool is refused beyond 500 levels, and told to take a larger stepdown.
+  - A flat end mill leaves its rounding in a corner of the stock.
+- **A sliver under about 0.04 mm** that a tool clearing down to the part skips may stand
+  above a later tool's level.
+- **A bevel along part of a rim**:
+  - Only a chamfer cuts it; a contour, a pocket and a drilling with depths from the part
+    refuse it in words.
+  - A band that is no even strip is still named on the part's card and not cut.
+  - A sharp edge along part of a rim is no shape, there being nothing to tell it by.
+  - How even the strip must be is judged more loosely on very short stretches, where no
+    case of it going wrong was found.
 - **A step whose plug cannot be carved** gives its pocket's file and shows the plug's
   error, by the owner's decision of 2026-12-01. Holding the pocket back would have
   stopped exports that work today.
