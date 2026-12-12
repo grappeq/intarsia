@@ -1,4 +1,4 @@
-// A Pocket that clears down to the part (`fromModel.toModel`, version 19): the page has no panel for it yet, and none of its
+// A Pocket that clears down to the part (`fromModel.toModel`, version 18): the page has no panel for it yet, and none of its
 // helpers that copy, prune or rewrite a step's tie drops it.
 
 import { describe, expect, it, vi } from "vitest";

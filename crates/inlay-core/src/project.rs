@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 19;
+pub const PROJECT_FORMAT_VERSION: u32 = 18;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -33,42 +33,32 @@ const MIGRATIONS: &[Migration] = &[
     typed_depths,
     typed_widths,
     plain_edges,
-    // MERGE: 17 and 18 belong to two other branches (a helix into pockets
-    // and holes; a chamfer along part of an outline) that merge before this
-    // one. Each of these two stand-ins is to be replaced by that branch's
-    // own migration, in its place, and the stand-in deleted. Then
-    // `version_19_fixtures_load_and_are_what_version_16_becomes` reads the
-    // version 18 fixtures in place of 16's, where those migrations change
-    // what a file holds, and is renamed so.
+    // MERGE: 17 belongs to another branch (a chamfer along part of an
+    // outline) that merges before this one. This stand-in is to be
+    // replaced by that branch's own migration, in its place, and deleted.
+    // Then `version_18_fixtures_load_and_are_what_version_16_becomes` reads
+    // the version 17 fixtures in place of 16's, where that migration
+    // changes what a file holds, and is renamed so.
     reserved_for_17,
-    reserved_for_18,
     to_model,
 ];
 
-/// MERGE: a stand-in for version 16 to 17, which another branch (a helix
-/// into pockets and holes) takes with its own migration. Replace it with
+/// MERGE: a stand-in for version 16 to 17, which another branch (a chamfer
+/// along part of an outline) takes with its own migration. Replace it with
 /// that one when the branches meet, and delete this.
 fn reserved_for_17(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 17.into();
     Ok(file)
 }
 
-/// MERGE: a stand-in for version 17 to 18, which another branch (a chamfer
-/// along part of an outline) takes with its own migration. Replace it with
-/// that one when the branches meet, and delete this.
-fn reserved_for_18(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
-    file["formatVersion"] = 18.into();
-    Ok(file)
-}
-
-/// Version 18 to 19. A pocket that takes its numbers from the part may
+/// Version 17 to 18. A pocket that takes its numbers from the part may
 /// clear down to the part (`fromModel.toModel`), level by level, in place
 /// of its flat levels alone. Nothing in an older file changes: every
 /// pocket in it clears its flat levels, as one without `toModel` does. The
 /// version is raised so that an older app refuses a file whose pocket it
 /// would cut as its flat levels, with no allowance.
 fn to_model(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
-    file["formatVersion"] = 19.into();
+    file["formatVersion"] = 18.into();
     Ok(file)
 }
 
@@ -2143,7 +2133,7 @@ pub struct FromModel {
     /// clears down to the part, level by level, in place of its flat levels
     /// alone. `leave`, `levels` and `depths` are kept and not used while it
     /// is there; `margin` is. Not for a contour, a chamfer or a drilling.
-    /// Since version 19.
+    /// Since version 18.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_model: Option<ToModel>,
 }
@@ -6769,10 +6759,10 @@ pub(crate) mod tests {
         );
     }
 
-    /// [`sample_with_plain_edges`] as the app writes it from version 19: a
+    /// [`sample_with_plain_edges`] as the app writes it from version 18: a
     /// pocket on the first part's outline (13) that clears down to the
     /// part, with material left on it, a start and a greatest depth. The
-    /// version 19 fixture of clearing down to the part, and what tests of
+    /// version 18 fixture of clearing down to the part, and what tests of
     /// such a pocket are written on.
     pub(crate) fn sample_with_to_model() -> Project {
         let mut project = sample_with_plain_edges();
@@ -6789,54 +6779,54 @@ pub(crate) mod tests {
         project
     }
 
-    /// Version 19 lets a pocket on a part's outline clear down to the part
+    /// Version 18 lets a pocket on a part's outline clear down to the part
     /// (`fromModel.toModel`). The fixtures load as the samples and are
     /// written back as they were; a version 16 file is written back the
-    /// same but for the version. Versions 17 and 18 are two other
-    /// branches': once they are merged, the older files of this test are
-    /// theirs. The one test of this version, with its migration and
+    /// same but for the version. Version 17 is another branch's (a chamfer
+    /// along part of an outline): once it is merged, the older files of
+    /// this test are its own. The one test of this version, with its migration and
     /// fixtures: to renumber it, rename the fixtures and the numbers here.
     #[test]
-    fn version_19_fixtures_load_and_are_what_version_16_becomes() {
-        for (v19, sample, v16) in [
-            (include_str!("../tests/fixtures/project-v19.json"), sample(), Some(include_str!("../tests/fixtures/project-v16.json"))),
-            (include_str!("../tests/fixtures/project-v19-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v16-model.json"))),
+    fn version_18_fixtures_load_and_are_what_version_16_becomes() {
+        for (v18, sample, v16) in [
+            (include_str!("../tests/fixtures/project-v18.json"), sample(), Some(include_str!("../tests/fixtures/project-v16.json"))),
+            (include_str!("../tests/fixtures/project-v18-model.json"), sample_with_model(), Some(include_str!("../tests/fixtures/project-v16-model.json"))),
             (
-                include_str!("../tests/fixtures/project-v19-model-shapes.json"),
+                include_str!("../tests/fixtures/project-v18-model-shapes.json"),
                 sample_with_outline_shapes(),
                 Some(include_str!("../tests/fixtures/project-v16-model-shapes.json")),
             ),
-            (include_str!("../tests/fixtures/project-v19-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
-            (include_str!("../tests/fixtures/project-v19-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
+            (include_str!("../tests/fixtures/project-v18-levels.json"), sample_with_levels(), Some(include_str!("../tests/fixtures/project-v16-levels.json"))),
+            (include_str!("../tests/fixtures/project-v18-tabs.json"), sample_with_placed_tabs(), Some(include_str!("../tests/fixtures/project-v16-tabs.json"))),
             (
-                include_str!("../tests/fixtures/project-v19-hole-tabs.json"),
+                include_str!("../tests/fixtures/project-v18-hole-tabs.json"),
                 sample_with_hole_tabs(),
                 Some(include_str!("../tests/fixtures/project-v16-hole-tabs.json")),
             ),
-            (include_str!("../tests/fixtures/project-v19-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v16-depths.json"))),
-            (include_str!("../tests/fixtures/project-v19-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v16-widths.json"))),
+            (include_str!("../tests/fixtures/project-v18-depths.json"), sample_with_depths(), Some(include_str!("../tests/fixtures/project-v16-depths.json"))),
+            (include_str!("../tests/fixtures/project-v18-widths.json"), sample_with_widths(), Some(include_str!("../tests/fixtures/project-v16-widths.json"))),
             (
-                include_str!("../tests/fixtures/project-v19-plain-edges.json"),
+                include_str!("../tests/fixtures/project-v18-plain-edges.json"),
                 sample_with_plain_edges(),
                 Some(include_str!("../tests/fixtures/project-v16-plain-edges.json")),
             ),
-            (include_str!("../tests/fixtures/project-v19-to-model.json"), sample_with_to_model(), None),
+            (include_str!("../tests/fixtures/project-v18-to-model.json"), sample_with_to_model(), None),
         ] {
-            assert!(v19.contains("\"formatVersion\": 19"));
-            let project = project_from_file_json(v19).unwrap();
+            assert!(v18.contains("\"formatVersion\": 18"));
+            let project = project_from_file_json(v18).unwrap();
             assert_eq!(project, sample);
             assert_eq!(
                 project_to_file_json(&project).trim(),
-                v19.replace("\"formatVersion\": 19", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
+                v18.replace("\"formatVersion\": 18", &format!("\"formatVersion\": {PROJECT_FORMAT_VERSION}")).trim()
             );
             if let Some(v16) = v16 {
-                assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 19").trim(), v19.trim());
+                assert_eq!(v16.replace("\"formatVersion\": 16", "\"formatVersion\": 18").trim(), v18.trim());
                 assert_eq!(project_from_file_json(v16).unwrap(), sample);
-                assert!(!v19.contains("toModel"));
+                assert!(!v18.contains("toModel"));
             }
         }
         // The pocket as the file has it, every number written.
-        let text = include_str!("../tests/fixtures/project-v19-to-model.json");
+        let text = include_str!("../tests/fixtures/project-v18-to-model.json");
         let file: serde_json::Value = serde_json::from_str(text).unwrap();
         let pocket = file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "m-to-model").unwrap();
         assert_eq!(

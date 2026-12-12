@@ -2477,8 +2477,8 @@ mod model_map_tests {
 mod build_parts_tests {
     use super::*;
 
-    const WITH_TO_MODEL: &str = include_str!("../../inlay-core/tests/fixtures/project-v19-to-model.json");
-    const WITHOUT: &str = include_str!("../../inlay-core/tests/fixtures/project-v19.json");
+    const WITH_TO_MODEL: &str = include_str!("../../inlay-core/tests/fixtures/project-v18-to-model.json");
+    const WITHOUT: &str = include_str!("../../inlay-core/tests/fixtures/project-v18.json");
 
     fn project_text(file: &str) -> String {
         project_from_file(file).unwrap_or_else(|_| panic!("the fixture is a project file"))

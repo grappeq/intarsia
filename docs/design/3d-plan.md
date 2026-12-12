@@ -473,7 +473,7 @@ The first eight are decided; the rest are not.
      [Stage 3 in slices](#stage-3-in-slices)).
    - How the depth "to the model" of stage 5, clearing down to the model's surface, is
      written is decided with stage 5. The name `fromModel` leaves "to the model" free
-     for it. Proposed on 2026-12-12: `fromModel.toModel`, with version 19, to be agreed
+     for it. Proposed on 2026-12-12: `fromModel.toModel`, with version 18, to be agreed
      with slice 5.1 (see [Stage 5 in slices](#stage-5-in-slices)).
 10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
     its own. For a ball, dropping it onto triangles is exact and a known method
@@ -1765,7 +1765,7 @@ part" chosen in place of "its flat levels". It then clears, level by level, ever
 above the part inside the outline and the ring round it: the flat floors, and the
 slopes and curves between them as stairs a level high.
 
-**In the file**, version 19, on the pocket's `fromModel`:
+**In the file**, version 18, on the pocket's `fromModel`:
 
 ```json
 "fromModel": { "toModel": { "allowance": 0.3, "start": 2, "deepest": 12 } }
@@ -1883,7 +1883,7 @@ slopes is counted apart, as now, and the words lose "cut to the part later".
 
 ### The slices of stage 5
 
-**5.1 "To the model" in the file, version 19** (about 500 lines; first).
+**5.1 "To the model" in the file, version 18** (about 500 lines; first).
 
 - After it: a project can say that a pocket clears down to the part, with its
   allowance, start and greatest depth; an older app refuses such a file; a build of
@@ -1891,7 +1891,7 @@ slopes is counted apart, as now, and the words lose "cut to the part later".
 - Changes: `project.rs` (`ToModel`, `PROJECT_FORMAT_VERSION = 19`, the migration,
   validation, the fixture); `heights.rs` (the outline's row of such a pocket);
   `types.ts`; [formats.md](../formats.md).
-- Tests, `cargo test`: the round trip, an older file read as 19, 20 refused, each limit, `toModel`
+- Tests, `cargo test`: the round trip, an older file read as 18, 19 refused, each limit, `toModel`
   on any other task refused, 3.0's hashes as they were. vitest: the types.
 
 **5.2 The core has the part while it builds** (about 600 lines; beside 5.3).
@@ -2009,7 +2009,7 @@ In order: 5.1, then 5.2 and 5.3 side by side, then 5.4 and 5.5 side by side, 5.6
 ### Stage 5, for the owner to agree
 
 - **(a) How it is written.** `fromModel.toModel` with `allowance`, `start` and
-  `deepest`, project file version 19: 17 and 18 are taken by a helix into pockets and a chamfer along part of an outline, which merge first. This is the open half of decision 9.
+  `deepest`, project file version 18: 17 is taken by a chamfer along part of an outline, which merges first; the helix into pockets took no version. This is the open half of decision 9.
 - **(b) The allowance when nothing is typed: 0.** The tool then touches the part at each
   level and never cuts into it; slopes are left as stairs outside the part. Not
   proposed: 0.3 mm, the usual for a ball end mill to follow, since none follows yet.

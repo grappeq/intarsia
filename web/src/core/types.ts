@@ -526,7 +526,7 @@ export interface FromModel {
   /**
    * Of a Pocket on a part's outline: present, also as `{}`, where it clears down to the part, level by level, in place of its flat
    * levels alone; `leave`, `levels` and `depths` are kept and not used while it is there. Not for a Contour, a chamfer or a drilling.
-   * Not with `rest` ("only what is left") yet. Since version 19.
+   * Not with `rest` ("only what is left") yet. Since version 18.
    */
   toModel?: ToModel;
 }

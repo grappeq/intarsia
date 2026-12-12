@@ -1,4 +1,4 @@
-// An agent and a pocket that clears down to the part (`fromModel.toModel`, version 19): told of it, it keeps it as it changes the
+// An agent and a pocket that clears down to the part (`fromModel.toModel`, version 18): told of it, it keeps it as it changes the
 // step's other settings, sets it, changes its numbers, takes it away, and is refused in words where it cannot.
 
 import { describe, expect, it, vi } from "vitest";

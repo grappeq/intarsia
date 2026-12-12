@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 19,
+  "formatVersion": 18,
   "kind": "project",
   "project": {
     "base": {
@@ -536,7 +536,12 @@
         ],
         "task": {
           "depth": 3.0,
-          "fromModel": {},
+          "fromModel": {
+            "depths": {
+              "13": 16.5,
+              "20": 18.5
+            }
+          },
           "side": "outside",
           "tabs": true,
           "toolId": "t-endmill",
@@ -551,11 +556,7 @@
           15
         ],
         "task": {
-          "fromModel": {
-            "widths": {
-              "15": 1.25
-            }
-          },
+          "fromModel": {},
           "side": "outside",
           "toolId": "t-vbit",
           "type": "chamfer",
@@ -571,11 +572,7 @@
         ],
         "task": {
           "depth": null,
-          "fromModel": {
-            "depths": {
-              "14": 16.6
-            }
-          },
+          "fromModel": {},
           "toolId": null,
           "type": "drill"
         }

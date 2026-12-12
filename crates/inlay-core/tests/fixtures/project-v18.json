@@ -1,6 +1,6 @@
 {
   "app": "wooden-inlays",
-  "formatVersion": 19,
+  "formatVersion": 18,
   "kind": "project",
   "project": {
     "base": {
@@ -145,53 +145,7 @@
           "pocketDepth": 2.5,
           "sawGap": 1.0,
           "tabs": true,
-          "tabsAt": [
-            {
-              "at": 1.25,
-              "shape": 1
-            }
-          ],
-          "tabsFree": [
-            {
-              "from": 2.5,
-              "shape": 1,
-              "to": 0.5
-            }
-          ],
           "type": "flat"
-        }
-      },
-      {
-        "id": "op1",
-        "material": "softwood",
-        "name": "Cut out",
-        "regionIds": [
-          0
-        ],
-        "task": {
-          "depth": null,
-          "side": "outside",
-          "tabs": true,
-          "tabsAt": [
-            {
-              "at": 0.5,
-              "shape": 0
-            },
-            {
-              "at": 2.0,
-              "shape": 0
-            }
-          ],
-          "tabsBy": "hand",
-          "tabsFree": [
-            {
-              "from": 3.0,
-              "shape": 0,
-              "to": 3.0
-            }
-          ],
-          "toolId": "t-endmill",
-          "type": "contour"
         }
       }
     ],
