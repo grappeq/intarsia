@@ -473,7 +473,8 @@ The first eight are decided; the rest are not.
      [Stage 3 in slices](#stage-3-in-slices)).
    - How the depth "to the model" of stage 5, clearing down to the model's surface, is
      written is decided with stage 5. The name `fromModel` leaves "to the model" free
-     for it.
+     for it. Proposed on 2026-12-12: `fromModel.toModel`, with version 17, to be agreed
+     with slice 5.1 (see [Stage 5 in slices](#stage-5-in-slices)).
 10. **The kernel for finishing** (in stage 7): on the triangles, or on a height map of
     its own. For a ball, dropping it onto triangles is exact and a known method
     ([OpenCAMLib](https://github.com/aewallin/opencamlib)). No recommendation before the
@@ -1695,6 +1696,336 @@ Decided and built on 2026-12-04:
 - **Faces in 3D are mapped at view time.** Each face of the part is matched to a level, a
   shape or the outline by its geometry when the view is drawn. No face numbers are
   stored, in the project or anywhere else.
+
+## Stage 5 in slices
+
+Proposed on 2026-12-12, from a reading of the code as stages 3 and 4 and the work since
+left it, against [Clearing to the model, level by level](#clearing-to-the-model-level-by-level),
+[Reach](#reach), decisions 4 and 9 and the checklist's lines for stage 5. Nothing of it
+is built, and nothing of it is agreed: what waits for the owner is gathered under
+[Stage 5, for the owner to agree](#stage-5-for-the-owner-to-agree). Sizes are estimates
+of changed lines, with their tests. The page's words say "part" and "material", as the
+app's do since stage 3; "to the model" is this plan's name for it.
+
+### What the code says of clearing to the model
+
+- **A pocket on a part's outline clears the part's flat levels already.** Since version 8
+  the outline keeps the part's areas at its flat heights (`feature.areas`), and a pocket
+  tied to it clears each from its top to its floor, all of them or those picked
+  (`fromModel.levels`), with a ring of `fromModel.margin` round the part beside what is
+  open to the side. What it cannot make is what lies between flat heights: a drafted
+  wall, a floor's fillet, a dome. That is what stage 5 adds, to the same step.
+- **A driver for levels is there, for levels that all tools share.** `clear_levels` in
+  `build.rs` takes a list of `Level { area, start, depth }`, loads each tool once, clears
+  every level in turn with it, and keeps what is cleared level by level. Each tool takes
+  its own passes inside a level, by its own stepdown, over one area. To the model the
+  area changes with every pass, so the levels are each tool's own: the driver for it
+  stands beside `clear_levels`, as the plan said it would beside `clear_after`.
+- **`centres` and `clear_centres` take a start.** One call clears one area from `start`
+  to `depth`; the tool comes down fast to the plunge clearance above `start` and ramps
+  in from there. It then lifts to the travel height. Called once a level, that is a lift
+  and a way down for every level of every separate area.
+- **The core has no model when it builds.** `build_on(project, step, part, standing,
+  stock)` reads the project, and for a pocket of "only what is left" the stock. The wasm
+  side keeps the stock's cache and the parts' height maps (`MODEL_MAPS`, at most 8 maps
+  and 128 MB), and no triangles. The page's core worker holds up to 6 parts' triangles
+  (`given`) and hands them to the calls that take them; a call that lacks one answers
+  `NOT_GIVEN` and is asked again with it.
+- **A build is kept by a key of the project's text.** A step's file in the list is kept
+  under the project without its steps, which names each part by its fingerprint, body
+  and place, and the step's own text. The triangles follow from those, so a build that
+  reads them needs no new key, only to say when they were not at hand.
+- **The areas at a height are `Model::areas_at(h, margin)`**: all of the part at or
+  below `h`, inside the walls that rise above it, with ways through filled and open
+  edges carried into the waste. It takes 0.2 to 51 ms natively on the owner's parts and
+  29 to 106 ms in a browser, a height.
+- **No shape is written for a sloped or curved face.** `FeatureKind::Surface` is in the
+  file's format and nothing makes one; such faces are counted on the part's card
+  ("Sloped or curved: 12 faces, cut to the part later."), and `heights.rs` refuses the
+  kind in every step.
+- **The simulation knows a tool's flutes and nothing above them.** `ToolProfile` holds a
+  radius, a tip, a slope and a rounding. `rubbed` is asked only for V-bits and
+  corner-rounding bits; a flat end mill is held to its flutes by depth alone, so wood
+  beside it above its flutes is not seen, and neither is wood the wider shank meets.
+  Only a drilling checks the shank, from its own numbers, without the simulation.
+- **Flutes are checked against one depth**, `Context.depth`, which a tied pocket sets
+  for each tool to the deepest band it fits in (`held_to_their_levels`).
+- **Progress has a stage for paths with no count.** `Stage::Paths` is reported once as a
+  build starts, and the page shows "Working out the paths" with no bar. A task can be
+  called off, which ends the worker and with it the triangles it held.
+- **The check against the part counts sloped faces apart**, with words that say nothing
+  cuts them yet.
+
+### How clearing to the model is built
+
+**What is asked for.** A pocket tied to a part, on the part's outline, with "down to the
+part" chosen in place of "its flat levels". It then clears, level by level, everything
+above the part inside the outline and the ring round it: the flat floors, and the
+slopes and curves between them as stairs a level high.
+
+**In the file**, version 17, on the pocket's `fromModel`:
+
+```json
+"fromModel": { "toModel": { "allowance": 0.3, "start": 2, "deepest": 12 } }
+```
+
+| Field | Meaning |
+|---|---|
+| `toModel` | Present, also as `{}`: the pocket clears by levels down to the part's surface. Missing: its flat levels, as today. On a pocket only. |
+| `allowance` | Material left on the part, sideways and above, mm, 0 to 10. Default 0; not written when 0. |
+| `start` | Where the levels begin, mm below the stock's surface: the material above it is taken to be gone. Default 0; not written when 0. |
+| `deepest` | The greatest depth, mm below the surface: no level lies below it though the part does. Missing: as deep as the part goes. More than `start`. |
+
+- The migration changes nothing, as those before it. An older app refuses the file:
+  read without `toModel`, the pocket would clear the flat floors with no allowance.
+- `leave`, `levels` and `depths` are kept and not used while `toModel` is there, as a
+  tied step keeps its typed depth. `margin` is used as it is.
+- `built` records the first and the last level, so that "changed since it was last
+  generated" says when the part made them other.
+
+**The levels of a tool.** Between `start` and the bottom of the cut:
+
+- one at every flat height of the part, less the allowance above it;
+- between two of those, as many more as the tool's stepdown asks, evenly spaced;
+- none below `deepest`, which is itself a level where the part goes deeper;
+- none through the stock: see (d) below.
+
+So two tools of different stepdowns have different levels, and both have the flat ones.
+
+**The area at a level.** For a level whose floor is at height `z` above the stock's
+bottom, with allowance `a`:
+
+- `areas_at(z - a)` of the part, placed in the stock: where the part's surface is `a` or
+  more below the tool's floor;
+- drawn in by `a`, so that as much is left sideways;
+- with the ring of `margin` in the waste only beside what is open to the side at that
+  level, as today's levels have it, kept off the other parts and within the stock.
+
+Such areas only shrink going down. With no allowance the tool's floor touches the part
+where a level meets it and nowhere cuts into it: all that is left is outside the part.
+Worked out once for a height and kept while the step is built.
+
+**The driver**, beside `clear_levels`:
+
+- tools in the step's order, each loaded once;
+- each tool its own levels from the top down. At a level it goes where `centres` says:
+  inside the level's area, where material is left that it can reach;
+- what is left for it is the level's area less what the tools before it swept at their
+  own first level at or below this one. A tool that swept lower took everything above;
+- each level starts on the floor of the tool's level above, which the same tool, or one
+  before it, cleared wherever this level's tool can stand. That is the premise `start`
+  needs, and the simulation holds it: a rapid move through the stock is a failed test;
+- area by area: a separate hollow is taken to its bottom before the next is begun,
+  where the areas nest so;
+- no pass along the walls of its own: see (c) below;
+- a tool that fits nowhere, or finds nothing left at any level, is not loaded, with
+  today's words.
+
+**Flutes.** Each tool is held to its own deepest level where it cuts, not to the
+pocket's depth: a short wide tool that has nothing to do below 8 mm is not refused for
+a hollow 20 mm deep.
+
+**The model at build.** `build_on` is given the parts at hand: for each placed part its
+triangles, set in the stock. The wasm side keeps them beside the height maps, under the
+same sort of key and with a limit; the worker gives what a project's to-the-model steps
+lack before it asks for a preview, the list or files, as it gives maps today. A step
+whose part is not at hand is refused in words ("The file of "bracket.step" is not read
+here: bring it, and generate again."), never cut as flat levels.
+
+**The shank and the shoulder**, in the simulation. A tool's profile gains what is above
+its flutes: from the shoulder up (the flutes' end where no shoulder is given) it is as
+wide as its shank. On every cutting move:
+
+- wood within the shank's width higher than the shoulder above the tip is reported, as
+  a problem of the file with its line: "the shank, 6.35 mm wide from 12 mm up, meets
+  material";
+- wood within the cutting width higher than the flutes is reported for a flat end mill
+  too, as it is for a V-bit today, where now only its depth is held.
+
+It holds for every file, not only a pocket to the model. This is the one place that
+touches what stage 8 works in (`sim/mod.rs`): the profile gets its shank here, and the
+holder goes above it there.
+
+**Progress.** The build counts its levels over all tools and reports each one done; the
+page shows a bar, "Working out the paths: level 14 of 46", in the place the uncounted
+line is now. Stop is as today.
+
+**The page.** On the panel of a pocket on a part's outline, under "The cut":
+
+- a choice of two: "Its flat levels" (today's table of levels) or "Down to the part";
+- with the second: "Leave on the part" (mm), "Start at" (mm) and "No deeper than" (mm,
+  empty for as deep as the part), and one line that says what it comes to: "From 0 to
+  12 mm, 3 mm bit: 16 levels.";
+- "Only what is left" stays, and works level by level if it falls out of today's code;
+  if it does not, it is refused with a word in this stage.
+
+**Sloped and curved faces as shapes** (decision 4). The core writes one `surface` shape
+for each group of sloped or curved faces that hang together and can be seen from above:
+its outline from above, its highest as `top`, its lowest as `floor`. They are drawn, can
+be picked in the drawing and in 3D, and are named in a step's rows.
+
+- A pocket "down to the part" may hold surfaces in place of the outline: it then clears
+  only what is needed to reach them. The tool still stays above the part everywhere,
+  and may run up to its own width outside the shapes chosen.
+- No other step takes a surface, as today.
+- The card's count stays, with words that no longer say "later".
+
+**Agents.** `step_settings` names `fromModel.toModel` and its three numbers; `step_add`
+and `step_update` set and take it away; `project_get` shows it, with the levels'
+first and last among `cuts`; `step_build` and `timeline_build` answer `NOT_GIVEN` by
+being given the part, as the list is today. `mcp/src/commands.json` is made anew.
+
+**The check against the part.** Unchanged in what it measures. A pocket to the model is
+a step tied to the model: what it cuts into the part is a fault. What it leaves on
+slopes is counted apart, as now, and the words lose "cut to the part later".
+
+### The slices of stage 5
+
+**5.1 "To the model" in the file, version 17** (about 500 lines; first).
+
+- After it: a project can say that a pocket clears down to the part, with its
+  allowance, start and greatest depth; an older app refuses such a file; a build of
+  such a step is refused until 5.4.
+- Changes: `project.rs` (`ToModel`, `PROJECT_FORMAT_VERSION = 17`, the migration,
+  validation, the fixture); `heights.rs` (the outline's row of such a pocket);
+  `types.ts`; [formats.md](../formats.md).
+- Tests, `cargo test`: the round trip, 16 read as 17, 18 refused, each limit, `toModel`
+  on any other task refused, 3.0's hashes as they were. vitest: the types.
+
+**5.2 The core has the part while it builds** (about 600 lines; beside 5.3).
+
+- After it: a build can read a placed part's triangles, in the page and natively, and
+  says when they are not at hand.
+- Changes: `build.rs` (`build_on` and the previews take the parts); `timeline.rs` (the
+  parts handed through); wasm (parts kept beside the maps, which are lacking, giving
+  one); `worker.ts`, `protocol.ts`, `maps.ts` or a file beside it (given before a
+  preview, the list and files).
+- Tests, `cargo test`: a build with and without the part at hand; every other build as
+  it was. vitest: the worker gives a part before a build that needs it, and again
+  after it is started anew.
+- Risk: three ways to a build (a preview, the list, files) and each must give the part.
+
+**5.3 The levels and their areas** (about 600 lines; beside 5.2).
+
+- After it: the core says, for a part, a tool's stepdown, an allowance, a start and a
+  greatest depth, where the levels lie and what area each has.
+- Changes: new `crates/inlay-core/src/levels.rs`; `model.rs` where an area needs it.
+- Tests, `cargo test` on `model.rs`'s parts and one with a drafted wall: the levels of
+  a plate with a pocket (the flat ones, and those between); `pocket_with_fillet`
+  (areas that shrink down the slope); `hill`; each area inside the one above; the
+  allowance left sideways and above, measured against the triangles; `start` and
+  `deepest`; never through the stock. An ignored test times `hill` at 500,000
+  triangles and the levels of a full depth.
+
+**5.4 The driver, and a file** (about 1100 lines; after 5.1 to 5.3).
+
+- After it: the core makes the file of a pocket to the model: each tool its levels from
+  the top down, what earlier tools left worked out level by level, flutes held to each
+  tool's deepest level, progress reported.
+- Changes: `build.rs` (the driver beside `clear_levels`, the pocket's branch for
+  `toModel`, the notes, `Gone` for the step's own simulation, progress);
+  `progress.rs` (paths counted); `heights.rs` (`built`).
+- Tests, `cargo test`: on `pocket_with_fillet`, a drafted pocket, `hill` and a part
+  with two hollows, with one tool and with two: no rapid move through the stock and no
+  other problem in the simulation; the simulated stock never below the part, and no
+  more above it than the allowance and a level; with an allowance, at least that much
+  left everywhere; the second tool cuts only where the first left material; a tool too
+  short for its deepest level refused, and one that is long enough for its own not;
+  `start` and `deepest` (two bands in two steps join without a rapid through the
+  stock); the hashes of drawn shapes and of today's tied pockets as they were.
+- Risk: the hardest slice. The premise of `start` across each tool's own levels is the
+  point of it, and the simulation is the judge.
+
+**5.5 The shank and the shoulder in the simulation** (about 400 lines; beside 5.4).
+
+- After it: a file whose tool meets material with its shank or shoulder, or beside
+  its body above the flutes, says so as a problem.
+- Changes: `sim/mod.rs` (`ToolProfile` with what is above the flutes, the check on
+  cutting moves); `noteKinds.ts` (the mark).
+- Tests, `cargo test`: a 1 mm bit with a 3.175 mm shank deep in a narrow slot is
+  reported, and in a wide hollow is not; a tool with no shoulder given; a shank no
+  wider than the bit; a flat end mill beside a wall higher than its flutes. The
+  hashes are untouched, a problem being beside a build. Which of the 184 kept builds
+  now report something is looked at one by one.
+- Risk: files that were "simulated without problems" may gain one. Each is either a
+  true find or a fault of the check.
+
+**5.6 The panel, and progress on the page** (about 600 lines; after 5.4).
+
+- After it: the owner chooses "Down to the part" on a pocket, types the three numbers,
+  sees the bar while paths are made, and can cut.
+- Changes: `ModelCuts.tsx`, `model/tie.ts`, `fieldLabels.ts`, `help.tsx`,
+  `state/work.ts` and `Progress.tsx` (the counted line), `state/model.ts`,
+  [guide.md](../guide.md).
+- Tests, vitest: the patch each control makes, what is missing, the line of levels, the
+  progress words. Browser: the test part, Generate, the stock step by step, the check
+  against the part.
+
+**5.7 Agents and the docs** (about 350 lines; after 5.6).
+
+- Changes: `agent/commands.ts`, `mcp/src/commands.json`,
+  [agent-brief.md](../agent-brief.md), the README, the roadmap, [plan.md](plan.md).
+- Tests: vitest for the commands, the root's `npm test` for the snapshot.
+
+**5.8 Sloped and curved faces as shapes** (about 900 lines; last, and it can wait).
+
+- After it: such faces are shapes of the part, and a pocket down to the part can be
+  held to some of them.
+- Changes: `edges.rs` and `features.rs` (the groups and their outlines), `heights.rs`
+  and `levels.rs` (a pocket bounded by surfaces), `matching.rs`; the page's kinds,
+  rows and picking in 3D; the card's words.
+- Tests, `cargo test`: the fillet of `pocket_with_fillet` is one surface with its
+  heights; a dome; a face under an overhang is none; a pocket held to the fillet cuts
+  beside it and not across the whole part; matching after a new file. vitest for the
+  rows.
+
+In order: 5.1, then 5.2 and 5.3 side by side, then 5.4 and 5.5 side by side, 5.6, 5.7,
+5.8. About 5000 lines.
+
+### Not known yet of stage 5
+
+- How long the paths of a real part take in a browser. Forty levels at 30 to 100 ms an
+  area are some seconds before any path is made; hence the bar.
+- How much time the lifts between levels cost on the machine. If it is much, a tool
+  stays down from one level to the next where the way is clear: a change to
+  `clear.rs` that the hashes guard.
+- Whether "only what is left" falls out of today's code for these levels.
+- How many of the kept builds the shank check speaks of.
+- How large a part's triangles are as kept in the wasm side for building, beside the
+  maps' 128 MB.
+- How well stairs of one stepdown do on the owner's parts with no ball end mill to
+  follow: that is stage 7.
+
+### Left out of stage 5
+
+- Finishing a slope smooth: stages 6 and 7.
+- Adaptive clearing, and going to full depth first.
+- A tool kept from where its shank would rub: the shank is reported, not steered.
+- The holder and the Z travel: stage 8.
+- A pocket to the model on drawn shapes.
+
+### Stage 5, for the owner to agree
+
+- **(a) How it is written.** `fromModel.toModel` with `allowance`, `start` and
+  `deepest`, project file version 17. This is the open half of decision 9.
+- **(b) The allowance when nothing is typed: 0.** The tool then touches the part at each
+  level and never cuts into it; slopes are left as stairs outside the part. Not
+  proposed: 0.3 mm, the usual for a ball end mill to follow, since none follows yet.
+- **(c) No pass along the walls.** Clearing to the part is a roughing cut: each level is
+  cleared to its edge, and the step's finishing allowance is not used. Upright walls
+  and flat floors are finished as today, by a pocket on the flat levels or a contour.
+  Not proposed: a finishing pass at every level, which doubles the work on a slope for
+  stairs all the same.
+- **(d) Never through the stock.** Where the part's surface runs down to its own
+  bottom, as a dome's does, the levels stop the step's tab thickness above it. The
+  part stays held, and a contour with tabs frees it. Not proposed: down to the bottom,
+  which cuts the part loose with nothing holding it.
+- **(e) Sloped and curved faces as shapes: in this stage, last.** Decision 4 agreed them
+  for stage 5. Slices 5.1 to 5.7 do not need them: the outline is enough to clear a
+  whole part. Not proposed: left to stage 7, where a ball end mill is held to them.
+- **(f) The shank check speaks for every file.** Not proposed: only for a pocket to the
+  model.
+- **(g) The panel and the bar**, as on the mockup shown with this proposal.
 
 ## In every stage
 
