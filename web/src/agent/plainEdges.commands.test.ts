@@ -7,7 +7,7 @@ vi.mock("../core/client", () => ({
   core: {
     cancel: () => undefined,
     call: (method: string, _project: unknown, stepId: string) => {
-      if (method === "modelMapsLacking") return Promise.resolve([]);
+      if (method === "modelMapsLacking" || method === "buildPartsLacking") return Promise.resolve([]);
       if (method !== "stepCuts") return Promise.reject(new Error("no core in a test"));
       // A chamfer on a bevelled edge and two plain edges: one bevelled to the step's width, one to a width typed for it.
       if (stepId === "said")

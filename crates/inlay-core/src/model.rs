@@ -271,19 +271,46 @@ impl Model {
     /// margin: what a facing clears. Below its lowest floor only the ways
     /// right through it are left.
     pub fn areas_at(&self, height: f64, margin: f64) -> Vec<Area> {
+        self.areas_and_rising(height, margin).0
+    }
+
+    /// The areas of [`Model::areas_at`], with what rises above the height
+    /// beside them, [`Model::shadow`], which finding the areas works out
+    /// anyway. Nothing of either for a height that is not a number.
+    pub fn areas_and_rising(&self, height: f64, margin: f64) -> (Vec<Area>, Vec<Region>) {
         if height.is_nan() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
+        let rising = self.shadow(height);
+        let areas = self.areas_beside(&rising, margin);
+        (areas, rising)
+    }
+
+    /// True when `region` runs out past the model's ground by more than a
+    /// touch, as an open area does: [`Area::open`] for a region that is
+    /// not one of [`Model::areas_at`] as it came.
+    pub fn runs_off(&self, region: &Region) -> bool {
+        let past = self.leaving(&offset(std::slice::from_ref(region), EDGE));
+        total_area(&past) > EDGE * OPENING
+    }
+
+    /// The triangles the model keeps: those given, less any with a corner
+    /// that is not a number and those that stand upright.
+    pub fn triangles(&self) -> &[Triangle] {
+        &self.triangles
+    }
+
+    /// The areas of [`Model::areas_at`] at the height `rising` was taken at.
+    fn areas_beside(&self, rising: &[Region], margin: f64) -> Vec<Area> {
         let margin = if margin.is_finite() {
             margin.clamp(0.0, MOST_MARGIN)
         } else {
             0.0
         };
-        let rising = self.shadow(height);
         let inside: Vec<Region> = self
             .ground
             .iter()
-            .flat_map(|region| difference(region, &rising))
+            .flat_map(|region| difference(region, rising))
             .collect();
         let inside = thick(&inside);
         if inside.is_empty() {
@@ -310,7 +337,7 @@ impl Model {
             offset(&self.leaving(&grown), EDGE)
                 .iter()
                 .flat_map(|piece| intersection(piece, &grown))
-                .flat_map(|piece| difference(&piece, &rising))
+                .flat_map(|piece| difference(&piece, rising))
                 .collect()
         } else {
             Vec::new()
@@ -319,12 +346,9 @@ impl Model {
         pieces.extend(waste);
         union(&pieces)
             .into_iter()
-            .map(|region| {
-                let past = self.leaving(&offset(std::slice::from_ref(&region), EDGE));
-                Area {
-                    open: total_area(&past) > EDGE * OPENING,
-                    region,
-                }
+            .map(|region| Area {
+                open: self.runs_off(&region),
+                region,
             })
             .collect()
     }
@@ -500,6 +524,28 @@ pub(crate) mod fixtures {
         plate_with(POCKET)
     }
 
+    /// A block 40 by 30 by 10, sharp but for its top edge along y = 0,
+    /// bevelled 1.5 wide at 45° from end to end: a bevel along part of its
+    /// rim.
+    pub fn block_bevelled_along_one_side() -> Vec<Triangle> {
+        let q = |x: f64, y: f64, z: f64| [x, y, z];
+        let quad = |a, b, c, d| vec![[a, b, c], [a, c, d]];
+        let mut t: Vec<Triangle> = Vec::new();
+        t.extend(cap(&[[0.0, 1.5], [40.0, 1.5], [40.0, 30.0], [0.0, 30.0]], 10.0));
+        t.extend(quad(q(0.0, 0.0, 8.5), q(40.0, 0.0, 8.5), q(40.0, 1.5, 10.0), q(0.0, 1.5, 10.0)));
+        t.extend(quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 8.5), q(0.0, 0.0, 8.5)));
+        t.extend(quad(q(40.0, 30.0, 0.0), q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0)));
+        for (x, flip) in [(0.0, true), (40.0, false)] {
+            let mut ring = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0), q(x, 1.5, 10.0), q(x, 0.0, 8.5)];
+            if flip {
+                ring[1..].reverse();
+            }
+            t.extend((1..ring.len() - 1).map(|i| [ring[0], ring[i], ring[i + 1]]));
+        }
+        t.extend(cap_down(&[[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]], 0.0));
+        t
+    }
+
     /// As [`plate_with_pocket`], with a boss 6 by 6 standing on the
     /// pocket's floor up to height `top`.
     pub fn pocket_with_island(top: f64) -> Vec<Triangle> {
@@ -525,6 +571,20 @@ pub(crate) mod fixtures {
         part.extend(band(&pocket, 10.0, &pocket, 8.0));
         part.extend(band(&pocket, 8.0, &floor, 6.0));
         part.extend(cap(&floor, 6.0));
+        part
+    }
+
+    /// As [`plate_with_pocket`], with the pocket's walls drafted: from its
+    /// rim, 20 by 14 at height 10, they lean in by 2 all round down to a
+    /// floor 16 by 10 at height 4, a third of a millimetre for every
+    /// millimetre down.
+    pub fn drafted_pocket() -> Vec<Triangle> {
+        let (plate, pocket) = (ring(PLATE), ring(POCKET));
+        let floor = rect(12.0, 10.0, 28.0, 20.0);
+        let mut part = plate_below(&plate);
+        part.extend(band(&plate, 10.0, &pocket, 10.0));
+        part.extend(band(&pocket, 10.0, &floor, 4.0));
+        part.extend(cap(&floor, 4.0));
         part
     }
 

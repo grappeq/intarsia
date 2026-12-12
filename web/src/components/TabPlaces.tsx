@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { core } from "../core/client";
 import type { Setup, Step } from "../core/types";
+import { previewPartOf } from "../state/work";
 import { useApp, useDispatch, type TabMode } from "../state/store";
 import { escapeOnMode, evenShown, placesWords, startFromEven, tabsShown, withEvenStart, withUsedCleared, type EvenPress, type TabsWay } from "../state/tabPlaces";
 import { PictureChoice, TABS_PICTURES } from "./PictureChoice";
@@ -72,7 +72,7 @@ function TabPlaces({ step, way }: { step: Step; way: "evenly" | "hand" }) {
   const startEven = async () => {
     const now: EvenPress = { stepId: step.id, way, busy: true };
     setPress(now);
-    const got = await startFromEven(project, step, (p, id, part) => core.call("previewPart", p, id, part));
+    const got = await startFromEven(project, step, previewPartOf);
     // Only this press's answer, and only while it is the last.
     setPress((was) => (was === now ? { ...now, busy: false, ...("failed" in got ? { failed: got.failed } : {}) } : was));
     // Put while the step is there and still by hand.

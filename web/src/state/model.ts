@@ -3,6 +3,7 @@
 import { freeName, layersOf } from "./layers";
 import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from "../model/tie";
 import { withLevels, type Levels } from "../model/levels";
+import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { linesOf, shapesFor } from "./arrange";
 import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
@@ -595,6 +596,8 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
   if (step.regionIds.length === 0 && inlay.type !== "facing" && !isByHand(inlay)) return `Click shapes in the drawing to add them to this ${isInlay(inlay) ? "inlay" : "operation"} first.`;
   const shapes = shapesProblem(step, design);
   if (shapes) return shapes;
+  const downToPart = downToPartProblem(step, design);
+  if (downToPart) return downToPart;
   if (toolOf && inlay.type === "contour") {
     const vbit = vbitProblem(step, design, toolOf(inlay.toolId), thickness);
     if (vbit) return vbit;
@@ -1754,7 +1757,8 @@ export function stepSummary(step: Step, design: Design | null = null): string {
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
   if (tieOf(step)) {
     const what = inlay.type === "drill" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
-    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, depths from the part, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
+    const toModel = inlay.type === "pocket" ? toModelOf(step) : undefined;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest && !toModel ? REST_SUFFIX : ""}`;
   }
   switch (inlay.type) {
     case "vcarve":

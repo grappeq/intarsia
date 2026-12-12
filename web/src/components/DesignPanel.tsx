@@ -74,6 +74,7 @@ import { INLAYS_FOR_DRAWN, inlaysGreyed, newJobHint, onlyPartShapes } from "../m
 import { replaceWords } from "../model/features";
 import { deepestCut } from "../model/cuts";
 import { newStepOn, stepSummary } from "../state/model";
+import { clearsOf } from "../model/downToPart";
 import { isTied, shapeKinds, throughShapes, tieOffered, vbitProblem, withTie } from "../model/tie";
 import { ModelCuts, useChangedSteps, useStepCuts } from "./ModelCuts";
 import { changedMark } from "../model/built";
@@ -711,7 +712,7 @@ function OpEditor({ step }: { step: Step }) {
                   V-bit · not through the stock
                 </p>
               )}
-              {inlay.type === "pocket" && (
+              {inlay.type === "pocket" && clearsOf(step) !== "part" && (
                 <div className="check-row">
                   <label className="check">
                     <input type="checkbox" checked={inlay.rest === true} onChange={(e) => setInlay(restPatch(e.target.checked))} />

@@ -4054,3 +4054,82 @@ is now a shape a chamfer tied to the model picks and cuts. Decision (e) of
   stop short at most 0.25 s where no place is clean. A fine scan of a rounding cut along a
   stretch between square corners is within 0.0001 mm of the part.
 - **Not tried.** Nothing of it has been cut on the machine.
+
+### A pocket down to the part (2026-12-12)
+
+Stage 5 of [3d-plan.md](3d-plan.md), slices 5.1 to 5.7. The owner agreed its proposal,
+points (a) to (g), on 2026-12-12.
+
+- **Built.**
+  - A pocket on a part's outline chooses between "Its flat levels" and "Down to the
+    part". Down to the part is `fromModel.toModel` in the project file, version 18, with
+    `allowance` ("Leave on the part"), `start` ("Start at") and `deepest` ("No deeper
+    than").
+  - Each tool goes down level by level: a level at every flat height of the part less
+    the allowance, and even levels between them no further apart than its stepdown. No
+    level lies below `deepest`, and none nearer the stock's bottom than the step's tab
+    thickness: the part is never cut loose.
+  - At each level the tool clears what the part leaves free there, out to "Clear round
+    the part", less what the tools before it in the step cleared at that depth or
+    deeper. Hollow by hollow, from the top down, each tool loaded once. No pass along the
+    walls: it is a roughing cut.
+  - An area's cut starts from the deepest level above it where everything the tool
+    stands over is known to be cleared, else from the start.
+  - The setup's helix is taken, as in any pocket.
+  - The core is handed the placed parts it needs while it builds; the page keeps at most
+    4 parts and 1,000,000 triangles for that, and says which limit a part met.
+  - The simulation reports a shank wider than the tool cuts where it meets material,
+    once for a tool in a file, for every file and not this pocket's alone.
+  - Flutes are checked against each tool's own deepest level, before a file is made.
+  - Progress reads "Working out the paths: level 14 of 46", a level counted once it is
+    cut.
+  - Agents set and read it with `step_add`, `step_update` and `project_get`.
+- **Chosen.**
+  - "Only what is left" is refused for such a pocket, in words, on the panel, for an
+    agent and at Generate. It waits for what other steps left to be worked out level by
+    level.
+  - A floor counts as cleared for a later step only where a level reached it: below the
+    start, no deeper than `deepest`, and no nearer the bottom than the tab thickness.
+  - A start with material still above it is not refused: the list reports "a rapid move
+    goes through the stock" for it.
+  - Switching back to "Its flat levels" keeps the flat levels' own numbers and lets the
+    three numbers of down to the part go.
+- **Measured**, on parts made by hand, 75 by 65 mm of stock, 0.05 mm cells, debug build.
+  - Nothing cut into a part, and no problem in the simulation, alone or in the list.
+  - With 0.4 mm asked to be left, the least left is 0.40 mm.
+  - Most left above the part: 1.7 mm with one tool at a stepdown of 2 mm, 0.77 mm with
+    two tools.
+  - A second tool cuts 7 to 12 % of what it would cut alone.
+  - A preview takes 0.15 to 0.3 s on flat parts and 0.85 to 1.6 s on a hill. Cutting is
+    the slow part, 50 to 550 ms a tool; the areas take 1 to 100 ms.
+  - In a browser, the test part's file of 1510 lines was made in a few seconds.
+- **Found by testers and reviewers, and mended.**
+  - A floor was believed cleared that no level reached, above the start or within the
+    tab thickness of the bottom, and a later step would have started on it.
+  - The step's own preview took 0.2 mm too much as gone above a start, and could cut up
+    to 0.33 mm into a part standing there.
+  - A part was taken for the right one by its corner alone; its whole extent is compared
+    now.
+  - The levels could pass the stock's bottom, and a huge allowance or a zero stepdown
+    broke them.
+  - The shank check missed shanks a little wider than the tool, and its slack was 0.37 mm
+    where 0.05 was meant.
+  - The panel offered "Only what is left" though the build refuses it, and "Start at"
+    had no upper limit.
+  - A part too large to keep was refused as "not read here", and so was a part whose
+    size in the project had gone stale. Each has its own sentence now.
+  - A stepdown of 0.01 mm made thousands of levels and looked like a hang: 98 s at
+    0.05 mm on a hill. A tool is refused beyond 500 levels, in under 2 s, with words that
+    say to give it a larger stepdown.
+- **Left as it is.**
+  - Stairs on slopes: stages 6 and 7 finish them.
+  - A sliver under about 0.04 mm that a tool skips may stand above a later tool's level.
+    The simulation has not reported one.
+  - An edit of a step is not undone in the app, of this pocket as of any other.
+  - A flat end mill leaves its rounding in a corner of the stock: 1.9 mm² after a 6 mm
+    tool, 0.5 mm² after a 3.175 mm tool as well.
+  - The row of a part whose surface runs down to its bottom may show a last level up to
+    0.1 mm deeper than is cut. Floors are exact.
+  - Slice 5.8, sloped and curved faces as shapes of the part.
+- **Not verified.** Nothing was cut on the machine. Times on a large real part in a
+  browser were not measured.

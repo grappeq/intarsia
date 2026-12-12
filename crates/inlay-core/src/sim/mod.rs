@@ -184,6 +184,123 @@ impl HeightMap {
         }
         most
     }
+
+    /// How far material stands above the underside of `shank` on a move,
+    /// before the move cuts: of the cells the axis comes within the shank's
+    /// reach of, but never within the cutter's `radius`, as those the move
+    /// cuts are. The underside over a cell is `shank.from` above the lowest
+    /// the tip is while the shank covers the cell, at one end of that stretch
+    /// of the move. 0 where there is none.
+    pub fn met_by_shank(&self, radius: f64, shank: &Shank, from: P3, to: P3) -> f64 {
+        // A hair beyond the radius, past what the cut itself lowers.
+        let (inner, outer) = (radius + 1e-6, shank.diameter / 2.0);
+        if inner >= outer || from[0].max(to[0]) + outer < 0.0 || from[1].max(to[1]) + outer < 0.0 {
+            return 0.0;
+        }
+        let ix0 = (((from[0].min(to[0]) - outer) / self.cell).floor().max(0.0)) as usize;
+        let iy0 = (((from[1].min(to[1]) - outer) / self.cell).floor().max(0.0)) as usize;
+        let ix1 = (((from[0].max(to[0]) + outer) / self.cell)
+            .ceil()
+            .min(self.nx as f64)) as usize;
+        let iy1 = (((from[1].max(to[1]) + outer) / self.cell)
+            .ceil()
+            .min(self.ny as f64)) as usize;
+        let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+        let a = dx * dx + dy * dy;
+        // A move that goes nowhere across, by less than a micron: the
+        // shank covers what it covers all the way.
+        let plunge = a < 1e-12;
+        let (inner2, outer2) = (inner * inner, outer * outer + 1e-9);
+        let mut most: f64 = 0.0;
+        for iy in iy0..iy1 {
+            for ix in ix0..ix1 {
+                let [cx, cy] = self.centre(ix, iy);
+                // The squared distance from the cell to the axis at t along
+                // the move: a t² + b t + c.
+                let (ex, ey) = (from[0] - cx, from[1] - cy);
+                let (b, c) = (2.0 * (ex * dx + ey * dy), ex * ex + ey * ey);
+                let nearest = if plunge {
+                    c
+                } else {
+                    let t = (-b / (2.0 * a)).clamp(0.0, 1.0);
+                    a * t * t + b * t + c
+                };
+                if nearest <= inner2 || nearest > outer2 {
+                    continue;
+                }
+                // Where the shank covers the cell: between the roots of
+                // a t² + b t + c = R², within the move.
+                let (lo, hi) = if plunge {
+                    (0.0, 1.0)
+                } else {
+                    let root = (b * b - 4.0 * a * (c - outer2)).max(0.0).sqrt();
+                    (
+                        ((-b - root) / (2.0 * a)).clamp(0.0, 1.0),
+                        ((-b + root) / (2.0 * a)).clamp(0.0, 1.0),
+                    )
+                };
+                let under = from[2] + (dz * lo).min(dz * hi) + shank.from;
+                most = most.max(self.z[iy * self.nx + ix] as f64 - under);
+            }
+        }
+        most
+    }
+}
+
+/// Where a tool widens above its flutes to a shank wider than it cuts:
+/// `from` above its tip up, it is `diameter` wide.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shank {
+    /// From the tip to where the tool widens, mm.
+    pub from: f64,
+    /// Its diameter, mm.
+    pub diameter: f64,
+}
+
+impl Shank {
+    /// The shank of `tool` where it is wider than the tool cuts, from its
+    /// shoulder, or from where its flutes end where no shoulder is given.
+    /// `None` where it is no wider, or neither is known.
+    pub fn of(tool: &Tool) -> Option<Self> {
+        let from = tool.shoulder_length.or(tool.flute_length)?;
+        (tool.shank_diameter > tool.diameter + 1e-9).then_some(Self {
+            from,
+            diameter: tool.shank_diameter,
+        })
+    }
+
+    /// What is said of a move where it meets material: the same for every
+    /// move of the tool.
+    pub fn problem(&self) -> String {
+        let num = |v: f64| {
+            let s = format!("{:.3}", (v * 1000.0).round() / 1000.0);
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        format!(
+            "the shank, {} mm wide from {} mm above the tip, meets material",
+            num(self.diameter),
+            num(self.from)
+        )
+    }
+}
+
+/// What the simulation checks of a tool above its cutting shape: how long
+/// its cutting edges are, and its shank.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AboveFlutes {
+    /// How long its cutting edges are, when known.
+    pub flutes: Option<f64>,
+    /// Its shank, where it is wider than the tool cuts.
+    pub shank: Option<Shank>,
+}
+
+impl AboveFlutes {
+    pub fn of(tool: &Tool) -> Self {
+        Self {
+            flutes: tool.flute_length,
+            shank: Shank::of(tool),
+        }
+    }
 }
 
 /// A tool as the simulator sees it: a shape turned around its axis. The
@@ -517,6 +634,32 @@ pub fn simulate_segments_held(
     thickness: f64,
     holder: Option<Holder>,
 ) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
+    run_segments(map, segments, tools, thickness, holder, true)
+}
+
+/// Cuts a block as it already is with a stretch of an interpreted program,
+/// for what it leaves alone: where its problems are not wanted, its shank is
+/// not looked for, nor any holder.
+pub fn cut_ahead(map: &mut HeightMap, segments: &[Segment], tools: &HashMap<u32, Tool>, thickness: f64) {
+    run_segments(map, segments, tools, thickness, None, false);
+}
+
+/// How far material may stand above a shank's underside before it is
+/// reported, mm. The underside is flat and a cell's height is a height, so
+/// it is no more than a rounding's worth.
+const SHANK_SLACK: f64 = 0.05;
+
+/// The one run of the moves behind the functions above: with `holder`, the
+/// least stick-out of each tool is worked out; with `shanks`, a shank wider
+/// than its tool cuts is looked for.
+fn run_segments(
+    map: &mut HeightMap,
+    segments: &[Segment],
+    tools: &HashMap<u32, Tool>,
+    thickness: f64,
+    holder: Option<Holder>,
+    shanks: bool,
+) -> (Vec<SimProblem>, Feeding, Vec<Least>) {
     let mut holding = holder.map(|holder| holder::Holding::new(map, holder, tools));
     let mut feeding = Feeding::default();
     let mut problems: Vec<SimProblem> = Vec::new();
@@ -530,7 +673,11 @@ pub fn simulate_segments_held(
             problems.push(SimProblem { line, message });
         }
     };
-    let mut profiles: HashMap<u32, Option<(ToolProfile, Option<f64>)>> = HashMap::new();
+    let mut profiles: HashMap<u32, Option<(ToolProfile, AboveFlutes)>> = HashMap::new();
+    // The highest material of the block, found when a tool with a shank
+    // first cuts: cutting only lowers it, so no shank whose underside stays
+    // above it meets anything, and the cells are not looked at.
+    let mut top: Option<f64> = None;
 
     let pace = progress::every(segments.len());
     for (at, segment) in segments.iter().enumerate() {
@@ -546,9 +693,15 @@ pub fn simulate_segments_held(
         let entry = profiles.entry(tool).or_insert_with(|| {
             tools
                 .get(&tool)
-                .map(|t| (ToolProfile::of(t), t.flute_length))
+                .map(|t| {
+                    let mut above = AboveFlutes::of(t);
+                    if !shanks {
+                        above.shank = None;
+                    }
+                    (ToolProfile::of(t), above)
+                })
         });
-        let Some((profile, flute_length)) = entry else {
+        let Some((profile, above)) = entry else {
             report(line, format!("tool T{tool} is used but not defined"));
             continue;
         };
@@ -567,7 +720,7 @@ pub fn simulate_segments_held(
                     ),
                 );
             }
-            if let Some(flutes) = *flute_length {
+            if let Some(flutes) = above.flutes {
                 // A V-bit or a corner-rounding bit may go deeper than its
                 // flutes where the material above has been taken already, as a
                 // wide chamfer's layers do: what counts is material its part
@@ -582,6 +735,19 @@ pub fn simulate_segments_held(
                 };
                 if rubs {
                     report(line, format!("cuts {:.2} mm deep, but the tool's cutting edges are only {flutes:.2} mm long", -lowest));
+                }
+            }
+            if let Some(shank) = above.shank {
+                let top = *top.get_or_insert_with(|| {
+                    map.z.iter().fold(f32::NEG_INFINITY, |m, &z| m.max(z)) as f64
+                });
+                if lowest + shank.from + SHANK_SLACK < top
+                    && map.met_by_shank(profile.radius, &shank, from, to) > SHANK_SLACK
+                {
+                    report(line, shank.problem());
+                    // Said once for the tool, at the first line: on every
+                    // line it would crowd out what comes later.
+                    above.shank = None;
                 }
             }
         }
@@ -1183,6 +1349,365 @@ mod tests {
             "{:?}",
             sim.problems
         );
+    }
+
+    /// A 1 mm end mill with `flutes` and a `shoulder`, on a shank `shank` wide.
+    fn small_bit(flutes: Option<f64>, shoulder: Option<f64>, shank: f64) -> Tool {
+        Tool {
+            id: "t-small".into(),
+            flute_length: flutes,
+            shoulder_length: shoulder,
+            shank_diameter: shank,
+            ..Tool::new("Ø1", ToolKind::FlatEnd, 1.0)
+        }
+    }
+
+    /// The 1 mm bit of 2.5 mm flutes, its shank 3.175 mm wide from 3 mm up.
+    fn shanked() -> Tool {
+        small_bit(Some(2.5), Some(3.0), 3.175)
+    }
+
+    const SHANK: &str = "the shank, 3.175 mm wide from 3 mm above the tip, meets material";
+
+    /// Runs `body` with `tool` as T5 from X10 Y10 Z5 onto `map`, its first
+    /// line line 8, in stock 10 mm thick.
+    fn run_onto(map: &mut HeightMap, tool: Tool, body: &str) -> Vec<SimProblem> {
+        let text = format!("G90 G94\nG21\nM6 T5\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\n{body}G0 Z5.000\nM5\nG28\nM30\n");
+        simulate_onto(map, &interpret(&text).unwrap(), &HashMap::from([(5, tool)]), 10.0)
+    }
+
+    fn run_small(tool: Tool, body: &str) -> Vec<SimProblem> {
+        run_onto(&mut HeightMap::new(40.0, 20.0, CELL), tool, body)
+    }
+
+    fn shank_lines(problems: &[SimProblem]) -> Vec<u32> {
+        problems
+            .iter()
+            .filter(|p| p.message.starts_with("the shank, "))
+            .map(|p| p.line)
+            .collect()
+    }
+
+    #[test]
+    fn a_shank_wider_than_the_bit_is_known_from_its_shoulder_or_its_flutes() {
+        assert_eq!(
+            Shank::of(&shanked()),
+            Some(Shank { from: 3.0, diameter: 3.175 })
+        );
+        assert_eq!(
+            Shank::of(&small_bit(Some(2.5), None, 3.175)),
+            Some(Shank { from: 2.5, diameter: 3.175 })
+        );
+        // Neither known: nothing is checked.
+        assert_eq!(Shank::of(&small_bit(None, None, 3.175)), None);
+        // No wider than the bit.
+        assert_eq!(Shank::of(&small_bit(Some(2.5), Some(3.0), 1.0)), None);
+        assert_eq!(Shank::of(&small_bit(Some(2.5), Some(3.0), 1.0 + 1e-10)), None);
+        assert_eq!(AboveFlutes::of(&end_mill()).shank, None);
+        assert_eq!(AboveFlutes::of(&v_bit()).shank, None);
+        assert_eq!(Shank::of(&shanked()).unwrap().problem(), SHANK);
+    }
+
+    #[test]
+    fn a_shank_in_a_slot_deeper_than_the_shoulder_is_reported_with_its_line() {
+        let problems = run_small(shanked(), "G1 Z-5.000 F90\nG1 X30.000 F300\n");
+        assert!(
+            problems.contains(&SimProblem { line: 8, message: SHANK.into() }),
+            "{problems:?}"
+        );
+        // Said once, at the plunge where it first meets material; the flutes
+        // too short on both lines.
+        assert_eq!(shank_lines(&problems), [8]);
+        assert!(problems.iter().any(|p| p.line == 9 && p.message.contains("cutting edges are only 2.50 mm")));
+        // Down within the shoulder first, the slot's own plunge is the line.
+        let problems = run_small(shanked(), "G1 Z-2.500 F90\nG1 X30.000 F300\nG1 Z-5.000 F90\nG1 X10.000 F300\n");
+        assert_eq!(shank_lines(&problems), [10], "{problems:?}");
+    }
+
+    /// The stock cleared 9 mm deep but where `solid` says, from a cell's centre.
+    fn cleared_but(solid: impl Fn(f64, f64) -> bool) -> HeightMap {
+        let mut map = HeightMap::new(40.0, 20.0, CELL);
+        for iy in 0..map.ny {
+            for ix in 0..map.nx {
+                let [x, y] = map.centre(ix, iy);
+                if !solid(x, y) {
+                    map.z[iy * map.nx + ix] = -9.0;
+                }
+            }
+        }
+        map
+    }
+
+    #[test]
+    fn a_shank_a_little_wider_than_the_cutter_is_checked_on_a_coarse_grid() {
+        // A 3 mm end mill on a 3.175 mm shank from 3 mm up, on cells of 0.35
+        // mm: the ring between them is narrower than a cell.
+        let bit = || Tool {
+            id: "t-three".into(),
+            shoulder_length: Some(3.0),
+            shank_diameter: 3.175,
+            ..Tool::new("Ø3", ToolKind::FlatEnd, 3.0)
+        };
+        let run = |depth: f64| {
+            let mut map = HeightMap::new(40.0, 20.0, 0.35);
+            let body = format!("G1 Z-{depth:.3} F90\nG1 X30.000 F300\nG1 Y12.000\nG1 X10.000\n");
+            run_onto(&mut map, bit(), &body)
+        };
+        // Plunged and slotted in solid within the shoulder: nothing.
+        assert_eq!(run(3.0), []);
+        assert_eq!(run(2.96), []);
+        // A pocket 3.3 mm deep, 0.3 mm past the shoulder: more than the slack.
+        let said = "the shank, 3.175 mm wide from 3 mm above the tip, meets material";
+        assert_eq!(run(3.3), [SimProblem { line: 8, message: said.into() }]);
+    }
+
+    #[test]
+    fn passes_side_by_side_report_the_shank_only_where_it_meets_a_wall() {
+        // Rings of the 1 mm bit 0.8 mm apart, from the middle out, 5 mm deep
+        // in a hollow 4.5 mm deep cleared before; the outermost ring 10 by 4
+        // mm from the middle.
+        let mut body = String::from("G0 X20.000 Y10.000\nG1 Z-5.000 F90\n");
+        let mut firsts = Vec::new();
+        let mut line = 10;
+        for k in (0..=4).rev() {
+            let (hx, hy) = (10.0 - 0.8 * k as f64, 4.0 - 0.8 * k as f64);
+            firsts.push(line);
+            for (x, y) in [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy), (-hx, -hy)] {
+                body += &format!("G1 X{:.3} Y{:.3} F300\n", 20.0 + x, 10.0 + y);
+                line += 1;
+            }
+        }
+        let hollow = |x0: f64, y0: f64| {
+            let mut map = HeightMap::new(40.0, 20.0, CELL);
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let [x, y] = map.centre(ix, iy);
+                    if (x - 20.0).abs() <= x0 && (y - 10.0).abs() <= y0 {
+                        map.z[iy * map.nx + ix] = -4.5;
+                    }
+                }
+            }
+            map
+        };
+        let bit = || small_bit(None, Some(3.0), 3.175);
+        // Cleared wide of every ring: nothing.
+        assert_eq!(run_onto(&mut hollow(15.0, 8.0), bit(), &body), []);
+        // Cleared just as wide as the outermost ring cuts: the wall is 0.5 mm
+        // beyond it, 1.3 mm beyond the next one in, within the shank's 1.59;
+        // 2.1 mm beyond the one in from that. So the next ring in is the first.
+        let problems = run_onto(&mut hollow(10.5, 4.5), bit(), &body);
+        assert_eq!(shank_lines(&problems), [firsts[3]], "{problems:?}");
+    }
+
+    #[test]
+    fn a_moving_shank_is_judged_at_the_lowest_it_is_over_each_cell() {
+        let bit = || small_bit(None, Some(3.0), 3.175);
+        // A block of material standing beside the path, 1.2 mm from its axis.
+        let block = |x: f64, y: f64| (11.5..=12.5).contains(&x) && (12.0..=13.0).contains(&y);
+        // A ramp of 45 degrees down past it: over the block the tip is no
+        // lower than 3 mm where it passes nearest, but 3.5 mm as the shank
+        // first comes over it.
+        let problems = run_onto(&mut cleared_but(block), bit(), "G0 X14.000 Y10.800\nG0 Z0.000\nG1 X10.000 Z-4.000 F300\n");
+        assert_eq!(problems, [SimProblem { line: 10, message: SHANK.into() }]);
+        // Rising away from it, the same.
+        let problems = run_onto(&mut cleared_but(block), bit(), "G0 X10.000 Y10.800\nG0 Z-4.000\nG1 X14.000 Z0.000 F300\n");
+        assert_eq!(problems, [SimProblem { line: 10, message: SHANK.into() }]);
+        // Nearly straight down, beside a wall on the side the move leaves.
+        let wall = |x: f64, _: f64| x <= 18.9;
+        let problems = run_onto(&mut cleared_but(wall), bit(), "G0 X20.000 Y10.000\nG0 Z0.000\nG1 X20.001 Z-5.000 F90\n");
+        assert_eq!(problems, [SimProblem { line: 10, message: SHANK.into() }]);
+        // Within the shoulder all the way, nothing.
+        let problems = run_onto(&mut cleared_but(wall), bit(), "G0 X20.000 Y10.000\nG0 Z0.000\nG1 X20.001 Z-2.900 F90\n");
+        assert_eq!(problems, []);
+    }
+
+    #[test]
+    fn the_shank_and_the_holder_each_speak_for_what_they_measure() {
+        // The 1 mm bit 5 mm deep in a slot: its shank, from 3 mm up, meets the
+        // walls; a holder 8 mm in radius needs it 6 mm out of it, the depth
+        // and the clearance.
+        let text = "G90 G94\nG21\nM6 T5\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\nG1 Z-5.000 F90\nG1 X30.000 F300\nG0 Z5.000\nM5\nG28\nM30\n";
+        let segments = interpret(text).unwrap().segments;
+        let held = |tool: Tool, holder: Option<Holder>| {
+            let mut map = HeightMap::new(40.0, 20.0, CELL);
+            simulate_segments_held(&mut map, &segments, &HashMap::from([(5, tool)]), 10.0, holder)
+        };
+        let ring = Some(Holder { radius: 8.0, spindle: None });
+        // Both: the shank's sentence, and the holder's least.
+        let (problems, _, leasts) = held(small_bit(None, Some(3.0), 3.175), ring);
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(leasts.len(), 1);
+        assert!((leasts[0].least - 6.0).abs() < 1e-6, "{leasts:?}");
+        // The shank alone, with no holder known.
+        let (problems, _, leasts) = held(small_bit(None, Some(3.0), 3.175), None);
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(leasts, []);
+        // The holder alone, on a shank no wider than the bit.
+        let (problems, _, leasts) = held(small_bit(None, Some(3.0), 1.0), ring);
+        assert_eq!(problems, []);
+        assert!((leasts[0].least - 6.0).abs() < 1e-6, "{leasts:?}");
+    }
+
+    /// The test board's pocket, 5 mm deep, by its end mill made 13 mm long,
+    /// with a shank `shank` wide from 3 mm up, under a holder 20 mm wide
+    /// that grips 10 mm where `holder`.
+    fn held_pocket(shank: f64, holder: bool) -> Vec<SimProblem> {
+        use crate::project::{PassDirection, Pattern, Task};
+        let mut p = crate::build::tests::project();
+        p.steps[0].region_ids = vec![0];
+        p.steps[0].task = Task::Pocket {
+            depth: 5.0,
+            start_depth: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
+        };
+        let mill = &mut p.tools[0];
+        (mill.flute_length, mill.shoulder_length, mill.shank_diameter, mill.length) = (None, Some(3.0), shank, Some(13.0));
+        if holder {
+            p.machine.holder_diameter = Some(20.0);
+            p.machine.min_grip = Some(10.0);
+        }
+        crate::build::preview(&p, "j", crate::build::Part::Pocket).unwrap().problems
+    }
+
+    #[test]
+    fn a_built_file_says_the_shank_and_the_stick_out_apart() {
+        let bit = "Ø3.175×22 1F Downcut";
+        let shank = "the shank, 6 mm wide from 3 mm above the tip, meets material";
+        let short = format!("\"{bit}\" must stick out 6 mm to keep the holder off the stock, but it is 13 mm long and the holder grips at least 10 mm.");
+        let said = |problems: &[SimProblem]| problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>();
+        // Both, each once, each at a line of the file.
+        let both = held_pocket(6.0, true);
+        assert_eq!(said(&both).iter().filter(|m| **m == shank).count(), 1, "{both:?}");
+        assert_eq!(said(&both).iter().filter(|m| **m == short).count(), 1, "{both:?}");
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both.iter().all(|p| p.line > 0));
+        // The shank alone, with no holder known.
+        assert_eq!(said(&held_pocket(6.0, false)), [shank]);
+        // The stick-out alone, on a shank as wide as the bit.
+        assert_eq!(said(&held_pocket(3.175, true)), [short]);
+    }
+
+    #[test]
+    fn a_run_ahead_cuts_as_the_simulation_does_and_says_nothing() {
+        let text = "G90 G94\nG21\nM6 T5\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\nG1 Z-5.000 F90\nG1 X30.000 F300\nG0 Z5.000\nM5\nG28\nM30\n";
+        let segments = interpret(text).unwrap().segments;
+        let tools = HashMap::from([(5, small_bit(None, Some(3.0), 3.175))]);
+        let (mut ahead, mut simulated) = (HeightMap::new(40.0, 20.0, CELL), HeightMap::new(40.0, 20.0, CELL));
+        cut_ahead(&mut ahead, &segments, &tools, 10.0);
+        let (problems, _) = simulate_segments_timed(&mut simulated, &segments, &tools, 10.0);
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        assert_eq!(ahead, simulated);
+        // Its run looks for no shank.
+        let mut map = HeightMap::new(40.0, 20.0, CELL);
+        assert_eq!(run_segments(&mut map, &segments, &tools, 10.0, None, false).0, []);
+    }
+
+    #[test]
+    fn a_shank_said_once_leaves_room_for_what_comes_later() {
+        // A hundred passes along a slot 5 mm deep, each meeting material,
+        // then a rapid move through the stock.
+        let mut body = String::from("G1 Z-5.000 F90\n");
+        for k in 0..100 {
+            body += if k % 2 == 0 { "G1 X30.000 F300\n" } else { "G1 X10.000 F300\n" };
+        }
+        body += "G0 X20.000 Y15.000\n";
+        let problems = run_small(small_bit(None, Some(3.0), 3.175), &body);
+        assert_eq!(
+            problems,
+            [
+                SimProblem { line: 8, message: SHANK.into() },
+                SimProblem { line: 109, message: "a rapid move goes through the stock".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shank_in_a_hollow_cleared_wide_enough_meets_nothing() {
+        // A hollow 4.5 mm deep and 10 mm wide, cleared before: the 1 mm bit
+        // goes on to 5 mm in its middle, the shank 2.5 mm above the hollow's floor.
+        let hollow = |half: f64| {
+            let mut map = HeightMap::new(40.0, 20.0, CELL);
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let [x, y] = map.centre(ix, iy);
+                    if (5.0..=35.0).contains(&x) && (y - 10.0).abs() <= half {
+                        map.z[iy * map.nx + ix] = -4.5;
+                    }
+                }
+            }
+            map
+        };
+        let body = "G1 Z-5.000 F90\nG1 X30.000 F300\n";
+        let problems = run_onto(&mut hollow(5.0), shanked(), body);
+        assert_eq!(shank_lines(&problems), [] as [u32; 0], "{problems:?}");
+        // Cleared 2 mm wide, narrower than the shank: its walls are met.
+        let problems = run_onto(&mut hollow(1.0), shanked(), body);
+        assert_eq!(shank_lines(&problems), [8], "{problems:?}");
+    }
+
+    #[test]
+    fn a_shank_above_the_material_meets_nothing() {
+        // 2.5 mm deep: the shank stays half a millimetre above the surface.
+        assert_eq!(run_small(shanked(), "G1 Z-2.500 F90\nG1 X30.000 F300\n"), []);
+        // In steps of 1 mm to 3: the shank's underside comes down to the surface, no lower.
+        let problems = run_small(
+            small_bit(None, Some(3.0), 3.175),
+            "G1 Z-1.000 F90\nG1 X30.000 F300\nG1 Z-2.000 F90\nG1 X10.000 F300\nG1 Z-3.000 F90\nG1 X30.000 F300\n",
+        );
+        assert_eq!(problems, []);
+    }
+
+    #[test]
+    fn a_tool_with_no_shoulder_given_has_its_shank_from_where_its_flutes_end() {
+        let problems = run_small(small_bit(Some(2.5), None, 3.175), "G1 Z-2.800 F90\nG1 X30.000 F300\n");
+        let said = "the shank, 3.175 mm wide from 2.5 mm above the tip, meets material";
+        assert!(problems.contains(&SimProblem { line: 8, message: said.into() }), "{problems:?}");
+        // Nor flutes nor shoulder known: no shank is checked.
+        let problems = run_small(small_bit(None, None, 3.175), "G1 Z-5.000 F90\nG1 X30.000 F300\n");
+        assert_eq!(problems, []);
+    }
+
+    #[test]
+    fn a_shank_no_wider_than_the_bit_is_never_reported() {
+        for shank in [1.0, 0.8, 1.0 + 1e-10] {
+            let problems = run_small(small_bit(None, Some(3.0), shank), "G1 Z-5.000 F90\nG1 X30.000 F300\n");
+            assert_eq!(problems, [], "shank {shank}");
+        }
+    }
+
+    #[test]
+    fn a_plunge_into_solid_deeper_than_the_shoulder_is_reported_once() {
+        let problems = run_small(small_bit(None, Some(3.0), 3.175), "G1 Z-5.000 F90\n");
+        assert_eq!(problems, [SimProblem { line: 8, message: SHANK.into() }]);
+        // To the shoulder and no deeper, nothing.
+        assert_eq!(run_small(small_bit(None, Some(3.0), 3.175), "G1 Z-3.000 F90\n"), []);
+    }
+
+    #[test]
+    fn a_ramp_is_judged_where_the_axis_passes_each_cell() {
+        // From the surface down to 5 mm over 20 mm: the shank goes below the
+        // surface over the last 8 mm of it.
+        let bit = || small_bit(None, Some(3.0), 3.175);
+        let problems = run_small(bit(), "G1 Z0.000 F90\nG1 X30.000 Z-5.000 F300\n");
+        assert_eq!(problems, [SimProblem { line: 9, message: SHANK.into() }]);
+        // Down to 2.5 mm only, nothing.
+        assert_eq!(run_small(bit(), "G1 Z0.000 F90\nG1 X30.000 Z-2.500 F300\n"), []);
+        // Down to 5 mm in a slot cleared wide to 3 mm on the ramp's first half
+        // and to 4.5 on its second: the shank stays above the floor.
+        let mut map = HeightMap::new(40.0, 20.0, CELL);
+        for iy in 0..map.ny {
+            for ix in 0..map.nx {
+                let [x, y] = map.centre(ix, iy);
+                if (y - 10.0).abs() <= 3.0 && (5.0..=35.0).contains(&x) {
+                    map.z[iy * map.nx + ix] = if x < 20.0 { -3.0 } else { -4.5 };
+                }
+            }
+        }
+        let problems = run_onto(&mut map, bit(), "G1 Z0.000 F90\nG1 X30.000 Z-5.000 F300\n");
+        assert_eq!(problems, [], "{problems:?}");
     }
 
     #[test]

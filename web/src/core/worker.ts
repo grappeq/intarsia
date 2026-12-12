@@ -6,6 +6,7 @@ import { createPace } from "./calls";
 import { rangeOf } from "../model/bodies";
 import { FACES_SET_ASIDE, partInRange, type Handed } from "../model/faces";
 import { createGiven } from "../model/given";
+import { giveBuildParts } from "../model/buildParts";
 import { giveMaps, snapshotsOf, type TimelineSnapshots } from "../model/maps";
 import type { CoreApi, CoreNote, CoreRequest, CoreResponse, GivenPart, ProgressStage } from "./protocol";
 import type { FoundShape } from "./types";
@@ -42,6 +43,11 @@ function asked(fingerprint: string, range: [number, number] | null, part?: Given
 
 /** The triangles a question that needs no faces is about: those of the part held or given, all of them or the ones `range` names. */
 const trianglesAsked = (fingerprint: string, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(fingerprint, part).triangles, range);
+
+/** The parts of the project that a build of its files needs, given to the core before the call that builds. */
+function giveParts(project: Parameters<CoreApi["previewPart"]>[0], given: Parameters<CoreApi["previewPart"]>[3]): void {
+  giveBuildParts(project, wasm as unknown as Parameters<typeof giveBuildParts>[1], given, (fingerprint, range, part) => trianglesAsked(fingerprint, range, part));
+}
 
 /**
  * A call of the core that this build of it may not have yet (slice 3.7): the core's own function by its name, or one that fails in
@@ -96,7 +102,8 @@ const api: CoreApi = {
   needsAttention: (tools) => JSON.parse(wasm.needsAttention(JSON.stringify(tools))),
   validateTool: (tool) => wasm.validateTool(JSON.stringify(tool)) ?? null,
   camNameProblem: (tool) => wasm.camNameProblem(JSON.stringify(tool)) ?? null,
-  previewPart: (project, stepId, part) => {
+  previewPart: (project, stepId, part, given) => {
+    giveParts(project, given);
     const preview = wasm.previewPart(JSON.stringify(project), stepId, part);
     try {
       return { ...JSON.parse(preview.info), heights: preview.heights, path: preview.path };
@@ -116,6 +123,7 @@ const api: CoreApi = {
   },
   stockTimeline: (project, given) => {
     const text = JSON.stringify(project);
+    giveParts(project, given);
     // The maps of the parts the core lacks, first. A core older than the check has none to keep, and checks nothing.
     const core = wasm as unknown as Record<string, unknown>;
     const [lacking, make] = [core.modelMapsLacking, core.modelMap] as ((...args: unknown[]) => unknown)[];
@@ -143,8 +151,16 @@ const api: CoreApi = {
     const lacking = (wasm as unknown as Record<string, unknown>).modelMapsLacking;
     return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project)) as string) : [];
   },
-  exportSteps: (project, stepIds) => JSON.parse(wasm.exportSteps(JSON.stringify(project), JSON.stringify(stepIds))),
-  checkFit: (project, stepId) => {
+  buildPartsLacking: (project, stepId) => {
+    const lacking = (wasm as unknown as Record<string, unknown>).buildPartsLacking;
+    return typeof lacking === "function" ? JSON.parse(lacking(JSON.stringify(project), stepId) as string) : [];
+  },
+  exportSteps: (project, stepIds, given) => {
+    giveParts(project, given);
+    return JSON.parse(wasm.exportSteps(JSON.stringify(project), JSON.stringify(stepIds)));
+  },
+  checkFit: (project, stepId, given) => {
+    giveParts(project, given);
     const check = wasm.checkFit(JSON.stringify(project), stepId);
     try {
       return { ...JSON.parse(check.info), gap: check.gap, plugUnder: check.plugUnder, face: check.face, base: check.base };

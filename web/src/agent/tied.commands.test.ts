@@ -25,7 +25,7 @@ vi.mock("../core/client", () => ({
     cancel: () => undefined,
     call: (method: string, _project: unknown, stepId: string) => {
       // The maps of the parts: the core lacks none, so that the stock is asked for at once.
-      if (method === "modelMapsLacking") return Promise.resolve([]);
+      if (method === "modelMapsLacking" || method === "buildPartsLacking") return Promise.resolve([]);
       if (method !== "stepCuts") return Promise.reject(new Error("no core in a test"));
       // A step generated before: the pocket is cut deeper now than then, the way through as it was.
       if (stepId === "changed")
@@ -221,10 +221,10 @@ describe("an agent changing a tied step", () => {
     for (const margin of [-1, 1000.5, NaN, "6"]) {
       expect((await run(host, "step_update", { id: "p", task: { fromModel: { margin } } })).refused).toBe("task.fromModel.margin must be a number from 0 to 1000.");
     }
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave, margin, depths and widths.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave, margin, depths and widths.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { openEdges: "inside" } } })).refused).toBe("task.fromModel.openEdges is not a setting: it has leave, margin, depths, widths and toModel.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: { built: {} } } })).refused).toBe("task.fromModel.built is not a setting: it has leave, margin, depths, widths and toModel.");
     expect((await run(host, "step_update", { id: "p", shapeIds: [11, 0] })).refused).toBe("The part's shapes and drawn shapes: not in one operation.");
-    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin, depths, widths }, or null.");
+    expect((await run(host, "step_update", { id: "p", task: { fromModel: "yes" } })).refused).toBe("task.fromModel must be an object, { leave, margin, depths, widths, toModel }, or null.");
   });
 
   it("is refused an untie while it is on a model's shapes, and ties a step on drawn shapes to the model only on a model's shapes", async () => {

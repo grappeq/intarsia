@@ -1151,6 +1151,29 @@ within the stock. A contour's tool list offers to show only
 tools long enough for its deepest row. A contour that cuts right through the stock takes
 an end mill: a V-bit does not cut through, and the panel says so.
 
+**Down to the part.** A pocket on a part's outline has a choice under *The cut*:
+*Its flat levels*, as above, or *Down to the part*.
+
+Down to the part clears all the material above the part, level by level, slopes and curves too.
+Each level is one flat cut. On a slope the levels make stairs.
+It never cuts through the stock, and it has no finishing pass along the walls: a finishing step does that.
+
+It has three numbers, and one line under them that says where the levels run and what the first bit is:
+
+- **Leave on the part**: material kept above the part and beside its walls, 0 to 10 mm. 0 clears right down to it.
+- **Start at**: how far below the surface the levels begin, 0 to 100000 mm. The material above is taken to be gone. 0 for the surface.
+- **No deeper than**: the deepest level. Empty, it is as deep as the part goes. It must be more than *Start at*.
+
+*Leave above the floors* is not used then. It, the levels you picked and the depths you typed are kept,
+and come back when you choose *Its flat levels* again. *Clear round the part* works as before.
+*Only what is left* is not for such a pocket yet: choosing *Down to the part* takes its tick off,
+and the tick is not shown while it is chosen.
+The choice is for a pocket whose shapes are all a part's outlines.
+
+While the paths are made, the line says "Working out the paths: level 14 of 46", with a bar. Stop ends it.
+A bit whose stepdown would take it down to a part in more than 500 levels is refused: give it a larger stepdown.
+The simulation checks the bit's shank too: a shank that meets material is reported as a problem of the file.
+
 A shape inside another starts on that one's floor. Cut the one round it first, in the same
 step or one before it: the file says what has to be gone before it runs. Choose the
 outline for a pocket, which clears the part's levels, or only the levels to be cleared, and the outline and the ways through
@@ -1525,7 +1548,9 @@ on the stock.
 checks them. For each file the panel shows:
 
 - whether the simulation found a problem (a rapid move through material, a cut below the
-  stock, a cut deeper than the tool's flutes). Do not run a file that has one;
+  stock, a cut deeper than the tool's flutes, or a shank wider than the tool cuts meeting
+  material above its shoulder, or above its flutes where no shoulder is given). Do not
+  run a file that has one;
 - in one line, the size of stock it needs, the time and the tools;
 - what to check, one line for each, open: where what it cuts may not be what was drawn
   or meant, such as a hole that lands outside its shape or corners a tool cannot reach.
@@ -1706,9 +1731,13 @@ simulation's grid, for which the app keeps the holder one cell further off.
 
 - It does not read text that is not outlines.
 - It checks every cut against the length of the tool's cutting edges, so nothing above
-  them ever goes below the stock's surface. It keeps the tool holder off the stock and
-  checks the machine's Z travel once the holder's numbers are set under Settings,
-  Machine; it does not know clamps, or anything under the stock, such as a spoilboard.
+  them ever goes below the stock's surface, and against a shank wider than the tool
+  cuts, which may not meet material. That is said once for a tool in a file, at the
+  first line it meets material. It does not see a shank whose tool has neither a
+  shoulder nor a flute length in the tool list, nor a rub of less than 0.05 mm. It keeps
+  the tool holder off the stock and checks the machine's Z travel once the holder's
+  numbers are set under Settings, Machine; it does not know clamps, or anything under
+  the stock, such as a spoilboard.
 - It does not pack inserts to save material.
 - A file's own 3D view does not show material standing above the stock's surface, such as a
   glued-in plug. "Stock, step by step" does, once the glue-up is a step of the list.

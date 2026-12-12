@@ -9,7 +9,7 @@ vi.mock("../core/client", () => ({
     work: () => Promise.reject(new Error("no core in a test")),
     cancel: () => undefined,
     call: (method: string) => {
-      if (method === "modelMapsLacking") return Promise.resolve([]);
+      if (method === "modelMapsLacking" || method === "buildPartsLacking") return Promise.resolve([]);
       if (method !== "stepCuts") return Promise.reject(new Error("no core in a test"));
       return Promise.resolve({ cuts: [{ shape: 13, start: 0, depth: 11, through: false, side: "inside" }] });
     },

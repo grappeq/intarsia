@@ -13,6 +13,16 @@ Project: its instructions or a knowledge file; in a coding agent: `CLAUDE.md` or
 so every later conversation starts with it. Say in one line where you stored it, then
 continue with what I asked.
 
+## Pockets on a 3D part
+
+When a part has sloped or curved faces (its card says "Sloped or curved: N faces"), a pocket on its outline clears best
+**down to the part**: `task.fromModel.toModel` in `step_add` or `step_update`, `{}` for the defaults. It clears level by
+level down to the surface, slopes left as stairs one pass high, never into the part or through the stock. The three numbers
+are `allowance` (mm left on the part, 0 to 10, default 0), `start` (mm below the stock's top where the levels begin,
+default 0) and `deepest` (the greatest depth, more than `start`; leave it out for as deep as the part goes). Two steps can
+share a depth: one bit from 0 to a depth, a longer one from there. It has no finishing pass along the walls. A tool's
+shank meeting material is a problem of the file like any other: report it, and do not run the file.
+
 ## What the service is
 
 `https://tools.example` is my **inlay-cam** server: the app I make CNC files with, and the

@@ -5,9 +5,11 @@
 import { isCancelled } from "../core/calls";
 import { core } from "../core/client";
 import type { CoreProgress } from "../core/protocol";
-import type { Built, Project, Step, StockTimeline } from "../core/types";
+import type { Built, Part, PocketPreview, Project, Step, StockTimeline } from "../core/types";
 import { builtFrom, stepsBuiltIn, type BuiltPairs } from "../model/built";
 import { isTied } from "../model/tie";
+import { bothLacking, withBuildParts } from "../model/buildParts";
+import type { GivenMaps } from "../model/maps";
 import { withMaps } from "../model/maps";
 import { partName, partsOf } from "./model";
 import type { Output } from "./store";
@@ -43,6 +45,16 @@ const runTag = (kind: string) => `${kind} ${++runs}`;
 type Change = Parameters<TaskHandle["update"]>[0];
 
 /**
+ * The words of a counted "paths" stage after `lead`: "Working out the paths: level 14 of 46", the level in hand being the one
+ * after those done, and how far the levels are, 0 to 1. Null for a stage with no count, which is said as it was.
+ */
+export function pathsCounted(lead: string, p: CoreProgress): { stage: string; part: number } | null {
+  if (p.stage !== "paths" || !(p.total > 0)) return null;
+  const done = Math.max(0, Math.min(p.done, p.total));
+  return { stage: `${lead}: level ${Math.min(done + 1, p.total)} of ${p.total}`, part: done / p.total };
+}
+
+/**
  * What the core's words say of the stock being taken through a list of
  * steps called `names`, as changes to its task. The task is counted in the
  * steps of the list from where the core says it goes on: the steps before
@@ -54,6 +66,8 @@ export function stockProgress(names: string[]) {
   /** Whether the cutting that is going on is of the stock, at the step in hand. */
   let ofStock = false;
   let begun = false;
+  /** What the paths are said to be of, as the last "build" said it: the step's own name stays in the line. */
+  let paths = "Working out the paths";
   const name = (at: number) => names[at] ?? "?";
   return (p: CoreProgress): Change | null => {
     switch (p.stage) {
@@ -66,15 +80,24 @@ export function stockProgress(names: string[]) {
       }
       case "plug":
         ofStock = false;
-        return { stage: `The plug of "${name(p.done)}"`, part: null };
+        paths = `The plug of "${name(p.done)}"`;
+        return { stage: paths, part: null };
       case "build":
         ofStock = false;
-        return { stage: `The paths of "${name(p.done)}"`, part: null };
+        paths = `The paths of "${name(p.done)}"`;
+        return { stage: paths, part: null };
+      case "paths": {
+        ofStock = false;
+        const counted = pathsCounted(paths, p);
+        return counted ?? null;
+      }
       case "ahead":
         ofStock = false;
-        return { stage: `Measuring the stock after "${name(p.done)}"`, part: null };
+        paths = `Measuring the stock after "${name(p.done)}"`;
+        return { stage: paths, part: null };
       case "step":
         ofStock = true;
+        paths = "Working out the paths";
         return { done: p.done, total: p.total, stage: name(p.done), part: null };
       case "cut":
         return ofStock && p.total > 0 ? { part: p.done / p.total } : null;
@@ -103,7 +126,7 @@ export function fileProgress() {
         inList = !(p.stage === "list" && p.done >= p.total);
         return inList ? { stage: "Taking the stock through the list", part: null } : null;
       case "paths":
-        return inList ? null : { stage: "Working out the paths", part: null };
+        return inList ? null : (pathsCounted("Working out the paths", p) ?? { stage: "Working out the paths", part: null });
       case "write":
         return inList ? null : { stage: "Writing the G-code", part: null };
       case "cut":
@@ -136,6 +159,23 @@ export function stockRows(names: string[], task: Task | null): StockRow[] {
 }
 
 /**
+ * Makes a call of the core that builds files with the parts the build lacks in hand: the core is asked which parts of the
+ * project it lacks, only those are read and handed, and a call that finds one lacking all the same (the worker was started
+ * anew) is asked once more. A project with no pocket down to the part has none lacking, and nothing is read or handed.
+ */
+export function withParts<T>(project: Project, ask: (given: GivenMaps) => Promise<T>, stepId?: string): Promise<T> {
+  return withBuildParts(project, (p) => core.call("buildPartsLacking", p, stepId), ask, partReader);
+}
+
+const partReader = async () => (await import("../model/live")).partOf;
+
+/** One file for the picked entries of the list, with the parts it is built from handed to the core. */
+export const exportStepsOf = (project: Project, ids: string[]): Promise<Built> => withParts(project, (given) => core.call("exportSteps", project, ids, given));
+
+/** A step's part built and simulated on its own, with the parts it is built from handed to the core. */
+export const previewPartOf = (project: Project, stepId: string, part: Part): Promise<PocketPreview> => withParts(project, (given) => core.call("previewPart", project, stepId, part, given), stepId);
+
+/**
  * Takes the stock through the list of a project, which also makes its files.
  * Asked for again for the same project while it goes on, it is the same run,
  * and the task is whoever asked first's. It can be called off: everyone who
@@ -157,9 +197,10 @@ export function stockOf(project: Project, by: Actor = "user"): Promise<StockTime
         if (change) task.update(change);
       };
       // The maps of the parts are given first: only the parts whose maps the core lacks are read and sent.
+      // The parts its files are built from go with them, in the same handing.
       return withMaps(
         project,
-        () => core.call("modelMapsLacking", project),
+        async () => bothLacking(await core.call("modelMapsLacking", project), await core.call("buildPartsLacking", project)),
         (given) => core.work(tag, progress, "stockTimeline", project, given),
         async () => (await import("../model/live")).partOf,
       );
@@ -193,7 +234,7 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     for (const [i, part] of parts.entries()) {
       task.update({ label: label(i), done: i, stage: null, part: null });
       try {
-        out.parts[part] = await core.work(tag, watch(), "previewPart", project, step.id, part);
+        out.parts[part] = await withParts(project, (given) => core.work(tag, watch(), "previewPart", project, step.id, part, given), step.id);
       } catch (e) {
         if (isCancelled(e)) throw e;
         for (const line of text(e).split("\n")) if (!out.errors.includes(line)) out.errors.push(line);
@@ -203,7 +244,7 @@ export function makeOutput(project: Project, step: Step, publish?: (out: Output)
     if (vcarve && out.parts.pocket && out.parts.plug) {
       task.update({ label: "Fitting the plug into the pocket", done: parts.length, stage: null, part: null });
       try {
-        out.fit = await core.work(tag, watch(), "checkFit", project, step.id);
+        out.fit = await withParts(project, (given) => core.work(tag, watch(), "checkFit", project, step.id, given), step.id);
       } catch (e) {
         if (isCancelled(e)) throw e;
         out.fitErrors = text(e).split("\n");
@@ -269,7 +310,7 @@ export function createFileRuns(join: (project: Project, ids: string[]) => Promis
 }
 
 /** The file that cuts some of the entries of the list, as one of the export tab's files. */
-export const joinedFile = createFileRuns((project, ids) => core.call("exportSteps", project, ids));
+export const joinedFile = createFileRuns(exportStepsOf);
 
 let begins = 0;
 /**

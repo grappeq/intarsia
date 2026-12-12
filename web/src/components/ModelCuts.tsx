@@ -3,7 +3,7 @@
 // the floors, and how far round the part a Pocket on its outline clears. In place of
 // the depth and start fields of a step cut to its own numbers.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step } from "../core/types";
 import { cutTable, cutsHeading, hotRowSelector, isHot, scrollToSee, ownWords, sayingsByShape, type CutsAnswer, type RowEnd, type RowWidth } from "../model/cuts";
@@ -13,9 +13,10 @@ import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "..
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
+import { clearsOf, firstBit, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, targetOf, withShapeTakenOut, type Target } from "../model/levels";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, rowHeld, tableRows, withShapesAdded, type FocusAfter } from "../model/alike";
-import { fmt } from "../state/model";
+import { fmt, resolveTool } from "../state/model";
 import { message, useApp, useDispatch } from "../state/store";
 import { FIELD } from "./fieldLabels";
 import { HelpTip } from "./HelpTip";
@@ -116,6 +117,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   }, [hovered]);
   const tie = tieOf(step);
   const design = project.design;
+  const clearsName = useId();
   // What a step can add of shapes alike: asked again only when what it depends on changes.
   const offers = useMemo(() => alikeOffers(step, design), [step.regionIds, step.task.type, tie !== undefined, design]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where the focus goes once the button it was on is gone: a row's X, of a shape or a level, or the heading.
@@ -159,6 +161,18 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const open = takesMargin(step, design);
   // A row pointed at marks its shape, or its level, in the drawing and the 3D view.
   const point = (target: Target | null) => dispatch({ type: "hoverTarget", target });
+  // A pocket on a part's outline clears its flat levels or down to the part; one with `toModel` on shapes it cannot hold is said so.
+  const pocket = step.task.type === "pocket";
+  const offersPart = offersDownToPart(step, design);
+  const toModel = toModelOf(step);
+  const down = clearsOf(step) === "part" && offersPart;
+  const badPart = toModel !== undefined && !offersPart;
+  const setClears = (clears: "levels" | "part") => dispatch({ type: "updateStep", id: step.id, update: (j) => withClears(j, clears) });
+  const setNumber = (key: ToModelKey, v: number | undefined) => dispatch({ type: "updateStep", id: step.id, update: (j) => withToModelNumber(j, key, v) });
+  const bit = firstBit(step, step.task.type === "pocket" ? resolveTool(step.task.clearingToolIds[0] ?? null, tools, project) : undefined, project.base.material);
+  const outlineCuts = known.answer && "cuts" in known.answer ? known.answer.cuts.filter((cut) => step.regionIds.includes(cut.shape)) : null;
+  const levels = down ? levelsLine(outlineCuts, bit) : null;
+  const problem = down ? toModelProblem(toModel) : null;
   // A depth typed for a shape, or taken out: the part's own typed again is none.
   const typeDepth = (shape: number, depth: number | undefined, own: number | null) =>
     dispatch({ type: "updateStep", id: step.id, update: (j) => withDepth(j, shape, depth, own) });
@@ -196,6 +210,54 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
         {cutsHeading(step.task.type, parts)}
         <HelpTip topic="fromModel" />
       </p>
+      {pocket && (offersPart || badPart) && (
+        <div className="field">
+          <div className="row">
+          <div className="row" role="radiogroup" aria-label="How the pocket clears">
+            <label className="check">
+              <input type="radio" name={clearsName} checked={!down} onChange={() => setClears("levels")} disabled={badPart} />
+              Its flat levels
+            </label>
+            <label className="check">
+              <input type="radio" name={clearsName} checked={down} onChange={() => setClears("part")} disabled={badPart} />
+              Down to the part
+            </label>
+          </div>
+          <HelpTip topic="toModelChoice" />
+          </div>
+        </div>
+      )}
+      {badPart && (
+        <p className="hint warn">
+          Down to the part is for a part's outline only.{" "}
+          <button type="button" className="link" onClick={() => setClears("levels")}>
+            Take it away
+          </button>
+        </p>
+      )}
+      {down && (
+        <>
+          <div className="row">
+            <NumberField {...FIELD.toModelLeave} unit="mm" min={0} max={MOST_ALLOWANCE} value={toModel?.allowance ?? 0} onChange={(v) => v !== undefined && setNumber("allowance", v)} />
+            <NumberField {...FIELD.toModelStart} unit="mm" min={0} max={MOST_START} value={toModel?.start ?? 0} onChange={(v) => v !== undefined && setNumber("start", v)} />
+          </div>
+          <div className="row">
+            <NumberField
+              {...FIELD.toModelDeepest}
+              unit="mm"
+              optional
+              placeholder="the part"
+              min={leastDeepest(toModel)}
+              max={MOST_DEEPEST}
+              value={toModel?.deepest}
+              hint={problem ?? undefined}
+              onChange={(v) => setNumber("deepest", v)}
+            />
+            <span />
+          </div>
+          {levels && <p className="hint">{levels}</p>}
+        </>
+      )}
       {plain && step.task.type === "chamfer" && (
         <div className="row">
           <NumberField
@@ -212,7 +274,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           <span />
         </div>
       )}
-      {table.rows.length > 0 && (
+      {!down && table.rows.length > 0 && (
         <table
           className={`cut-table model-cuts${table.rows.some((row) => row.end?.from || row.width?.before) ? " with-from" : ""}${table.dim ? " dim" : ""}`}
           aria-busy={table.dim || undefined}
@@ -316,9 +378,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           </button>
         </p>
       )}
-      {(leaves || open) && (
+      {(down ? open : leaves || open) && (
         <div className="row">
-          {leaves && (
+          {leaves && !down && (
             <NumberField
               label="Leave above the floors"
               unit="mm"
@@ -340,10 +402,10 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
               onChange={(v) => v !== undefined && setTie({ margin: v })}
             />
           )}
-          {!(leaves && open) && <span />}
+          {!(leaves && !down && open) && <span />}
         </div>
       )}
-      {leaves && tie.leave ? (
+      {leaves && !down && tie.leave ? (
         <p className="hint" title="A cut to the part's own bottom, its outline or a way through it, is cut to that bottom: nothing is left above it.">
           {fmt(tie.leave)} mm on each floor · none on the outline or ways through
         </p>

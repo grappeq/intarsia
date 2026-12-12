@@ -18,6 +18,7 @@ use crate::against::{self, Compared, Found, Grid, Judged, Maps, ModelMap, Overla
 use crate::asked::Asked;
 use crate::analysis::PlugFrame;
 use crate::build::{self, Built, Part, Preview};
+use crate::parts::Parts;
 use crate::gcode::Segment;
 use crate::geom::boolean::union;
 use crate::geom::{Point, Region};
@@ -653,6 +654,21 @@ pub fn timeline(project: &Project) -> Result<Timeline, Vec<String>> {
 /// not said, and no step is done anew for the check: what the stock and the
 /// files are hangs on nothing of it.
 pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>) -> Result<Timeline, Vec<String>> {
+    timeline_given(project, cache, check, &Parts::none())
+}
+
+/// As [`timeline_with`], with the placed parts at hand, as
+/// [`build::build_given`] takes them: a pocket that clears down to the part
+/// is built from its part where that is among `parts`, and refused where it
+/// is not. What such a step's file and outcome are kept by says which of its
+/// parts were at hand, so that one made without a part is made again once the
+/// part is given; every other step is kept by what it was kept by.
+pub fn timeline_given(
+    project: &Project,
+    cache: &mut Cache,
+    check: Option<&Maps>,
+    parts: &Parts,
+) -> Result<Timeline, Vec<String>> {
     let design = project
         .design
         .as_ref()
@@ -722,6 +738,13 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         hash_of(0, &[&serde_json::to_string(&bare).unwrap_or_default()])
     };
     let texts: Vec<String> = project.steps.iter().map(text).collect();
+    // Of a pocket that clears down to the part, which of its parts are at
+    // hand; None for every other step.
+    let at_hand: Vec<Option<String>> = project
+        .steps
+        .iter()
+        .map(|step| crate::parts::at_hand_key(project, step, parts))
+        .collect();
     let mut keys: Vec<u64> = Vec::with_capacity(count);
     for (index, step) in project.steps.iter().enumerate() {
         let before = keys.last().copied().unwrap_or(base);
@@ -749,7 +772,10 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
                 .collect(),
             _ => String::new(),
         };
-        keys.push(hash_of(before, &[texts[index].as_str(), other.as_str()]));
+        keys.push(match &at_hand[index] {
+            Some(here) => hash_of(before, &[texts[index].as_str(), other.as_str(), here.as_str()]),
+            None => hash_of(before, &[texts[index].as_str(), other.as_str()]),
+        });
     }
 
     // Every inlay's plug or inserts, simulated on their own board: what a
@@ -848,6 +874,8 @@ pub fn timeline_with(project: &Project, cache: &mut Cache, check: Option<&Maps>)
         project,
         base,
         texts: &texts,
+        at_hand: &at_hand,
+        parts,
         keys: &keys,
         resume,
         stride,
@@ -1098,9 +1126,20 @@ pub fn export(
     step_ids: &[String],
     cache: &mut Cache,
 ) -> Result<Built, Vec<String>> {
+    export_given(project, step_ids, cache, &Parts::none())
+}
+
+/// As [`export`], with the placed parts at hand, as [`timeline_given`]
+/// takes them.
+pub fn export_given(
+    project: &Project,
+    step_ids: &[String],
+    cache: &mut Cache,
+    parts: &Parts,
+) -> Result<Built, Vec<String>> {
     // The files hang on nothing of the check: the list is taken as it is
     // kept, checked or not, and nothing is done anew for the check.
-    let timeline = timeline_with(project, cache, None)?;
+    let timeline = timeline_given(project, cache, None, parts)?;
     let (left_out, picked): (Vec<&StepRun>, Vec<&StepRun>) = timeline
         .steps
         .iter()
@@ -1191,6 +1230,11 @@ struct Pass<'a> {
     project: &'a Project,
     base: u64,
     texts: &'a [String],
+    /// Of each step, which of the parts it needs are at hand: see
+    /// [`crate::parts::at_hand_key`].
+    at_hand: &'a [Option<String>],
+    /// The placed parts at hand.
+    parts: &'a Parts,
     keys: &'a [u64],
     /// The first step that is done anew. The stock is the one after the
     /// step before it.
@@ -1596,6 +1640,8 @@ impl Pass<'_> {
         let rest = is_rest(&step.task);
         let key = if listed || hangs || rest {
             hash_of(self.keys[index], &["part"])
+        } else if let Some(here) = &self.at_hand[index] {
+            hash_of(self.base, &[self.texts[index].as_str(), "part", here.as_str()])
         } else {
             hash_of(self.base, &[self.texts[index].as_str(), "part"])
         };
@@ -1604,7 +1650,7 @@ impl Pass<'_> {
             if !self.cache.builds.contains_key(&key) {
                 progress::report(Stage::Build, index, self.project.steps.len());
                 let stock = &on.unwrap_or(&self.stock).map;
-                let built = build::build_on(self.project, &step.id, Part::Pocket, None, Some(stock));
+                let built = build::build_given(self.project, &step.id, Part::Pocket, None, Some(stock), self.parts);
                 self.cache.builds.insert(key, Rc::new(built));
             }
             return (self.cache.builds[&key].clone(), None);
@@ -1617,7 +1663,7 @@ impl Pass<'_> {
             .map(|top| (top.max(0.0) * 100.0).ceil() / 100.0);
         if !self.cache.builds.contains_key(&key) || (listed && index >= self.resume) {
             progress::report(Stage::Build, index, self.project.steps.len());
-            let built = build::build_with(self.project, &step.id, Part::Pocket, standing);
+            let built = build::build_given(self.project, &step.id, Part::Pocket, standing, None, self.parts);
             self.cache.builds.insert(key, Rc::new(built));
         }
         (self.cache.builds[&key].clone(), standing)
@@ -1686,7 +1732,7 @@ impl Pass<'_> {
             if let (true, true, Ok(built)) = (more, index >= self.resume, part.as_ref()) {
                 progress::report(Stage::Ahead, index, project.steps.len());
                 let copy = ahead.get_or_insert_with(|| self.stock.clone());
-                sim::simulate_segments(
+                sim::cut_ahead(
                     &mut copy.map,
                     &built.interpreted.segments,
                     &tools_of(built),
@@ -1897,6 +1943,13 @@ impl Pass<'_> {
 /// gets to it. Takes the stock through the list for it, going on from what
 /// `cache` holds. `None` for any other step.
 pub fn starts_above(project: &Project, step_id: &str, cache: &mut Cache) -> Option<f64> {
+    starts_above_given(project, step_id, cache, &Parts::none())
+}
+
+/// As [`starts_above`], with the placed parts at hand, as [`timeline_given`]
+/// takes them: a pocket down to the part above the facing cuts what it cuts
+/// only with its part.
+pub fn starts_above_given(project: &Project, step_id: &str, cache: &mut Cache, parts: &Parts) -> Option<f64> {
     let step = project.steps.iter().find(|s| s.id == step_id)?;
     if !matches!(
         step.task,
@@ -1907,7 +1960,7 @@ pub fn starts_above(project: &Project, step_id: &str, cache: &mut Cache) -> Opti
     ) {
         return None;
     }
-    let timeline = timeline_with(project, cache, None).ok()?;
+    let timeline = timeline_given(project, cache, None, parts).ok()?;
     timeline
         .steps
         .iter()
@@ -1922,11 +1975,22 @@ pub fn starts_above(project: &Project, step_id: &str, cache: &mut Cache) -> Opti
 /// file in the list: it is built by itself, which clears the whole of its
 /// shapes and says so. `None` for any other step.
 pub fn listed_part(project: &Project, step_id: &str, cache: &mut Cache) -> Option<Result<Built, Vec<String>>> {
+    listed_part_given(project, step_id, cache, &Parts::none())
+}
+
+/// As [`listed_part`], with the placed parts at hand, as [`timeline_given`]
+/// takes them.
+pub fn listed_part_given(
+    project: &Project,
+    step_id: &str,
+    cache: &mut Cache,
+    parts: &Parts,
+) -> Option<Result<Built, Vec<String>>> {
     let step = project.steps.iter().find(|s| s.id == step_id)?;
     if !is_rest(&step.task) {
         return None;
     }
-    let timeline = match timeline_with(project, cache, None) {
+    let timeline = match timeline_given(project, cache, None, parts) {
         Ok(timeline) => timeline,
         Err(reasons) => return Some(Err(reasons)),
     };
@@ -1937,7 +2001,7 @@ pub fn listed_part(project: &Project, step_id: &str, cache: &mut Cache) -> Optio
         .and_then(|went| went.part.clone());
     Some(match part {
         Some(part) => (*part).clone(),
-        None => build::build(project, step_id, Part::Pocket),
+        None => build::build_given(project, step_id, Part::Pocket, None, None, parts),
     })
 }
 
@@ -3313,6 +3377,44 @@ mod tests {
         assert!((z + 2.5).abs() < 0.02, "{z}");
     }
 
+    /// A pocket deeper than its end mill's shoulder, on a shank wider than
+    /// it cuts, has the shank meet its walls, and the list says so as a
+    /// problem of its file; no deeper than the shoulder, nothing. If this
+    /// fails, a file whose shank rubs the material is said to be without
+    /// problems.
+    #[test]
+    fn a_shank_wider_than_the_bit_below_the_surface_is_a_problem_of_the_file() {
+        let pocket = |depth: f64| {
+            let mut p = backer_project();
+            p.base.thickness = 10.0;
+            let mill = p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap();
+            mill.flute_length = None;
+            mill.shoulder_length = Some(3.0);
+            mill.shank_diameter = 6.0;
+            p.steps = vec![Step {
+                region_ids: vec![0],
+                ..step(
+                    "deep",
+                    Task::Pocket {
+                        start_depth: 0.0,
+                        depth,
+                        pattern: Pattern::Offset,
+                        direction: PassDirection::Longer,
+                        clearing_tool_ids: vec!["t-endmill".into()],
+                        rest: false,
+                    },
+                )
+            }];
+            timeline(&p).unwrap()
+        };
+        let said = "the shank, 6 mm wide from 3 mm above the tip, meets material";
+        let t = pocket(5.0);
+        assert!(t.steps[0].errors.is_empty(), "{:?}", t.steps[0].errors);
+        assert!(t.steps[0].problems.iter().any(|p| p.message == said && p.line > 0), "{:?}", t.steps[0].problems);
+        let t = pocket(2.5);
+        assert!(t.steps[0].problems.is_empty(), "{:?}", t.steps[0].problems);
+    }
+
     /// A contour right through the stock round the shapes `regions`.
     fn through(id: &str, regions: Vec<u32>, side: Side, tabs: bool) -> Step {
         Step {
@@ -4095,27 +4197,6 @@ mod tests {
         assert_eq!(cut_into_said(went).len(), 1, "{:?}", went.warnings);
     }
 
-    /// A block 40 by 30 by 10, sharp but for its top edge along y = 0,
-    /// bevelled 1.5 wide at 45° from end to end.
-    fn block_bevelled_along_one_side() -> Vec<Triangle> {
-        let q = |x: f64, y: f64, z: f64| [x, y, z];
-        let quad = |a, b, c, d| vec![[a, b, c], [a, c, d]];
-        let mut t: Vec<Triangle> = Vec::new();
-        t.extend(cap(&[[0.0, 1.5], [40.0, 1.5], [40.0, 30.0], [0.0, 30.0]], 10.0));
-        t.extend(quad(q(0.0, 0.0, 8.5), q(40.0, 0.0, 8.5), q(40.0, 1.5, 10.0), q(0.0, 1.5, 10.0)));
-        t.extend(quad(q(0.0, 0.0, 0.0), q(40.0, 0.0, 0.0), q(40.0, 0.0, 8.5), q(0.0, 0.0, 8.5)));
-        t.extend(quad(q(40.0, 30.0, 0.0), q(0.0, 30.0, 0.0), q(0.0, 30.0, 10.0), q(40.0, 30.0, 10.0)));
-        for (x, flip) in [(0.0, true), (40.0, false)] {
-            let mut ring = vec![q(x, 0.0, 0.0), q(x, 30.0, 0.0), q(x, 30.0, 10.0), q(x, 1.5, 10.0), q(x, 0.0, 8.5)];
-            if flip {
-                ring[1..].reverse();
-            }
-            t.extend((1..ring.len() - 1).map(|i| [ring[0], ring[i], ring[i + 1]]));
-        }
-        t.extend(crate::model::fixtures::cap_down(&[[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]], 0.0));
-        t
-    }
-
     /// A chamfer of a bevel along part of the block's rim, the lower side
     /// alone: the check against the part finds no cut into it, and the
     /// shape cut, judged by its band beside the stretch; before any step,
@@ -4136,7 +4217,7 @@ mod tests {
             p.validate().unwrap();
             p
         };
-        let bevelled = |p: &Project| maps_of(p, &[(1, block_bevelled_along_one_side())]);
+        let bevelled = |p: &Project| maps_of(p, &[(1, crate::model::fixtures::block_bevelled_along_one_side())]);
         let p = partial(1.5, &[]);
         let t = timeline_with(&p, &mut Cache::default(), Some(&bevelled(&p))).unwrap();
         let went = &t.steps[0];
