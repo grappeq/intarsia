@@ -262,10 +262,16 @@ describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
   });
 
   it("the kinds each step cuts are the core's table, not a copy of its rule", () => {
-    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole"] });
+    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain", "edge_partial"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole"] });
     // An area with a round hole is told from one without.
     expect(stepCutsShape("drill", { kind: "area", hole: { diameter: 3, end: "flat" } })).toBe(true);
     expect(stepCutsShape("drill", { kind: "area" })).toBe(false);
+    // A bevel along part of a rim is a chamfer's alone: a contour, which takes a bevel all the way round, does not take it.
+    const partial = { kind: "edge" as const, edge: { side: "outside" as const, width: 1.5, angle: 45, along: { from: 0, to: 1 } } };
+    expect(kindOf(partial)).toBe("edge_partial");
+    expect(stepCutsShape("chamfer", partial)).toBe(true);
+    expect(["contour", "pocket", "drill"].map((type) => stepCutsShape(type, partial))).toEqual([false, false, false]);
+    expect(stepCutsShape("contour", { kind: "edge", edge: { side: "outside", width: 1.5, angle: 45 } })).toBe(true);
     // A step that never takes its depths from a part, or a name the table has not as its own, cuts what it says.
     expect(stepCutsShape("facing", { kind: "edge" })).toBe(true);
     expect(stepCutsShape("toString", { kind: "edge" })).toBe(true);

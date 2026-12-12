@@ -87,13 +87,15 @@ describe("an agent putting a bevel along part of a rim into a step", () => {
     expect(host.now().project.steps[0].regionIds).toEqual([30, 17]);
   });
 
-  it("is let into or refused from a contour, a pocket and a drilling exactly as a whole bevel is", async () => {
-    // The page holds no rule of its own on it: the core's table of what each step cuts says (a drilling and a pocket take no edge).
-    for (const type of ["contour", "pocket", "drill"]) {
-      const [host, whole] = [app(), app()];
-      const [partial, all] = [await run(host, "step_add", { type, shapeIds: [30] }), await run(whole, "step_add", { type, shapeIds: [17] })];
-      expect(partial.refused === undefined, type).toBe(all.refused === undefined);
-      if (all.refused) expect(partial.refused).toBe((all.refused as string).replace("Shape 17", "Shape 30"));
+  it("is refused a contour, a pocket or a drilling on one, in the core's words, with nothing added, where a contour takes a bevel all the way round", async () => {
+    const host = app();
+    for (const [type, operation] of [["contour", "contour"], ["pocket", "pocket"], ["drill", "drilling"]]) {
+      expect((await run(host, "step_add", { type, shapeIds: [30] })).refused, type).toBe(`Shape 30 is a bevel or rounding along part of its rim, which a ${operation} with depths from the part does not cut.`);
     }
+    expect(host.now().project.steps).toEqual([]);
+    expect((await run(host, "step_add", { type: "contour", shapeIds: [17] })).refused).toBeUndefined();
+    const added = host.now().project.steps[0];
+    expect((await run(host, "step_update", { id: added.id, shapeIds: [17, 31] })).refused).toBe("Shape 31 is a bevel or rounding along part of its rim, which a contour with depths from the part does not cut.");
+    expect(host.now().project.steps[0].regionIds).toEqual([17]);
   });
 });

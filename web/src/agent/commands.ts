@@ -134,7 +134,7 @@ import { oneTrackWidthsOf, plainCutOf, withOneTrackBit, type OneTrackWidths } fr
 import { keysOf, levelsOf, levelWords, lostLevelsSaid, withLevels, wholePartOf } from "../model/levels";
 import { depthsHeld, depthsOf, depthsProblem, isShapeKey, MOST_PAST, notAShapeKey, toThousandths, withOwnDepthsDropped } from "../model/depths";
 import { MOST_WIDTH, stepWidth, widthsAfter, widthsHeld, widthsOf, widthsProblem } from "../model/widths";
-import { plainEdgeRefused } from "../model/tiedLook";
+import { partialEdgeRefused, plainEdgeRefused } from "../model/tiedLook";
 import type { ReadPart } from "../model/reader";
 import { UPS } from "../model/turn";
 import { isFolderPath } from "../state/folders";
@@ -3892,6 +3892,9 @@ function applyStepInput(step: Step, input: Input, state: AppState, added = false
   // A plain edge is a chamfer's alone: a contour, a pocket or a drilling tied to the model on one is refused, in the core's words.
   const plainRefused = isTied(out) ? plainEdgeRefused(out, state.project.design) : null;
   if (plainRefused) throw new CommandError("invalid_input", plainRefused);
+  // So is a bevel or rounding along part of a rim.
+  const partialRefused = isTied(out) ? partialEdgeRefused(out, state.project.design) : null;
+  if (partialRefused) throw new CommandError("invalid_input", partialRefused);
   // A V-bit does not cut right through, and a tied contour has no depth to give it.
   if (out.task.type === "contour") {
     const vbit = vbitProblem(out, state.project.design, typeof out.task.toolId === "string" ? resolveTool(out.task.toolId, state.tools, state.project) : undefined, state.project.base.thickness);

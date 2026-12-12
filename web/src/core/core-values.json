@@ -24,7 +24,8 @@
     "cuts": {
       "chamfer": [
         "edge",
-        "edge_plain"
+        "edge_plain",
+        "edge_partial"
       ],
       "contour": [
         "outline",
