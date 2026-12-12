@@ -1713,7 +1713,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
   if (tieOf(step)) {
     const what = inlay.type === "drill" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
     const toModel = inlay.type === "pocket" ? toModelOf(step) : undefined;
-    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest && !toModel ? REST_SUFFIX : ""}`;
   }
   switch (inlay.type) {
     case "vcarve":

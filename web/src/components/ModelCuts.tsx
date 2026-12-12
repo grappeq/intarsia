@@ -13,7 +13,7 @@ import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "..
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
-import { clearsOf, firstBit, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
+import { clearsOf, firstBit, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { chooseLevel, LEVEL_LOST, levelRows, levelSpan, levelWords, pointingAt, targetOf, withShapeTakenOut, type Target } from "../model/levels";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, rowHeld, tableRows, withShapesAdded, type FocusAfter } from "../model/alike";
 import { fmt, resolveTool } from "../state/model";
@@ -212,6 +212,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
       </p>
       {pocket && (offersPart || badPart) && (
         <div className="field">
+          <div className="row">
           <div className="row" role="radiogroup" aria-label="How the pocket clears">
             <label className="check">
               <input type="radio" name={clearsName} checked={!down} onChange={() => setClears("levels")} disabled={badPart} />
@@ -221,7 +222,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
               <input type="radio" name={clearsName} checked={down} onChange={() => setClears("part")} disabled={badPart} />
               Down to the part
             </label>
-            <HelpTip topic="toModelChoice" />
+          </div>
+          <HelpTip topic="toModelChoice" />
           </div>
         </div>
       )}
@@ -237,7 +239,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
         <>
           <div className="row">
             <NumberField {...FIELD.toModelLeave} unit="mm" min={0} max={MOST_ALLOWANCE} value={toModel?.allowance ?? 0} onChange={(v) => v !== undefined && setNumber("allowance", v)} />
-            <NumberField {...FIELD.toModelStart} unit="mm" min={0} value={toModel?.start ?? 0} onChange={(v) => v !== undefined && setNumber("start", v)} />
+            <NumberField {...FIELD.toModelStart} unit="mm" min={0} max={MOST_START} value={toModel?.start ?? 0} onChange={(v) => v !== undefined && setNumber("start", v)} />
           </div>
           <div className="row">
             <NumberField

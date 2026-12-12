@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../core/client", () => ({ core: { call: () => Promise.reject(new Error("no core in a test")) } }));
 import type { Design, DesignRegion, FromModel, Ring, ShapeCut, Step, Tool } from "../core/types";
 import { missingFor, newProject, newStep, stepSummary } from "../state/model";
-import { clearsOf, downToPartProblem, downToPartWords, firstBit, leastDeepest, levelsLine, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber } from "./downToPart";
+import { REST_NOT_YET, clearsOf, downToPartProblem, downToPartWords, firstBit, leastDeepest, levelsLine, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber } from "./downToPart";
 import { tieOf, withTie } from "./tie";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [
@@ -209,9 +209,36 @@ describe("the step's line in the list", () => {
     expect(downToPartWords({ allowance: 0.3 })).toBe("down to the part, 0.3 mm left");
     expect(stepSummary(on(), design())).toBe("Pocket, down to the part, 1 shape");
     expect(stepSummary(on({ toModel: { allowance: 0.3 } }), design())).toBe("Pocket, down to the part, 0.3 mm left, 1 shape");
-    expect(stepSummary({ ...on(), task: { ...on().task, rest: true } } as Step, design())).toBe("Pocket, down to the part, 1 shape · only what is left");
+    // Not worded as a pair that is fine: "only what is left" is not for it yet.
+    expect(stepSummary({ ...on(), task: { ...on().task, rest: true } } as Step, design())).toBe("Pocket, down to the part, 1 shape");
   });
   it("says depths from the part of a pocket that does not", () => {
     expect(stepSummary(pocket(), design())).toBe("Pocket, depths from the part, 1 shape");
+  });
+});
+
+describe("only what is left", () => {
+  const withRest = (step: Step): Step => ({ ...step, task: { ...step.task, rest: true } }) as Step;
+  it("is taken off in the edit that chooses down to the part, and not given back by going back", () => {
+    const step = withRest(pocket([1], { leave: 0.5 }));
+    const down = withClears(step, "part");
+    expect("rest" in down.task).toBe(false);
+    expect(toModelOf(down)).toEqual({});
+    expect("rest" in withClears(down, "levels").task).toBe(false);
+  });
+  it("makes a step not ready where both are set anyway, in the panel's words and the missing line's", () => {
+    const both = withRest(on());
+    expect(downToPartProblem(both, design())).toBe(REST_NOT_YET);
+    expect(missingFor(both, design())).toBe(REST_NOT_YET);
+    expect(downToPartProblem(withRest(pocket()), design())).toBeNull();
+  });
+});
+
+describe("the file's limits", () => {
+  it("hold Start at to 0 to 100000, and say it", () => {
+    const step = on();
+    expect(withToModelNumber(step, "start", 200000)).toBe(step);
+    expect(toModelOf(withToModelNumber(step, "start", 100000))).toEqual({ start: 100000 });
+    expect(toModelProblem({ start: 200000 })).toContain("0 to 100000");
   });
 });

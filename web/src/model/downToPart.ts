@@ -9,6 +9,11 @@ import { tieOf, withTie } from "./tie";
 export const MOST_ALLOWANCE = 10;
 /** The deepest "No deeper than" may be, mm: `ToModel.deepest`. */
 export const MOST_DEEPEST = 100000;
+/** The deepest "Start at" may be, mm: the file's limit, as for `deepest`. */
+export const MOST_START = 100000;
+
+/** What the core says of a pocket down to the part that also clears only what is left. */
+export const REST_NOT_YET = "Only what is left is not yet for a pocket down to the part: take the tick off.";
 
 /** The numbers of a pocket that clears down to the part. */
 export type ToModelKey = keyof ToModel;
@@ -39,7 +44,11 @@ export function offersDownToPart(step: Pick<Step, "task" | "regionIds">, design:
 export function withClears(step: Step, clears: Clears): Step {
   const tie = tieOf(step);
   if (!tie || step.task.type !== "pocket" || clearsOf(step) === clears) return step;
-  if (clears === "part") return withTie(step, { ...tie, toModel: {} });
+  // "Only what is left" is not for such a pocket yet: choosing it takes the tick off, in the same edit.
+  if (clears === "part") {
+    const { rest: _rest, ...task } = step.task as typeof step.task & { rest?: boolean };
+    return withTie({ ...step, task: task as Step["task"] }, { ...tie, toModel: {} });
+  }
   const { toModel: _gone, ...rest } = tie;
   return withTie(step, rest);
 }
@@ -65,7 +74,7 @@ export function withToModelNumber(step: Step, key: ToModelKey, value: number | u
 function inLimits(key: ToModelKey, value: number): boolean {
   if (!Number.isFinite(value)) return false;
   if (key === "allowance") return value >= 0 && value <= MOST_ALLOWANCE;
-  if (key === "start") return value >= 0;
+  if (key === "start") return value >= 0 && value <= MOST_START;
   return value > 0 && value <= MOST_DEEPEST;
 }
 
@@ -76,6 +85,7 @@ export const leastDeepest = (toModel: ToModel | undefined): number => (toModel?.
 
 /** What is wrong with the numbers, in a few words, or null: "No deeper than" not more than "Start at". */
 export function toModelProblem(toModel: ToModel | undefined): string | null {
+  if (toModel?.start !== undefined && toModel.start > MOST_START) return `Down to the part: "Start at" is from 0 to ${MOST_START} mm.`;
   if (toModel?.deepest === undefined) return null;
   return toModel.deepest > (toModel.start ?? 0) ? null : `Down to the part: "No deeper than" must be more than "Start at" (${fmt(toModel.start ?? 0)} mm).`;
 }
@@ -85,6 +95,7 @@ export function downToPartProblem(step: Step, design: Design | null | undefined)
   if (clearsOf(step) !== "part") return null;
   if (design && step.task.type === "pocket" && !offersDownToPart(step, design) && step.regionIds.length > 0)
     return "Down to the part is for a part's outline only: take it away, or take the other shapes out.";
+  if (step.task.type === "pocket" && step.task.rest === true) return REST_NOT_YET;
   return toModelProblem(toModelOf(step));
 }
 

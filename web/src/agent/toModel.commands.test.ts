@@ -44,7 +44,7 @@ function app(): Host & { now(): AppState } {
     height: 150,
     scale: 1,
     mirror: false,
-    regions: [{ id: 13, layer: 1, outer: square(20, 30, 100, 90), holes: [], feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: AREAS } }],
+    regions: [{ id: 13, layer: 1, outer: square(20, 30, 100, 90), holes: [], feature: { model: 1, key: "outline@0", kind: "outline", floor: 0, areas: AREAS } }, { id: 14, layer: 1, outer: square(40, 70, 45, 75), holes: [], feature: { model: 1, key: "area@hole", kind: "area", floor: 0, top: 12 } }],
     layers: [
       { id: 0, name: "Layer 1" },
       { id: 1, name: "bracket.step", locked: true, model: 1 },
@@ -87,8 +87,31 @@ describe("an agent and a pocket that clears down to the part", () => {
     expect(updated.refused).toBeUndefined();
     expect(tieOf(host.now().project.steps[0])?.margin).toBe(3);
     expect(kept(host)).toEqual(TO_MODEL);
-    await run(host, "step_update", { id: "down", name: "Down", task: { rest: true } });
+    await run(host, "step_update", { id: "down", name: "Down", task: { margin: 3 } });
     expect(kept(host)).toEqual(TO_MODEL);
+  });
+
+  it("refuses the pair of it and only what is left, either way, and a start past the file's limit", async () => {
+    const host = app();
+    const rest = await run(host, "step_update", { id: "down", task: { rest: true } });
+    expect(rest.refused).toContain("Only what is left is not yet for a pocket down to the part");
+    expect(host.now().project.steps[0].task).not.toHaveProperty("rest");
+    const plain = app();
+    await run(plain, "step_update", { id: "down", task: { fromModel: { toModel: null } } });
+    await run(plain, "step_update", { id: "down", task: { rest: true } });
+    const on = await run(plain, "step_update", { id: "down", task: { fromModel: { toModel: {} } } });
+    expect(on.refused).toContain("Only what is left is not yet");
+    const added = await run(app(), "step_add", { type: "pocket", shapeIds: [13], task: { clearingToolIds: ["m"], rest: true, fromModel: { toModel: {} } } });
+    expect(added.refused).toContain("Only what is left is not yet");
+    const far = await run(app(), "step_update", { id: "down", task: { fromModel: { toModel: { start: 200000 } } } });
+    expect(far.refused).toContain("0 to 100000");
+  });
+
+  it("refuses shapes that are no outlines for a step that has it", async () => {
+    const host = app();
+    const got = await run(host, "step_update", { id: "down", shapeIds: [13, 14] });
+    expect(got.refused).toContain("part's outline only");
+    expect(host.now().project.steps[0].regionIds).not.toContain(14);
   });
 
   it("sets it on a pocket added on the part's outline, and on one updated", async () => {
@@ -145,8 +168,8 @@ describe("an agent and a pocket that clears down to the part", () => {
     };
     await refused({ allowance: 11 }, "task.fromModel.toModel.allowance must be a number of mm from 0 to 10, or null.");
     await refused({ allowance: -1 }, "task.fromModel.toModel.allowance must be a number of mm from 0 to 10, or null.");
-    await refused({ start: "2" }, "task.fromModel.toModel.start must be a number of mm from 0, or null.");
-    await refused({ start: -1 }, "task.fromModel.toModel.start must be a number of mm from 0, or null.");
+    await refused({ start: "2" }, "task.fromModel.toModel.start must be a number of mm from 0 to 100000, or null.");
+    await refused({ start: -1 }, "task.fromModel.toModel.start must be a number of mm from 0 to 100000, or null.");
     await refused({ deepest: 0 }, "task.fromModel.toModel.deepest must be a number of mm, more than 0 and at most 100000, or null for as deep as the part goes.");
     await refused({ deepest: 1 }, 'Down to the part: "No deeper than" must be more than "Start at" (2 mm).');
     await refused({ start: 12 }, 'Down to the part: "No deeper than" must be more than "Start at" (12 mm).');

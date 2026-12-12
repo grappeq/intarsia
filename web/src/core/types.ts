@@ -526,7 +526,7 @@ export interface FromModel {
   /**
    * Of a Pocket on a part's outline: present, also as `{}`, where it clears down to the part, level by level, in place of its flat
    * levels alone; `leave`, `levels` and `depths` are kept and not used while it is there. Not for a Contour, a chamfer or a drilling.
-   * No file is made of such a pocket yet. Since version 19.
+   * Not with `rest` ("only what is left") yet. Since version 19.
    */
   toModel?: ToModel;
 }
@@ -535,7 +535,7 @@ export interface FromModel {
 export interface ToModel {
   /** Material left on the part, sideways and above, mm, 0 to 10. Absent: 0. */
   allowance?: number;
-  /** Where the levels begin: the material above it is taken to be gone. 0 or more. Absent: 0. */
+  /** Where the levels begin: the material above it is taken to be gone. 0 to 100000. Absent: 0. */
   start?: number;
   /** The greatest depth: no level lies below it, though the part does. More than `start`, at most 100000. Absent: as deep as the part goes. */
   deepest?: number;

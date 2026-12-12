@@ -1137,11 +1137,13 @@ It never cuts through the stock, and it has no finishing pass along the walls: a
 It has three numbers, and one line under them that says where the levels run and what the first bit is:
 
 - **Leave on the part**: material kept above the part and beside its walls, 0 to 10 mm. 0 clears right down to it.
-- **Start at**: how far below the surface the levels begin. The material above is taken to be gone. 0 for the surface.
+- **Start at**: how far below the surface the levels begin, 0 to 100000 mm. The material above is taken to be gone. 0 for the surface.
 - **No deeper than**: the deepest level. Empty, it is as deep as the part goes. It must be more than *Start at*.
 
 *Leave above the floors* is not used then. It, the levels you picked and the depths you typed are kept,
-and come back when you choose *Its flat levels* again. *Clear round the part* and *Only what is left* work as before.
+and come back when you choose *Its flat levels* again. *Clear round the part* works as before.
+*Only what is left* is not for such a pocket yet: choosing *Down to the part* takes its tick off,
+and the tick is not shown while it is chosen.
 The choice is for a pocket whose shapes are all a part's outlines.
 
 While the paths are made, the line says "Working out the paths: level 14 of 46", with a bar. Stop ends it.
