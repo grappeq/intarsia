@@ -304,7 +304,7 @@ with a real glue-up.
 - Safety checks now in place: rapids through stock, cuts below the board, cuts deeper
   than the flutes (which also keeps the shank out of the wood), spindle speed over the
   machine's limit, and a cut wider than the machine's X or Y travel (300 x 200 mm).
-- Not done: holder collisions and Z travel (tool stick-out is not known); the fit view
+- Not done then: holder collisions and Z travel (done since 2026-12-12, below); the fit view
   for flat inlays (M6); comparison with a real glued-up inlay.
 - Fixed on the way: the simulator missed the lowest point under a perfectly pointed bit
   on a sloped move, leaving corner ramps looking 0.2 mm shallow.
@@ -468,7 +468,7 @@ the machine.
   (0.05 to 0.2 mm, coarser for larger boards) are noise; a V-bit with a tip flat makes
   a plug with sharp corners ride high by about 0.1 mm until pressed, which the fit
   check reports; DXF blocks and binary DXF were not read then (they are since
-  2026-11-21, below); no arc fitting; no holder or Z-travel checks; inserts are not
+  2026-11-21, below); no arc fitting; no holder or Z-travel checks (made since 2026-12-12, below); inserts are not
   packed to save wood.
 - Still to do by the user: the air cut in `machine-tests`, and a first real cut.
 
@@ -3907,3 +3907,38 @@ Layers says what the card said.
   closed row's count. A part selected alone has its row brought into view within the list.
   The core's two sentences that sent the owner to the part's card name **Its file** in Edit.
   What is said of the parts is worked out again only when what it reads changes.
+
+### The holder and the Z travel (2026-12-12)
+
+Stage 8 of [3d-plan.md](3d-plan.md). A tool's stick-out is not kept: a bit is seated in the
+collet anew at every tool change, so the same bit is a different length out each time.
+What a file can say is the range each of its bits must stick out of the holder.
+
+- **Built.**
+  - The machine gains `travelZ` (130 mm, the Carvera Air's), `holderAboveBed`,
+    `holderDiameter`, `holderHeight`, `spindleDiameter` and `minGrip`, each over 0 and
+    under a limit the core gives the screens (`machine.holding` in `core-values.json`).
+    Optional ones are written only when set; a machine from before reads as it was.
+  - `stick_out.rs` and `sim/holder.rs`: once the holder's width or its height over the bed
+    is set, each file has for each bit a least (the holder and a wider spindle kept 1 mm off
+    the wood, as the simulation finds it over every move, rapids too; the tip able to reach
+    the lowest point with Z down) and a most (the tip able to be lifted to the highest point
+    with Z up; the bit's length less what the holder grips). It is a line among what to do
+    before a run, a comment in the header, and `stickOut` in the file's `Built`.
+  - Where no seating works: a file whose heights alone show it is refused; one the
+    simulation shows has a problem at the move that asks the most; a file of some steps of
+    the list warns.
+  - The page: Settings, Machine has the Z travel, the holder over the bed, the holder's size,
+    the spindle and the least grip, each optional one to be emptied again, none filled in by
+    "Fill in for". The line has a mark of its own among what to do before cutting. Agents are
+    given `stickOut` by `step_build`, `timeline_build` and `gcode_export`.
+- **Decided.**
+  - No real machine's holder is written into the app: the numbers are the owner's to measure.
+  - A holder is a cylinder, and so is a spindle wider than it. Clamps, and anything under
+    the stock, such as a spoilboard, are not known.
+  - The stock the holder is kept off is the stock as the simulation has it when each move
+    begins, so a file of the list is worked out on what the steps before left.
+- **Measured.** A full board, 773,442 moves, release build: 12.4 s without a holder, 14.2 s
+  with one (+15%), 14.4 s with a wider spindle. Later reruns were disturbed by other jobs.
+  A tool low beside untouched full-height stock is measured on every move, and was not
+  timed.
