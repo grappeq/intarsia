@@ -21,7 +21,7 @@ use std::sync::Arc;
 use api::{Api, Request, Response};
 
 const USAGE: &str = "\
-inlay-server: the inlay-cam app with one shared tool file
+inlay-server: the Intarsia app with one shared tool file
 
   --web <folder>    the built app (web/dist). Without it, only the API is served.
   --data <folder>   where tools.json and its backups are kept (default: data)
@@ -32,8 +32,9 @@ inlay-server: the inlay-cam app with one shared tool file
   --health          ask the server on --port of this machine whether it is up,
                     and exit with 0 if it is. For a container's health check.
 
-Each has an environment variable too: INLAY_WEB, INLAY_DATA, INLAY_HOST,
-INLAY_PORT, and INLAY_ANY_HOST=1.";
+Each has an environment variable too: INTARSIA_WEB, INTARSIA_DATA, INTARSIA_HOST,
+INTARSIA_PORT, and INTARSIA_ANY_HOST=1. The older INLAY_ names of these still work
+when the INTARSIA_ one is not set.";
 
 struct Settings {
     web: Option<PathBuf>,
@@ -44,22 +45,38 @@ struct Settings {
     health: bool,
 }
 
+/// The value of an environment variable: `INTARSIA_<name>`, else the older
+/// `INLAY_<name>`. An empty value counts as not set. Returns the name read too.
+fn read_env(get: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<(String, String)> {
+    ["INTARSIA_", "INLAY_"].iter().find_map(|prefix| {
+        let var = format!("{prefix}{name}");
+        get(&var).filter(|v| !v.is_empty()).map(|v| (var, v))
+    })
+}
+
 fn settings() -> Result<Settings, String> {
-    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    settings_from(&|name| std::env::var(name).ok(), std::env::args().skip(1))
+}
+
+fn settings_from(
+    get: &dyn Fn(&str) -> Option<String>,
+    args: impl Iterator<Item = String>,
+) -> Result<Settings, String> {
+    let env = |name: &str| read_env(get, name).map(|(_, v)| v);
     let mut out = Settings {
-        web: env("INLAY_WEB").map(PathBuf::from),
-        data: env("INLAY_DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from),
-        host: env("INLAY_HOST").unwrap_or_else(|| "127.0.0.1".into()),
-        port: match env("INLAY_PORT") {
-            Some(port) => port
+        web: env("WEB").map(PathBuf::from),
+        data: env("DATA").map_or_else(|| PathBuf::from("data"), PathBuf::from),
+        host: env("HOST").unwrap_or_else(|| "127.0.0.1".into()),
+        port: match read_env(get, "PORT") {
+            Some((var, port)) => port
                 .parse()
-                .map_err(|_| format!("INLAY_PORT: {port} is not a port"))?,
+                .map_err(|_| format!("{var}: {port} is not a port"))?,
             None => 8000,
         },
-        any_host: env("INLAY_ANY_HOST").is_some_and(|v| v == "1"),
+        any_host: env("ANY_HOST").is_some_and(|v| v == "1"),
         health: false,
     };
-    let mut args = std::env::args().skip(1);
+    let mut args = args;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -570,5 +587,106 @@ mod tests {
         assert_eq!(page(&dir, "/assets/none.wasm", Some("gzip")).status, 404);
         assert_eq!(page(&dir, "/assets", Some("gzip")).status, 404);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn from(vars: &[(&str, &str)], args: &[&str]) -> Result<Settings, String> {
+        let get = |name: &str| {
+            vars.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        };
+        settings_from(&get, args.iter().map(|a| a.to_string()))
+    }
+
+    /// The image sets its own folders, host and port under the old names, so that what a
+    /// container is given wins under either name. If this fails, a container started with
+    /// INLAY_DATA from before the rename serves an empty folder, or one given INTARSIA_PORT
+    /// listens on the image's port.
+    #[test]
+    fn what_a_container_is_given_wins_over_the_images_own_settings_under_either_name() {
+        let dockerfile = include_str!("../../../Dockerfile");
+        let line = dockerfile.lines().find(|l| l.starts_with("ENV ")).expect("the image sets its settings");
+        let image: Vec<(&str, &str)> = line[4..].split_whitespace().map(|pair| pair.split_once('=').unwrap()).collect();
+        assert!(image.iter().all(|(name, _)| name.starts_with("INLAY_")), "{line}");
+        assert_eq!(from(&image, &[]).unwrap().data, PathBuf::from("/data"));
+
+        let mut given = image.clone();
+        given.push(("INTARSIA_DATA", "/new"));
+        given.push(("INTARSIA_PORT", "9001"));
+        let s = from(&given, &[]).unwrap();
+        assert_eq!((s.data, s.port), (PathBuf::from("/new"), 9001));
+
+        // docker run -e INLAY_DATA=... replaces the image's value of that name.
+        let given: Vec<(&str, &str)> = image.iter().map(|&(name, value)| if name == "INLAY_DATA" { (name, "/old") } else { (name, value) }).collect();
+        assert_eq!(from(&given, &[]).unwrap().data, PathBuf::from("/old"));
+    }
+
+    #[test]
+    fn each_variable_is_read_by_its_new_name_its_old_name_and_the_new_wins() {
+        for (name, new_val, old_val) in [
+            ("WEB", "/new", "/old"),
+            ("DATA", "/new", "/old"),
+            ("HOST", "1.1.1.1", "2.2.2.2"),
+            ("PORT", "9001", "9002"),
+        ] {
+            let new = format!("INTARSIA_{name}");
+            let old = format!("INLAY_{name}");
+            let pick = |s: &Settings| match name {
+                "WEB" => format!("{:?}", s.web),
+                "DATA" => format!("{:?}", s.data),
+                "HOST" => s.host.clone(),
+                "PORT" => s.port.to_string(),
+                _ => unreachable!(),
+            };
+            let none = pick(&from(&[], &[]).unwrap());
+            let only_new = pick(&from(&[(&new, new_val)], &[]).unwrap());
+            let only_old = pick(&from(&[(&old, old_val)], &[]).unwrap());
+            let both = pick(&from(&[(&old, old_val), (&new, new_val)], &[]).unwrap());
+            assert_ne!(only_new, none, "{new} alone");
+            assert_eq!(
+                only_old,
+                pick(&from(&[(&new, old_val)], &[]).unwrap()),
+                "{old} alone"
+            );
+            assert_ne!(only_old, none, "{old} alone");
+            assert_eq!(both, only_new, "{new} wins over {old}");
+        }
+    }
+
+    #[test]
+    fn any_host_is_read_by_its_new_name_its_old_name_and_the_new_wins() {
+        let any = |vars: &[(&str, &str)]| from(vars, &[]).unwrap().any_host;
+        assert!(!any(&[]));
+        assert!(any(&[("INTARSIA_ANY_HOST", "1")]));
+        assert!(any(&[("INLAY_ANY_HOST", "1")]));
+        assert!(!any(&[("INTARSIA_ANY_HOST", "0"), ("INLAY_ANY_HOST", "1")]));
+        assert!(any(&[("INTARSIA_ANY_HOST", "1"), ("INLAY_ANY_HOST", "0")]));
+    }
+
+    #[test]
+    fn an_empty_new_variable_leaves_the_old_one_to_be_read() {
+        let s = from(&[("INTARSIA_PORT", ""), ("INLAY_PORT", "9005")], &[]).unwrap();
+        assert_eq!(s.port, 9005);
+    }
+
+    #[test]
+    fn a_bad_port_names_the_variable_that_was_read() {
+        let e = from(&[("INLAY_PORT", "x")], &[]).err().unwrap();
+        assert!(e.starts_with("INLAY_PORT: x"), "{e}");
+        let e = from(&[("INLAY_PORT", "x"), ("INTARSIA_PORT", "y")], &[])
+            .err()
+            .unwrap();
+        assert!(e.starts_with("INTARSIA_PORT: y"), "{e}");
+    }
+
+    #[test]
+    fn an_option_wins_over_the_environment() {
+        let s = from(&[("INTARSIA_PORT", "9001")], &["--port", "9003"]).unwrap();
+        assert_eq!(s.port, 9003);
+    }
+
+    #[test]
+    fn the_usage_names_the_new_variables() {
+        assert!(USAGE.contains("INTARSIA_PORT") && USAGE.contains("Intarsia app"));
     }
 }

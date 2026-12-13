@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import pkg from "./package.json";
+import { devServerUrl } from "./build/devServer";
 import { assetName, chunkName } from "./src/model/readerName";
 
 // The reader of STEP files and the code that loads it are given out under names of their own: see src/model/readerName.ts.
@@ -11,9 +12,10 @@ const output = {
 };
 
 export default defineConfig(({ mode }) => {
-  // INLAY_SERVER=http://localhost:8000 npm run dev: the dev server passes /api on to a
+  // INTARSIA_SERVER=http://localhost:8000 npm run dev: the dev server passes /api on to a
   // running inlay-server, so the page keeps its tool list there as it does when served by it.
-  const server = loadEnv(mode, ".", "INLAY_").INLAY_SERVER;
+  // INLAY_SERVER, the name before the rename, is read when that is not set.
+  const server = devServerUrl(loadEnv(mode, ".", ["INTARSIA_", "INLAY_"]));
   return {
     plugins: [react()],
     // Relative asset paths, so the built app works from any folder on a static host.

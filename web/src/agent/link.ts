@@ -1,5 +1,5 @@
 // The page's end of the link to an AI agent. With the agent connection on
-// (Settings, Agent), the page calls the agent's local relay, inlay-cam-mcp,
+// (Settings, Agent), the page calls the agent's local relay, intarsia-mcp,
 // at http://127.0.0.1:<port>: it presents the pairing token, says which
 // commands it has, then asks over and over for the next command to run
 // (a request the relay holds until there is one), runs each in turn, in
@@ -13,6 +13,7 @@
 import { version as APP_VERSION } from "../../package.json";
 import { CommandError, listCommands, runCommand } from "./commands";
 import { host } from "./host";
+import { KEY } from "./linkKey";
 import { tasks } from "../state/tasks";
 
 /** Where the link stands: switched off; no relay answering yet; connected; or turned away by the relay. */
@@ -39,7 +40,6 @@ export interface AgentLink {
 export const AGENT_COMMAND = "agent";
 
 export const DEFAULT_PORT = 7391;
-const KEY = "inlay-cam.agent";
 
 export const STATUS_TEXT: Record<LinkStatus, string> = {
   off: "Off",
@@ -142,7 +142,7 @@ function restart() {
   stop = null;
   const { on, port, token } = link.prefs;
   if (!on) return set({ status: "off", detail: null });
-  if (!validToken(token)) return set({ status: "refused", detail: "No pairing token is set. Ask the agent to open inlay-cam, or enter the port and token that inlay-cam-mcp --pair prints." });
+  if (!validToken(token)) return set({ status: "refused", detail: "No pairing token is set. Ask the agent to open Intarsia, or enter the port and token that intarsia-mcp --pair prints." });
   stop = connect(port, token);
 }
 
@@ -192,7 +192,7 @@ function connect(port: number, token: string): () => void {
         if (signal.aborted) return;
         set({
           status: "waiting",
-          detail: `Nothing answers on port ${port} of this computer yet. It answers while the agent's app is running with inlay-cam-mcp. If the browser asked whether this site may reach this computer and was told no, allow it in the site's settings and reload.`,
+          detail: `Nothing answers on port ${port} of this computer yet. It answers while the agent's app is running with intarsia-mcp. If the browser asked whether this site may reach this computer and was told no, allow it in the site's settings and reload.`,
         });
         await pause(Math.min(10_000, 1000 * 2 ** attempt++), signal);
         continue;
@@ -200,11 +200,11 @@ function connect(port: number, token: string): () => void {
       if (!hello.ok) {
         const why =
           hello.status === 401
-            ? "The pairing token is not the relay's. Ask the agent to open inlay-cam again, or enter the token that inlay-cam-mcp --pair prints."
+            ? "The pairing token is not the relay's. Ask the agent to open Intarsia again, or enter the token that intarsia-mcp --pair prints."
             : hello.status === 409
-              ? "Another inlay-cam tab is connected to the agent. Close it, and this one connects."
+              ? "Another Intarsia tab is connected to the agent. Close it, and this one connects."
               : hello.status === 403
-                ? "The relay does not let this page's address connect. Start inlay-cam-mcp with --app and this page's address."
+                ? "The relay does not let this page's address connect. Start intarsia-mcp with --app and this page's address."
                 : `The relay answered ${hello.status}.`;
         set({ status: "refused", detail: why });
         await pause(hello.status === 409 ? 5000 : 15_000, signal);

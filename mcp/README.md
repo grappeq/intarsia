@@ -1,8 +1,8 @@
-# inlay-cam-mcp
+# intarsia-mcp
 
-Lets an AI agent, such as Claude Code, work in [inlay-cam](https://grappeq.github.io/inlay-cam/).
+Lets an AI agent, such as Claude Code, work in [Intarsia](https://grappeq.github.io/intarsia/).
 This is a [Model Context Protocol](https://modelcontextprotocol.io) server that the agent
-starts on your computer. The inlay-cam page open in your browser connects to it on
+starts on your computer. The Intarsia page open in your browser connects to it on
 `127.0.0.1` and runs each call there, in front of you: the project the agent changes is the
 one on your screen, saved as your own changes are.
 
@@ -17,17 +17,17 @@ You need [Node.js](https://nodejs.org/) 20 or newer, and Chrome, Edge or Firefox
 **1. Add the server to the agent.** For Claude Code:
 
 ```bash
-claude mcp add --scope user inlay-cam -- npx -y github:grappeq/inlay-cam
+claude mcp add --scope user intarsia -- npx -y github:grappeq/intarsia
 ```
 
 `--scope user` has it in every project; leave it out for this one only. `npx` fetches the
 server from GitHub the first time, which takes a moment. To stay on one version, name a
-commit: `github:grappeq/inlay-cam#<commit>`, with the commit's full hash from GitHub.
+commit: `github:grappeq/intarsia#<commit>`, with the commit's full hash from GitHub.
 
 Any other agent that starts MCP servers over stdio takes the same command: `npx` with the
-arguments `-y` and `github:grappeq/inlay-cam`.
+arguments `-y` and `github:grappeq/intarsia`.
 
-**2. Ask the agent to open inlay-cam.** It calls `inlay_open`, which opens the app in your
+**2. Ask the agent to open Intarsia.** It calls `intarsia_open`, which opens the app in your
 default browser with the pairing in its address. The first time:
 
 - the page asks whether an agent may work in it: allow it;
@@ -40,34 +40,48 @@ the connection stands, and Settings, Agent switches it off.
 To pair by hand, when the agent cannot open your browser:
 
 ```bash
-npx -y github:grappeq/inlay-cam --pair
+npx -y github:grappeq/intarsia --pair
 ```
 
-prints the port, the token and a link. Open the link once in the browser you use inlay-cam
+prints the port, the token and a link. Open the link once in the browser you use Intarsia
 in, or enter the port and token under Settings, Agent.
 
-Safari does not let a page from the web reach the computer it runs on. Use inlay-cam served
+Safari does not let a page from the web reach the computer it runs on. Use Intarsia served
 from this computer there (see `--app`).
 
 ## Options
 
+The old `INLAY_MCP_…` names of the environment variables are still read.
+
 | Option | Environment | What |
 |---|---|---|
-| `--app <url>` | `INLAY_MCP_APP` | The inlay-cam page to open and to let connect. Default: the hosted app. A page on this computer (`localhost`, `127.0.0.1`) may always connect |
-| `--port <number>` | `INLAY_MCP_PORT` | The port on `127.0.0.1` the page connects to. Default 7391 |
-| `--out <folder>` | `INLAY_MCP_OUT` | Where exported files are written unless a call names a folder or the open project has a kept one (see Where files go). Default: the folder the agent was started in |
-| | `INLAY_MCP_TOKEN` | A pairing token of your own, in place of the one kept in the config folder |
+| `--app <url>` | `INTARSIA_MCP_APP` | The Intarsia page to open and to let connect. Default: the hosted app. A page on this computer (`localhost`, `127.0.0.1`) may always connect |
+| `--port <number>` | `INTARSIA_MCP_PORT` | The port on `127.0.0.1` the page connects to. Default 7391 |
+| `--out <folder>` | `INTARSIA_MCP_OUT` | Where exported files are written unless a call names a folder or the open project has a kept one (see Where files go). Default: the folder the agent was started in |
+| | `INTARSIA_MCP_TOKEN` | A pairing token of your own, in place of the one kept in the config folder |
 | `--pair` | | Print the port, the token and a pairing link, and exit |
 
 Options go after the package in the agent's setting:
 
 ```bash
-claude mcp add inlay-cam -- npx -y github:grappeq/inlay-cam --app https://tools.example/
+claude mcp add intarsia -- npx -y github:grappeq/intarsia --app https://tools.example/
 ```
 
-The token is made on the first run and kept in `%APPDATA%\inlay-cam-mcp` on Windows,
-`~/Library/Application Support/inlay-cam-mcp` on macOS, and `$XDG_CONFIG_HOME/inlay-cam-mcp`
-or `~/.config/inlay-cam-mcp` elsewhere.
+The token is made on the first run and kept in `%APPDATA%\intarsia-mcp` on Windows,
+`~/Library/Application Support/intarsia-mcp` on macOS, and `$XDG_CONFIG_HOME/intarsia-mcp`
+or `~/.config/intarsia-mcp` elsewhere. A folder left by inlay-cam-mcp is taken over the first time.
+
+## Coming from inlay-cam
+
+The app and this server were called inlay-cam and inlay-cam-mcp before.
+
+- **Add the server again** under its new name, as in step 1, and remove the old one
+  (`claude mcp remove inlay-cam`).
+- **The tools** `inlay_status`, `inlay_open` and `inlay_run` are now `intarsia_status`,
+  `intarsia_open` and `intarsia_run`. Every other tool keeps its name.
+- **Rules that allow tools by name**, such as `mcp__inlay-cam__*`, need the new server name.
+- **Kept as they were**: the pairing token, the folders files go to, and the old `INLAY_MCP_…`
+  variables.
 
 ## The tools
 
@@ -75,10 +89,10 @@ The server has four tools of its own:
 
 | Tool | What |
 |---|---|
-| `inlay_status` | Whether a page is connected, which commands it has, where files are written now and where that comes from, the open project, and the pairing link |
-| `inlay_open` | Opens the app paired with this server, and waits for it to connect |
+| `intarsia_status` | Whether a page is connected, which commands it has, where files are written now and where that comes from, the open project, and the pairing link |
+| `intarsia_open` | Opens the app paired with this server, and waits for it to connect |
 | `output_folder_set` | Sets or clears the folder the open project's files go to, without exporting |
-| `inlay_run` | Runs any of the page's commands by name |
+| `intarsia_run` | Runs any of the page's commands by name |
 
 Every command of the connected page is a tool beside them. The page says which it has when
 it connects, so a newer page brings its new tools without a new server. The server remembers
@@ -157,7 +171,7 @@ themselves are in `web/src/agent/commands.ts`.
 4. The folder the agent was started in.
 
 A folder given in a call that saved at least one file is kept for the open project, so the
-next call needs none. `inlay_status` answers `outputFolder` and `outputFolderFrom`
+next call needs none. `intarsia_status` answers `outputFolder` and `outputFolderFrom`
 (`project`, `--out` or `start folder`) and the open project's id and name.
 `output_folder_set` sets the project's folder (made when the first file is written) or
 clears it, with no folder or `null`.
@@ -168,12 +182,12 @@ clears it, with no folder or `null`.
   wrong on another; the page runs in a browser, which has no folders. A project copied or
   renamed keeps its id and so its folder; a new project has none. At most 300 are kept,
   the ones used longest ago dropped.
-- **The server asks the page which project is open** (`projects_list`) for `inlay_status`
+- **The server asks the page which project is open** (`projects_list`) for `intarsia_status`
   and `output_folder_set`; an export answers the project's id and name itself. With no page,
   or none that answers, the folder is `--out` or the start folder.
 - **A kept folder that cannot be written to** fails the call, with `outputFolderProblem`
   naming it and saying to give another folder or clear it. It is not replaced by another.
-- **A page busy with a long build** answers the project lookup late: `inlay_status` waits
+- **A page busy with a long build** answers the project lookup late: `intarsia_status` waits
   3 s, then says so in `outputFolderNote` and uses the project last seen, else `--out` or
   the start folder; `output_folder_set` is refused until the build is done.
 - **A record that cannot be read** is set aside as `output-folders.json.bad` and a new one
@@ -185,14 +199,14 @@ clears it, with no folder or `null`.
 ## Several agents
 
 Any number of copies of the server can share one page. The first to start holds the port;
-one that finds the port taken by another inlay-cam-mcp with the same token sends its calls
+one that finds the port taken by another intarsia-mcp with the same token sends its calls
 through that one, and takes the port over when it stops. Calls from several agents run one
 after another in the page.
 
 ## How it works
 
 ```
-agent  <-- MCP over stdin/stdout -->  inlay-cam-mcp  <-- HTTP on 127.0.0.1 -->  the page
+agent  <-- MCP over stdin/stdout -->  intarsia-mcp  <-- HTTP on 127.0.0.1 -->  the page
 ```
 
 The page calls the server, never the other way round: it says hello with the token and its
@@ -200,5 +214,5 @@ commands, then asks for the next command to run, a request the server holds unti
 one. A page that stops asking is gone. The server answers only requests whose `Host` is this
 computer, and only pages from the hosted app, from this computer, or from `--app`.
 
-To try a change from a clone: `node /path/to/inlay-cam/mcp/bin/inlay-cam-mcp.js` in place of
-`npx -y github:grappeq/inlay-cam`, and `npm test` at the repository's root for its tests.
+To try a change from a clone: `node /path/to/intarsia/mcp/bin/intarsia-mcp.js` in place of
+`npx -y github:grappeq/intarsia`, and `npm test` at the repository's root for its tests.

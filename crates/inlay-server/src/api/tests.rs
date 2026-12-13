@@ -461,7 +461,10 @@ fn a_run_is_logged_with_its_minutes_and_source() {
     assert_eq!(answer["logged"]["minutes"], 11.5);
     assert_eq!(answer["logged"]["run"]["files"][0], "Rose - pocket.nc");
     let entry = &served.library().tools[3].cutting[0].log[0];
-    assert_eq!((entry.minutes, entry.run.as_ref().unwrap().step.as_str()), (Some(11.5), "Rose"));
+    assert_eq!(
+        (entry.minutes, entry.run.as_ref().unwrap().step.as_str()),
+        (Some(11.5), "Rose")
+    );
 
     for entry in [
         json!({ "date": "2026-12-05", "text": "" }),
@@ -558,7 +561,12 @@ fn the_libraries_for_other_programs_are_what_the_core_writes() {
     let served = served();
     let library = served.library();
     // A tools.yaml is no longer written.
-    assert_eq!(served.send("GET", "/api/export/tools.yaml", &[], b"").status, 404);
+    assert_eq!(
+        served
+            .send("GET", "/api/export/tools.yaml", &[], b"")
+            .status,
+        404
+    );
     let cam = served.send("GET", "/api/export/cam", &[], b"");
     assert_eq!(
         cam.body,
@@ -665,6 +673,19 @@ fn a_file_that_cannot_be_read_is_said_and_left_alone() {
     let (status, answer) = served.write("POST", "/api/tools", json!({ "token": "x", "tool": {} }));
     assert_eq!(status, 400, "{answer}");
     assert_eq!(served.get("/api/health").0, 200);
+}
+
+#[test]
+fn the_health_answer_and_the_index_say_the_app_is_intarsia() {
+    let served = served();
+    let (status, health) = served.get("/api/health");
+    assert_eq!(
+        (status, health["ok"].clone(), health["app"].clone()),
+        (200, json!(true), json!("intarsia"))
+    );
+    let (_, index) = served.get("/api");
+    assert_eq!(index["name"], "intarsia");
+    assert!(index["docs"].as_str().unwrap().contains("grappeq/intarsia"));
 }
 
 #[test]
@@ -795,17 +816,38 @@ fn project_text(id: &str, name: &str) -> String {
 fn the_list_of_projects_has_a_picture_of_each_drawing() {
     let served = served();
     let text = project_text("p-1", "A box lid");
-    assert_eq!(served.send("PUT", "/api/projects/p-1", &[], text.as_bytes()).status, 200);
+    assert_eq!(
+        served
+            .send("PUT", "/api/projects/p-1", &[], text.as_bytes())
+            .status,
+        200
+    );
     let mut blank = inlay_core::project::project_from_file_json(&text).unwrap();
     blank.id = "p-2".into();
     blank.design = None;
     blank.steps.clear();
     let blank = inlay_core::project::project_to_file_json(&blank);
-    assert_eq!(served.send("PUT", "/api/projects/p-2", &[], blank.as_bytes()).status, 200);
+    assert_eq!(
+        served
+            .send("PUT", "/api/projects/p-2", &[], blank.as_bytes())
+            .status,
+        200
+    );
     let (_, list) = served.get("/api/projects");
-    let of = |id: &str| list["projects"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+    let of = |id: &str| {
+        list["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .unwrap()
+            .clone()
+    };
     let thumb = &of("p-1")["thumb"];
-    assert!(thumb["w"].as_f64().unwrap() > 0.0 && thumb["h"].as_f64().unwrap() > 0.0, "{thumb}");
+    assert!(
+        thumb["w"].as_f64().unwrap() > 0.0 && thumb["h"].as_f64().unwrap() > 0.0,
+        "{thumb}"
+    );
     assert!(thumb["d"].as_str().unwrap().starts_with('M'), "{thumb}");
     // Without a drawing there is nothing to picture.
     assert_eq!(of("p-2")["thumb"], Value::Null);
@@ -1214,7 +1256,10 @@ fn a_synced_setting_is_dated_when_it_changes() {
     let mut served = served();
     let put = |served: &Served, key: &str, value: Value| {
         let target = format!("/api/settings/{key}");
-        assert_eq!(served.write("PUT", &target, json!({ "value": value })).0, 200);
+        assert_eq!(
+            served.write("PUT", &target, json!({ "value": value })).0,
+            200
+        );
     };
     served.api.clock = || UNIX_EPOCH + Duration::from_secs(1);
     put(&served, "machine", json!("m"));
@@ -1232,7 +1277,10 @@ fn a_synced_setting_is_dated_when_it_changes() {
     // Copied from another place, it is dated as it is there; a date that is none is refused.
     let copied = json!({ "value": "m3", "saved": 1500 });
     assert_eq!(served.write("PUT", "/api/settings/machine", copied).0, 200);
-    assert_eq!(served.get("/api/settings").1["saved"]["machine"], json!(1500));
+    assert_eq!(
+        served.get("/api/settings").1["saved"]["machine"],
+        json!(1500)
+    );
     let wrong = json!({ "value": "m4", "saved": "now" });
     assert_eq!(served.write("PUT", "/api/settings/machine", wrong).0, 400);
     // One that never had a date is forgotten as any other.
@@ -1385,7 +1433,11 @@ fn a_materials_ramp_angle_is_set_and_checked() {
     assert_eq!(status, 200, "{changed}");
     assert_eq!(changed["material"]["rampAngle"], 2.5);
     let library = served.library();
-    let aluminum = library.materials.iter().find(|m| m.key.key() == "aluminum").unwrap();
+    let aluminum = library
+        .materials
+        .iter()
+        .find(|m| m.key.key() == "aluminum")
+        .unwrap();
     assert_eq!(aluminum.ramp_angle, Some(2.5));
     for angle in [json!(46), json!(-1)] {
         let (status, answer) = served.write(
@@ -1394,7 +1446,13 @@ fn a_materials_ramp_angle_is_set_and_checked() {
             json!({"token": served.token(), "patch": {"rampAngle": angle}}),
         );
         assert_eq!((status, code(&answer)), (422, "invalid"), "{answer}");
-        assert!(answer["error"]["message"].as_str().unwrap().contains("0 to 45"), "{answer}");
+        assert!(
+            answer["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("0 to 45"),
+            "{answer}"
+        );
     }
     // Taken off again, it is not written.
     let (status, changed) = served.write(

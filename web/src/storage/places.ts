@@ -237,6 +237,7 @@ export function keptText(id: Home): string {
 export async function pickFolder(): Promise<boolean> {
   let handle: Handle;
   try {
+    // The id stays "inlay-cam" so that the browser still offers the folder picked before the rename.
     handle = await (window as unknown as { showDirectoryPicker(options: object): Promise<Handle> }).showDirectoryPicker({ mode: "readwrite", id: "inlay-cam" });
   } catch (e) {
     if ((e as { name?: string })?.name === "AbortError") return false;

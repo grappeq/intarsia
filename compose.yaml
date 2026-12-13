@@ -1,17 +1,18 @@
-# inlay-cam with its server: docker compose up --build, then open http://localhost:8000
-name: inlay-cam
+# Intarsia with its server: docker compose up --build, then open http://localhost:8000
+name: intarsia
 
 services:
-  inlay-cam:
+  intarsia:
     build: .
-    image: inlay-cam
-    # No login, so publish on this machine only. INLAY_BIND=0.0.0.0 alone already lets anyone
-    # who can reach the port use the API; add INLAY_ANY_HOST=1 so browsers can open it by its
-    # network address. See README "With a server" for what that opens.
+    image: intarsia
+    # No login, so publish on this machine only. INTARSIA_BIND=0.0.0.0 alone already lets anyone
+    # who can reach the port use the API; add INTARSIA_ANY_HOST=1 so browsers can open it by its
+    # network address. The older INLAY_BIND, INLAY_PORT and INLAY_ANY_HOST still work when the
+    # INTARSIA_ ones are not set. See README "With a server" for what that opens.
     ports:
-      - "${INLAY_BIND:-127.0.0.1}:${INLAY_PORT:-8000}:8000"
+      - "${INTARSIA_BIND:-${INLAY_BIND:-127.0.0.1}}:${INTARSIA_PORT:-${INLAY_PORT:-8000}}:8000"
     environment:
-      INLAY_ANY_HOST: ${INLAY_ANY_HOST:-0}
+      INTARSIA_ANY_HOST: ${INTARSIA_ANY_HOST:-${INLAY_ANY_HOST:-0}}
     volumes:
       - inlay-data:/data
       # To keep tools.json in a folder on this machine instead, replace the line above with a
@@ -27,4 +28,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  # Named as it was before the app was called Intarsia, so that the data of a container
+  # started then is still found.
   inlay-data:
+    name: inlay-cam_inlay-data

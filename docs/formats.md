@@ -22,7 +22,7 @@ Every file is a JSON object that starts with three fields:
 
 | Field | Meaning |
 |---|---|
-| `app` | Always `wooden-inlays`. Anything else is rejected with the message "This is not an inlay-cam file." |
+| `app` | Always `wooden-inlays`. Anything else is rejected with the message "This is not an Intarsia file." The marker keeps its old name so that old files are still read. |
 | `kind` | `project` or `tool-library`. |
 | `formatVersion` | Whole number, starting at 1. Each kind has its own counter. |
 

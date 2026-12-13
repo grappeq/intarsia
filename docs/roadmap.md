@@ -321,7 +321,7 @@ do, and is not built:
 
 ### Agents in the open page
 
-An agent drives the page open in a browser through `inlay-cam-mcp`
+An agent drives the page open in a browser through `intarsia-mcp`
 ([mcp/README.md](../mcp/README.md)); the commands are `web/src/agent/commands.ts`.
 
 - **A picture of a part in 3D, and of the fit.** The pictures are from above.

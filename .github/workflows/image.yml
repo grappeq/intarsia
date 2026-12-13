@@ -1,5 +1,5 @@
 # Builds the server's image (Dockerfile) from every commit on main and publishes it to
-# GitHub's container registry as ghcr.io/grappeq/inlay-cam, tagged `main` (the newest) and
+# GitHub's container registry as ghcr.io/grappeq/intarsia, tagged `main` (the newest) and
 # `sha-<commit>` (that one, for good). Commits that change only documents build nothing.
 name: Image
 
