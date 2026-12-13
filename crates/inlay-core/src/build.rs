@@ -6933,8 +6933,11 @@ const MOST_LEVELS: usize = 500;
 
 /// How far inside what is cleared the tool may stand and still count as
 /// over it, mm: what drawing round arcs leaves between two outlines of
-/// one place.
+/// one place. The simulation lets the bit's side off as much on a rapid move
+/// (`RAPID_SLACK` in `sim/mod.rs`), and must not let it off less: a tool
+/// started so far past what is cleared would be told of.
 const STANDS_WITHIN: f64 = 0.02;
+const _: () = assert!(sim::RAPID_SLACK >= STANDS_WITHIN);
 
 /// The depth a tool of `radius` starts at, mm below the stock's top, to clear
 /// the places `to` of its centre at its next level below `above`, its levels
@@ -31808,10 +31811,13 @@ pub(crate) mod tests {
         /// In rows and in rings, with one tool and two: no problem in the
         /// simulation, nothing cut into the part. If this fails, a tool comes
         /// down fast through wood at the edge of the bound, which the level
-        /// above it passed by a hair (see [`BOUND_STAIR`]).
+        /// above it passed by a hair (see [`BOUND_STAIR`]). Every rapid move
+        /// is judged with no slack: what the guards keep the bit off is less
+        /// than the simulation lets off (`RAPID_SLACK`), and with it this
+        /// would pass without them.
         #[test]
         fn a_pocket_held_to_any_shape_whatever_never_comes_down_fast_through_wood() {
-            any_shape_whatever();
+            crate::sim::with_no_rapid_slack(any_shape_whatever);
         }
 
         /// The same with no stair at all, and every rapid move judged with no
@@ -31842,7 +31848,8 @@ pub(crate) mod tests {
                 .expect_err("clean with neither guard");
             let said = neither.downcast_ref::<String>().cloned().unwrap_or_default();
             assert!(said.contains("rapid"), "{said}");
-            any_shape_whatever();
+            let let_off = std::panic::catch_unwind(any_shape_whatever);
+            assert!(let_off.is_ok(), "with neither guard the bit goes further into wood than the simulation lets off");
         }
 
         /// A pocket down to the part in rows, on a part turned 45 degrees,
@@ -31911,10 +31918,11 @@ pub(crate) mod tests {
         /// wood past the bound where the stair has run out: the strict start
         /// ([`start_held`]) does not hold. Past the cap such a file is slow,
         /// as the tool feeds down from higher: 110 minutes with the 3.175
-        /// end mill on the fillet, in rings, where 47 would do.
+        /// end mill on the fillet, in rings, where 47 would do. Judged with
+        /// no slack, as what the strict start stops may be less than that.
         #[test]
         fn a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast() {
-            a_hundred_levels(&[&["t-endmill"], &["t-one"]]);
+            crate::sim::with_no_rapid_slack(|| a_hundred_levels(&[&["t-endmill"], &["t-one"]]));
         }
 
         /// The same with the two tools in one step, which takes a quarter
@@ -31922,7 +31930,7 @@ pub(crate) mod tests {
         #[test]
         #[ignore = "slow: about a quarter of an hour"]
         fn a_pocket_held_to_faces_in_a_hundred_levels_with_two_tools_never_comes_down_fast() {
-            a_hundred_levels(&[&["t-endmill", "t-one"]]);
+            crate::sim::with_no_rapid_slack(|| a_hundred_levels(&[&["t-endmill", "t-one"]]));
         }
 
         fn a_hundred_levels(sets: &[&[&str]]) {

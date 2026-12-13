@@ -823,7 +823,8 @@ thread_local! {
 
 /// For tests: `run`, with every rapid move simulated on this thread judged
 /// with no slack, so that the least wood at the bit's side is reported:
-/// for what keeps the bit off wood by less than [`RAPID_SLACK`].
+/// for what keeps the bit off wood by less than [`RAPID_SLACK`]. A thread
+/// `run` starts judges with the slack, unless it asks for this itself.
 #[cfg(test)]
 pub(crate) fn with_no_rapid_slack<T>(run: impl FnOnce() -> T) -> T {
     // Put back whatever comes of it, for a test run after on this thread.

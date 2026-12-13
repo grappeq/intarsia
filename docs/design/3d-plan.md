@@ -2125,8 +2125,9 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     much further inside the bound than the one before, a quarter of the bit's width at
     most. The strict start (`start_held`): near the bound's edge the tool starts on a
     level above only where all it stands over, to its full radius, was swept there, the
-    swept drawn in by the paths' tolerance, with no slack. Tested with each guard alone
-    and with neither (which fails, as it should). An outline's pocket computes what it
+    swept drawn in by the paths' tolerance, with no slack. Tested with both, with the
+    strict start alone, and with neither (which fails, as it should), every rapid move
+    judged with none of the 0.02 mm the simulation lets off since (`RAPID_SLACK`). An outline's pocket computes what it
     did, and no kept file moved.
   - Past the stair's cap (some 66 levels of a 3.175 mm bit, 125 of a 6 mm one, counted
     over all the step's tools) the file is safe and slow, the bit feeding down from
@@ -2137,10 +2138,10 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     told of "a rapid move goes through the stock" where the bit came down touching the
     wall of the level above, on the test slot turned 45 degrees at 16 of 49 places on the
     part's outline and 24 of 49 held to its slope. The bit went up to 0.0112 mm past what
-    that level swept: two levels' areas lie up to 0.01 mm apart at a corner, and the
+    that level swept, over 10,800 builds before the mend: two levels' areas lie up to 0.01 mm apart at a corner, and the
     file's arcs and thousandths and the simulation's chords round off the rest. The
     simulation now lets material reach 0.02 mm into the bit's side on a rapid
-    (`RAPID_SLACK` in `sim/mod.rs`); no file changed. Swept over 32,736 builds, at turns
+    (`RAPID_SLACK` in `sim/mod.rs`); no file changed. Swept again after it over 32,736 builds, at turns
     0 to 345 in steps of 15, in rows and rings, on outlines and held to slopes: none told.
   - Limits: a dome given as flat facets, each its own face, reads as rings of bevels and
     splits; wood above the part further than a bit's width from the slope is not cleared
