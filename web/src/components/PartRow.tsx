@@ -88,9 +88,19 @@ export function PartDetail({ model, said }: { model: PlacedModel; said: PartSaid
           {sits.map((check) => (
             <Tip key={check.kind} className={`mark ${check.refused ? "danger" : "warn"}`} mark={CHECK_MARKS[check.kind]} entry={{ title: CHECK_MARKS[check.kind], text: check.text }} />
           ))}
-          {marks.map((m) => (
-            <Tip key={m.text} className="mark warn" mark={m.text} entry={{ title: m.text, text: m.title }} />
-          ))}
+          {marks.map((m) =>
+            m.go ? (
+              // A mark that leads to shapes: a click lights them in the drawing, the sentence behind it in a tip beside.
+              <span key={m.text} className="part-mark-go">
+                <button type="button" className={`link${m.quiet ? "" : " mark warn"}`} onClick={() => goActions(m.go!, { arranging, activeStepId }).forEach(dispatch)}>
+                  {m.text}
+                </button>
+                <Tip entry={{ title: m.text, text: m.title }} label={`About: ${m.text}`} />
+              </span>
+            ) : (
+              <Tip key={m.text} className={m.quiet ? "muted" : "mark warn"} mark={m.text} entry={{ title: m.text, text: m.title }} />
+            ),
+          )}
         </p>
       )}
       {card.state === "unchecked" && (

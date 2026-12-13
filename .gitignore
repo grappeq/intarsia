@@ -5,3 +5,5 @@ dist
 *.log
 /data
 /web/trial-data
+.claude/settings.local.json
+.claude/worktrees/

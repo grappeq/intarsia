@@ -7,6 +7,7 @@ import type { Design, DesignRegion, FlatArea, LevelCut, Ring, ShapeCut, Step, St
 import { fmt } from "../state/model";
 import { wasWords } from "./built";
 import { cutRow } from "./cuts";
+import { isSlope, kindWord } from "./features";
 import { endTyped, depthsHeld, depthTyped, sameDepth, startTyped, takesDepth, toThousandths, withEnd, withGroupEnd, type End, type Member } from "./depths";
 import { chooseLevel, keysOf, withShapeTakenOut } from "./levels";
 import { widthsHeld } from "./widths";
@@ -95,7 +96,7 @@ export function levelIndex(design: Design | null | undefined, shape: number, key
 
 /** One shape, or one level of a part's outline, as a row of the table holds it: how it is cut, and what the part alone cuts. */
 export interface GroupMember extends Member {
-  /** "area", "hole", "level" or another kind of a part's shape. */
+  /** "area", "hole", "level", "slope" (a surface) or another kind of a part's shape. */
   kind: string;
   size: Size;
   /** Of a level: the letter the core gives it ("G", "Top"), as it says it. */
@@ -178,7 +179,8 @@ function shapeMember(cut: ShapeCut, m: Making): GroupMember | undefined {
   const point = feature.hole?.end === "point" && !cut.through;
   return {
     ...member,
-    kind: feature.kind,
+    // A surface is a "slope" on the page: "Slope 12", "2 slopes".
+    kind: kindWord(feature.kind),
     size: sizeOf(region.outer, feature.kind === "hole" ? undefined : region.holes, m.design?.scale ?? 1, feature.kind === "hole" ? feature.hole?.diameter : undefined),
     label: String(cut.shape),
     order: cut.shape,
@@ -191,7 +193,7 @@ function shapeMember(cut: ShapeCut, m: Making): GroupMember | undefined {
     ownStart: shown.own,
     ownEnd,
     ownThrough: typed ? (cut.part?.through ?? false) : cut.through,
-    ...(type === "drill" ? { endTitle: row.end?.title, endWord: point ? "tip" : feature.hole?.end === "flat" && !cut.through ? "floor" : "full width" } : {}),
+    ...(type === "drill" || type === "thread" ? { endTitle: row.end?.title, endWord: point ? "tip" : feature.hole?.end === "flat" && !cut.through ? "floor" : "full width" } : {}),
     ...wasOf(cut, type),
     cut,
   };
@@ -285,6 +287,16 @@ export function membersOf(cuts: readonly ShapeCut[], making: Making): Members {
   return { members: shown, plain };
 }
 
+/**
+ * The rows of a pocket down to the part: one to each of its slopes, alike slopes cut alike together as other shapes are, their From
+ * and To as the core cuts them. Its outline has no row: the step's three numbers hold for the whole of it.
+ */
+export function slopeGroups(cuts: readonly ShapeCut[], making: Making, open: ReadonlySet<string> = new Set()): Group[] {
+  const regions = new Map((making.design?.regions ?? []).map((r) => [r.id, r]));
+  const slopes = cuts.filter((cut) => isSlope(regions.get(cut.shape)?.feature));
+  return slopes.length === 0 ? [] : groupsOf(membersOf(slopes, making).members, open);
+}
+
 /** A row of the table: shapes or levels alike and cut alike. */
 export interface Group {
   /** Its first member, by which the row is known: "12", or "13/area@…" for a level. */
@@ -322,7 +334,7 @@ export const memberId = (member: Member): string => (member.key === undefined ? 
 /** Whether two members are one. */
 export const sameMember = (a: Member, b: Member): boolean => a.shape === b.shape && a.key === b.key;
 
-const PLURAL: Record<string, string> = { area: "areas", hole: "holes", level: "levels", edge: "edges", outline: "outlines" };
+const PLURAL: Record<string, string> = { area: "areas", hole: "holes", level: "levels", edge: "edges", outline: "outlines", slope: "slopes" };
 
 /** What a group of `count` members of a kind is called: "5 areas", "1 hole". */
 export function groupName(kind: string, count: number): string {
@@ -507,6 +519,14 @@ export function groupWarnings(group: Group, wood: StepWood | null, edge: number 
 export function partsWords(group: Pick<Group, "ownStart" | "ownEnd" | "ownThrough">): string {
   if (group.ownEnd === null) return "Part's: none";
   return `Part's: ${mm(group.ownStart)} to ${group.ownThrough ? "through" : mm(group.ownEnd)}`;
+}
+
+/**
+ * The From and To of a row that takes nothing typed, as text: of a pocket down to the part, whose three numbers hold for the whole
+ * step. "through" for a cut right through; the start and the end mm below the top, to the thousandth, as a field shows them.
+ */
+export function readOnlyEnds(group: Pick<Group, "start" | "end" | "through">): { from: string; to: string } {
+  return { from: fmt(toThousandths(group.start)), to: group.through ? "through" : fmt(toThousandths(group.end)) };
 }
 
 /** The step has a typed start or end among the members. */

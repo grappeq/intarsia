@@ -35,7 +35,7 @@ export const depthsOf = (step: Pick<Step, "task">): Record<string, number> => ti
 /** True for a shape of a step of this type that a depth may be typed for: a Pocket's, a Contour's or a drilling's, not a Pocket's on the part's outline. */
 export function takesDepth(type: Task["type"], feature: Pick<Feature, "kind"> | undefined): boolean {
   if (!feature) return false;
-  return type === "contour" || type === "drill" || (type === "pocket" && feature.kind !== "outline");
+  return type === "contour" || type === "drill" || type === "thread" || (type === "pocket" && feature.kind !== "outline");
 }
 
 /**
@@ -142,7 +142,7 @@ export function depthsProblem(step: Pick<Step, "task" | "regionIds">, design: De
   const depths = depthsOf(step);
   const type = step.task.type;
   for (const [id, depth] of Object.entries(depths)) {
-    if (type !== "pocket" && type !== "contour" && type !== "drill") return "A chamfer shapes each edge from its own top: it takes no depths typed. Type a bevel's width instead.";
+    if (type !== "pocket" && type !== "contour" && type !== "drill" && type !== "thread") return "A chamfer shapes each edge from its own top: it takes no depths typed. Type a bevel's width instead.";
     const shape = Number(id);
     if (!isShapeKey(id)) return notAShapeKey(id);
     if (!step.regionIds.includes(shape)) return `Shape ${id} is not among the step's shapes: name it in shapeIds too.`;
@@ -280,7 +280,7 @@ export function withOwnDepthsDropped(step: Step, cuts: readonly ShapeCut[]): Ste
 export function startsProblem(step: Pick<Step, "task" | "regionIds">, design: Design | null | undefined, thickness: number): string | null {
   const type = step.task.type;
   for (const [id, start] of Object.entries(startsOf(step))) {
-    if (type !== "pocket" && type !== "contour" && type !== "drill") return "A chamfer shapes each edge from its own top: it takes no starts typed.";
+    if (type !== "pocket" && type !== "contour" && type !== "drill" && type !== "thread") return "A chamfer shapes each edge from its own top: it takes no starts typed.";
     const shape = Number(id);
     if (!isShapeKey(id)) return notAShapeKey(id);
     if (!step.regionIds.includes(shape)) return `Shape ${id} is not among the step's shapes: name it in shapeIds too.`;

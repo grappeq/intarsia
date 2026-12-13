@@ -1,11 +1,13 @@
 // What a box dragged with Shift over the drawing picks while shapes are picked: which of the shapes in it join the selection or the
-// step open, and the line that says which were left out. It puts in what a click on each would, and takes nothing out.
+// step open, and the line that says which were left out. It puts in what a click on each would, and takes nothing out; but a pocket's
+// box leaves out the slopes it could not clear down to the part.
 
 import type { Design, Step } from "../core/types";
 import { pickable } from "../state/layers";
 import { isByHand, isInlay } from "../state/model";
 import { stepPicked, withLevels, type Picked } from "./levels";
-import { MIXED, canTie, shapeKinds, withShapesChosen } from "./tie";
+import { MIXED, canTie, downToPartShapes, shapeKinds, withShapesChosen } from "./tie";
+import { clearsOf } from "./downToPart";
 import { givesWay, shapeHidden } from "./tiedLook";
 
 /** Why a shape in the box is left out, in the order it is said. */
@@ -16,6 +18,7 @@ const REASONS = {
   drawn: ["drawn shape", "drawn shapes"],
   lost: ["shape lost from its part", "shapes lost from their part"],
   uncut: ["shape this step does not cut", "shapes this step does not cut"],
+  slope: ["slope (cut down to the part only)", "slopes (cut down to the part only)"],
 } as const;
 type Reason = keyof typeof REASONS;
 
@@ -87,6 +90,19 @@ export function boxIntoStep(step: Step, design: Design, ids: readonly number[], 
     const other = keeps === "model" ? "drawn" : "model";
     leave(other === "model" ? "part" : "drawn", found[other].length);
     found[other] = [];
+  }
+  // A slope is cut down to the part only: a pocket's box leaves its slopes out unless the step is down to the part and would hold
+  // nothing it cannot, or would hold slopes and nothing else (and is then put down to the part), so that a box round a part on its
+  // flat levels takes them as it did before slopes were found, as a click does (`slopesYield`).
+  if (step.task.type === "pocket") {
+    const slope = (id: number) => design.regions.find((r) => r.id === id)?.feature?.kind === "surface";
+    const slopes = found.model.filter(slope);
+    const all = [...step.regionIds, ...found.model];
+    const keeps = clearsOf(step) === "part" ? downToPartShapes({ regionIds: all }, design) : all.every(slope);
+    if (slopes.length > 0 && !keeps) {
+      leave("slope", slopes.length);
+      found.model = found.model.filter((id) => !slopes.includes(id));
+    }
   }
   const added = [...found.model, ...found.drawn];
   // An outline the step has in part, its levels picked one by one, is made whole, as by a click with Shift on its line.

@@ -10,7 +10,7 @@ import coreValues from "../core/core-values.json";
 import { heldByPart } from "../state/arrange";
 
 /** The kinds of step that can take their heights from the model. */
-export const TIEABLE = ["pocket", "contour", "chamfer", "drill"] as const;
+export const TIEABLE = ["pocket", "contour", "chamfer", "drill", "thread"] as const;
 type Tieable = Extract<Task, { type: (typeof TIEABLE)[number] }>;
 
 /** True for a pocket, a contour, a chamfer or a drilling: the steps that can take their heights from the model. */
@@ -75,7 +75,7 @@ export type Chosen = { step: Step } | { refused: string };
 export function chooseShape(step: Step, design: Design, id: number): Chosen {
   const region = design.regions.find((r) => r.id === id);
   if (!region) return { step };
-  if (step.regionIds.includes(id)) return { step: { ...step, regionIds: step.regionIds.filter((r) => r !== id) } };
+  if (step.regionIds.includes(id)) return { step: withSlopesGone({ ...step, regionIds: step.regionIds.filter((r) => r !== id) }, design, step.regionIds) };
   const kind = shapeKinds(design);
   const is = kind(region);
   if (is === "orphan") return { refused: `Shape ${id}: its part is no longer in the drawing.` };
@@ -88,7 +88,7 @@ export function chooseShape(step: Step, design: Design, id: number): Chosen {
     if (others.includes("drawn")) return { refused: MIXED };
     // The first shape ties the step; one made before this, on a part's shapes and not tied, stays as it is.
     const tie = tieOf(step) ?? (others.includes("model") ? undefined : {});
-    return { step: withTie({ ...step, regionIds }, tie) };
+    return { step: withSlopesDown(withTie({ ...step, regionIds }, tie), design, step.regionIds) };
   }
   if (canTie(step.task) && others.includes("model")) return { refused: MIXED };
   // A drawn shape unties a tied step that has no shapes.
@@ -115,9 +115,47 @@ export function withShapesChosen(step: Step, design: Design | null, was?: Step):
   if (models.length > 0 && drawn.length > 0) return { refused: MIXED };
   const before = was && design ? design.regions.filter((r) => was.regionIds.includes(r.id)) : [];
   const untiedOnPart = was !== undefined && !isTied(was) && before.some((r) => kind(r) === "model");
-  if (models.length > 0) return { step: withTie(step, tieOf(step) ?? (untiedOnPart ? undefined : {})) };
+  if (models.length > 0) return { step: withSlopesDown(withTie(step, tieOf(step) ?? (untiedOnPart ? undefined : {})), design, was?.regionIds ?? []) };
   if (drawn.length > 0) return { step: withTie(step, undefined) };
   return { step };
+}
+
+/** The kinds of a part's shape a pocket clears down to the part: its outline and its slopes (kind `surface`). */
+const DOWN_TO_PART: readonly string[] = ["outline", "surface"];
+
+/** Whether a step has shapes, every one of them a part's outline or one of its slopes: what a pocket clears down to the part. */
+export function downToPartShapes(step: Pick<Step, "regionIds">, design: Pick<Design, "regions"> | null | undefined): boolean {
+  if (step.regionIds.length === 0) return false;
+  const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
+  return step.regionIds.every((id) => DOWN_TO_PART.includes(regions.get(id)?.feature?.kind ?? ""));
+}
+
+/**
+ * A pocket tied to a part as it is once shapes are put in, `had` being the shapes it held before: cleared down to the part
+ * (`toModel: {}`) where a slope was just put in, it was not yet, and it holds slopes and nothing else, for a slope is cut down to the
+ * part only. A pocket that holds anything on its flat levels is never switched by it: there a slope gives way to what is under it
+ * (`givesWay`), and the user chooses "Down to the part" first. Any other step as it is.
+ */
+export function withSlopesDown(step: Step, design: Pick<Design, "regions">, had: readonly number[]): Step {
+  const tie = tieOf(step);
+  if (step.task.type !== "pocket" || !tie || tie.toModel !== undefined) return step;
+  const slope = (id: number) => design.regions.find((r) => r.id === id)?.feature?.kind === "surface";
+  if (!step.regionIds.some((id) => !had.includes(id) && slope(id)) || !step.regionIds.every(slope)) return step;
+  return withTie(step, { ...tie, toModel: {} });
+}
+
+/**
+ * A pocket as it is once shapes are taken out, `had` being those it held: where its last slope went and it holds no outline, its
+ * "down to the part" goes too if it has none of its numbers (`toModel: {}`, as `withSlopesDown` sets it), so that an area clicked
+ * in next is not refused for it. One with numbers typed, or with an outline left, keeps it. Any other step as it is.
+ */
+export function withSlopesGone(step: Step, design: Pick<Design, "regions">, had: readonly number[]): Step {
+  const tie = tieOf(step);
+  if (step.task.type !== "pocket" || !tie?.toModel || Object.keys(tie.toModel).length > 0) return step;
+  const kind = (id: number) => design.regions.find((r) => r.id === id)?.feature?.kind;
+  if (!had.some((id) => kind(id) === "surface") || step.regionIds.some((id) => kind(id) === "surface" || kind(id) === "outline")) return step;
+  const { toModel: _gone, ...rest } = tie;
+  return withTie(step, rest);
 }
 
 /** True for a step made before steps were tied that holds only a part's shapes, cut to its typed numbers: it is offered to take its heights from the model. */

@@ -5080,6 +5080,11 @@ select.tool-number {
 .cut-table.depth-table tr {
   cursor: default;
 }
+/* A From or To that is not typed: a slope's, cut down to the part, whose step's three numbers hold for the whole of it. */
+.cut-table.depth-table .n-ro {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .cut-table.depth-table tr.sel td {
   background: var(--accent-soft);
 }
@@ -5941,6 +5946,20 @@ button.export-show:focus-visible {
 }
 .parts-3d-tag.hot {
   border-color: var(--focus);
+}
+/* A part's slope: hatched over its fill, so that it is told from a flat area; lit as any shape is, picked or pointed at, still hatched. */
+.slope-hatch-line {
+  stroke: var(--text);
+  stroke-opacity: 0.5;
+}
+.slope-hatch {
+  stroke: none;
+  pointer-events: none;
+}
+/* A slope dimmed by another step open, or lost from its part, has its hatch faint as its fill is. */
+.region.dimmed + .slope-hatch,
+.region.lost + .slope-hatch {
+  opacity: 0.35;
 }
 /* A model's shape that is not in the part as it stands now: kept for the step that uses it, and cut by nothing. */
 .region.lost {
@@ -7301,4 +7320,97 @@ span.layer-count {
 /* A figure with its unit, kept on one line in a narrow sheet. */
 td.nowrap {
   white-space: nowrap;
+}
+
+/* A thread step: what the thread comes to, the passes of the thread mill in a table, and what was done about the cutter's size. */
+.thread-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.thread-facts .fact {
+  /* Not the tool sheet's .fact, a row of two columns: a box, number over label. */
+  display: block;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 7px;
+  min-width: 0;
+}
+.thread-facts .fact b {
+  display: block;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.thread-facts .fact span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.pass-wrap {
+  overflow-x: auto;
+  margin-top: 4px;
+}
+.pass-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pass-table th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.pass-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.thread-sizes {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.thread-sizes div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 3px 0;
+}
+.thread-sizes dt {
+  color: var(--muted);
+}
+.thread-sizes dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* The thread's section: the hole and the grooves are air, the axis and the passes lines over them. */
+.th-air {
+  fill: var(--surface-2);
+  stroke: none;
+}
+.th-axis {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 8 3 2 3;
+}
+.th-pass {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+}
+.th-pass-no {
+  fill: var(--accent);
+  font-size: 10px;
 }

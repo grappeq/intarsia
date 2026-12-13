@@ -150,7 +150,8 @@ fn geometry(entry: &Entry, kind: &str, warnings: &mut Vec<String>) -> (J, f64, i
         }
         "drill" => extra.push(("SIG", num(s.tip_angle))),
         "thread mill" => {
-            extra.push(("NT", J::Int(1)));
+            // Rows of teeth: 1 for a single-form cutter, and where it is not given.
+            extra.push(("NT", J::Int(i64::from(entry.tool.teeth_rows.unwrap_or(1).max(1)))));
             if s.pitch > 0.0 {
                 extra.push(("TP", num(s.pitch)));
             } else {
@@ -494,6 +495,41 @@ mod tests {
         ] {
             assert_eq!(vendor(url), name, "{url}");
         }
+    }
+
+    /// A thread mill is written with its rows of teeth as the number of
+    /// threads it cuts at once, and 1 where it gives none. Its tip flat and
+    /// neck have no place in Fusion's file.
+    #[test]
+    fn a_thread_mill_is_written_with_its_rows_of_teeth() {
+        let mut library = crate::tools::fixtures::full_library();
+        let mut thread = crate::tools::Tool::new("M4 Thread Mill", crate::tools::ToolKind::ThreadMill, 3.15);
+        thread.id = "thread".into();
+        thread.thread_diameter = Some(4.0);
+        thread.pitch = Some(0.7);
+        library.tools.push(thread);
+        let at = library.tools.len() - 1;
+        let written = |library: &ToolLibrary| -> serde_json::Value {
+            let file: serde_json::Value = serde_json::from_str(&build_fusion(library).library).unwrap();
+            file["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["description"] == "M4 Thread Mill")
+                .unwrap()["geometry"]
+                .clone()
+        };
+        let before = written(&library);
+        assert_eq!(before["NT"], 1);
+        library.tools[at].teeth_rows = Some(3);
+        library.tools[at].tip_flat = Some(0.05);
+        library.tools[at].neck_diameter = Some(2.0);
+        let after = written(&library);
+        assert_eq!(after["NT"], 3);
+        // The rest of the geometry is as it was.
+        let mut same = after.clone();
+        same["NT"] = 1.into();
+        assert_eq!(same, before);
     }
 
     /// Each preset ramps at its material's angle where the library gives

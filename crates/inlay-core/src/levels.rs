@@ -450,6 +450,11 @@ pub struct Levels<'m> {
 }
 
 impl<'m> Levels<'m> {
+    /// The part the levels are of.
+    pub fn model(&self) -> &'m Model {
+        self.model
+    }
+
     /// Works out the part's flat heights and the bottom of the cut, which
     /// on a fine part takes a while.
     pub fn new(model: &'m Model, clearing: Clearing) -> Self {

@@ -4,7 +4,7 @@
 
 A web app that turns drawings and 3D models into G-code for a Carvera Air: inlays (one file
 for the pocket, one for the piece that fills it), plain pockets, contours, chamfers, V-bit
-engraving, drilled holes and facing, in wood, plastics and metals. It simulates every file
+engraving, drilled holes, threads and facing, in wood, plastics and metals. It simulates every file
 and reports how an inlay's two parts will fit before anything is cut.
 
 ![A coaster on the Design tab: three inlays in maple and walnut, each with its glue-up and the facing that trims it flush, and the cut that frees the coaster](docs/screenshots/design.png)
@@ -12,7 +12,7 @@ and reports how an inlay's two parts will fit before anything is cut.
 - **V-carve inlays**, with sloped walls and sharp corners, and **flat inlays**, with
   upright walls, as loose pieces or as one plug.
 - **3D parts** (STEP) go in as shapes to cut: pockets, contours, chamfers and drilling follow the part's own heights, and a
-  pocket on a part's outline can clear **down to the part** level by level, slopes and curves left as stairs.
+  pocket on a part's outline, or on its slopes, can clear **down to the part** level by level, slopes and curves left as stairs.
 - Reads **SVG and DXF** drawings, open lines included; simple shapes and lines can be drawn, and shapes moved, resized, turned and deleted, in the
   app.
 - Writes G-code for a **Carvera Air running the

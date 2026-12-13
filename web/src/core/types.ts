@@ -76,6 +76,12 @@ export interface Tool {
   threadDiameter?: number;
   pitch?: number;
   drillDiameter?: number;
+  /** Thread mill only: rows of teeth. Absent means 1. */
+  teethRows?: number;
+  /** Thread mill only: the width of the flat on a tooth's tip. Absent means not given. */
+  tipFlat?: number;
+  /** Thread mill only: the width of the neck above the teeth. Absent means not given. */
+  neckDiameter?: number;
   studioUnknown1?: number;
   /** Where the tool is filed, with "/" between nested groups. */
   group?: string;
@@ -260,7 +266,10 @@ export interface DesignRegion {
   feature?: Feature;
 }
 
-/** What a shape of a model's part is. A surface is a face sloped or curved in height, which no operation cuts yet. */
+/**
+ * What a shape of a model's part is. A surface, a "slope" on the page, is sloped or curved faces that hang together, seen from
+ * above, its top their highest point and its floor their lowest: only a pocket down to the part cuts one.
+ */
 export type FeatureKind = "area" | "outline" | "hole" | "edge" | "surface";
 
 /** A shape of a model's part. Heights are mm above the stock's bottom; a step makes them into depths. */
@@ -776,6 +785,112 @@ export interface DrillOp {
   fromModel?: FromModel;
 }
 
+/** A line of a table of threads: the name it is known by, the major diameter, the pitch and the usual drill for its hole, mm. */
+export interface ThreadLine {
+  name: string;
+  diameter: number;
+  pitch: number;
+  drill: number;
+}
+
+/** The standards the tables are of. */
+export type ThreadStandard = "metricCoarse" | "metricFine" | "unc" | "unf";
+
+/** What a thread is, worked out from its width and pitch (`threadNumbers`), mm. */
+export interface ThreadFacts {
+  /** What it is called: its table's name, else "M4.2×0.6". */
+  name: string;
+  /** A line of a table is this thread. */
+  fromTable: boolean;
+  /** The smallest bore: the minor diameter. */
+  minor: number;
+  /** The largest bore the standard allows; null where no tolerance is known (a pitch the table lacks, a unified thread). */
+  largest: number | null;
+  /** How deep the thread is in the radius. */
+  depth: number;
+  /** The usual drill for the hole. */
+  drill: number;
+  /** The flat at the bottom of the groove: the widest a tooth's point may have. */
+  rootFlat: number;
+}
+
+/** One pass of a thread mill round a hole. */
+export interface ThreadPass {
+  /** The radius the tool's centre runs on. */
+  radius: number;
+  /** How far out the teeth reach: the radius and the cutter's own. */
+  reach: number;
+  /** The feed at the centre, mm/min; null while the tool's row gives none. */
+  feed: number | null;
+  /** The last pass run once more. */
+  again: boolean;
+}
+
+/** The circle of a thread mill's last pass, and what was done about the flanks a round cutter thins, mm. */
+export interface ThreadCircle {
+  radius: number;
+  before: number;
+  reach: number;
+  loss: number;
+  takenBack: number;
+  leftAcross: number;
+  leftAlong: number;
+  warns: boolean;
+}
+
+/** A thread mill in a thread: the circle and passes it runs, or why it can run none. */
+export type ThreadCutter = { error: "toothTooFlat"; finest: number } | { error: "tooWide" } | { circle: ThreadCircle; teethFeed: number | null; passes: ThreadPass[] };
+
+/** What the thread step's panel shows before anything is built. */
+export interface ThreadNumbers {
+  thread: ThreadFacts;
+  /** The drilled hole's width: the step's, else the thread's usual drill. */
+  hole: number;
+  cutter: ThreadCutter | null;
+}
+
+/** What `threadNumbers` is asked. */
+export interface ThreadAsk {
+  diameter: number;
+  pitch: number;
+  looser: number;
+  hole: number | null;
+  passes: number;
+  spring: boolean;
+  cutter: { diameter: number; tipFlat?: number; threadDiameter?: number; feed?: number } | null;
+}
+
+/** Which way a screw turns in. */
+export type Hand = "right" | "left";
+
+/** A screw thread milled in the hole at the centre of each shape, with a thread mill going round the wall one pitch to a turn. Lengths mm. */
+export interface ThreadOp {
+  type: "thread";
+  /** The thread's outer (major) diameter, from a table or typed. */
+  diameter: number;
+  /** mm from one turn to the next. */
+  pitch: number;
+  hand: Hand;
+  /** How far below the start the tool's end goes; null for right through the stock. */
+  depth: number | null;
+  /** How deep the holes start, where the material above is gone already. 0 at the surface. */
+  startDepth: number;
+  /** How wide the hole was drilled; null for the thread's usual drill. */
+  hole: number | null;
+  /** The holes were made outside the app: the stock is not asked whether they are there. */
+  holesThere: boolean;
+  /** Passes in the radius; null for the tool's cutting row's, else 2. */
+  passes: number | null;
+  /** The last pass is run again. */
+  spring: boolean;
+  /** Added to the thread's diameter, to tune the fit: the last pass goes out by half of it. */
+  looser: number;
+  /** The thread mill. */
+  toolId: string | null;
+  /** Tied to the part's holes: each as wide as the part has it, from where its material begins; depth, startDepth and hole are then not used. Absent for a thread cut to its own numbers. */
+  fromModel?: FromModel;
+}
+
 /** A step done by hand, with no file: the plug or the inserts of an inlay glued into its pocket. */
 export interface GlueStep {
   type: "glue";
@@ -795,7 +910,7 @@ export interface SawStep {
 /** An inlay proper: a pocket in the stock and the plug or insert that fills it. */
 export type TrueInlay = VcarveInlay | FlatInlay;
 /** A plain operation on the stock: one file, no second part. */
-export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp;
+export type Operation = PocketOp | FacingOp | ContourOp | ChamferOp | DrillOp | ThreadOp;
 /** What a step does to the stock. The name is from when the app made inlays only. */
 export type Task = TrueInlay | Operation | GlueStep | SawStep;
 export type StepType = Task["type"];

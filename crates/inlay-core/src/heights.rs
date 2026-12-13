@@ -414,13 +414,16 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 // A pocket that clears down to the part: on its outline alone,
                 // its levels, starts, depths and leave kept and not used.
                 if let (Some(to_model), Task::Pocket { .. }) = (&tied.to_model, &step.task) {
+                    // A width typed for either is refused as for any shape
+                    // a chamfer does not cut.
+                    let refused = || tied.width_of(id).and_then(|width| width_refused(project, step, id, feature, width));
                     let cut = if feature.kind == FeatureKind::Outline {
-                        tied.width_of(id)
-                            .and_then(|width| width_refused(project, step, id, feature, width))
-                            .map_or_else(|| Ok(down_to_the_part(project, step, id, feature, to_model)), Err)
+                        refused().map_or_else(|| Ok(down_to_the_part(project, step, id, feature, to_model)), Err)
+                    } else if feature.kind == FeatureKind::Surface {
+                        refused().map_or_else(|| Ok(surface_down_to_the_part(project, step, id, feature, to_model)), Err)
                     } else {
                         Err(format!(
-                            "Shape {id} is not a part's outline: a pocket clears down to the part only on a part's outline."
+                            "Shape {id} is neither a part's outline nor a sloped or curved face of a part: a pocket clears down to the part only on those."
                         ))
                     };
                     match cut {
@@ -742,7 +745,7 @@ fn typed_refused(project: &Project, step: &Step, id: u32, feature: &Feature, dep
         Task::Pocket { .. } if feature.kind == FeatureKind::Outline => Some(format!(
             "A depth is typed for shape {id}, the part's outline, and a pocket on it clears each level to its own floor: take the depth typed out, or pick the levels to clear."
         )),
-        Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } if depth > most + 1e-9 => Some(format!(
+        Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. } if depth > most + 1e-9 => Some(format!(
             "The depth typed for shape {id}, {} mm, is more than {} mm past the stock's bottom: type at most {} mm.",
             millimetres(depth),
             millimetres(crate::project::FromModel::MOST_PAST),
@@ -1046,6 +1049,10 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
         Task::Drill {
             depth, start_depth, ..
         } => cut(start_depth, depth),
+        // A thread's length is from where its holes start.
+        Task::Thread {
+            depth, start_depth, ..
+        } => cut(start_depth, depth.map(|d| start_depth + d)),
         Task::Chamfer {
             side,
             width,
@@ -1471,6 +1478,12 @@ fn reached_down_to_the_part(
     outline: &Feature,
     to_model: &crate::project::ToModel,
 ) -> f64 {
+    reached_over(project, step, outline.floor, to_model)
+}
+
+/// [`reached_down_to_the_part`] of a part whose own bottom is `bottom` mm
+/// above the stock's.
+fn reached_over(project: &Project, step: &Step, bottom: f64, to_model: &crate::project::ToModel) -> f64 {
     let clearing = crate::levels::Clearing {
         thickness: project.base.thickness,
         allowance: to_model.allowance,
@@ -1479,7 +1492,74 @@ fn reached_down_to_the_part(
         margin: 0.0,
         skin: crate::project::Setup::of(project, step).tab_thickness,
     };
-    crate::levels::deepest_over(&clearing, outline.floor)
+    crate::levels::deepest_over(&clearing, bottom)
+}
+
+/// The own bottom of part `model`, mm above the stock's: the floor of its
+/// outline where the drawing has one, else how high it is lifted.
+fn part_bottom(project: &Project, model: u32) -> f64 {
+    let Some(design) = &project.design else {
+        return 0.0;
+    };
+    design
+        .regions
+        .iter()
+        .filter_map(|r| r.feature.as_ref())
+        .filter(|f| f.model == model && f.kind == FeatureKind::Outline && !f.lost)
+        .map(|f| f.floor)
+        .reduce(f64::min)
+        .or_else(|| design.models.iter().find(|m| m.id == model).map(|m| m.lift))
+        .unwrap_or(0.0)
+}
+
+/// A pocket that clears down to the part held to a sloped or curved face of
+/// it, shape `shape`: from `toModel.start` down to the face's lowest point,
+/// less the allowance, and no deeper than the part may be cleared to
+/// ([`reached_down_to_the_part`]), never through. It clears only beside
+/// and over the face, level by level: the build bounds it. Has nothing to
+/// cut where it starts at or below that.
+fn surface_down_to_the_part(
+    project: &Project,
+    step: &Step,
+    shape: u32,
+    surface: &Feature,
+    to_model: &crate::project::ToModel,
+) -> ShapeCut {
+    let thickness = project.base.thickness;
+    let held = reached_over(project, step, part_bottom(project, surface.model), to_model);
+    // How far down the face's lowest point is, and the cut to it with the
+    // allowance left on the part.
+    let face = thickness - surface.floor;
+    let to_it = face - to_model.allowance;
+    let depth = held.min(to_it);
+    let start = to_model.start;
+    let nothing_to_cut = (depth <= start).then(|| {
+        let why = if face <= start {
+            format!("it starts at {} mm, and the face ends at {} mm", millimetres(start), millimetres(face.max(0.0)))
+        } else if to_it <= start {
+            format!(
+                "its lowest point is {} mm down, and leaving {} mm on the part leaves nothing of it to cut below {} mm, where it starts",
+                millimetres(face),
+                millimetres(to_model.allowance),
+                millimetres(start)
+            )
+        } else {
+            format!("it starts at {} mm, and the part is cleared to {} mm at the deepest", millimetres(start), millimetres(held.max(0.0)))
+        };
+        format!("Shape {shape}, a sloped or curved face, has nothing to cut down to the part: {why}.")
+    });
+    ShapeCut {
+        shape,
+        start,
+        depth: Some(depth.max(0.0)),
+        through: false,
+        side: Some(Side::Inside),
+        width: None,
+        nothing_to_cut,
+        part: None,
+        width_from: None,
+        levels: Vec::new(),
+    }
 }
 
 /// Whether a model's shape has its floor on its part's own bottom: that is
@@ -1505,7 +1585,7 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
         .from_model
         .as_ref()
         .filter(|_| step.task.can_take_heights_from_the_model())?;
-    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. }) {
+    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. } | Task::Thread { .. }) {
         return None;
     }
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
@@ -1521,7 +1601,9 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
             // A pocket on an outline takes the leave on each flat area it
             // clears. None of those has its floor on the part's own bottom:
             // the areas are found only above it, so the leave always applies.
-            let outline_pocket = feature.is_some_and(|f| f.kind == FeatureKind::Outline)
+            // Nor does a sloped or curved face, which only a pocket down to
+            // the part takes, and that keeps its leave and does not use it.
+            let outline_pocket = feature.is_some_and(|f| matches!(f.kind, FeatureKind::Outline | FeatureKind::Surface))
                 && matches!(step.task, Task::Pocket { .. });
             !outline_pocket
                 && (cut.through || feature.is_some_and(|f| on_its_bottom(project, f)))
@@ -1634,11 +1716,12 @@ pub enum Tied {
     Contour,
     Chamfer,
     Drill,
+    Thread,
 }
 
 impl Tied {
     /// Every kind, in the order the screens' table lists them.
-    pub const ALL: [Tied; 4] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill];
+    pub const ALL: [Tied; 5] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill, Tied::Thread];
 
     /// The kind of a step's task, or None for one that is never tied.
     pub fn of(task: &Task) -> Option<Tied> {
@@ -1647,6 +1730,7 @@ impl Tied {
             Task::Contour { .. } => Some(Tied::Contour),
             Task::Chamfer { .. } => Some(Tied::Chamfer),
             Task::Drill { .. } => Some(Tied::Drill),
+            Task::Thread { .. } => Some(Tied::Thread),
             _ => None,
         }
     }
@@ -1658,6 +1742,7 @@ impl Tied {
             Tied::Contour => "contour",
             Tied::Chamfer => "chamfer",
             Tied::Drill => "drill",
+            Tied::Thread => "thread",
         }
     }
 
@@ -1670,18 +1755,20 @@ impl Tied {
     /// plain edge, which is only a line on the part's top, or an edge along
     /// part of its rim, which it would cut all the way round; a drilling
     /// takes round holes, and would go down through the middle of anything
-    /// else; a chamfer has nothing to shape but an edge, plain, all round or
-    /// along part of its rim. Nothing cuts a sloped or curved face yet. The
-    /// one rule: the page reads it from the screens' values
+    /// else, and so does a thread; a chamfer has nothing to shape but an edge, plain, all round or
+    /// along part of its rim. A sloped or curved face only a pocket takes, and
+    /// only one that clears down to the part, which [`shape_cuts`] holds it
+    /// to. The one rule: the page reads it from the screens' values
     /// ([`cut_kinds_for_screens`]).
     pub fn cuts(self, kind: FeatureKind, round: bool, plain: bool, partial: bool) -> bool {
         use FeatureKind::{Area, Edge, Hole, Outline, Surface};
         match (self, kind) {
+            (Tied::Pocket, Surface) => true,
             (_, Surface) => false,
             (Tied::Pocket, kind) => matches!(kind, Outline | Area | Hole),
             (Tied::Contour, kind) => !((plain || partial) && kind == Edge),
             (Tied::Chamfer, kind) => kind == Edge,
-            (Tied::Drill, kind) => round && matches!(kind, Area | Hole),
+            (Tied::Drill | Tied::Thread, kind) => round && matches!(kind, Area | Hole),
         }
     }
 }
@@ -1690,8 +1777,9 @@ impl Tied {
 /// by step type, the kinds of shape it cuts, as the file names them, with
 /// "area_with_hole" for an area that has a round hole, "edge_plain" for a
 /// plain edge and "edge_partial" for a bevel or a rounding along part of its
-/// rim (`edge.along`), "edge" being one bevelled or rounded all round. As
-/// [`Tied::cuts`] says it, every kind asked of it.
+/// rim (`edge.along`), "edge" being one bevelled or rounded all round, and
+/// "surface" for a sloped or curved face, which a pocket takes only where it
+/// clears down to the part. As [`Tied::cuts`] says it, every kind asked of it.
 pub fn cut_kinds_for_screens() -> serde_json::Value {
     use FeatureKind::{Area, Edge, Hole, Outline, Surface};
     // Each kind as a shape has it: a hole is always round, an area may be,
@@ -1740,7 +1828,7 @@ fn part_cut(
     let (what, side) = match feature.kind {
         FeatureKind::Edge if plain => ("a plain edge", feature.edge.map(|edge| edge.side)),
         FeatureKind::Edge if partial => ("a bevel or rounding along part of its rim", feature.edge.map(|edge| edge.side)),
-        FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. }) => {
+        FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. } | Task::Thread { .. }) => {
             ("an area with no round hole", Some(Side::Inside))
         }
         FeatureKind::Area => ("an area", Some(Side::Inside)),
@@ -1748,9 +1836,12 @@ fn part_cut(
         FeatureKind::Hole => ("a hole ending in a point", Some(Side::Inside)),
         FeatureKind::Edge => ("an edge", feature.edge.map(|edge| edge.side)),
         FeatureKind::Surface => {
-            return Err(format!(
-                "Shape {shape} is a sloped or curved face, which nothing cuts to the part yet."
-            ))
+            return Err(match step.task {
+                Task::Pocket { .. } => {
+                    format!("Shape {shape} is a sloped or curved face: a pocket cuts it only \"Down to the part\".")
+                }
+                _ => format!("Shape {shape} is a sloped or curved face, which only a pocket down to the part cuts."),
+            })
         }
     };
     let operation = match step.task {
@@ -1758,16 +1849,18 @@ fn part_cut(
         Task::Contour { .. } => "contour",
         Task::Chamfer { .. } => "chamfer",
         Task::Drill { .. } => "drilling",
+        Task::Thread { .. } => "thread",
         _ => "step",
     };
     let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round, plain, partial));
     // What is left above the floors is for a pocket, a contour and a
-    // drilling: a chamfer shapes its edge whole. And it is for floors: a
+    // drilling: a chamfer shapes its edge whole, and a thread is cut in
+    // the hole as the part has it. And it is for floors: a
     // shape whose floor is the part's own bottom, its outline or a way
     // right through it, goes down to that bottom, lifted or not. Left
     // short of it, a hole would meet the bottom narrower than it is.
     let leave = match step.task {
-        Task::Chamfer { .. } => 0.0,
+        Task::Chamfer { .. } | Task::Thread { .. } => 0.0,
         _ if on_its_bottom(project, feature) => 0.0,
         _ => leave,
     };
@@ -2132,10 +2225,10 @@ fn left_on_the_floor(project: &Project, step: &Step, model: u32, top: f64, lies:
 }
 
 /// Whether a step leaves material on the part's floors by where its cuts
-/// end: one tied to the model that cuts to them, and no chamfer.
+/// end: one tied to the model that cuts to them, and no chamfer or thread.
 fn leaves_by_its_ends(s: &Step) -> bool {
     s.task.can_take_heights_from_the_model()
-        && !matches!(s.task, Task::Chamfer { .. })
+        && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. })
         && s.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
 }
 
@@ -2191,7 +2284,8 @@ fn typed_short_of_the_floor(project: &Project, s: &Step, model: u32, floor: f64,
 /// levels not used, holds the floors of all the areas its outlines keep that
 /// it clears down to: with no material left on the part, below its start and
 /// no deeper than it reaches ([`reached_down_to_the_part`]). Not its part's
-/// bottom, which it never goes down to.
+/// bottom, which it never goes down to. One held to sloped or curved faces
+/// alone clears only beside and over them, and holds no floor.
 fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64, over: Option<&Region>) -> bool {
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
     let pocket = matches!(s.task, Task::Pocket { .. });
@@ -2225,7 +2319,10 @@ fn holds_the_floor(project: &Project, s: &Step, model: u32, floor: f64, over: Op
     s.region_ids.iter().any(|id| {
         regions.iter().find(|r| r.id == *id).is_some_and(|r| {
             r.feature.as_ref().is_some_and(|f| {
+                // A sloped or curved face has no floor at its lowest point:
+                // nothing clears flat to it.
                 f.model == model
+                    && f.kind != FeatureKind::Surface
                     && ((on(f.floor) && clears(ends_of(*id)) && there(&|| r.to_region()))
                         || (pocket
                             && f.kind == FeatureKind::Outline
@@ -2246,7 +2343,7 @@ fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64, l
 }
 
 /// The steps before `step` in the list that clear a part's floors: tied to
-/// the model, left in the files, and no chamfer.
+/// the model, left in the files, and no chamfer or thread.
 fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Item = &'a Step> {
     project
         .steps
@@ -2256,7 +2353,7 @@ fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Ite
             s.from_model.is_some()
                 && !s.suppressed
                 && s.task.can_take_heights_from_the_model()
-                && !matches!(s.task, Task::Chamfer { .. })
+                && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. })
         })
 }
 
@@ -2480,23 +2577,29 @@ mod tests {
         assert!(Tied::Chamfer.cuts(Edge, false, false, false) && !Tied::Chamfer.cuts(Outline, false, false, false) && !Tied::Chamfer.cuts(Hole, true, false, false));
         assert!(Tied::Drill.cuts(Hole, true, false, false) && Tied::Drill.cuts(Area, true, false, false));
         assert!(!Tied::Drill.cuts(Area, false, false, false) && !Tied::Drill.cuts(Outline, false, false, false) && !Tied::Drill.cuts(Edge, false, false, false));
+        // A thread, as a drilling: round holes alone.
+        assert!(Tied::Thread.cuts(Hole, true, false, false) && Tied::Thread.cuts(Area, true, false, false));
+        assert!(!Tied::Thread.cuts(Area, false, false, false) && !Tied::Thread.cuts(Outline, false, false, false) && !Tied::Thread.cuts(Edge, false, false, false));
         // A plain edge: a chamfer's alone.
         assert!(Tied::Chamfer.cuts(Edge, false, true, false));
-        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
+        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill, Tied::Thread] {
             assert!(!tied.cuts(Edge, false, true, false), "{tied:?}");
         }
         // An edge along part of its rim: a chamfer's alone.
         assert!(Tied::Chamfer.cuts(Edge, false, false, true));
-        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
+        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill, Tied::Thread] {
             assert!(!tied.cuts(Edge, false, false, true), "{tied:?}");
         }
-        for tied in Tied::ALL {
+        // A sloped or curved face: a pocket's alone, down to the part.
+        assert!(Tied::Pocket.cuts(Surface, false, false, false));
+        for tied in [Tied::Contour, Tied::Chamfer, Tied::Drill] {
             assert!(!tied.cuts(Surface, false, false, false), "{tied:?}");
         }
         let table = cut_kinds_for_screens();
         assert_eq!(table["chamfer"], serde_json::json!(["edge", "edge_plain", "edge_partial"]));
         assert_eq!(table["drill"], serde_json::json!(["area_with_hole", "hole"]));
-        assert_eq!(table["pocket"], serde_json::json!(["outline", "area", "area_with_hole", "hole"]));
+        assert_eq!(table["thread"], serde_json::json!(["area_with_hole", "hole"]));
+        assert_eq!(table["pocket"], serde_json::json!(["outline", "area", "area_with_hole", "hole", "surface"]));
         assert_eq!(table["contour"], serde_json::json!(["outline", "area", "area_with_hole", "hole", "edge"]));
     }
 
@@ -2883,10 +2986,24 @@ mod tests {
         assert!(with("m-drill", vec![13]).contains("which a drilling with depths from the part"));
         // A chamfer shapes edges.
         assert!(with("m-chamfer", vec![11]).contains("Shape 11 is an area, which a chamfer"));
-        // Nothing cuts a sloped or curved face yet.
+        // A sloped or curved face only a pocket down to the part cuts.
         assert_eq!(
             with("m-contour", vec![21]),
-            "Shape 21 is a sloped or curved face, which nothing cuts to the part yet."
+            "Shape 21 is a sloped or curved face, which only a pocket down to the part cuts."
+        );
+        assert_eq!(
+            with("m-drill", vec![21]),
+            "Shape 21 is a sloped or curved face, which only a pocket down to the part cuts."
+        );
+        assert_eq!(
+            with("m-chamfer", vec![21]),
+            "Shape 21 is a sloped or curved face, which only a pocket down to the part cuts."
+        );
+        // A pocket on the part's flat levels would cut flat to its lowest
+        // point, into the part.
+        assert_eq!(
+            with("m-pocket", vec![21]),
+            "Shape 21 is a sloped or curved face: a pocket cuts it only \"Down to the part\"."
         );
         // A contour goes round any of the others.
         assert_eq!(cuts_of(&p, "m-contour", vec![11, 14, 15, 22]).len(), 4);
@@ -4856,7 +4973,7 @@ mod tests {
         step_mut(&mut area, "m-to-model").region_ids = vec![13, 12];
         assert_eq!(
             refused(&area, "m-to-model"),
-            "Shape 12 is not a part's outline: a pocket clears down to the part only on a part's outline."
+            "Shape 12 is neither a part's outline nor a sloped or curved face of a part: a pocket clears down to the part only on those."
         );
         // A bevel along part of the part's rim (18) is no outline either.
         let mut partial = sample_with_to_model();
@@ -4866,11 +4983,162 @@ mod tests {
         step_mut(&mut partial, "m-to-model").region_ids = vec![13, 18];
         assert_eq!(
             refused(&partial, "m-to-model"),
-            "Shape 18 is not a part's outline: a pocket clears down to the part only on a part's outline."
+            "Shape 18 is neither a part's outline nor a sloped or curved face of a part: a pocket clears down to the part only on those."
         );
         // A width is a chamfer's still.
         let mut wide = sample_with_to_model();
         tie(&mut wide, "m-to-model").widths = [(13, 1.0)].into();
         assert!(refused(&wide, "m-to-model").contains("only a chamfer takes one"));
+    }
+
+    /// A pocket down to the part held to a sloped or curved face of a part
+    /// (21, of the second part, lifted 1.5, from 3 to 7.5 high): from its
+    /// start to the face's lowest point less the allowance, never nearer the
+    /// part's own bottom than the tabs, nor deeper than is typed; with
+    /// nothing to cut said; recorded as any shape is. If this fails, the row
+    /// of such a pocket says another depth than the build cuts to, or a
+    /// change of the face is not said.
+    #[test]
+    fn a_pocket_down_to_the_part_held_to_a_sloped_face_is_cut_to_its_lowest_point() {
+        use crate::project::tests::sample_with_to_model;
+        use crate::project::ToModel;
+        let mut p = sample_with_to_model();
+        assert_eq!(feature_mut(&mut p, 21).kind, FeatureKind::Surface);
+        step_mut(&mut p, "m-to-model").region_ids = vec![21];
+        let row = |start: f64, depth: f64| ShapeCut {
+            shape: 21,
+            start,
+            depth: Some(depth),
+            through: false,
+            side: Some(Side::Inside),
+            width: None,
+            nothing_to_cut: None,
+            part: None,
+            width_from: None,
+            levels: Vec::new(),
+        };
+        let to = |p: &mut Project, to_model: ToModel| tie(p, "m-to-model").to_model = Some(to_model);
+        // The stock is 18 thick: the face's lowest point is 15 down. The
+        // sample's allowance is 0.3, its start 2, its deepest 12.
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 12.0)]);
+        to(&mut p, ToModel { allowance: 0.3, start: 2.0, deepest: None });
+        assert_eq!(cuts(&p, "m-to-model"), [row(2.0, 14.7)]);
+        to(&mut p, ToModel::default());
+        assert_eq!(cuts(&p, "m-to-model"), [row(0.0, 15.0)]);
+        // Its face run down to near the part's bottom (1.5): never nearer it
+        // than the tabs are thick.
+        let tabs = crate::project::Setup::of(&p, step_of(&p, "m-to-model")).tab_thickness;
+        feature_mut(&mut p, 21).floor = 1.5;
+        assert_eq!(cuts(&p, "m-to-model"), [row(0.0, 18.0 - 1.5 - tabs)]);
+        feature_mut(&mut p, 21).floor = 3.0;
+        // Recorded as any shape is, and a change said by its number.
+        assert_eq!(cuts(&p, "m-to-model")[0].recorded(18.0), Some([0.0, 15.0]));
+        tie(&mut p, "m-to-model").built = [(21, [0.0, 14.0])].into();
+        assert_eq!(
+            since_built(&p, step_of(&p, "m-to-model"), &cuts(&p, "m-to-model")).unwrap(),
+            "Since it was last generated: shape 21 is cut 15 mm deep, was 14."
+        );
+        // With the part's outline, each its own row.
+        step_mut(&mut p, "m-to-model").region_ids = vec![20, 21];
+        let both = cuts(&p, "m-to-model");
+        assert_eq!(both.len(), 2);
+        assert_eq!(both[1], row(0.0, 15.0));
+        // Its leave is kept and not used, and not said to be.
+        tie(&mut p, "m-to-model").leave = 0.5;
+        assert_eq!(leave_not_applied(&p, step_of(&p, "m-to-model"), &cuts(&p, "m-to-model")), None);
+        // Starting at or below its lowest point: nothing to cut, said.
+        step_mut(&mut p, "m-to-model").region_ids = vec![21];
+        to(&mut p, ToModel { start: 16.0, ..ToModel::default() });
+        let cut = cuts(&p, "m-to-model").remove(0);
+        assert_eq!(
+            cut.nothing_to_cut.as_deref(),
+            Some("Shape 21, a sloped or curved face, has nothing to cut down to the part: it starts at 16 mm, and the face ends at 15 mm.")
+        );
+        assert_eq!(cut.recorded(18.0), None);
+        // Leaving more on the part than lies between the start and the
+        // face's lowest point: said so, and not that the face ends at 0.
+        to(&mut p, ToModel { allowance: 16.0, ..ToModel::default() });
+        assert_eq!(
+            cuts(&p, "m-to-model")[0].nothing_to_cut.as_deref(),
+            Some("Shape 21, a sloped or curved face, has nothing to cut down to the part: its lowest point is 15 mm down, and leaving 16 mm on the part leaves nothing of it to cut below 0 mm, where it starts.")
+        );
+        // Held above its start by the deepest typed: said so.
+        to(&mut p, ToModel { start: 3.0, deepest: Some(2.0), ..ToModel::default() });
+        assert_eq!(
+            cuts(&p, "m-to-model")[0].nothing_to_cut.as_deref(),
+            Some("Shape 21, a sloped or curved face, has nothing to cut down to the part: it starts at 3 mm, and the part is cleared to 2 mm at the deepest.")
+        );
+        // Not in the part's new file: refused as any shape lost is.
+        to(&mut p, ToModel::default());
+        feature_mut(&mut p, 21).lost = true;
+        assert!(refused(&p, "m-to-model").contains("not in the part's new STEP file (shape 21)"), "{}", refused(&p, "m-to-model"));
+    }
+
+    /// A bevel's width typed for a sloped or curved face in a pocket down
+    /// to the part is refused, as one typed for the part's outline is: only
+    /// a chamfer takes one. If this fails, a width is kept that does
+    /// nothing, and the row shows it as asked.
+    #[test]
+    fn a_width_typed_for_a_sloped_face_is_refused() {
+        use crate::project::tests::sample_with_to_model;
+        let mut p = sample_with_to_model();
+        step_mut(&mut p, "m-to-model").region_ids = vec![21];
+        tie(&mut p, "m-to-model").widths = [(21, 1.5)].into();
+        assert_eq!(
+            refused(&p, "m-to-model"),
+            "A bevel's width is typed for shape 21, and only a chamfer takes one: take the width typed out."
+        );
+        step_mut(&mut p, "m-to-model").region_ids = vec![20];
+        tie(&mut p, "m-to-model").widths = [(20, 1.5)].into();
+        assert_eq!(
+            refused(&p, "m-to-model"),
+            "A bevel's width is typed for shape 20, and only a chamfer takes one: take the width typed out."
+        );
+    }
+
+    /// A pocket down to the part held to a sloped or curved face clears a
+    /// strip beside and over it, and holds no floor of its part for the
+    /// steps after it: one on the part's outline does. If this fails, a step
+    /// after it starts below wood that is still there.
+    #[test]
+    fn a_pocket_held_to_a_sloped_face_holds_no_floor_for_the_steps_after_it() {
+        use crate::project::tests::sample_with_to_model;
+        use crate::project::{FlatArea, ToModel};
+        let mut p = sample_with_to_model();
+        // The second part's outline keeps a floor at 3 high round the face.
+        feature_mut(&mut p, 20).areas = vec![FlatArea {
+            key: "area@10.00,15.00,1.50".into(),
+            outer: crate::geom::fixtures::rect(52.0, 6.0, 68.0, 42.0),
+            holes: Vec::new(),
+            top: None,
+            floor: 3.0,
+            open: false,
+        }];
+        tie(&mut p, "m-to-model").to_model = Some(ToModel::default());
+        let at = |p: &Project| step_of(p, "m-to-model").clone();
+        step_mut(&mut p, "m-to-model").region_ids = vec![21];
+        assert!(!holds_the_floor(&p, &at(&p), 2, 3.0, None));
+        let lies = Region::new(crate::geom::fixtures::rect(56.0, 11.0, 64.0, 19.0));
+        assert!(!holds_the_floor(&p, &at(&p), 2, 3.0, Some(&lies)));
+        // On the outline, it does.
+        step_mut(&mut p, "m-to-model").region_ids = vec![20];
+        assert!(holds_the_floor(&p, &at(&p), 2, 3.0, Some(&lies)));
+        step_mut(&mut p, "m-to-model").region_ids = vec![20, 21];
+        assert!(holds_the_floor(&p, &at(&p), 2, 3.0, Some(&lies)));
+        // A pocket on the flat levels that holds the face is refused, and
+        // holds no floor at the face's lowest point either.
+        let mut flat = p.clone();
+        tie(&mut flat, "m-to-model").to_model = None;
+        step_mut(&mut flat, "m-to-model").region_ids = vec![21];
+        assert!(!holds_the_floor(&flat, &at(&flat), 2, 3.0, Some(&lies)));
+        // So no step after it starts on that floor for it.
+        let mut after = p.clone();
+        step_mut(&mut after, "m-to-model").region_ids = vec![21];
+        let later = Step { id: "later".into(), ..at(&after) };
+        assert!(!material_above_gone(&after, &later, 2, 3.0, &lies));
+        after.steps.push(later.clone());
+        assert!(!material_above_gone(&after, &later, 2, 3.0, &lies));
+        step_mut(&mut after, "m-to-model").region_ids = vec![20];
+        assert!(material_above_gone(&after, &later, 2, 3.0, &lies));
     }
 }

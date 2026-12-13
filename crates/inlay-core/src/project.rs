@@ -13,7 +13,7 @@ use crate::tools::{validate_tools, DEFAULT_RAMP_ANGLES, CuttingSettings, Materia
 
 /// Current version of the project file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written.
-pub const PROJECT_FORMAT_VERSION: u32 = 19;
+pub const PROJECT_FORMAT_VERSION: u32 = 20;
 pub const PROJECT_KIND: &str = "project";
 
 /// Migrations for project files: entry `i` upgrades version `i + 1`.
@@ -36,7 +36,18 @@ const MIGRATIONS: &[Migration] = &[
     partial_edges,
     to_model,
     typed_ends,
+    threads,
 ];
+
+/// Version 19 to 20. A step may mill a screw thread in holes already there
+/// (`task.type` `thread`). Nothing in an older file changes: it has no such
+/// step. The version is raised so that an older app says the file is from a
+/// newer version, in place of a fault in it, as it stops on a type of step
+/// it does not know.
+fn threads(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 20.into();
+    Ok(file)
+}
 
 /// Version 16 to 17. A part's edge may be a bevel or a rounding along part
 /// of its rim only (`feature.edge.along`): a stretch of the shape's outer
@@ -1630,8 +1641,10 @@ pub enum FeatureKind {
     /// A bevel or a rounding that goes all round a level edge, or a plain
     /// edge, sharp all round at one height.
     Edge,
-    /// A face sloped or curved in height, seen from above. No operation
-    /// cuts one yet.
+    /// Sloped or curved faces of a part that hang together, where they are
+    /// seen from above: its floor their lowest point, its top their highest.
+    /// Only a pocket down to the part cuts one, clearing beside and over it
+    /// level by level, never into the part.
     Surface,
 }
 
@@ -3005,6 +3018,51 @@ pub enum Task {
         #[serde(default)]
         tool_id: Option<String>,
     },
+    /// A plain operation: a screw thread milled in a hole already there at
+    /// the centre of each shape, with a thread mill going round the wall one
+    /// pitch to a turn (`docs/design/thread-milling-plan.md`). Lengths in mm.
+    #[serde(rename_all = "camelCase")]
+    Thread {
+        /// The thread's outer (major) diameter, from a table or typed.
+        #[serde(default = "default_thread_diameter")]
+        diameter: f64,
+        /// The thread's pitch.
+        #[serde(default = "default_thread_pitch")]
+        pitch: f64,
+        /// Which way the screw turns in.
+        #[serde(default)]
+        hand: Hand,
+        /// How deep below the start the tool's end goes. Without a depth the
+        /// thread runs the whole thickness of the stock.
+        #[serde(default)]
+        depth: Option<f64>,
+        /// How deep the holes start: the material above, over each hole, is
+        /// gone already. 0 to start at the surface.
+        #[serde(default)]
+        start_depth: f64,
+        /// How wide the hole that is there was drilled. Without one, the
+        /// usual drill of the thread: its table's, or D − P for a thread
+        /// typed by hand.
+        #[serde(default)]
+        hole: Option<f64>,
+        /// The holes were made outside the app: the stock is not asked
+        /// whether they are there.
+        #[serde(default)]
+        holes_there: bool,
+        /// Passes in the radius. Without a number, the cutting row's, else 2.
+        #[serde(default)]
+        passes: Option<u32>,
+        /// The last pass run again at the same width.
+        #[serde(default = "yes")]
+        spring: bool,
+        /// Added to the thread's diameter, to tune the fit: the last pass
+        /// goes out by half of it.
+        #[serde(default)]
+        looser: f64,
+        /// The thread mill.
+        #[serde(default)]
+        tool_id: Option<String>,
+    },
     /// A step done by hand, with no file: the plug or the inserts of an
     /// inlay glued into its pocket. From here on the stock has their material
     /// on it, for the steps after it in the list.
@@ -3150,6 +3208,13 @@ pub fn values_for_screens() -> serde_json::Value {
             "depths": { "mostPast": FromModel::MOST_PAST },
             "cuts": crate::heights::cut_kinds_for_screens(),
         },
+        "thread": {
+            "diameter": ThreadLimits::DIAMETER,
+            "pitch": ThreadLimits::PITCH,
+            "passes": ThreadLimits::PASSES,
+            "looser": ThreadLimits::LOOSER,
+            "defaults": Task::default_thread(),
+        },
         "log": {
             "minutes": { "max": crate::tools::CutResult::MOST_MINUTES },
         },
@@ -3262,6 +3327,34 @@ impl DrillDepth {
     fn is_point(&self) -> bool {
         *self == DrillDepth::Point
     }
+}
+
+/// Which way a thread's screw turns in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hand {
+    /// Clockwise, as nearly every screw.
+    #[default]
+    Right,
+    Left,
+}
+
+/// The limits of a thread step's numbers, mm.
+pub struct ThreadLimits;
+
+impl ThreadLimits {
+    pub const DIAMETER: [f64; 2] = [1.0, 30.0];
+    pub const PITCH: [f64; 2] = [0.2, 4.0];
+    pub const PASSES: [u32; 2] = crate::threads::PASSES_RANGE;
+    pub const LOOSER: [f64; 2] = [-0.2, 0.5];
+}
+
+fn default_thread_diameter() -> f64 {
+    3.0
+}
+
+fn default_thread_pitch() -> f64 {
+    0.5
 }
 
 /// The longest a drill may wait between two pecks, seconds.
@@ -3449,6 +3542,24 @@ impl Task {
         }
     }
 
+    /// A thread step as a new one starts: M3 right hand, right through,
+    /// the last pass twice.
+    pub fn default_thread() -> Self {
+        Task::Thread {
+            diameter: default_thread_diameter(),
+            pitch: default_thread_pitch(),
+            hand: Hand::Right,
+            depth: None,
+            start_depth: 0.0,
+            hole: None,
+            holes_there: false,
+            passes: None,
+            spring: true,
+            looser: 0.0,
+            tool_id: None,
+        }
+    }
+
     /// Ids of every tool this inlay refers to.
     pub fn tool_ids(&self) -> Vec<&str> {
         match self {
@@ -3470,7 +3581,8 @@ impl Task {
             Task::Facing { tool_id, .. }
             | Task::Contour { tool_id, .. }
             | Task::Chamfer { tool_id, .. }
-            | Task::Drill { tool_id, .. } => tool_id.iter().map(String::as_str).collect(),
+            | Task::Drill { tool_id, .. }
+            | Task::Thread { tool_id, .. } => tool_id.iter().map(String::as_str).collect(),
             Task::Glue { .. } | Task::Saw { .. } => Vec::new(),
         }
     }
@@ -3513,7 +3625,7 @@ impl Task {
     pub fn can_take_heights_from_the_model(&self) -> bool {
         matches!(
             self,
-            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. }
+            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. } | Task::Thread { .. }
         )
     }
 
@@ -3739,6 +3851,49 @@ impl Task {
                     "the depth a hole starts at must be 0 or more",
                 )
             }
+            Task::Thread {
+                diameter,
+                pitch,
+                depth,
+                start_depth,
+                hole,
+                passes,
+                looser,
+                ..
+            } => {
+                let within = |v: f64, [low, high]: [f64; 2]| v.is_finite() && v >= low && v <= high;
+                check(
+                    within(diameter, ThreadLimits::DIAMETER),
+                    "a thread's diameter must be from 1 to 30 mm",
+                )?;
+                check(
+                    within(pitch, ThreadLimits::PITCH) && pitch < diameter / 2.0,
+                    "a thread's pitch must be from 0.2 to 4 mm, and under half its diameter",
+                )?;
+                check(
+                    depth.is_none_or(|d| d.is_finite() && d > 0.0),
+                    "a thread's length must be greater than 0",
+                )?;
+                check(
+                    start_depth.is_finite() && start_depth >= 0.0,
+                    "the depth a thread's holes start at must be 0 or more",
+                )?;
+                // Whether the tool goes in, and whether anything is left for
+                // the thread, is said when the file is made, with the numbers.
+                check(
+                    hole.is_none_or(|h| h.is_finite() && h > 0.0),
+                    "the width of a thread's drilled hole must be greater than 0",
+                )?;
+                let [fewest, most] = ThreadLimits::PASSES;
+                check(
+                    passes.is_none_or(|n| (fewest..=most).contains(&n)),
+                    "a thread is cut in 1 to 10 passes",
+                )?;
+                check(
+                    within(looser, ThreadLimits::LOOSER),
+                    "how much looser a thread is cut must be from -0.2 to 0.5 mm",
+                )
+            }
         }
     }
 }
@@ -3948,7 +4103,7 @@ impl Project {
             if let Some(from_model) = &step.from_model {
                 if !step.task.can_take_heights_from_the_model() {
                     return Err(fail(
-                        "only a pocket, a contour, a chamfer or a drilling takes its depths from the part".into(),
+                        "only a pocket, a contour, a chamfer, a drilling or a thread takes its depths from the part".into(),
                     ));
                 }
                 if from_model.to_model.is_some() && !matches!(step.task, Task::Pocket { .. }) {
@@ -5910,7 +6065,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Only a pocket, a contour, a chamfer or a drilling takes its heights
+    /// Only a pocket, a contour, a chamfer, a drilling or a thread takes its heights
     /// from the model, with numbers that mean something.
     #[test]
     fn how_a_step_takes_its_heights_from_the_model_is_checked() {
@@ -5925,7 +6080,7 @@ pub(crate) mod tests {
         };
         // An inlay, a facing.
         let not_these =
-            "only a pocket, a contour, a chamfer or a drilling takes its depths from the part";
+            "only a pocket, a contour, a chamfer, a drilling or a thread takes its depths from the part";
         refused(0, &|s| s.from_model = Some(FromModel::default()), not_these);
         refused(
             2,
@@ -7433,8 +7588,8 @@ pub(crate) mod tests {
     /// Version 19 lets a start be typed for a shape (`fromModel.starts`) and
     /// both ends for a level of an outline (`fromModel.levelCuts`), and says
     /// by them what was left above the floors (`fromModel.leave`). The
-    /// fixtures load as the samples and are written back as they were; a
-    /// version 18 file becomes the same. `leave` stays where the outline's
+    /// fixtures load as the samples and are written back the same but for
+    /// the version; a version 18 file becomes the same. `leave` stays where the outline's
     /// areas have no keys. The one test of this version's fixtures: to
     /// renumber it, rename the fixtures and the numbers here.
     #[test]
@@ -7464,10 +7619,12 @@ pub(crate) mod tests {
             assert!(v19.contains("\"formatVersion\": 19"));
             let project = project_from_file_json(v19).unwrap();
             assert_eq!(project, sample);
-            assert_eq!(project_to_file_json(&project).trim(), v19.trim());
+            // Written back the same but for the version.
+            let now = v19.replace("\"formatVersion\": 19", "\"formatVersion\": 20");
+            assert_eq!(project_to_file_json(&project).trim(), now.trim());
             if let Some(v18) = v18 {
                 assert_eq!(project_from_file_json(v18).unwrap(), sample);
-                assert_eq!(keyed_as_written_now(v18, 18).trim(), v19.trim());
+                assert_eq!(keyed_as_written_now(v18, 18).trim(), now.trim());
             }
         }
         // Kept in the pocket whose outline's areas have no keys, and nowhere
@@ -7501,6 +7658,185 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(tie("m-drill"), serde_json::json!({ "starts": { "14": 0.0 }, "depths": { "14": 16.0 } }));
+    }
+
+    /// The sample with a thread mill and two thread steps: one right through
+    /// as a new step is, and one with every setting changed.
+    pub(crate) fn sample_with_threads() -> Project {
+        let mut project = sample();
+        project.tools.push(Tool {
+            id: "t-thread".into(),
+            thread_diameter: Some(4.0),
+            pitch: Some(0.7),
+            flute_length: Some(12.0),
+            tip_angle: Some(60.0),
+            ..Tool::new("M4×0.7 Thread Mill", crate::tools::ToolKind::ThreadMill, 3.15)
+        });
+        let step = |id: &str, task: Task| Step {
+            id: id.into(),
+            name: "Threads".into(),
+            material: Material::HARDWOOD,
+            region_ids: vec![1],
+            color: None,
+            setup: None,
+            cut_out_tool_id: None,
+            row_profiles: Default::default(),
+            cut_overrides: Default::default(),
+            suppressed: false,
+            task,
+            from_model: None,
+        };
+        let mut through = Task::default_thread();
+        if let Task::Thread { tool_id, .. } = &mut through {
+            *tool_id = Some("t-thread".into());
+        }
+        project.steps.push(step("m-thread", through));
+        project.steps.push(step(
+            "m-thread-blind",
+            Task::Thread {
+                diameter: 4.0,
+                pitch: 0.7,
+                hand: Hand::Left,
+                depth: Some(6.0),
+                start_depth: 1.5,
+                hole: Some(3.4),
+                holes_there: true,
+                passes: Some(3),
+                spring: false,
+                looser: 0.05,
+                tool_id: Some("t-thread".into()),
+            },
+        ));
+        project
+    }
+
+    /// Version 20 lets a step mill a screw thread (`task.type` `thread`).
+    /// The fixtures load as the samples and are written back as they were;
+    /// a version 19 file becomes the same but for the version. The one test
+    /// of this version's fixtures: to renumber it, rename the fixtures and
+    /// the numbers here.
+    #[test]
+    fn version_20_fixtures_load_and_are_what_version_19_becomes() {
+        macro_rules! both {
+            ($name:literal) => {
+                (
+                    include_str!(concat!("../tests/fixtures/project-v20", $name, ".json")),
+                    Some(include_str!(concat!("../tests/fixtures/project-v19", $name, ".json"))),
+                )
+            };
+        }
+        for ((v20, v19), sample) in [
+            (both!(""), sample()),
+            (both!("-model"), sample_with_model()),
+            (both!("-model-shapes"), sample_with_outline_shapes()),
+            (both!("-levels"), sample_with_level_ends()),
+            (both!("-tabs"), sample_with_placed_tabs()),
+            (both!("-hole-tabs"), sample_with_hole_tabs()),
+            (both!("-depths"), sample_with_depths()),
+            (both!("-widths"), sample_with_widths()),
+            (both!("-plain-edges"), sample_with_plain_edges()),
+            (both!("-partial-edges"), sample_with_partial_edges()),
+            (both!("-to-model"), sample_with_to_model()),
+            (both!("-typed-ends"), sample_with_typed_ends()),
+            ((include_str!("../tests/fixtures/project-v20-threads.json"), None), sample_with_threads()),
+        ] {
+            assert!(v20.contains("\"formatVersion\": 20"));
+            let project = project_from_file_json(v20).unwrap();
+            assert_eq!(project, sample);
+            assert_eq!(project_to_file_json(&project).trim(), v20.trim());
+            if let Some(v19) = v19 {
+                assert_eq!(project_from_file_json(v19).unwrap(), sample);
+                assert_eq!(v19.replace("\"formatVersion\": 19", "\"formatVersion\": 20").trim(), v20.trim());
+                assert!(!v19.contains("\"thread\""));
+            }
+        }
+        // Every setting of a thread as the file has it, none left out.
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/project-v20-threads.json")).unwrap();
+        let task = |id: &str| {
+            file["project"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["task"].clone()
+        };
+        assert_eq!(
+            task("m-thread"),
+            serde_json::json!({
+                "type": "thread",
+                "diameter": 3.0,
+                "pitch": 0.5,
+                "hand": "right",
+                "depth": null,
+                "startDepth": 0.0,
+                "hole": null,
+                "holesThere": false,
+                "passes": null,
+                "spring": true,
+                "looser": 0.0,
+                "toolId": "t-thread"
+            })
+        );
+        assert_eq!(
+            task("m-thread-blind"),
+            serde_json::json!({
+                "type": "thread",
+                "diameter": 4.0,
+                "pitch": 0.7,
+                "hand": "left",
+                "depth": 6.0,
+                "startDepth": 1.5,
+                "hole": 3.4,
+                "holesThere": true,
+                "passes": 3,
+                "spring": false,
+                "looser": 0.05,
+                "toolId": "t-thread"
+            })
+        );
+        // Written with nothing but its type, a thread takes the defaults.
+        let mut bare = file.clone();
+        bare["project"]["steps"][2]["task"] = serde_json::json!({ "type": "thread", "toolId": "t-thread" });
+        let read = project_from_file_json(&bare.to_string()).unwrap();
+        assert_eq!(read.steps[2].task, sample_with_threads().steps[2].task);
+    }
+
+    #[test]
+    fn a_thread_step_is_refused_numbers_out_of_bounds() {
+        let with = |change: &dyn Fn(&mut Task)| {
+            let mut task = Task::default_thread();
+            change(&mut task);
+            task.validate()
+        };
+        assert_eq!(with(&|_| {}), Ok(()));
+        macro_rules! set {
+            ($field:ident, $value:expr) => {
+                |t: &mut Task| {
+                    if let Task::Thread { $field, .. } = t {
+                        *$field = $value;
+                    }
+                }
+            };
+        }
+        for (change, said) in [
+            (&set!(diameter, 0.9) as &dyn Fn(&mut Task), "a thread's diameter must be from 1 to 30 mm"),
+            (&set!(diameter, f64::NAN), "a thread's diameter must be from 1 to 30 mm"),
+            (&set!(pitch, 0.1), "a thread's pitch must be from 0.2 to 4 mm, and under half its diameter"),
+            (&set!(pitch, 1.5), "a thread's pitch must be from 0.2 to 4 mm, and under half its diameter"),
+            (&set!(depth, Some(0.0)), "a thread's length must be greater than 0"),
+            (&set!(start_depth, -0.1), "the depth a thread's holes start at must be 0 or more"),
+            (&set!(hole, Some(0.0)), "the width of a thread's drilled hole must be greater than 0"),
+            (&set!(passes, Some(0)), "a thread is cut in 1 to 10 passes"),
+            (&set!(passes, Some(11)), "a thread is cut in 1 to 10 passes"),
+            (&set!(looser, 0.6), "how much looser a thread is cut must be from -0.2 to 0.5 mm"),
+            (&set!(looser, -0.3), "how much looser a thread is cut must be from -0.2 to 0.5 mm"),
+        ] {
+            assert_eq!(with(change), Err(said.to_string()));
+        }
+        // At the limits.
+        assert_eq!(with(&set!(diameter, 30.0)), Ok(()));
+        assert_eq!(with(&set!(passes, Some(10))), Ok(()));
+        assert_eq!(with(&set!(looser, -0.2)), Ok(()));
+        // A thread may be tied to the part's holes.
+        let mut project = sample_with_threads();
+        project.steps[2].from_model = Some(FromModel::default());
+        assert_eq!(project.validate(), Ok(()));
     }
 
     /// A file of version 18 whose step leaves material, and that is damaged

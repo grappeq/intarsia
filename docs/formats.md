@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 19 and the tool library format at version 3. They may still change until the
+is at version 20 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -33,7 +33,9 @@ require every later version of the app to read them back unchanged.
 `tool-library-v1-full.json` a version 1 tool library that uses every field version 1
 came to hold. `tool-library-v2.json` and `tool-library-v2-full.json` are the same as
 version 2 writes them, the second with a material's `rampAngle`; `tool-library-v3.json`
-and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log.
+and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log;
+`tool-library-v4.json` and `tool-library-v4-full.json` as version 4 does, the second with a
+thread mill that gives its rows of teeth, the flat on its tooth and its neck.
 
 ### Compatibility rule
 
@@ -65,7 +67,7 @@ also holds where each tool was bought, what it cost and what was logged about it
 {
   "app": "wooden-inlays",
   "kind": "tool-library",
-  "formatVersion": 3,
+  "formatVersion": 4,
   "materials": [
     { "key": "aluminum", "rampAngle": 2.0, "cam": { "id": "{71a0…}", "name": "Aluminum" } },
     { "key": "oak", "label": "Oak, quarter-sawn" }
@@ -114,11 +116,17 @@ reading, and it is written back as version 2. The version is raised so that an o
 which would read the library without its ramp angles and write it back so, refuses it
 instead.
 
-**Version 3** is the current one. It lets a log entry hold a run: its `minutes` and its
+**Version 3** lets a log entry hold a run: its `minutes` and its
 `run` (see the log entry below). Nothing in a version 2 file changes on reading, and it is
 written back as version 3. The version is raised for the same reason: an older app would
 read the log without them and write it back so. A library without a run is written as
 before, but for its `formatVersion`.
+
+**Version 4** is the current one. It lets a thread mill say its `teethRows`, its `tipFlat` and
+its `neckDiameter` (see the tool below). Nothing in a version 3 file changes on reading, and it
+is written back as version 4. The version is raised for the same reason: an older app would read
+the tool without them and write it back so. A tool that gives none of them is written as before,
+but for its `formatVersion`; a missing field is never written as a default.
 
 ### Tool
 
@@ -126,17 +134,18 @@ before, but for its `formatVersion`.
 |---|---|---|
 | `id` | yes | Unique within the list. Steps refer to tools by it. Not shown to the user. |
 | `name` | yes | Not empty. |
-| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit), `drill` or `ball_end`: the kinds the app's operations cut with. A contour cuts with a flat end mill, a ball end mill or a V-bit; no other operation takes a ball end mill (see the contour's `task` below). Later: `thread_mill`, which is kept in the list and written for other programs, and which no operation accepts. |
+| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit), `drill` or `ball_end`: the kinds the app's operations cut with. A contour cuts with a flat end mill, a ball end mill or a V-bit; no other operation takes a ball end mill (see the contour's `task` below). `thread_mill`: a thread step cuts with it, and nothing else does (see the thread's `task` below). |
 | `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. A ball end mill is a ball as wide as this, and has no other measure of its shape. Greater than 0. |
 | `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Other kinds: kept for the Makera apps, which store a value here. |
 | `cornerRadius` | corner-rounding bit | Radius of the rounded edge the bit cuts. Greater than 0. `tipDiameter` plus twice this must not exceed `diameter`. |
-| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. On other kinds, a ball end mill's among them, it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
+| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. Of a thread mill, the angle of its teeth: a thread step refuses one that is more than 0 and not 60; missing or 0 is taken as 60. On other kinds, a ball end mill's among them, it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
 | `fluteLength` | no | Length of the cutting edges along the axis: the deepest the tool can cut. Missing means unknown. |
 | `shoulderLength` | no, later | From the tip to where the body widens to the shank. At least `fluteLength`. Missing means it is the flute length. |
 | `shankDiameter` | yes | Greater than 0. |
 | `length` | no | Overall length. Missing means unknown. |
 | `flutes` | no | Number of cutting edges. |
 | `threadDiameter`, `pitch`, `drillDiameter` | no, later | Thread mill: the thread's diameter, its pitch, and the hole drilled before threading. The last two are smaller than the first. |
+| `teethRows`, `tipFlat`, `neckDiameter` | no, later | Thread mill: the rows of teeth (a whole number, at least 1; missing means 1, a single-form cutter), the width of the flat on a tooth's tip (0 or more, and where the tool has a `pitch`, at most an eighth of it), and the width of the neck above the teeth (greater than 0 and smaller than `diameter`), which a thread step checks against the hole (see the thread task). Missing means not given. |
 | `studioUnknown1` | no, later | A value Makera Studio stores and does not show. Kept as it was. |
 | `group` | no, later | Where the tool is filed, with `/` between nested groups. |
 | `number` | no, later | The tool number other CAM programs list it under. |
@@ -169,7 +178,7 @@ full-width slot included. It can have one more row per material for each toolpat
 | `stepover` | Sideways distance between passes, mm. Not larger than `diameter`. For a V-bit it spaces the passes over a flat floor, and the app uses less when this would leave ridges over 0.1 mm. |
 | `stepoverUnit` | Later. `mm` or `percent`: the unit the stepover was entered in and is shown in. The value in `stepover` is mm either way. Missing means `mm`. |
 | `stepdown` | Depth per pass, mm. |
-| `passes` | Later. Thread mill: radial passes to cut the thread. |
+| `passes` | Thread mill: passes in the radius to cut the thread, which a thread step takes where it gives none of its own. |
 | `log` | Later. What happened when the row was used, in the order written: see below. |
 | `ids`, `camFlag`, `camExtra`, `modified` | Later. What the Makera apps store with the setting. Kept as they were. |
 
@@ -247,7 +256,11 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 19** is the current one. A pocket, a contour or a drilling that takes its numbers from
+**Version 20** is the current one. A step may mill a screw thread in holes already there
+(`task.type` `thread`, see its `task` below). Nothing in an older file changes. The version is
+raised so that an older app refuses a file with a step it does not know.
+
+Version 19: a pocket, a contour or a drilling that takes its numbers from
 the part may have a start typed for a shape (`fromModel.starts`), and a pocket on a part's outline a
 start and an end typed for each level it clears (`fromModel.levelCuts`); what each level was cut as
 is kept in `fromModel.builtLevels`. What was left above the floors, one number for the whole step
@@ -829,7 +842,7 @@ thickness changes none of them. Each is from 0 to 100000.
 |---|---|---|
 | `model` | yes | The `id` of the model it is a shape of. A shape whose model is not in the design's `models` is read, and no step cuts it. |
 | `key` | yes | Which feature of the part it is, in the axes of the model's file, so that it is known again after the part is moved, turned or lifted, or its file is exported again. Not blank, and at most 255 characters. |
-| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or along part of one (since version 17, with `edge.along`), or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a face sloped or curved in height, which no operation cuts yet. |
+| `kind` | yes | `area`: a flat floor seen from above, with whatever is deeper inside it. `outline`: the part's outline seen from above, with the ways right through it as holes. `hole`: a round hole ending in a point, which has no flat floor. `edge`: a bevel or a rounding that goes all round a level edge, or along part of one (since version 17, with `edge.along`), or a plain edge: a sharp level line all round a ring at one height, where a level top that looks up meets an upright wall that goes down from it, as the top rim of a hole, a pocket or the part. A plain edge is a chamfer's alone (since version 16): a contour, a pocket and a drilling refuse it. `surface`: a group of the part's faces sloped or curved in height that hang together (corners within 2 µm) and can be seen from above: its outline is what of them is seen from above (a ring keeps its hole), its `top` is its highest point and its `floor` its lowest, mm above the stock's bottom, its key `surface@x,y,z`. A face under an overhang is none, a bevel or rounding that is an `edge` shape is not found again, and a group wholly smaller than the least floor area is none. Written only for a part read with its faces (STEP). A flat cut to its `floor` would cut into the part: only a pocket down to the part (`fromModel.toModel`) takes one, and any other step refuses it in words. Nothing new is written for it: the kind was in the format, and the file stays at version 19. |
 | `top` | no | Where its material begins: the floor of the shape it lies in. No lower than `floor`. Missing for the stock's surface. |
 | `floor` | yes | The lowest a flat-floored cut may go without cutting into the part. For a hole ending in a point, the bottom of its cylinder. |
 | `open` | no | Of an area written before version 8 only: open to the side, and how far it runs into the waste past the part, mm, more than 0. Such an area of a tied pocket or contour runs into the waste unless the step's `margin` is 0. |
@@ -1041,9 +1054,78 @@ no higher than the surface, or an end mill's more than its `fluteLength` below t
 surface. In the simulation a drill is its cylinder with a cone of its
 `tipAngle` for a point.
 
+`task` for a thread: a screw thread milled with a thread mill in a hole at the centre of each
+region, the hole drilled before. Since version 20. Every field is written.
+
+| Field | Meaning |
+|---|---|
+| `type` | `thread` |
+| `diameter` | The thread's outer diameter, mm, 1 to 30. Default 3. |
+| `pitch` | mm from one turn to the next, 0.2 to 4, and under half `diameter`. Default 0.5. A thread of a table (ISO metric coarse and fine, UNC, UNF) is these two numbers: the file names no standard. |
+| `hand` | `right` (default) or `left`. |
+| `depth` | How far below `startDepth` the tool's end goes, greater than 0; or `null` (default) for right through the stock, past its bottom by the pitch and `throughCut`, so that the last turn is whole. |
+| `startDepth` | How deep the holes start, 0 or more: the material above, over each hole, is taken to be gone already. Default 0. |
+| `hole` | The width the holes were drilled, mm, greater than 0; or `null` (default) for the thread's usual drill: its table's, else `diameter` − `pitch` to 0.1 mm. |
+| `holesThere` | The user says the holes are there, drilled by hand or by another program: the stock is not asked for them (see below). Default false. |
+| `passes` | Passes in the radius, 1 to 10, of equal area; or `null` (default) for the tool's cutting row's `passes`, else 2. |
+| `spring` | The last pass is run again. Default true. |
+| `looser` | mm added to the thread's diameter, −0.2 to 0.5: the circle the tool runs on goes out by half of it. Default 0. |
+| `toolId` | The thread mill, or `null` when not chosen yet. |
+| `fromModel` | The thread takes its holes from the model: see "A step tied to the model" below. May be missing. |
+
+The tool goes down the middle of each hole to the bottom, out to the wall on half a circle
+rising a quarter of the pitch, round the wall in half turns of `G3` with `Z` rising half the pitch
+each, until its end is at `startDepth` or above, and back to the middle on half a circle: a right
+hand from the bottom up, a left hand from the top down, always counter-clockwise, which with
+the spindle turning clockwise is climb milling. The circle its centre runs on is the
+thread's, less the cutter's radius, taken back for the loss on a small circle as far as the
+tooth's tip reaches past the thread's root (`tipFlat`); the passes before the last are on circles
+between the hole's wall and that one. The row's `feed` is the feed at the centre for the thread
+the tool is sold for (`threadDiameter`): each pass keeps the feed at the teeth the same and is
+written with its own feed at the centre. The row's `plunge` takes the tool down the middle; its
+stepdown and stepover are not used. A file is refused when the tool has more than one row of
+teeth, teeth of another angle than 60° (a `tipAngle` more than 0), a flat on its teeth too wide
+for the pitch, is not narrower than the hole, reaches less deep than the thread
+(`shoulderLength`, else `fluteLength`), or when the hole leaves nothing to cut ("The hole is 4 mm
+wide: nothing is left for an M4 thread.": an ISO metric coarse thread is named by its diameter
+alone, any other by its name). It is refused too when "Looser by", less than 0, is what leaves the
+tool no circle to run on ("Looser by -0.2 mm leaves \"…\" no room to go round inside an M4
+thread: make the fit less tight."); when a pass would cut more than half the tool's width into
+the wall, from where the pass before left it, or the drilled wall for the first ("The first pass
+would cut 1.77 mm into the wall of the hole, more than half the width of \"…\", 1 mm. Drill the
+hole wider or take more passes."); when a pass's centre would be fed under 1 mm/min ("On its
+circle of 0.425 mm, \"…\" would be fed only 0.5 mm/min at its centre to keep its teeth at 2
+mm/min: choose a narrower thread mill, or give its row a faster feed."); and, where the tool
+gives a `neckDiameter` and the thread is longer than its teeth are tall (`teethRows` × the
+pitch), when the neck on the last pass would reach past the hole's wall ("The neck of \"…\" is
+2.6 mm wide: on the last pass it would rub the wall of the 3.3 mm hole above its teeth. Choose a
+thread mill with a slimmer neck."). A hole narrower than the thread's smallest bore is warned
+of, with what the first pass cuts ("The hole is 3 mm wide, under the 6.65 mm M8×1.25 wants at the
+least: the first pass cuts 0.88 mm into the wall."). The step's panel is given the same passes
+and feeds as the file is written with. In the simulation a thread mill is its cylinder, which
+leaves the hole at the thread's outer width; the thread itself is not drawn.
+
+The holes are looked for in the stock as the steps before leave it, and the step is built on
+that stock in the list. Over a disc as wide as the cutter at each centre, every cell has to be
+cut down to 0.2 mm below where the tool's end goes in a blind thread, so that the tool stops
+short of the floor, and right through in a thread right through or where that is past the
+stock's bottom (each to within 0.02 mm). A hole whose centre is not cut below `startDepth` is no
+hole; one cut at its centre but with the stock standing at `startDepth` within the disc is too
+narrow, and its width is said "about", to the grid; any other is too shallow, and the shallowest
+over the disc is said. Each such hole is refused with where it is and what to drill, the first
+three of them and how many more. The steps that made the holes, and that took the material
+above `startDepth` over them, are named in "Run this after". Built by itself, on a stock that is
+not known, the step says that the holes could not be checked, and is made. Where holes are
+not ready and steps above in the list could not be made, a last refusal names them, as
+"\"Drill\" further up the list could not be made, so the holes are looked for without it.": the
+hole may be missing because of them. With `holesThere`
+the stock is not asked, the step is built by itself, and the file's notes say what it counts on:
+each hole that wide and at least that deep, or right through; of holes of a part of several
+widths or depths, "as wide and as deep as the part has it".
+
 #### A step tied to the model
 
-A pocket, contour, chamfer or drilling with `fromModel` in its `task` is tied to the model:
+A pocket, contour, chamfer, drilling or thread with `fromModel` in its `task` is tied to the model:
 its shapes are a model's, and it cuts each from the top to the floor that the shape's
 `feature` gives, made into depths below the stock's surface (`start` = thickness - `top`, 0
 where `top` is missing; depth = thickness - `floor`). A floor within 0.000001 mm of the
@@ -1065,19 +1147,50 @@ that width over the tangent of the angle; a corner-rounding bit rounds it to its
 used while it is tied, and are used again if `fromModel` is taken away. Any other step with
 `fromModel` is refused.
 
+A thread tied to the model (since version 20) takes, as a drilling does, the round holes of a
+part, and areas with one: any other shape is refused ("Shape 11 is an area with no round hole,
+which a thread with depths from the part does not cut."), and a shape whose centre lies outside
+the stock is left out ("… so it is not threaded. It is left out."). Each hole is threaded at the
+centre of area of its outline, as wide as the part has it (`feature.hole.diameter`), from where
+its material begins; two of one width on one centre are one hole. How far the thread goes in
+it: a hole right through the stock, past its bottom by the pitch and `throughCut`, as a thread
+right through; one through a part lifted off the stock's bottom, one with a flat floor, and one
+ending in a point, whose floor is where its full width ends, to 0.2 mm short of the part's bottom
+or that floor, the hole being needed down to it; one whose floor is the stock's bottom, to 0.2 mm
+short of it, the hole being needed only as deep as the tool goes, which no drilling could make
+otherwise. A depth typed for a hole (`depths`)
+is where its full width ends, in place of the part's; at or past the stock's thickness the hole
+is threaded right through. A start typed (`starts`) is where it starts. `leave` is not used: the
+hole is the part's. The task's `depth`, `startDepth` and `hole` are kept and not used while it is
+tied; the thread, its hand, `passes`, `spring`, `looser`, `holesThere` and `toolId` are. A
+shape that gives no hole's width is refused ("Shape 47 is a hole whose width the part does not
+give, so it is not threaded."). A
+hole the thread mill does not go into, or that leaves nothing of the thread, is refused naming
+it ("Shape 43 is a hole 3 mm wide, and \"M4×0.7 Thread Mill 12 reach\" is 3.15 mm across its
+teeth: it does not go in."). Its holes are looked for in the stock as a drawn thread's are, each
+with its own width and depth. The thread bores the hole out past the part's wall to the thread's
+outer width: once the step has been made and cut, the check against the part takes that ring,
+from the hole's top down to where the part has the hole go, no lower than the step really cut
+and only where the part stands no higher than the hole's top, as no cut into the part, where the
+stock before the step stood no more than 0.05 mm below the part's top (so a cut an earlier step
+made into the wall stays a cut into the part), and the
+file's notes say so once: "Shape 56 is threaded wider than the part has it, to the thread's
+outer width, 7 mm: the check against the part takes that as asked for." A thread that goes
+below the hole's floor, as by a depth typed deeper, still cuts into the part, and is said to.
+
 | Field | Meaning |
 |---|---|
 | `leave` | Material left above each floor, mm, 0 to 10. Not written by version 19 but where an outline keeps areas without a `key` (from before version 10): a version 18 file's `leave` is turned into ends typed as it is read (see the version 19 note above), and only there is it kept, and honoured as it was, on what is cut to a floor, not on what is cut right through or to the part's bottom. The page says so in a line, with a button that takes it away. Default 0; not written when 0. |
 | `margin` | Of a pocket on a part's outline: how wide a ring round the outline it clears too, mm, 0 to 1000, down to the part's lowest level open to the side, so that what a round bit leaves at the end of its run falls in the waste. With `levels` picked on the outline, only beside the edges where the picked levels open to the side run out to the outline, down to the lowest of those levels, and none where no picked level is open. The areas and the ring keep off the other parts' outlines, and the ring within the stock. 0 keeps the tool within the outline, as where another part or a clamp lies beside it. A margin narrower than a tool's radius is warned of; one as wide as it is not. Of an area written before version 8 that is open to the side, 0 keeps the tool within the part, and any other lets it run as far as the area was written. Default 6; not written when 6. |
 | `levels` | Of a pocket on a part's outline: the levels it clears, by the outline's shape id, each the `key` of an area the outline keeps, at most 10000 to an outline, none blank or longer than 255 characters: `{ "13": ["area@15.00,0.00,-7.00"] }`. An outline without an entry has all its levels cleared. An entry with no keys is read as none, and never written. A key that no area of the outline has is a level lost, as a shape not in the model's new file is: it is cut by nothing, and the step says so; where none of an outline's picked levels is left, the outline has nothing to cut. A level picked without the level its `top` is the floor of is cut from the stock's surface, unless a step before it in the list, tied to the model and not suppressed, clears down to that floor; then from its `top`, as with all levels picked. Entries for shapes the step does not hold mean nothing. Not written when empty. |
-| `depths` | Of a pocket, a contour or a drilling: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in place of where the part has it end: `{ "13": 16.5 }`. It is taken to the thousandth of a mm, as the G-code writes it, before anything is judged of it. Where the cut starts stays the part's, unless `starts` says otherwise, and nothing is left above it: a depth typed short of the part's floor leaves that much standing on it, and a step that comes to that floor starts that much higher. At or past the stock's thickness the cut goes right through, to the depth typed, and takes the tabs, the spoilboard and the rest of any cut right through; the spoilboard's word says how far past the bottom it goes. A cut the part has right through, typed shorter, is not through and leaves no tabs, and the file's notes say so. A depth typed at or above where the cut starts leaves the shape nothing to cut, said as any such shape is. A floor typed below the part's cuts into the part, which the check against the part says, as of any step tied to the model. Of a drilling (since version 15): a hole ending in a point is moved whole, the drill's point to the depth typed; a flat one has its floor there; a hole the part has right through has its full width end there, the point below it; typed at or past the stock's thickness any hole goes right through, its full width to the depth typed and the point past it. In the file each is a number more than 0 and at most 100000; the build refuses one more than 2 mm past the stock's bottom (the most `throughCut` may be; both to the thousandth), one for a pocket on a part's outline, whose levels are each cleared to their own end (`levelCuts`), and any for a chamfer, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 14. Not written when empty. |
+| `depths` | Of a pocket, a contour, a drilling or a thread: by shape id, the depth typed for the shape, mm below the stock's top, where its cut ends in place of where the part has it end: `{ "13": 16.5 }`. It is taken to the thousandth of a mm, as the G-code writes it, before anything is judged of it. Where the cut starts stays the part's, unless `starts` says otherwise, and nothing is left above it: a depth typed short of the part's floor leaves that much standing on it, and a step that comes to that floor starts that much higher. At or past the stock's thickness the cut goes right through, to the depth typed, and takes the tabs, the spoilboard and the rest of any cut right through; the spoilboard's word says how far past the bottom it goes. A cut the part has right through, typed shorter, is not through and leaves no tabs, and the file's notes say so. A depth typed at or above where the cut starts leaves the shape nothing to cut, said as any such shape is. A floor typed below the part's cuts into the part, which the check against the part says, as of any step tied to the model. Of a drilling (since version 15): a hole ending in a point is moved whole, the drill's point to the depth typed; a flat one has its floor there; a hole the part has right through has its full width end there, the point below it; typed at or past the stock's thickness any hole goes right through, its full width to the depth typed and the point past it. In the file each is a number more than 0 and at most 100000; the build refuses one more than 2 mm past the stock's bottom (the most `throughCut` may be; both to the thousandth), one for a pocket on a part's outline, whose levels are each cleared to their own end (`levelCuts`), and any for a chamfer, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 14. Not written when empty. |
 | `widths` | Of a chamfer: by shape id, the bevel's width typed for an edge, mm seen from above, in place of the part's: `{ "15": 1.25 }`. It is taken to the thousandth of a mm before anything is judged of it. The bevel keeps its top and slope, and its foot on the edge's line goes as much deeper as it is wider; its passes, its layers, how deep the tip runs and the note of what to cut before follow it. A bevel typed wider than the part has it is asked for: once the chamfer has been made and cut, the check against the part takes its band, down to its slope but no lower than the chamfer really cut, as no cut into the edge's own part, and the file's notes say so once; a cut deeper than that, beside the band, into another part, or into a wall of the part standing above the bevel's top, is still a cut into a part, and a chamfer that could not be made asks nothing. A bevel typed narrower than the part has it leaves material of the part's bevel, which is no fault, and the file's notes say so once. Of a plain edge, which the part has as 0 wide, the width typed (or else the task's `width`) is what it is bevelled to, at the V-bit's angle: always asked for as a bevel typed wider is, and the file's notes say so once, as "Shapes 8 and 9 are plain edges of the part, bevelled 1 mm wide as typed: the check against the part takes that as asked for."; rounded by a corner-rounding bit, its band is asked as a bevel of 45° as wide as the radius, no lower than the bit really cut. The build refuses a width for a rounded edge, which is as wide as its bit's radius, one rounded to nothing, one whose foot would go below the stock's bottom or that is wider than the stock's longer side (both to the thousandth, the most said), and any for a step that is no chamfer. In the file each is a number more than 0 and at most 100000, so that a file whose stock was made thinner since still opens. Entries for shapes the step does not hold mean nothing; the page drops them when a shape leaves the step. Since version 15. Not written when empty. |
-| `starts` | Of a pocket, a contour or a drilling: by shape id, the start typed for the shape, mm below the stock's top, where its cut starts whatever lies above it, in place of where the part has its material begin: `{ "12": 3 }`. It is taken to the thousandth of a mm. In the file a number from 0 to 100000; the build refuses one not above the stock's bottom, one for a chamfer, and one for a pocket on a part's outline, whose levels each have their own (`levelCuts`). A start at or below the end leaves the shape nothing to cut, said as any such shape is. A pocket with one typed is cut on the stock as it stands when the list gets to it: wood above the start is not refused, since it may have been cleared by hand, and a file that counts on earlier steps having taken it away says which in its `before` lines. Entries for shapes the step does not hold mean nothing. Since version 19. Not written when empty. |
+| `starts` | Of a pocket, a contour, a drilling or a thread: by shape id, the start typed for the shape, mm below the stock's top, where its cut starts whatever lies above it, in place of where the part has its material begin: `{ "12": 3 }`. It is taken to the thousandth of a mm. In the file a number from 0 to 100000; the build refuses one not above the stock's bottom, one for a chamfer, and one for a pocket on a part's outline, whose levels each have their own (`levelCuts`). A start at or below the end leaves the shape nothing to cut, said as any such shape is. A pocket with one typed is cut on the stock as it stands when the list gets to it: wood above the start is not refused, since it may have been cleared by hand, and a file that counts on earlier steps having taken it away says which in its `before` lines. Entries for shapes the step does not hold mean nothing. Since version 19. Not written when empty. |
 | `levelCuts` | Of a pocket on a part's outline: by the outline's shape id, by a level's `key`, where that level's cut starts and ends as typed: `{ "13": { "area@15.00,0.00,-7.00": { "start": 2, "depth": 14.25 } } }`, each of `start` and `depth` optional, never both missing (such an entry is dropped as the file is read). `start` and `depth` are held as `starts` and `depths` are. It says nothing of which levels are cleared, which `levels` does. A level typed deeper than the part is cut into the part, which the check against the part says; typed at or past the stock's thickness, it goes through, as a shape does. Entries for shapes or keys the step does not clear mean nothing. Since version 19. Not written when empty. |
 | `built` | By shape id, what each shape was cut as when the step was last generated: `[start, end]`, mm below the surface, the stock's thickness for a cut right through, or the depth typed past it, with 0 ≤ start < end ≤ 100000. For a chamfer, the edge's own top and foot below the surface, the foot as much deeper as a width typed is wider; of a plain edge, the foot its bevel or rounding has as cut, so that a width changed, the task's too, is a change. Entries for shapes the step no longer has are kept, and mean nothing. Not written when empty. |
 | `builtLevels` | As `built`, of each level a pocket on a part's outline cleared: by the outline's shape id, by the level's `key`, `[start, end]`, so that a level's row can say "was". Since version 19. Not written when empty. |
 | `builtStock` | The stock's thickness when `built` was last written, mm, more than 0: a cut kept as ending there, or past it, went right through. Not written with an empty `built`. Missing in a file written before it was kept: `built` is then taken as of the stock's thickness now. Neither it nor `built` changes what a step cuts. |
-| `toModel` | Of a pocket on a part's outline: present, also as `{}`, where it clears down to the part, level by level, in place of its flat levels alone: `{ "allowance": 0.3, "start": 2, "deepest": 12 }`. `allowance` is the material left on the part, sideways and above, mm, 0 to 10, default 0; `start` where the levels begin, mm below the stock's surface, the material above it taken to be gone, 0 to 100000, default 0; `deepest` the greatest depth, mm below the surface, more than `start` and at most 100000, no level lying below it though the part does, missing for as deep as the part goes. None of them is written at its default. `leave`, `levels`, `levelCuts`, `starts` and `depths` are kept and not used while it is there (not refused); `margin` is used. It may go with `rest` ("only what is left"): at each level the pocket then cuts only what the stock, as the steps before it left it, still holds there, each level starting no higher than the material that stands over where the tool goes; where the stock at its place is not known the whole is cleared, and where nothing is left it cuts nothing, and says so. On any shape but a part's outline it is refused. Its row runs from `start` to its deepest level, never through: until the levels are worked out, that is `deepest` where the part goes deeper, else the floor of the lowest flat area the outline keeps, and never nearer the part's own bottom than the step's tab thickness; one that starts at or below that has nothing to cut. It is cut level by level (slopes and curves as stairs one level high, never into the part, never through the stock) with no finishing pass along the walls, and its build is refused in a sentence where the part's file is not read. Refused on a contour, a chamfer or a drilling. Since version 18. Missing: its flat levels, as before. |
+| `toModel` | Of a pocket on a part's outline or on its `surface` shapes: present, also as `{}`, where it clears down to the part, level by level, in place of its flat levels alone: `{ "allowance": 0.3, "start": 2, "deepest": 12 }`. `allowance` is the material left on the part, sideways and above, mm, 0 to 10, default 0; `start` where the levels begin, mm below the stock's surface, the material above it taken to be gone, 0 to 100000, default 0; `deepest` the greatest depth, mm below the surface, more than `start` and at most 100000, no level lying below it though the part does, missing for as deep as the part goes. None of them is written at its default. `leave`, `levels`, `levelCuts`, `starts` and `depths` are kept and not used while it is there (not refused); `margin` is used. It may go with `rest` ("only what is left"): at each level the pocket then cuts only what the stock, as the steps before it left it, still holds there, each level starting no higher than the material that stands over where the tool goes; where the stock at its place is not known the whole is cleared, and where nothing is left it cuts nothing, and says so. On any shape but a part's outline or a `surface` it is refused. Held to `surface` shapes in place of the outline it clears level by level only over them and as far beside them as the width of the widest end mill of the step, no deeper than the lowest `floor` of them less `allowance`, never into the part; all the surfaces of one part in the step are one clearing, and with the outline of the same part among the shapes the file is the outline's. `rest`, `start` and `deepest` hold for it as for an outline. It counts as clearing no floor for the steps after it. A file with such a pocket opened by an older app is refused in words there; no version was added for it. Its row runs from `start` to its deepest level, never through: until the levels are worked out, that is `deepest` where the part goes deeper, else the floor of the lowest flat area the outline keeps, and never nearer the part's own bottom than the step's tab thickness; one that starts at or below that has nothing to cut. It is cut level by level (slopes and curves as stairs one level high, never into the part, never through the stock) with no finishing pass along the walls, and its build is refused in a sentence where the part's file is not read. Refused on a contour, a chamfer or a drilling. Since version 18. Missing: its flat levels, as before. |
 
 A step tied to the model with none of these is written `"fromModel": {}`.
 

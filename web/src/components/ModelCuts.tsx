@@ -11,14 +11,14 @@ import { lineFor, lineKey, pointsOf, stripWide, type Line } from "../model/sideV
 import { publishSide } from "../state/sideView";
 import { cutRow, cutTable, cutsHeading, hotRowSelector, scrollToSee, ownWords, sayingsByMember, sayingsByShape, type CutRow, type CutsAnswer, type RowWidth } from "../model/cuts";
 import { deepestTyped, depthTyped, startTyped, type End, type Member } from "../model/depths";
-import { groupFieldTaken, groupsOf, groupWarnings, isPicked, memberId, membersOf, membersOfGroup, partsWords, pickedRow, withGroupEndOwn, withGroupGivenBack, withGroupTakenOut, type Group } from "../model/groups";
+import { groupFieldTaken, groupsOf, groupWarnings, isPicked, memberId, membersOf, membersOfGroup, partsWords, pickedRow, readOnlyEnds, slopeGroups, withGroupEndOwn, withGroupGivenBack, withGroupTakenOut, type Group } from "../model/groups";
 import { MOST_WIDTH, plainField, widthTaken, withWidth } from "../model/widths";
 import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
 import { edgeHeld } from "../model/rowWarnings";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
-import { clearsOf, firstBit, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
+import { clearsOf, DOWN_TO_PART_ONLY, firstBit, heldToLine, holdsSlope, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, SLOPE_DOWN_ONLY, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
 import { LEVEL_LOST, levelRows, pointedLevel, pointedWhole, pointingAt, targetOf, targetOfMembers, withShapeTakenOut, type Target } from "../model/levels";
 import { alikeOffers, alikeWords, focusAfterTakeOut, focusOnRender, focusWhenChanged, withShapesAdded, type FocusAfter, type TableRow } from "../model/alike";
 import { fmt, resolveTool } from "../state/model";
@@ -205,6 +205,11 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     const { members, plain } = membersOf(cuts, { step, design, thickness: project.base.thickness, rest, wood });
     return { groups: groupsOf(members, open), plain };
   }, [tie, type, down, cuts, step, design, project.base.thickness, rest, wood, open]);
+  // A pocket down to the part has a row to each of its slopes, their From and To as cut, and none to its outline.
+  const slopes = useMemo(
+    () => (tie && down && cuts ? slopeGroups(cuts, { step, design, thickness: project.base.thickness, rest: false, wood: null }, open) : []),
+    [tie, down, cuts, step, design, project.base.thickness, open],
+  );
   const groups = made?.groups ?? null;
   // What the side view and the drawing are given of the table while it is shown: the rows, the wood, the line and the bit.
   const sideTool = step.task.type === "pocket" ? resolveTool(step.task.clearingToolIds[0] ?? null, tools, project) : step.task.type === "contour" || step.task.type === "drill" ? resolveTool(step.task.toolId, tools, project) : undefined;
@@ -223,7 +228,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const groupHot = (group: Group): boolean => hovered !== null && group.members.some((m) => (m.key === undefined ? pointedWhole(hovered, m.shape) : pointedLevel(hovered, m.shape, m.key)));
   useEffect(() => {
     if (!hovered || overTable.current) return;
-    const first = (groups ?? []).find(groupHot)?.members[0];
+    const first = [...(groups ?? []), ...slopes].find(groupHot)?.members[0];
     const row = body.current?.querySelector<HTMLElement>(hotRowSelector(first ? { shape: first.shape, key: first.key } : hovered));
     const box = row ? scrollingBox(row) : null;
     if (!row || !box) return;
@@ -289,6 +294,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const edge = edgeHeld(step.task.type, sideTool);
   const outlineCuts = cuts ? cuts.filter((cut) => step.regionIds.includes(cut.shape)) : null;
   const levels = down ? levelsLine(outlineCuts, bit) : null;
+  // Held to slopes without their part's outline: it clears only over them and beside them. A slope is cut down to the part only.
+  const heldTo = down ? heldToLine(step, design) : null;
+  const sloped = pocket && holdsSlope(step, design);
   const problem = down ? toModelProblem(toModel) : null;
   // A bevel's width typed for an edge, or taken out: the part's own typed again is none.
   const typeWidth = (shape: number, width: number | undefined, own: number) =>
@@ -303,7 +311,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   // A group taken out in one change: its shapes, its levels, and what was typed for them.
   const takeMembers = (members: Member[]) => {
     const after = withGroupTakenOut(step, design, members);
-    const rows: TableRow[] = (groups ?? []).map((g) => ({ shape: g.members[0].shape, key: g.members[0].key }));
+    const rows: TableRow[] = (down ? slopes : (groups ?? [])).map((g) => ({ shape: g.members[0].shape, key: g.members[0].key }));
     focusTo.current = focusWhenChanged(
       focusAfterTakeOut(rows, { shape: members[0].shape, key: members[0].key }, (row) => !members.some((m) => m.shape === row.shape && m.key === row.key) && memberHeld(after, row)),
       step,
@@ -330,7 +338,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     dispatch({ type: "updateStep", id: step.id, update: (j) => withGroupGivenBack(j, group) });
   };
   const openKind = (bucket: string) => setOpen((was) => new Set(was.has(bucket) ? [...was].filter((k) => k !== bucket) : [...was, bucket]));
-  const takesRows = type === "pocket" || type === "contour" || type === "drill";
+  const takesRows = type === "pocket" || type === "contour" || type === "drill" || type === "thread";
 
   return (
     <>
@@ -343,7 +351,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           <div className="row">
           <div className="row" role="radiogroup" aria-label="How the pocket clears">
             <label className="check">
-              <input type="radio" name={clearsName} checked={!down} onChange={() => setClears("levels")} disabled={badPart} />
+              <input type="radio" name={clearsName} checked={!down} onChange={() => setClears("levels")} disabled={badPart || sloped} />
               Its flat levels
             </label>
             <label className="check">
@@ -353,14 +361,18 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
           </div>
           <HelpTip topic="toModelChoice" />
           </div>
+          {sloped && !badPart && <p className="hint">{SLOPE_DOWN_ONLY}</p>}
         </div>
       )}
       {badPart && (
         <p className="hint warn">
-          Down to the part is for a part's outline only.{" "}
-          <button type="button" className="link" onClick={() => setClears("levels")}>
-            Take it away
-          </button>
+          {DOWN_TO_PART_ONLY.slice(0, DOWN_TO_PART_ONLY.indexOf(":"))}.{" "}
+          {/* With a slope in it, flat levels would not do either: the other shapes are to be taken out. */}
+          {!sloped && (
+            <button type="button" className="link" onClick={() => setClears("levels")}>
+              Take it away
+            </button>
+          )}
         </p>
       )}
       {down && (
@@ -383,7 +395,40 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
             />
             <span />
           </div>
+          {heldTo && <p className="hint">{heldTo}</p>}
           {levels && <p className="hint">{levels}</p>}
+          {slopes.length > 0 && (
+            <DepthTable
+              step={step}
+              groups={slopes}
+              readOnly
+              plainRows={[]}
+              lostLevels={[]}
+              thickness={project.base.thickness}
+              dim={table.dim}
+              wood={null}
+              edge={null}
+              hovered={hovered}
+              picked={pickedGroup?.stepId === step.id ? pickedGroup.members : []}
+              marks={marks}
+              memberMarks={sayingsByMember(said, slopes.flatMap((g) => g.members), toolNames)}
+              fresh={known.fresh}
+              offers={offers}
+              open={open}
+              body={body}
+              overTable={overTable}
+              groupHot={groupHot}
+              point={point}
+              pick={pick}
+              typeEnd={typeEnd}
+              giveBack={giveBack}
+              openKind={openKind}
+              takeGroup={(group) => takeMembers(membersOfGroup(group))}
+              takeShape={takeShape}
+              takeMembers={takeMembers}
+              addShapes={addShapes}
+            />
+          )}
         </>
       )}
       {plain && step.task.type === "chamfer" && (
@@ -543,6 +588,8 @@ function memberHeld(step: Step, member: Member): boolean {
 export interface DepthTableProps {
   step: Step;
   groups: Group[];
+  /** From and To as text, nothing to type: the rows of a pocket down to the part, whose three numbers hold for the whole step. */
+  readOnly?: boolean;
   /** Rows of a cut that has no From and To: an outline whose levels cannot be told apart. */
   plainRows: CutRow[];
   /** Levels picked that the part's file no longer has. */
@@ -613,7 +660,7 @@ export function DepthTable(props: DepthTableProps) {
           const notes = [...new Set(group.members.flatMap((m) => props.memberMarks.get(memberId(m)) ?? []))];
           const alike = group.members.map((m) => (m.key === undefined ? offers.get(m.shape) : undefined)).find((a) => a !== undefined);
           const alikeAt = group.members.find((m) => m.key === undefined && offers.get(m.shape) !== undefined)?.shape;
-          const warnings = groupWarnings(group, props.wood, props.edge);
+          const warnings = props.readOnly ? [] : groupWarnings(group, props.wood, props.edge);
           const was = [...new Set(group.members.map((m) => m.was?.text).filter((t): t is string => t !== undefined))];
           const target = targetOfMembers(group.members) ?? { shape: first.shape, key: first.key };
           const lines = [
@@ -622,7 +669,8 @@ export function DepthTable(props: DepthTableProps) {
             ...(group.endTyped && !group.through && group.ownThrough ? [{ text: "Not through: the part goes right through here", title: "The part goes right through here: cut short of the stock's bottom, it is not cut free, and has no tabs.", warn: true }] : []),
           ];
           const said = refused[`${group.id}:start`] ?? refused[`${group.id}:depth`];
-          const hasSay = lines.length > 0 || warnings.length > 0 || was.length > 0 || group.startTyped || group.endTyped || notes.length > 0 || said !== undefined;
+          const typed = !props.readOnly && (group.startTyped || group.endTyped);
+          const hasSay = lines.length > 0 || warnings.length > 0 || was.length > 0 || typed || notes.length > 0 || said !== undefined;
           const cls = [on ? "sel" : "", hot && !on ? "hot" : "", group.nothing !== undefined ? "off" : ""].filter(Boolean).join(" ");
           return (
             <Fragment key={group.id}>
@@ -667,10 +715,10 @@ export function DepthTable(props: DepthTableProps) {
                   </div>
                 </td>
                 <td className="n">
-                  <EndField step={step} group={group} end="start" thickness={thickness} fresh={props.fresh ?? true} onPick={() => props.pick(group)} onType={props.typeEnd} onRefused={refuse} />
+                  {props.readOnly ? <span className="n-ro">{readOnlyEnds(group).from}</span> : <EndField step={step} group={group} end="start" thickness={thickness} fresh={props.fresh ?? true} onPick={() => props.pick(group)} onType={props.typeEnd} onRefused={refuse} />}
                 </td>
                 <td className="n">
-                  <EndField step={step} group={group} end="depth" thickness={thickness} fresh={props.fresh ?? true} onPick={() => props.pick(group)} onType={props.typeEnd} onRefused={refuse} />
+                  {props.readOnly ? <span className="n-ro">{readOnlyEnds(group).to}</span> : <EndField step={step} group={group} end="depth" thickness={thickness} fresh={props.fresh ?? true} onPick={() => props.pick(group)} onType={props.typeEnd} onRefused={refuse} />}
                 </td>
                 <td className="take-out">
                   <button type="button" className="row-x" onClick={() => props.takeGroup(group)} aria-label={`Take ${group.name} out`} title="Take them out">
@@ -711,7 +759,7 @@ export function DepthTable(props: DepthTableProps) {
                         see below
                       </span>
                     )}
-                    {(group.startTyped || group.endTyped) && (
+                    {typed && (
                       <button type="button" className="link" onClick={() => props.giveBack(group)} title="Take the part's start and end again">
                         {partsWords(group)}
                       </button>

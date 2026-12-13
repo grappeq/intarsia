@@ -5,7 +5,7 @@
 import type { Design, DesignRegion, Feature, Ring, ShapeCut, Step } from "../core/types";
 import coreValues from "../core/core-values.json";
 import { deltaE, isHexColour } from "../util/colour";
-import { isPlainEdge } from "./features";
+import { isPlainEdge, isSlope } from "./features";
 import { alongOf, lineMiddle, stretchPoints } from "./stretch";
 import { pointedWhole, targetShapes, type Target } from "./levels";
 
@@ -37,6 +37,28 @@ export function tiedClass(shape: { inStep: boolean; pointed: boolean; nothing: b
   if (shape.inStep) return ` tied${shape.nothing ? " nothing" : ""}`;
   return shape.pointed ? " tied" : "";
 }
+
+/**
+ * The class a part's slope (kind `surface`) takes in the drawing, ` slope`, over whatever else it is: it is drawn hatched, so that it
+ * is told from a flat area, and lit as any shape is when picked or pointed at, still hatched. Nothing for any other shape.
+ */
+export const slopeClass = (feature: Pick<Feature, "kind"> | undefined): string => (isSlope(feature) ? " slope" : "");
+
+/**
+ * The area a shape of the drawing is drawn by, the largest first so that one inside another is drawn over it and takes the click: its
+ * outer ring's, `area`; but a slope's never more than a hair under its part's outline's (`outlines`, by part), which it lies on, so
+ * that a slope as large as the part seen from above, a dome's, is drawn over the outline and is clicked, not the outline.
+ */
+export function drawnArea(area: number, feature: Pick<Feature, "kind" | "model"> | undefined, outlines: ReadonlyMap<number, number>): number {
+  const outline = feature && isSlope(feature) ? outlines.get(feature.model) : undefined;
+  return outline === undefined ? area : Math.min(area, outline * (1 - 1e-6));
+}
+
+/** How far apart the hatch's lines over a slope are on the screen, CSS pixels. */
+export const HATCH_PIXELS = 6;
+
+/** How far apart the hatch's lines are in the drawing's own units, `pixel` of them to a CSS pixel: the same on the screen at any zoom. */
+export const hatchSpacing = (pixel: number): number => HATCH_PIXELS * (pixel > 0 && Number.isFinite(pixel) ? pixel : 1);
 
 /** Whether a shape's tag is lit: the shape, or a level of it, pointed at, or the shape among several pointed at whole. */
 export const tagHot = (hovered: Target | null | undefined, shape: number): boolean => hovered?.shape === shape || pointedWhole(hovered, shape);
@@ -314,20 +336,30 @@ export function shapeHidden(feature: Pick<Feature, "kind" | "edge"> | undefined,
  * Whether a shape of the drawing gives way to the pointer while a step is open, so that a shape the step can cut, drawn in the same
  * place, is the one pointed at and clicked: a countersink's edge and its hole have one circle. A part's shape, not lost, that the
  * open step cannot cut and does not hold; never while the drawing is edited, and never a drawn shape. A hidden shape (`shapeHidden`)
- * always does, open step or none: it is not there to be pointed at.
+ * always does, open step or none: it is not there to be pointed at. A slope also gives way where the open step is a pocket on its
+ * flat levels that holds shapes (`onLevels`, `slopesYield`): it is cut down to the part only, and a click there does what it did
+ * before slopes were found.
  */
-export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: { type: string; regionIds: readonly number[] } | undefined, arranging: boolean): boolean {
+export function givesWay(region: Pick<DesignRegion, "id" | "feature">, step: OpenStep | undefined, arranging: boolean): boolean {
   const f = region.feature;
   if (shapeHidden(f, step, arranging)) return true;
   if (!step || arranging || !f || f.lost || step.regionIds.includes(region.id)) return false;
+  if (step.onLevels && isSlope(f)) return true;
   return !stepCutsShape(step.type, f);
+}
+
+/** The open step as `givesWay` reads it: its type, its shapes, and whether it is a pocket on its flat levels that holds shapes. */
+export interface OpenStep {
+  type: string;
+  regionIds: readonly number[];
+  onLevels?: boolean;
 }
 
 /**
  * By shape id, whether it gives way to the pointer (`givesWay`), among `regions`, for the 3D view to pass over it as the drawing
  * does: false for a shape the drawing has not.
  */
-export function givingWay(regions: readonly Pick<DesignRegion, "id" | "feature">[], step: { type: string; regionIds: readonly number[] } | undefined, arranging: boolean): (shape: number) => boolean {
+export function givingWay(regions: readonly Pick<DesignRegion, "id" | "feature">[], step: OpenStep | undefined, arranging: boolean): (shape: number) => boolean {
   // With no step open, or the drawing edited, only a hidden shape gives way.
   if ((!step || arranging) && !regions.some((region) => isPlainEdge(region.feature))) return () => false;
   const byId = new Map(regions.map((region) => [region.id, region]));

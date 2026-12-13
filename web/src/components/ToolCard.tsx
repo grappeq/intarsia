@@ -15,7 +15,7 @@ import { Num, Text } from "./Cells";
 import { ToolDrawing } from "./ToolDrawing";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
-import { nameNeeds, stepoverTopic } from "./toolSheetTexts";
+import { nameNeeds, neckMax, withChange, stepoverTopic, threadTeethAfterKind, threadTeethShown, tipFlatMax } from "./toolSheetTexts";
 
 type Inventory = NonNullable<Tool["inventory"]>;
 type Source = NonNullable<Tool["source"]>;
@@ -85,7 +85,7 @@ export function ToolCard(props: {
   const set = (change: Partial<Tool>) => {
     // What was wrong at the last save may no longer be.
     setError(null);
-    setDraft((t) => (t ? { ...t, ...change } : t));
+    setDraft((t) => (t ? withChange(t, change) : t));
   };
   const materials = allMaterials(lists);
   const usedBy = project.steps.filter((step) => stepToolIds(step).includes(tool.id));
@@ -328,6 +328,13 @@ export function ToolCard(props: {
               <Fact label="Pitch" value={mm(tool.pitch)} edit={editing && <Num label="Pitch" unit="mm" min={0.001} optional value={tool.pitch} onChange={(n) => set({ pitch: n })} />} />
               {(editing || tool.drillDiameter !== undefined) && (
                 <Fact label="Drilled hole" value={mm(tool.drillDiameter)} edit={editing && <Num label="Drill diameter" unit="mm" min={0.001} optional value={tool.drillDiameter} onChange={(n) => set({ drillDiameter: n })} />} />
+              )}
+              <Fact label="Rows of teeth" value={threadTeethShown(tool, fmt).rows} edit={editing && <Num label="Rows of teeth" min={1} whole optional value={tool.teethRows} onChange={(n) => set({ teethRows: n })} hint="1" />} />
+              {(editing || tool.tipFlat !== undefined) && (
+                <Fact label="Tip flat" value={threadTeethShown(tool, fmt).flat} edit={editing && <Num label="Tip flat" unit="mm" min={0} max={tipFlatMax(tool)} optional value={tool.tipFlat} onChange={(n) => set({ tipFlat: n })} />} />
+              )}
+              {(editing || tool.neckDiameter !== undefined) && (
+                <Fact label="Neck" value={threadTeethShown(tool, fmt).neck} edit={editing && <Num label="Neck diameter" unit="mm" min={0.001} max={neckMax(tool)} optional value={tool.neckDiameter} onChange={(n) => set({ neckDiameter: n })} />} />
               )}
             </>
           )}
@@ -728,6 +735,7 @@ function ToolSettings(props: { tool: Tool; saved: Tool; editing: boolean; isNew:
     // What the new kind has no use for goes; back at the kind it was saved as, it has what it was saved with.
     if (kind !== "v_bit" && kind !== "drill" && kind !== "thread_mill") change.tipAngle = undefined;
     if (kind !== "corner_round") change.cornerRadius = undefined;
+    Object.assign(change, threadTeethAfterKind(kind, props.saved));
     if (kind === props.saved.kind) Object.assign(change, { tipAngle: props.saved.tipAngle, cornerRadius: props.saved.cornerRadius, fusionType: props.saved.fusionType });
     set(change);
   };

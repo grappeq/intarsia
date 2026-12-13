@@ -22,8 +22,9 @@ import { useOutlines } from "../model/useOutlines";
 import { activeLayerOf, edgeOn, layerColor, layerOf, layersOf, pickable } from "../state/layers";
 import { inkOn } from "../util/colour";
 import { tieOf } from "../model/tie";
+import { openStep } from "../model/downToPart";
 import { alongOf, stretchLength, stretchPoints, stretchTicks } from "../model/stretch";
-import { edgeLineStyle, givesWay, pickedColour, shapeHidden, pointedColour, shapeLook, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
+import { drawnArea, edgeLineStyle, givesWay, HATCH_PIXELS, hatchSpacing, pickedColour, shapeHidden, pointedColour, shapeLook, slopeClass, taggedShapes, tagHot, tagSpot, tagsOf, tiedClass } from "../model/tiedLook";
 import { useNothingToCut } from "./useNothingToCut";
 import { cameBack, closedLine, drawnLine, drawnRing, lineAfter, placePoint, snapIndex, type Snap } from "../state/shapes";
 import { fmt, isByHand, isInlay, stepColor, regionOwners, stockColor } from "../state/model";
@@ -204,10 +205,14 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   const paths = useMemo(() => {
     const list = layersOf(design);
     const place = new Map(list.map((layer, i) => [layer.id, { layer, depth: i }]));
+    // A part's slope is drawn over its outline where the two are as large (`drawnArea`).
+    const outlines = new Map<number, number>();
+    for (const region of design.regions)
+      if (region.feature?.kind === "outline" && !region.feature.lost) outlines.set(region.feature.model, Math.max(outlines.get(region.feature.model) ?? 0, ringArea(region.outer)));
     return (
       design.regions
         // A line has no area: it is drawn last of its layer, over the shapes it crosses.
-        .map((region) => ({ id: region.id, open: region.open === true, stretch: alongOf(region.feature) !== undefined, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : ringArea(region.outer), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
+        .map((region) => ({ id: region.id, open: region.open === true, stretch: alongOf(region.feature) !== undefined, part: region.feature?.model, feature: region.feature, d: regionPath(region, design), area: region.open ? 0 : drawnArea(ringArea(region.outer), region.feature, outlines), ...(place.get(layerOf(region)) ?? { layer: list[0], depth: 0 }) }))
         .filter((shape) => !shape.layer.hidden && !shapeHidden(shape.feature, openType === undefined ? undefined : { type: openType }, arranging))
         // The bottom layer first. Within a layer the largest first, so a shape drawn inside another stays on top and can be clicked.
         .sort((a, b) => b.depth - a.depth || b.area - a.area)
@@ -215,6 +220,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   }, [design, openType, arranging]);
   const owners = useMemo(() => regionOwners(project.steps), [project.steps]);
   const active = project.steps.find((j) => j.id === activeStepId);
+  // The open step as a shape's giving way to the pointer reads it (`givesWay`).
+  const openForWay = useMemo(() => openStep(active, design), [active, design]);
   // A plain operation uses shapes without owning them; they are marked while it is open.
   const used = useMemo(() => new Set(active && !isInlay(active.task) ? active.regionIds : []), [active]);
   // A part's levels are drawn to be picked one by one while shapes are picked, with nothing open or a Pocket, the one step that takes them.
@@ -242,7 +249,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
   /** Of a part's edge in a tied step, or pointed at with one open, its line drawn thick and its shape unfilled; and, while a step is open, a part's shape it cannot cut gives way to the pointer. */
   const tiedStyle = (id: number, feature: Feature | undefined, pointed: boolean): React.CSSProperties => ({
     ...(tied && (tiedIds.has(id) || pointed) ? edgeLineStyle(feature, shapeLook({ picked: tiedIds.has(id), pointed, nothing: nothing.has(id) })) : {}),
-    ...(givesWay({ id, feature }, active && { type: active.task.type, regionIds: active.regionIds }, arranging) ? { pointerEvents: "none" } : {}),
+    ...(givesWay({ id, feature }, openForWay, arranging) ? { pointerEvents: "none" } : {}),
   });
   // The colours of what is pointed at and picked, with a stand-in where the stock is drawn too near them, read from the page's own.
   const [marks, setMarks] = useState<{ pointed: string; picked: string } | null>(null);
@@ -826,6 +833,10 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
           <clipPath id={`${clip}-off`}>
             <path clipRule="evenodd" d={`M-1e6 -1e6H1e6V1e6H-1e6ZM0 0H${width}V${height}H0Z`} />
           </clipPath>
+          {/* The hatch over a part's slope: lines at 45°, as far apart on the screen at any zoom. */}
+          <pattern id={`${clip}-hatch`} patternUnits="userSpaceOnUse" width={hatchSpacing(pixel)} height={hatchSpacing(pixel)} patternTransform="rotate(45)">
+            <line className="slope-hatch-line" x1={0} y1={0} x2={0} y2={hatchSpacing(pixel)} strokeWidth={hatchSpacing(pixel) / HATCH_PIXELS} />
+          </pattern>
         </defs>
         <rect className="page" x={0} y={0} width={width} height={height} style={{ fill: stock }} />
         {/* A line is thin: what is clicked is a wider stroke that is not seen, under the shapes, so that a click on a shape beside the line is the shape's. */}
@@ -854,7 +865,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
                 data-region={id}
                 d={d}
                 fillRule="evenodd"
-                className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked && !partsLayer(design, layer.id) ? " locked" : ""}${feature?.lost ? " lost" : ""}`}
+                className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) ? " used" : ""}${layered ? " layered" : ""}${arranging && layer.locked && !partsLayer(design, layer.id) ? " locked" : ""}${feature?.lost ? " lost" : ""}${slopeClass(feature)}`}
                 style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer) } : {}), ...tiedStyle(id, feature, false) } as React.CSSProperties}
                 transform={along(id, part)}
                 onClick={arranging || placing ? undefined : (e) => dispatch({ type: "clickRegion", id, add: e.shiftKey })}
@@ -895,7 +906,7 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
               data-region={id}
               d={d}
               fillRule="evenodd"
-              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}`}
+              className={`region${open || stretch ? " line" : ""}${selected ? " selected" : ""}${owner ? " owned" : ""}${inActive ? " active" : ""}${used.has(id) && !inPart(id) ? " used" : ""}${dimmed ? " dimmed" : ""}${layered ? " layered" : ""}${fixed ? " locked" : ""}${feature?.lost ? " lost" : ""}${marked ? " hovered" : ""}${feature?.kind === "outline" ? " whole" : ""}${tiedLook(id, marked)}${memberPicked(litMembers, id) ? " lit" : ""}${slopeClass(feature)}`}
               // The selection colour wins over the inlay's.
               style={{ ...(owner && !selected ? { fill: stepColor(owner, project.steps) } : {}), ...(layered ? { "--lc": layerColor(layer), "--layer-edge": edges.get(layer.id) } : {}), ...tiedStyle(id, feature, marked) } as React.CSSProperties}
               // A part's shapes go with it while it is dragged.
@@ -917,6 +928,8 @@ export function DesignCanvas({ design, narrow, cuttable, tabs = [] }: Props) {
             >
               <title>{label}</title>
             </path>
+            {/* A slope is hatched over its fill, picked or not: clicks go through to it. */}
+            {slopeClass(feature) && <path className="slope-hatch" d={d} fillRule="evenodd" fill={`url(#${clip}-hatch)`} transform={along(id, part)} pointerEvents="none" aria-hidden="true" />}
             {/* The ends of a bevel along part of its rim: a tick square to the line at each. */}
             {stretch && pixel > 0 && (
               <path

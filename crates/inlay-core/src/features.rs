@@ -24,15 +24,20 @@
 //! - **Each edge** with a bevel or a rounding all round, and each plain edge,
 //!   sharp all round at one height, its top and its floor the height of its
 //!   line ([`crate::edges`]).
+//! - **Each group of sloped or curved faces** that hang together, where the
+//!   part's faces are given, as a shape of kind `surface`: what of it is seen
+//!   from above, its top its highest point and its floor its lowest
+//!   ([`crate::edges::Surface`]). A flat cut to its floor would cut into the
+//!   part: only a pocket down to the part takes one, and clears beside it
+//!   and over it level by level.
 //!
 //! Each starts where the material above it is gone: at the floor of the smallest
 //! area found at a higher height that holds it, or, where none does, at the
-//! stock's surface, as the outline always does. Faces that slope or curve in
-//! height are not shapes here: a flat cut to their lowest point would cut
-//! into the part, and nothing cuts them yet. A floor that meets a fillet or
-//! a drafted wall ends at the slope's foot, and the area at the next flat
-//! height above takes in the slope: a pocket leaves the slope's material
-//! standing, which is safe, but is not the model.
+//! stock's surface, as the outline always does; a surface starts at its own
+//! highest point. A floor that meets a fillet or a drafted wall ends at the
+//! slope's foot, and the area at the next flat height above takes in the
+//! slope: a pocket on the flat levels leaves the slope's material standing,
+//! which is safe, but is not the model.
 
 use crate::geom::boolean::{difference, intersection};
 use crate::geom::offset::total_area;
@@ -351,6 +356,23 @@ fn every_shape(
             hole: None,
             edge: Some(edge.edge),
             on_the_part: vec![edge.region.clone()],
+            stretch: None,
+        });
+    }
+    // Each group of sloped or curved faces that hang together: a shape of its
+    // own, seen from above, from its highest point to its lowest. After the
+    // holes, which begin at the floor of the smallest shape found before them
+    // that holds them: a surface is not one they begin at.
+    for surface in &seen.surfaces {
+        shapes.push(Shape {
+            region: surface.region.clone(),
+            kind: FeatureKind::Surface,
+            floor: surface.floor,
+            top: Some(surface.top),
+            open: false,
+            hole: None,
+            edge: None,
+            on_the_part: vec![surface.region.clone()],
             stretch: None,
         });
     }

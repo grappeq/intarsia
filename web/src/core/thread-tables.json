@@ -1,0 +1,328 @@
+[
+  {
+    "lines": [
+      {
+        "diameter": 1.0,
+        "drill": 0.75,
+        "name": "M1×0.25",
+        "pitch": 0.25
+      },
+      {
+        "diameter": 1.2,
+        "drill": 0.95,
+        "name": "M1.2×0.25",
+        "pitch": 0.25
+      },
+      {
+        "diameter": 1.4,
+        "drill": 1.1,
+        "name": "M1.4×0.3",
+        "pitch": 0.3
+      },
+      {
+        "diameter": 1.6,
+        "drill": 1.25,
+        "name": "M1.6×0.35",
+        "pitch": 0.35
+      },
+      {
+        "diameter": 2.0,
+        "drill": 1.6,
+        "name": "M2×0.4",
+        "pitch": 0.4
+      },
+      {
+        "diameter": 2.5,
+        "drill": 2.05,
+        "name": "M2.5×0.45",
+        "pitch": 0.45
+      },
+      {
+        "diameter": 3.0,
+        "drill": 2.5,
+        "name": "M3×0.5",
+        "pitch": 0.5
+      },
+      {
+        "diameter": 3.5,
+        "drill": 2.9,
+        "name": "M3.5×0.6",
+        "pitch": 0.6
+      },
+      {
+        "diameter": 4.0,
+        "drill": 3.3,
+        "name": "M4×0.7",
+        "pitch": 0.7
+      },
+      {
+        "diameter": 5.0,
+        "drill": 4.2,
+        "name": "M5×0.8",
+        "pitch": 0.8
+      },
+      {
+        "diameter": 6.0,
+        "drill": 5.0,
+        "name": "M6×1",
+        "pitch": 1.0
+      },
+      {
+        "diameter": 8.0,
+        "drill": 6.8,
+        "name": "M8×1.25",
+        "pitch": 1.25
+      },
+      {
+        "diameter": 10.0,
+        "drill": 8.5,
+        "name": "M10×1.5",
+        "pitch": 1.5
+      },
+      {
+        "diameter": 12.0,
+        "drill": 10.2,
+        "name": "M12×1.75",
+        "pitch": 1.75
+      }
+    ],
+    "standard": "metricCoarse"
+  },
+  {
+    "lines": [
+      {
+        "diameter": 4.0,
+        "drill": 3.5,
+        "name": "M4×0.5",
+        "pitch": 0.5
+      },
+      {
+        "diameter": 5.0,
+        "drill": 4.5,
+        "name": "M5×0.5",
+        "pitch": 0.5
+      },
+      {
+        "diameter": 6.0,
+        "drill": 5.2,
+        "name": "M6×0.75",
+        "pitch": 0.75
+      },
+      {
+        "diameter": 8.0,
+        "drill": 7.2,
+        "name": "M8×0.75",
+        "pitch": 0.75
+      },
+      {
+        "diameter": 8.0,
+        "drill": 7.0,
+        "name": "M8×1",
+        "pitch": 1.0
+      },
+      {
+        "diameter": 10.0,
+        "drill": 9.2,
+        "name": "M10×0.75",
+        "pitch": 0.75
+      },
+      {
+        "diameter": 10.0,
+        "drill": 9.0,
+        "name": "M10×1",
+        "pitch": 1.0
+      },
+      {
+        "diameter": 10.0,
+        "drill": 8.8,
+        "name": "M10×1.25",
+        "pitch": 1.25
+      },
+      {
+        "diameter": 12.0,
+        "drill": 11.0,
+        "name": "M12×1",
+        "pitch": 1.0
+      },
+      {
+        "diameter": 12.0,
+        "drill": 10.8,
+        "name": "M12×1.25",
+        "pitch": 1.25
+      },
+      {
+        "diameter": 12.0,
+        "drill": 10.5,
+        "name": "M12×1.5",
+        "pitch": 1.5
+      }
+    ],
+    "standard": "metricFine"
+  },
+  {
+    "lines": [
+      {
+        "diameter": 2.1843999999999997,
+        "drill": 1.778,
+        "name": "#2-56",
+        "pitch": 0.45357142857142857
+      },
+      {
+        "diameter": 2.5146,
+        "drill": 1.9939,
+        "name": "#3-48",
+        "pitch": 0.5291666666666667
+      },
+      {
+        "diameter": 2.8447999999999993,
+        "drill": 2.2605999999999997,
+        "name": "#4-40",
+        "pitch": 0.635
+      },
+      {
+        "diameter": 3.175,
+        "drill": 2.5781,
+        "name": "#5-40",
+        "pitch": 0.635
+      },
+      {
+        "diameter": 3.5052000000000003,
+        "drill": 2.7051,
+        "name": "#6-32",
+        "pitch": 0.79375
+      },
+      {
+        "diameter": 4.1655999999999995,
+        "drill": 3.4544,
+        "name": "#8-32",
+        "pitch": 0.79375
+      },
+      {
+        "diameter": 4.826,
+        "drill": 3.7972999999999995,
+        "name": "#10-24",
+        "pitch": 1.0583333333333333
+      },
+      {
+        "diameter": 5.4864,
+        "drill": 4.495799999999999,
+        "name": "#12-24",
+        "pitch": 1.0583333333333333
+      },
+      {
+        "diameter": 6.35,
+        "drill": 5.1054,
+        "name": "1/4-20",
+        "pitch": 1.27
+      },
+      {
+        "diameter": 7.9375,
+        "drill": 6.5278,
+        "name": "5/16-18",
+        "pitch": 1.411111111111111
+      },
+      {
+        "diameter": 9.524999999999999,
+        "drill": 7.9375,
+        "name": "3/8-16",
+        "pitch": 1.5875
+      },
+      {
+        "diameter": 11.112499999999999,
+        "drill": 9.347199999999999,
+        "name": "7/16-14",
+        "pitch": 1.8142857142857143
+      },
+      {
+        "diameter": 12.7,
+        "drill": 10.715625,
+        "name": "1/2-13",
+        "pitch": 1.9538461538461538
+      }
+    ],
+    "standard": "unc"
+  },
+  {
+    "lines": [
+      {
+        "diameter": 2.1843999999999997,
+        "drill": 1.778,
+        "name": "#2-64",
+        "pitch": 0.396875
+      },
+      {
+        "diameter": 2.5146,
+        "drill": 2.0827999999999998,
+        "name": "#3-56",
+        "pitch": 0.45357142857142857
+      },
+      {
+        "diameter": 2.8447999999999993,
+        "drill": 2.3749,
+        "name": "#4-48",
+        "pitch": 0.5291666666666667
+      },
+      {
+        "diameter": 3.175,
+        "drill": 2.6416,
+        "name": "#5-44",
+        "pitch": 0.5772727272727273
+      },
+      {
+        "diameter": 3.5052000000000003,
+        "drill": 2.8702,
+        "name": "#6-40",
+        "pitch": 0.635
+      },
+      {
+        "diameter": 4.1655999999999995,
+        "drill": 3.4544,
+        "name": "#8-36",
+        "pitch": 0.7055555555555555
+      },
+      {
+        "diameter": 4.826,
+        "drill": 4.0386,
+        "name": "#10-32",
+        "pitch": 0.79375
+      },
+      {
+        "diameter": 5.4864,
+        "drill": 4.6228,
+        "name": "#12-28",
+        "pitch": 0.9071428571428571
+      },
+      {
+        "diameter": 6.35,
+        "drill": 5.4102,
+        "name": "1/4-28",
+        "pitch": 0.9071428571428571
+      },
+      {
+        "diameter": 7.9375,
+        "drill": 6.9088,
+        "name": "5/16-24",
+        "pitch": 1.0583333333333333
+      },
+      {
+        "diameter": 9.524999999999999,
+        "drill": 8.4328,
+        "name": "3/8-24",
+        "pitch": 1.0583333333333333
+      },
+      {
+        "diameter": 11.112499999999999,
+        "drill": 9.921875,
+        "name": "7/16-20",
+        "pitch": 1.27
+      },
+      {
+        "diameter": 12.7,
+        "drill": 11.509374999999999,
+        "name": "1/2-20",
+        "pitch": 1.27
+      }
+    ],
+    "standard": "unf"
+  }
+]

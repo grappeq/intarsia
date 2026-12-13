@@ -5,8 +5,9 @@ import { shapesProblem, tieOf, vbitProblem, withShapesChosen, type Chosen } from
 import { withLevels, type Levels } from "../model/levels";
 import { withDepthToPart } from "../model/facingDepth";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
+import { THREAD_LIMITS, threadName, threadSummary } from "../model/threads";
 import { linesOf, shapesFor } from "./arrange";
-import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 import { DEFAULT_STOCK_COLOR, newInlayColor, suggestedStockColor } from "./swatches";
@@ -214,6 +215,9 @@ export function defaultInlay(type: StepType): Task {
       return { type, side: "outside", width: 1, toolId: null };
     case "drill":
       return { type, depth: null, toolId: null };
+    case "thread":
+      // A 3 mm thread, as the core's default step (`Task::default_thread`).
+      return { ...(coreValues.thread.defaults as ThreadOp) };
     case "glue":
       return { type, inlayId: "" };
     case "saw":
@@ -238,6 +242,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   contour: "Contour",
   chamfer: "Chamfer",
   drill: "Drilling",
+  thread: "Thread",
   glue: "Glue-up",
   saw: "Sawing off",
 };
@@ -630,6 +635,8 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
       return inlay.toolId === null ? "Choose an end mill, a ball end mill or a V-bit first." : null;
     case "drill":
       return inlay.toolId === null ? "Choose a drill or an end mill first." : null;
+    case "thread":
+      return inlay.toolId === null ? "Choose a thread mill first." : null;
     case "glue":
     case "saw":
       return null;
@@ -693,7 +700,7 @@ export function changedCount(change: CutOverride | undefined): number {
 }
 
 /** What a tool is chosen for in a step, which says which of its profiles to start on. */
-export type CutUse = "clearing" | "facing" | "contour" | "chamfer" | "vcarve" | "drill";
+export type CutUse = "clearing" | "facing" | "contour" | "chamfer" | "vcarve" | "drill" | "thread";
 
 /** Words in a profile's key or name that say what it is for. */
 const USE_WORDS: Record<CutUse, RegExp> = {
@@ -703,6 +710,7 @@ const USE_WORDS: Record<CutUse, RegExp> = {
   chamfer: /chamfer|bevel|edge|round/,
   vcarve: /carv|engrav|inlay/,
   drill: /drill|peck|hole/,
+  thread: /thread/,
 };
 
 /** The kinds of tool a contour runs as a groove along its line, to a depth: as wide as that depth makes it (`groove_kind` in the core). */
@@ -976,6 +984,7 @@ export function taskSettingsProblem(given: { type: string }, keys?: readonly str
     case "pocket": above("depth"); orMore("startDepth"); break;
     case "facing": orMore("above"); orMore("startDepth"); orMore("margin"); orMore("stopPast"); break;
     case "contour": case "drill": orMore("startDepth"); break;
+    case "thread": within("diameter", THREAD_LIMITS.diameter[0], THREAD_LIMITS.diameter[1]); within("pitch", THREAD_LIMITS.pitch[0], THREAD_LIMITS.pitch[1]); orMore("startDepth"); within("looser", THREAD_LIMITS.looser[0], THREAD_LIMITS.looser[1]); break;
     case "chamfer": above("width"); orMore("startDepth"); within("tipClearance", 0, 5); break;
     case "saw": orMore("leave"); break;
     default: return null;
@@ -985,8 +994,20 @@ export function taskSettingsProblem(given: { type: string }, keys?: readonly str
     const v = num(key);
     if (v === null || !ok(v)) return message;
   }
-  // A contour or a drilling goes right through the stock with no depth; any other depth is a number above 0.
-  if ((task.type === "contour" || task.type === "drill") && task.depth !== null && (!keys || keys.includes("depth")) && task.depth !== undefined) {
+  // A thread's pitch is under half its width, its hand is one of two, and its drilled hole and passes are a number or none.
+  if (task.type === "thread") {
+    const [diameter, pitch] = [num("diameter"), num("pitch")];
+    if (diameter !== null && pitch !== null && (!keys || keys.includes("diameter") || keys.includes("pitch")) && pitch >= diameter / 2) return "pitch must be less than half the diameter.";
+    if ((!keys || keys.includes("hand")) && task.hand !== undefined && task.hand !== "right" && task.hand !== "left") return 'hand must be "right" or "left".';
+    if ((!keys || keys.includes("hole")) && task.hole !== undefined && task.hole !== null && !(num("hole") !== null && (num("hole") as number) > 0)) return "hole must be a number greater than 0, or null.";
+    for (const key of ["spring", "holesThere"]) if ((!keys || keys.includes(key)) && task[key] !== undefined && typeof task[key] !== "boolean") return `${key} must be true or false.`;
+    if ((!keys || keys.includes("passes")) && task.passes !== undefined && task.passes !== null) {
+      const n = num("passes");
+      if (n === null || !Number.isInteger(n) || n < THREAD_LIMITS.passes[0] || n > THREAD_LIMITS.passes[1]) return `passes must be a whole number from ${THREAD_LIMITS.passes[0]} to ${THREAD_LIMITS.passes[1]}, or null.`;
+    }
+  }
+  // A contour, a drilling or a thread goes right through the stock with no depth; any other depth is a number above 0.
+  if ((task.type === "contour" || task.type === "drill" || task.type === "thread") && task.depth !== null && (!keys || keys.includes("depth")) && task.depth !== undefined) {
     const v = num("depth");
     if (v === null || v <= 0) return "depth must be a number greater than 0.";
   }
@@ -1341,8 +1362,8 @@ export function projectOnlyTools(project: Project, tools: Tool[]): Tool[] {
 
 /** What makes a tool the tool it is, whatever its id: its name, its kind and its measures. */
 function toolDetails(tool: Tool): string {
-  const { name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter } = tool;
-  return JSON.stringify([name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter].map((v) => v ?? null));
+  const { name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter, teethRows, tipFlat, neckDiameter } = tool;
+  return JSON.stringify([name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter, teethRows, tipFlat, neckDiameter].map((v) => v ?? null));
 }
 
 /**
@@ -1515,7 +1536,7 @@ export const TOOL_KIND_LABELS: Record<ToolKind, string> = {
 };
 
 /** The kinds of tool an operation of this app can cut with (a contour takes a ball end mill, no other operation does). The others are only kept. */
-export const CUTTING_KINDS: ToolKind[] = ["flat_end", "v_bit", "corner_round", "ball_end", "drill"];
+export const CUTTING_KINDS: ToolKind[] = ["flat_end", "v_bit", "corner_round", "ball_end", "drill", "thread_mill"];
 
 /**
  * Merges the materials, profiles and groups of an imported library into the
@@ -1829,9 +1850,9 @@ export function stepSummary(step: Step, design: Design | null = null): string {
   const inlay = step.task;
   // Tied to the model: its numbers are not used, and its heights are the shapes'.
   if (tieOf(step)) {
-    const what = inlay.type === "drill" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
+    const what = inlay.type === "drill" || inlay.type === "thread" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
     const toModel = inlay.type === "pocket" ? toModelOf(step) : undefined;
-    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : inlay.type === "thread" ? `Thread ${threadName(inlay.diameter, inlay.pitch)}${inlay.hand === "left" ? " left hand" : ""}` : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
   }
   switch (inlay.type) {
     case "vcarve":
@@ -1847,6 +1868,8 @@ export function stepSummary(step: Step, design: Design | null = null): string {
       return `Contour ${inlay.side === "on" || (design !== null && linesOf(design, step.regionIds).length > 0) ? "on the line" : inlay.side}, ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${shapes}`;
     case "chamfer":
       return `Chamfer or rounded edge${inlay.startDepth ? ` ${fmt(inlay.startDepth)} mm down` : ""}, ${shapes}`;
+    case "thread":
+      return threadSummary(inlay, step.regionIds.length);
     case "drill":
       return `Drilling ${inlay.depth === null ? "through" : `${fmt(inlay.depth)} mm deep`}${inlay.startDepth ? ` from ${fmt(inlay.startDepth)} mm` : ""}, ${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}`;
     case "glue":

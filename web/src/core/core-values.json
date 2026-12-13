@@ -42,6 +42,11 @@
         "outline",
         "area",
         "area_with_hole",
+        "hole",
+        "surface"
+      ],
+      "thread": [
+        "area_with_hole",
         "hole"
       ]
     },
@@ -153,6 +158,38 @@
       "tabWidth": 0.5,
       "throughCut": 0.0
     }
+  },
+  "thread": {
+    "defaults": {
+      "depth": null,
+      "diameter": 3.0,
+      "hand": "right",
+      "hole": null,
+      "holesThere": false,
+      "looser": 0.0,
+      "passes": null,
+      "pitch": 0.5,
+      "spring": true,
+      "startDepth": 0.0,
+      "toolId": null,
+      "type": "thread"
+    },
+    "diameter": [
+      1.0,
+      30.0
+    ],
+    "looser": [
+      -0.2,
+      0.5
+    ],
+    "passes": [
+      1,
+      10
+    ],
+    "pitch": [
+      0.2,
+      4.0
+    ]
   },
   "vcarve": {
     "floorRidge": {

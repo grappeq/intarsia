@@ -75,6 +75,13 @@ const STEP_ICONS: Record<StepType, ReactNode> = {
       <path d="M10 2.5v2.6M10 14.9v2.6M2.5 10h2.6M14.9 10h2.6" />
     </>
   ),
+  // In section: a hole with the teeth of a thread in its walls.
+  thread: (
+    <>
+      <path d="M1.5 3h5v14h-5zM13.5 3h5v14h-5z" {...SOLID} stroke="none" />
+      <path d="M6.5 5l2.4 1.2M6.5 9l2.4 1.2M6.5 13l2.4 1.2M13.5 5l-2.4 1.2M13.5 9l-2.4 1.2M13.5 13l-2.4 1.2" />
+    </>
+  ),
   // From above: straight passes back and forth over the stock.
   facing: (
     <>

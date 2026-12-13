@@ -15,8 +15,8 @@ continue with what I asked.
 
 ## Pockets on a 3D part
 
-When a part has sloped or curved faces (its card says "Sloped or curved: N faces"), a pocket on its outline clears best
-**down to the part**: `task.fromModel.toModel` in `step_add` or `step_update`, `{}` for the defaults. It clears level by
+When a part has sloped or curved faces (its card says "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part
+can be held to"), a pocket on its outline clears best **down to the part**: `task.fromModel.toModel` in `step_add` or `step_update`, `{}` for the defaults. It clears level by
 level down to the surface, slopes left as stairs one pass high, never into the part or through the stock. The three numbers
 are `allowance` (mm left on the part, 0 to 10, default 0), `start` (mm below the stock's top where the levels begin,
 default 0) and `deepest` (the greatest depth, more than `start`; leave it out for as deep as the part goes). Two steps can
@@ -24,6 +24,17 @@ share a depth: one bit from 0 to a depth, a longer one from there. It has no fin
 shank meeting material is a problem of the file like any other: report it, and do not run the file.
 `task.rest` true may go with it: at each level the pocket then cuts only what the steps above it left there, so a small
 bit after a large one does not clear the whole part again. Where the steps above took everything, it cuts nothing and says so.
+
+Each group of such faces that hangs together and is seen from above is a shape of kind `surface` in `project_get`: its
+outline from above, `from` its highest point and `to` its lowest. A pocket with `toModel` may be given `surface` shapes in
+`shapeIds` in place of the outline. It then clears only over them and as far beside them as the widest end mill of the step
+is wide, level by level, no deeper than their lowest point less the allowance, never into the part. With the outline of the
+same part among the shapes the file is the outline's. Only a pocket down to the part takes a surface: any other step, and a
+pocket not down to the part, is refused in words. The usual way is two steps: a pocket down to the part on the outline for
+the wood above, then one on the surfaces with `task.rest` true and a smaller bit. Wood further from a slope than the bit's
+width is not cleared by the second, and the stairs a level high that it leaves on the slope stay until a ball end mill follows
+(not built yet). With very many levels (a depth per pass so fine that the step's tools cut more than some 60 levels between
+them) such a pocket is safe but slow, and its time says so: use a deeper pass. The check against the part still reports wood left on slopes: say so, and do not call it a fault.
 
 ## Starts and ends on a 3D part
 

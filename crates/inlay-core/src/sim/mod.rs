@@ -430,8 +430,9 @@ impl ToolProfile {
 
     pub fn of(tool: &Tool) -> Self {
         match tool.kind {
-            // No operation cuts with a thread mill, so its teeth are not
-            // modelled: it is its cylinder.
+            // A thread mill is its cylinder, as wide as its teeth: the grid
+            // of heights cannot hold the thread, an undercut, and what the
+            // cylinder sweeps is the hole at the thread's outer width.
             ToolKind::FlatEnd | ToolKind::ThreadMill => Self::flat(tool.diameter),
             ToolKind::BallEnd => Self::ball(tool.diameter),
             // A drill's point is a cone as wide as the drill.
