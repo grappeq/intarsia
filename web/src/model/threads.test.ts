@@ -434,6 +434,9 @@ describe("a thread tied to the part's holes", () => {
     expect(tiedSample(thread(), [])).toMatchObject({ hole: null });
     expect(tiedCaption([3.3])).toBe("Drawn for the first hole, Ø3.3 mm: its width, start and end come from the part.");
     expect(tiedCaption([3.3, 5])).toBe("Drawn for the first hole, Ø3.3 mm: its width, start and end come from the part. Widths: Ø3.3, Ø5 mm.");
+    // A width is said once, however many holes have it.
+    expect(tiedCaption([1.35, 1.35, 1.35])).toBe("Drawn for the first hole, Ø1.35 mm: its width, start and end come from the part. All 3 holes are that wide.");
+    expect(tiedCaption([3.3, 5, 3.3, 3.3])).toBe("Drawn for the first hole, Ø3.3 mm: its width, start and end come from the part. Widths: 3 × Ø3.3, Ø5 mm.");
     expect(tiedCaption([])).toContain("No hole");
   });
 });

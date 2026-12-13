@@ -87,12 +87,12 @@ describe("the depth table of a tied pocket", () => {
     const typed = withEnd(step, { shape: 1 }, "start", 5);
     const wood = { shapes: { "1": { over: 3, reachFrom: 3 } }, levels: {}, after: [] };
     const html = table(typed, [cut(1, { start: 5, part: { start: 0, depth: 22.75, through: false }, partEnd: 22.75 })], { wood, edge: 12 });
-    expect(html).toContain("Wood still stands here from 3 mm");
+    expect(html).toContain("Material still stands here from 3 mm");
     expect(html).toContain("Start at 3");
     expect(html).toContain("Too deep for this bit: it reaches 15 mm here");
     expect(html).toContain("Stop at 15");
     // Without the wood, neither is said.
-    expect(table(typed, [cut(1, { start: 5, part: { start: 0, depth: 22.75, through: false }, partEnd: 22.75 })], { edge: 12 })).not.toContain("Wood still");
+    expect(table(typed, [cut(1, { start: 5, part: { start: 0, depth: 22.75, through: false }, partEnd: 22.75 })], { edge: 12 })).not.toContain("Material still");
   });
 
   it("marks the row picked and the row lit, and says why a row has nothing to cut", () => {

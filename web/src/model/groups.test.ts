@@ -280,7 +280,7 @@ describe("the warnings of a group", () => {
   it("say wood stands over a typed start, with the number that mends it, and nothing without the wood", () => {
     const step = withEnd(withEnd(stepOf([1, 2]), { shape: 1 }, "start", 5), { shape: 2 }, "start", 5);
     const [row] = groupsOfCuts([slot(1, { start: 5, part: { start: 0, depth: 22.75, through: false } }), slot(2, { start: 5, part: { start: 0, depth: 22.75, through: false } })], step);
-    expect(groupWarnings(row, wood, 12)[0]).toEqual({ text: "Wood still stands here from 3 mm", fix: { label: "Start at 3", end: "start", value: 3 } });
+    expect(groupWarnings(row, wood, 12)[0]).toEqual({ text: "Material still stands here from 3 mm", fix: { label: "Start at 3", end: "start", value: 3 } });
     expect(groupWarnings(row, null, 12)).toEqual([]);
   });
 
@@ -302,7 +302,7 @@ describe("the warnings of a group", () => {
     const [row] = groupsOfCuts([outline([level(KEYS[1], 10, 14.5, { part: { start: 11.5, depth: 14.5, through: false } })])], step);
     expect(groupWarnings(row, levelWood, null)).toEqual([]);
     const high = { ...levelWood, levels: { "13": { [KEYS[1]]: { over: 3, reachFrom: 0 } } } };
-    expect(groupWarnings(row, high, null)[0].text).toBe("Wood still stands here from 3 mm");
+    expect(groupWarnings(row, high, null)[0].text).toBe("Material still stands here from 3 mm");
   });
 });
 

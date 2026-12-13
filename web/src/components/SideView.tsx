@@ -210,11 +210,11 @@ export function SideViewPicture(props: SideViewPictureProps) {
     <section className="side-view" aria-label="Side view of the cut">
       {head}
       <p className="side-say" role="status">
-        {source.waiting ? (reach ? null : <span>Working out where the wood stands…</span>) : !wood ? <span>Where the wood stands is not known.</span> : null}
+        {source.waiting ? (reach ? null : <span>Working out where the material stands…</span>) : !wood ? <span>Where the material stands is not known.</span> : null}
         {reach ? <span className={reach.ok ? "" : "warn"}>{`${reach.text}.`}</span> : null}
         {wooden?.found && wooden.woodTop !== null && wood && (wooden.woodTop > start + 0.005 || wooden.woodTop < -0.005) ? (
           // Said only where the wood stands above where the cut starts: where it stands at the start, the From says it.
-          <span>{`${reach ? " " : ""}${wooden.woodTop > 0 ? `Wood stands from ${n(wooden.woodTop)} mm` : `Wood stands ${n(-wooden.woodTop)} mm above the surface`}${wood.after.length > 0 ? `, after ${wood.after.join(", ")}` : ""}.`}</span>
+          <span>{`${reach ? " " : ""}${wooden.woodTop > 0 ? `Material stands from ${n(wooden.woodTop)} mm` : `Material stands ${n(-wooden.woodTop)} mm above the surface`}${wood.after.length > 0 ? `, after ${wood.after.join(", ")}` : ""}.`}</span>
         ) : null}
       </p>
       <div className="side-box" ref={setBox}>

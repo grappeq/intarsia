@@ -3,7 +3,7 @@ import { edgeHeld, intoPartWarning, reachOf, reachWarning, rowWarnings, woodWarn
 
 describe("the warning that wood still stands", () => {
   it("is said where a start lies below the top of the wood, with the number that mends it", () => {
-    expect(woodWarning(5, 3)).toEqual({ text: "Wood still stands here from 3 mm", fix: { label: "Start at 3", end: "start", value: 3 } });
+    expect(woodWarning(5, 3)).toEqual({ text: "Material still stands here from 3 mm", fix: { label: "Start at 3", end: "start", value: 3 } });
     expect(woodWarning(3.4, 3.25)?.fix?.value).toBe(3.25);
   });
 
@@ -66,7 +66,7 @@ describe("the warnings of a row of several shapes", () => {
 
   it("warn of wood for a typed start only, and of the part for a typed end only", () => {
     expect(rowWarnings([m(5, 10, 3, 3, 8)], null, false, false)).toEqual([]);
-    expect(rowWarnings([m(5, 10, 3, 3, 8)], null, true, true).map((w) => w.text)).toEqual(["Wood still stands here from 3 mm", "2 mm into the part"]);
+    expect(rowWarnings([m(5, 10, 3, 3, 8)], null, true, true).map((w) => w.text)).toEqual(["Material still stands here from 3 mm", "2 mm into the part"]);
   });
 
   it("say of a cut right through how far the bit reaches and how far through is, with no button, and nothing of the part", () => {
@@ -78,13 +78,13 @@ describe("the warnings of a row of several shapes", () => {
   });
 
   it("say the highest wood of them all, also where it is glued in above the surface and nothing mends it", () => {
-    expect(rowWarnings([m(5, 10, -1.2, 0), m(5, 10, 3, 3)], null, true, false).map((w) => w.text)).toEqual(["Wood stands 1.2 mm above the surface here"]);
+    expect(rowWarnings([m(5, 10, -1.2, 0), m(5, 10, 3, 3)], null, true, false).map((w) => w.text)).toEqual(["Material stands 1.2 mm above the surface here"]);
   });
 });
 
 describe("wood that stands above the surface, as something glued in does", () => {
   it("is worded as standing above it, with no button, for no start is above the surface", () => {
-    expect(woodWarning(0, -2)).toEqual({ text: "Wood stands 2 mm above the surface here" });
+    expect(woodWarning(0, -2)).toEqual({ text: "Material stands 2 mm above the surface here" });
     expect(woodWarning(0, -0.001)).toBeNull();
   });
   it("makes the bit's reach longer by what stands above", () => {

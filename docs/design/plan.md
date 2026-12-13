@@ -4148,7 +4148,7 @@ points (a) to (g), on 2026-12-12.
     with the warning that begins "Nothing of its shapes is left to clear when the list
     gets here, so it cuts nothing." and goes on to the thin material not seen.
   - A file that is right only because of earlier steps names them: "Run this after "X" is
-    done: it takes away wood this file counts on being gone."
+    done: it takes away material this file counts on being gone."
   - Each tool's cutting edges are still checked against its own deepest level where it
     really cuts. The shank and holder checks of the simulation hold as for every file.
   - The panel's tick is usable for it, an agent may set `task.rest` with

@@ -333,7 +333,7 @@ export function reachWords(end: number, reachFrom: number | null | undefined, ed
   if (reachFrom === null || reachFrom === undefined || !Number.isFinite(reachFrom) || edge === null || edge === undefined || !(edge > 0)) return null;
   const need = Math.max(0, end - reachFrom);
   const ok = need <= edge + 0.005;
-  return { text: `${n(need)} mm of wood beside the bit, ${n(edge)} mm of cutting edge: ${ok ? "reaches" : "too short"}`, ok };
+  return { text: `${n(need)} mm of material beside the bit, ${n(edge)} mm of cutting edge: ${ok ? "reaches" : "too short"}`, ok };
 }
 
 /** The drawing's marks for a group: whether a shape or level is among the picked, for the drawing to light it. */

@@ -68,6 +68,12 @@
         "pitch": 1.0
       },
       {
+        "diameter": 7.0,
+        "drill": 6.0,
+        "name": "M7×1",
+        "pitch": 1.0
+      },
+      {
         "diameter": 8.0,
         "drill": 6.8,
         "name": "M8×1.25",

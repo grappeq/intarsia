@@ -5664,6 +5664,33 @@ button.export-show:focus-visible {
 .row > .field > .hint {
   margin-bottom: 0;
 }
+/* Small text under one field's box does not push its neighbour's box down: across the row the labels share a line, the boxes
+   the next and the small texts the last, whichever of the fields have them. */
+.row:has(> .field > .hint) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  row-gap: 0;
+}
+.row:has(> .field > .hint) > * {
+  grid-row: 1 / span 3;
+}
+.row:has(> .field > .hint) > .field {
+  display: grid;
+  grid-template-rows: subgrid;
+}
+.row:has(> .field > .hint) > .field > :nth-child(1) {
+  grid-row: 1;
+  align-self: end;
+}
+.row:has(> .field > .hint) > .field > :nth-child(2) {
+  grid-row: 2;
+  margin-top: 0;
+}
+.row:has(> .field > .hint) > .field > :nth-child(n + 3) {
+  grid-row: 3;
+}
 
 /* How a bit cuts in a step: its profiles to choose from, the row's numbers on one line, and the numbers the step changes. */
 .cut-in {

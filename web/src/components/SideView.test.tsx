@@ -44,11 +44,11 @@ const stockTops = (html: string): number[] => [...html.matchAll(/class="side-sto
 
 describe("what is said while the wood is not known", () => {
   it("is that it is being worked out, and where the core cannot tell, that it is not known", () => {
-    expect(view(source({ waiting: true }))).toContain("Working out where the wood stands");
-    expect(view(source())).toContain("Where the wood stands is not known.");
+    expect(view(source({ waiting: true }))).toContain("Working out where the material stands");
+    expect(view(source())).toContain("Where the material stands is not known.");
     // Another row picked: its reach is known already, and only the picture's line is still to come.
     const moved = view(source({ waiting: true, wood: { shapes: { "1": { over: 3, reachFrom: 3 } }, levels: {}, after: [] } }));
-    expect(moved).toContain("of wood beside the bit");
+    expect(moved).toContain("of material beside the bit");
     expect(moved).not.toContain("Working out");
     const known = view(source({ wood: { shapes: {}, levels: {}, line: { length: 106.5, wood: [3, 3] }, after: [] } }));
     expect(known).not.toContain("Working out");
@@ -61,8 +61,8 @@ describe("a cut right through", () => {
     const through = groupsOf(membersOf([cut(1, { depth: null, through: true, end: 28.4 })], { step, design, thickness: 28, rest: false, wood: null }).members);
     const says = (reachFrom: number) =>
       view(source({ groups: through, bit: { diameter: 6, shank: 6, edge: 28 }, wood: { shapes: { "1": { over: 0, reachFrom } }, levels: {}, after: [] } }));
-    expect(says(0)).toContain("28.4 mm of wood beside the bit, 28 mm of cutting edge: too short");
-    expect(says(3)).toContain("25.4 mm of wood beside the bit, 28 mm of cutting edge: reaches");
+    expect(says(0)).toContain("28.4 mm of material beside the bit, 28 mm of cutting edge: too short");
+    expect(says(3)).toContain("25.4 mm of material beside the bit, 28 mm of cutting edge: reaches");
   });
 });
 
@@ -106,16 +106,16 @@ describe("the side view of a tied pocket", () => {
   it("says how much wood stands beside the bit against its cutting edge, and that it is too short", () => {
     const wood: StepWood = { shapes: { "1": { over: 3, reachFrom: 3 }, "2": { over: 3, reachFrom: 3 }, "3": { over: 3, reachFrom: 3 } }, levels: {}, line: { length: 106.5, wood: [3, 3, 3] }, after: ["Facing 1"] };
     const html = view(source({ wood }));
-    expect(html).toContain("19.75 mm of wood beside the bit, 12 mm of cutting edge: too short");
-    expect(html).toContain("Wood stands from 3 mm, after Facing 1");
+    expect(html).toContain("19.75 mm of material beside the bit, 12 mm of cutting edge: too short");
+    expect(html).toContain("Material stands from 3 mm, after Facing 1");
     expect(html).toContain('class="side-bit short"');
     const roomy = view(source({ wood: { ...wood, shapes: { "1": { over: 12, reachFrom: 12 } } } }));
-    expect(roomy).toContain("10.75 mm of wood beside the bit, 12 mm of cutting edge: reaches");
+    expect(roomy).toContain("10.75 mm of material beside the bit, 12 mm of cutting edge: reaches");
   });
 
   it("says nothing of the wood or the reach while the wood is not known, and shows the surface", () => {
     const html = view(source());
-    expect(html).not.toContain("Wood stands");
+    expect(html).not.toContain("Material stands");
     expect(html).not.toContain("beside the bit");
     expect(html).toContain('class="side-stock"');
     expect(html).not.toContain("side-gone");
@@ -154,9 +154,9 @@ describe("the side view given the core's answer as it is built", () => {
 
   it("shows the surface and says nothing of the wood where no line came back", () => {
     const html = view(source({ wood: answer }));
-    expect(html).not.toContain("Wood stands");
+    expect(html).not.toContain("Material stands");
     expect(html).not.toContain("side-gone");
-    expect(html).toContain("22.75 mm of wood beside the bit, 12 mm of cutting edge: too short");
+    expect(html).toContain("22.75 mm of material beside the bit, 12 mm of cutting edge: too short");
   });
 
   it("draws wood glued in above the surface as wood, and words it as standing above it", () => {
@@ -164,9 +164,9 @@ describe("the side view given the core's answer as it is built", () => {
     const html = view(source({ wood: glued }));
     // The wood stands above the surface line, at y 78 where the surface is.
     expect(stockTops(html).some((y) => y < 78)).toBe(true);
-    expect(html).toContain("Wood stands 2 mm above the surface");
+    expect(html).toContain("Material stands 2 mm above the surface");
     expect(html).not.toContain("from 0 mm");
-    expect(html).toContain("24.75 mm of wood beside the bit");
+    expect(html).toContain("24.75 mm of material beside the bit");
   });
 
   it("draws a place cut through, or off the stock, as the whole thickness gone", () => {
@@ -181,15 +181,15 @@ describe("the line of words of the side view", () => {
 
   it("says the reach and the wood as two sentences", () => {
     const html = view(source({ wood: { shapes, levels: {}, line: { length: 106.5, wood: [3, 3] }, after: ["Facing 1"] }, bit: { diameter: 3, shank: 3, edge: 30 } }), { picked: source().groups[0].members });
-    expect(html).toContain("reaches.</span><span> Wood stands from 3 mm, after Facing 1.</span>");
+    expect(html).toContain("reaches.</span><span> Material stands from 3 mm, after Facing 1.</span>");
   });
 
   it("does not say where the wood stands where that is the From", () => {
     // The row starts at 3 mm: the wood starts there too, and the From says it.
     const base = source({ wood: wood(3) });
     const groups = base.groups.map((g) => ({ ...g, start: 3 }));
-    expect(view({ ...base, groups })).not.toContain("Wood stands");
-    expect(view(base)).toContain("Wood stands from 3 mm");
+    expect(view({ ...base, groups })).not.toContain("Material stands");
+    expect(view(base)).toContain("Material stands from 3 mm");
   });
 });
 

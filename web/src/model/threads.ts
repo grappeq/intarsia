@@ -432,7 +432,12 @@ export function tiedSample(task: ThreadOp, holes: number[]): ThreadOp {
 export function tiedCaption(holes: number[]): string {
   if (holes.length === 0) return "No hole of the part is picked yet: drawn for the thread's usual drill.";
   const first = `Drawn for the first hole, Ø${thousandths(holes[0])} mm: its width, start and end come from the part.`;
-  return holes.length > 1 ? `${first} Widths: ${holes.map((w) => `Ø${thousandths(w)}`).join(", ")} mm.` : first;
+  if (holes.length < 2) return first;
+  // Each width is said once, with how many holes have it: eight holes of one width are not a line of eight numbers.
+  const counts = new Map<string, number>();
+  for (const w of holes) counts.set(thousandths(w), (counts.get(thousandths(w)) ?? 0) + 1);
+  if (counts.size === 1) return `${first} All ${holes.length} holes are that wide.`;
+  return `${first} Widths: ${[...counts].map(([w, n]) => (n > 1 ? `${n} × Ø${w}` : `Ø${w}`)).join(", ")} mm.`;
 }
 
 /**
