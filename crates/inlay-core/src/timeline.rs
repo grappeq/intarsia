@@ -1412,7 +1412,8 @@ fn swept(map: &HeightMap, segments: &[Segment], tools: &HashMap<u32, Tool>) -> O
 
 impl Pass<'_> {
     /// Takes in what step `index` asks of the parts checked, a bevel typed
-    /// wider than a part has it, once the step has cut the stock: the cells
+    /// wider than a part has it or the ring a thread bores beyond the wall
+    /// of a part's hole, once the step has cut the stock: the cells
     /// it asks for are no cut into the edge's own part down to its slope,
     /// and no lower than the step really cut, in its check and every later
     /// one. Only of a step whose file was made and that cut: a step that
@@ -1422,11 +1423,16 @@ impl Pass<'_> {
         if self.checked.is_empty() {
             return;
         }
-        let bevels = crate::asked::bevels_of(self.project, &self.project.steps[index]);
+        let step = &self.project.steps[index];
+        let bevels = crate::asked::bevels_of(self.project, step);
+        let rings = crate::asked::rings_of(self.project, step);
+        let checked = self.checked;
+        let part = |model: u32| checked.iter().find(|(id, _, _)| *id == model).map(|(_, _, map)| *map);
         if !bevels.is_empty() {
-            let checked = self.checked;
-            let part = |model: u32| checked.iter().find(|(id, _, _)| *id == model).map(|(_, _, map)| *map);
             Rc::make_mut(&mut self.asked).add(&bevels, &self.stock.map, part);
+        }
+        if !rings.is_empty() {
+            Rc::make_mut(&mut self.asked).add_rings(&rings, &self.stock.map, part);
         }
     }
 
@@ -1791,7 +1797,10 @@ impl Pass<'_> {
                     let deep = (tolerance - depth) as f32;
                     lowered(&shots, nx, cell, over, |before, after| before > deep && after <= deep)
                 };
-                let stock = build::OnStock { map, whole: !self.lacks_wood(index), taken_by: Some(&taken_by) };
+                let whole = !self.lacks_wood(index);
+                // The steps above that could not be made: a thread says them
+                // where its holes are not there.
+                let stock = build::OnStock { map, whole, taken_by: Some(&taken_by), not_made: &self.failed };
                 let built = build::build_listed(self.project, &step.id, Part::Pocket, None, Some(stock), self.parts);
                 self.cache.builds.insert(key, Rc::new(built));
             }
@@ -5617,6 +5626,128 @@ mod tests {
         assert_eq!(bore.verdict, against::Verdict::Cut, "{bore:?}");
         let hole = shape_of(&t, 56);
         assert_eq!((hole.verdict, hole.most), (against::Verdict::NotCut, Some(5.0)), "{hole:?}");
+    }
+
+    /// The counterbore part placed at (10, 0) on the block's board: the
+    /// counterbore 12 mm wide down to 7 mm above the stock's bottom (55), a
+    /// hole 6 mm wide below it at (30, 20), with a flat floor 2 mm above the
+    /// bottom (56); a thread mill of 4.5 mm for M7×1; and these steps.
+    fn on_the_counterbore(steps: Vec<Step>) -> Project {
+        use crate::geom::fixtures::circle;
+        let mut p = with_shapes(
+            vec![],
+            vec![
+                DesignRegion {
+                    outer: circle(30.0, 20.0, 6.0, 64),
+                    ..shape_at(55, [0.0; 4], 7.0)
+                },
+                DesignRegion {
+                    outer: circle(30.0, 20.0, 3.0, 64),
+                    feature: Some(Feature {
+                        hole: Some(crate::project::HoleShape {
+                            diameter: 6.0,
+                            end: crate::project::HoleEnd::Flat,
+                            angle: None,
+                            tip: None,
+                        }),
+                        top: Some(7.0),
+                        ..shape_at(56, [0.0; 4], 2.0).feature.unwrap()
+                    }),
+                    ..shape_at(56, [0.0; 4], 2.0)
+                },
+            ],
+        );
+        p.design.as_mut().unwrap().models[0] = PlacedModel {
+            size: [40.0, 40.0, 10.0],
+            ..part(1, "block.step", [10.0, 0.0])
+        };
+        p.tools.push(crate::tools::Tool {
+            id: "t-m7".into(),
+            thread_diameter: Some(7.0),
+            pitch: Some(1.0),
+            flute_length: Some(15.0),
+            tip_angle: Some(60.0),
+            flutes: Some(3),
+            cutting: vec![crate::tools::CuttingSettings::new(Material::HARDWOOD, 12000, 300.0, 100.0, 0.5, 1.0)],
+            ..crate::tools::Tool::new("M7×1 Thread Mill", crate::tools::ToolKind::ThreadMill, 4.5)
+        });
+        p.steps = steps;
+        p.validate().unwrap();
+        p
+    }
+
+    /// An M7×1 thread tied to the model in shape 56.
+    fn tied_m7(holes_there: bool) -> Step {
+        Step {
+            region_ids: vec![56],
+            from_model: Some(FromModel::default()),
+            ..step(
+                "thread",
+                Task::Thread {
+                    diameter: 7.0,
+                    pitch: 1.0,
+                    hand: crate::project::Hand::Right,
+                    depth: None,
+                    start_depth: 0.0,
+                    hole: None,
+                    holes_there,
+                    passes: Some(2),
+                    spring: true,
+                    looser: 0.0,
+                    tool_id: Some("t-m7".into()),
+                },
+            )
+        }
+    }
+
+    /// The counterbore and its hole pocketed to the part, then threaded: the
+    /// thread bores the hole out past its wall to the thread's outer width,
+    /// which the check against the part takes as asked for, in the step's
+    /// words and the stock's picture alike, and the file says once. A
+    /// thread typed deeper than the hole's floor still cuts into the part,
+    /// and is said to. If this fails, every thread in a part's hole is told
+    /// as a cut into the part, or a thread past the part's floor is not.
+    #[test]
+    fn a_threads_ring_beyond_the_parts_hole_is_asked_for_and_a_cut_below_its_floor_is_not() {
+        use crate::model::fixtures::counterbore;
+        let steps = || vec![tied_pocket("bore", 55, 0.0), tied_pocket("hole", 56, 0.0), tied_m7(false)];
+        let p = on_the_counterbore(steps());
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, counterbore(false))]))).unwrap();
+        for went in &t.steps {
+            assert!(went.errors.is_empty(), "{}: {:?}", went.step_id, went.errors);
+        }
+        let thread = &t.steps[2];
+        assert!(cut_into_said(thread).is_empty(), "{:?}", thread.warnings);
+        assert_eq!(thread.against[0].cut_into, None);
+        assert_eq!(t.models[0].end.cut_into, None);
+        let notes = match thread.part.as_deref() {
+            Some(Ok(built)) => built.notes.clone(),
+            other => panic!("{other:?}"),
+        };
+        let said: Vec<&String> = notes.iter().filter(|n| n.contains("threaded wider than the part has it")).collect();
+        assert_eq!(said.len(), 1, "{notes:?}");
+        assert_eq!(
+            said[0],
+            "Shape 56 is threaded wider than the part has it, to the thread's outer width, 7 mm: the check against the part takes that as asked for."
+        );
+        // In the picture: 3.2 mm from the hole's centre, past its wall, the
+        // ring is no cut.
+        let after = t.snapshots.last().unwrap();
+        let (ix, iy) = ((33.2 / t.cell) as usize, (20.0 / t.cell) as usize);
+        let k = iy * t.nx + ix;
+        assert_eq!(after.against_kinds[k] & (against::THIN_TIED | against::THIN_DRAWN), 0, "{}", after.against[k]);
+        // Typed 1.5 mm deeper than the hole's floor, the holes ticked as
+        // there: the thread cuts below the floor, into the part.
+        let mut deeper = steps();
+        deeper[2] = tied_m7(true);
+        deeper[2].from_model.as_mut().unwrap().depths.insert(56, 9.5);
+        let p = on_the_counterbore(deeper);
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, counterbore(false))]))).unwrap();
+        let thread = &t.steps[2];
+        assert!(thread.errors.is_empty(), "{:?}", thread.errors);
+        let cut = thread.against[0].cut_into.expect("the thread cut below the hole's floor");
+        assert!(cut.most > 1.0, "{cut:?}");
+        assert_eq!(cut_into_said(thread).len(), 1, "{:?}", thread.warnings);
     }
 
     #[test]

@@ -3616,7 +3616,7 @@ impl Task {
     pub fn can_take_heights_from_the_model(&self) -> bool {
         matches!(
             self,
-            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. }
+            Task::Pocket { .. } | Task::Contour { .. } | Task::Chamfer { .. } | Task::Drill { .. } | Task::Thread { .. }
         )
     }
 
@@ -4094,7 +4094,7 @@ impl Project {
             if let Some(from_model) = &step.from_model {
                 if !step.task.can_take_heights_from_the_model() {
                     return Err(fail(
-                        "only a pocket, a contour, a chamfer or a drilling takes its depths from the part".into(),
+                        "only a pocket, a contour, a chamfer, a drilling or a thread takes its depths from the part".into(),
                     ));
                 }
                 if from_model.to_model.is_some() && !matches!(step.task, Task::Pocket { .. }) {
@@ -6056,7 +6056,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Only a pocket, a contour, a chamfer or a drilling takes its heights
+    /// Only a pocket, a contour, a chamfer, a drilling or a thread takes its heights
     /// from the model, with numbers that mean something.
     #[test]
     fn how_a_step_takes_its_heights_from_the_model_is_checked() {
@@ -6071,7 +6071,7 @@ pub(crate) mod tests {
         };
         // An inlay, a facing.
         let not_these =
-            "only a pocket, a contour, a chamfer or a drilling takes its depths from the part";
+            "only a pocket, a contour, a chamfer, a drilling or a thread takes its depths from the part";
         refused(0, &|s| s.from_model = Some(FromModel::default()), not_these);
         refused(
             2,
@@ -7824,10 +7824,10 @@ pub(crate) mod tests {
         assert_eq!(with(&set!(diameter, 30.0)), Ok(()));
         assert_eq!(with(&set!(passes, Some(10))), Ok(()));
         assert_eq!(with(&set!(looser, -0.2)), Ok(()));
-        // A thread tied to the part's holes is for later.
+        // A thread may be tied to the part's holes.
         let mut project = sample_with_threads();
         project.steps[2].from_model = Some(FromModel::default());
-        assert!(project.validate().is_err());
+        assert_eq!(project.validate(), Ok(()));
     }
 
     /// A file of version 18 whose step leaves material, and that is damaged

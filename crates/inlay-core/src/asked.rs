@@ -13,6 +13,12 @@
 //! cut into the part only below that: a cut deeper than the bevel typed, or
 //! than the step cut, or outside its band, or into another part, is still a
 //! cut into a part.
+//!
+//! And: the ring a thread tied to the model bores out beyond the wall of a
+//! part's hole, out to the thread's outer width ([`rings_of`]). A thread
+//! is cut into the wall of its hole, which the part has smooth: that much
+//! of the wall is asked for, down to where the hole goes, no lower than the
+//! step cut.
 
 use crate::against::{Grid, ModelMap};
 use crate::geom::{point_segment_distance, Point, Region};
@@ -152,6 +158,98 @@ pub fn bevels_of(project: &Project, step: &Step) -> Vec<Bevel> {
     out
 }
 
+/// The ring a thread step tied to the model bores beyond the wall of a
+/// part's hole: from the hole's wall out to the thread's outer width, from
+/// where the hole begins down to where the part has it go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ring {
+    /// The shape of the hole.
+    pub shape: u32,
+    /// The part the hole is of, by its id among the drawing's models.
+    pub model: u32,
+    /// The hole's centre, placed on the stock.
+    pub at: Point,
+    /// The hole's radius, as the part has it, mm.
+    pub inner: f64,
+    /// The thread's outer radius, as the simulation bores it, mm.
+    pub outer: f64,
+    /// How far below the stock's top the hole begins, mm.
+    pub top: f64,
+    /// How far below the stock's top it goes, mm: past the stock's bottom
+    /// for one right through.
+    pub bottom: f64,
+}
+
+/// The rings a thread step tied to the model bores beyond the walls of its
+/// part's holes, one a hole it threads, where its thread mill is chosen and
+/// cuts the thread, and the thread is wider than the hole; where the step's
+/// shapes can be cut. Whether the step's file could be made is not asked
+/// here, as of [`bevels_of`]. In the step's order, each shape once.
+pub fn rings_of(project: &Project, step: &Step) -> Vec<Ring> {
+    let (Task::Thread { .. }, Some(_), Some(design)) = (&step.task, step.from_model.as_ref(), project.design.as_ref()) else {
+        return Vec::new();
+    };
+    let Some(outer) = crate::build::thread_outer_radius(project, step) else {
+        return Vec::new();
+    };
+    let Ok(cuts) = shape_cuts(project, step) else {
+        return Vec::new();
+    };
+    let thickness = project.base.thickness;
+    let mut out: Vec<Ring> = Vec::new();
+    for cut in cuts {
+        if out.iter().any(|r| r.shape == cut.shape) || cut.nothing_to_cut.is_some() {
+            continue;
+        }
+        let Some((model, hole)) = design
+            .regions
+            .iter()
+            .find(|r| r.id == cut.shape)
+            .and_then(|r| r.feature.as_ref())
+            .and_then(|f| Some((f.model, f.hole?)))
+        else {
+            continue;
+        };
+        let inner = hole.diameter / 2.0;
+        if outer <= inner {
+            continue;
+        }
+        let Some(region) = design.placed_regions(&[cut.shape]).into_iter().next() else {
+            continue;
+        };
+        out.push(Ring {
+            shape: cut.shape,
+            model,
+            at: crate::build::hole_centre(&region),
+            inner,
+            outer,
+            top: cut.start,
+            // Where the part has the hole go, a depth typed deeper being no
+            // hole of the part's: right through, past the stock's bottom.
+            bottom: match cut.part.map_or((cut.through, cut.depth), |own| (own.through, own.depth)) {
+                (true, _) | (false, None) => thickness + 1.0,
+                (false, Some(depth)) => depth,
+            },
+        });
+    }
+    out
+}
+
+/// The line of a thread's file that says it bores the holes of the part
+/// out to the thread's outer width, which the check against the part takes
+/// as asked for. None where it bores none so.
+pub fn ring_said(project: &Project, step: &Step) -> Option<String> {
+    let rings = rings_of(project, step);
+    let ids: Vec<u32> = rings.iter().map(|r| r.shape).collect();
+    let outer = rings.first()?.outer;
+    Some(format!(
+        "{} threaded wider than the part has {}, to the thread's outer width, {} mm: the check against the part takes that as asked for.",
+        capital(&shapes_named(&ids, "is", "are")),
+        if ids.len() == 1 { "it" } else { "them" },
+        crate::heights::millimetres((outer * 200.0).round() / 100.0),
+    ))
+}
+
 /// What the steps so far asked of the parts: for each part asked of, by its
 /// model id, how low the stock may stand at each cell of the stock's grid,
 /// row by row from its lowest, NaN where nothing is asked.
@@ -184,6 +282,55 @@ impl Asked {
                 }
             };
             floors(std::slice::from_ref(bevel), grid, Some(&stock.z), part(bevel.model), &mut self.parts[k].1);
+        }
+    }
+
+    /// Takes in `rings`, bored by a thread step whose file was made, as
+    /// [`Asked::add`] takes in bevels: each asks of its own part the cells
+    /// whose middles lie beyond the hole's wall and within the thread's
+    /// outer width, down to where the hole goes, but no lower than the stock
+    /// stands there now, and only where the part stands no higher than where
+    /// the hole begins.
+    pub fn add_rings<'a>(&mut self, rings: &[Ring], stock: &HeightMap, part: impl Fn(u32) -> Option<&'a ModelMap>) {
+        let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny };
+        if grid.nx == 0 || grid.ny == 0 {
+            return;
+        }
+        for ring in rings {
+            let k = match self.parts.iter().position(|(m, _)| *m == ring.model) {
+                Some(k) => k,
+                None => {
+                    self.parts.push((ring.model, vec![f32::NAN; grid.nx * grid.ny]));
+                    self.parts.len() - 1
+                }
+            };
+            let map = part(ring.model);
+            let floors = &mut self.parts[k].1;
+            let range = |c: f64, n: usize| {
+                let low = ((c - ring.outer) / grid.cell - 0.5).ceil().max(0.0) as usize;
+                let high = (((c + ring.outer) / grid.cell - 0.5).floor().max(-1.0) + 1.0) as usize;
+                low..high.min(n)
+            };
+            for iy in range(ring.at[1], grid.ny) {
+                for ix in range(ring.at[0], grid.nx) {
+                    let [x, y] = grid.centre(ix, iy);
+                    let off = (x - ring.at[0]).hypot(y - ring.at[1]);
+                    if off <= ring.inner || off > ring.outer {
+                        continue;
+                    }
+                    // A wall of the part standing above where the hole begins.
+                    if map.and_then(|m| m.at(ix, iy).top).is_some_and(|top| top > -(ring.top as f32) + ON_THE_FACE) {
+                        continue;
+                    }
+                    let at = iy * grid.nx + ix;
+                    // No lower than the step cut.
+                    let floor = (-(ring.bottom) as f32).max(stock.z[at]);
+                    let here = &mut floors[at];
+                    if here.is_nan() || floor < *here {
+                        *here = floor;
+                    }
+                }
+            }
         }
     }
 }

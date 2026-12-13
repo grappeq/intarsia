@@ -742,7 +742,7 @@ fn typed_refused(project: &Project, step: &Step, id: u32, feature: &Feature, dep
         Task::Pocket { .. } if feature.kind == FeatureKind::Outline => Some(format!(
             "A depth is typed for shape {id}, the part's outline, and a pocket on it clears each level to its own floor: take the depth typed out, or pick the levels to clear."
         )),
-        Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } if depth > most + 1e-9 => Some(format!(
+        Task::Pocket { .. } | Task::Contour { .. } | Task::Drill { .. } | Task::Thread { .. } if depth > most + 1e-9 => Some(format!(
             "The depth typed for shape {id}, {} mm, is more than {} mm past the stock's bottom: type at most {} mm.",
             millimetres(depth),
             millimetres(crate::project::FromModel::MOST_PAST),
@@ -1509,7 +1509,7 @@ pub fn leave_not_applied(project: &Project, step: &Step, cuts: &[ShapeCut]) -> O
         .from_model
         .as_ref()
         .filter(|_| step.task.can_take_heights_from_the_model())?;
-    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. }) {
+    if tied.leave <= 0.0 || matches!(step.task, Task::Chamfer { .. } | Task::Thread { .. }) {
         return None;
     }
     let regions = project.design.as_ref().map_or(&[][..], |d| &d.regions[..]);
@@ -1638,11 +1638,12 @@ pub enum Tied {
     Contour,
     Chamfer,
     Drill,
+    Thread,
 }
 
 impl Tied {
     /// Every kind, in the order the screens' table lists them.
-    pub const ALL: [Tied; 4] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill];
+    pub const ALL: [Tied; 5] = [Tied::Pocket, Tied::Contour, Tied::Chamfer, Tied::Drill, Tied::Thread];
 
     /// The kind of a step's task, or None for one that is never tied.
     pub fn of(task: &Task) -> Option<Tied> {
@@ -1651,6 +1652,7 @@ impl Tied {
             Task::Contour { .. } => Some(Tied::Contour),
             Task::Chamfer { .. } => Some(Tied::Chamfer),
             Task::Drill { .. } => Some(Tied::Drill),
+            Task::Thread { .. } => Some(Tied::Thread),
             _ => None,
         }
     }
@@ -1662,6 +1664,7 @@ impl Tied {
             Tied::Contour => "contour",
             Tied::Chamfer => "chamfer",
             Tied::Drill => "drill",
+            Tied::Thread => "thread",
         }
     }
 
@@ -1674,7 +1677,7 @@ impl Tied {
     /// plain edge, which is only a line on the part's top, or an edge along
     /// part of its rim, which it would cut all the way round; a drilling
     /// takes round holes, and would go down through the middle of anything
-    /// else; a chamfer has nothing to shape but an edge, plain, all round or
+    /// else, and so does a thread; a chamfer has nothing to shape but an edge, plain, all round or
     /// along part of its rim. Nothing cuts a sloped or curved face yet. The
     /// one rule: the page reads it from the screens' values
     /// ([`cut_kinds_for_screens`]).
@@ -1685,7 +1688,7 @@ impl Tied {
             (Tied::Pocket, kind) => matches!(kind, Outline | Area | Hole),
             (Tied::Contour, kind) => !((plain || partial) && kind == Edge),
             (Tied::Chamfer, kind) => kind == Edge,
-            (Tied::Drill, kind) => round && matches!(kind, Area | Hole),
+            (Tied::Drill | Tied::Thread, kind) => round && matches!(kind, Area | Hole),
         }
     }
 }
@@ -1744,7 +1747,7 @@ fn part_cut(
     let (what, side) = match feature.kind {
         FeatureKind::Edge if plain => ("a plain edge", feature.edge.map(|edge| edge.side)),
         FeatureKind::Edge if partial => ("a bevel or rounding along part of its rim", feature.edge.map(|edge| edge.side)),
-        FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. }) => {
+        FeatureKind::Area if !round && matches!(step.task, Task::Drill { .. } | Task::Thread { .. }) => {
             ("an area with no round hole", Some(Side::Inside))
         }
         FeatureKind::Area => ("an area", Some(Side::Inside)),
@@ -1762,16 +1765,18 @@ fn part_cut(
         Task::Contour { .. } => "contour",
         Task::Chamfer { .. } => "chamfer",
         Task::Drill { .. } => "drilling",
+        Task::Thread { .. } => "thread",
         _ => "step",
     };
     let cuts = Tied::of(&step.task).is_some_and(|tied| tied.cuts(feature.kind, round, plain, partial));
     // What is left above the floors is for a pocket, a contour and a
-    // drilling: a chamfer shapes its edge whole. And it is for floors: a
+    // drilling: a chamfer shapes its edge whole, and a thread is cut in
+    // the hole as the part has it. And it is for floors: a
     // shape whose floor is the part's own bottom, its outline or a way
     // right through it, goes down to that bottom, lifted or not. Left
     // short of it, a hole would meet the bottom narrower than it is.
     let leave = match step.task {
-        Task::Chamfer { .. } => 0.0,
+        Task::Chamfer { .. } | Task::Thread { .. } => 0.0,
         _ if on_its_bottom(project, feature) => 0.0,
         _ => leave,
     };
@@ -2136,10 +2141,10 @@ fn left_on_the_floor(project: &Project, step: &Step, model: u32, top: f64, lies:
 }
 
 /// Whether a step leaves material on the part's floors by where its cuts
-/// end: one tied to the model that cuts to them, and no chamfer.
+/// end: one tied to the model that cuts to them, and no chamfer or thread.
 fn leaves_by_its_ends(s: &Step) -> bool {
     s.task.can_take_heights_from_the_model()
-        && !matches!(s.task, Task::Chamfer { .. })
+        && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. })
         && s.from_model.as_ref().is_some_and(|tie| tie.to_model.is_none())
 }
 
@@ -2250,7 +2255,7 @@ fn material_above_gone(project: &Project, step: &Step, model: u32, floor: f64, l
 }
 
 /// The steps before `step` in the list that clear a part's floors: tied to
-/// the model, left in the files, and no chamfer.
+/// the model, left in the files, and no chamfer or thread.
 fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Item = &'a Step> {
     project
         .steps
@@ -2260,7 +2265,7 @@ fn cleared_before<'a>(project: &'a Project, step: &'a Step) -> impl Iterator<Ite
             s.from_model.is_some()
                 && !s.suppressed
                 && s.task.can_take_heights_from_the_model()
-                && !matches!(s.task, Task::Chamfer { .. })
+                && !matches!(s.task, Task::Chamfer { .. } | Task::Thread { .. })
         })
 }
 
@@ -2484,14 +2489,17 @@ mod tests {
         assert!(Tied::Chamfer.cuts(Edge, false, false, false) && !Tied::Chamfer.cuts(Outline, false, false, false) && !Tied::Chamfer.cuts(Hole, true, false, false));
         assert!(Tied::Drill.cuts(Hole, true, false, false) && Tied::Drill.cuts(Area, true, false, false));
         assert!(!Tied::Drill.cuts(Area, false, false, false) && !Tied::Drill.cuts(Outline, false, false, false) && !Tied::Drill.cuts(Edge, false, false, false));
+        // A thread, as a drilling: round holes alone.
+        assert!(Tied::Thread.cuts(Hole, true, false, false) && Tied::Thread.cuts(Area, true, false, false));
+        assert!(!Tied::Thread.cuts(Area, false, false, false) && !Tied::Thread.cuts(Outline, false, false, false) && !Tied::Thread.cuts(Edge, false, false, false));
         // A plain edge: a chamfer's alone.
         assert!(Tied::Chamfer.cuts(Edge, false, true, false));
-        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
+        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill, Tied::Thread] {
             assert!(!tied.cuts(Edge, false, true, false), "{tied:?}");
         }
         // An edge along part of its rim: a chamfer's alone.
         assert!(Tied::Chamfer.cuts(Edge, false, false, true));
-        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill] {
+        for tied in [Tied::Pocket, Tied::Contour, Tied::Drill, Tied::Thread] {
             assert!(!tied.cuts(Edge, false, false, true), "{tied:?}");
         }
         for tied in Tied::ALL {
@@ -2500,6 +2508,7 @@ mod tests {
         let table = cut_kinds_for_screens();
         assert_eq!(table["chamfer"], serde_json::json!(["edge", "edge_plain", "edge_partial"]));
         assert_eq!(table["drill"], serde_json::json!(["area_with_hole", "hole"]));
+        assert_eq!(table["thread"], serde_json::json!(["area_with_hole", "hole"]));
         assert_eq!(table["pocket"], serde_json::json!(["outline", "area", "area_with_hole", "hole"]));
         assert_eq!(table["contour"], serde_json::json!(["outline", "area", "area_with_hole", "hole", "edge"]));
     }
