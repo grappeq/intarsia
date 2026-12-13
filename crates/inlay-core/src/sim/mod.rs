@@ -800,9 +800,13 @@ pub(crate) const FLUTE_SLACK: f64 = 0.002;
 /// corner, the file follows its path to within
 /// [`crate::toolpath::ARC_FIT_TOLERANCE`], [`crate::toolpath::THIN_TOLERANCE`]
 /// and its thousandths, and an arc is cut here along chords up to
-/// [`crate::gcode::ARC_TOLERANCE`] inside it. The build counts a tool as
-/// standing over what is cleared to within as much (`STANDS_WITHIN`). Only
-/// the side is let off: material under the tool is reported however thin.
+/// [`crate::gcode::ARC_TOLERANCE`] inside it. What the file and the chords
+/// round off is 0.0164 at most; with the hundredth between two areas all of
+/// it one way would be more than this, but the widest met, over 10,800
+/// pockets down to a part, was 0.0112. The build counts a tool as standing
+/// over what is cleared to within as much as this (`STANDS_WITHIN`). Only
+/// the side is let off: material further in under the tool is reported
+/// however thin.
 pub(crate) const RAPID_SLACK: f64 = 0.02;
 
 /// The one run of the moves behind the functions above: with `holder`, the
@@ -1532,15 +1536,63 @@ mod tests {
         assert_eq!(rapid_lines(ball, "G0 X20.050 Y10.050\nG0 Z-0.010\n"), [9]);
     }
 
+    /// However a rapid move goes, down, across or aslant, and whatever the
+    /// tool, the stock is left as a cut on the same way leaves it, and the
+    /// move is said to go through it just where a tool narrower by the slack
+    /// would take something off. If this fails, the stock after a file hangs
+    /// on what is let off, or a slanted rapid is judged otherwise than one
+    /// straight down.
+    #[test]
+    fn a_rapid_leaves_the_stock_as_a_cut_does_and_is_judged_by_a_narrower_tool() {
+        let tools = [
+            ToolProfile::flat(3.175),
+            ToolProfile::flat(0.4),
+            ToolProfile::ball(3.0),
+            ToolProfile::v_bit(6.0, 0.2, 60.0),
+            ToolProfile::v_bit(6.0, 0.0, 90.0),
+            ToolProfile::corner_round(8.0, 2.0, 3.0),
+        ];
+        // Places from a fixed sequence, the same each time.
+        let mut state = 7u64;
+        let mut next = |low: f64, high: f64| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            low + (high - low) * ((state >> 33) as f64 / (1u64 << 31) as f64)
+        };
+        let (mut said, mut let_off) = (0, 0);
+        for tool in &tools {
+            let mut map = HeightMap::new(30.0, 20.0, 0.1);
+            for k in 0..120 {
+                let from = [next(-2.0, 32.0), next(-2.0, 22.0), next(-4.0, 1.0)];
+                let mut to = [next(-2.0, 32.0), next(-2.0, 22.0), next(-4.0, 1.0)];
+                // Every third straight down, every third a hair beside the last.
+                if k % 3 == 0 {
+                    to = [from[0], from[1], to[2]];
+                }
+                let beside = |p: P3| [p[0] + 0.012, p[1] - 0.009, p[2]];
+                for (a, b) in [(from, to), (beside(from), beside(to))] {
+                    let (mut cut, mut narrow) = (map.clone(), map.clone());
+                    let removed = cut.cut(tool, a, b);
+                    let inner = narrow.cut(&tool.narrower(RAPID_SLACK), a, b);
+                    let through = map.cut_at_rapid(tool, a, b);
+                    assert_eq!(through, inner, "{tool:?} {a:?} {b:?}");
+                    assert!(map.z == cut.z, "{tool:?} {a:?} {b:?}");
+                    said += usize::from(through);
+                    let_off += usize::from(removed && !through);
+                }
+            }
+        }
+        assert!(said > 100 && let_off > 10, "{said} said, {let_off} let off");
+    }
+
     /// The slack is no less than what the file and the arcs of this
-    /// simulation may be off by, each alone and together.
+    /// simulation may be off by together.
     #[test]
     fn the_slack_of_a_rapid_holds_what_the_file_rounds_off() {
         use crate::toolpath::{ARC_FIT_TOLERANCE, THIN_TOLERANCE};
         // Two places to the thousandth, each half of one off both ways.
         let places = 2.0 * 0.0005 * std::f64::consts::SQRT_2;
         assert!(RAPID_SLACK >= ARC_FIT_TOLERANCE + THIN_TOLERANCE + crate::gcode::ARC_TOLERANCE + places);
-        // A bit narrower than the slack is not narrowed to nothing.
+        // A bit hardly wider than the slack is not narrowed to nothing.
         let hair = ToolProfile::flat(0.03).narrower(RAPID_SLACK);
         assert_eq!((hair.radius, hair.tip_radius), (0.0075, 0.0075));
     }
