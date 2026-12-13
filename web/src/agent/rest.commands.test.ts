@@ -47,6 +47,7 @@ describe("a pocket that clears only what is left, set by an agent", () => {
     expect(pocket.optional).toContain("rest");
     expect(pocket.settings.rest).toMatch(/On the page: Only what is left\.$/);
     expect(FIELD.rest.label).toBe("Only what is left");
+    expect(pocket.settings.rest).not.toMatch(/not yet|refused/i);
     for (const t of said.types.filter((t) => t.type !== "pocket")) {
       expect(t.optional, t.type).not.toContain("rest");
       expect(t.settings.rest, t.type).toBeUndefined();

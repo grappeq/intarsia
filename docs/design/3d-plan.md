@@ -1746,7 +1746,7 @@ app's do since stage 3; "to the model" is this plan's name for it.
   in from there. It then lifts to the travel height. Called once a level, that is a lift
   and a way down for every level of every separate area.
 - **The core has no model when it builds.** `build_on(project, step, part, standing,
-  stock)` reads the project, and for a pocket of "only what is left" the stock. The wasm
+  stock)` reads the project, and for a pocket of "only what is left" (also one down to the part, level by level) the stock. The wasm
   side keeps the stock's cache and the parts' height maps (`MODEL_MAPS`, at most 8 maps
   and 128 MB), and no triangles. The page's core worker holds up to 6 parts' triangles
   (`given`) and hands them to the calls that take them; a call that lacks one answers
@@ -1877,7 +1877,8 @@ line is now. Stop is as today.
   empty for as deep as the part), and one line that says what it comes to: "From 0 to
   12 mm, 3 mm bit: 16 levels.";
 - "Only what is left" stays, and works level by level if it falls out of today's code;
-  if it does not, it is refused with a word in this stage.
+  if it does not, it is refused with a word in this stage. (It was refused in this stage
+  and built after: see "Stage 5 as built".)
 
 **Sloped and curved faces as shapes** (decision 4). The core writes one `surface` shape
 for each group of sloped or curved faces that hang together and can be seen from above:
@@ -2009,7 +2010,8 @@ In order: 5.1, then 5.2 and 5.3 side by side, then 5.4 and 5.5 side by side, 5.6
 - How much time the lifts between levels cost on the machine. If it is much, a tool
   stays down from one level to the next where the way is clear: a change to
   `clear.rs` that the hashes guard.
-- Whether "only what is left" falls out of today's code for these levels.
+- Whether "only what is left" falls out of today's code for these levels. (It did not at
+  first; it was built after the slices: see "Stage 5 as built".)
 - How many of the kept builds the shank check speaks of.
 - How large a part's triangles are as kept in the wasm side for building, beside the
   maps' 128 MB.
@@ -2054,9 +2056,30 @@ All of (a) to (g) were agreed by the owner on 2026-12-12.
 Slices 5.1 to 5.7 are built; what was measured and found is in
 [plan.md](plan.md), "A pocket down to the part". Where it differs from the slices above:
 
-- **"Only what is left" is refused** for a pocket down to the part, in words, on the
-  panel, for an agent and at Generate. Among the tools of one step, each tool cuts only
-  what those before it left.
+- **"Only what is left" is built** for a pocket down to the part. It was refused at first,
+  in words, on the panel, for an agent and at Generate; the refusal is gone and the tick
+  is usable.
+  - At each of its levels it cuts only what the stock, as the steps before it in the list
+    left it, still holds there. A second step with a small tool no longer clears the whole
+    part again after a first step with a large tool.
+  - It works as it does for an ordinary pocket. The list of steps gives the build the stock
+    as it stands at the step's place. Built by itself, with the stock not known, it clears
+    everything and warns "The stock as it stands at this step's place in the list is not
+    known here, so the whole of its shapes is cleared."
+  - Each level starts no higher than the material that really stands over where the tool
+    goes, measured on the stock.
+  - Material thinner than two cells of the stock's grid along a wall an earlier step cut is
+    not seen, and is left: the same limit and the same note as an ordinary pocket's.
+  - When the earlier steps took everything, no tool is loaded and the file has no moves,
+    with the warning that begins "Nothing of its shapes is left to clear when the list
+    gets here, so it cuts nothing." and goes on to the thin material not seen.
+  - A file that is right only because of earlier steps names them: "Run this after "X" is
+    done: it takes away wood this file counts on being gone."
+  - Each tool's cutting edges are still checked against its own deepest level where it
+    really cuts. The shank and holder checks of the simulation hold as for every file.
+  - The project file does not change: the version stays 19 and `fromModel.toModel` stays
+    as it is from version 18.
+  - Among the tools of one step, each tool still cuts only what those before it left.
 - **The helix** of the setup is taken, as in any pocket.
 - **No count of levels in the panel's line**: it reads "From 0 to 12 mm. 3 mm bit,
   steps down of 1.5 mm at most."
@@ -2460,7 +2483,11 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 - [x] A driver for levels beside `clear_after`: each tool its levels from the top down,
       area by area
 - [x] What earlier tools left, worked out level by level, among the tools of one step.
-      "Only what is left", after other steps, is refused for such a pocket for now
+      "Only what is left", after other steps, was refused for such a pocket at first
+- [x] "Only what is left" for a pocket down to the part: at each level only what the stock
+      still holds there when the list gets to it, each level starting no higher than the
+      wood that really stands over the tool; the refusal is gone, on the panel, for agents
+      and at Generate
 - [x] No rapid move through the stock on the test part, by the simulation
 - [x] Wood that a tool's shank or shoulder meets is reported
 - [x] Flutes checked against each tool's deepest level

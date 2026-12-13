@@ -1246,8 +1246,10 @@ It has three numbers, and one line under them that says where the levels run and
 
 The levels you picked and the starts and ends you typed are kept, and not used then;
 they come back when you choose *Its flat levels* again. *Clear round the part* works as before.
-*Only what is left* is not for such a pocket yet: choosing *Down to the part* takes its tick off,
-and the tick is not shown while it is chosen.
+*Only what is left* works for such a pocket: at each level it cuts only the material the steps above it
+left there, so a small bit after a large one does not clear the whole part again. Material thinner than
+about two cells of the stock's grid along a wall an earlier step cut is not seen, and is left.
+Where the steps above took everything, the step cuts nothing and says so.
 The choice is for a pocket whose shapes are all a part's outlines.
 
 While the paths are made, the line says "Working out the paths: level 14 of 46", with a bar. Stop ends it.

@@ -91,18 +91,20 @@ describe("an agent and a pocket that clears down to the part", () => {
     expect(kept(host)).toEqual(TO_MODEL);
   });
 
-  it("refuses the pair of it and only what is left, either way, and a start past the file's limit", async () => {
+  it("takes the pair of it and only what is left, either way, and refuses a start past the file's limit", async () => {
     const host = app();
     const rest = await run(host, "step_update", { id: "down", task: { rest: true } });
-    expect(rest.refused).toContain("Only what is left is not yet for a pocket down to the part");
-    expect(host.now().project.steps[0].task).not.toHaveProperty("rest");
+    expect(rest.refused).toBeUndefined();
+    expect(host.now().project.steps[0].task).toHaveProperty("rest", true);
+    expect(tieOf(host.now().project.steps[0])?.toModel).toBeDefined();
     const plain = app();
     await run(plain, "step_update", { id: "down", task: { fromModel: { toModel: null } } });
     await run(plain, "step_update", { id: "down", task: { rest: true } });
     const on = await run(plain, "step_update", { id: "down", task: { fromModel: { toModel: {} } } });
-    expect(on.refused).toContain("Only what is left is not yet");
+    expect(on.refused).toBeUndefined();
+    expect(plain.now().project.steps[0].task).toHaveProperty("rest", true);
     const added = await run(app(), "step_add", { type: "pocket", shapeIds: [13], task: { clearingToolIds: ["m"], rest: true, fromModel: { toModel: {} } } });
-    expect(added.refused).toContain("Only what is left is not yet");
+    expect(added.refused).toBeUndefined();
     const far = await run(app(), "step_update", { id: "down", task: { fromModel: { toModel: { start: 200000 } } } });
     expect(far.refused).toContain("0 to 100000");
   });

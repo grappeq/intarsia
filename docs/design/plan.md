@@ -4085,9 +4085,10 @@ points (a) to (g), on 2026-12-12.
     cut.
   - Agents set and read it with `step_add`, `step_update` and `project_get`.
 - **Chosen.**
-  - "Only what is left" is refused for such a pocket, in words, on the panel, for an
-    agent and at Generate. It waits for what other steps left to be worked out level by
-    level.
+  - "Only what is left" was refused for such a pocket at first, in words, on the panel,
+    for an agent and at Generate, until what other steps left could be worked out level
+    by level. It is built now: see "Only what is left, for a pocket down to the part"
+    below.
   - A floor counts as cleared for a later step only where a level reached it: below the
     start, no deeper than `deepest`, and no nearer the bottom than the tab thickness.
   - A start with material still above it is not refused: the list reports "a rapid move
@@ -4114,8 +4115,8 @@ points (a) to (g), on 2026-12-12.
     broke them.
   - The shank check missed shanks a little wider than the tool, and its slack was 0.37 mm
     where 0.05 was meant.
-  - The panel offered "Only what is left" though the build refuses it, and "Start at"
-    had no upper limit.
+  - The panel offered "Only what is left" though the build refused it, and "Start at"
+    had no upper limit. (The build takes it now.)
   - A part too large to keep was refused as "not read here", and so was a part whose
     size in the project had gone stale. Each has its own sentence now.
   - A stepdown of 0.01 mm made thousands of levels and looked like a hang: 98 s at
@@ -4131,5 +4132,35 @@ points (a) to (g), on 2026-12-12.
   - The row of a part whose surface runs down to its bottom may show a last level up to
     0.1 mm deeper than is cut. Floors are exact.
   - Slice 5.8, sloped and curved faces as shapes of the part.
+- **Only what is left, for a pocket down to the part.** Built after the slices above.
+  - At each of its levels the pocket cuts only what the stock, as the steps before it in
+    the list left it, still holds there. A second step with a small tool no longer
+    clears the whole part again after a first step with a large tool.
+  - It works as for an ordinary pocket. The list gives the build the stock as it stands at
+    the step's place. Built by itself, with the stock not known, it clears everything and
+    warns "The stock as it stands at this step's place in the list is not known here, so
+    the whole of its shapes is cleared."
+  - Each level starts no higher than the material that really stands over where the tool
+    goes, measured on the stock.
+  - Material thinner than two cells of the stock's grid along a wall an earlier step cut
+    is not seen, and is left: the same limit and note as an ordinary pocket's.
+  - When the earlier steps took everything, no tool is loaded and the file has no moves,
+    with the warning that begins "Nothing of its shapes is left to clear when the list
+    gets here, so it cuts nothing." and goes on to the thin material not seen.
+  - A file that is right only because of earlier steps names them: "Run this after "X" is
+    done: it takes away wood this file counts on being gone."
+  - Each tool's cutting edges are still checked against its own deepest level where it
+    really cuts. The shank and holder checks of the simulation hold as for every file.
+  - The panel's tick is usable for it, an agent may set `task.rest` with
+    `task.fromModel.toModel`, and nothing is refused at Generate. The project file does
+    not change: version 19, and `toModel` as from version 18.
+  - Measured in the tests, on test parts in 12 mm stock, a 6 mm end mill's step first and
+    a 3.175 mm one's after it, with the tick and without. The fillet part: 1.4 against
+    12.9 minutes with the offset pattern, 2.8 against 14.5 with straight passes. The
+    drafted pocket: 1.9 against 13.4, and 4.6 against 15.2. The hill: 1.9 against 38.8,
+    and 6.1 against 46.5. A test holds it under half.
+  - Still through air with the tick: about half of the small tool's time at feed, in
+    ramps and on the way between patches of what is left. The owner's brass job was not
+    measured again.
 - **Not verified.** Nothing was cut on the machine. Times on a large real part in a
   browser were not measured.

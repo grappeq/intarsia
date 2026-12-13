@@ -22,6 +22,8 @@ are `allowance` (mm left on the part, 0 to 10, default 0), `start` (mm below the
 default 0) and `deepest` (the greatest depth, more than `start`; leave it out for as deep as the part goes). Two steps can
 share a depth: one bit from 0 to a depth, a longer one from there. It has no finishing pass along the walls. A tool's
 shank meeting material is a problem of the file like any other: report it, and do not run the file.
+`task.rest` true may go with it: at each level the pocket then cuts only what the steps above it left there, so a small
+bit after a large one does not clear the whole part again. Where the steps above took everything, it cuts nothing and says so.
 
 ## Starts and ends on a 3D part
 
