@@ -96,6 +96,24 @@ describe("pathReach and edgeMarks", () => {
     expect([marks[0].a, marks[0].b]).toEqual([[0, 30, 0], [18, 30, 0]]);
   });
 
+  it("knows how wide a ball end mill and a tapered ball are at a depth", () => {
+    // A Ø3 ball: 0.5 mm deep it cuts sqrt(0.5 × 2.5) from its axis, not its whole radius.
+    const ball = { radius: 1.5, tipRadius: 1.5, slope: 0, round: 0, ball: 1.5 };
+    expect(radiusAt(ball, 0)).toBe(0);
+    expect(radiusAt(ball, 0.5)).toBeCloseTo(Math.sqrt(1.25), 9);
+    expect(radiusAt(ball, 1.5)).toBeCloseTo(1.5, 9);
+    expect(radiusAt(ball, 4)).toBe(1.5);
+    // A tapered ball, R0.25 at 30° included in Ø3.175, as the core's profile gives it:
+    // the ball ends at R cos 15°, R (1 - sin 15°) up, and the cone goes on from there.
+    const half = (15 * Math.PI) / 180;
+    const taper = { radius: 1.5875, tipRadius: 0.25 * Math.cos(half), slope: 1 / Math.tan(half), round: 0, ball: 0.25 };
+    const joint = 0.25 * (1 - Math.sin(half));
+    expect(radiusAt(taper, 0.1)).toBeCloseTo(Math.sqrt(0.1 * 0.4), 9);
+    expect(radiusAt(taper, joint)).toBeCloseTo(taper.tipRadius, 9);
+    expect(radiusAt(taper, 2)).toBeCloseTo(taper.tipRadius + (2 - joint) * Math.tan(half), 9);
+    expect(radiusAt(taper, 30)).toBe(1.5875);
+  });
+
   it("knows how wide each kind of tool is at a depth", () => {
     const vee = { radius: 3, tipRadius: 0.1, slope: 1, round: 0 };
     expect(radiusAt(vee, 0)).toBeCloseTo(0.1);

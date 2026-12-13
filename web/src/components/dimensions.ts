@@ -95,6 +95,13 @@ export interface Reach {
 /** How far from its axis a tool cuts at the board's top, with its tip `depth` below it. */
 export function radiusAt(tool: ToolProfile, depth: number): number {
   const d = Math.max(0, depth);
+  const ball = tool.ball ?? 0;
+  if (ball > 0) {
+    // A ball out to where its cone starts, as the core's profile has it: a plain ball has no cone.
+    const joint = ball - Math.sqrt(Math.max(0, ball * ball - tool.tipRadius * tool.tipRadius));
+    if (d <= joint) return Math.min(tool.radius, Math.sqrt(Math.max(0, d * (2 * ball - d))));
+    return tool.slope > 0 ? Math.min(tool.radius, tool.tipRadius + (d - joint) / tool.slope) : tool.radius;
+  }
   if (tool.round > 0) {
     const short = Math.sqrt(Math.max(0, tool.round * tool.round - d * d));
     return Math.min(tool.radius, tool.tipRadius + tool.round - short);
