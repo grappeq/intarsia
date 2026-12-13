@@ -843,7 +843,7 @@ function OpEditor({ step }: { step: Step }) {
           )}
           {inlay.type === "thread" && (
             <>
-              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={threadLength(inlay, project.base.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
+              <ToolPicker label="Thread mill" kind="thread_mill" noun="thread mills" value={inlay.toolId} use="thread" depth={tied ? undefined : threadLength(inlay, project.base.thickness, setup.throughCut)} onChange={(id) => setInlay({ toolId: id })} />
               <ThreadPasses view={thread} onChange={setInlay} />
             </>
           )}

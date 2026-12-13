@@ -6,7 +6,7 @@ import { core } from "../core/client";
 import type { Hand, Step, ThreadAsk, ThreadNumbers, ThreadOp, ThreadStandard, Tool } from "../core/types";
 import { cutRow, fmt, resolveTool, stepMaterial, stepSetup } from "../state/model";
 import { useApp } from "../state/store";
-import { STANDARDS, THREAD_LIMITS, circleOf, holeOf, lineNear, passRows, sizeFacts, tableLines, threadAsk, threadFactLines, threadFits, threadLine, threadSection, threadToolProblems, threadWarnings, usualDrill, threadMillFor } from "../model/threads";
+import { partHoles, tiedCaption, tiedSample, STANDARDS, THREAD_LIMITS, circleOf, holeOf, lineNear, passRows, sizeFacts, tableLines, threadAsk, threadFactLines, threadFits, threadLine, threadSection, threadToolProblems, threadWarnings, usualDrill, threadMillFor } from "../model/threads";
 import { NumberField } from "./NumberField";
 import { HelpTip } from "./HelpTip";
 import { ThreadDiagram, type ThreadHot } from "./ThreadDiagram";
@@ -34,14 +34,18 @@ export function useThreadNumbers(ask: ThreadAsk | null): ThreadNumbers | null {
 /** Everything the thread step's three sections show: its tool and the row it runs, and the core's numbers. Nothing for any other step. */
 export function useThreadView(step: Step) {
   const { project, tools } = useApp();
-  const task = step.task.type === "thread" ? step.task : null;
+  const own = step.task.type === "thread" ? step.task : null;
+  const tied = own?.fromModel !== undefined;
+  const holes = tied ? partHoles(step.regionIds, project.design) : [];
+  // A tied thread has the part's holes: the first is what the facts and the picture are for.
+  const task = own && tied ? tiedSample(own, holes) : own;
   const tool = task ? resolveTool(task.toolId, tools, project) : undefined;
   const profile = tool ? step.rowProfiles?.[tool.id] : undefined;
   const row = tool ? cutRow(tool, stepMaterial(step, project), profile) : undefined;
   const feed = row && tool ? (step.cutOverrides?.[tool.id]?.feed ?? row.feed) : undefined;
   const ask = task && threadFits(task.diameter, task.pitch) ? threadAsk(task, tool, row && feed !== undefined ? { passes: row.passes, feed } : undefined) : null;
   const numbers = useThreadNumbers(ask);
-  return { task, tool, row, numbers, setup: stepSetup(step, project), thickness: project.base.thickness };
+  return { task, tied, holes, tool, row, numbers, setup: stepSetup(step, project), thickness: project.base.thickness };
 }
 
 export type ThreadView = ReturnType<typeof useThreadView>;
@@ -172,15 +176,20 @@ export function ThreadCut({ view, step, onChange }: { view: ThreadView; step: St
     circle: circle?.circle.radius,
     reaches: circle?.passes.filter((p) => !p.again).map((p) => p.reach),
   });
-  const problems = tool ? threadToolProblems(task, tool, thickness, setup.throughCut, numbers) : [];
-  const warnings = threadWarnings(task, tool, numbers);
-  const past = task.depth !== null && task.startDepth + task.depth >= thickness;
-  const blocked = problems.length > 0 || task.startDepth >= Math.min(section.bottom, thickness);
+  // Each of a tied step's holes is its own width: what keeps the tool out is said for each, once.
+  const widths = view.tied && view.holes.length > 0 ? view.holes : [undefined];
+  const problems = tool ? [...new Set(widths.flatMap((w) => threadToolProblems(w === undefined ? task : { ...task, hole: w }, tool, thickness, setup.throughCut, numbers).filter((p) => !view.tied || !p.startsWith("The holes start"))))] : [];
+  const warnings = widths.length > 1 ? [] : threadWarnings(task, tool, numbers);
+  const past = !view.tied && task.depth !== null && task.startDepth + task.depth >= thickness;
+  const blocked = problems.length > 0 || (!view.tied && task.startDepth >= Math.min(section.bottom, thickness));
   const usual = usualDrill(task.diameter, task.pitch);
   void step;
   return (
     <>
       <ThreadDiagram section={section} name={numbers?.thread.name ?? ""} toolName={tool?.name} start={task.startDepth} hot={hot} blocked={blocked} />
+      {view.tied && <p className="hint">{tiedCaption(view.holes)}</p>}
+      {view.tied && <p className="hint">Length, start and hole come from the part.</p>}
+      {!view.tied && (<>
       <div className="check-row">
         <label className="check">
           <input type="checkbox" checked={task.depth === null} onChange={(e) => onChange({ depth: e.target.checked ? null : Math.max(1, Math.min(5, (thickness - task.startDepth) / 2)) })} />
@@ -203,6 +212,7 @@ export function ThreadCut({ view, step, onChange }: { view: ThreadView; step: St
         onChange={(v) => v !== undefined && onChange({ hole: Math.abs(v - usual) < 1e-9 ? null : v })}
         onFocusChange={mark("hole")}
       />
+      </>)}
       <div className="check-row">
         <label className="check">
           <input type="checkbox" checked={task.holesThere} onChange={(e) => onChange({ holesThere: e.target.checked })} />

@@ -884,6 +884,8 @@ export interface ThreadOp {
   looser: number;
   /** The thread mill. */
   toolId: string | null;
+  /** Tied to the part's holes: each as wide as the part has it, from where its material begins; depth, startDepth and hole are then not used. Absent for a thread cut to its own numbers. */
+  fromModel?: FromModel;
 }
 
 /** A step done by hand, with no file: the plug or the inserts of an inlay glued into its pocket. */

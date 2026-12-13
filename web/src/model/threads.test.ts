@@ -23,7 +23,13 @@ import {
   threadWarnings,
   usualDrill,
   withHoleCircles,
+  partHoles,
+  tiedCaption,
+  tiedSample,
 } from "./threads";
+import { canTie, chooseShape, isTied, withShapesChosen } from "./tie";
+import { takesDepth } from "./depths";
+import type { Design } from "../core/types";
 
 const thread = (rest: Partial<ThreadOp> = {}): ThreadOp => ({ ...(defaultInlay("thread") as ThreadOp), diameter: 4, pitch: 0.7, ...rest });
 const step = (task: ThreadOp, holes = 4): Step => ({ id: "s", name: "Thread 1", material: "brass", regionIds: Array.from({ length: holes }, (_, i) => i + 1), task });
@@ -374,5 +380,45 @@ describe("the drawing's circles", () => {
 
   it("leave a drawing with no outlines as it is", () => {
     expect(withHoleCircles([], 3.3)).toEqual([]);
+  });
+});
+
+describe("a thread tied to the part's holes", () => {
+  const ring = (cx: number, r: number): [number, number][] => Array.from({ length: 24 }, (_, k): [number, number] => [cx + r * Math.cos((k / 24) * 2 * Math.PI), 10 + r * Math.sin((k / 24) * 2 * Math.PI)]);
+  const holeShape = (id: number, cx: number, d: number) => ({ id, layer: 1, outer: ring(cx, d / 2), holes: [], feature: { model: 1, key: `h${id}`, kind: "hole", floor: 0, hole: { diameter: d, end: "flat" } } });
+  const design = { width: 100, height: 60, scale: 1, models: [{ id: 1 }], regions: [holeShape(1, 10, 3.3), holeShape(2, 30, 3.3), holeShape(3, 50, 5), { id: 4, layer: 1, outer: ring(70, 2), holes: [] }] } as unknown as Design;
+
+  it("is a step that can be tied, which a part's holes tie and a drawn shape unties", () => {
+    const open = step(thread(), 0);
+    expect(canTie(open.task)).toBe(true);
+    const tied = chooseShape({ ...open, regionIds: [] }, design, 1);
+    expect("step" in tied && isTied(tied.step)).toBe(true);
+    const drawn = chooseShape({ ...open, regionIds: [] }, design, 4);
+    expect("step" in drawn && isTied(drawn.step)).toBe(false);
+    expect("refused" in chooseShape({ ...open, regionIds: [1] }, design, 4)).toBe(true);
+    const all = withShapesChosen({ ...open, regionIds: [1, 2] }, design);
+    expect("step" in all && isTied(all.step)).toBe(true);
+  });
+
+  it("has a line saying its depths come from the part, with the thread and the holes", () => {
+    const tied = { ...step({ ...thread(), fromModel: {} }, 4) };
+    expect(stepSummary(tied)).toBe("Thread M4×0.7, depths from the part, 4 holes");
+    expect(stepSummary({ ...tied, regionIds: [1] , task: { ...thread({ diameter: 3, pitch: 0.5, hand: "left" }), fromModel: {} } })).toBe("Thread M3×0.5, depths from the part, 1 hole");
+  });
+
+  it("takes a depth typed for a hole, as a drilling does", () => {
+    expect(takesDepth("thread", { kind: "hole" })).toBe(true);
+    expect(takesDepth("thread", undefined)).toBe(false);
+  });
+
+  it("is drawn for the first hole's width, the others said, and with a sample length", () => {
+    expect(partHoles([1, 2, 3, 4], design)).toEqual([3.3, 5]);
+    expect(partHoles([4], design)).toEqual([]);
+    expect(partHoles([1], null)).toEqual([]);
+    expect(tiedSample(thread(), [3.3, 5])).toMatchObject({ hole: 3.3, startDepth: 0, depth: 8 });
+    expect(tiedSample(thread(), [])).toMatchObject({ hole: null });
+    expect(tiedCaption([3.3])).toBe("Drawn for the first hole, Ø3.3 mm, from the part.");
+    expect(tiedCaption([3.3, 5])).toBe("Drawn for the first hole, Ø3.3 mm, from the part. The holes differ: Ø3.3, Ø5 mm.");
+    expect(tiedCaption([])).toContain("No hole");
   });
 });

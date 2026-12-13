@@ -968,6 +968,12 @@ is for the drawing: in the 3D view, switch **3D** off first.
   a left hand one from the top down. A new thread step starts with the thread mill sold
   for its thread, or the only one in the list. The drawing, after generating, shows two
   dashed circles to each hole: the thread's width and the drilled hole's.
+  A thread step on a 3D part's holes (round holes, and areas with a round hole) takes its
+  holes from the part: each is threaded as wide as the part has it, from where its material
+  begins to 0.2 mm short of its floor, or right through. The panel then has no length, start or
+  drilled hole to type; each hole's *From* and *To* are typed in the table as for a drilling,
+  and the picture is drawn for the first hole, with the widths of the others named under it.
+  The line in the list reads "depths from the part".
 - **Facing**: mills an area flat with an end mill. Without shapes that is the whole stock,
   and the tool runs out over every edge. With shapes it is the rectangle around them plus
   the *Face beyond the shapes*. Give a *depth below the surface* to flatten the stock, and *start above the

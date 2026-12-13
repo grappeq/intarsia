@@ -139,7 +139,7 @@ describe("an agent typing starts and the ends of levels", () => {
     expect((await start({ "__proto__": 2 })).refused ?? "").toBe("");
     expect((await start([1])).refused).toMatch(/must be an object of starts/);
     const chamfer = await run(host, "step_add", { type: "chamfer", shapeIds: [11] });
-    expect((await run(host, "step_update", { id: chamfer.step.id, task: { fromModel: { starts: { "11": 1 } } } })).refused).toMatch(/starts is for a pocket, a contour or a drilling/);
+    expect((await run(host, "step_update", { id: chamfer.step.id, task: { fromModel: { starts: { "11": 1 } } } })).refused).toMatch(/starts is for a pocket, a contour, a drilling or a thread/);
   });
 
   it("types the start and the end of a level by outline and key, merged, with null for one end, a level or an outline", async () => {
