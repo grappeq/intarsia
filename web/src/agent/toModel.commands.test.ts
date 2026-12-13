@@ -112,7 +112,7 @@ describe("an agent and a pocket that clears down to the part", () => {
   it("refuses shapes that are no outlines for a step that has it", async () => {
     const host = app();
     const got = await run(host, "step_update", { id: "down", shapeIds: [13, 14] });
-    expect(got.refused).toContain("part's outline only");
+    expect(got.refused).toContain("part's outline or on its slopes");
     expect(host.now().project.steps[0].regionIds).not.toContain(14);
   });
 
@@ -198,7 +198,7 @@ describe("an agent and a pocket that clears down to the part", () => {
       feature: { model: 1, key: "area@pocket", kind: "area", floor: 7, areas: AREAS },
     } as unknown as Design["regions"][number]);
     const area = await run(withArea, "step_add", { type: "pocket", shapeIds: [14], task: { clearingToolIds: ["m"], fromModel: { toModel: {} } } });
-    expect(area.refused).toBe("task.fromModel.toModel is for a pocket on a part's outline only: every shape of the step must be a part's outline.");
+    expect(area.refused).toBe("task.fromModel.toModel is for a pocket on a part's outline or on its slopes (shapes of kind surface) only: every shape of the step must be one of them.");
     expect(withArea.now().project.steps).toHaveLength(1);
   });
 
@@ -211,5 +211,24 @@ describe("an agent and a pocket that clears down to the part", () => {
     bad.now().project.steps[0] = withTie(bad.now().project.steps[0], { toModel: { start: 5, deepest: 3 } });
     const got = (await run(bad, "project_get", {})).steps.find((s: any) => s.id === "down");
     expect(got.missing).toContain("No deeper than");
+  });
+  it("takes a part's slopes, shapes of kind surface, in place of the outline, and with the outline too", async () => {
+    const host = app();
+    host.now().project.design!.regions.push({
+      id: 15,
+      layer: 1,
+      outer: square(40, 40, 60, 60),
+      holes: [],
+      feature: { model: 1, key: "surface@50,50,9", kind: "surface", top: 12, floor: 7 },
+    } as unknown as Design["regions"][number]);
+    const slope = await run(host, "step_add", { type: "pocket", shapeIds: [15], task: { clearingToolIds: ["m"], fromModel: { toModel: {} } } });
+    expect(slope.refused).toBeUndefined();
+    expect(host.now().project.steps).toHaveLength(2);
+    const both = await run(host, "step_update", { id: "down", shapeIds: [13, 15] });
+    expect(both.refused).toBeUndefined();
+    expect(host.now().project.steps[0].regionIds).toEqual([13, 15]);
+    // Another step does not take it: the core says so in words; the agent does not set toModel on it.
+    const contour = await run(host, "step_add", { type: "contour", shapeIds: [15], task: { fromModel: { toModel: {} } } });
+    expect(contour.refused).toBe("task.fromModel.toModel is for a pocket: only a pocket clears down to the part.");
   });
 });

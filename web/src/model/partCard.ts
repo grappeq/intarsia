@@ -9,7 +9,7 @@ import type { Design, Found, PartChecked, PlacedModel, Project, ShapeJudged, Sto
 import { changeLayer, layersOf, pickable, shapesOn } from "../state/layers";
 import { partsLayer } from "../state/arrange";
 import { wholePartOf } from "./levels";
-import { partLayer } from "./features";
+import { kindWord, partLayer } from "./features";
 import type { Action } from "../state/store";
 import { hasAgainst } from "./againstSeen";
 import { partWords, type Named } from "./partName";
@@ -215,7 +215,7 @@ export function cardOf(timeline: { project: Project; result: StockTimeline | nul
       key: "sloped",
       tone: "plain",
       text: `Material left on slopes: up to ${depth(final.leftSloped.most)} mm`,
-      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. This version of the app does not cut sloped or curved faces.`,
+      title: `Material stands on sloped or curved faces by up to ${depth(final.leftSloped.most)} mm${where(final.leftSloped)}. A pocket down to the part cuts it, as stairs, held to the slope or on the outline.`,
       go: toEnd,
     });
   }
@@ -240,7 +240,7 @@ export function unaccountedCut(part: PartChecked, smallest: number): Found | nul
 
 /** What kind a shape is, for a hover. A wall other than the outline that is judged by the material beside it is a way through. */
 function kindName(shape: ShapeJudged, count: number): string {
-  const one = shape.kind !== "outline" && shape.wall !== null ? "way through" : shape.kind === "area" ? "area" : shape.kind;
+  const one = shape.kind !== "outline" && shape.wall !== null ? "way through" : shape.kind === "area" ? "area" : kindWord(shape.kind);
   return one === "way through" ? (count === 1 ? one : "ways through") : count === 1 ? one : `${one}s`;
 }
 

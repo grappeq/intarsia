@@ -300,6 +300,15 @@ export function isPlainEdge(feature: Pick<Feature, "kind" | "edge"> | undefined 
   return feature?.kind === "edge" && edge !== undefined && edge.width === 0 && edge.angle === undefined && edge.radius === undefined;
 }
 
+/**
+ * True for a part's slope: sloped or curved faces that hang together, seen from above, a shape of kind `surface`, its top their
+ * highest point and its floor their lowest. Only a pocket down to the part cuts one.
+ */
+export const isSlope = (feature: Pick<Feature, "kind"> | undefined | null): boolean => feature?.kind === "surface";
+
+/** What the page calls a kind of a part's shape: a surface is a "slope"; any other kind by its own name. */
+export const kindWord = (kind: string): string => (kind === "surface" ? "slope" : kind);
+
 /** How deep a line lies below the surface of stock `thickness` mm thick, `at` mm above its bottom: "3 mm down", or "at the top". */
 const downWords = (at: number, thickness: number): string => {
   const down = thickness - at;
@@ -329,10 +338,15 @@ export function featureWords(feature: Feature, partName: string, thickness: numb
     : edge
     ? `${bit !== undefined ? `bevel ${mm(edge.width)} mm, V-bit ${mm(bit)}°` : edge.radius !== undefined ? `rounded r ${mm(edge.radius)}` : `edge ${mm(edge.width)} wide`}${alongLength !== undefined ? `, along ${mm(alongLength)} mm` : ""}, ${edge.side}, foot ${through ? "at the bottom" : deep}`
     : undefined;
+  // A slope: from its highest point down to its lowest.
+  const below = (at: number) => (thickness - at >= 0 ? mm(thickness - at) : `${mm(at - thickness)} above`);
+  const sloped = isSlope(feature) ? `slope, ${below(feature.top ?? thickness)} to ${below(feature.floor)} mm deep` : undefined;
   const what = pointed
     ? pointed
     : edged
       ? edged
+    : sloped
+      ? sloped
     : feature.kind === "area"
       ? `${feature.hole ? `Ø ${mm(feature.hole.diameter)}, ` : ""}${through ? "through" : `floor ${deep}`}${feature.open !== undefined ? ", open" : ""}`
       : `${feature.kind}, ${through ? "through" : deep}`;

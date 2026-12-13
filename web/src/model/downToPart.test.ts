@@ -169,8 +169,8 @@ describe("what keeps it from being cut", () => {
     expect(downToPartProblem(fine, design())).toBeNull();
     // On shapes that are no outlines the core refuses it.
     const mixed = on({}, [1, 2]);
-    expect(downToPartProblem(mixed, design())).toContain("outline only");
-    expect(missingFor(mixed, design())).toContain("outline only");
+    expect(downToPartProblem(mixed, design())).toBe("Down to the part is for a part's outline and its slopes only: take it away, or take the other shapes out.");
+    expect(missingFor(mixed, design())).toContain("outline and its slopes only");
     // Without the drawing nothing is said of shapes.
     expect(downToPartProblem(mixed, null)).toBeNull();
     // A step that does not clear down to the part says nothing.

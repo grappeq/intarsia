@@ -3092,7 +3092,7 @@ Slice 4.6 of stage 4, the last, with the owner's decisions (a) and (e).
   where an outline or a way through is held, how high and where), the cut ones counted; and
   the parts that overlap. `againstMeaning` says once how to read it: a cut by a tied step
   is a FAULT to be reported, a cut by a drawn step is what the user drew, wood left is no
-  error by itself, sloped and curved faces cannot be cut yet. `stock_render` at a point also
+  error by itself, sloped and curved faces are not cut smooth by any step yet (a pocket down to the part leaves stairs, slice 5.8). `stock_render` at a point also
   says what the stock holds over each part there (`heldAtThisPoint`).
 - **`stock_render` takes `against`** and draws the difference over the relief from above
   with the page's own colour function, and says what each colour means and the scale. Where
@@ -4131,7 +4131,7 @@ points (a) to (g), on 2026-12-12.
     tool, 0.5 mm² after a 3.175 mm tool as well.
   - The row of a part whose surface runs down to its bottom may show a last level up to
     0.1 mm deeper than is cut. Floors are exact.
-  - Slice 5.8, sloped and curved faces as shapes of the part.
+  - ~~Slice 5.8, sloped and curved faces as shapes of the part.~~ Built, see below.
 - **Only what is left, for a pocket down to the part.** Built after the slices above.
   - At each of its levels the pocket cuts only what the stock, as the steps before it in
     the list left it, still holds there. A second step with a small tool no longer
@@ -4162,5 +4162,35 @@ points (a) to (g), on 2026-12-12.
   - Still through air with the tick: about half of the small tool's time at feed, in
     ramps and on the way between patches of what is left. The owner's brass job was not
     measured again.
+- **Sloped and curved faces as shapes, slice 5.8.** Built last (2026-12-13).
+  - The core finds a part's sloped and curved faces as shapes of kind `surface`: one for
+    each group that hangs together (corners within 2 µm) and can be seen from above. Its
+    outline is what is seen from above (a ring keeps its hole), `top` its highest point,
+    `floor` its lowest, key `surface@x,y,z`. Only for a part read with faces. A face under
+    an overhang is none, a bevel a chamfer cuts is not found twice, and a group smaller
+    than the least floor area is none.
+  - A pocket down to the part may hold surfaces in place of the outline. It clears level
+    by level only over them and as far beside them as the width of the widest end mill of
+    the step (the owner's choice on 2026-12-13, in place of a typed margin), no deeper
+    than their lowest point less the allowance, never into the part. All the surfaces of
+    one part are one clearing; with the outline of the same part in the step the file is
+    the outline's, byte for byte. "Only what is left", the start and the greatest depth
+    hold for it. It counts as clearing no floor for the steps after it.
+  - A pocket not down to the part, and every other step, refuse a surface in words.
+  - The project file stays at version 19: the kind was in the format and nothing new is
+    written. An older app refuses such a pocket in words.
+  - The page calls such a shape a "Slope", draws it hatched, and has a row for it in the
+    pocket's depth table; the part's row says "Slopes: 2". The card says "Sloped or
+    curved: 12 faces, as 3 shapes a pocket down to the part can be held to."
+  - The agent's commands tell of the kind, of `toModel` on surfaces, and of the refusals;
+    the check's words no longer say "cannot be cut yet" of wood on slopes.
+  - Measured on the test fillet, in `cargo test`: a 6 mm bit held to the fillet 0.54 min
+    against 1.05 min on the outline; 6 mm then 3.175 mm 1.94 against 2.45 min; the narrow
+    bit held to the fillet after a wide outline step with "Only what is left" 1.40 min
+    against 4.13 min clearing everything. A build takes 81 to 194 ms natively.
+  - Limits. A dome given as flat facets, each its own face, reads as rings of bevels and
+    splits. Wood above the part further than a bit's width from the slope is not cleared
+    by such a pocket; the file names the steps it counts on. Stairs a level high stay on
+    the slope until a ball end mill follows (stages 6 and 7).
 - **Not verified.** Nothing was cut on the machine. Times on a large real part in a
   browser were not measured.

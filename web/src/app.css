@@ -5080,6 +5080,11 @@ select.tool-number {
 .cut-table.depth-table tr {
   cursor: default;
 }
+/* A From or To that is not typed: a slope's, cut down to the part, whose step's three numbers hold for the whole of it. */
+.cut-table.depth-table .n-ro {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .cut-table.depth-table tr.sel td {
   background: var(--accent-soft);
 }
@@ -5941,6 +5946,20 @@ button.export-show:focus-visible {
 }
 .parts-3d-tag.hot {
   border-color: var(--focus);
+}
+/* A part's slope: hatched over its fill, so that it is told from a flat area; lit as any shape is, picked or pointed at, still hatched. */
+.slope-hatch-line {
+  stroke: var(--text);
+  stroke-opacity: 0.5;
+}
+.slope-hatch {
+  stroke: none;
+  pointer-events: none;
+}
+/* A slope dimmed by another step open, or lost from its part, has its hatch faint as its fill is. */
+.region.dimmed + .slope-hatch,
+.region.lost + .slope-hatch {
+  opacity: 0.35;
 }
 /* A model's shape that is not in the part as it stands now: kept for the step that uses it, and cut by nothing. */
 .region.lost {

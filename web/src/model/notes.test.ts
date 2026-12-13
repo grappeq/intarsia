@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Design, FoundShape, PlacedModel, Step } from "../core/types";
 import { carried, featureWords, shapeLabel, shapesOf, withFeatures } from "./features";
-import { NOTE_KINDS, carryNotes, createFeatureNotes, holesBehind, holesOf, noteMarks, plainBehind, plainOf, standingKey, withSetAside, type Found } from "./notes";
+import { NOTE_KINDS, SLOPES_TOO_SMALL, carryNotes, createFeatureNotes, holesBehind, holesOf, noteMarks, plainBehind, plainOf, slopesSaid, standingKey, withSetAside, type Found } from "./notes";
 import { cutRow } from "./cuts";
 import { liftedTo, movedBy, turnedTo, withModel } from "./place";
 import counterbore from "./fixtures/found-counterbore.json";
@@ -129,6 +129,9 @@ const SAID: [string, string][] = [
   ["Not reached from above: 790 mm² of faces that look down or lie under what is higher.", "unreached"],
   ["Not reached from above: under 1 mm² of faces that look down or lie under what is higher.", "unreached"],
   ["Sloped or curved: 12 faces, cut to the part later.", "sloped"],
+  // slice 5.8: the faces as slopes, shapes of kind surface.
+  ["Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.", "sloped"],
+  ["Sloped or curved: 2 faces, too small to be shapes.", "sloped"],
 ];
 const FIXTURES = [point, counterbore, through].flatMap((fixture) => [...fixture.withFaces.notes, ...fixture.withoutFaces.notes]) as string[];
 
@@ -218,12 +221,26 @@ describe("the notes of level edges and of what cannot be seen from above (slice 
     expect(noteMarks([PART.replace(": 1,", ": 2,")]).map((m) => m.text)).toEqual(["2 uneven bevels along an edge: not cut"]);
     expect(noteMarks(["A bevel along part of an edge: not cut by a chamfer."]).map((m) => m.text)).toEqual(["1 uneven bevel along an edge: not cut"]);
     expect(noteMarks(["Not reached from above: under 1 mm² of faces that look down or lie under what is higher."]).map((m) => m.text)).toEqual(["under 1 mm² not reached"]);
-    expect(noteMarks(["Sloped or curved: 1 face, cut to the part later."]).map((m) => m.text)).toEqual(["1 sloped face: not cut by this app yet"]);
+    expect(noteMarks(["Sloped or curved: 1 face, cut to the part later."]).map((m) => m.text)).toEqual(["Sloped faces: 1"]);
     expect(noteMarks([UNREACHED, "Not reached from above: 10.4 mm² under the shelf."]).map((m) => m.text)).toEqual(["800 mm² not reached"]);
-    expect(noteMarks([SLOPED]).map((m) => m.text)).toEqual(["12 sloped faces: not cut by this app yet"]);
-    expect(noteMarks(["Sloped or curved faces, cut to the part later."]).map((m) => m.text)).toEqual(["Sloped faces: not cut by this app yet"]);
-    // The hover does not say "later", as if a later step did it.
-    expect(noteMarks([SLOPED])[0].title).toBe("This version of the app does not cut sloped or curved faces.");
+    // A sentence of a core before slopes were shapes: the faces counted, and no count of slopes.
+    expect(noteMarks([SLOPED]).map((m) => m.text)).toEqual(["Sloped faces: 12"]);
+    expect(noteMarks(["Sloped or curved faces, cut to the part later."]).map((m) => m.text)).toEqual(["Sloped faces"]);
+    expect(noteMarks([SLOPED])[0].slopes).toBeUndefined();
+  });
+
+  it("say the slopes the core made of the sloped faces, its sentence on hover, or that none was large enough", () => {
+    const AS = "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.";
+    expect(noteMarks([AS])).toEqual([{ text: "Slopes: 3", title: AS, slopes: 3 }]);
+    const ONE = "Sloped or curved: 1 face, as 1 shape a pocket down to the part can be held to.";
+    expect(noteMarks([ONE])).toEqual([{ text: "Slopes: 1", title: ONE, slopes: 1 }]);
+    const SMALL = "Sloped or curved: 2 faces, too small to be shapes.";
+    expect(noteMarks([SMALL])).toEqual([{ text: SLOPES_TOO_SMALL, title: SMALL, slopes: 0 }]);
+    expect(SLOPES_TOO_SMALL).toBe("Sloped faces: none large enough to be a shape");
+    // Of two bodies' sentences, the slopes added up.
+    expect(slopesSaid([AS, ONE, SMALL])).toBe(4);
+    expect(slopesSaid([SMALL])).toBe(0);
+    expect(slopesSaid([SLOPED])).toBeUndefined();
   });
 
   it("are not taken for the notes of holes, nor these for them", () => {

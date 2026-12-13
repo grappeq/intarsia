@@ -6,7 +6,8 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import type { Design, DesignRegion, PlacedModel } from "../core/types";
 import { pointedWhole, stepPicked, type Picked, type Target } from "../model/levels";
-import { rimReachAt, aimOffered, aimPassed, aimPointed, aimWords, faceTable, facesOfMesh, partOutline, sameTarget, tableCache, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
+import { clearedWhole, openStep } from "../model/downToPart";
+import { rimReachAt, aimOffered, aimPassed, aimPointed, aimWords, faceTable, facesOfMesh, partOutline, sameTarget, tableCache, targetCut, targetPicked, wholeAction, type Aim, type FaceTable, type PickTable } from "../model/pickFace";
 import type { PartFace } from "../model/reader";
 import { capLooks, givingWay, partColour, rimLooks, pickedColour, pointedColour, PART_GREY, shapeLook, shapeTop, tagHot, tagSpot, type Look, type ShapeTag } from "../model/tiedLook";
 import { partsBox, shownNote, viewDistance } from "../model/shown";
@@ -36,6 +37,8 @@ interface Live {
   open: { type: string } | undefined;
   /** Whether a shape gives way to the pointer, the open step not cutting it, as in the drawing (`givesWay`): what lies under it is pointed at. */
   yields: (shape: number) => boolean;
+  /** Whether a slope the open step does not hold is lit as cut: a pocket down to the part that holds its part's outline whole (`clearedWhole`). */
+  cleared: (shape: number) => boolean;
   /** What is pointed at, from here, the card or the drawing. */
   hovered: Target | null;
   /** The shapes of the open step that have nothing to cut: picked, they are not drawn as cut. */
@@ -122,7 +125,8 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
     picked,
     stepOpen: active !== undefined,
     open: active && { type: active.task.type },
-    yields: givingWay(design.regions, active && { type: active.task.type, regionIds: active.regionIds }, arranging),
+    yields: givingWay(design.regions, openStep(active, design), arranging),
+    cleared: clearedWhole(active, design),
     hovered,
     nothing,
     tags,
@@ -254,7 +258,7 @@ export function Parts3D({ design, stock, color, keepCamera, nothing = NO_SHAPES,
             const look = shapeLook({
               pointed: aimPointed(aim.target, now.hovered),
               // Picked, with nothing to cut: the part's own colour; pointing at it still marks it.
-              picked: targetPicked(aim.target, now.picked, outline),
+              picked: targetCut(aim.target, now.picked, outline, now.cleared),
               nothing: now.nothing.has(aim.target.shape),
             });
             return look === "pointed" ? 2 : look === "cut" ? 1 : 0;

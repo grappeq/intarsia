@@ -7,7 +7,7 @@
 
 import type { DesignRegion, FlatArea, Ring } from "../core/types";
 import { bodyRange } from "./bodies";
-import { isPlainEdge, shapeLabel } from "./features";
+import { isPlainEdge, isSlope, shapeLabel } from "./features";
 import { alongOf, distanceToStretch, stretchLength } from "./stretch";
 import { isLevelPicked, isWhole, keysOf, levelLabel, pointedWhole, sameTargets, targetShapes, type Picked, type Target } from "./levels";
 import type { PartFace, ReadPart } from "./reader";
@@ -23,7 +23,7 @@ export const REASONS = {
   noLevel: "This flat face is on no level of the part.",
   unnamed: "The part's levels are not named yet: they can be picked once its file is read.",
   wall: "This wall stands on no level of the part.",
-  slope: "Nothing cuts a sloped face yet.",
+  slope: "This sloped face is on no slope of the part.",
   notCut: "The open step does not cut this.",
 } as const;
 
@@ -326,6 +326,19 @@ export function edgeAt(edges: readonly DesignRegion[], x: number, y: number, z: 
 }
 
 /**
+ * The slope of a part (`isSlope`) a point of a sloped or curved face lies in, or none: in its region seen from above, within a hair
+ * of it, and between its floor and its top. The core finds a slope from the triangles of its faces that are seen from above, its
+ * floor and top their lowest and highest corners, so a face under an overhang, lower than the slope over it, is not of it.
+ */
+export function slopeAt(slopes: readonly DesignRegion[], x: number, y: number, z: number): DesignRegion | undefined {
+  return slopes.find((region) => {
+    const f = region.feature!;
+    const top = f.top ?? f.floor;
+    return z >= f.floor - LEVEL && z <= top + LEVEL && outside(region, x, y) <= BESIDE;
+  });
+}
+
+/**
  * Which piece each triangle of a run is of, by its place in the run: triangles that share an edge (two corners, as the mesh gives
  * them, to a thousandth of a mm) are one piece. Numbered from 0.
  */
@@ -365,6 +378,8 @@ interface Run {
  *   is each where it lies; on the floor of a hole or another shape of its own, that shape; at the stock's surface, nothing;
  * - a face that looks down, or mostly so, as the part's underside or an undercut: nothing;
  * - a bevel or rounding on an edge's own band: that edge (`edgeAt`);
+ * - a sloped or curved face seen from above that lies in a slope of the part, in plan and between its floor and its top: that slope
+ *   (`slopeAt`), so that any face of it lights the whole slope;
  * - a wall or bottom of a hole, or of a way through, or any face within another shape of its own between its heights: that shape;
  * - the part's outer wall: the outline, the part whole;
  * - an inner wall, or a slope or fillet rising from a level's floor: the level at its foot;
@@ -393,6 +408,7 @@ export function faceTable(part: PartPick): FaceTable {
   const rimFlat = new Uint8Array(count);
   const heights = plains.map((region) => ({ id: region.id, floor: region.feature!.floor }));
   const shapes = others.filter((region) => region.feature?.kind === "area" || region.feature?.kind === "hole");
+  const slopes = others.filter((region) => isSlope(region.feature));
   const areas: FlatArea[] = outline?.feature?.areas ?? [];
   const named9 = keysOf(outline).length > 0;
   const bottom = outline?.feature?.floor ?? part.at[2];
@@ -464,7 +480,9 @@ export function faceTable(part: PartPick): FaceTable {
     // and the long thin triangles of a face with holes have theirs off the shape the drawing has (the mesh's hole is coarser than the
     // drawing's ring): one such triangle would be a face of its own, seen as a streak. So the triangles that touch along an edge are
     // one piece, and a piece is what most of its area is.
-    if (up / total > 0.9 && (run.plane || run.count === 1 || !part.faces?.length)) {
+    // A face that looks up but rises, as a gentle ramp, is judged as a slope is where the part has slopes: it may lie in one.
+    const level = slopes.length === 0 || zHigh - zLow <= 2 * LEVEL;
+    if (up / total > 0.9 && level && (run.plane || run.count === 1 || !part.faces?.length)) {
       const alone: number[] = [];
       for (let i = run.first; i < run.first + run.count; i++) {
         const [x, y, z] = centroid(part.mesh, i);
@@ -521,13 +539,15 @@ export function faceTable(part: PartPick): FaceTable {
       }
       const edge = wall ? undefined : edgeAt(edges, px, py, pz, part.thickness);
       const own = shapeAt(shapes, px, py, pz);
+      // A hole's or an area's own faces are none of a slope's: the core leaves a hole's faces out of its slopes.
+      const slope = wall || edge || own ? undefined : slopeAt(slopes, px, py, pz);
       let aim: Aim | null = own ? { target: { shape: own.id } } : null;
       // On the outline's outer edge: the part's outer wall.
       if (!aim && outline && fromRing(outline.outer, px, py) <= BESIDE) aim = { target: { shape: outline.id } };
       aim ??= levelAt(px, py, zLow, reach);
       aim ??= { reason: wall ? REASONS.wall : REASONS.slope };
       const weight = Math.hypot(...wound(part.mesh, i));
-      const n = edge ? aimOf({ target: { shape: edge.id } }) : aimOf(aim);
+      const n = edge ? aimOf({ target: { shape: edge.id } }) : slope ? aimOf({ target: { shape: slope.id } }) : aimOf(aim);
       votes.set(n, (votes.get(n) ?? 0) + weight);
       const m = aimOf(aim);
       below.set(m, (below.get(m) ?? 0) + weight);
@@ -540,7 +560,9 @@ export function faceTable(part: PartPick): FaceTable {
     const chosen = most(votes);
     of.fill(chosen, run.first, run.first + run.count);
     const picked = aims[chosen];
-    if ("target" in picked && edges.some((edge) => edge.id === picked.target.shape)) under.fill(most(below), run.first, run.first + run.count);
+    // An edge or a slope: what lies under it, for a step open that cannot cut it. Under a slope it is made what the face is without
+    // the part's slopes, once all faces are known (below).
+    if ("target" in picked && [...edges, ...slopes].some((one) => one.id === picked.target.shape)) under.fill(most(below), run.first, run.first + run.count);
     // More than half of the wall under one plain edge's line is that edge's wall.
     let [rimmed, rimWeight] = [-1, 0];
     for (const [id, weight] of rims) if (weight > rimWeight) [rimmed, rimWeight] = [id, weight];
@@ -568,6 +590,16 @@ export function faceTable(part: PartPick): FaceTable {
       changed = true;
     });
     if (!changed) break;
+  }
+  // Under a face picked as a slope: what it is with the part's slopes left out, as it was before slopes were found, so that a step that
+  // cannot take the slope, or a pocket on its flat levels, takes what it took there: a fillet's face the level at its foot.
+  if (slopes.length > 0) {
+    const ids = new Set(slopes.map((one) => one.id));
+    const plain = faceTable({ ...part, regions: part.regions.filter((region) => !isSlope(region.feature)) });
+    for (let i = 0; i < count; i++) {
+      const aim = aims[of[i]];
+      if ("target" in aim && ids.has(aim.target.shape)) under[i] = aimOf(plain.aims[plain.of[i]]);
+    }
   }
   if (!grid) return { of, aims, under };
   const rimNear = (x: number, y: number, z: number, reach: number): number => {
@@ -652,6 +684,14 @@ export function aimOffered(table: FaceTable, triangle: number, levels: boolean, 
 export function targetPicked(target: Target, picked: Picked, outline: number | undefined): boolean {
   if (target.key !== undefined) return isLevelPicked(picked, { shape: target.shape, key: target.key });
   return target.shape === outline ? isWhole(picked, target.shape) : picked.ids.includes(target.shape);
+}
+
+/**
+ * Whether a target is lit in 3D as what the open step cuts: picked (`targetPicked`), or a shape the step clears all the same though it
+ * does not hold it (`cleared`: a slope of a part a pocket down to the part holds whole, `clearedWhole`).
+ */
+export function targetCut(target: Target, picked: Picked, outline: number | undefined, cleared: (shape: number) => boolean = () => false): boolean {
+  return targetPicked(target, picked, outline) || (target.key === undefined && cleared(target.shape));
 }
 
 /** What is said of an aim where the pointer is: a target as the drawing names it, or the reason it is none. */
