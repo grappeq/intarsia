@@ -328,6 +328,10 @@ impl AboveFlutes {
 #[serde(rename_all = "camelCase")]
 pub struct ToolProfile {
     pub radius: f64,
+    /// The radius of the flat tip: the underside is level out to it. For a
+    /// ball end mill it is the tool's radius, as for a flat end mill; the
+    /// height of a ball's underside does not read it (`ball` does), only the
+    /// sweep's list of radii at which the underside changes.
     pub tip_radius: f64,
     pub slope: f64,
     pub round: f64,

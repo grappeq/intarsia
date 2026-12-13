@@ -23,15 +23,30 @@ export function stepoverOfRidge(width: number | null | undefined, diameter: numb
   return stepover > 0 ? stepover : undefined;
 }
 
+/**
+ * The width a ball of this diameter cuts when its passes leave ridges `height` mm high: `2 sqrt(h (2R - h))`, the whole
+ * diameter from a height of R up. As `Tool::stepover_for_scallop` in the core; a test holds the two to the same numbers.
+ */
+export function ballWidthForRidge(diameter: number, height: number): number | undefined {
+  if (!(diameter > 0) || !Number.isFinite(height) || height < 0) return undefined;
+  const radius = diameter / 2;
+  return height >= radius ? diameter : Math.min(2 * Math.sqrt(height * (2 * radius - height)), diameter);
+}
+
+/** The stepover of a ball for a ridge, as a row keeps it (`stepoverOfRidge` of the width it cuts); nothing for a ridge that gives none. */
+export function ballStepoverForRidge(diameter: number, height: number): number | undefined {
+  return stepoverOfRidge(ballWidthForRidge(diameter, height), diameter);
+}
+
 /** What the Ridge cell says under a ridge too high for the tool: the passes then do not meet. */
 export const RIDGE_HINT = "Type it: the stepover follows";
 
-/** A new row's stepover, mm: the one the model suggests for a ball (from its ridge), else a share of the diameter. */
-export function newRowStepover(kind: Tool["kind"], diameter: number, ridgeWidth?: number | null): number {
+/** A new row's stepover, mm: the one the model suggests for a ball (from its ridge of `RIDGE_DEFAULT`), else a share of the diameter. */
+export function newRowStepover(kind: Tool["kind"], diameter: number): number {
   if (kind === "v_bit") return 0.2;
   if (kind === "corner_round") return 0.5;
   if (kind === "ball_end") {
-    const fromRidge = stepoverOfRidge(ridgeWidth, diameter);
+    const fromRidge = ballStepoverForRidge(diameter, RIDGE_DEFAULT);
     if (fromRidge !== undefined) return fromRidge;
   }
   return Math.round(diameter * 400) / 1000;

@@ -872,7 +872,9 @@ is for the drawing: in the 3D view, switch **3D** off first.
   tabs; it cuts no deeper than its cone is high or its cutting edges are long.
   A **ball end mill** cuts a round-bottomed groove as a V-bit cuts its line: as wide as
   the ball is at the depth, straight down a pass at a time, to a depth, without tabs. The
-  panel has the same "Line width", and a picture of the groove with its round bottom.
+  panel has the same "Line width", and a picture of the groove with its round bottom. A ball
+  cuts no wider than its diameter: a wider line typed there is held to the diameter, at the
+  ball's radius deep, and the panel says so.
   Deeper than its ball it cuts as wide as it is, with its straight flutes. It is held to
   its cutting edges as an end mill is, from the wood that stands beside the groove. No
   other operation takes one: a step that has one chosen says why when it is built.

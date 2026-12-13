@@ -38,7 +38,7 @@ import { OUTCOMES, atRowNumbers, correctedLog, currentResult, feedMaterial, fmt,
 import { entryLine, entryMinutes } from "../state/runLog";
 import { minutesShown, minutesTyped, noOutcomeSaid } from "../state/runForm";
 import { recall, remember } from "../storage/view";
-import { RIDGE_DEFAULT, hasRidge, ridgeShown } from "./ridge";
+import { hasRidge, ridgeShown } from "./ridge";
 
 export { round6 } from "../state/feedsView";
 export const percentOf = (row: CuttingSettings, diameter: number) => Math.round((row.stepover / diameter) * 100000) / 1000;
@@ -280,6 +280,9 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
   const entry = useEntry(tool, row, lists);
   const flagsNow = useRowFlags(tool, row, entry);
   const ridge = useRidge(tool, row.stepover);
+  // The ridge the suggested stepover leaves, as the row's own is worked out: the core's, not a stand-in.
+  const top = sugCombo(entry, pick);
+  const suggestedRidge = useRidge(tool, top && top.status !== "none" ? (suggestedValues(row, top, tool.diameter)?.stepover ?? 0) : 0);
   const profile = lists.profiles?.find((p) => p.key === row.profile);
   const material = materialLabel(row.material, lists);
   const label = profile ? `${material}, ${profile.label}` : row.profile ? `${material}, ${row.profile}` : material;
@@ -414,7 +417,7 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
             {shown(f, own)}
           </td>,
           f === "stepover" && props.ridge && (
-            <td key="ridge" className="num">
+            <td key="ridge" className="num nowrap">
               {ridge === null ? "—" : `${fmt(ridge)} mm`}
             </td>
           ),
@@ -436,8 +439,12 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
                 kept
               </td>
             ),
-            // The stepover of a ball is worked out from the ridge it leaves.
-            f === "stepover" && props.ridge && <td key="ridge" className={s.fields.includes(f) ? "num" : "num fill"}>{s.fields.includes(f) ? `${fmt(RIDGE_DEFAULT)} mm` : ""}</td>,
+            // The ridge the suggested stepover leaves, from the core as the row's own is.
+            f === "stepover" && props.ridge && (
+              <td key="ridge" className={s.fields.includes(f) ? "num nowrap" : "num fill"}>
+                {s.fields.includes(f) ? (suggestedRidge === null ? "—" : `${fmt(suggestedRidge)} mm`) : ""}
+              </td>
+            ),
           ])}
           {props.passes && <td />}
           <td colSpan={2} />

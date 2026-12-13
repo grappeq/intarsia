@@ -204,13 +204,14 @@ describe("a ball end mill's row", () => {
   it("takes its flags from the core's check, at the width it cuts at its depth", () => {
     expect(ballFlags(null)).toEqual([]);
     expect(ballFlags(check([]))).toEqual([]);
-    const thin = "Cutting 1.5 mm wide, the ball takes a chip of 0.004 mm at its edge, under the 0.02 mm this tool needs in hardwood: it may rub and burn. Feed faster, or turn the spindle slower.";
-    const thick = "Cutting 3 mm wide, the ball takes a chip of 0.2 mm at its edge, over the 0.1 mm the model allows in hardwood. Feed slower.";
-    const power = "As a full-width cut this takes about 150 W, over the 120 W the hardest stop allows at 12000 rpm. Cut shallower or feed slower.";
+    // The sentences the core writes, copied from what `a_balls_warnings_say_what_the_page_sorts_them_by` (feeds.rs) holds them to.
+    const thin = "Cutting 1.08 mm wide, the ball takes a chip of 0.0063 mm at its edge, under the 0.01 mm this tool needs in hardwood: it may rub and burn. Feed faster, or turn the spindle slower.";
+    const thick = "Cutting 3 mm wide, the ball takes a chip of 0.125 mm at its edge, over the 0.1 mm the model allows in hardwood. Feed slower.";
+    const power = "As a full-width cut this takes about 300 W, over the 120 W the hardest stop allows at 12000 rpm. Cut shallower or feed slower.";
     expect(ballFlags(check([thin])).map((f) => [f.key, f.word])).toEqual([["chip-thin", "chip thin"]]);
     expect(ballFlags(check([thick])).map((f) => f.key)).toEqual(["chip-thick"]);
     expect(ballFlags(check([thin, power])).map((f) => f.key)).toEqual(["chip-thin", "power-high"]);
     expect(ballFlags(check([power]))[0].sentence).toBe(power);
-    expect(ballFlags(check(["At this stepover and depth the cut takes about 130 W, over the 120 W the hardest stop allows at 12000 rpm. Cut shallower or feed slower."])).map((f) => f.key)).toEqual(["power-high"]);
+    expect(ballFlags(check(["At this stepover and depth the cut takes about 130 W, over the 120 W the hardest stop allows at 12000 rpm. Cut shallower or feed slower."])).map((f) => f.key)).toEqual(["power-high"]); // an adaptive row's sentence, also in feeds.rs
   });
 });

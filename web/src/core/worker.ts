@@ -92,7 +92,6 @@ const api: CoreApi = {
   libraryToFile: (library) => wasm.libraryToFile(JSON.stringify(library)),
   scallopHeight: (tool, stepover) => wasm.scallopHeight(JSON.stringify(tool), stepover) ?? null,
   stepoverForScallop: (tool, height) => wasm.stepoverForScallop(JSON.stringify(tool), height) ?? null,
-  cuttingWidthAt: (tool, depth) => wasm.cuttingWidthAt(JSON.stringify(tool), depth),
   suggestFeeds: (tool, material, options) => JSON.parse(wasm.suggestFeeds(JSON.stringify(tool), material, JSON.stringify(options))),
   suggestStops: (tool, material, flags) => JSON.parse(wasm.suggestStops(JSON.stringify(tool), material, JSON.stringify(flags))),
   suggestEntry: (tool, material, profile, machine) => JSON.parse(wasm.suggestEntry(JSON.stringify(tool), material, JSON.stringify(profile), JSON.stringify(machine))),

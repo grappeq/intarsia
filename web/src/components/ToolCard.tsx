@@ -9,8 +9,8 @@ import type { Attention, CuttingSettings, Material, Tool, ToolKind, ToolLists } 
 import { rowStatus, type CutValues, type Pick } from "../state/feedsView";
 import { COATINGS, CUT_FIELDS, CUTTING_KINDS, TOOL_KIND_LABELS, allMaterials, displayName, fmt, goesTo, stepToolIds, makeraWarnings, materialLabel, radiusMismatch, rowLabel, today } from "../state/model";
 import { message, useApp } from "../state/store";
-import { LogList, LogResult, ResultMark, RowFacts, Ruler, StatusTag, SuggestionSlot, entryFor, percentOf, round6, rowKey, shapeOf, startPick, useEntry, useRidge, valuesOf } from "./RowInsight";
-import { RIDGE_DEFAULT, hasRidge, newRowStepover, ridgeShown, stepoverOfRidge } from "./ridge";
+import { LogList, LogResult, ResultMark, RowFacts, Ruler, StatusTag, SuggestionSlot, entryFor, percentOf, round6, rowKey, startPick, useEntry, useRidge, valuesOf } from "./RowInsight";
+import { ballStepoverForRidge, hasRidge, newRowStepover, ridgeShown } from "./ridge";
 import { Num, Text } from "./Cells";
 import { ToolDrawing } from "./ToolDrawing";
 import { HelpTip } from "./HelpTip";
@@ -112,17 +112,15 @@ export function ToolCard(props: {
     const next = { ...source, ...change };
     set({ source: Object.values(next).some((v) => v !== undefined) ? next : undefined });
   };
-  const addRow = async () => {
+  const addRow = () => {
     if (!draft) return;
     const has = (material: Material, profile?: string) => draft.cutting.some((c) => c.material === material && c.profile === profile);
     let next: { material: Material; profile?: string } | undefined = materials.map((m) => ({ material: m.value })).find((r) => !has(r.material));
     for (const m of materials) next ??= (lists.profiles ?? []).map((p) => ({ material: m.value, profile: p.key })).find((r) => !has(r.material, r.profile));
     if (!next) return setError("Every material already has a row for every profile.");
     // A ball's stepover starts from the ridge it leaves, as the model suggests it.
-    const width = hasRidge(draft) ? await core.call("stepoverForScallop", JSON.parse(shapeOf(draft)), RIDGE_DEFAULT).catch(() => null) : null;
-    const stepover = newRowStepover(draft.kind, draft.diameter, width);
-    // The sheet may have moved on while the core was asked.
-    setDraft((t) => (t && t.id === draft.id ? { ...t, cutting: [...t.cutting, { ...next, rpm: 12000, feed: 500, plunge: 150, stepover, stepdown: 0.5 }] } : t));
+    const stepover = newRowStepover(draft.kind, draft.diameter);
+    set({ cutting: [...draft.cutting, { ...next, rpm: 12000, feed: 500, plunge: 150, stepover, stepdown: 0.5 }] });
     setInspect(draft.cutting.length);
   };
 
@@ -970,16 +968,10 @@ function CutLine(props: {
 /** A ball end mill's ridge, the height of what its stepover leaves between passes on a flat floor: shown, and typed to set the stepover. */
 function RidgeField({ tool, row, onStepover }: { tool: Tool; row: CuttingSettings; onStepover: (stepover: number) => void }) {
   const ridge = useRidge(tool, row.stepover);
-  const shape = shapeOf(tool);
+  // Worked out here, as the core does (`stepover_for_scallop`), so that it is the row on the screen that is changed.
   const type = (height: number | undefined) => {
-    if (height === undefined) return;
-    core.call("stepoverForScallop", JSON.parse(shape), height).then(
-      (width) => {
-        const stepover = stepoverOfRidge(width, tool.diameter);
-        if (stepover !== undefined) onStepover(stepover);
-      },
-      () => undefined,
-    );
+    const stepover = height === undefined ? undefined : ballStepoverForRidge(tool.diameter, height);
+    if (stepover !== undefined) onStepover(stepover);
   };
   return <Num label="Ridge height, mm" min={0.0001} value={ridgeShown(ridge)} onChange={type} />;
 }

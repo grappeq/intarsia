@@ -184,8 +184,9 @@ meets material is reported. In the order proposed:
   pocket down to the part can be held to some of them; and "Only what is left" for such
   a pocket, which is refused for now.
 - **Stages 6 and 7**, which can wait or be dropped: what clearing by levels leaves as
-  stairs is finished with a ball end mill. With them come a tapered ball-nose bit in the
-  tool list and the simulation (stage 6), and a finer simulation over a model (stage 7).
+  stairs is finished with a ball end mill. The ball end mill is built (stage 6): in the
+  simulation, for a contour's round-bottomed groove, with its feeds and stepover. A tapered
+  ball-nose bit in the tool list is still to do, and a finer simulation over a model (stage 7).
 - **"Leave through holes out"**, if a part asks for it: a tick on a step that takes the
   holes right through out of its area and cuts the rim alone. Without it the step round a
   wide window is cleared across the whole window down to the step's depth, which the
@@ -193,7 +194,7 @@ meets material is reported. In the order proposed:
 - **"Copy as a drawn shape"** on a model's shape, if it is missed: an ordinary shape of
   its outline to inlay into. An inlay is for drawn shapes and refuses a model's.
 - **Adaptive clearing** as a pattern of a pocket, if it is wanted.
-- **Tapered ball-nose bits for deep, steep-walled V inlays.** Stage 6 brings the bit, and
+- **Tapered ball-nose bits for deep, steep-walled V inlays.** The bit is still to do, and
   no inlay that cuts with one.
 
 ### Tools and the log of cuts

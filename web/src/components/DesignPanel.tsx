@@ -26,7 +26,7 @@ import {
   drillReach,
   contourSides,
   contourWithTool,
-  grooveDepth,
+  lineWidthRule,
   grooveReach,
   grooveWidth,
   MAX_PECK_PAUSE,
@@ -1403,6 +1403,8 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
   const short = bit !== undefined && !through && cut > reach + 1e-9;
   const past = bit !== undefined && inlay.depth !== null && inlay.depth >= thickness;
   const [hot, setHot] = useState<GrooveHot>(null);
+  // The widest a ball cuts, while the width typed is more than that.
+  const [heldWidth, setHeldWidth] = useState<number | null>(null);
   const mark = (which: GrooveHot) => (focused: boolean) => setHot(focused ? which : null);
   // With an open line among the shapes the contour runs on the line, for all of them: there is no side to choose.
   const lines = project.design ? linesOf(project.design, step.regionIds).length : 0;
@@ -1446,8 +1448,9 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
             min={0.01}
             value={round2(grooveWidth(bit, cut))}
             onChange={(v) => {
-              const deep = v === undefined ? 0 : grooveDepth(bit, v);
-              if (deep > 0) onChange({ depth: Math.round((start + deep) * 1000) / 1000 });
+              const rule = v === undefined ? { depth: null, held: undefined } : lineWidthRule(bit, v);
+              setHeldWidth(rule.held ?? null);
+              if (rule.depth !== null) onChange({ depth: Math.round((start + rule.depth) * 1000) / 1000 });
             }}
             onFocusChange={mark("width")}
           />
@@ -1466,6 +1469,9 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
         <p className="derived">
           {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom. Put a spoilboard under it.
         </p>
+      )}
+      {bit && heldWidth !== null && (
+        <p className="hint warn">{sentenceCase(grooverName(bit))} cuts no wider than its diameter, {fmt(round2(heldWidth))} mm: the line is held to that.</p>
       )}
       {bit && through && <p className="hint warn">{sentenceCase(grooverName(bit))} does not cut through the stock.</p>}
       {short && bit && (

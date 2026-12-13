@@ -774,6 +774,18 @@ export function grooveDepth(bit: GrooveBit, width: number): number {
 }
 
 /**
+ * What typing a Line width does: the depth to cut for it (`depth`, null where the width changes nothing, as a V-bit's
+ * below its tip) and `held`, the widest the bit cuts, where the width is more than it can: a ball end mill cuts no wider than
+ * its diameter, so a wider line is held to it, at the ball's radius deep.
+ */
+export function lineWidthRule(bit: GrooveBit, width: number): { depth: number | null; held?: number } {
+  const ball = ballRadius(bit);
+  if (ball !== null && width > 2 * ball + 1e-9) return { depth: ball, held: 2 * ball };
+  const deep = grooveDepth(bit, width);
+  return { depth: deep > 0 ? deep : null };
+}
+
+/**
  * How deep a V-bit or a ball end mill can cut: for a V-bit the height of its cone, or of its cutting edges where they are shorter
  * (`EdgeBit::cut_height` in the core); for a ball end mill its flute length.
  */

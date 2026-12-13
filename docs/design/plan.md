@@ -4158,13 +4158,13 @@ tool list shows a ball is the screen work, and is not written here.
   - Feeds are suggested and judged from the width the bit cuts at its depth. A ball end
     mill was a flat end mill of its whole width. The feed per tooth is raised, by at most
     twofold, for the chip that the ball's curve thins. The stepover is suggested from the
-    ridge it leaves, 0.01 mm. The core gives the page the ridge a stepover leaves, the
-    stepover for a ridge, and the width cut at a depth: `scallopHeight`,
-    `stepoverForScallop` and `cuttingWidthAt`.
+    ridge it leaves, 0.01 mm. The core gives the page the ridge a stepover leaves and the
+    stepover for a ridge: `scallopHeight` and `stepoverForScallop`. The width cut at a
+    depth stays in the core, which feeds and contours use; the page works it out itself.
   - A G-code file's header names a ball end mill a `ball end mill` with `CR` its radius,
     as before; its stored angle is not written.
   - On the page, with no look of its own: `ball` in the profile a build gives for each
-    tool, the three calls, the rules of a contour (depth and no tabs for a V-bit and a
+    tool, the two calls, the rules of a contour (depth and no tabs for a V-bit and a
     ball end mill, the words of a refusal, the default depth), the page's own sums of a
     groove's width, depth and reach for a ball, and the agents' commands, which take a
     ball end mill for a contour and say so.

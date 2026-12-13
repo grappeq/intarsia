@@ -611,18 +611,6 @@ impl Tool {
         2.0 * self.profile().radius_at(depth)
     }
 
-    /// The least depth of the tip at which the tool cuts `width` wide: the
-    /// inverse of [`Tool::cutting_width_at`]. 0 for a width the tool cuts
-    /// at its very tip (any, for a flat end mill); `None` for one wider than
-    /// the tool.
-    pub fn depth_for_width(&self, width: f64) -> Option<f64> {
-        if !(width > 0.0) {
-            return Some(0.0);
-        }
-        // `height` is `None` beyond the tool's radius.
-        self.profile().height(width / 2.0)
-    }
-
     /// The height of the ridges that passes `stepover` mm apart leave on a
     /// flat floor, for a ball end mill: the height of the underside halfway
     /// between them, `underside_height(stepover / 2)`, on a ball of radius R
@@ -2068,23 +2056,20 @@ mod tests {
         }
         assert_eq!(ball.cutting_width_at(-0.1), 0.0);
 
-        // The inverse.
+        // The width cut at a depth is the width at which the underside reaches that depth.
         for k in 1..=50 {
             let width = ball.diameter * k as f64 / 50.0;
-            let depth = ball.depth_for_width(width).unwrap();
+            let depth = ball.underside_height(width / 2.0).unwrap();
             assert!((ball.cutting_width_at(depth) - width).abs() < 1e-9, "{width}");
-            assert_eq!(ball.underside_height(width / 2.0), Some(depth));
         }
-        assert_eq!(ball.depth_for_width(ball.diameter * 1.01), None);
-        assert_eq!(ball.depth_for_width(0.0), Some(0.0));
+        assert_eq!(ball.underside_height(ball.diameter * 0.51), None);
         // Other kinds read the same way: a flat end mill cuts its width at
         // once, a V-bit along its cone.
         let mill = fixtures::end_mill();
-        assert_eq!((mill.cutting_width_at(0.0), mill.depth_for_width(3.0)), (3.175, Some(0.0)));
+        assert_eq!(mill.cutting_width_at(0.0), 3.175);
         let vee = fixtures::v_bit();
         let along = 0.1 + 2.0 * 2.0 * 30f64.to_radians().tan();
         assert!((vee.cutting_width_at(2.0) - along).abs() < 1e-12);
-        assert!((vee.depth_for_width(along).unwrap() - 2.0).abs() < 1e-12);
     }
 
     /// The ridges a stepover leaves, and the stepover a height of ridge
@@ -2106,32 +2091,31 @@ mod tests {
         assert!((s - 0.345_832).abs() < 1e-6);
 
         // Each the other's inverse, out to its whole width.
-        for tool in [&ball] {
-            for k in 0..=60 {
-                let s = tool.diameter * k as f64 / 60.0;
-                let h = tool.scallop_height(s).unwrap();
-                assert!((tool.stepover_for_scallop(h).unwrap() - s).abs() < 1e-9, "{} {s}", tool.name);
-            }
-            let top = tool.scallop_height(tool.diameter).unwrap();
-            for k in 0..=60 {
-                let h = top * k as f64 / 60.0;
-                let s = tool.stepover_for_scallop(h).unwrap();
-                assert!((tool.scallop_height(s).unwrap() - h).abs() < 1e-9, "{} {h}", tool.name);
-            }
-            // The edges: nothing between passes that meet at the tip; no
-            // ridge to speak of for passes that do not meet, or a stepover
-            // that is no number; and no stepover wider than the tool, however
-            // high the ridges may be.
-            assert_eq!(tool.scallop_height(0.0), Some(0.0));
-            assert_eq!(tool.stepover_for_scallop(0.0), Some(0.0));
-            assert_eq!(tool.scallop_height(tool.diameter * 1.001), None);
-            assert_eq!(tool.scallop_height(-0.1), None);
-            assert_eq!(tool.scallop_height(f64::NAN), None);
-            assert_eq!(tool.stepover_for_scallop(-0.01), None);
-            assert_eq!(tool.stepover_for_scallop(f64::NAN), None);
-            assert_eq!(tool.stepover_for_scallop(f64::INFINITY), None);
-            assert_eq!(tool.stepover_for_scallop(top * 2.0), Some(tool.diameter));
+        let tool = &ball;
+        for k in 0..=60 {
+            let s = tool.diameter * k as f64 / 60.0;
+            let h = tool.scallop_height(s).unwrap();
+            assert!((tool.stepover_for_scallop(h).unwrap() - s).abs() < 1e-9, "{} {s}", tool.name);
         }
+        let top = tool.scallop_height(tool.diameter).unwrap();
+        for k in 0..=60 {
+            let h = top * k as f64 / 60.0;
+            let s = tool.stepover_for_scallop(h).unwrap();
+            assert!((tool.scallop_height(s).unwrap() - h).abs() < 1e-9, "{} {h}", tool.name);
+        }
+        // The edges: nothing between passes that meet at the tip; no
+        // ridge to speak of for passes that do not meet, or a stepover
+        // that is no number; and no stepover wider than the tool, however
+        // high the ridges may be.
+        assert_eq!(tool.scallop_height(0.0), Some(0.0));
+        assert_eq!(tool.stepover_for_scallop(0.0), Some(0.0));
+        assert_eq!(tool.scallop_height(tool.diameter * 1.001), None);
+        assert_eq!(tool.scallop_height(-0.1), None);
+        assert_eq!(tool.scallop_height(f64::NAN), None);
+        assert_eq!(tool.stepover_for_scallop(-0.01), None);
+        assert_eq!(tool.stepover_for_scallop(f64::NAN), None);
+        assert_eq!(tool.stepover_for_scallop(f64::INFINITY), None);
+        assert_eq!(tool.stepover_for_scallop(top * 2.0), Some(tool.diameter));
         // A ball's passes its whole width apart leave ridges as high as its radius.
         assert!((ball.scallop_height(3.0).unwrap() - 1.5).abs() < 1e-12);
 

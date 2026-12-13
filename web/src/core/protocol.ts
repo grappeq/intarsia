@@ -87,8 +87,6 @@ export interface CoreApi {
   scallopHeight(tool: Tool, stepover: number): number | null;
   /** The stepover whose ridges on a flat floor are `height` mm high, at most the tool's diameter: for a ball end mill, else null (also for a height below 0). */
   stepoverForScallop(tool: Tool, height: number): number | null;
-  /** How wide a tool cuts with its tip `depth` mm below the surface, mm: never more than its diameter, 0 above the surface. */
-  cuttingWidthAt(tool: Tool, depth: number): number;
   /** The suggestion at each of the five stops, gentlest first. */
   suggestStops(tool: Tool, material: string, flags: FeedFlags): FeedSuggestion[];
   /** The standard name to offer for a tool, or null. `named`: the name a V-bit is read by; `taken`: every other tool's name and shown name. */

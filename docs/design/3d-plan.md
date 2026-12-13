@@ -2474,13 +2474,13 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 
 The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball end mill alone.
 
-- [ ] A ball in `ToolProfile`, checked against a brute-force sweep
+- [x] A ball in `ToolProfile`, checked against a brute-force sweep
 - [ ] A tapered ball as a kind or a field of its own: the tool list's file version, its
-      imports and exports, the header of a file
-- [ ] A ball end mill may be chosen for an operation
-- [ ] Feeds from the width that cuts at a shallow depth
-- [ ] Stepover from the height of the scallop
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+      imports and exports, the header of a file (put off by the owner on 2026-12-13, not built)
+- [x] A ball end mill may be chosen for an operation
+- [x] Feeds from the width that cuts at a shallow depth
+- [x] Stepover from the height of the scallop
+- [x] Tests, agents, undo and docs, as under "In every stage" (for the ball end mill)
 
 ### 7. Finishing to the model
 

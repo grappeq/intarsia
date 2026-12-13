@@ -3094,6 +3094,44 @@ mod tests {
         }
     }
 
+    /// The page sorts a ball's warnings into flags by the words they hold
+    /// (`ballFlags` in web/src/state/feedsView.ts, tested there with these
+    /// very sentences): a chip too thin, one too thick, and the power cap.
+    /// If a sentence is reworded, so must its pattern be.
+    #[test]
+    fn a_balls_warnings_say_what_the_page_sorts_them_by() {
+        let tool = ball(3.0, 2, 9.0);
+        let row = |feed: f64, stepdown: f64| {
+            check_row(
+                &tool,
+                "hardwood",
+                12000,
+                feed,
+                100.0,
+                0.35,
+                stepdown,
+                false,
+                Spindle::default(),
+            )
+        };
+        // Too thin: slow, 0.1 mm deep.
+        let thin = row(300.0, 0.1).warnings;
+        assert_eq!(thin.len(), 1, "{thin:?}");
+        assert!(thin[0].contains("chip of") && thin[0].contains("under the"), "{thin:?}");
+        assert!(!thin[0].contains(" W "), "{thin:?}");
+        // Too thick: fast, as wide as the ball.
+        let thick = row(3000.0, 1.5).warnings;
+        assert_eq!(thick.len(), 1, "{thick:?}");
+        assert!(thick[0].contains("chip of") && thick[0].contains("over the"), "{thick:?}");
+        assert!(!thick[0].contains("under the") && !thick[0].contains(" W "), "{thick:?}");
+        // Over the power cap: far faster still; the sentence has no chip in it.
+        let power = row(40000.0, 1.5).warnings;
+        let power: Vec<_> = power.iter().filter(|w| w.contains(" W,")).collect();
+        assert_eq!(power.len(), 1, "{power:?}");
+        assert!(!power[0].contains("chip of"), "{power:?}");
+        assert!(power[0].contains(" W, over the ") && power[0].contains(" W the hardest stop"), "{power:?}");
+    }
+
     #[test]
     fn suggestions_keep_to_the_machines_spindle_speeds() {
         let tool = end_mill();

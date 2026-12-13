@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ContourOp, Tool } from "../core/types";
 import { edgeHeld } from "../model/rowWarnings";
 import { stripWide } from "../model/sideView";
-import { DEFAULT_SETUP, CUTTING_KINDS, TOOL_KIND_LABELS, contourAsSaid, contourSettingsProblem, contourWithTool, grooveDepth, grooveReach, grooveWidth, grooverName, grooverNoun, isGroover, missingFor, newStep, sentenceCase, toolSize } from "./model";
+import { DEFAULT_SETUP, CUTTING_KINDS, TOOL_KIND_LABELS, contourAsSaid, contourSettingsProblem, contourWithTool, grooveDepth, grooveReach, lineWidthRule, grooveWidth, grooverName, grooverNoun, isGroover, missingFor, newStep, sentenceCase, toolSize } from "./model";
 
 const ball = { id: "b", name: "Ø3 Ball", kind: "ball_end", diameter: 3, shankDiameter: 3, cutting: [] } as unknown as Tool;
 const endMill = { id: "m", name: "End mill", kind: "flat_end", diameter: 3, shankDiameter: 3, cutting: [] } as unknown as Tool;
@@ -88,5 +88,24 @@ describe("what a contour's groove bit is called on the screen", () => {
     expect([grooverNoun(v), grooverNoun(ball)]).toEqual(["V-bit", "ball end mill"]);
     expect([sentenceCase(grooverName(v)), sentenceCase(grooverName(ball))]).toEqual(["A V-bit", "A ball end mill"]);
     expect([sentenceCase(grooverNoun(ball)), sentenceCase("")]).toEqual(["Ball end mill", ""]);
+  });
+});
+
+describe("typing a Line width", () => {
+  it("sets the depth for a width the bit cuts, and says nothing is held", () => {
+    expect(lineWidthRule(ball, 2)).toEqual({ depth: grooveDepth(ball, 2) });
+    expect(lineWidthRule(ball, 3)).toEqual({ depth: grooveDepth(ball, 3) });
+    expect(lineWidthRule(ball, 3).held).toBeUndefined();
+  });
+
+  it("holds a width wider than the ball to its diameter, at its radius deep", () => {
+    expect(lineWidthRule(ball, 4)).toEqual({ depth: 1.5, held: 3 });
+    expect(grooveWidth(ball, lineWidthRule(ball, 4).depth as number)).toBe(3);
+  });
+
+  it("changes nothing for a V-bit's width below its tip, and follows the cone otherwise", () => {
+    expect(lineWidthRule(vbit, 0.05)).toEqual({ depth: null });
+    expect(lineWidthRule(vbit, 10).held).toBeUndefined();
+    expect(lineWidthRule(vbit, 10).depth).toBeCloseTo(grooveDepth(vbit, 10), 12);
   });
 });
