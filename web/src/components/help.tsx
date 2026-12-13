@@ -573,7 +573,7 @@ export const HELP = {
   },
   threadHolesThere: {
     title: "The holes are already there",
-    text: "For holes drilled by hand or by another program. The stock is not asked whether they are there, and nothing is checked of them yet.",
+    text: "For holes made outside the app: the stock is not asked for them, and the file's notes say to make sure each is there. Off: the holes are looked for in the stock, and a step before must have drilled them.",
   },
   threadLooser: {
     title: "Looser by",
