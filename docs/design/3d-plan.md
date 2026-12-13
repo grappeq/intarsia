@@ -2125,20 +2125,28 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     much further inside the bound than the one before, a quarter of the bit's width at
     most. The strict start (`start_held`): near the bound's edge the tool starts on a
     level above only where all it stands over, to its full radius, was swept there, the
-    swept drawn in by the paths' tolerance, with no slack. Tested with each guard alone
-    and with neither (which fails, as it should). An outline's pocket computes what it
+    swept drawn in by the paths' tolerance, with no slack. Tested with both, with the
+    strict start alone, and with neither (which fails, as it should), every rapid move
+    judged with none of the 0.02 mm the simulation lets off since (`RAPID_SLACK`). What the
+    guards stop is less than that, as far as is measured: over 9,068 such pockets, at
+    stepdowns of 0.5 mm and up, the bit went 0.0097 mm into standing wood at most with
+    neither guard and with the stair alone, not at all with the strict start alone, and
+    0.0003 mm with both; over 626 at a stepdown of 0.1 mm, 0.0026 mm with neither. An outline's pocket computes what it
     did, and no kept file moved.
   - Past the stair's cap (some 66 levels of a 3.175 mm bit, 125 of a 6 mm one, counted
     over all the step's tools) the file is safe and slow, the bit feeding down from
     higher: at a 0.1 mm depth per pass the fillet's pocket takes a 3.175 mm bit 110 min in
     rings where 47 would do, and a 1 mm bit 2565 min where 95 would do. Not mended: it
     needs levels that end on the same rings at the bound, as an outline's do.
-  - Known, not mended, and not of this slice alone: a pocket down to the part cut in
-    rows, on a part turned 45 degrees, may be told of "a rapid move goes through the
-    stock" where the bit comes down touching a wall 0.0007 mm past what the level above
-    swept (the file's three decimals). On the test slot 16 of 49 places show it on the
-    part's outline, 24 of 49 held to its slope; in rings none. An ignored test in
-    `build.rs` holds the case.
+  - Mended, and not of this slice alone: a pocket down to the part, mostly in rows, was
+    told of "a rapid move goes through the stock" where the bit came down touching the
+    wall of the level above, on the test slot turned 45 degrees at 16 of 49 places on the
+    part's outline and 24 of 49 held to its slope. The bit went up to 0.0112 mm past what
+    that level swept, over 10,800 builds before the mend: two levels' areas lie up to 0.01 mm apart at a corner, and the
+    file's arcs and thousandths and the simulation's chords round off the rest. The
+    simulation now lets material reach 0.02 mm into the bit's side on a rapid
+    (`RAPID_SLACK` in `sim/mod.rs`); no file changed. Swept again after it over 32,736 builds, at turns
+    0 to 345 in steps of 15, in rows and rings, on outlines and held to slopes: none told.
   - Limits: a dome given as flat facets, each its own face, reads as rings of bevels and
     splits; wood above the part further than a bit's width from the slope is not cleared
     by such a pocket (the file names the steps it counts on); stairs a level high stay on

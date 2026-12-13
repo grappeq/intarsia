@@ -1307,10 +1307,6 @@ fillet, a 6 mm bit held to the slope takes 0.54 min where the outline takes 1.05
 bit after a wide outline step takes 1.40 min with *Only what is left* where clearing everything takes
 4.13 min.
 
-On a part turned 45° a pocket down to the part cut *In rows* may be told of a rapid move through the
-stock that is not one (the bit touches a wall less than a thousandth of a millimetre past what the level
-above cut). It is known and not mended: cut such a pocket *In rings*.
-
 Wood above the part further than a bit's width from the Slope is not cleared by this pocket: the first
 step does that, and the file names the steps it counts on. A dome that the STEP file gives as flat
 facets, each its own face, is read as rings of bevels and split. Nothing of this has been on the machine.
@@ -1589,7 +1585,9 @@ run this file: the tool moves fast through material." Where the step has depths 
 top lies below the stock's top, and no Facing comes before it, the box says how far, and to
 add a Facing before the operation (one that goes down as far as the part's top) or, where no
 part is taller, to make the stock as thick as the part; it says "if nothing cuts that material
-first", since it does not know.
+first", since it does not know. Where only the bit's side touches material, by no more than 0.02 mm,
+as it does coming down fast beside a wall cut before, it is not told of: where a wall stands is
+hardly known closer than that. Material further in under the bit is told of however thin.
 
 What it does not see: where a wall stands (a pocket cut a tenth too wide is not seen, as
 only its floor and what is beside its walls are compared); the part's undersides, which

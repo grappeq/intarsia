@@ -103,6 +103,36 @@ impl HeightMap {
     /// positions) and lowers every cell it cuts. Returns true if any
     /// material was removed.
     pub fn cut(&mut self, tool: &ToolProfile, from: P3, to: P3) -> bool {
+        let mut removed = false;
+        self.lower(tool, from, to, |_, _, _, _| removed = true);
+        removed
+    }
+
+    /// As [`Self::cut`], for a rapid move. Returns true if material was
+    /// removed that lies further than [`RAPID_SLACK`] inside the tool's
+    /// side: what `tool`, that much narrower all round, would cut too. A
+    /// tool so thin that the narrower one could stand between the middles of
+    /// the cells and meet none is judged at its whole width, so that no
+    /// rapid into solid material goes unsaid for it.
+    fn cut_at_rapid(&mut self, tool: &ToolProfile, from: P3, to: P3) -> bool {
+        let between = self.cell * std::f64::consts::FRAC_1_SQRT_2;
+        let slack = rapid_slack();
+        let slack = if tool.radius - slack >= between { slack } else { 0.0 };
+        let inner = tool.narrower(slack);
+        let mut through = false;
+        self.lower(tool, from, to, |stood, a, b, c| {
+            through = through
+                || inner
+                    .lowest_over(a, b, c, from[2], to[2] - from[2])
+                    .is_some_and(|z| (z as f32) < stood);
+        });
+        through
+    }
+
+    /// Lowers every cell `tool` cuts on the move `from` -> `to`. Each is
+    /// told to `lowered` with the height it stood at and its squared distance
+    /// to the tool's axis along the move, `a t² + b t + c`, as `a`, `b`, `c`.
+    fn lower(&mut self, tool: &ToolProfile, from: P3, to: P3, mut lowered: impl FnMut(f32, f64, f64, f64)) {
         let r = tool.radius;
         let ix0 = (((from[0].min(to[0]) - r) / self.cell).floor().max(0.0)) as usize;
         let iy0 = (((from[1].min(to[1]) - r) / self.cell).floor().max(0.0)) as usize;
@@ -113,13 +143,12 @@ impl HeightMap {
             .ceil()
             .min(self.ny as f64)) as usize;
         if from[0].max(to[0]) + r < 0.0 || from[1].max(to[1]) + r < 0.0 {
-            return false;
+            return;
         }
 
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         let a = dx * dx + dy * dy;
         let dz = to[2] - from[2];
-        let mut removed = false;
 
         for iy in iy0..iy1 {
             for ix in ix0..ix1 {
@@ -132,13 +161,12 @@ impl HeightMap {
                 if let Some(z) = tool.lowest_over(a, b, c, from[2], dz) {
                     let slot = &mut self.z[iy * self.nx + ix];
                     if (z as f32) < *slot {
+                        lowered(*slot, a, b, c);
                         *slot = z as f32;
-                        removed = true;
                     }
                 }
             }
         }
-        removed
     }
 }
 
@@ -387,6 +415,17 @@ impl ToolProfile {
             slope: 0.0,
             round: 0.0,
             ball: diameter / 2.0,
+        }
+    }
+
+    /// The same tool with `by` mm taken off its side all round: its underside
+    /// stays as it is, as far out as it still reaches.
+    fn narrower(&self, by: f64) -> Self {
+        let radius = self.radius - by;
+        Self {
+            radius,
+            tip_radius: self.tip_radius.min(radius),
+            ..self.clone()
         }
     }
 
@@ -761,6 +800,53 @@ pub(crate) const SHANK_SLACK: f64 = 0.05;
 /// grid's heights round off.
 pub(crate) const FLUTE_SLACK: f64 = 0.002;
 
+/// How far into the side of the tool material may reach on a rapid move
+/// before it is reported, mm. A bit that comes down fast beside a wall cut
+/// at the level above touches that wall, and where it is is known only so
+/// well: the areas of two levels of one wall may lie a hundredth apart at a
+/// corner, the file follows its path to within
+/// [`crate::toolpath::ARC_FIT_TOLERANCE`], [`crate::toolpath::THIN_TOLERANCE`]
+/// and its thousandths, and an arc is cut here along chords up to
+/// [`crate::gcode::ARC_TOLERANCE`] inside it. What the file and the chords
+/// round off is 0.0164 at most; with the hundredth between two areas all of
+/// it one way would be more than this, but the widest met, over 10,800
+/// pockets down to a part, was 0.0112. The build counts a tool as standing
+/// over what is cleared to within as much as this (`STANDS_WITHIN`). Only
+/// the side is let off: material further in under the tool is reported
+/// however thin.
+pub(crate) const RAPID_SLACK: f64 = 0.02;
+
+#[cfg(test)]
+thread_local! {
+    static EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For tests: `run`, with every rapid move simulated on this thread judged
+/// with no slack, so that the least wood at the bit's side is reported:
+/// for what keeps the bit off wood by less than [`RAPID_SLACK`]. A thread
+/// `run` starts judges with the slack, unless it asks for this itself.
+#[cfg(test)]
+pub(crate) fn with_no_rapid_slack<T>(run: impl FnOnce() -> T) -> T {
+    // Put back whatever comes of it, for a test run after on this thread.
+    struct AsItWas(bool);
+    impl Drop for AsItWas {
+        fn drop(&mut self) {
+            EXACT.with(|e| e.set(self.0));
+        }
+    }
+    let _as_it_was = AsItWas(EXACT.with(|e| e.replace(true)));
+    run()
+}
+
+/// [`RAPID_SLACK`], but none in a test that asks for that.
+fn rapid_slack() -> f64 {
+    #[cfg(test)]
+    if EXACT.with(|e| e.get()) {
+        return 0.0;
+    }
+    RAPID_SLACK
+}
+
 /// The one run of the moves behind the functions above: with `holder`, the
 /// least stick-out of each tool is worked out; with `shanks`, a shank wider
 /// than its tool cuts is looked for.
@@ -870,11 +956,14 @@ fn run_segments(
                 }
             }
         }
-        let removed = map.cut(profile, from, to);
-        if rapid && removed {
-            report(line, "a rapid move goes through the stock".into());
+        if rapid {
+            if map.cut_at_rapid(profile, from, to) {
+                report(line, "a rapid move goes through the stock".into());
+            }
+            continue;
         }
-        if !rapid && segment.feed > 0.0 {
+        let removed = map.cut(profile, from, to);
+        if segment.feed > 0.0 {
             let minutes = segment.length() / segment.feed;
             feeding.minutes += minutes;
             if !removed {
@@ -1430,6 +1519,138 @@ mod tests {
                 message: "a rapid move goes through the stock".into()
             }]
         );
+    }
+
+    /// The lines a rapid move through the stock is reported on, cutting
+    /// `body` with `tool` on a block 40 by 20, on cells of 0.1 mm.
+    fn rapid_lines(tool: Tool, body: &str) -> Vec<u32> {
+        let text = format!("G90 G94\nG21\nM6 T7\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\n{body}G0 Z5.000\nM5\nG28\nM30\n");
+        let sim = simulate(&interpret(&text).unwrap(), &HashMap::from([(7, tool)]), 40.0, 20.0, 10.0, 0.1);
+        sim.problems
+            .iter()
+            .filter(|p| p.message == "a rapid move goes through the stock")
+            .map(|p| p.line)
+            .collect()
+    }
+
+    /// A wall cut at one level is touched, not cut through, by a bit that
+    /// comes down fast beside it for the next: a hundredth of a millimetre
+    /// is where the wall is known to. If this fails, files that are right
+    /// are said not to be run, or one that rapids into a wall is let by.
+    #[test]
+    fn a_rapid_down_beside_a_wall_is_reported_only_past_the_slack() {
+        // Ø3.175: its side along the slot at Y 10.062 is at 11.6495, just
+        // short of the cells whose middles are at 11.65.
+        let beside = |y: &str| {
+            let body = format!("G1 Y10.062 F600\nG1 Z-2.000 F90\nG1 X30.000 F600\nG0 Z5.000\nG0 X20.050 Y{y}\nG0 Z-1.000\n");
+            let text = format!("G90 G94\nG21\nM6 T7\nS12000 M3\nG54\nG0 X10.000 Y10.000\nG0 Z5.000\n{body}G0 Z5.000\nM5\nG28\nM30\n");
+            let sim = simulate(&interpret(&text).unwrap(), &tools(), 40.0, 20.0, 10.0, 0.1);
+            // What it touches is taken off all the same.
+            assert!((sim.map.sample(20.05, 11.65).unwrap() + 1.0).abs() < 1e-6, "Y{y}");
+            rapid_lines(end_mill(), &body)
+        };
+        for y in ["10.063", "10.070", "10.080"] {
+            assert_eq!(beside(y), [0u32; 0], "Y{y}");
+        }
+        for y in ["10.090", "10.100", "10.500"] {
+            assert_eq!(beside(y), [13], "Y{y}");
+        }
+    }
+
+    /// Only the tool's side is let off. Under it, and on the way across,
+    /// wood is reported however little of it there is; and so is what the
+    /// flank or the point of a shaped bit goes through.
+    #[test]
+    fn a_rapid_through_a_skin_or_a_thin_wall_is_reported() {
+        // Over a floor cut 1 mm deep, a hundredth into it.
+        let skin = "G1 Z-1.000 F90\nG1 X30.000 F600\nG0 Z5.000\nG0 X20.000\nG0 Z-1.010\n";
+        assert_eq!(rapid_lines(end_mill(), skin), [12]);
+        // Along a slot and through a wall 0.1 mm thick left across it.
+        let wall = "G1 Z-2.000 F90\nG1 X20.000 F600\nG0 Z5.000\nG0 X23.275\nG1 Z-2.000 F90\nG1 X30.000 F600\nG0 X10.000\n";
+        assert_eq!(rapid_lines(end_mill(), wall), [14]);
+        // A V-bit let down fast where nothing is cut, its point only just in.
+        assert_eq!(rapid_lines(v_bit(), "G0 X20.050 Y10.050\nG0 Z-0.010\n"), [9]);
+        let ball = Tool { kind: ToolKind::BallEnd, ..end_mill() };
+        assert_eq!(rapid_lines(ball, "G0 X20.050 Y10.050\nG0 Z-0.010\n"), [9]);
+    }
+
+    /// However a rapid move goes, down, across or aslant, and whatever the
+    /// tool, the stock is left as a cut on the same way leaves it, and the
+    /// move is said to go through it just where a tool narrower by the slack
+    /// would take something off. If this fails, the stock after a file hangs
+    /// on what is let off, or a slanted rapid is judged otherwise than one
+    /// straight down.
+    #[test]
+    fn a_rapid_leaves_the_stock_as_a_cut_does_and_is_judged_by_a_narrower_tool() {
+        let tools = [
+            ToolProfile::flat(3.175),
+            ToolProfile::flat(0.4),
+            ToolProfile::ball(3.0),
+            ToolProfile::v_bit(6.0, 0.2, 60.0),
+            ToolProfile::v_bit(6.0, 0.0, 90.0),
+            ToolProfile::corner_round(8.0, 2.0, 3.0),
+        ];
+        // Places from a fixed sequence, the same each time.
+        let mut state = 7u64;
+        let mut next = |low: f64, high: f64| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            low + (high - low) * ((state >> 33) as f64 / (1u64 << 31) as f64)
+        };
+        let (mut said, mut let_off) = (0, 0);
+        for tool in &tools {
+            let mut map = HeightMap::new(30.0, 20.0, 0.1);
+            for k in 0..120 {
+                let from = [next(-2.0, 32.0), next(-2.0, 22.0), next(-4.0, 1.0)];
+                let mut to = [next(-2.0, 32.0), next(-2.0, 22.0), next(-4.0, 1.0)];
+                // Every third straight down, every third a hair beside the last.
+                if k % 3 == 0 {
+                    to = [from[0], from[1], to[2]];
+                }
+                let beside = |p: P3| [p[0] + 0.012, p[1] - 0.009, p[2]];
+                for (a, b) in [(from, to), (beside(from), beside(to))] {
+                    let (mut cut, mut narrow) = (map.clone(), map.clone());
+                    let removed = cut.cut(tool, a, b);
+                    let inner = narrow.cut(&tool.narrower(RAPID_SLACK), a, b);
+                    let through = map.cut_at_rapid(tool, a, b);
+                    assert_eq!(through, inner, "{tool:?} {a:?} {b:?}");
+                    assert!(map.z == cut.z, "{tool:?} {a:?} {b:?}");
+                    said += usize::from(through);
+                    let_off += usize::from(removed && !through);
+                }
+            }
+        }
+        assert!(said > 100 && let_off > 10, "{said} said, {let_off} let off");
+    }
+
+    /// The slack is no less than what the file and the arcs of this
+    /// simulation may be off by together.
+    #[test]
+    fn the_slack_of_a_rapid_holds_what_the_file_rounds_off() {
+        use crate::toolpath::{ARC_FIT_TOLERANCE, THIN_TOLERANCE};
+        // Two places to the thousandth, each half of one off both ways.
+        let places = 2.0 * 0.0005 * std::f64::consts::SQRT_2;
+        assert!(RAPID_SLACK >= ARC_FIT_TOLERANCE + THIN_TOLERANCE + crate::gcode::ARC_TOLERANCE + places);
+    }
+
+    /// A rapid straight down into uncut stock is reported wherever between
+    /// the cells the bit stands, however thin the bit: wherever it takes
+    /// anything off at all. If this fails, a thin bit driven fast into solid
+    /// material goes unsaid.
+    #[test]
+    fn a_thin_bit_rapiding_into_solid_stock_is_always_reported() {
+        for diameter in [0.03, 0.1, 0.15, 0.2, 0.3, 0.4, 0.8, 1.0, 3.175] {
+            for cell in [0.02, 0.05, 0.08, 0.1, 0.25, 0.5] {
+                let tool = ToolProfile::flat(diameter);
+                for k in 0..400 {
+                    let at = |k: usize| 20.0 * cell + cell * k as f64 / 20.0;
+                    let (x, y) = (at(k % 20), at(k / 20));
+                    let mut map = HeightMap::on(cell, 41, 41);
+                    let removed = map.clone().cut(&tool, [x, y, 1.0], [x, y, -2.0]);
+                    let said = map.cut_at_rapid(&tool, [x, y, 1.0], [x, y, -2.0]);
+                    assert_eq!(said, removed, "{diameter} wide on cells of {cell} at {x}, {y}");
+                }
+            }
+        }
     }
 
     #[test]

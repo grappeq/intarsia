@@ -6933,8 +6933,11 @@ const MOST_LEVELS: usize = 500;
 
 /// How far inside what is cleared the tool may stand and still count as
 /// over it, mm: what drawing round arcs leaves between two outlines of
-/// one place.
+/// one place. The simulation lets the bit's side off as much on a rapid move
+/// (`RAPID_SLACK` in `sim/mod.rs`), and must not let it off less: a tool
+/// started so far past what is cleared would be told of.
 const STANDS_WITHIN: f64 = 0.02;
+const _: () = assert!(sim::RAPID_SLACK >= STANDS_WITHIN);
 
 /// The depth a tool of `radius` starts at, mm below the stock's top, to clear
 /// the places `to` of its centre at its next level below `above`, its levels
@@ -30605,6 +30608,57 @@ pub(crate) mod tests {
             }
         }
 
+        /// However a part is turned, a pocket down to it is told of no rapid
+        /// move through the stock, in rows or in rings. Its levels' areas lie
+        /// up to a hundredth apart along one wall, and the file and the
+        /// simulation's arcs round off as much: where the bit comes down
+        /// beside the wall of the level above it touches it by that, and not
+        /// more. The first places are ones where that was said; the rest go
+        /// round in steps of 15 degrees. If this fails, files that are right
+        /// are said not to be run.
+        #[test]
+        fn a_pocket_down_to_a_turned_part_is_told_of_no_rapid_through_the_stock() {
+            use crate::model::fixtures::{rebate, slot_under_a_shelf};
+            let (slot, rebate) = (slot_under_a_shelf(true), rebate());
+            let (rings, rows) = (Pattern::Offset, Pattern::Raster);
+            let mut cases = vec![
+                ("slot", &slot, 45.0, [28.0, 24.0], rows),
+                ("slot", &slot, 60.0, [37.0, 33.0], rows),
+                ("slot", &slot, 150.0, [46.0, 24.0], rows),
+                ("slot", &slot, 330.0, [37.0, 33.0], rows),
+            ];
+            for step in 0..24 {
+                for (name, part) in [("slot", &slot), ("rebate", &rebate)] {
+                    for at in [[28.0, 24.0], [35.411, 31.216]] {
+                        for pattern in [rows, rings] {
+                            cases.push((name, part, 15.0 * step as f64, at, pattern));
+                        }
+                    }
+                }
+            }
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let said = std::sync::Mutex::new(Vec::new());
+            std::thread::scope(|scope| {
+                for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+                    scope.spawn(|| {
+                        while let Some(&(name, part, turn, place, pattern)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            let (mut p, at) = down_placed(part, placing(turn, place), 12.0, &["t-six"], to(0.0));
+                            let design = p.design.as_mut().unwrap();
+                            (design.width, design.height) = (110.0, 110.0);
+                            if let Task::Pocket { pattern: its, .. } = &mut p.steps[0].task {
+                                *its = pattern;
+                            }
+                            let problems = preview_given(&p, "p", Part::Pocket, &at).unwrap().problems;
+                            if !problems.is_empty() {
+                                said.lock().unwrap().push(format!("{name} turned {turn} at {place:?}, {pattern:?}: {problems:?}"));
+                            }
+                        }
+                    });
+                }
+            });
+            assert_eq!(said.into_inner().unwrap(), [""; 0]);
+        }
+
         /// A pocket started below the surface is clean alone, where the
         /// material above its start is taken as gone, and in the list with
         /// nothing cut above it the simulation says it runs into material.
@@ -31757,17 +31811,25 @@ pub(crate) mod tests {
         /// In rows and in rings, with one tool and two: no problem in the
         /// simulation, nothing cut into the part. If this fails, a tool comes
         /// down fast through wood at the edge of the bound, which the level
-        /// above it passed by a hair (see [`BOUND_STAIR`]).
+        /// above it passed by a hair (see [`BOUND_STAIR`]). Every rapid move
+        /// is judged with no slack: what the guards keep the bit off is less
+        /// than the simulation lets off (`RAPID_SLACK`), and with it this
+        /// would pass without them.
         #[test]
         fn a_pocket_held_to_any_shape_whatever_never_comes_down_fast_through_wood() {
-            any_shape_whatever();
+            crate::sim::with_no_rapid_slack(any_shape_whatever);
         }
 
-        /// The same with no stair at all: the strict start alone keeps every
-        /// file clean. And with neither, the slot's floor in rings is not:
-        /// what shows the cases test what each guards. If the first fails,
-        /// the start of a pocket held to faces hangs on the stair, which
-        /// runs out past its cap.
+        /// The same with no stair at all, and every rapid move judged with no
+        /// slack (`RAPID_SLACK` in `sim/mod.rs`): the strict start alone keeps
+        /// the bit off the wood past the bound altogether. And with neither,
+        /// the slot's floor in rings touches it: what shows the cases test
+        /// what each guards. What it touches then is less than the slack, so
+        /// the simulation as it judges a file says nothing of it. If the first
+        /// fails, the start of a pocket held to faces hangs on the stair,
+        /// which runs out past its cap; if the last does, what the guards
+        /// stop is more than the simulation lets off, and they are all that
+        /// keeps such a file from being told of.
         #[test]
         fn the_strict_start_alone_keeps_a_pocket_held_to_faces_from_coming_down_fast() {
             // Put back whatever comes of it, for a test run after on this thread.
@@ -31780,23 +31842,26 @@ pub(crate) mod tests {
             }
             let _as_it_was = AsItWas;
             STAIR.with(|s| s.set(Stair::None));
-            any_shape_whatever();
+            crate::sim::with_no_rapid_slack(any_shape_whatever);
             LOOSE.with(|l| l.set(true));
-            let neither = std::panic::catch_unwind(any_shape_whatever).expect_err("clean with neither guard");
+            let neither = std::panic::catch_unwind(|| crate::sim::with_no_rapid_slack(any_shape_whatever))
+                .expect_err("clean with neither guard");
             let said = neither.downcast_ref::<String>().cloned().unwrap_or_default();
             assert!(said.contains("rapid"), "{said}");
+            let let_off = std::panic::catch_unwind(any_shape_whatever);
+            assert!(let_off.is_ok(), "with neither guard the bit goes further into wood than the simulation lets off");
         }
 
-        /// Not mended, and not of the faces: a pocket down to the part in
-        /// rows, on a part turned 45 degrees, is told of a rapid move through
-        /// the stock where there is none to speak of. The bit comes down at
+        /// A pocket down to the part in rows, on a part turned 45 degrees,
+        /// held to its sloped face and on its outline: the bit comes down at
         /// the end of a row touching a wall that runs at 45 degrees, at a
-        /// place no pass of the level above ended on, and the file's three
-        /// decimals put it 0.0007 mm past what that level swept. On the
-        /// part's outline 16 of 49 places of the part show it, held to the
-        /// faces 24 of 49; in rings none. When it is mended this passes.
+        /// place no pass of the level above ended on, some thousandths past
+        /// what that level swept. The simulation lets its side off that much
+        /// (`RAPID_SLACK` in `sim/mod.rs`). Before it did, 16 of 49 places of
+        /// the part showed a rapid move through the stock on the outline, and
+        /// 24 of 49 held to the face. If this fails, files that are right are
+        /// said not to be run.
         #[test]
-        #[ignore = "known: rows on a wall at 45 degrees, a rapid 0.0007 mm past what the level above swept"]
         fn a_pocket_in_rows_on_a_part_turned_45_degrees_is_told_of_no_rapid_through_the_stock() {
             let part = crate::model::fixtures::slot_under_a_shelf(true);
             let faces = crate::edges::plane_faces(&part);
@@ -31853,10 +31918,11 @@ pub(crate) mod tests {
         /// wood past the bound where the stair has run out: the strict start
         /// ([`start_held`]) does not hold. Past the cap such a file is slow,
         /// as the tool feeds down from higher: 110 minutes with the 3.175
-        /// end mill on the fillet, in rings, where 47 would do.
+        /// end mill on the fillet, in rings, where 47 would do. Judged with
+        /// no slack, as what the strict start stops may be less than that.
         #[test]
         fn a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast() {
-            a_hundred_levels(&[&["t-endmill"], &["t-one"]]);
+            crate::sim::with_no_rapid_slack(|| a_hundred_levels(&[&["t-endmill"], &["t-one"]]));
         }
 
         /// The same with the two tools in one step, which takes a quarter
@@ -31864,7 +31930,7 @@ pub(crate) mod tests {
         #[test]
         #[ignore = "slow: about a quarter of an hour"]
         fn a_pocket_held_to_faces_in_a_hundred_levels_with_two_tools_never_comes_down_fast() {
-            a_hundred_levels(&[&["t-endmill", "t-one"]]);
+            crate::sim::with_no_rapid_slack(|| a_hundred_levels(&[&["t-endmill", "t-one"]]));
         }
 
         fn a_hundred_levels(sets: &[&[&str]]) {

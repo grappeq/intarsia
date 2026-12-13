@@ -146,6 +146,15 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   yes or no.
 - **A picked slope's look.** A slope of a part is drawn hatched; one that is picked is
   solid blue, not hatched. Whether it should stay hatched is the owner's to say.
+- **The two guards of a pocket held to slopes** (the stair at the bound and the strict
+  start): keep them or take them out. Since 2026-12-13 the simulation reports a rapid
+  move only where material reaches more than 0.02 mm into the bit's side, or stands
+  under it. Measured without the guards, the side went at most 0.0097 mm into standing
+  wood over 9,068 such pockets at 0.5 mm a pass and up, and 0.0026 mm over 626 at
+  0.1 mm (a run that stopped at 626 of 728 for lack of memory); an outline's pocket
+  touches by up to 0.0112 mm today. On paper more than 0.02 mm is possible without them;
+  none was found. They are what makes the file slow past the stair's cap. The session
+  that measured would take them out, as a task of its own.
 
 **Tools**
 
@@ -230,12 +239,16 @@ built, and so is stage 8, holder and Z travel, and stage 6 for the ball end mill
 in the simulation, for a contour's round-bottomed groove, with its feeds and stepover.
 In the order proposed:
 
-- **A false "rapid move goes through the stock"** for a pocket down to the part cut in
-  rows, on a part turned 45°. The bit touches a wall 0.0007 mm past what the level above
-  swept, from the file's three decimals. It showed in 16 of 49 places on a part's outline
-  and in 24 of 49 on a pocket held to a slope; in rings never. An ignored test holds it
-  and fails today, and the guide says to cut such a pocket in rings. A session of its own
-  was started on it on 2026-12-13; nothing of it is on main.
+- **A pocket held to slopes whose build does not end.** The test slot turned 60°, a 6 mm
+  bit then a 3.175 mm one, 0.5 mm a pass: stopped after 150 s, and after more than half
+  an hour in an earlier run, with gigabytes of memory. One union of nested outlines
+  explodes, and the stair makes the nest. Found on 2026-12-13 and not mended; the case
+  and its input are in `slopes-union-explodes.md` and `union-that-explodes.json` in the
+  sessions' shared notes folder, not in the repository.
+- **A pocket down to a round part turned by anything but a multiple of 90°** is always
+  refused with "Place it again", and placing it again cannot help. Found on 2026-12-13
+  by the session that mended the false rapid alarm, which went round the check in a
+  scratch copy only; not looked into further, and not mended.
 - **A pocket held to slopes, slow in very many levels.** Past about 66 levels of a
   3.175 mm bit, or 125 of a 6 mm one, counted over all the step's tools, the file is safe
   and slow, as the bit feeds down from higher near the pocket's bound: a fillet at 0.1 mm
