@@ -50,7 +50,11 @@ export function ToolSelect(props: {
   const step = project.steps.find((s) => s.id === activeStepId);
   const materials: Material[] = step ? stepMaterials(step, project) : [];
   const hasSettings = (tool: Tool) => materials.every((m) => tool.cutting.some((c) => c.material === m));
-  const reaches = (tool: Tool) => props.depth === undefined || tool.fluteLength === undefined || tool.fluteLength >= props.depth;
+  // A thread mill reaches as far as its shoulder where it gives one, as the build counts it.
+  const reaches = (tool: Tool) => {
+    const reach = tool.kind === "thread_mill" ? (tool.shoulderLength ?? tool.fluteLength) : tool.fluteLength;
+    return props.depth === undefined || reach === undefined || reach >= props.depth;
+  };
   const inProject = new Set([...project.steps.flatMap(stepToolIds), ...Object.keys(project.toolNumbers ?? {})]);
   const inList = (tool: Tool) => tools.some((t) => t.id === tool.id);
 

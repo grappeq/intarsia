@@ -11,10 +11,11 @@ import { NumberField } from "./NumberField";
 import { HelpTip } from "./HelpTip";
 import { ThreadDiagram, type ThreadHot } from "./ThreadDiagram";
 
-/** What the core says of a thread and a tool, asked again when they change; the last answer stays while a new one is on its way. */
+/** What the core says of a thread and a tool, asked again when they change; nothing shows while a new answer is on its way. */
 export function useThreadNumbers(ask: ThreadAsk | null): ThreadNumbers | null {
   const key = ask === null ? "" : JSON.stringify(ask);
-  const [got, setGot] = useState<ThreadNumbers | null>(null);
+  const [answer, setAnswer] = useState<{ key: string; numbers: ThreadNumbers | null }>({ key: "", numbers: null });
+  const setGot = (numbers: ThreadNumbers | null) => setAnswer({ key, numbers });
   useEffect(() => {
     if (key === "") return;
     let stale = false;
@@ -26,7 +27,8 @@ export function useThreadNumbers(ask: ThreadAsk | null): ThreadNumbers | null {
       stale = true;
     };
   }, [key]);
-  return key === "" ? null : got;
+  // An answer to an earlier question is not shown as this one's: nothing shows until the answer to this one is there.
+  return key !== "" && answer.key === key ? answer.numbers : null;
 }
 
 /** Everything the thread step's three sections show: its tool and the row it runs, and the core's numbers. Nothing for any other step. */

@@ -219,6 +219,12 @@ describe("a tool that does not fit", () => {
     ]);
   });
 
+  it("is refused when it is no thread mill, as the build refuses it, and sends no cutter to the core", () => {
+    const flat = { id: "e", name: "End mill", kind: "flat_end", diameter: 3, cutting: [] } as unknown as Tool;
+    expect(threadToolProblems(task, flat, 8, 0.2, null)).toEqual(['"End mill" is not a thread mill: choose a thread mill.']);
+    expect(threadAsk(task, flat, undefined).cutter).toBeNull();
+  });
+
   it("is refused for a hole as wide as the thread", () => {
     expect(threadToolProblems(thread({ depth: 5, hole: 4.1 }), mill(), 8, 0.2, null)).toEqual(["The hole is 4.1 mm wide: nothing is left for an M4×0.7 thread."]);
   });

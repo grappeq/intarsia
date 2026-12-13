@@ -8,6 +8,7 @@
 // project file is when it is written: a command never leaves the project in
 // a state the app could not save.
 
+import { threadMillFor } from "../model/threads";
 import { core } from "../core/client";
 import type {
   Built,
@@ -762,7 +763,7 @@ const SETTING_NOTES: Record<string, string> = {
     "Flat end mills that clear the area, in the order they are used. A list of tool ids.",
   vbitToolId: "The V-bit that cuts the walls. A tool id.",
   toolId:
-    "The tool that cuts. A tool id: a flat end mill, for a contour a flat end mill, a ball end mill or a V-bit (each of the last two engraves a line as wide as its depth makes it, a round-bottomed groove for a ball, and takes a depth and no tabs: named without them, it gets a depth of 1 mm or what it reaches, and none; no other step takes a ball), for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor.",
+    "The tool that cuts. A tool id: a flat end mill, for a contour a flat end mill, a ball end mill or a V-bit (each of the last two engraves a line as wide as its depth makes it, a round-bottomed groove for a ball, and takes a depth and no tabs: named without them, it gets a depth of 1 mm or what it reaches, and none; no other step takes a ball), for a chamfer a V-bit or corner-rounding bit, for a drilling a drill, or a flat end mill plunged straight down for a hole with a flat floor, for a thread a thread mill (one tooth row, 60°).",
   cutOut: "Cut the finished plug out of a larger board.",
   tabs: "Hold the part to the stock (a plug or insert to its board) with tabs across the cut, to be cut by hand afterwards. Meant for a cut right through; set false for a groove. Their width, spacing and thickness are not settings of task: they are the step's setup (tabWidth, tabSpacing, tabThickness). A contour's and a flat inlay's tabsBy says how they are set.",
   tabsBy:
@@ -788,9 +789,9 @@ const SETTING_NOTES: Record<string, string> = {
   insertThickness: "Thickness of the board the insert is cut from. On the page: Insert thickness (loose pieces) or Plug board thickness (one plug).",
   insertMargin: "Width of board left around the shapes on the insert's board. On the page: Board beyond the shapes (loose pieces) or Blank beyond the shapes (one plug).",
   depth:
-    "How deep the cut goes below the surface. Contour: null cuts right through the stock (not with a V-bit or a ball end mill, which take a depth). Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up; step_add without it goes down to the top of the part in the facing's area (the highest of several), where that lies below the stock's top, else 0.5, and step_update that changes its shapes or margin and gives no depth keeps such a depth to the new area.",
+    "How deep the cut goes below the surface. Thread: how far the thread goes from where it starts, null for right through the stock (on by the cut past it and a pitch). Contour: null cuts right through the stock (not with a V-bit or a ball end mill, which take a depth). Drilling: how deep the drill's point goes, or the full width of the hole when depthOf says so; null drills right through, on by the point's length so that the hole is full width at the bottom. Facing: how far below the surface the area ends up; step_add without it goes down to the top of the part in the facing's area (the highest of several), where that lies below the stock's top, else 0.5, and step_update that changes its shapes or margin and gives no depth keeps such a depth to the new area.",
   startDepth:
-    "How deep the cut starts, where the material above is gone already. Absent: at the surface. Inlay: the surface its pocket is cut into, such as an earlier pocket's floor; the plug is cut as before. Facing: not with material above the surface.",
+    "How deep the cut starts, where the material above is gone already. Absent: at the surface. Inlay: the surface its pocket is cut into, such as an earlier pocket's floor; the plug is cut as before. Facing: not with material above the surface. Thread: where the holes begin, as for a drilling.",
   pattern:
     '"offset": rings that follow the outline. "raster": straight passes side to side.',
   direction: 'Which way raster passes run: "longer" (default), "x" or "y".',
@@ -807,6 +808,22 @@ const SETTING_NOTES: Record<string, string> = {
     "Chamfer: width of the bevel seen from above. A corner-rounding bit cuts its own radius. A chamfer tied to the model takes each bevelled edge's width from the part, as project_get gives it under the shape's edge; its own width is what it bevels each plain edge it holds to (a shape whose edge is { side, plain: true }) where task.fromModel.widths types none for that edge, and is said in its task only while it holds one. On the page: Bevel width or Width for plain edges (a tied chamfer).",
   tipClearance:
     "Chamfer: how far a V-bit's tip is kept beyond the edge. Default 0.2.",
+  diameter:
+    "Thread: the thread's outer width, mm, 1 to 30. With pitch it is the thread (M4 is 4 with a pitch of 0.7; the page's table has the usual ones, and an unusual pair is cut as typed). Default 3.",
+  pitch:
+    "Thread: the distance from one turn to the next, mm, 0.2 to 4, and under half the diameter. Default 0.5.",
+  hand:
+    'Thread: "right" (default), cut as a helix from the bottom up, or "left", from the top down. Always climb milling.',
+  holesThere:
+    "Thread: true when the holes are made outside the app (drilled by hand or by another program): the stock is not asked for them, and the file's notes say to make sure each is there. false (default): the holes are looked for in the stock, and a hole not there refuses the step, with \"Run this after\" naming the step that makes it.",
+  passes:
+    "Thread: how many passes go round the hole, 1 to 10, each taking an equal area of the groove. null (default) takes the number of the tool's cutting row for the material, else 2.",
+  hole:
+    "Thread: how wide the hole was drilled, mm, more than 0. null (default) is the thread's usual drill, to a tenth of a mm. A thread mill that does not go into it, or a hole as wide as the thread, is refused.",
+  spring:
+    "Thread: true (default) runs the last pass twice, to cut what the cutter bent away from the wall left; false once.",
+  looser:
+    "Thread: mm added to the thread's width to tune the fit, -0.2 to 0.5, default 0. Positive is looser.",
   depthOf:
     'Drilling: what `depth` is the depth of. "point" (default): the drill\'s point, with the full width ending a point\'s length above. "full_width": the hole at its full width, with the point going on below. Nothing to a hole right through, or to an end mill.',
   pause:
@@ -1197,7 +1214,9 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
   }
   else if (task.type === "chamfer")
     need(task.toolId, ["v_bit", "corner_round"], "task.toolId");
-  else if (task.type === "drill") {
+  else if (task.type === "thread") {
+    need(task.toolId, ["thread_mill"], "task.toolId");
+  } else if (task.type === "drill") {
     need(task.toolId, ["drill", "flat_end"], "task.toolId");
     const problem = drillSettingsProblem(task);
     if (problem) throw new CommandError("invalid_input", `task.${problem}`);
@@ -3137,7 +3156,7 @@ export const COMMANDS: Command[] = [
     name: "step_add",
     title: "Add an inlay or operation",
     description:
-      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer and drill are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour or a drilling to a depth typed for the shape in task.fromModel.depths and from a start typed in task.fromModel.starts, of a pocket on a part's outline each level to the start and the depth typed for it in task.fromModel.levelCuts, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task; but a plain edge, which has no width of its own, is bevelled to the step's width where none is typed for it, and the step's width is then said); a plain edge, and a bevel or rounding along part of a rim only (project_get gives its edge.along), are a chamfer's alone, and a pocket, a contour or a drilling on one is refused; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface, or with task.fromModel.toModel level by level down to it (see step_settings). `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took, also on a pocket down to the part (task.fromModel.toModel), which then clears at each level only what the stock still holds there; no other type takes it.",
+      "Adds a step to the list and opens it on the page. Read step_settings first: it names each type's settings and their defaults. Types: vcarve and flat are inlays (a pocket in the stock and a plug or insert of another material; each shape belongs to one inlay); pocket, facing, contour, chamfer, drill and thread are plain operations on the stock (a facing without shapes mills the whole stock; a drill, or a plunged end mill, makes a hole as wide as itself at the centre of each shape; a thread mills a screw thread with a thread mill in the hole at the centre of each shape, to a depth or right through, the hole drilled before by a drill step or outside the app (task.holesThere)); glue and saw are done by hand and take forInlay, the inlay's step id, in place of shapes. A facing with forInlay is the trim that mills a glued-in plug flush. A pocket, contour, chamfer or drilling on a model's shapes (project_get lists them with model) is tied to the model: it cuts each shape from its own top to its own floor, or of a pocket, a contour or a drilling to a depth typed for the shape in task.fromModel.depths and from a start typed in task.fromModel.starts, of a pocket on a part's outline each level to the start and the depth typed for it in task.fromModel.levelCuts, and of a chamfer to a bevel's width typed for an edge in task.fromModel.widths (see step_settings), and its depth and start are not used (a chamfer's side and width too: each edge's own side, and its own width unless one is typed, are cut, project_get gives them under its shape, and the step's are left out of its task; but a plain edge, which has no width of its own, is bevelled to the step's width where none is typed for it, and the step's width is then said); a plain edge, and a bevel or rounding along part of a rim only (project_get gives its edge.along), are a chamfer's alone, and a pocket, a contour or a drilling on one is refused; a model's shapes and drawn shapes are refused in one step, and an inlay takes drawn shapes only. A pocket on a part's outline is how a part is pocketed: it clears all the material above the part, at every level, and a ring of task.fromModel.margin mm round the outline (default 6; 0 stays within it) down to the part's lowest level open to the side; never below the part's surface, or with task.fromModel.toModel level by level down to it (see step_settings). `levels` has it clear only some of the part's levels, named by the keys project_get lists under the outline: the others are left standing, and the margin's ring goes only beside the picked levels open to the side, down to the lowest of them. Freeing the part is a contour's. `task` sets any of the type's settings over its defaults; a step's tools are among them. `setup` sets the step's tabs, ramp angle, finishing allowance and heights over the app's defaults, which a new step starts with. Only where the tool list has a single tool of the kind a step needs is that one chosen, and for a drilling the drill as wide as the circles it is to drill are drawn, else the only drill, else an end mill of that width, and for a thread the thread mill sold for its width and pitch, else the only thread mill: otherwise name it. The answer's `missing` says what is still to choose. A contour's or flat inlay's task.tabsBy sets its tabs worked out (\"spacing\", the default, kept off task.tabsFree) or only those placed (\"hand\", task.tabsAt); task.tabsAt and task.tabsFree take { x, y } too, mm on the stock: see step_settings. A pocket's task.rest true has it clear only what the stock still holds over its shapes when the list gets to it, not what the steps above took, also on a pocket down to the part (task.fromModel.toModel), which then clears at each level only what the stock still holds there; no other type takes it.",
     inputSchema: object(
       {
         type: { type: "string", enum: STEP_TYPES },
@@ -3268,7 +3287,13 @@ export const COMMANDS: Command[] = [
           step.regionIds,
           state.tools,
         );
+      if (task.type === "thread") task.toolId = only("thread_mill");
       step = await withoutOwnDepths(applyStepInput(step, input, state, true), input, state);
+      // Where the agent named no thread mill, the one sold for its thread, else the only one.
+      if (step.task.type === "thread" && input.task?.toolId === undefined) {
+        const sold = threadMillFor(state.tools, step.task.diameter, step.task.pitch);
+        if (sold) step = { ...step, task: { ...step.task, toolId: sold.id } };
+      }
       // Without a depth of the agent's, a facing goes down to the part in its area, as one made on the page does.
       if (input.forInlay === undefined && input.task?.depth === undefined) step = withDepthToPart(step, project.design, project.base.thickness);
       const added = step;

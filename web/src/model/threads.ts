@@ -95,7 +95,7 @@ export function threadAsk(task: ThreadOp, tool: Tool | undefined, row: { passes?
     hole: task.hole,
     passes: passesOf(task, row),
     spring: task.spring,
-    cutter: tool
+    cutter: tool && tool.kind === "thread_mill"
       ? {
           diameter: tool.diameter,
           ...(tool.tipFlat !== undefined ? { tipFlat: tool.tipFlat } : {}),
@@ -174,6 +174,7 @@ export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number
   const num = (v: number) => thousandths(v);
   if (tool.teethRows !== undefined && tool.teethRows > 1) out.push(`"${tool.name}" has ${tool.teethRows} rows of teeth: a thread mill with more than one is not cut with yet. Choose one with a single row.`);
   if (tool.tipAngle !== undefined && Math.abs(tool.tipAngle - 60) > 0.5) out.push(`The teeth of "${tool.name}" are ${num(tool.tipAngle)}°, and a thread here has a 60° profile.`);
+  if (tool.kind !== "thread_mill") return [`"${tool.name}" is not a thread mill: choose a thread mill.`];
   const cutter = numbers?.cutter;
   if (cutter && "error" in cutter) {
     out.push(
