@@ -22,7 +22,7 @@ claude mcp add --scope user inlay-cam -- npx -y github:grappeq/inlay-cam
 
 `--scope user` has it in every project; leave it out for this one only. `npx` fetches the
 server from GitHub the first time, which takes a moment. To stay on one version, name a
-commit: `github:grappeq/inlay-cam#<commit>`, with the commit's hash from GitHub.
+commit: `github:grappeq/inlay-cam#<commit>`, with the commit's full hash from GitHub.
 
 Any other agent that starts MCP servers over stdio takes the same command: `npx` with the
 arguments `-y` and `github:grappeq/inlay-cam`.
