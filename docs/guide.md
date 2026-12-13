@@ -1530,7 +1530,9 @@ run this file: the tool moves fast through material." Where the step has depths 
 top lies below the stock's top, and no Facing comes before it, the box says how far, and to
 add a Facing before the operation (one that goes down as far as the part's top) or, where no
 part is taller, to make the stock as thick as the part; it says "if nothing cuts that material
-first", since it does not know.
+first", since it does not know. A bit that comes down fast beside a wall the file has cut already
+and touches it by no more than 0.02 mm is not told of: no wall is known closer than that.
+Material under the bit is told of however thin.
 
 What it does not see: where a wall stands (a pocket cut a tenth too wide is not seen, as
 only its floor and what is beside its walls are compared); the part's undersides, which

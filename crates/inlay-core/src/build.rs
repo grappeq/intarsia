@@ -29218,6 +29218,57 @@ pub(crate) mod tests {
             }
         }
 
+        /// However a part is turned, a pocket down to it is told of no rapid
+        /// move through the stock, in rows or in rings. Its levels' areas lie
+        /// up to a hundredth apart along one wall, and the file and the
+        /// simulation's arcs round off as much: where the bit comes down
+        /// beside the wall of the level above it touches it by that, and not
+        /// more. The first places are ones where that was said; the rest go
+        /// round in steps of 15 degrees. If this fails, files that are right
+        /// are said not to be run.
+        #[test]
+        fn a_pocket_down_to_a_turned_part_is_told_of_no_rapid_through_the_stock() {
+            use crate::model::fixtures::{rebate, slot_under_a_shelf};
+            let (slot, rebate) = (slot_under_a_shelf(true), rebate());
+            let (rings, rows) = (Pattern::Offset, Pattern::Raster);
+            let mut cases = vec![
+                ("slot", &slot, 45.0, [28.0, 24.0], rows),
+                ("slot", &slot, 60.0, [37.0, 33.0], rows),
+                ("slot", &slot, 150.0, [46.0, 24.0], rows),
+                ("slot", &slot, 330.0, [37.0, 33.0], rows),
+            ];
+            for step in 0..24 {
+                for (name, part) in [("slot", &slot), ("rebate", &rebate)] {
+                    for at in [[28.0, 24.0], [35.411, 31.216]] {
+                        for pattern in [rows, rings] {
+                            cases.push((name, part, 15.0 * step as f64, at, pattern));
+                        }
+                    }
+                }
+            }
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let said = std::sync::Mutex::new(Vec::new());
+            std::thread::scope(|scope| {
+                for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+                    scope.spawn(|| {
+                        while let Some(&(name, part, turn, place, pattern)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            let (mut p, at) = down_placed(part, placing(turn, place), 12.0, &["t-six"], to(0.0));
+                            let design = p.design.as_mut().unwrap();
+                            (design.width, design.height) = (110.0, 110.0);
+                            if let Task::Pocket { pattern: its, .. } = &mut p.steps[0].task {
+                                *its = pattern;
+                            }
+                            let problems = preview_given(&p, "p", Part::Pocket, &at).unwrap().problems;
+                            if !problems.is_empty() {
+                                said.lock().unwrap().push(format!("{name} turned {turn} at {place:?}, {pattern:?}: {problems:?}"));
+                            }
+                        }
+                    });
+                }
+            });
+            assert_eq!(said.into_inner().unwrap(), [""; 0]);
+        }
+
         /// A pocket started below the surface is clean alone, where the
         /// material above its start is taken as gone, and in the list with
         /// nothing cut above it the simulation says it runs into material.
