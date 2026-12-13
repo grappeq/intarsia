@@ -2120,9 +2120,9 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 | The stock's size | `project.rs` `Design`, `placed_size` | The drawing's page. There is no stock without a drawing. |
 | Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
 | The stock an operation starts from | `build.rs` `build_with` and its `standing`; `timeline.rs` `top_in` | An operation is not given the stock, and its file is made from the step alone. One facing is given one number, the highest wood in a rectangle, and for that the steps before it are simulated ahead. |
-| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V and corner-rounding. A ball end mill is simulated as a cylinder; `round` is a cove, not a ball. A move is tried against every cell in the box round it. |
-| A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Kept and written for other programs, cut with by nothing. Its `tipAngle` cannot be taken for a taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". So a tapered ball needs a kind or a field of its own. |
-| Feeds for a ball | `feeds.rs` | A flat end mill of the full width, with depth held to half the width. |
+| A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V, corner-rounding, and since stage 6 a ball end mill as it is: a ball (`ball`, its radius) as wide as the tool. `round` is still a cove, not a ball. The lowest point over a cell is worked out outright, with no search, and held against a brute-force sweep to 0.002 mm. A move is tried against every cell in the box round it. |
+| A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Cut with since stage 6, by a contour only (a groove: `build.rs` `groove_kind`; every other operation refuses it in `ball_refused`). Its `tipAngle` is still no taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". The tool library file stays at version 3: a ball end mill was always a kind it could hold. |
+| Feeds for a ball | `feeds.rs` `Ball`, `SCALLOP_HEIGHT`; `tools.rs` `cutting_width_at`, `scallop_height`, `stepover_for_scallop` | Judged and suggested from the width the bit cuts at its depth, not its diameter; the feed per tooth raised at most twofold for the chip the curve thins; the stepover from a ridge of 0.01 mm. |
 | Adaptive rows | `build.rs`, the tool check of `Context` | A row for adaptive clearing is refused: "This app has no such toolpath". |
 | The grid | `sim/mod.rs` `HeightMap::cell_for` | About 2 million cells, none finer than 0.05 mm: 0.13 mm on a 200 by 150 mm board, 0.18 mm on 300 by 200. A height is taken at each cell's centre. |
 | A map of differences | `analysis.rs` `Fit`, `FitView.tsx` | The fit check compares two height maps and draws the gap in colours. |
@@ -2499,13 +2499,15 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 
 ### 6. Ball and tapered-ball tools
 
-- [ ] A ball in `ToolProfile`, checked against a brute-force sweep
+The owner put the tapered ball off on 2026-12-13: stage 6 is built for the ball end mill alone.
+
+- [x] A ball in `ToolProfile`, checked against a brute-force sweep
 - [ ] A tapered ball as a kind or a field of its own: the tool list's file version, its
-      imports and exports, the header of a file
-- [ ] A ball end mill may be chosen for an operation
-- [ ] Feeds from the width that cuts at a shallow depth
-- [ ] Stepover from the height of the scallop
-- [ ] Tests, agents, undo and docs, as under "In every stage"
+      imports and exports, the header of a file (put off by the owner on 2026-12-13, not built)
+- [x] A ball end mill may be chosen for an operation
+- [x] Feeds from the width that cuts at a shallow depth
+- [x] Stepover from the height of the scallop
+- [x] Tests, agents, undo and docs, as under "In every stage" (for the ball end mill)
 
 ### 7. Finishing to the model
 

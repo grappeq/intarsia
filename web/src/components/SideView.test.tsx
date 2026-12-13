@@ -10,7 +10,7 @@ import { groupsOf, membersOf } from "../model/groups";
 import { lineFor, cutMember } from "../model/sideView";
 import { withTie } from "../model/tie";
 import { keptSideView, sideViewOpen, type SideSource } from "../state/sideView";
-import { SideViewPicture, type SideViewPictureProps } from "./SideView";
+import { SideViewPicture, ballEdge, type SideViewPictureProps } from "./SideView";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const feature = (extra: Partial<Feature> = {}): Feature => ({ model: 1, key: "k", kind: "area", floor: 5, top: 28, ...extra });
@@ -198,5 +198,24 @@ describe("what the browser keeps of the side view", () => {
     expect(sideViewOpen(null)).toBe(true);
     expect(sideViewOpen(keptSideView(true))).toBe(true);
     expect(sideViewOpen(keptSideView(false))).toBe(false);
+  });
+
+  it("draws a ball end mill's cutting end with a round nose, and any other bit's with a flat one", () => {
+    const wood: StepWood = { shapes: { "1": { over: 0, reachFrom: 0 } }, levels: {}, after: [] };
+    const round = view(source({ bit: { diameter: 3, shank: 3.175, edge: 12, ball: true }, wood }));
+    expect(round).toMatch(/<path class="edge" d="[^"]*A/);
+    expect(round).not.toContain('<rect class="edge"');
+    const flat = view(source({ bit: { diameter: 3, shank: 3.175, edge: 12 }, wood }));
+    expect(flat).toContain('<rect class="edge"');
+  });
+
+  it("makes the ball's nose a half circle, or a cap of one where its edges are shorter than the ball is deep", () => {
+    // A ball 30 px wide, its edges 40 px high: straight sides down to the ball's middle and a half circle under.
+    expect(ballEdge(100, 30, 10, 50)).toBe("M85 10H115V35A15 15 0 0 1 85 35Z");
+    // Edges 15 px high on a 30 px ball: a half circle, nothing straight.
+    expect(ballEdge(100, 30, 10, 25)).toBe("M85 10H115V10A15 15 0 0 1 85 10Z");
+    // 6 px high: the cap, 2 * sqrt(15² - 9²) = 24 wide at its top.
+    expect(ballEdge(100, 30, 10, 16)).toBe("M88 10H112A15 15 0 0 1 88 10Z");
+    expect(ballEdge(100, 30, 10, 10)).not.toContain("NaN");
   });
 });

@@ -5,7 +5,7 @@
 // workbench (ruler.js, and the suggestion part of app.js), which the screen
 // follows; the model itself is in the core.
 
-import type { CuttingSettings, FeedEntry, FeedLevel, FeedLimits, FeedOptions, FeedSuggestion, Profile, Tool } from "../core/types";
+import type { CuttingSettings, FeedEntry, FeedLevel, FeedLimits, FeedOptions, FeedSuggestion, Profile, RowCheck, Tool } from "../core/types";
 
 export type Pick = FeedOptions;
 
@@ -55,10 +55,12 @@ export interface Cut {
   stepdown: number;
   flutes: number;
   diameter: number;
+  /** A ball end mill, which cuts as wide as its depth makes it: the model's limits are for its whole width, so the core's check of the row judges it instead (`ballFlags`). */
+  ball?: boolean;
 }
 
 export function rowCut(row: CuttingSettings, tool: Tool): Cut {
-  return { feed: row.feed, plunge: row.plunge, rpm: row.rpm, stepoverMm: row.stepover, stepdown: row.stepdown, flutes: tool.flutes ?? NaN, diameter: tool.diameter };
+  return { feed: row.feed, plunge: row.plunge, rpm: row.rpm, stepoverMm: row.stepover, stepdown: row.stepdown, flutes: tool.flutes ?? NaN, diameter: tool.diameter, ...(tool.kind === "ball_end" ? { ball: true } : {}) };
 }
 
 // ---- The ruler: where a cut sits among the stops ----
@@ -214,7 +216,8 @@ export function cutPlace(entry: FeedEntry | null, pick: Pick, cut: Cut, defaultI
 
 /** The row's chip-load and power flags, judged at its own default pick, not the one on show. */
 export function rowFlags(entry: FeedEntry | null, cut: Cut): Flag[] {
-  if (!entry || !entry.limits) return [];
+  // A ball is judged by the core's check of the row, at the width it cuts at the row's depth, not here at its whole diameter.
+  if (!entry || !entry.limits || cut.ball) return [];
   const def = parseCombo(entry.default);
   return cutFlags(
     entry.limits,
@@ -222,6 +225,19 @@ export function rowFlags(entry: FeedEntry | null, cut: Cut): Flag[] {
     stopsAt(entry, def).map((s) => s && { chip: s.chipLoad, stepoverPct: s.values?.stepoverPct }),
     def.adaptive,
   );
+}
+
+/**
+ * What the core's check of a ball end mill's row has against it, as the flags a row shows: the chip at its edge where it cuts as wide as
+ * its depth makes it, and the power. The check's sentences say which; a row with none has no flag.
+ */
+export function ballFlags(check: RowCheck | null): Flag[] {
+  const flags: Flag[] = [];
+  for (const sentence of check?.warnings ?? []) {
+    if (/chip of/.test(sentence)) flags.push(/under the/.test(sentence) ? { key: "chip-thin", word: "chip thin", sentence } : { key: "chip-thick", word: "chip thick", sentence });
+    else if (/\bW\b/.test(sentence)) flags.push({ key: "power-high", word: "power high", sentence });
+  }
+  return flags;
 }
 
 /** How far a row is off stops that are all the same cut: "8% over every stop". */

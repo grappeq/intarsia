@@ -126,11 +126,11 @@ before, but for its `formatVersion`.
 |---|---|---|
 | `id` | yes | Unique within the list. Steps refer to tools by it. Not shown to the user. |
 | `name` | yes | Not empty. |
-| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit) or `drill`: the kinds the app's operations cut with. Later: `ball_end` and `thread_mill`, which are kept in the list and written for other programs, and which no operation accepts. |
-| `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. Greater than 0. |
+| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit), `drill` or `ball_end`: the kinds the app's operations cut with. A contour cuts with a flat end mill, a ball end mill or a V-bit; no other operation takes a ball end mill (see the contour's `task` below). Later: `thread_mill`, which is kept in the list and written for other programs, and which no operation accepts. |
+| `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. A ball end mill is a ball as wide as this, and has no other measure of its shape. Greater than 0. |
 | `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Other kinds: kept for the Makera apps, which store a value here. |
 | `cornerRadius` | corner-rounding bit | Radius of the rounded edge the bit cuts. Greater than 0. `tipDiameter` plus twice this must not exceed `diameter`. |
-| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. On other kinds it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
+| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. On other kinds, a ball end mill's among them, it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
 | `fluteLength` | no | Length of the cutting edges along the axis: the deepest the tool can cut. Missing means unknown. |
 | `shoulderLength` | no, later | From the tip to where the body widens to the shank. At least `fluteLength`. Missing means it is the flute length. |
 | `shankDiameter` | yes | Greater than 0. |
@@ -956,13 +956,13 @@ cut before they came, and makes the same G-code.
 | `tabsBy` | With `tabs`: `"spacing"` or `"hand"`, as for a flat inlay. Default `"spacing"`; not written then. Since version 12. |
 | `tabsAt` | With `tabs` and `tabsBy` `"hand"`: tabs put where they are wanted, a list of `{ "shape", "ring", "at" }`, as for a flat inlay. The places are on the outer outline or a hole (`ring`) of a closed shape of the step. A drawn contour cuts its shapes as one area: an outline inside another of its shapes, or a hole another of them fills, is not cut, and a tab there is not left. Default none; not written when empty. |
 | `tabsFree` | With `tabs` and `tabsBy` `"spacing"`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "ring", "from", "to" }`, as for a flat inlay. Default none; not written when empty. |
-| `toolId` | A flat end mill or a V-bit, or `null` when not chosen yet. |
+| `toolId` | A flat end mill, a ball end mill or a V-bit, or `null` when not chosen yet. |
 | `fromModel` | The contour takes its heights from the model: see "A step tied to the model" below. May be missing. |
 
 With an open line among the regions the whole contour is cut on the line, whatever `side`
 says, the closed regions too. A line is cut from one end to the
 other and back, a pass deeper each way: an end mill goes down along the stretch it cuts
-next, at the ramp angle, and a V-bit straight down. They get no tabs and no finishing pass.
+next, at the ramp angle, and a V-bit or a ball end mill straight down. They get no tabs and no finishing pass.
 
 With a V-bit the contour engraves a line. Half its width at `startDepth` is the tip's radius
 plus (`depth` - `startDepth`) × tan(half the bit's angle), and that stands in for the tool's
@@ -970,6 +970,16 @@ radius under `side`: `outside` and `inside` put the edge of the line on the outl
 goes straight down and round in passes of its row's stepdown, without a ramp or a finishing
 pass. A file is then made only with a `depth`, without `tabs`, and with `depth` -
 `startDepth` no more than the height of the bit's cone or its `fluteLength`.
+
+A ball end mill engraves a round-bottomed groove in the same way, and is cut as a V-bit is:
+straight down and round in passes of its row's stepdown, without a ramp, a finishing pass or
+tabs, and a file is made only with a `depth`. The line is as wide as the ball makes it at
+the depth of the cut (`depth` - `startDepth`): on a ball of radius R, 2 × sqrt(d × (2R - d))
+at depth d, and its whole width from a depth of R down, as its straight flutes cut. That
+width stands in for the tool's under `side`, as a V-bit's does. A ball end mill is held to
+its `fluteLength` as an end mill is, lap by lap against the wood that stands beside its
+groove. No other step takes one: a pocket, a facing, a chamfer, a drilling, an inlay and the
+cutting out of a plug refuse it in a sentence that says why.
 
 `task` for a chamfer: the top edge along the outlines of the regions, bevelled with a
 V-bit or rounded over with a corner-rounding bit.
@@ -997,6 +1007,12 @@ is then a quarter circle of that radius, ending level with the surface.
 In the G-code's header a corner-rounding bit is written as Fusion writes one: type
 `radius mill`, with `CR=` its corner radius and `TD=` its tip diameter. Whether the
 Carvera controller draws that type has not been checked.
+
+A ball end mill is written in the header as a `ball end mill` with `CR=` its radius, as
+before; its stored `tipAngle` is not written.
+
+In the simulation a ball end mill is a ball as wide as the tool. What the simulation leaves
+is held against a brute-force sweep of the same shape to 0.002 mm.
 
 When a G-code file is read back (to check it or to simulate it), numbers are read as the post writes them: an optional minus, digits, and digits after a point if any, so no exponent (`1E1`), no plus sign, no bare point (`.5`, `5.`), and no `NaN` or `inf`; a word with such a number is refused.
 

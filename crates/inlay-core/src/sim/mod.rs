@@ -319,13 +319,30 @@ impl AboveFlutes {
 /// mm of radius) out to `radius`. A corner-rounding bit has `round` instead
 /// of a slope: beyond the tip its underside rises along a quarter circle of
 /// that radius, steep at the tip and level at the top, and is flat from there.
+///
+/// A ball end mill has `ball`, the radius of the ball at its tip: its
+/// underside is that ball out to its `radius`, which is its `ball` and its
+/// `tip_radius` too, with no slope. A reader that does not know `ball` sees
+/// it as the cylinder it was simulated as before.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolProfile {
     pub radius: f64,
+    /// The radius of the flat tip: the underside is level out to it. For a
+    /// ball end mill it is the tool's radius, as for a flat end mill; the
+    /// height of a ball's underside does not read it (`ball` does), only the
+    /// sweep's list of radii at which the underside changes.
     pub tip_radius: f64,
     pub slope: f64,
     pub round: f64,
+    /// The radius of the ball at the tip; 0, and not written, for a tool
+    /// that has none.
+    #[serde(default, skip_serializing_if = "no_ball")]
+    pub ball: f64,
+}
+
+fn no_ball(ball: &f64) -> bool {
+    *ball == 0.0
 }
 
 impl ToolProfile {
@@ -335,6 +352,7 @@ impl ToolProfile {
             tip_radius: diameter / 2.0,
             slope: 0.0,
             round: 0.0,
+            ball: 0.0,
         }
     }
 
@@ -345,6 +363,7 @@ impl ToolProfile {
             tip_radius: tip_diameter / 2.0,
             slope: 0.0,
             round: corner,
+            ball: 0.0,
         }
     }
 
@@ -356,16 +375,27 @@ impl ToolProfile {
             tip_radius: tip_diameter / 2.0,
             slope: 1.0 / half.tan(),
             round: 0.0,
+            ball: 0.0,
+        }
+    }
+
+    /// A ball end mill: a ball as wide as the tool.
+    pub fn ball(diameter: f64) -> Self {
+        Self {
+            radius: diameter / 2.0,
+            tip_radius: diameter / 2.0,
+            slope: 0.0,
+            round: 0.0,
+            ball: diameter / 2.0,
         }
     }
 
     pub fn of(tool: &Tool) -> Self {
         match tool.kind {
-            // No operation cuts with a ball end mill or a thread mill, so
-            // their tips are not modelled: each is its cylinder.
-            ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::ThreadMill => {
-                Self::flat(tool.diameter)
-            }
+            // No operation cuts with a thread mill, so its teeth are not
+            // modelled: it is its cylinder.
+            ToolKind::FlatEnd | ToolKind::ThreadMill => Self::flat(tool.diameter),
+            ToolKind::BallEnd => Self::ball(tool.diameter),
             // A drill's point is a cone as wide as the drill.
             ToolKind::Drill => {
                 Self::v_bit(tool.diameter, 0.0, tool.tip_angle.unwrap_or(118.0))
@@ -387,6 +417,9 @@ impl ToolProfile {
     /// outside the tool.
     pub fn height(&self, r: f64) -> Option<f64> {
         (r <= self.radius + 1e-9).then(|| {
+            if self.ball > 0.0 {
+                return self.ball_height(r);
+            }
             let beyond = (r - self.tip_radius).max(0.0);
             if self.round > 0.0 {
                 // The quarter circle's centre is level with the tip, one radius out.
@@ -398,6 +431,45 @@ impl ToolProfile {
         })
     }
 
+    /// The underside of a ball at `r` from the axis: `R − sqrt(R² − r²)`,
+    /// worked out as `r² / (R + sqrt(R² − r²))`, which loses nothing to
+    /// cancellation near the axis.
+    fn ball_height(&self, r: f64) -> f64 {
+        let r = r.clamp(0.0, self.ball);
+        r * r / (self.ball + (self.ball * self.ball - r * r).max(0.0).sqrt())
+    }
+
+    /// How far out from the axis the underside reaches at `depth` above the
+    /// tip: the largest radius at which it is no higher than that, never
+    /// more than `radius`. 0 below the tip. The inverse of [`Self::height`]
+    /// where that rises; where the underside is level (a flat tip, the top of
+    /// a rounding) the outer end of the level part.
+    pub fn radius_at(&self, depth: f64) -> f64 {
+        if !(depth >= 0.0) {
+            return 0.0;
+        }
+        let out = if self.ball > 0.0 {
+            if depth < self.ball {
+                // r² = 2 R d − d², from R − sqrt(R² − r²) = d.
+                (depth * (2.0 * self.ball - depth)).max(0.0).sqrt()
+            } else {
+                self.radius
+            }
+        } else if self.round > 0.0 {
+            if depth >= self.round {
+                self.radius
+            } else {
+                let short = (self.round * self.round - depth * depth).max(0.0).sqrt();
+                self.tip_radius + self.round - short
+            }
+        } else if self.slope > 0.0 {
+            self.tip_radius + depth / self.slope
+        } else {
+            self.radius
+        };
+        out.min(self.radius)
+    }
+
     /// Lowest height the tool's underside reaches over one point during a
     /// move, where the point's squared distance to the tool axis is
     /// `a t² + b t + c` and the tip height is `z0 + dz t`, for t in 0..=1.
@@ -407,6 +479,12 @@ impl ToolProfile {
     /// where the tool covers it, so the minimum is at an end of the move,
     /// where the tool's edge or tip flat crosses the point, or where the cone
     /// part's slope cancels the move's descent. Those are all tried.
+    ///
+    /// A ball is exact the same way. Its underside `R − sqrt(R² − r²)` is
+    /// convex and rising in r, and r is convex in t, so the height over the
+    /// point is convex in t. Inside the ball the height's derivative in t
+    /// vanishes where `(2a t + b)² = 4 dz² (R² − q)`, a quadratic in t solved
+    /// outright. So the lowest point is among the candidates, with no search.
     fn lowest_over(&self, a: f64, b: f64, c: f64, z0: f64, dz: f64) -> Option<f64> {
         let mut candidates = [f64::NAN; 32];
         candidates[0] = 0.0;
@@ -454,6 +532,23 @@ impl ToolProfile {
                                     add(t);
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if self.ball > 0.0 && dz != 0.0 {
+                // d/dt [dz t + R − sqrt(R² − q)] = 0: (2a t + b)² = 4 dz² (R² − q),
+                // that is a t² + b t + (b² + 4 dz² (c − R²)) / (4 (a + dz²)) = 0.
+                let (r2, s2) = (self.ball * self.ball, dz * dz);
+                let k = (b * b + 4.0 * s2 * (c - r2)) / (4.0 * (a + s2));
+                let disc = b * b - 4.0 * a * k;
+                if disc >= 0.0 {
+                    let root = disc.sqrt();
+                    for t in [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)] {
+                        // Squaring added a false root: keep the one where the
+                        // distance changes against the descent.
+                        if (2.0 * a * t + b) * dz <= 0.0 {
+                            add(t);
                         }
                     }
                 }
@@ -743,7 +838,8 @@ fn run_segments(
                 // above the flutes would take. Allowing for a cell's width,
                 // over which its flank rises at its slope.
                 //
-                // A straight tool likewise: it may go deeper than its edges
+                // A straight tool likewise, a ball end mill among them, whose
+                // side is straight above its ball: it may go deeper than its edges
                 // are long where the material round it is gone down to them,
                 // as in a pocket cleared before. Buried past them along a
                 // wall, it rubs. No deeper than they are long, it never does.
@@ -2210,5 +2306,234 @@ mod tests {
                 "at {degrees} degrees material is cut {too_deep:.4} mm deeper than the bit reaches"
             );
         }
+    }
+
+    // ---- Balls ----
+
+    /// A ball end mill as the brute-force sweeps below see it, from its
+    /// geometry alone and not from `ToolProfile`: a ball of radius `radius`
+    /// whose centre is `radius` above the tip.
+    #[derive(Clone, Copy, Debug)]
+    struct Nose {
+        radius: f64,
+    }
+
+    impl Nose {
+        fn ball(diameter: f64) -> Self {
+            Nose { radius: diameter / 2.0 }
+        }
+
+        fn profile(&self) -> ToolProfile {
+            ToolProfile::ball(2.0 * self.radius)
+        }
+
+        /// The underside at `r` from the axis.
+        fn underside(&self, r: f64) -> Option<f64> {
+            if r > self.radius + 1e-9 {
+                return None;
+            }
+            Some(self.radius - (self.radius * self.radius - r * r).max(0.0).sqrt())
+        }
+
+        /// The lowest the underside comes over (`x`, `y`) on the move, by
+        /// trying `steps` + 1 evenly spaced positions over the stretch of
+        /// the move where the bit covers the point, its ends included.
+        fn brute(&self, from: P3, to: P3, x: f64, y: f64, steps: usize) -> Option<f64> {
+            let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+            let (ex, ey) = (from[0] - x, from[1] - y);
+            let (a, b, c) = (dx * dx + dy * dy, 2.0 * (ex * dx + ey * dy), ex * ex + ey * ey);
+            let (lo, hi) = if a == 0.0 {
+                (0.0, 1.0)
+            } else {
+                let disc = b * b - 4.0 * a * (c - self.radius * self.radius);
+                if disc < 0.0 {
+                    return None;
+                }
+                let root = disc.sqrt();
+                (((-b - root) / (2.0 * a)).max(0.0), ((-b + root) / (2.0 * a)).min(1.0))
+            };
+            if lo > hi {
+                return None;
+            }
+            (0..=steps)
+                .filter_map(|k| {
+                    let t = lo + (hi - lo) * k as f64 / steps as f64;
+                    let r = (ex + dx * t).hypot(ey + dy * t);
+                    self.underside(r).map(|h| from[2] + dz * t + h)
+                })
+                .reduce(f64::min)
+        }
+    }
+
+    fn noses() -> Vec<Nose> {
+        vec![Nose::ball(6.0), Nose::ball(1.0), Nose::ball(3.175)]
+    }
+
+    /// Level moves, moves that climb and dive at several slopes, a slanted
+    /// diagonal, plunges down and up, and a move almost straight down.
+    fn ball_moves() -> Vec<(P3, P3)> {
+        let mut moves = vec![
+            ([2.0, 5.0, -1.0], [12.0, 5.0, -1.0]),
+            ([3.0, 2.0, -0.5], [11.0, 9.0, -0.5]),
+            ([7.0, 5.0, 1.0], [7.0, 5.0, -2.0]),
+            ([7.0, 5.0, -2.0], [7.0, 5.0, 0.5]),
+            ([7.0, 5.0, 0.0], [7.01, 5.0, -2.0]),
+        ];
+        for degrees in [2.0f64, 10.0, 30.0, 60.0, 85.0] {
+            let rise = 10.0 * degrees.to_radians().tan();
+            moves.push(([2.0, 5.0, -0.5], [12.0, 5.0, -0.5 - rise]));
+            moves.push(([2.0, 5.0, -0.5 - rise], [12.0, 5.0, -0.5]));
+        }
+        moves.push(([3.0, 2.0, -0.2], [11.0, 9.0, -3.0]));
+        moves
+    }
+
+    /// The profile of a ball is its exact underside, worked out another way.
+    #[test]
+    fn a_balls_profile_is_its_exact_underside() {
+        for nose in noses() {
+            let profile = nose.profile();
+            for k in 0..=2000 {
+                let r = nose.radius * 1.01 * k as f64 / 2000.0;
+                match (profile.height(r), nose.underside(r)) {
+                    (Some(got), Some(want)) => {
+                        assert!((got - want).abs() < 1e-9, "{nose:?} at {r}: {got} and {want}")
+                    }
+                    (None, None) => {}
+                    other => panic!("{nose:?} at {r}: {other:?}"),
+                }
+            }
+            // The widths at a depth are where the underside reaches it.
+            for k in 0..=200 {
+                let depth = 1.2 * nose.radius * k as f64 / 200.0;
+                let r = profile.radius_at(depth);
+                assert!(r <= profile.radius);
+                if r < profile.radius - 1e-9 {
+                    assert!((nose.underside(r).unwrap() - depth).abs() < 1e-9, "{nose:?} at {depth}");
+                } else {
+                    assert!(nose.underside(profile.radius).unwrap() <= depth + 1e-9);
+                }
+            }
+        }
+    }
+
+    /// Over points at many distances from the path and beyond its ends, the
+    /// lowest the underside comes on a move is what a brute-force sweep of
+    /// the bit's exact underside finds, stepped finely along the move: never
+    /// above it, and below it by no more than a step's worth, 0.002 mm.
+    #[test]
+    fn a_balls_lowest_point_on_a_move_matches_a_brute_force_sweep() {
+        let mut worst: f64 = 0.0;
+        for nose in noses() {
+            let profile = nose.profile();
+            for (from, to) in ball_moves() {
+                let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+                let length = dx.hypot(dy);
+                // Along and across the move, in mm; a plunge has no along.
+                let (ux, uy) = if length > 0.0 { (dx / length, dy / length) } else { (1.0, 0.0) };
+                for i in 0..=24 {
+                    let along = -nose.radius - 0.3 + (length + 2.0 * nose.radius + 0.6) * i as f64 / 24.0;
+                    for j in 0..=30 {
+                        let across = nose.radius * 1.04 * (j as f64 / 15.0 - 1.0);
+                        let (x, y) = (from[0] + ux * along - uy * across, from[1] + uy * along + ux * across);
+                        let (ex, ey) = (from[0] - x, from[1] - y);
+                        let (a, b, c) = (dx * dx + dy * dy, 2.0 * (ex * dx + ey * dy), ex * ex + ey * ey);
+                        let exact = profile.lowest_over(a, b, c, from[2], to[2] - from[2]);
+                        let brute = nose.brute(from, to, x, y, 4000);
+                        match (exact, brute) {
+                            (Some(exact), Some(brute)) => {
+                                assert!(
+                                    exact <= brute + 1e-9 && brute - exact < 0.002,
+                                    "{nose:?}, {from:?} to {to:?}, at ({x}, {y}): exact {exact}, brute force {brute}"
+                                );
+                                worst = worst.max(brute - exact);
+                            }
+                            (None, None) => {}
+                            // At the very rim one may see the point and the other not.
+                            (exact, brute) => {
+                                let r = |t: f64| (ex + dx * t).hypot(ey + dy * t);
+                                let nearest = (0..=1000).map(|k| r(k as f64 / 1000.0)).fold(f64::INFINITY, f64::min);
+                                assert!(
+                                    (nearest - nose.radius).abs() < 1e-3,
+                                    "{nose:?}, {from:?} to {to:?}, at ({x}, {y}): {exact:?} and {brute:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worst < 0.002, "{worst}");
+    }
+
+    /// A height map cut with a ball is, cell by cell, what
+    /// a brute-force sweep of the bit's exact underside leaves, and cells it
+    /// cannot reach keep their height.
+    #[test]
+    fn a_balls_cut_in_a_height_map_matches_a_brute_force_sweep() {
+        for nose in [Nose::ball(4.0), Nose::ball(1.0)] {
+            let profile = nose.profile();
+            for (from, to) in [
+                ([3.0, 5.0, -1.5], [13.0, 5.0, -1.5]),
+                ([3.0, 5.0, -0.2], [13.0, 7.0, -0.2 - 10.0 * 20f64.to_radians().tan()]),
+                ([13.0, 3.0, -4.0], [4.0, 8.0, -0.3]),
+                ([8.0, 5.0, 2.0], [8.0, 5.0, -2.5]),
+            ] {
+                let mut map = HeightMap::new(16.0, 10.0, 0.1);
+                map.cut(&profile, from, to);
+                let (mut too_high, mut too_deep) = (0.0f64, 0.0f64);
+                for iy in 0..map.ny {
+                    for ix in 0..map.nx {
+                        let [x, y] = map.centre(ix, iy);
+                        let want = nose.brute(from, to, x, y, 3000).map_or(0.0, |z| z.min(0.0));
+                        let found = map.at(ix, iy) as f64;
+                        too_high = too_high.max(found - want);
+                        too_deep = too_deep.max(want - found);
+                    }
+                }
+                assert!(too_high < 0.002, "{nose:?} {from:?} to {to:?}: left {too_high} mm high");
+                assert!(too_deep < 1e-5, "{nose:?} {from:?} to {to:?}: cut {too_deep} mm too deep");
+            }
+        }
+    }
+
+    /// Through the G-code: a ball end mill's groove is round, as wide at the
+    /// surface as its ball is there, where it was simulated as a flat end
+    /// mill as wide as itself; deeper than its ball, as wide as itself.
+    #[test]
+    fn a_ball_cuts_its_own_groove_from_a_file() {
+        let ball = Tool { id: "b".into(), ..Tool::new("Ball 6", ToolKind::BallEnd, 6.0) };
+        let tools = HashMap::from([(1, ball.clone()), (2, ball.clone())]);
+        let text = "G90 G94\nG21\nM6 T1\nS12000 M3\nG54\nG0 X5.000 Y5.000\nG0 Z5.000\nG1 Z-1.000 F300\nG1 X35.000 F600\nG0 Z5.000\nM5\nM6 T2\nS12000 M3\nG0 X5.000 Y15.000\nG0 Z5.000\nG1 Z-3.000 F300\nG1 X35.000 F600\nG0 Z5.000\nM5\nG28\nM30\n";
+        let sim = simulate(&interpret(text).unwrap(), &tools, 40.0, 20.0, 10.0, 0.05);
+        assert!(sim.problems.is_empty(), "{:?}", sim.problems);
+        let ix = (20.0 / 0.05) as usize;
+        for (tool, y0, depth) in [(&ball, 5.0, 1.0), (&ball, 15.0, 3.0)] {
+            for iy in 0..sim.map.ny {
+                let [_, y] = sim.map.centre(ix, iy);
+                let d = (y - y0).abs();
+                if d > 4.5 {
+                    continue;
+                }
+                let want = tool.underside_height(d).map_or(0.0, |h| (h - depth).min(0.0));
+                close(sim.map.at(ix, iy), want, 1e-5);
+            }
+            // The groove's width at the surface is the width the bit cuts at that depth.
+            let half = tool.cutting_width_at(depth) / 2.0;
+            assert!(sim.map.sample(20.0, y0 + half - 0.06).unwrap() < 0.0);
+            assert_eq!(sim.map.sample(20.0, y0 + half + 0.06).unwrap(), 0.0);
+        }
+        // 1 mm into a 6 mm ball: 2 sqrt(1 · 5) wide, not 6.
+        assert!((ball.cutting_width_at(1.0) - 2.0 * 5f64.sqrt()).abs() < 1e-12);
+    }
+
+    /// A profile is read by the page: a tool with no ball is written as it
+    /// always was, one with a ball says so.
+    #[test]
+    fn a_profile_names_its_ball_only_when_it_has_one() {
+        let json = |p: &ToolProfile| serde_json::to_string(p).unwrap();
+        assert_eq!(json(&ToolProfile::flat(3.0)), r#"{"radius":1.5,"tipRadius":1.5,"slope":0.0,"round":0.0}"#);
+        assert_eq!(json(&ToolProfile::v_bit(6.0, 0.0, 90.0)).contains("ball"), false);
+        assert_eq!(json(&ToolProfile::ball(3.0)), r#"{"radius":1.5,"tipRadius":1.5,"slope":0.0,"round":0.0,"ball":1.5}"#);
     }
 }

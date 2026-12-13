@@ -96,6 +96,15 @@ describe("pathReach and edgeMarks", () => {
     expect([marks[0].a, marks[0].b]).toEqual([[0, 30, 0], [18, 30, 0]]);
   });
 
+  it("knows how wide a ball end mill is at a depth", () => {
+    // A Ø3 ball: 0.5 mm deep it cuts sqrt(0.5 × 2.5) from its axis, not its whole radius.
+    const ball = { radius: 1.5, tipRadius: 1.5, slope: 0, round: 0, ball: 1.5 };
+    expect(radiusAt(ball, 0)).toBe(0);
+    expect(radiusAt(ball, 0.5)).toBeCloseTo(Math.sqrt(1.25), 9);
+    expect(radiusAt(ball, 1.5)).toBeCloseTo(1.5, 9);
+    expect(radiusAt(ball, 4)).toBe(1.5);
+  });
+
   it("knows how wide each kind of tool is at a depth", () => {
     const vee = { radius: 3, tipRadius: 0.1, slope: 1, round: 0 };
     expect(radiusAt(vee, 0)).toBeCloseTo(0.1);

@@ -16,3 +16,8 @@ export function nameNeeds(kind: ToolKind): string {
     kind === "ball_end" ? "" : kind === "thread_mill" ? " (the thread, the pitch and the flute length)" : kind === "v_bit" ? " (the angle, or the tip under the rounding)" : kind === "corner_round" ? " (the tip under the rounding too)" : " (the flute length too)";
   return `No suggested name yet. One needs the sizes${beside}.`;
 }
+
+/** Under a kind's name in the Add a tool menu: what a tool that is not cut with everywhere is for, or that it is only kept. */
+export function addHint(kind: ToolKind): string | undefined {
+  return kind === "ball_end" ? "For a contour's groove." : kind === "thread_mill" ? "Kept, not cut with here." : undefined;
+}

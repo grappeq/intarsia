@@ -35,10 +35,12 @@ export function woodWarning(start: number, woodTop: number | null | undefined): 
 
 /**
  * How long the cutting edges of `tool` are, mm, where a step of `type` is held to them from the wood beside its cut: a pocket's or a
- * contour's end mill. Null for a V-bit, whose reach hangs on its cone, for any other step, and where the length is not known.
+ * contour's end mill, a contour's ball end mill (a groove, held to its flutes). Null for a V-bit, whose reach hangs on its cone, for
+ * any other step, and where the length is not known.
  */
 export function edgeHeld(type: string, tool: Pick<Tool, "kind" | "fluteLength"> | undefined): number | null {
-  if ((type !== "pocket" && type !== "contour") || tool?.kind !== "flat_end") return null;
+  const held = tool?.kind === "flat_end" ? type === "pocket" || type === "contour" : tool?.kind === "ball_end" && type === "contour";
+  if (!held || !tool) return null;
   return tool.fluteLength && tool.fluteLength > 0 ? tool.fluteLength : null;
 }
 

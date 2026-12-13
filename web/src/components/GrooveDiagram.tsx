@@ -1,5 +1,5 @@
-// A section through the line a V-bit cuts along a contour, with the bit at
-// the bottom of it: drawn to scale, so that the line's width and its depth
+// A section through the line a V-bit or a ball end mill cuts along a contour,
+// with the bit at the bottom of it (a V in a V, a ball in a round bottom): drawn to scale, so that the line's width and its depth
 // show what they give each other. The width of the material beside it is a sketch.
 
 import { useId } from "react";
@@ -40,22 +40,29 @@ export function GrooveDiagram({
   const cut = depth - from;
   const tip = (bit.tipDiameter ?? 0) / 2;
   const half = grooveWidth(bit, cut) / 2;
+  const ball = bit.kind === "ball_end";
   const slope = cut > 0 ? (half - tip) / cut : 0;
   // Nothing to draw to scale for a bit without an angle, or a line without a depth.
-  if (!(depth > 0) || !(cut > 0) || !(slope > 0) || !Number.isFinite(half) || !(bit.diameter > 0)) return null;
+  if (!(depth > 0) || !(cut > 0) || !(ball ? half > 0 : slope > 0) || !Number.isFinite(half) || !(bit.diameter > 0)) return null;
   const floor = Math.max(Math.min(thickness, depth + Math.max(1, 0.3 * depth)), depth + 0.3);
   const s = Math.min(120 / floor, 70 / half);
   const X = (mm: number) => AXIS + mm * s;
   const Y = (mm: number) => SURFACE + mm * s;
   // High enough for the labels beside a line that is wide and shallow.
   const H = Math.max(Y(floor) + 8, Y(0) + 38);
-  const solid = `M${LEFT} ${Y(from)}H${X(-half)}L${X(-tip)} ${Y(depth)}H${X(tip)}L${X(half)} ${Y(from)}H${RIGHT}V${Y(floor)}H${LEFT}Z`;
-  // The bit: its cone up to where it is as wide as its shank end, then straight up.
+  // A ball's line is its round bottom, and straight walls above the ball's middle where the cut is deeper than its radius.
   const radius = bit.diameter / 2;
+  const [round, middle] = [radius * s, Y(depth - radius)];
+  const straight = ball && cut > radius;
+  const solid = ball
+    ? `M${LEFT} ${Y(from)}H${X(-half)}${straight ? `V${middle}` : ""}A${round} ${round} 0 0 0 ${X(half)} ${straight ? middle : Y(from)}${straight ? `V${Y(from)}` : ""}H${RIGHT}V${Y(floor)}H${LEFT}Z`
+    : `M${LEFT} ${Y(from)}H${X(-half)}L${X(-tip)} ${Y(depth)}H${X(tip)}L${X(half)} ${Y(from)}H${RIGHT}V${Y(floor)}H${LEFT}Z`;
+  // The bit: its cone up to where it is as wide as its shank end, then straight up; a ball's hemisphere and then straight up.
   const shoulder = depth - Math.max(radius - tip, 0) / slope;
   const top = (TOP - SURFACE) / s;
-  const body =
-    shoulder > top
+  const body = ball
+    ? `M${X(-radius)} ${middle}A${round} ${round} 0 0 0 ${X(radius)} ${middle}V${TOP}H${X(-radius)}Z`
+    : shoulder > top
       ? `M${X(-tip)} ${Y(depth)}L${X(-radius)} ${Y(shoulder)}V${TOP}H${X(radius)}V${Y(shoulder)}L${X(tip)} ${Y(depth)}Z`
       : `M${X(-tip)} ${Y(depth)}L${X(-tip - (depth - top) * slope)} ${TOP}H${X(tip + (depth - top) * slope)}L${X(tip)} ${Y(depth)}Z`;
   // Where the cutting edges end, in a line deeper than they reach.
@@ -71,7 +78,7 @@ export function GrooveDiagram({
 
   return (
     <figure className={`diagram${blocked ? " blocked" : ""}`}>
-      <svg viewBox={`0 0 320 ${H}`} role="img" aria-label="Section through the line, with the V-bit at the bottom of it">
+      <svg viewBox={`0 0 320 ${H}`} role="img" aria-label={`Section through the line, with the ${ball ? "ball end mill" : "V-bit"} at the bottom of it`}>
         <defs>
           <clipPath id={clip}>
             <rect x={LEFT} y={TOP} width={RIGHT - LEFT} height={H} />

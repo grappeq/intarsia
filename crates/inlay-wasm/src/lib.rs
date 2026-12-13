@@ -580,6 +580,35 @@ pub fn validate_tool(tool_json: &str) -> Result<Option<String>, JsError> {
     Ok(tool.validate().err())
 }
 
+fn tool_of(tool_json: &str) -> Result<Tool, String> {
+    serde_json::from_str(tool_json).map_err(|e| format!("Internal error: bad tool data ({e})"))
+}
+
+/// The height of the ridges that passes `stepover` mm apart leave on a flat
+/// floor, mm, for a ball end mill. Nothing for any other kind, for a
+/// stepover below 0, and for one wider than the tool, whose passes do not
+/// meet.
+#[wasm_bindgen(js_name = scallopHeight)]
+pub fn scallop_height(tool_json: &str, stepover: f64) -> Result<Option<f64>, JsError> {
+    scallop_height_of(tool_json, stepover).map_err(|e| JsError::new(&e))
+}
+
+fn scallop_height_of(tool_json: &str, stepover: f64) -> Result<Option<f64>, String> {
+    Ok(tool_of(tool_json)?.scallop_height(stepover))
+}
+
+/// The stepover, mm, whose ridges on a flat floor are `height` mm high, for
+/// a ball end mill: at most the tool's diameter. Nothing for any other kind,
+/// and for a height below 0.
+#[wasm_bindgen(js_name = stepoverForScallop)]
+pub fn stepover_for_scallop(tool_json: &str, height: f64) -> Result<Option<f64>, JsError> {
+    stepover_for_scallop_of(tool_json, height).map_err(|e| JsError::new(&e))
+}
+
+fn stepover_for_scallop_of(tool_json: &str, height: f64) -> Result<Option<f64>, String> {
+    Ok(tool_of(tool_json)?.stepover_for_scallop(height))
+}
+
 /// The result of building one part's file and simulating it.
 #[wasm_bindgen]
 pub struct PocketPreview {
@@ -1397,6 +1426,25 @@ mod tests {
                 assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4), "{placed}");
             }
         }
+    }
+
+    /// A ball's scallop and the stepover for one reach the
+    /// page as the core has them, from a tool as the page sends it.
+    #[test]
+    fn a_balls_scallop_reaches_the_page_as_the_core_has_it() {
+        use inlay_core::tools::{Tool, ToolKind};
+        let ball = to_json(&Tool::new("Ø3 Ball", ToolKind::BallEnd, 3.0));
+        let flat = to_json(&Tool::new("Ø3", ToolKind::FlatEnd, 3.0));
+
+        let s = stepover_for_scallop_of(&ball, 0.01).unwrap().unwrap();
+        assert!((s - 2.0 * (0.01f64 * 2.99).sqrt()).abs() < 1e-12);
+        assert!((scallop_height_of(&ball, s).unwrap().unwrap() - 0.01).abs() < 1e-12);
+        // Nothing where there is no ridge to speak of.
+        assert_eq!(scallop_height_of(&flat, 1.0), Ok(None));
+        assert_eq!(stepover_for_scallop_of(&flat, 0.01), Ok(None));
+        assert_eq!(scallop_height_of(&ball, 3.5), Ok(None));
+        assert_eq!(stepover_for_scallop_of(&ball, -1.0), Ok(None));
+        assert!(scallop_height_of("nope", 1.0).unwrap_err().contains("bad tool data"));
     }
 
     #[test]

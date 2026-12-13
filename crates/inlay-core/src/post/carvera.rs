@@ -508,6 +508,23 @@ M30
         assert_eq!(lint(&line), Vec::<String>::new());
     }
 
+    /// A ball end mill's line has its radius as `CR`, and no angle, whatever
+    /// angle the tool carries.
+    #[test]
+    fn a_ball_end_mills_line_is_laid_out_as_fusion_writes_it() {
+        use crate::tools::{Tool, ToolKind};
+        let ball = Tool {
+            flute_length: Some(12.0),
+            shank_diameter: 6.0,
+            // What the Makera apps store on an end mill: no measure of its shape.
+            tip_angle: Some(60.0),
+            ..Tool::new("Ball 6", ToolKind::BallEnd, 6.0)
+        };
+        let line = tool_comment(&ProgramTool { number: 3, tool: ball });
+        assert_eq!(line, "(T3  Ball 6  D=6 CR=3 SD=6 FL=12 - ball end mill)");
+        assert_eq!(lint(&line), Vec::<String>::new());
+    }
+
     #[test]
     fn comments_are_reduced_to_safe_ascii() {
         let mut p = sample();

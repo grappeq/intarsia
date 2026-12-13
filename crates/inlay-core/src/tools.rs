@@ -43,8 +43,11 @@ pub enum ToolKind {
     /// A corner-rounding (fillet) bit: its cutting edge is a quarter circle
     /// that rounds over the top edge it is run along.
     CornerRound,
-    /// Kept in the tool list and written for other CAM programs; no operation
-    /// of this app cuts with it.
+    /// A ball end mill: its tip is a half ball as wide as the tool, of radius
+    /// `diameter / 2`, and it has no other measure of its shape. Its
+    /// `tip_angle`, where it has one, is the value the Makera apps store on
+    /// every end mill (see `docs/formats.md`), and means nothing for its
+    /// shape.
     BallEnd,
     /// Drills holes, straight down.
     Drill,
@@ -53,11 +56,16 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-    /// Whether any operation of this app can cut with such a tool.
+    /// Whether any operation of this app can cut with such a tool. A ball
+    /// end mill is, for the contour takes it.
     pub fn is_used_by_operations(self) -> bool {
         matches!(
             self,
-            ToolKind::FlatEnd | ToolKind::VBit | ToolKind::CornerRound | ToolKind::Drill
+            ToolKind::FlatEnd
+                | ToolKind::VBit
+                | ToolKind::CornerRound
+                | ToolKind::Drill
+                | ToolKind::BallEnd
         )
     }
 }
@@ -573,6 +581,66 @@ impl Tool {
             row.modified = None;
         }
         tool
+    }
+
+    /// The radius of the ball at the tip: half the diameter of a ball end
+    /// mill. `None` for any other kind.
+    pub fn ball_radius(&self) -> Option<f64> {
+        (self.kind == ToolKind::BallEnd).then_some(self.diameter / 2.0)
+    }
+
+    /// The tool's shape as the simulation sees it. The helpers below all
+    /// read it, so that they and the simulation agree to the last digit.
+    pub fn profile(&self) -> crate::sim::ToolProfile {
+        crate::sim::ToolProfile::of(self)
+    }
+
+    /// How high the tool's underside is above its tip at `r` mm from its
+    /// axis, or `None` beyond half its diameter. On a ball of radius R it is
+    /// `R − sqrt(R² − r²)`.
+    pub fn underside_height(&self, r: f64) -> Option<f64> {
+        self.profile().height(r)
+    }
+
+    /// How wide the tool cuts with its tip `depth` below the surface: twice
+    /// the radius at which its underside reaches the surface, never more
+    /// than its diameter. On a ball of radius R, `2 · sqrt(d · (2R − d))`.
+    /// 0 when the tip is above the surface; a flat end mill cuts its whole
+    /// width at any depth.
+    pub fn cutting_width_at(&self, depth: f64) -> f64 {
+        2.0 * self.profile().radius_at(depth)
+    }
+
+    /// The height of the ridges that passes `stepover` mm apart leave on a
+    /// flat floor, for a ball end mill: the height of the underside halfway
+    /// between them, `underside_height(stepover / 2)`, on a ball of radius R
+    /// `R − sqrt(R² − (s/2)²)`.
+    ///
+    /// `None` for any other kind, for a stepover below 0 or not a number, and
+    /// for one wider than the tool: passes that far apart do not meet, and
+    /// what stands between them is as high as the cut is deep, which the
+    /// stepover alone does not tell. A stepover as wide as a ball end mill
+    /// leaves ridges as high as its radius.
+    pub fn scallop_height(&self, stepover: f64) -> Option<f64> {
+        if self.ball_radius().is_none() || !(stepover >= 0.0) {
+            return None;
+        }
+        self.underside_height(stepover / 2.0)
+    }
+
+    /// The stepover whose ridges on a flat floor are `height` mm high, for a
+    /// ball end mill: the inverse of [`Tool::scallop_height`], on a ball of
+    /// radius R `2 · sqrt(h · (2R − h))`. That is the width the tool cuts at
+    /// that depth, so a height the tool's whole width does not reach gives
+    /// the tool's diameter: no stepover wider than that is one whose passes
+    /// meet.
+    ///
+    /// `None` for any other kind, and for a height below 0 or not a number.
+    pub fn stepover_for_scallop(&self, height: f64) -> Option<f64> {
+        if self.ball_radius().is_none() || !(height >= 0.0) || !height.is_finite() {
+            return None;
+        }
+        Some(self.cutting_width_at(height))
     }
 
     /// Checks that the tool describes something that can exist and cut.
@@ -1603,11 +1671,22 @@ mod tests {
             ],
             "a drill is cut with, so what it lacks is listed too"
         );
-        tools.last_mut().unwrap().kind = ToolKind::BallEnd;
-        assert!(
-            needs_attention(&tools).iter().all(|a| a.tool_id != "t-drill"),
-            "a ball end mill is not cut with here, so what it lacks is not listed"
-        );
+        // A ball end mill is cut with too; a thread mill is not.
+        for (kind, listed) in [(ToolKind::BallEnd, true), (ToolKind::ThreadMill, false)] {
+            let mut tools = tools.clone();
+            tools.last_mut().unwrap().kind = kind;
+            let lacks: Vec<AttentionKind> = needs_attention(&tools)
+                .iter()
+                .filter(|a| a.tool_id == "t-drill")
+                .map(|a| a.kind)
+                .collect();
+            let want = if listed {
+                vec![AttentionKind::NoCutting, AttentionKind::FluteLength]
+            } else {
+                vec![]
+            };
+            assert_eq!(lacks, want, "{kind:?}");
+        }
         let provisional = &list[0];
         assert_eq!(provisional.material, Some(Material::new("aluminum")));
         assert_eq!(provisional.profile.as_deref(), Some("adaptive"));
@@ -1757,7 +1836,7 @@ mod tests {
     }
 
     #[test]
-    fn ball_end_mills_and_thread_mills_are_kept_but_not_cut_with() {
+    fn thread_mills_are_kept_but_not_cut_with_and_ball_end_mills_are_cut_with() {
         let ball = Tool::new("Ø1 Ball", ToolKind::BallEnd, 1.0);
         let mut drill = Tool::new("Ø2.7 Drill", ToolKind::Drill, 2.7);
         let mut thread = Tool::new("M3 Thread Mill", ToolKind::ThreadMill, 2.42);
@@ -1779,7 +1858,7 @@ mod tests {
             tool.id = format!("t{i}");
             assert_eq!(
                 tool.kind.is_used_by_operations(),
-                tool.kind == ToolKind::Drill
+                tool.kind != ToolKind::ThreadMill
             );
         }
         let text = tools_to_file_json(&tools);
@@ -1950,6 +2029,100 @@ mod tests {
             library_from_file_json(&newer),
             Err(FileError::NewerVersion { found: 4, supported: 3 })
         ));
+    }
+
+    /// A ball end mill's stored angle is no measure of its shape, and it
+    /// needs no tip: it is a ball as wide as itself.
+    #[test]
+    fn a_ball_end_mill_is_a_ball_whatever_angle_it_carries() {
+        let ball = Tool { tip_angle: Some(60.0), ..Tool::new("Ø6 Ball", ToolKind::BallEnd, 6.0) };
+        assert_eq!(ball.validate(), Ok(()));
+        assert_eq!(ball.profile(), crate::sim::ToolProfile::ball(6.0));
+    }
+
+    /// The geometry the feeds and the contour read: the ball's radius, the
+    /// underside, the width cut at a depth and its inverse, worked out here
+    /// from the ball and held to the helpers.
+    #[test]
+    fn a_balls_width_at_a_depth_and_its_inverse() {
+        let ball = Tool::new("Ø6 Ball", ToolKind::BallEnd, 6.0);
+        assert_eq!(ball.ball_radius(), Some(3.0));
+        assert_eq!(fixtures::v_bit().ball_radius(), None);
+        assert_eq!(fixtures::end_mill().ball_radius(), None);
+
+        // A ball: 2 sqrt(d (2R − d)), then its whole width.
+        for (depth, width) in [(0.0, 0.0), (0.5, 2.0 * 2.75f64.sqrt()), (1.0, 2.0 * 5f64.sqrt()), (3.0, 6.0), (4.0, 6.0)] {
+            assert!((ball.cutting_width_at(depth) - width).abs() < 1e-12, "{depth}");
+        }
+        assert_eq!(ball.cutting_width_at(-0.1), 0.0);
+
+        // The width cut at a depth is the width at which the underside reaches that depth.
+        for k in 1..=50 {
+            let width = ball.diameter * k as f64 / 50.0;
+            let depth = ball.underside_height(width / 2.0).unwrap();
+            assert!((ball.cutting_width_at(depth) - width).abs() < 1e-9, "{width}");
+        }
+        assert_eq!(ball.underside_height(ball.diameter * 0.51), None);
+        // Other kinds read the same way: a flat end mill cuts its width at
+        // once, a V-bit along its cone.
+        let mill = fixtures::end_mill();
+        assert_eq!(mill.cutting_width_at(0.0), 3.175);
+        let vee = fixtures::v_bit();
+        let along = 0.1 + 2.0 * 2.0 * 30f64.to_radians().tan();
+        assert!((vee.cutting_width_at(2.0) - along).abs() < 1e-12);
+    }
+
+    /// The ridges a stepover leaves, and the stepover a height of ridge
+    /// asks for, worked out here from the ball and held to the helpers: each
+    /// the other's inverse, and sensible at the edges.
+    #[test]
+    fn a_balls_scallop_and_the_stepover_that_leaves_it() {
+        let ball = Tool::new("Ø3 Ball", ToolKind::BallEnd, 3.0);
+        // On a ball of radius R: h = R − sqrt(R² − (s/2)²) and s = 2 sqrt(h (2R − h)).
+        let r: f64 = 1.5;
+        for s in [0.1, 0.3458, 1.0, 2.0, 3.0] {
+            let h = r - (r * r - (s / 2.0) * (s / 2.0)).sqrt();
+            assert!((ball.scallop_height(s).unwrap() - h).abs() < 1e-12, "{s}");
+            assert!((ball.stepover_for_scallop(h).unwrap() - s).abs() < 1e-9, "{s}");
+        }
+        // 0.01 mm ridges from a Ø3 ball: passes 0.3458 mm apart.
+        let s = ball.stepover_for_scallop(0.01).unwrap();
+        assert!((s - 2.0 * (0.01f64 * 2.99).sqrt()).abs() < 1e-12);
+        assert!((s - 0.345_832).abs() < 1e-6);
+
+        // Each the other's inverse, out to its whole width.
+        let tool = &ball;
+        for k in 0..=60 {
+            let s = tool.diameter * k as f64 / 60.0;
+            let h = tool.scallop_height(s).unwrap();
+            assert!((tool.stepover_for_scallop(h).unwrap() - s).abs() < 1e-9, "{} {s}", tool.name);
+        }
+        let top = tool.scallop_height(tool.diameter).unwrap();
+        for k in 0..=60 {
+            let h = top * k as f64 / 60.0;
+            let s = tool.stepover_for_scallop(h).unwrap();
+            assert!((tool.scallop_height(s).unwrap() - h).abs() < 1e-9, "{} {h}", tool.name);
+        }
+        // The edges: nothing between passes that meet at the tip; no
+        // ridge to speak of for passes that do not meet, or a stepover
+        // that is no number; and no stepover wider than the tool, however
+        // high the ridges may be.
+        assert_eq!(tool.scallop_height(0.0), Some(0.0));
+        assert_eq!(tool.stepover_for_scallop(0.0), Some(0.0));
+        assert_eq!(tool.scallop_height(tool.diameter * 1.001), None);
+        assert_eq!(tool.scallop_height(-0.1), None);
+        assert_eq!(tool.scallop_height(f64::NAN), None);
+        assert_eq!(tool.stepover_for_scallop(-0.01), None);
+        assert_eq!(tool.stepover_for_scallop(f64::NAN), None);
+        assert_eq!(tool.stepover_for_scallop(f64::INFINITY), None);
+        assert_eq!(tool.stepover_for_scallop(top * 2.0), Some(tool.diameter));
+        // A ball's passes its whole width apart leave ridges as high as its radius.
+        assert!((ball.scallop_height(3.0).unwrap() - 1.5).abs() < 1e-12);
+
+        // Other kinds leave no scallop the model knows of.
+        for tool in [fixtures::end_mill(), fixtures::v_bit()] {
+            assert_eq!((tool.scallop_height(1.0), tool.stepover_for_scallop(0.01)), (None, None));
+        }
     }
 
     /// A run's minutes are above 0 and at most a week's; its files are named;

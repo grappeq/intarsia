@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HELP } from "./help";
-import { nameNeeds, stepoverTopic } from "./toolSheetTexts";
+import { addHint, nameNeeds, stepoverTopic } from "./toolSheetTexts";
 // The sources of the Tools tab's components, read for the texts they show.
 import dialogs from "./LibraryDialogs.tsx?raw";
 import materials from "./MaterialsView.tsx?raw";
@@ -76,5 +76,13 @@ describe("the texts of the Tools tab", () => {
     expect(HELP.stockAndSource.text).toContain("Yours alone");
     expect(HELP.toolsYouOwn.text).toContain("A V-carve inlay needs a V-bit");
     expect(HELP.materialMakera.text).toContain("left out of the libraries");
+  });
+
+  it("say in the Add a tool menu that a ball end mill is for a contour's groove, and that only a thread mill is kept", () => {
+    expect(addHint("ball_end")).toBe("For a contour's groove.");
+    expect(addHint("thread_mill")).toBe("Kept, not cut with here.");
+    for (const kind of ["flat_end", "v_bit", "corner_round", "drill"] as const) expect(addHint(kind), kind).toBeUndefined();
+    expect(list).toContain('hint: addHint("ball_end")');
+    expect(list).not.toMatch(/Ball end mill",\s*hint: "Kept/);
   });
 });
