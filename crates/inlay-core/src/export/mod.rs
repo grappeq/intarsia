@@ -174,6 +174,7 @@ pub fn kind_group(kind: ToolKind) -> &'static str {
     match kind {
         ToolKind::FlatEnd => "End mills",
         ToolKind::BallEnd => "Ball end mills",
+        ToolKind::TaperedBall => "Tapered ball-nosed bits",
         ToolKind::VBit => "V-bits",
         ToolKind::CornerRound => "Corner-rounding bits",
         ToolKind::Drill => "Drills",
@@ -227,6 +228,8 @@ impl Entry<'_> {
         match self.tool.kind {
             ToolKind::FlatEnd => "flat end mill",
             ToolKind::BallEnd => "ball end mill",
+            // Fusion's name for one; never written, as no entry holds one.
+            ToolKind::TaperedBall => "tapered mill",
             ToolKind::Drill => "drill",
             ToolKind::ThreadMill => "thread mill",
             ToolKind::CornerRound => "radius mill",
@@ -271,6 +274,25 @@ pub(crate) struct Spec<'a> {
     /// What had to be changed to fit the formats, such as a feed that is
     /// not a whole number.
     pub notes: Vec<String>,
+    /// Tools none of the libraries is written with, in the order of the
+    /// list: the tapered balls. How Makera CAM, Makera Studio and Fusion 360
+    /// hold a tapered ball-nosed bit is not known here, and written as any
+    /// type that is known it would be cut as another bit.
+    pub left_out: Vec<&'a Tool>,
+}
+
+/// The type a tool is written under in the Makera apps, or `None` for one
+/// whose type there is not known: a tapered ball. Makera's codes 2 and 4 are
+/// not known either, so none of them is guessed at.
+pub(crate) fn makera_type(kind: ToolKind) -> Option<u32> {
+    match kind {
+        ToolKind::BallEnd => Some(0),
+        ToolKind::FlatEnd => Some(1),
+        ToolKind::VBit | ToolKind::CornerRound => Some(3),
+        ToolKind::Drill => Some(5),
+        ToolKind::ThreadMill => Some(6),
+        ToolKind::TaperedBall => None,
+    }
 }
 
 fn whole(value: f64, what: &str, tool: &str, notes: &mut Vec<String>) -> u32 {
@@ -315,7 +337,13 @@ impl<'a> Spec<'a> {
 
         let mut notes = Vec::new();
         let mut tools = Vec::new();
+        let mut left_out = Vec::new();
         for tool in &library.tools {
+            // Its group is not added either: no library holds it.
+            let Some(type_code) = makera_type(tool.kind) else {
+                left_out.push(tool);
+                continue;
+            };
             let group = split(tool.group.as_deref().unwrap_or(kind_group(tool.kind)));
             add(&mut groups, &group, None);
             let d = tool.diameter;
@@ -373,13 +401,7 @@ impl<'a> Spec<'a> {
                 tool,
                 group,
                 number: tool.number.unwrap_or(1),
-                type_code: match tool.kind {
-                    ToolKind::BallEnd => 0,
-                    ToolKind::FlatEnd => 1,
-                    ToolKind::VBit | ToolKind::CornerRound => 3,
-                    ToolKind::Drill => 5,
-                    ToolKind::ThreadMill => 6,
-                },
+                type_code,
                 apps,
                 shown_name: display_name(&tool.name, tool.coating.as_deref()),
                 shape,
@@ -391,7 +413,25 @@ impl<'a> Spec<'a> {
             groups,
             tools,
             notes,
+            left_out,
         }
+    }
+
+    /// What `writer` (such as "Makera CAM") says of the tools left out of
+    /// it: for a Makera app (`app`), only those that would go into it.
+    pub fn left_out_notes(&self, writer: &str, app: Option<MakeraApp>) -> Vec<String> {
+        self.left_out
+            .iter()
+            .filter(|tool| {
+                app.is_none_or(|app| tool.apps.as_ref().is_none_or(|apps| apps.contains(&app)))
+            })
+            .map(|tool| {
+                format!(
+                    "{writer}: {} left out: how {writer} holds a tapered ball-nosed bit is not known, and written as another type it would be cut as another bit",
+                    quoted(&tool.name)
+                )
+            })
+            .collect()
     }
 
     pub fn material(&self, key: &str) -> Option<&'a MaterialInfo> {
@@ -664,6 +704,59 @@ mod tests {
             );
         }
         assert_eq!((fusion.tools, fusion.presets), (10, 19));
+    }
+
+    /// How Makera CAM, Makera Studio and Fusion 360 hold a tapered ball is
+    /// not known, so none of their libraries gets one, each says so, and
+    /// every other tool is written byte for byte as before.
+    #[test]
+    fn a_tapered_ball_is_left_out_of_every_library_and_said_so() {
+        let plain = fixture();
+        let mut library = plain.clone();
+        let mut bit = crate::tools::fixtures::tapered_ball();
+        bit.cutting = vec![crate::tools::CuttingSettings::new(
+            crate::tools::Material::HARDWOOD,
+            18000,
+            600.0,
+            200.0,
+            0.1,
+            0.3,
+        )];
+        bit.group = Some("Tapered".into());
+        library.tools.insert(1, bit.clone());
+        library.validate().unwrap();
+        let note = |writer: &str| {
+            format!("{writer}: 'R0.25 30° Tapered Ball Ø3.175 2F' left out: how {writer} holds a tapered ball-nosed bit is not known, and written as another type it would be cut as another bit")
+        };
+
+        let (cam, warnings) = makera::build_cam(&library).unwrap();
+        let bytes = makera::write(&cam);
+        assert!(bytes == CAM, "Makera CAM: {}", first_difference(&bytes, CAM));
+        let (_, before) = makera::build_cam(&plain).unwrap();
+        assert_eq!(warnings.len(), before.len() + 1);
+        assert!(warnings.contains(&note("Makera CAM")), "{warnings:#?}");
+
+        let (studio, warnings) = makera::build_studio(&library, "2026-11-17T08:00:00Z");
+        let bytes = makera::write(&studio);
+        assert!(bytes == STUDIO, "Makera Studio: {}", first_difference(&bytes, STUDIO));
+        assert!(warnings.contains(&note("Makera Studio")), "{warnings:#?}");
+
+        let (with, without) = (fusion::build_fusion(&library), fusion::build_fusion(&plain));
+        assert!(with.library == without.library);
+        assert_eq!(with.sections, without.sections);
+        assert_eq!((with.tools, with.presets), (without.tools, without.presets));
+        let mut said = without.warnings.clone();
+        said.insert(0, note("Fusion 360"));
+        assert_eq!(with.warnings, said);
+
+        // A bit kept from Makera CAM by the list is left out of it unsaid.
+        library.tools[1].apps = Some(vec![MakeraApp::Studio]);
+        let (_, warnings) = makera::build_cam(&library).unwrap();
+        assert!(!warnings.iter().any(|w| w.contains("Tapered")), "{warnings:#?}");
+        let (_, warnings) = makera::build_studio(&library, "2026-11-17T08:00:00Z");
+        assert!(warnings.contains(&note("Makera Studio")));
+        assert_eq!(makera_type(ToolKind::TaperedBall), None);
+        assert_eq!(makera_type(ToolKind::BallEnd), Some(0));
     }
 
     #[test]

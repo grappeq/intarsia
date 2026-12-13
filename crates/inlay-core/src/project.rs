@@ -8124,6 +8124,24 @@ pub(crate) mod tests {
         assert_eq!(tool.cutting.len(), 2);
     }
 
+    /// A project carries a tapered ball as any tool, and a ball end mill with
+    /// it. An app from before tapered balls refuses such a file as damaged,
+    /// "unknown variant `tapered_ball`", for the project's version is the same:
+    /// it is never misread, only misnamed.
+    #[test]
+    fn a_project_carries_a_tapered_ball() {
+        let mut project = sample();
+        project.tools.push(crate::tools::fixtures::tapered_ball());
+        let text = project_to_file_json(&project);
+        assert!(text.contains("\"kind\": \"tapered_ball\""), "{text}");
+        assert_eq!(project_from_file_json(&text).unwrap(), project);
+        // As a kind the app does not know: refused, the kind named.
+        match project_from_file_json(&text.replace("tapered_ball", "lollipop")) {
+            Err(FileError::Invalid(e)) => assert!(e.contains("unknown variant `lollipop`"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// Regenerates the fixtures from the samples above. Run by hand, once per
     /// format version, never to "fix" a failing fixture test:
     /// `cargo test -p inlay-core write_fixtures -- --ignored`

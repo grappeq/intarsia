@@ -317,7 +317,9 @@ pub struct Geometry {
 pub fn cutter_of(tool: &Tool) -> (Cutter, Geometry) {
     let (cutter, tip, angle) = match tool.kind {
         ToolKind::FlatEnd => (Cutter::FlatEnd, tool.tip_diameter, tool.tip_angle),
-        ToolKind::BallEnd => (Cutter::BallEnd, tool.tip_diameter, tool.tip_angle),
+        ToolKind::BallEnd | ToolKind::TaperedBall => {
+            (Cutter::BallEnd, tool.tip_diameter, tool.tip_angle)
+        }
         ToolKind::Drill => (Cutter::Drill, tool.tip_diameter, tool.tip_angle),
         ToolKind::ThreadMill => (Cutter::ThreadMill, tool.tip_diameter, tool.tip_angle),
         // A V-bit without a tip is a perfect point.

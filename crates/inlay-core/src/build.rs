@@ -9321,7 +9321,11 @@ fn edge_bit(bit: &Tool) -> Option<EdgeBit> {
             radius: bit.diameter / 2.0,
             flutes: bit.flute_length,
         }),
-        ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::Drill | ToolKind::ThreadMill => None,
+        ToolKind::FlatEnd
+        | ToolKind::BallEnd
+        | ToolKind::TaperedBall
+        | ToolKind::Drill
+        | ToolKind::ThreadMill => None,
     }
 }
 

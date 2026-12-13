@@ -82,6 +82,17 @@ fn base(tool: &Tool, named: &str) -> Option<String> {
     match tool.kind {
         ToolKind::FlatEnd => Some(format!("Ø{d}×{}{shank}{flutes}", n(flute?))),
         ToolKind::BallEnd => Some(format!("Ø{d} Ball{shank}{flutes}")),
+        // Picked by the ball at its tip and the taper's included angle, as a
+        // V-bit's name gives its angle; then the widest it cuts.
+        ToolKind::TaperedBall => {
+            let tip = tool.tip_diameter.filter(|v| *v > 0.0)?;
+            let angle = tool.tip_angle.filter(|a| *a > 0.0)?;
+            Some(format!(
+                "R{} {}° Tapered Ball Ø{d}{shank}{flutes}",
+                n(tip / 2.0),
+                n(angle)
+            ))
+        }
         ToolKind::Drill => Some(format!("Ø{d}×{} Drill{shank}", n(flute?))),
         ToolKind::ThreadMill => {
             let thread = tool.thread_diameter.filter(|v| *v > 0.0)?;
@@ -240,6 +251,17 @@ mod tests {
         assert_eq!(name(&thin).as_deref(), Some("Ø2×17 S3.175 1F"));
         let ball = tool(ToolKind::BallEnd, 1.0, None, 4.0, 2);
         assert_eq!(name(&ball).as_deref(), Some("Ø1 Ball S4 2F"));
+        let tapered = v_bit(ToolKind::TaperedBall, 3.175, 3.175, 0.5, 30.0);
+        assert_eq!(name(&tapered).as_deref(), Some("R0.25 30° Tapered Ball Ø3.175 2F"));
+        let wide = v_bit(ToolKind::TaperedBall, 6.0, 4.0, 1.0, 10.0);
+        assert_eq!(name(&wide).as_deref(), Some("R0.5 10° Tapered Ball Ø6 S4 2F"));
+        // Without its ball or its angle it has no name to offer.
+        let mut unknown = tapered.clone();
+        unknown.tip_angle = None;
+        assert_eq!(name(&unknown), None);
+        unknown = tapered.clone();
+        unknown.tip_diameter = None;
+        assert_eq!(name(&unknown), None);
         let mut drill = tool(ToolKind::Drill, 2.7, Some(16.0), 4.0, 2);
         drill.tip_angle = Some(118.0);
         assert_eq!(name(&drill).as_deref(), Some("Ø2.7×16 Drill S4"));
