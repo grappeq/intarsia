@@ -8,7 +8,7 @@
 // project file is when it is written: a command never leaves the project in
 // a state the app could not save.
 
-import { threadMillFor } from "../model/threads";
+import { threadMillFor, threadMillProblems } from "../model/threads";
 import { core } from "../core/client";
 import type {
   Built,
@@ -809,9 +809,9 @@ const SETTING_NOTES: Record<string, string> = {
   tipClearance:
     "Chamfer: how far a V-bit's tip is kept beyond the edge. Default 0.2.",
   diameter:
-    "Thread: the thread's outer width, mm, 1 to 30. With pitch it is the thread (M4 is 4 with a pitch of 0.7; the page's table has the usual ones, and an unusual pair is cut as typed). Default 3.",
+    "Thread: the thread's outer width, mm, 1 to 30. With pitch it is the thread (M4 is 4 with a pitch of 0.7; the page's table has the usual ones, and an unusual pair is cut as typed). Default 3. Changing it with step_update keeps the tool (toolId) and the typed hole: set them again if the new thread needs another.",
   pitch:
-    "Thread: the distance from one turn to the next, mm, 0.2 to 4, and under half the diameter. Default 0.5.",
+    "Thread: the distance from one turn to the next, mm, 0.2 to 4, and under half the diameter. Default 0.5. Changing it with step_update keeps the tool (toolId) and the typed hole, as for the diameter.",
   hand:
     'Thread: "right" (default), cut as a helix from the bottom up, or "left", from the top down. Always climb milling.',
   holesThere:
@@ -1216,6 +1216,9 @@ function checkTools(step: Step, state: AppState, only?: readonly string[]): void
     need(task.toolId, ["v_bit", "corner_round"], "task.toolId");
   else if (task.type === "thread") {
     need(task.toolId, ["thread_mill"], "task.toolId");
+    const mill = typeof task.toolId === "string" ? resolveTool(task.toolId, state.tools, state.project) : undefined;
+    const refused = mill ? threadMillProblems(mill)[0] : undefined;
+    if (refused) throw new CommandError("invalid_input", `task.toolId: ${refused}`);
   } else if (task.type === "drill") {
     need(task.toolId, ["drill", "flat_end"], "task.toolId");
     const problem = drillSettingsProblem(task);
@@ -2463,7 +2466,7 @@ export const COMMANDS: Command[] = [
     name: "tools_list",
     title: "List the tools",
     description:
-      "The user's tools, each with its id, kind (flat_end, ball_end, v_bit, corner_round, drill, thread_mill), sizes (mm; diameter is the widest a tool cuts; a ball end mill is a ball as wide as its diameter, and a tipAngle it shows is only kept for the Makera apps; a thread mill shows teethRows, tipFlat and neckDiameter where it gives them, the rows of teeth, the flat on a tooth's tip and the neck's width, all mm but the first) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
+      "The user's tools, each with its id, kind (flat_end, ball_end, v_bit, corner_round, drill, thread_mill), sizes (mm; diameter is the widest a tool cuts; a ball end mill is a ball as wide as its diameter, and a tipAngle it shows is only kept for the Makera apps; a thread mill shows teethRows, tipFlat and neckDiameter where it gives them, the rows of teeth, the flat on a tooth's tip and the neck's width, all mm but the first, and shoulderLength (how far it reaches), threadDiameter and pitch (the thread it is sold for)) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
     inputSchema: object({
       query: { type: "string" },
       kind: { type: "string", enum: Object.keys(TOOL_KIND_LABELS) },
@@ -2504,6 +2507,9 @@ export const COMMANDS: Command[] = [
           ...(t.kind === "thread_mill" && t.teethRows !== undefined ? { teethRows: t.teethRows } : {}),
           ...(t.kind === "thread_mill" && t.tipFlat !== undefined ? { tipFlat: t.tipFlat } : {}),
           ...(t.kind === "thread_mill" && t.neckDiameter !== undefined ? { neckDiameter: t.neckDiameter } : {}),
+          ...(t.kind === "thread_mill" && t.shoulderLength !== undefined ? { shoulderLength: t.shoulderLength } : {}),
+          ...(t.kind === "thread_mill" && t.threadDiameter !== undefined ? { threadDiameter: t.threadDiameter } : {}),
+          ...(t.kind === "thread_mill" && t.pitch !== undefined ? { pitch: t.pitch } : {}),
           ...(t.group ? { group: t.group } : {}),
           rows: t.cutting.map((c) =>
             c.profile ? `${c.material}@${c.profile}` : c.material,
@@ -3287,7 +3293,6 @@ export const COMMANDS: Command[] = [
           step.regionIds,
           state.tools,
         );
-      if (task.type === "thread") task.toolId = only("thread_mill");
       step = await withoutOwnDepths(applyStepInput(step, input, state, true), input, state);
       // Where the agent named no thread mill, the one sold for its thread, else the only one.
       if (step.task.type === "thread" && input.task?.toolId === undefined) {

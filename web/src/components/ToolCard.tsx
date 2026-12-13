@@ -15,7 +15,7 @@ import { Num, Text } from "./Cells";
 import { ToolDrawing } from "./ToolDrawing";
 import { HelpTip } from "./HelpTip";
 import type { HelpTopic } from "./help";
-import { nameNeeds, stepoverTopic, threadTeethAfterKind, threadTeethShown, tipFlatMax } from "./toolSheetTexts";
+import { nameNeeds, neckMax, withChange, stepoverTopic, threadTeethAfterKind, threadTeethShown, tipFlatMax } from "./toolSheetTexts";
 
 type Inventory = NonNullable<Tool["inventory"]>;
 type Source = NonNullable<Tool["source"]>;
@@ -85,7 +85,7 @@ export function ToolCard(props: {
   const set = (change: Partial<Tool>) => {
     // What was wrong at the last save may no longer be.
     setError(null);
-    setDraft((t) => (t ? { ...t, ...change } : t));
+    setDraft((t) => (t ? withChange(t, change) : t));
   };
   const materials = allMaterials(lists);
   const usedBy = project.steps.filter((step) => stepToolIds(step).includes(tool.id));
@@ -334,7 +334,7 @@ export function ToolCard(props: {
                 <Fact label="Tip flat" value={threadTeethShown(tool, fmt).flat} edit={editing && <Num label="Tip flat" unit="mm" min={0} max={tipFlatMax(tool)} optional value={tool.tipFlat} onChange={(n) => set({ tipFlat: n })} />} />
               )}
               {(editing || tool.neckDiameter !== undefined) && (
-                <Fact label="Neck" value={threadTeethShown(tool, fmt).neck} edit={editing && <Num label="Neck diameter" unit="mm" min={0.001} max={tool.diameter} optional value={tool.neckDiameter} onChange={(n) => set({ neckDiameter: n })} />} />
+                <Fact label="Neck" value={threadTeethShown(tool, fmt).neck} edit={editing && <Num label="Neck diameter" unit="mm" min={0.001} max={neckMax(tool)} optional value={tool.neckDiameter} onChange={(n) => set({ neckDiameter: n })} />} />
               )}
             </>
           )}

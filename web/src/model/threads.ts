@@ -4,15 +4,16 @@
 // passes) is the core's, asked through `threadNumbers`; the tables here are a copy of the core's, which a test there holds to it.
 
 import tables from "../core/thread-tables.json";
+import coreValues from "../core/core-values.json";
 import type { Design, Hand, ThreadCircle, ThreadCutter, ThreadFacts, ThreadNumbers, ThreadOp, ThreadPass, ThreadStandard, Tool } from "../core/types";
 
 /** The step's limits, as the core has them (`ThreadLimits` in project.rs), mm. */
 export const THREAD_LIMITS = {
-  diameter: [1, 30],
-  pitch: [0.2, 4],
-  passes: [1, 10],
-  looser: [-0.2, 0.5],
-} as const;
+  diameter: coreValues.thread.diameter as [number, number],
+  pitch: coreValues.thread.pitch as [number, number],
+  passes: coreValues.thread.passes as [number, number],
+  looser: coreValues.thread.looser as [number, number],
+};
 
 /** Passes in the radius of a thread whose step and tool's row give none. */
 export const THREAD_PASSES = 2;
@@ -83,7 +84,7 @@ export function threadSummary(task: ThreadOp, holes: number): string {
 
 /** The passes a thread step makes in the radius: its own, else its tool's row's, else two. */
 export function passesOf(task: Pick<ThreadOp, "passes">, row: { passes?: number | null } | undefined): number {
-  return task.passes ?? row?.passes ?? THREAD_PASSES;
+  return Math.min(THREAD_LIMITS.passes[1], Math.max(THREAD_LIMITS.passes[0], Math.round(task.passes ?? row?.passes ?? THREAD_PASSES)));
 }
 
 /** What the core is asked of a thread step with a tool: the thread, the hole, the passes, and the tool's width, tooth, thread and feed. */
@@ -168,12 +169,11 @@ export function circleOf(cutter: ThreadCutter | null | undefined): { circle: Thr
  * wide as the thread, and a thread deeper than the tool reaches. `numbers` is the core's answer for the thread and the tool.
  * `thickness` and `throughCut` say how deep a thread right through goes.
  */
-export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null): string[] {
+export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null, opts: { noReach?: boolean } = {}): string[] {
   const out: string[] = [];
   const name = threadName(task.diameter, task.pitch);
   const num = (v: number) => thousandths(v);
-  if (tool.teethRows !== undefined && tool.teethRows > 1) out.push(`"${tool.name}" has ${tool.teethRows} rows of teeth: a thread mill with more than one is not cut with yet. Choose one with a single row.`);
-  if (tool.tipAngle !== undefined && Math.abs(tool.tipAngle - 60) > 0.5) out.push(`The teeth of "${tool.name}" are ${num(tool.tipAngle)}°, and a thread here has a 60° profile.`);
+  out.push(...threadMillProblems(tool));
   if (tool.kind !== "thread_mill") return [`"${tool.name}" is not a thread mill: choose a thread mill.`];
   const cutter = numbers?.cutter;
   if (cutter && "error" in cutter) {
@@ -189,13 +189,24 @@ export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number
   const hole = holeOf(task);
   if (hole <= tool.diameter + 1e-9) {
     out.push(`"${tool.name}" is ${num(tool.diameter)} mm across its teeth, and the hole is ${num(hole)} mm: it does not go in.${usual > tool.diameter + 1e-9 ? ` Drill the hole ${num(usual)} mm.` : ""}`);
-  } else if (hole >= task.diameter + Math.min(0, task.looser)) {
+  } else if (hole >= task.diameter || (circleOf(cutter)?.circle.radius !== undefined && hole / 2 >= circleOf(cutter)!.circle.radius + tool.diameter / 2 - 1e-9)) {
+    // The core's rule: as wide as the thread, or past what the cutter's circle and its own width reach (`thread()` in build.rs).
     out.push(`The hole is ${num(hole)} mm wide: nothing is left for ${name.startsWith("M") ? "an" : "a"} ${name} thread.`);
   }
   const reach = tool.shoulderLength ?? tool.fluteLength;
   const length = threadLength(task, thickness, throughCut);
-  if (task.startDepth >= Math.min(task.startDepth + length, thickness) - 1e-9) out.push(`The holes start ${num(task.startDepth)} mm deep, but the stock is ${num(thickness)} mm thick. Start them higher.`);
-  if (reach !== undefined && length > reach + 1e-9) out.push(`The thread goes ${hundredths(length)} mm deep, but "${tool.name}" reaches only ${num(reach)} mm.`);
+  if (!opts.noReach && task.startDepth >= Math.min(task.startDepth + length, thickness) - 1e-9) {
+    out.push(`The holes start ${num(task.startDepth)} mm deep, but ${task.depth === null ? `the stock is only ${num(thickness)} mm thick` : `the thread ends ${hundredths(threadBottom(task, thickness, throughCut))} mm deep`}. Start them higher.`);
+  }
+  if (!opts.noReach && reach !== undefined && length > reach + 1e-9) out.push(`The thread goes ${hundredths(length)} mm deep, but "${tool.name}" reaches only ${num(reach)} mm.`);
+  return out;
+}
+
+/** What keeps a thread mill from cutting a thread here whatever the thread is: more rows of teeth than one, or teeth that are not 60°, in the build's words. */
+export function threadMillProblems(tool: Tool): string[] {
+  const out: string[] = [];
+  if (tool.teethRows !== undefined && tool.teethRows > 1) out.push(`"${tool.name}" has ${tool.teethRows} rows of teeth: a thread mill with more than one is not cut with yet. Choose one with a single row.`);
+  if (tool.tipAngle !== undefined && Math.abs(tool.tipAngle - 60) > 0.5) out.push(`The teeth of "${tool.name}" are ${thousandths(tool.tipAngle)}°, and a thread here has a 60° profile.`);
   return out;
 }
 
@@ -377,7 +388,8 @@ export function handWords(hand: Hand): string {
  * particular.
  */
 export function threadMillFor(tools: Tool[], diameter: number, pitch: number): Tool | undefined {
-  const mills = tools.filter((t) => t.kind === "thread_mill");
+  // A mill with more rows of teeth than one, or teeth that are not 60°, is not cut with: it is not chosen.
+  const mills = tools.filter((t) => t.kind === "thread_mill" && threadMillProblems(t).length === 0);
   return mills.find((t) => t.threadDiameter !== undefined && t.pitch !== undefined && same(t.threadDiameter, diameter) && same(t.pitch, pitch)) ?? (mills.length === 1 ? mills[0] : undefined);
 }
 
@@ -385,11 +397,12 @@ export function threadMillFor(tools: Tool[], diameter: number, pitch: number): T
  * The circles a thread step's holes are drawn with after a build: the outlines the core gives, one thread's outer width to each
  * hole, and a circle of the drilled width at the centre of each. A ring is a hole's disc, so its centre is the mean of its points.
  */
-export function withHoleCircles(rings: [number, number][][], hole: number): [number, number][][] {
+export function withHoleCircles(rings: [number, number][][], hole: number | ((x: number, y: number) => number)): [number, number][][] {
   const circles = rings.filter((ring) => ring.length >= 3).map((ring): [number, number][] => {
     const cx = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
     const cy = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
-    return Array.from({ length: 64 }, (_, k): [number, number] => [cx + (hole / 2) * Math.cos((k / 64) * 2 * Math.PI), cy + (hole / 2) * Math.sin((k / 64) * 2 * Math.PI)]);
+    const width = typeof hole === "number" ? hole : hole(cx, cy);
+    return Array.from({ length: 64 }, (_, k): [number, number] => [cx + (width / 2) * Math.cos((k / 64) * 2 * Math.PI), cy + (width / 2) * Math.sin((k / 64) * 2 * Math.PI)]);
   });
   return [...rings, ...circles];
 }
@@ -418,6 +431,82 @@ export function tiedSample(task: ThreadOp, holes: number[]): ThreadOp {
 /** What a tied thread's picture is drawn for, in a line: the first hole's width, and that others differ. */
 export function tiedCaption(holes: number[]): string {
   if (holes.length === 0) return "No hole of the part is picked yet: drawn for the thread's usual drill.";
-  const first = `Drawn for the first hole, Ø${thousandths(holes[0])} mm, from the part.`;
-  return holes.length > 1 ? `${first} The holes differ: ${holes.map((w) => `Ø${thousandths(w)}`).join(", ")} mm.` : first;
+  const first = `Drawn for the first hole, Ø${thousandths(holes[0])} mm: its width, start and end come from the part.`;
+  return holes.length > 1 ? `${first} Widths: ${holes.map((w) => `Ø${thousandths(w)}`).join(", ")} mm.` : first;
+}
+
+/**
+ * What picking a thread sets: its width and pitch, the usual drill again, and the tool. The tool is kept where it is a thread mill
+ * that suits the new pitch; it is changed where none is chosen or the chosen one is no thread mill (to the mill sold for the thread,
+ * else the only one), and where its pitch differs from the new thread's and a mill sold for the new thread is in the list.
+ */
+export function withThreadPicked(task: Pick<ThreadOp, "toolId">, tools: Tool[], diameter: number, pitch: number): Partial<ThreadOp> {
+  const now = task.toolId === null ? undefined : tools.find((t) => t.id === task.toolId);
+  const sold = threadMillFor(tools, diameter, pitch);
+  const exact = sold !== undefined && sold.threadDiameter !== undefined && sold.pitch !== undefined && same(sold.threadDiameter, diameter) && same(sold.pitch, pitch);
+  const swap = now === undefined || now.kind !== "thread_mill" ? sold !== undefined : exact && now.pitch !== undefined && !same(now.pitch, pitch) && sold.id !== now.id;
+  return { diameter, pitch, hole: null, ...(swap && sold ? { toolId: sold.id } : {}) };
+}
+
+/** A hole of a tied thread step: its shape, its width as the part has it, and where its cut starts and ends where the core has said so (end null: right through). */
+export interface TiedHole {
+  shape: number;
+  width: number;
+  cut: { start: number; end: number | null } | null;
+}
+
+/** The holes of a tied thread step in the order of its shapes, with each one's start and end from the core's cuts where they are known. */
+export function tiedHoles(regionIds: number[], design: Design | null, cuts: { shape: number; start: number; depth: number | null; through: boolean }[] | null): TiedHole[] {
+  const out: TiedHole[] = [];
+  for (const id of regionIds) {
+    const width = design?.regions.find((r) => r.id === id)?.feature?.hole?.diameter;
+    if (width === undefined) continue;
+    const cut = cuts?.find((c) => c.shape === id);
+    out.push({ shape: id, width, cut: cut ? { start: cut.start, end: cut.through || cut.depth === null ? null : cut.depth } : null });
+  }
+  return out;
+}
+
+/** A hole of a tied step as a thread step of its own numbers: the width, start and length the part gives it. Null where they are not known. */
+export function tiedTask(task: ThreadOp, hole: TiedHole): ThreadOp | null {
+  if (!hole.cut) return null;
+  return { ...task, hole: hole.width, startDepth: hole.cut.start, depth: hole.cut.end === null ? null : Math.max(hole.cut.end - hole.cut.start, 0.001) };
+}
+
+/** The width of the part's hole at a point of the drawing, for the circles of a tied step; `fallback` where no hole of the step is near it. */
+export function holeWidthAt(regionIds: number[], design: Design | null, fallback: number): (x: number, y: number) => number {
+  const centres = regionIds.flatMap((id) => {
+    const region = design?.regions.find((r) => r.id === id);
+    const width = region?.feature?.hole?.diameter;
+    if (!region || width === undefined) return [];
+    const ring = region.holes.length > 0 ? region.holes[0] : region.outer;
+    if (ring.length === 0) return [];
+    return [{ x: ring.reduce((s, p) => s + p[0], 0) / ring.length, y: ring.reduce((s, p) => s + p[1], 0) / ring.length, width }];
+  });
+  return (x, y) => {
+    let best: { d: number; width: number } | null = null;
+    for (const c of centres) {
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (best === null || d < best.d) best = { d, width: c.width };
+    }
+    return best !== null && best.d < 1 ? best.width : fallback;
+  };
+}
+
+/** What a thread step's answer from the core is worth now: only an answer to the question asked now. */
+export function answerFor<T>(key: string, answer: { key: string; numbers: T | null }): T | null {
+  return key !== "" && answer.key === key ? answer.numbers : null;
+}
+
+/**
+ * What keeps the tool out of a thread step's holes, in the build's words. A tied step is judged hole by hole, each at its own width,
+ * start and end where the core has given them; where it has not, the reach is not judged. Each sentence once.
+ */
+export function threadProblemsFor(task: ThreadOp, tool: Tool, thickness: number, throughCut: number, numbers: ThreadNumbers | null, tied: TiedHole[] | null): string[] {
+  if (tied === null) return threadToolProblems(task, tool, thickness, throughCut, numbers);
+  if (tied.length === 0) return threadToolProblems(task, tool, thickness, throughCut, numbers, { noReach: true });
+  return [...new Set(tied.flatMap((h) => {
+    const own = tiedTask(task, h);
+    return threadToolProblems(own ?? { ...task, hole: h.width }, tool, thickness, throughCut, numbers, { noReach: own === null });
+  }))];
 }
