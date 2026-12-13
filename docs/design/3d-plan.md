@@ -2127,7 +2127,11 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     level above only where all it stands over, to its full radius, was swept there, the
     swept drawn in by the paths' tolerance, with no slack. Tested with both, with the
     strict start alone, and with neither (which fails, as it should), every rapid move
-    judged with none of the 0.02 mm the simulation lets off since (`RAPID_SLACK`). An outline's pocket computes what it
+    judged with none of the 0.02 mm the simulation lets off since (`RAPID_SLACK`). What the
+    guards stop is less than that, as far as is measured: over 9,068 such pockets, at
+    stepdowns of 0.5 mm and up, the bit went 0.0097 mm into standing wood at most with
+    neither guard and with the stair alone, not at all with the strict start alone, and
+    0.0003 mm with both; over 626 at a stepdown of 0.1 mm, 0.0026 mm with neither. An outline's pocket computes what it
     did, and no kept file moved.
   - Past the stair's cap (some 66 levels of a 3.175 mm bit, 125 of a 6 mm one, counted
     over all the step's tools) the file is safe and slow, the bit feeding down from
