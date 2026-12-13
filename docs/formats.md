@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 19 and the tool library format at version 4. They may still change until the
+is at version 20 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -134,7 +134,7 @@ but for its `formatVersion`; a missing field is never written as a default.
 |---|---|---|
 | `id` | yes | Unique within the list. Steps refer to tools by it. Not shown to the user. |
 | `name` | yes | Not empty. |
-| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit), `drill` or `ball_end`: the kinds the app's operations cut with. A contour cuts with a flat end mill, a ball end mill or a V-bit; no other operation takes a ball end mill (see the contour's `task` below). Later: `thread_mill`, which is kept in the list and written for other programs, and which no operation accepts. |
+| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit), `drill` or `ball_end`: the kinds the app's operations cut with. A contour cuts with a flat end mill, a ball end mill or a V-bit; no other operation takes a ball end mill (see the contour's `task` below). `thread_mill`: a thread step cuts with it, and nothing else does (see the thread's `task` below). |
 | `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. A ball end mill is a ball as wide as this, and has no other measure of its shape. Greater than 0. |
 | `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Other kinds: kept for the Makera apps, which store a value here. |
 | `cornerRadius` | corner-rounding bit | Radius of the rounded edge the bit cuts. Greater than 0. `tipDiameter` plus twice this must not exceed `diameter`. |
@@ -178,7 +178,7 @@ full-width slot included. It can have one more row per material for each toolpat
 | `stepover` | Sideways distance between passes, mm. Not larger than `diameter`. For a V-bit it spaces the passes over a flat floor, and the app uses less when this would leave ridges over 0.1 mm. |
 | `stepoverUnit` | Later. `mm` or `percent`: the unit the stepover was entered in and is shown in. The value in `stepover` is mm either way. Missing means `mm`. |
 | `stepdown` | Depth per pass, mm. |
-| `passes` | Later. Thread mill: radial passes to cut the thread. |
+| `passes` | Thread mill: passes in the radius to cut the thread, which a thread step takes where it gives none of its own. |
 | `log` | Later. What happened when the row was used, in the order written: see below. |
 | `ids`, `camFlag`, `camExtra`, `modified` | Later. What the Makera apps store with the setting. Kept as they were. |
 
@@ -256,7 +256,11 @@ Exported from the header as `<project name>.inlay.json`.
 }
 ```
 
-**Version 19** is the current one. A pocket, a contour or a drilling that takes its numbers from
+**Version 20** is the current one. A step may mill a screw thread in holes already there
+(`task.type` `thread`, see its `task` below). Nothing in an older file changes. The version is
+raised so that an older app refuses a file with a step it does not know.
+
+Version 19: a pocket, a contour or a drilling that takes its numbers from
 the part may have a start typed for a shape (`fromModel.starts`), and a pocket on a part's outline a
 start and an end typed for each level it clears (`fromModel.levelCuts`); what each level was cut as
 is kept in `fromModel.builtLevels`. What was left above the floors, one number for the whole step
@@ -1049,6 +1053,40 @@ seconds on a line of its own, and goes back to 0.5 mm above where it stopped. Th
 no higher than the surface, or an end mill's more than its `fluteLength` below the
 surface. In the simulation a drill is its cylinder with a cone of its
 `tipAngle` for a point.
+
+`task` for a thread: a screw thread milled with a thread mill in a hole at the centre of each
+region, the hole drilled before. Since version 20. Every field is written.
+
+| Field | Meaning |
+|---|---|
+| `type` | `thread` |
+| `diameter` | The thread's outer diameter, mm, 1 to 30. Default 3. |
+| `pitch` | mm from one turn to the next, 0.2 to 4, and under half `diameter`. Default 0.5. A thread of a table (ISO metric coarse and fine, UNC, UNF) is these two numbers: the file names no standard. |
+| `hand` | `right` (default) or `left`. |
+| `depth` | How far below `startDepth` the tool's end goes, greater than 0; or `null` (default) for right through the stock, past its bottom by the pitch and `throughCut`, so that the last turn is whole. |
+| `startDepth` | How deep the holes start, 0 or more: the material above, over each hole, is taken to be gone already. Default 0. |
+| `hole` | The width the holes were drilled, mm, greater than 0; or `null` (default) for the thread's usual drill: its table's, else `diameter` − `pitch` to 0.1 mm. |
+| `holesThere` | The user says the holes are there, drilled by hand or outside the app. Default false. Kept, and not yet read. |
+| `passes` | Passes in the radius, 1 to 10, of equal area; or `null` (default) for the tool's cutting row's `passes`, else 2. |
+| `spring` | The last pass is run again. Default true. |
+| `looser` | mm added to the thread's diameter, −0.2 to 0.5: the circle the tool runs on goes out by half of it. Default 0. |
+| `toolId` | The thread mill, or `null` when not chosen yet. |
+
+The tool goes down the middle of each hole to the bottom, out to the wall on half a circle
+rising a quarter of the pitch, round the wall in half turns of `G3` with `Z` rising half the pitch
+each, until its end is at `startDepth` or above, and back to the middle on half a circle: a right
+hand from the bottom up, a left hand from the top down, always counter-clockwise, which with
+the spindle turning clockwise is climb milling. The circle its centre runs on is the
+thread's, less the cutter's radius, taken back for the loss on a small circle as far as the
+tooth's tip reaches past the thread's root (`tipFlat`); the passes before the last are on circles
+between the hole's wall and that one. The row's `feed` is the feed at the centre for the thread
+the tool is sold for (`threadDiameter`): each pass keeps the feed at the teeth the same and is
+written with its own feed at the centre. The row's `plunge` takes the tool down the middle; its
+stepdown and stepover are not used. A file is refused when the tool has more than one row of
+teeth, teeth of another angle than 60°, a flat on its teeth too wide for the pitch, is not
+narrower than the hole, reaches less deep than the thread (`shoulderLength`, else `fluteLength`),
+or when the hole leaves nothing to cut. In the simulation a thread mill is its cylinder, which
+leaves the hole at the thread's outer width; the thread itself is not drawn.
 
 #### A step tied to the model
 

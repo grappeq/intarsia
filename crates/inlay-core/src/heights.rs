@@ -1046,6 +1046,10 @@ fn typed(task: &Task, shape: u32) -> ShapeCut {
         Task::Drill {
             depth, start_depth, ..
         } => cut(start_depth, depth),
+        // A thread's length is from where its holes start.
+        Task::Thread {
+            depth, start_depth, ..
+        } => cut(start_depth, depth.map(|d| start_depth + d)),
         Task::Chamfer {
             side,
             width,

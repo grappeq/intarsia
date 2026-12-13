@@ -271,6 +271,31 @@ impl Thread {
     pub fn typed_drill(&self) -> f64 {
         ((self.diameter - self.pitch) * 10.0).round() / 10.0
     }
+
+    /// The line of a table that is this thread, the tables taken in the
+    /// order of [`Standard::ALL`]. `None` for a thread typed by hand.
+    pub fn line(&self) -> Option<&'static Line> {
+        Standard::ALL.iter().find_map(|standard| {
+            table(*standard).iter().find(|l| {
+                (l.diameter - self.diameter).abs() < 1e-6 && (l.pitch - self.pitch).abs() < 1e-6
+            })
+        })
+    }
+
+    /// The usual drill for its hole: its line's, else D − P to 0.1 mm.
+    pub fn usual_drill(&self) -> f64 {
+        self.line().map_or_else(|| self.typed_drill(), |l| l.drill)
+    }
+
+    /// What it is called: its line's name, else `M` with its diameter and
+    /// pitch, as "M4.2×0.6".
+    pub fn name(&self) -> String {
+        let short = |v: f64| format!("{}", (v * 1000.0).round() / 1000.0);
+        self.line().map_or_else(
+            || format!("M{}×{}", short(self.diameter), short(self.pitch)),
+            |l| l.name.to_string(),
+        )
+    }
 }
 
 /// What the circle needs of a thread mill: its width across the teeth and,
@@ -792,5 +817,22 @@ mod tests {
             teeth,
             1e-9
         ));
+    }
+
+    #[test]
+    fn a_thread_is_named_and_drilled_as_its_line() {
+        let m4 = Thread::new(4.0, 0.7);
+        assert_eq!(m4.name(), "M4×0.7");
+        assert_eq!(m4.usual_drill(), 3.3);
+        let quarter = find(Standard::Unc, "1/4-20").unwrap();
+        assert_eq!(quarter.thread().name(), "1/4-20");
+        assert_eq!(quarter.thread().usual_drill(), quarter.drill);
+        // Fine is found as fine.
+        assert_eq!(Thread::new(8.0, 1.0).name(), "M8×1");
+        // Typed by hand: M and its numbers, drilled D − P.
+        let odd = Thread::new(4.2, 0.65);
+        assert!(odd.line().is_none());
+        assert_eq!(odd.name(), "M4.2×0.65");
+        assert_eq!(odd.usual_drill(), 3.6);
     }
 }

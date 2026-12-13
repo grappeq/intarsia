@@ -66,8 +66,9 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-    /// Whether any operation of this app can cut with such a tool. A ball
-    /// end mill is, for the contour takes it.
+    /// Whether any operation of this app can cut with such a tool: every
+    /// kind. A ball end mill is, for the contour takes it, and a thread
+    /// mill, for the thread step takes it.
     pub fn is_used_by_operations(self) -> bool {
         matches!(
             self,
@@ -76,6 +77,7 @@ impl ToolKind {
                 | ToolKind::CornerRound
                 | ToolKind::Drill
                 | ToolKind::BallEnd
+                | ToolKind::ThreadMill
         )
     }
 }
@@ -1727,8 +1729,8 @@ mod tests {
             ],
             "a drill is cut with, so what it lacks is listed too"
         );
-        // A ball end mill is cut with too; a thread mill is not.
-        for (kind, listed) in [(ToolKind::BallEnd, true), (ToolKind::ThreadMill, false)] {
+        // A ball end mill is cut with too, and so is a thread mill.
+        for (kind, listed) in [(ToolKind::BallEnd, true), (ToolKind::ThreadMill, true)] {
             let mut tools = tools.clone();
             tools.last_mut().unwrap().kind = kind;
             let lacks: Vec<AttentionKind> = needs_attention(&tools)
@@ -1892,7 +1894,7 @@ mod tests {
     }
 
     #[test]
-    fn thread_mills_are_kept_but_not_cut_with_and_ball_end_mills_are_cut_with() {
+    fn thread_mills_and_ball_end_mills_are_kept_and_cut_with() {
         let ball = Tool::new("Ø1 Ball", ToolKind::BallEnd, 1.0);
         let mut drill = Tool::new("Ø2.7 Drill", ToolKind::Drill, 2.7);
         let mut thread = Tool::new("M3 Thread Mill", ToolKind::ThreadMill, 2.42);
@@ -1912,10 +1914,7 @@ mod tests {
         let mut tools = vec![ball, drill, thread];
         for (i, tool) in tools.iter_mut().enumerate() {
             tool.id = format!("t{i}");
-            assert_eq!(
-                tool.kind.is_used_by_operations(),
-                tool.kind != ToolKind::ThreadMill
-            );
+            assert!(tool.kind.is_used_by_operations());
         }
         let text = tools_to_file_json(&tools);
         assert!(["ball_end", "drill", "thread_mill"]
