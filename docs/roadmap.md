@@ -48,16 +48,33 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   left at such an end against what the warning says, and the corner where two meet.
 - **A pocket down to the part.** Nothing of it has been cut. To watch for: the stairs it
   leaves on a slope, a floor after it that a later step starts on, and how much time the
-  lifts between levels cost.
+  lifts between levels cost. Nor has one held to a part's slopes been cut, nor one set to
+  "Only what is left": for that, to watch for a small tool's step after a large tool's
+  meeting the wood the stock says is left, and the fins that may stay along walls.
+- **A groove cut with a ball end mill.** A contour takes a ball end mill for a
+  round-bottomed groove; none has been cut. To watch for: the groove's width against the
+  one the panel gives, and the feed, which is raised by up to twice for the thin chip of
+  the ball's curve (see "To decide").
 - **From and To, and the wood that stands.** A start typed for a shape or a level, a To
   typed short of a floor to leave material on it, and a short end mill let down into wood
   by its reach. Nothing of it has been cut. To watch for: that a pocket cut from a typed
   start meets the wood the simulation says it does, a short bit that is let into an inner
   pocket after the outer is cleared round it, and the "Run this after" line against the
   order the files are run in.
+- **A milled thread.** Thread milling was built on 2026-12-13 and no thread has been cut.
+  To watch for: whether a screw fits, and "Looser by" against it; very small arcs on the
+  Carvera's firmware; and the passes, which are of equal area (0.122, 0.152 and 0.175 mm
+  for the M1.4 bit, where the owner's later runs from Fusion used 0.149 for the middle
+  one).
+- **The thread mills under a loupe.** The flat on a tooth's tip and the neck's width are
+  on neither shop's page. Until the tip flat is measured and typed on the tool's sheet,
+  nothing is taken back for the cutter's size.
 - **The brass job with "Only what is left".** A 1 mm tool over the whole part took 468
   minutes. The small case of it went from 9.99 minutes to 0.83; the job's own time has
-  not been measured, as its file is not in the repository.
+  not been measured, as its file is not in the repository. Nor has it been measured with
+  a pocket down to the part set to "Only what is left": on the test parts a 3.175 mm
+  tool's step after a 6 mm one's took 1.4 to 6.1 minutes where clearing everything took
+  12.9 to 46.5.
 
 **In the real programs and the browser**
 
@@ -74,6 +91,23 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **A pocket down to the part, on a large real part.** How long its paths take in a
   browser and how much memory they need were not measured; it was looked at on a small
   hand-made part only, and before the holder's check was merged in.
+- **A part's slopes, in the page.** The part's row, picking in the drawing and in 3D, a
+  pocket's rows, building in rows and rings, "Only what is left", a reload and a phone's
+  width were tried by a tester in the browser. Not tried there, and held by tests only:
+  the Shift and drag box over slopes, undo and redo through steps on slopes, a 6 mm bit,
+  and saving to a file and loading it back. Not timed: finding the slopes of a real part
+  with tens of thousands of triangles, and a part with slopes in the 3D view, which is
+  worked out twice. Not probed by the tester at all: two parts with slopes in one step,
+  and a slot at 0.09 mm a pass with two tools.
+- **"Only what is left" for a pocket down to the part, in the page.** The tick on the
+  panel and the step's line were not tried in a browser by the session that built them.
+- **A thread, in the page.** A thread on a part's hole was added and built in a browser,
+  and the panel, the picture and the refusals read. After the last mends only the panel's
+  reach warning was looked at again; the dashed circles of the drilled holes in the
+  drawing were not.
+- **A ball end mill, in the page.** The side view with a ball's round nose, and the last
+  mends to its rows (the ridge of a suggested row, a typed ridge setting the stepover, a
+  line held to the ball's diameter) were not seen in a browser.
 - **The depth table and the side view, in the page.** Grouped rows, levels lettered A, B,
   C, From and To, the warnings with their buttons, and the dragged lines of the side view
   were looked at in tests, not by hand on a real part: how the table reads with a part of
@@ -106,8 +140,21 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
 - **A note for a mended outline**, or for a piece left out for being narrower than a
   thousandth of a millimetre. Today nothing is said.
 
+- **A ball end mill's feed, raised for its curve.** The feed per tooth suggested for a
+  ball end mill is raised, by at most twice, for the chip the ball's curve thins. It was
+  not asked for when the ball end mill was built on 2026-12-13, and waits for the owner's
+  yes or no.
+- **A picked slope's look.** A slope of a part is drawn hatched; one that is picked is
+  solid blue, not hatched. Whether it should stay hatched is the owner's to say.
+
 **Tools**
 
+- **The tapered ball-nose bit**, put off by the owner on 2026-12-13. It was built as a
+  kind of its own in the tool list, with the tool list's file at version 4, and then
+  taken out again; that work is kept on the local branch
+  `claude/stage-6-with-tapered-ball`, not on main. Take it up from there, or drop it.
+  Version 4 of the tool list's file has since gone to thread milling, so the branch's
+  number would have to move.
 - **A starter row that says it is Makera's and untested here.** Makera's presets are not
   sized for a full-width slot on a Carvera Air, which the app takes a plain row to be
   safe for. The feeds model warns for 19 of the set's 246 rows, all in aluminium, brass
@@ -160,6 +207,9 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
     not by the feeds model.
 - **A chamfer all round a rim ramps in.** One along part of a rim does; one all round
   still plunges straight down. Changing it moves G-code that tests hold by hash.
+- **A stepdown of 0 for a contour panics in the core.** Seen while the ball end mill was
+  built, and older than it. Whether the page refuses such a row before the core gets it
+  was not checked.
 - **Sawing as the machine would see it.** What the saw leaves is one typed height, level;
   a hand saw leaves neither.
 
@@ -175,18 +225,31 @@ Recorded as limits, and not planned:
 ### 3D machining from a model
 
 The plan is [design/3d-plan.md](design/3d-plan.md), which says what in it is agreed and
-what is only proposed; its checklist is where its progress is kept. Stages 0 to 4 are
-built, and so is stage 8, holder and Z travel, and stage 5 but for its last slice: a
-pocket on a part's outline clears down to the part by levels, and a tool's shank that
-meets material is reported. In the order proposed:
+what is only proposed; its checklist is where its progress is kept. Stages 0 to 5 are
+built, and so is stage 8, holder and Z travel, and stage 6 for the ball end mill alone:
+in the simulation, for a contour's round-bottomed groove, with its feeds and stepover.
+In the order proposed:
 
-- **The rest of stage 5**: sloped and curved faces as shapes of the part, so that a
-  pocket down to the part can be held to some of them; and "Only what is left" for such
-  a pocket, which is refused for now.
-- **Stages 6 and 7**, which can wait or be dropped: what clearing by levels leaves as
-  stairs is finished with a ball end mill. The ball end mill is built (stage 6): in the
-  simulation, for a contour's round-bottomed groove, with its feeds and stepover. A tapered
-  ball-nose bit in the tool list is still to do, and a finer simulation over a model (stage 7).
+- **A false "rapid move goes through the stock"** for a pocket down to the part cut in
+  rows, on a part turned 45°. The bit touches a wall 0.0007 mm past what the level above
+  swept, from the file's three decimals. It showed in 16 of 49 places on a part's outline
+  and in 24 of 49 on a pocket held to a slope; in rings never. An ignored test holds it
+  and fails today, and the guide says to cut such a pocket in rings. A session of its own
+  was started on it on 2026-12-13; nothing of it is on main.
+- **A pocket held to slopes, slow in very many levels.** Past about 66 levels of a
+  3.175 mm bit, or 125 of a 6 mm one, counted over all the step's tools, the file is safe
+  and slow, as the bit feeds down from higher near the pocket's bound: a fillet at 0.1 mm
+  a pass takes 110 minutes where about 47 would do, and a 1 mm bit 2565 against about 95.
+  To mend it the levels must end on the same rings at the bound. The run of it with two
+  tools in one step passed once and is an ignored test, as it takes a quarter of an hour.
+- **A plain step in a project with a pocket down to the part** is refused with "This
+  part has not been given to the core" until the stock is worked out once. Reported by
+  the session that built thread milling, on 2026-12-13, as older than its work: it mended
+  it for a thread, and left it for a drilling and for a thread with "The holes are
+  already there" ticked.
+- **Stage 7**, which can wait or be dropped: the stairs that clearing by levels leaves on
+  a slope are finished with a ball end mill, with a finer simulation over a model. A ball
+  end mill cuts only a contour's groove today, so the stairs stay.
 - **"Leave through holes out"**, if a part asks for it: a tick on a step that takes the
   holes right through out of its area and cuts the rim alone. Without it the step round a
   wide window is cleared across the whole window down to the step's depth, which the
@@ -194,8 +257,28 @@ meets material is reported. In the order proposed:
 - **"Copy as a drawn shape"** on a model's shape, if it is missed: an ordinary shape of
   its outline to inlay into. An inlay is for drawn shapes and refuses a model's.
 - **Adaptive clearing** as a pattern of a pocket, if it is wanted.
-- **Tapered ball-nose bits for deep, steep-walled V inlays.** The bit is still to do, and
-  no inlay that cuts with one.
+- **Tapered ball-nose bits for deep, steep-walled V inlays.** The bit is put off (see
+  "To decide"), and no inlay cuts with one.
+
+### Thread milling
+
+The plan is [design/thread-milling-plan.md](design/thread-milling-plan.md), which lists
+what a first version leaves out. Built: a thread in a drilled hole or in a 3D part's
+hole, right or left hand, from the tables or typed. Not built:
+
+- **Thread mills with several rows of teeth** are refused. All eight of the owner's have
+  one row.
+- **The thread that fits a part's hole**, offered in the panel. Today the size is picked
+  or typed.
+- **`step_update` switching the mill**: when an agent changes a thread's width or pitch,
+  the tool is not changed to the mill sold for it; only `step_add` picks it. Reported by
+  the builder on 2026-12-13; whether the reviewer's mends took it up was not checked.
+- **A drilling tied to a shape with no hole width** skips it without a word. A thread
+  says so.
+- **The Tools tab shows stepover and stepdown for a thread mill**, which mean nothing
+  for it. Hiding them changes a table every tool shares.
+- External threads, "Add the drilling", and the fit kept on a tool's row: later, each by
+  itself, as the plan has them.
 
 ### Tools and the log of cuts
 
@@ -213,6 +296,13 @@ do, and is not built:
   set" adds all the tools the list does not have, and changes none that it has.
 - **The server corrects an entry of a row's log.** The page and an agent can; the
   server's route only adds one.
+- **A ball end mill, what is left**, from the session that built it:
+  - One at a very shallow depth, where it rubs more than it cuts, is not warned of.
+  - On the profile for slots its stepover is suggested as its whole diameter.
+  - The help card for stepover shows the end mill's text for a ball.
+  - A ball end mill in a list from before, with no cutting row or no flute length, now
+    counts as cut with and asks for them.
+  - The side view draws a V-bit's end as a rectangle.
 - **Makera CAM's material thumbnails.** A tool list holds none, so materials are written
   without them.
 
@@ -271,6 +361,24 @@ Looked at, and left for the reason given. None is waiting to be built.
     flat levels' own are kept.
   - A tool is refused beyond 500 levels, and told to take a larger stepdown.
   - A flat end mill leaves its rounding in a corner of the stock.
+- **"Only what is left" for a pocket down to the part**:
+  - Fins about two cells of the stock wide can stay along walls.
+- **A thread's hole, as the stock shows it.** A hole's width is measured on the stock's
+  grid, so on a coarse grid a hole slightly too narrow can pass.
+- **A part's slopes**:
+  - A dome given as flat facets is several slopes, not one.
+  - A pocket held to slopes clears over them and as far beside them as its widest end
+    mill is wide; wood further off is not cleared by it.
+  - The side view leaves slopes out.
+  - The box that picks shapes leaves slopes out of a pocket that holds other shapes.
+  - A part read before slopes were found says "No slopes yet" until its file is read
+    again.
+  - Taking the last slope out of a pocket takes "Down to the part" off it, since an
+    empty step with it set was refused.
+  - With a start typed above 0 the list reports a rapid move on the step, as it does for
+    one on the outline.
+  - "…too wide to fit inside any of the selected shapes" is said of a pocket on slopes
+    too, where it reads oddly.
 - **From and To, and a bit's reach**:
   - A drilling takes a start, and its bit's reach is measured from the stock's surface, as
     before: only a pocket and a contour are measured from the wood that stands.
