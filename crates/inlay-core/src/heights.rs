@@ -414,12 +414,13 @@ pub fn shape_cuts(project: &Project, step: &Step) -> Result<Vec<ShapeCut>, Vec<S
                 // A pocket that clears down to the part: on its outline alone,
                 // its levels, starts, depths and leave kept and not used.
                 if let (Some(to_model), Task::Pocket { .. }) = (&tied.to_model, &step.task) {
+                    // A width typed for either is refused as for any shape
+                    // a chamfer does not cut.
+                    let refused = || tied.width_of(id).and_then(|width| width_refused(project, step, id, feature, width));
                     let cut = if feature.kind == FeatureKind::Outline {
-                        tied.width_of(id)
-                            .and_then(|width| width_refused(project, step, id, feature, width))
-                            .map_or_else(|| Ok(down_to_the_part(project, step, id, feature, to_model)), Err)
+                        refused().map_or_else(|| Ok(down_to_the_part(project, step, id, feature, to_model)), Err)
                     } else if feature.kind == FeatureKind::Surface {
-                        Ok(surface_down_to_the_part(project, step, id, feature, to_model))
+                        refused().map_or_else(|| Ok(surface_down_to_the_part(project, step, id, feature, to_model)), Err)
                     } else {
                         Err(format!(
                             "Shape {id} is neither a part's outline nor a sloped or curved face of a part: a pocket clears down to the part only on those."
@@ -1522,14 +1523,26 @@ fn surface_down_to_the_part(
 ) -> ShapeCut {
     let thickness = project.base.thickness;
     let held = reached_over(project, step, part_bottom(project, surface.model), to_model);
-    let depth = held.min(thickness - surface.floor - to_model.allowance);
+    // How far down the face's lowest point is, and the cut to it with the
+    // allowance left on the part.
+    let face = thickness - surface.floor;
+    let to_it = face - to_model.allowance;
+    let depth = held.min(to_it);
     let start = to_model.start;
     let nothing_to_cut = (depth <= start).then(|| {
-        format!(
-            "Shape {shape}, a sloped or curved face, has nothing to cut down to the part: it starts at {} mm, and the face ends at {} mm.",
-            millimetres(start),
-            millimetres(depth.max(0.0))
-        )
+        let why = if face <= start {
+            format!("it starts at {} mm, and the face ends at {} mm", millimetres(start), millimetres(face.max(0.0)))
+        } else if to_it <= start {
+            format!(
+                "its lowest point is {} mm down, and leaving {} mm on the part leaves nothing of it to cut below {} mm, where it starts",
+                millimetres(face),
+                millimetres(to_model.allowance),
+                millimetres(start)
+            )
+        } else {
+            format!("it starts at {} mm, and the part is cleared to {} mm at the deepest", millimetres(start), millimetres(held.max(0.0)))
+        };
+        format!("Shape {shape}, a sloped or curved face, has nothing to cut down to the part: {why}.")
     });
     ShapeCut {
         shape,
@@ -5029,10 +5042,45 @@ mod tests {
             Some("Shape 21, a sloped or curved face, has nothing to cut down to the part: it starts at 16 mm, and the face ends at 15 mm.")
         );
         assert_eq!(cut.recorded(18.0), None);
+        // Leaving more on the part than lies between the start and the
+        // face's lowest point: said so, and not that the face ends at 0.
+        to(&mut p, ToModel { allowance: 16.0, ..ToModel::default() });
+        assert_eq!(
+            cuts(&p, "m-to-model")[0].nothing_to_cut.as_deref(),
+            Some("Shape 21, a sloped or curved face, has nothing to cut down to the part: its lowest point is 15 mm down, and leaving 16 mm on the part leaves nothing of it to cut below 0 mm, where it starts.")
+        );
+        // Held above its start by the deepest typed: said so.
+        to(&mut p, ToModel { start: 3.0, deepest: Some(2.0), ..ToModel::default() });
+        assert_eq!(
+            cuts(&p, "m-to-model")[0].nothing_to_cut.as_deref(),
+            Some("Shape 21, a sloped or curved face, has nothing to cut down to the part: it starts at 3 mm, and the part is cleared to 2 mm at the deepest.")
+        );
         // Not in the part's new file: refused as any shape lost is.
         to(&mut p, ToModel::default());
         feature_mut(&mut p, 21).lost = true;
         assert!(refused(&p, "m-to-model").contains("not in the part's new STEP file (shape 21)"), "{}", refused(&p, "m-to-model"));
+    }
+
+    /// A bevel's width typed for a sloped or curved face in a pocket down
+    /// to the part is refused, as one typed for the part's outline is: only
+    /// a chamfer takes one. If this fails, a width is kept that does
+    /// nothing, and the row shows it as asked.
+    #[test]
+    fn a_width_typed_for_a_sloped_face_is_refused() {
+        use crate::project::tests::sample_with_to_model;
+        let mut p = sample_with_to_model();
+        step_mut(&mut p, "m-to-model").region_ids = vec![21];
+        tie(&mut p, "m-to-model").widths = [(21, 1.5)].into();
+        assert_eq!(
+            refused(&p, "m-to-model"),
+            "A bevel's width is typed for shape 21, and only a chamfer takes one: take the width typed out."
+        );
+        step_mut(&mut p, "m-to-model").region_ids = vec![20];
+        tie(&mut p, "m-to-model").widths = [(20, 1.5)].into();
+        assert_eq!(
+            refused(&p, "m-to-model"),
+            "A bevel's width is typed for shape 20, and only a chamfer takes one: take the width typed out."
+        );
     }
 
     /// A pocket down to the part held to a sloped or curved face clears a

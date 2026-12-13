@@ -1723,7 +1723,13 @@ pub fn judge(stock: &HeightMap, map: &ModelMap, smallest: f64, thickness: f64, s
                 let beside = beside.get_or_insert_with(|| Beside::of(map));
                 judge_wall(shape, stock, beside, mask.as_ref(), f.kind == FeatureKind::Outline, &down, bottom, grid)
             } else {
-                let top = f.top.map_or(0.0, |t| (t - thickness) as f32);
+                // Where its material begins: a sloped or curved face's top
+                // is its own highest point, with the wood over it from the
+                // stock's surface, as for a shape with no top.
+                let top = match f.top {
+                    Some(t) if f.kind != FeatureKind::Surface => (t - thickness) as f32,
+                    _ => 0.0,
+                };
                 judge_cells(shape, stock, map, smallest, mask.as_ref(), floor, top, grid)
             }
         })

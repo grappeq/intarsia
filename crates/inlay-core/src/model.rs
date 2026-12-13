@@ -637,6 +637,48 @@ pub(crate) mod fixtures {
         part
     }
 
+    /// A block 40 by 30, 10 high up to x = 30, with a slot cut in under
+    /// a shelf from x = 20 to 30 between heights 4 and 6, whose floor
+    /// slopes from 4 at x = 20 down to 2 at x = 40: seen from above only
+    /// past the shelf, from x = 30. Its side seen along y, (x, z): made
+    /// by extruding it over y from 0 to 30. `split` puts a corner in the
+    /// sloped floor at the shelf's edge, x = 30; without, the floor's
+    /// two triangles each run under the shelf and out past it.
+    pub fn slot_under_a_shelf(split: bool) -> Vec<Triangle> {
+        let side: Vec<[f64; 2]> = if split {
+            vec![[0.0, 0.0], [40.0, 0.0], [40.0, 2.0], [30.0, 3.0], [20.0, 4.0], [20.0, 6.0], [30.0, 6.0], [30.0, 10.0], [0.0, 10.0]]
+        } else {
+            vec![[0.0, 0.0], [40.0, 0.0], [40.0, 2.0], [20.0, 4.0], [20.0, 6.0], [30.0, 6.0], [30.0, 10.0], [0.0, 10.0]]
+        };
+        let caps: Vec<[usize; 3]> = if split {
+            vec![[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 8], [5, 6, 7], [5, 7, 8]]
+        } else {
+            vec![[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 7], [4, 5, 6], [4, 6, 7]]
+        };
+        // A triangle turned to face `out`.
+        let facing = |t: Triangle, out: [f64; 3]| -> Triangle {
+            let (a, b) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
+            let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            if n[0] * out[0] + n[1] * out[1] + n[2] * out[2] >= 0.0 { t } else { [t[0], t[2], t[1]] }
+        };
+        let at = |q: [f64; 2], y: f64| [q[0], y, q[1]];
+        let mut part = Vec::new();
+        for [i, j, k] in caps {
+            for (y, out) in [(0.0, [0.0, -1.0, 0.0]), (30.0, [0.0, 1.0, 0.0])] {
+                part.push(facing([at(side[i], y), at(side[j], y), at(side[k], y)], out));
+            }
+        }
+        // The side is wound anticlockwise in (x, z): out is to the right
+        // of each edge.
+        for i in 0..side.len() {
+            let (p, q) = (side[i], side[(i + 1) % side.len()]);
+            let out = [q[1] - p[1], 0.0, -(q[0] - p[0])];
+            part.push(facing([at(p, 0.0), at(q, 0.0), at(q, 30.0)], out));
+            part.push(facing([at(p, 0.0), at(q, 30.0), at(p, 30.0)], out));
+        }
+        part
+    }
+
     /// The top of a plate 40 by 30 at height 10 and a floor at height 6,
     /// from rectangles: all that the areas of a part with upright walls
     /// need. `top` are the pieces of the top, `floor` those of the floor.
