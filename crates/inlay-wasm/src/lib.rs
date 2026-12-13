@@ -3,6 +3,8 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod thread_numbers;
+
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};

@@ -747,6 +747,7 @@ const OPTIONAL_KEYS: Record<StepType, string[]> = {
   contour: ["startDepth", "fromModel", "tabsBy", "tabsAt", "tabsFree"],
   chamfer: ["startDepth", "tipClearance", "fromModel"],
   drill: ["startDepth", "depthOf", "pause", "fromModel"],
+  thread: [],
   glue: [],
   saw: [],
 };
@@ -841,6 +842,7 @@ const SETUP_USES: Record<StepType, string> = {
     "tabWidth, tabSpacing and tabThickness: the size and number of the tabs come from the step's setup, and only where task.tabs is true (they are not settings of task); on a contour tied to a model, only the parts of the cut that go right through get tabs. finishAllowance: the first laps run this far off the finished wall, on the side of the material to be removed (outside for an outside contour, inside for an inside one), and a last lap takes it off; a contour on the line has none, and it is left out where it would close the way between shapes or leave the tool no room (0 for none). rampAngle: an end mill ramps down along the cut at this angle (0 plunges); a V-bit goes straight down, and so does a ball end mill. helix does not touch a contour: it ramps along its own outline. Also safeHeight, plungeClearance and, for a cut right through, throughCut.",
   chamfer: "safeHeight and plungeClearance. A chamfer goes straight down: rampAngle, helix and finishAllowance do not touch it, and its tip clearance is task.tipClearance.",
   drill: "safeHeight, plungeClearance and throughCut (a hole right through). rampAngle and helix do not touch it.",
+  thread: "safeHeight, plungeClearance and throughCut (a thread right through). rampAngle, helix and finishAllowance do not touch it.",
   glue: "Nothing: it is done by hand.",
   saw: "Nothing: it is done by hand.",
 };

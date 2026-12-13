@@ -102,6 +102,7 @@ const api: CoreApi = {
   applyMakeraImport: (library, plan, selected) => JSON.parse(wasm.applyMakeraImport(JSON.stringify(library), JSON.stringify(plan), JSON.stringify(selected))),
   checkRow: (tool, material, values, machine) => JSON.parse(wasm.checkRow(JSON.stringify(tool), material, JSON.stringify(values), JSON.stringify(machine))),
   needsAttention: (tools) => JSON.parse(wasm.needsAttention(JSON.stringify(tools))),
+  threadNumbers: (ask) => JSON.parse(wasm.threadNumbers(JSON.stringify(ask))),
   validateTool: (tool) => wasm.validateTool(JSON.stringify(tool)) ?? null,
   camNameProblem: (tool) => wasm.camNameProblem(JSON.stringify(tool)) ?? null,
   previewPart: (project, stepId, part, given) => {

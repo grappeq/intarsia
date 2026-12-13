@@ -139,7 +139,7 @@ describe("steps", () => {
     expect(missingFor(drilling)).toBeNull();
     expect(stepToolIds(drilling)).toEqual(["d"]);
     // A drill and a ball end mill are tools the app cuts with, as the core has them: its card shows its rows as such.
-    expect(CUTTING_KINDS).toEqual(["flat_end", "v_bit", "corner_round", "ball_end", "drill"]);
+    expect(CUTTING_KINDS).toEqual(["flat_end", "v_bit", "corner_round", "ball_end", "drill", "thread_mill"]);
     // A shape may be drilled and belong to an inlay as well: only inlays own shapes.
     expect(regionOwners([drilling]).size).toBe(0);
   });

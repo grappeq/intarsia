@@ -19,7 +19,7 @@ export function nameNeeds(kind: ToolKind): string {
 
 /** Under a kind's name in the Add a tool menu: what a tool that is not cut with everywhere is for, or that it is only kept. */
 export function addHint(kind: ToolKind): string | undefined {
-  return kind === "ball_end" ? "For a contour's groove." : kind === "thread_mill" ? "Kept, not cut with here." : undefined;
+  return kind === "ball_end" ? "For a contour's groove." : kind === "thread_mill" ? "For a screw thread." : undefined;
 }
 
 /** The three measures only a thread mill has: rows of teeth, the flat on a tooth's tip, and the neck's width. Empty means not given. */
