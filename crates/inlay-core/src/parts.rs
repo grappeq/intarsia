@@ -183,8 +183,9 @@ pub fn part_key(placed: &PlacedModel) -> String {
 }
 
 /// The ids of the placed models whose triangles a build of `step` needs:
-/// those whose outline it holds, of a pocket that clears down to the part.
-/// None for any other step. Each once, in the order of the step's shapes.
+/// those whose outline or sloped or curved faces it holds, of a pocket that
+/// clears down to the part. None for any other step. Each once, in the
+/// order of the step's shapes.
 pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
     let down_to_the_part = matches!(step.task, Task::Pocket { .. })
         && step.from_model.as_ref().is_some_and(|tie| tie.to_model.is_some());
@@ -197,7 +198,8 @@ pub fn wanted_by(project: &Project, step: &Step) -> Vec<u32> {
             continue;
         };
         let known = design.models.iter().any(|m| m.id == feature.model);
-        if feature.kind == FeatureKind::Outline && !feature.lost && known && !ids.contains(&feature.model) {
+        let held = matches!(feature.kind, FeatureKind::Outline | FeatureKind::Surface);
+        if held && !feature.lost && known && !ids.contains(&feature.model) {
             ids.push(feature.model);
         }
     }
@@ -360,6 +362,26 @@ mod tests {
         // Without toModel, nothing.
         p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap().from_model.as_mut().unwrap().to_model = None;
         assert!(wanted(&p).is_empty());
+    }
+
+    /// A pocket down to the part held to a sloped or curved face alone wants
+    /// that face's part; once the face is lost from its file, none. If this
+    /// fails, such a pocket is built without its part and refused.
+    #[test]
+    fn a_pocket_held_to_a_sloped_face_wants_its_part() {
+        let mut p = sample_with_to_model();
+        let step = p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap();
+        step.region_ids = vec![21];
+        let step = step.clone();
+        let design = p.design.as_ref().unwrap();
+        let face = design.regions.iter().find(|r| r.id == 21).unwrap().feature.as_ref().unwrap();
+        assert_eq!(face.kind, crate::project::FeatureKind::Surface);
+        let model = face.model;
+        assert_eq!(wanted_by(&p, &step), vec![model]);
+        assert_eq!(wanted(&p), vec![model]);
+        let region = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == 21).unwrap();
+        region.feature.as_mut().unwrap().lost = true;
+        assert!(wanted_by(&p, &step).is_empty());
     }
 
     #[test]

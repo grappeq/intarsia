@@ -10,6 +10,7 @@ import type { Design, FoundShape, PlacedModel } from "../core/types";
 import { fmt } from "../state/model";
 import { FACES_SET_ASIDE } from "./faces";
 import { carrying, isPlainEdge, sameStanding, shapesOf } from "./features";
+import type { Go } from "./partCard";
 import type { ReadPart } from "./reader";
 
 /** What the core answers when it works out a part's shapes: the shapes, and what it found that is none. */
@@ -137,6 +138,12 @@ export const PLAIN_BEHIND = {
 export interface NoteMark {
   text: string;
   title: string;
+  /** Of the slopes' mark: how many shapes the core says it made of the part's sloped faces, read from its sentence. */
+  slopes?: number;
+  /** Where a click on it leads: the shapes it counts, lit in the drawing. A mark without it is no link. */
+  go?: Go;
+  /** A fact, no warning: not counted among the row's warnings. */
+  quiet?: boolean;
 }
 
 /** The numbers a kind's sentences give, added up: "790 mm²" in each, or "12 faces". */
@@ -166,16 +173,38 @@ export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentenc
     const edges = sentences.reduce((sum, sentence) => sum + Number(/:\s*(\d+)\s*,/.exec(sentence)?.[1] ?? 1), 0);
     return `${edges} uneven bevel${edges === 1 ? "" : "s"} along an edge: not cut`;
   }, title: "A chamfer cuts a bevel or rounding along part of an edge where it is one even strip. This one is not, so it is not cut." },
-  // Faces sloped or curved in height, which this version of the app does not cut (3.6). Said with how many.
+  // Faces sloped or curved in height, each group that hangs together and is seen from above a slope, a shape of kind surface that a
+  // pocket down to the part can be held to (5.8). Said with how many slopes; the core's sentence on hover. Too small to be shapes:
+  // said so. The part's row counts the slopes the drawing has, and a click lights them (`shapeMarks`).
   { kind: "sloped", says: /sloped or curved/i, mark: (_n, sentences) => {
+    const shapes = slopesSaid(sentences);
+    if (shapes !== undefined) return shapes > 0 ? `Slopes: ${shapes}` : SLOPES_TOO_SMALL;
+    if (sentences.some((sentence) => /not seen from above|none of them seen from above/.test(sentence))) return SLOPES_NOT_SEEN;
     const faces = total(sentences, /(\d+) faces?/g);
-    return faces > 0 ? `${faces} sloped face${faces === 1 ? "" : "s"}: not cut by this app yet` : "Sloped faces: not cut by this app yet";
-  }, title: "This version of the app does not cut sloped or curved faces." },
+    return faces > 0 ? `Sloped faces: ${faces}` : "Sloped faces";
+  } },
   // The part's faces not used: they could not be read, or do not fit its triangles. Its holes are told from its triangles alone.
   { kind: "faces set aside", says: /faces do not fit|faces could not be read/, mark: () => "Faces set aside" },
   // The faces used, but doubted about a wall: the faces say a hole and the triangles a pin, or the other way, and the triangles win.
   { kind: "faces doubted", says: /the triangles are believed/, mark: (n) => (n === 1 ? "Faces doubted at 1 wall" : `Faces doubted at ${n} walls`) },
 ];
+
+/** The mark of a part's sloped faces where none of them is seen from above. */
+export const SLOPES_NOT_SEEN = "Sloped faces: none seen from above";
+
+/** The mark of a part's sloped faces where none of them is large enough to be a slope. */
+export const SLOPES_TOO_SMALL = "Sloped faces: none large enough to be a shape";
+
+/** How many slopes the core's sentences of sloped faces say it made, "as 3 shapes", 0 for "too small to be shapes"; undefined where they say neither. */
+export function slopesSaid(sentences: readonly string[]): number | undefined {
+  let said: number | undefined;
+  for (const sentence of sentences) {
+    const shapes = /\bas (\d+) shapes?\b/.exec(sentence);
+    if (shapes) said = (said ?? 0) + Number(shapes[1]);
+    else if (/too small to be shapes/.test(sentence)) said ??= 0;
+  }
+  return said;
+}
 
 /** Between the sentences of a mark's title: one to a line. */
 const NEWLINE = "\n";
@@ -188,7 +217,8 @@ export function noteMarks(notes: readonly string[]): NoteMark[] {
     const mine = left.filter((note) => kind.says.test(note));
     if (mine.length === 0) continue;
     for (const note of mine) left.splice(left.indexOf(note), 1);
-    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE) });
+    const slopes = kind.kind === "sloped" ? slopesSaid(mine) : undefined;
+    out.push({ text: kind.mark(mine.length, mine), title: kind.title ?? mine.join(NEWLINE), ...(slopes !== undefined ? { slopes } : {}) });
   }
   if (left.length > 0) out.push({ text: left.length === 1 ? "1 note" : `${left.length} notes`, title: left.join(NEWLINE) });
   return out;

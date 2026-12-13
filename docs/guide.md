@@ -1048,8 +1048,8 @@ the part: it lights, and a line beside it says what a click takes.
 - A hole's wall, floor or point: the hole. A bevelled or rounded edge: the edge whose band
   the face lies on, near its line and no wider than its bevel. A countersink inside a part
   whose top edge is bevelled is the countersink's own edge, not the bevel round the top.
-- The top at the stock's surface, the underside, a face that looks down, or a slope that no
-  step cuts: nothing. The line says why.
+- The top at the stock's surface, the underside, a face that looks down, or a slope under
+  an overhang: nothing. The line says why. A slope seen from above is a Slope, a shape of its own.
 
 Shift adds to what is picked, Ctrl takes away, and a click on nothing clears it; a drag
 only moves the view. A double click on the part, or on its line in **Layers**, takes it
@@ -1257,6 +1257,42 @@ Down to the part clears all the material above the part, level by level, slopes 
 Each level is one flat cut. On a slope the levels make stairs.
 It never cuts through the stock, and it has no finishing pass along the walls: a finishing step does that.
 
+**Cutting a slope.** Each group of sloped or curved faces of a part that hang together and can be seen
+from above is a shape of its own, a **Slope**, drawn hatched; the part's row says how many ("Slopes: 2").
+A fillet round a pocket's floor is one, a dome is one. Pick it in the drawing or in 3D like any shape,
+and make a pocket on it with *Down to the part*: no other step, and no pocket on *Its flat levels*, takes
+a Slope, and the panel says so. The pocket's depth table has a row for it.
+
+- It clears only over the Slope and as far beside it as the width of the widest end mill of the step: a
+  6 mm bit clears up to 6 mm beyond the Slope's edge. There is no margin to type.
+- Each level is cut a hair (0.012 mm) further inside that edge than the one before, so that the bit
+  never comes down fast beside wood the level above passed by a hair. Over many levels that adds up, to
+  a quarter of the bit's width at most: with a 6 mm bit the deepest levels reach 4.5 mm beside the Slope.
+- Past that quarter (some 60 levels of a 3.175 mm bit, 125 of a 6 mm one, counted over all the step's
+  tools) the file is still safe but slow: the bit feeds down from higher at each level, and the time
+  shown says so. It comes up only with a very fine depth per pass; a deeper pass, or a first step that
+  takes the wood above, avoids it.
+- It goes no deeper than the Slope's lowest point, less *Leave on the part*, and never into the part.
+- *Start at*, *No deeper than* and *Only what is left* hold for it as for the outline.
+- Several Slopes of one part are cleared as one.
+- With the part's outline among the shapes, the file is the outline's: a Slope adds nothing to it.
+- It leaves stairs one level high on the Slope. A ball end mill that follows is not built yet.
+
+The usual way is two steps. First a pocket on the outline or on the flat levels, with a large end
+mill, that takes the wood above. Then a pocket down to the part on the Slope with a smaller end mill
+and *Only what is left* ticked, so that it cuts only what the first left beside the Slope. On the test
+fillet, a 6 mm bit held to the slope takes 0.54 min where the outline takes 1.05 min; and a 3.175 mm
+bit after a wide outline step takes 1.40 min with *Only what is left* where clearing everything takes
+4.13 min.
+
+On a part turned 45° a pocket down to the part cut *In rows* may be told of a rapid move through the
+stock that is not one (the bit touches a wall less than a thousandth of a millimetre past what the level
+above cut). It is known and not mended: cut such a pocket *In rings*.
+
+Wood above the part further than a bit's width from the Slope is not cleared by this pocket: the first
+step does that, and the file names the steps it counts on. A dome that the STEP file gives as flat
+facets, each its own face, is read as rings of bevels and split. Nothing of this has been on the machine.
+
 It has three numbers, and one line under them that says where the levels run and what the first bit is:
 
 - **Leave on the part**: material kept above the part and beside its walls, 0 to 10 mm. 0 clears right down to it.
@@ -1325,7 +1361,7 @@ it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is m
 says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
 edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
 part's row names what it cannot give: the area of
-faces not reached from above ("790 mm² not reached"); and faces sloped or curved ("12 sloped faces: not cut by this app yet"), which this version of the app does not cut.
+faces not reached from above ("790 mm² not reached"); and faces sloped or curved, which are shapes of their own, **Slopes** ("Slopes: 2"; see below). Where none comes of them, the row says why: seen only in pieces too small, or not seen from above.
 
 A bevel or rounding that runs along only part of a rim is a shape too, and a chamfer cuts it
 along that stretch only:
@@ -1503,8 +1539,9 @@ the longer sentence is behind its "?", which can be tapped:
 - "Material left: up to 5.0 mm in 3 places, 8.1 mm² in all": what no step has cut yet, with the
   area of all the places, which says how little it may be: the corners a round bit leaves
   are many and small. It is no error by itself; the places are those that hang together.
-- "Material left on slopes: up to 2.0 mm": this version of the app does not cut sloped or curved
-  faces.
+- "Material left on slopes: up to 2.0 mm": wood that stands on a slope. No step cuts a slope
+  smooth yet: down to the part leaves it as stairs, and what stands above the stairs is
+  counted here.
 - "The stock is as the part has it", where there is nothing to say.
 
 A click on a line about a cut or material left shows the stock in 3D at that step with the

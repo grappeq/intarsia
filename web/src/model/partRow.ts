@@ -4,7 +4,7 @@
 // draws it.
 
 import type { Design, ModelCheck, PlacedModel, Project, StockTimeline } from "../core/types";
-import { partLayer, shapesOf } from "./features";
+import { isSlope, partLayer, shapesOf } from "./features";
 import { holesBehind, noteMarks, PLAIN_BEHIND, plainBehind, type NoteMark, type Noted } from "./notes";
 import { cardOf, type Card } from "./partCard";
 
@@ -22,7 +22,30 @@ export function shapeMarks(design: Design, model: Pick<PlacedModel, "id">, noted
     out.push({ text: "Holes not told apart", title: "Its shapes were written before the app told round holes apart by how they end: through, flat or to a point. Write the shapes anew for that." });
   }
   if (!never && noted && plainBehind(noted, design, model.id)) out.push({ ...PLAIN_BEHIND });
-  return [...out, ...(noted ? noteMarks(noted.notes) : [])];
+  return [...out, ...(noted ? noteMarks(noted.notes).map((mark) => slopesMark(mark, design, model.id, never)) : [])];
+}
+
+/** What the mark of a part's slopes says where the core made slopes of it and the drawing has none: its shapes were written before. */
+export const SLOPES_BEHIND = {
+  text: "No slopes yet",
+  title: "Its shapes were written before the app found a part's slopes, which a pocket down to the part can be held to. Write the shapes anew for them.",
+} as const;
+
+/**
+ * The mark of a part's slopes as the row shows it: "Slopes: 2", counted from the drawing's slopes of the part that are not lost, a fact
+ * and no warning, the core's sentence behind it and a click that lights them; where the drawing has none, that its shapes are behind
+ * (`SLOPES_BEHIND`). Any other mark as it is, and so is one of sloped faces too small to be shapes.
+ */
+function slopesMark(mark: NoteMark, design: Design, modelId: number, never: boolean): NoteMark {
+  if (mark.slopes === undefined || mark.slopes === 0) return mark;
+  const { slopes: _said, ...rest } = mark;
+  const ids = shapesOf(design, modelId)
+    .filter((region) => isSlope(region.feature) && !region.feature!.lost)
+    .map((region) => region.id);
+  // Shapes never written, or slopes all lost from the part: the core's count, a fact, with nothing to light.
+  const any = shapesOf(design, modelId).some((region) => isSlope(region.feature));
+  if (ids.length === 0) return never || any ? { ...rest, quiet: true } : { ...SLOPES_BEHIND };
+  return { ...rest, text: `Slopes: ${ids.length}`, go: { to: "shapes", ids }, quiet: true };
 }
 
 /** What an opened row says of a part beside its size and place: each is a mark or a line of its own. */
@@ -37,14 +60,14 @@ export interface PartSays {
 }
 
 /**
- * How many warnings a part's row holds: one for each mark, each thing said of how it sits, its file not read, each row of the card
+ * How many warnings a part's row holds: one for each mark that is no mere fact (`NoteMark.quiet`), each thing said of how it sits, its file not read, each row of the card
  * marked ▲, and a part that could not be checked (whose file not read is that same thing, and not counted again). The state of the
  * stock is not the part's: the foot of the list says it.
  */
 export function partWarnings(says: PartSays): number {
   const unchecked = says.card.state === "unchecked";
   const rows = says.card.state === "checked" ? says.card.lines.filter((line) => line.tone === "check").length : 0;
-  return says.marks.length + says.checks + (says.unread && !unchecked ? 1 : 0) + rows + (unchecked ? 1 : 0);
+  return says.marks.filter((mark) => !mark.quiet).length + says.checks + (says.unread && !unchecked ? 1 : 0) + rows + (unchecked ? 1 : 0);
 }
 
 /** A count of warnings, as a row's dot is named. */

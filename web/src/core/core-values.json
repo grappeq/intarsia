@@ -42,7 +42,8 @@
         "outline",
         "area",
         "area_with_hole",
-        "hole"
+        "hole",
+        "surface"
       ]
     },
     "depths": {

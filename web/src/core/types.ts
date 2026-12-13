@@ -260,7 +260,10 @@ export interface DesignRegion {
   feature?: Feature;
 }
 
-/** What a shape of a model's part is. A surface is a face sloped or curved in height, which no operation cuts yet. */
+/**
+ * What a shape of a model's part is. A surface, a "slope" on the page, is sloped or curved faces that hang together, seen from
+ * above, its top their highest point and its floor their lowest: only a pocket down to the part cuts one.
+ */
 export type FeatureKind = "area" | "outline" | "hole" | "edge" | "surface";
 
 /** A shape of a model's part. Heights are mm above the stock's bottom; a step makes them into depths. */

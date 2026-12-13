@@ -1630,8 +1630,10 @@ pub enum FeatureKind {
     /// A bevel or a rounding that goes all round a level edge, or a plain
     /// edge, sharp all round at one height.
     Edge,
-    /// A face sloped or curved in height, seen from above. No operation
-    /// cuts one yet.
+    /// Sloped or curved faces of a part that hang together, where they are
+    /// seen from above: its floor their lowest point, its top their highest.
+    /// Only a pocket down to the part cuts one, clearing beside and over it
+    /// level by level, never into the part.
     Surface,
 }
 

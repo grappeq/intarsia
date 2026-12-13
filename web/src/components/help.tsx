@@ -588,7 +588,7 @@ export const HELP = {
   },
   toModelChoice: {
     title: "How the pocket clears",
-    text: "Its flat levels: the pocket clears the part's flat levels, or the ones you pick. Down to the part: it clears all the material above the part, level by level, slopes and curves too, as stairs. It never cuts through the stock.",
+    text: "Its flat levels: the pocket clears the part's flat levels, or the ones you pick. Down to the part: it clears all the material above the part, level by level, slopes and curves too, as stairs. Held to slopes (hatched in the drawing) without the outline, it clears only over them and up to the bit's width beside. A slope is cut down to the part only. It never cuts through the stock.",
   },
   toModelLeave: {
     title: "Leave on the part",

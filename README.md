@@ -12,7 +12,7 @@ and reports how an inlay's two parts will fit before anything is cut.
 - **V-carve inlays**, with sloped walls and sharp corners, and **flat inlays**, with
   upright walls, as loose pieces or as one plug.
 - **3D parts** (STEP) go in as shapes to cut: pockets, contours, chamfers and drilling follow the part's own heights, and a
-  pocket on a part's outline can clear **down to the part** level by level, slopes and curves left as stairs.
+  pocket on a part's outline, or on its slopes, can clear **down to the part** level by level, slopes and curves left as stairs.
 - Reads **SVG and DXF** drawings, open lines included; simple shapes and lines can be drawn, and shapes moved, resized, turned and deleted, in the
   app.
 - Writes G-code for a **Carvera Air running the

@@ -262,7 +262,9 @@ describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
   });
 
   it("the kinds each step cuts are the core's table, not a copy of its rule", () => {
-    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain", "edge_partial"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole"] });
+    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain", "edge_partial"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole", "surface"] });
+    // A slope (a surface) is a pocket's alone, and one down to the part only, which the core holds it to.
+    expect(["pocket", "contour", "chamfer", "drill"].map((type) => stepCutsShape(type, { kind: "surface" }))).toEqual([true, false, false, false]);
     // An area with a round hole is told from one without.
     expect(stepCutsShape("drill", { kind: "area", hole: { diameter: 3, end: "flat" } })).toBe(true);
     expect(stepCutsShape("drill", { kind: "area" })).toBe(false);

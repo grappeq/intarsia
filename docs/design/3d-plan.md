@@ -953,7 +953,8 @@ BTreeMap<u32,[f64;2]> }`.
   from above: 790 mm² of faces that look down or lie under what is higher."), and
   `modelFeaturesNoted` gives it as `unreached`, mm², for agents.
 - **Sloped or curved:** a face of none of these, of no hole, neither upright nor level,
-  counted ("Sloped or curved: 12 faces, cut to the model later.").
+  counted ("Sloped or curved: 12 faces, cut to the model later."; since slice 5.8 the
+  card says "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.").
 - Each of these three kinds of note is said once for a part. On the 400-hole part of
   200,000 triangles, with a countersink round 200 of them, edges and what is not seen take
   some 110 ms in a release build.
@@ -1723,7 +1724,7 @@ left it, against [Clearing to the model, level by level](#clearing-to-the-model-
 was built then. The owner agreed (a) to (g) under
 [Stage 5, for the owner to agree](#stage-5-for-the-owner-to-agree) the same day and asked for it
 to be built; slice 5.8, sloped and curved faces as shapes, is left out of this build,
-the owner taking it to be built elsewhere. Sizes are estimates
+the owner taking it to be built elsewhere (it was built the next day, 2026-12-13). Sizes are estimates
 of changed lines, with their tests. The page's words say "part" and "material", as the
 app's do since stage 3; "to the model" is this plan's name for it.
 
@@ -1759,10 +1760,11 @@ app's do since stage 3; "to the model" is this plan's name for it.
   below `h`, inside the walls that rise above it, with ways through filled and open
   edges carried into the waste. It takes 0.2 to 51 ms natively on the owner's parts and
   29 to 106 ms in a browser, a height.
-- **No shape is written for a sloped or curved face.** `FeatureKind::Surface` is in the
-  file's format and nothing makes one; such faces are counted on the part's card
-  ("Sloped or curved: 12 faces, cut to the part later."), and `heights.rs` refuses the
-  kind in every step.
+- **No shape was written for a sloped or curved face before slice 5.8.**
+  `FeatureKind::Surface` was in the file's format and nothing made one; such faces were
+  counted on the part's card ("Sloped or curved: 12 faces, cut to the part later."), and
+  `heights.rs` refused the kind in every step. Slice 5.8 writes them: see "Stage 5 as
+  built".
 - **The simulation knows a tool's flutes and nothing above them.** `ToolProfile` holds a
   radius, a tip, a slope and a rounding. `rubbed` is asked only for V-bits and
   corner-rounding bits; a flat end mill is held to its flutes by depth alone, so wood
@@ -1773,8 +1775,9 @@ app's do since stage 3; "to the model" is this plan's name for it.
 - **Progress has a stage for paths with no count.** `Stage::Paths` is reported once as a
   build starts, and the page shows "Working out the paths" with no bar. A task can be
   called off, which ends the worker and with it the triangles it held.
-- **The check against the part counts sloped faces apart**, with words that say nothing
-  cuts them yet.
+- **The check against the part counts sloped faces apart**, with words that said nothing
+  cuts them yet. Slice 5.8 changed the words: a pocket down to the part leaves them as
+  stairs, and no step cuts them smooth yet.
 
 ### How clearing to the model is built
 
@@ -1887,9 +1890,13 @@ be picked in the drawing and in 3D, and are named in a step's rows.
 
 - A pocket "down to the part" may hold surfaces in place of the outline: it then clears
   only what is needed to reach them. The tool still stays above the part everywhere,
-  and may run up to its own width outside the shapes chosen.
+  and may run up to the width of the widest end mill of the step outside the shapes
+  chosen (decided by the owner on 2026-12-13: the bit's width, not a typed margin).
 - No other step takes a surface, as today.
-- The card's count stays, with words that no longer say "later".
+- The card's count stays, with words that no longer say "later". (Built: the card says
+  "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.",
+  or that they are seen from above only in pieces too small to be shapes, or not seen
+  from above, where none is found.)
 
 **Agents.** `step_settings` names `fromModel.toModel` and its three numbers; `step_add`
 and `step_update` set and take it away; `project_get` shows it, with the levels'
@@ -2085,7 +2092,58 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
   steps down of 1.5 mm at most."
 - **At most 4 parts and 1,000,000 triangles** are kept for building at once; a part
   beyond that is refused in words that say which limit.
-- **Slice 5.8 is not built**: sloped and curved faces are no shapes yet.
+- **Slice 5.8, sloped and curved faces as shapes, is built** (2026-12-13), last, after the
+  slices above. It differs from the slice's plan as follows.
+  - The bound beside the surfaces is the width of the widest end mill of the step, as the
+    owner decided on 2026-12-13, not a typed margin and not each tool's own width.
+  - `edges.rs` finds the groups (`Surface`: outline from above, top, floor, faces seen;
+    a ring keeps its hole; corners within 2 µm hang together; a face under an overhang is
+    none; a bevel a chamfer cuts is not found twice; a group smaller than the least floor
+    area is none), `features.rs` writes them as shapes of kind `surface` with the key
+    `surface@x,y,z`, `heights.rs` takes them for a pocket down to the part and refuses
+    them in words anywhere else, and `build.rs` makes the clearing (`DownTo`): level by
+    level only over them and beside them, no deeper than their lowest `floor` less the
+    allowance, never into the part. All surfaces of one part are one clearing; with the
+    outline of the same part in the step the file is the outline's, byte for byte.
+    "Only what is left", the start and the greatest depth hold for it. It counts as
+    clearing no floor for later steps.
+  - `levels.rs` and `matching.rs` needed no change. `parts.rs` did: a pocket held to
+    surfaces alone wants the surfaces' part.
+  - No new version: the project file stays at 19, and an older app refuses such a pocket
+    in words.
+  - The card's words: "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part
+    can be held to." The page calls the shape a "Slope"; the part's row says "Slopes: 2".
+  - The agent's commands tell of the kind and of `toModel` on surfaces; the check's
+    words say no step cuts wood on slopes smooth yet.
+  - Measured on the test fillet (a test part, in `cargo test`): a 6 mm bit held to the
+    fillet 0.54 min against 1.05 min on the outline; 6 mm then 3.175 mm 1.94 against 2.45
+    min; the narrow bit held to the fillet after a wide outline step with "Only what is
+    left" 1.40 min against 4.13 min clearing everything. Builds take 81 to 194 ms
+    natively.
+  - No fast move through wood past the bound, at any number of levels, by two guards in
+    `build.rs`. The stair (`BOUND_STAIR`, 0.012 mm): each level of each tool is kept that
+    much further inside the bound than the one before, a quarter of the bit's width at
+    most. The strict start (`start_held`): near the bound's edge the tool starts on a
+    level above only where all it stands over, to its full radius, was swept there, the
+    swept drawn in by the paths' tolerance, with no slack. Tested with each guard alone
+    and with neither (which fails, as it should). An outline's pocket computes what it
+    did, and no kept file moved.
+  - Past the stair's cap (some 66 levels of a 3.175 mm bit, 125 of a 6 mm one, counted
+    over all the step's tools) the file is safe and slow, the bit feeding down from
+    higher: at a 0.1 mm depth per pass the fillet's pocket takes a 3.175 mm bit 110 min in
+    rings where 47 would do, and a 1 mm bit 2565 min where 95 would do. Not mended: it
+    needs levels that end on the same rings at the bound, as an outline's do.
+  - Known, not mended, and not of this slice alone: a pocket down to the part cut in
+    rows, on a part turned 45 degrees, may be told of "a rapid move goes through the
+    stock" where the bit comes down touching a wall 0.0007 mm past what the level above
+    swept (the file's three decimals). On the test slot 16 of 49 places show it on the
+    part's outline, 24 of 49 held to its slope; in rings none. An ignored test in
+    `build.rs` holds the case.
+  - Limits: a dome given as flat facets, each its own face, reads as rings of bevels and
+    splits; wood above the part further than a bit's width from the slope is not cleared
+    by such a pocket (the file names the steps it counts on); stairs a level high stay on
+    the slope until a ball end mill follows (stages 6 and 7); nothing of stages 3 to 5
+    has been on the machine.
 
 ## In every stage
 
@@ -2494,8 +2552,10 @@ of 2026-12-01. These lines are grouped under the slices when the stage is asked 
 - [x] Progress shown while paths are made
 - [x] Tests, agents and docs, as under "In every stage". Undo: an edit of a step is
       not undone in the app, of this pocket as of any other
-- [ ] Sloped and curved faces as shapes of the part (slice 5.8), left for a session of
-      its own
+- [x] Sloped and curved faces as shapes of the part (slice 5.8): kind `surface`, one for
+      each group seen from above; a pocket down to the part may hold them, and clears
+      over them and as far beside them as its widest end mill is wide; no new version.
+      See "Stage 5 as built"
 
 ### 6. Ball and tapered-ball tools
 
