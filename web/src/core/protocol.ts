@@ -4,7 +4,7 @@
 import type { Thumb } from "../storage/db";
 import type { PartFace } from "../model/reader";
 import type { GivenMaps } from "../model/maps";
-import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepWood, StockTimeline, SvgImport, Tool, ToolLibrary } from "./types";
+import type { Attention, Built, Design, EdgePlan, Feature, FlatArea, FoundShape, ModelCheck, PlacedModel, Ring, FusionExport, MakeraExport, Machine, MakeraImportPlan, FeedEntry, Profile, FeedFlags, FeedOptions, FeedSuggestion, RowCheck, FitCheck, Part, PocketPreview, Project, ShapeCut, StepWood, StockTimeline, SvgImport, ThreadAsk, ThreadNumbers, Tool, ToolLibrary } from "./types";
 
 /** A part as the core is given it: its triangles, nine numbers each in the axes of the file, and its faces where the reader gave them. */
 export interface GivenPart {
@@ -104,6 +104,8 @@ export interface CoreApi {
   checkRow(tool: Tool, material: string, values: { rpm: number; feed: number; plunge: number; stepover: number; stepdown: number; adaptive: boolean }, machine: Machine): RowCheck;
   /** What wants looking at in a tool list, worst first. */
   needsAttention(tools: Tool[]): Attention[];
+  /** A thread's bores, and what a thread mill makes of it: the circle its centre runs on, and its passes. */
+  threadNumbers(ask: ThreadAsk): ThreadNumbers;
   /** The problem with the tool as text, or null when it is valid. */
   validateTool(tool: Tool): string | null;
   /** Why Makera CAM could not read the tool's shown name, or null when it can or the tool does not go there. */
