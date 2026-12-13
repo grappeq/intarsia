@@ -397,8 +397,13 @@ shallower than the thread's own.
 - A tool with no tip flat given is taken as P/8: it reaches no further, and nothing is
   taken off.
 - For M4×0.7 and Makera's 3.15 mm bit the loss is 0.033 mm across. A tip flat of 0.05 mm
-  or less takes all of it back (the circle's radius 0.392 mm where it was 0.425); one of
-  0.07 mm takes back 0.015 mm and leaves 0.018 mm.
+  or less takes all of it back; one of 0.07 mm takes back 0.015 mm and leaves 0.018 mm.
+- The circle itself hardly moves by this. A sharper tooth is first run further out, by
+  its reach, so that its flanks land on the thread's; what is taken back comes off that.
+  With a tip flat of 0.05 mm the circle's radius is 0.458 mm before and 0.427 mm after;
+  with 0.07 mm, 0.440 and 0.425; with none given, 0.425 and 0.425. Said the other way:
+  the tooth's tip is never run inside the thread's own outer width, and a tooth sharp
+  enough is run so that its flanks come out right.
 - The step's facts say both: "Taken back for the cutter's size: 0.015 mm" and "Flanks
   still thinned by: 0.018 mm".
 - What is left is warned of where it is more than a twentieth of the pitch, along the
