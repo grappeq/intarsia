@@ -31814,11 +31814,16 @@ pub(crate) mod tests {
             any_shape_whatever();
         }
 
-        /// The same with no stair at all: the strict start alone keeps every
-        /// file clean. And with neither, the slot's floor in rings is not:
-        /// what shows the cases test what each guards. If the first fails,
-        /// the start of a pocket held to faces hangs on the stair, which
-        /// runs out past its cap.
+        /// The same with no stair at all, and every rapid move judged with no
+        /// slack (`RAPID_SLACK` in `sim/mod.rs`): the strict start alone keeps
+        /// the bit off the wood past the bound altogether. And with neither,
+        /// the slot's floor in rings touches it: what shows the cases test
+        /// what each guards. What it touches then is less than the slack, so
+        /// the simulation as it judges a file says nothing of it. If the first
+        /// fails, the start of a pocket held to faces hangs on the stair,
+        /// which runs out past its cap; if the last does, what the guards
+        /// stop is more than the simulation lets off, and they are all that
+        /// keeps such a file from being told of.
         #[test]
         fn the_strict_start_alone_keeps_a_pocket_held_to_faces_from_coming_down_fast() {
             // Put back whatever comes of it, for a test run after on this thread.
@@ -31831,23 +31836,25 @@ pub(crate) mod tests {
             }
             let _as_it_was = AsItWas;
             STAIR.with(|s| s.set(Stair::None));
-            any_shape_whatever();
+            crate::sim::with_no_rapid_slack(any_shape_whatever);
             LOOSE.with(|l| l.set(true));
-            let neither = std::panic::catch_unwind(any_shape_whatever).expect_err("clean with neither guard");
+            let neither = std::panic::catch_unwind(|| crate::sim::with_no_rapid_slack(any_shape_whatever))
+                .expect_err("clean with neither guard");
             let said = neither.downcast_ref::<String>().cloned().unwrap_or_default();
             assert!(said.contains("rapid"), "{said}");
+            any_shape_whatever();
         }
 
-        /// Not mended, and not of the faces: a pocket down to the part in
-        /// rows, on a part turned 45 degrees, is told of a rapid move through
-        /// the stock where there is none to speak of. The bit comes down at
+        /// A pocket down to the part in rows, on a part turned 45 degrees,
+        /// held to its sloped face and on its outline: the bit comes down at
         /// the end of a row touching a wall that runs at 45 degrees, at a
-        /// place no pass of the level above ended on, and the file's three
-        /// decimals put it 0.0007 mm past what that level swept. On the
-        /// part's outline 16 of 49 places of the part show it, held to the
-        /// faces 24 of 49; in rings none. When it is mended this passes.
+        /// place no pass of the level above ended on, some thousandths past
+        /// what that level swept. The simulation lets its side off that much
+        /// (`RAPID_SLACK` in `sim/mod.rs`). Before it did, 16 of 49 places of
+        /// the part showed a rapid move through the stock on the outline, and
+        /// 24 of 49 held to the face. If this fails, files that are right are
+        /// said not to be run.
         #[test]
-        #[ignore = "known: rows on a wall at 45 degrees, a rapid 0.0007 mm past what the level above swept"]
         fn a_pocket_in_rows_on_a_part_turned_45_degrees_is_told_of_no_rapid_through_the_stock() {
             let part = crate::model::fixtures::slot_under_a_shelf(true);
             let faces = crate::edges::plane_faces(&part);

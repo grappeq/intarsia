@@ -116,7 +116,8 @@ impl HeightMap {
     /// rapid into solid material goes unsaid for it.
     fn cut_at_rapid(&mut self, tool: &ToolProfile, from: P3, to: P3) -> bool {
         let between = self.cell * std::f64::consts::FRAC_1_SQRT_2;
-        let slack = if tool.radius - RAPID_SLACK >= between { RAPID_SLACK } else { 0.0 };
+        let slack = rapid_slack();
+        let slack = if tool.radius - slack >= between { slack } else { 0.0 };
         let inner = tool.narrower(slack);
         let mut through = false;
         self.lower(tool, from, to, |stood, a, b, c| {
@@ -814,6 +815,36 @@ pub(crate) const FLUTE_SLACK: f64 = 0.002;
 /// the side is let off: material further in under the tool is reported
 /// however thin.
 pub(crate) const RAPID_SLACK: f64 = 0.02;
+
+#[cfg(test)]
+thread_local! {
+    static EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For tests: `run`, with every rapid move simulated on this thread judged
+/// with no slack, so that the least wood at the bit's side is reported:
+/// for what keeps the bit off wood by less than [`RAPID_SLACK`].
+#[cfg(test)]
+pub(crate) fn with_no_rapid_slack<T>(run: impl FnOnce() -> T) -> T {
+    // Put back whatever comes of it, for a test run after on this thread.
+    struct AsItWas(bool);
+    impl Drop for AsItWas {
+        fn drop(&mut self) {
+            EXACT.with(|e| e.set(self.0));
+        }
+    }
+    let _as_it_was = AsItWas(EXACT.with(|e| e.replace(true)));
+    run()
+}
+
+/// [`RAPID_SLACK`], but none in a test that asks for that.
+fn rapid_slack() -> f64 {
+    #[cfg(test)]
+    if EXACT.with(|e| e.get()) {
+        return 0.0;
+    }
+    RAPID_SLACK
+}
 
 /// The one run of the moves behind the functions above: with `holder`, the
 /// least stick-out of each tool is worked out; with `shanks`, a shank wider
