@@ -110,9 +110,14 @@ impl HeightMap {
 
     /// As [`Self::cut`], for a rapid move. Returns true if material was
     /// removed that lies further than [`RAPID_SLACK`] inside the tool's
-    /// side: what `tool`, that much narrower all round, would cut too.
+    /// side: what `tool`, that much narrower all round, would cut too. A
+    /// tool so thin that the narrower one could stand between the middles of
+    /// the cells and meet none is judged at its whole width, so that no
+    /// rapid into solid material goes unsaid for it.
     fn cut_at_rapid(&mut self, tool: &ToolProfile, from: P3, to: P3) -> bool {
-        let inner = tool.narrower(RAPID_SLACK);
+        let between = self.cell * std::f64::consts::FRAC_1_SQRT_2;
+        let slack = if tool.radius - RAPID_SLACK >= between { RAPID_SLACK } else { 0.0 };
+        let inner = tool.narrower(slack);
         let mut through = false;
         self.lower(tool, from, to, |stood, a, b, c| {
             through = through
@@ -413,9 +418,9 @@ impl ToolProfile {
     }
 
     /// The same tool with `by` mm taken off its side all round: its underside
-    /// stays as it is, as far out as it still reaches. At least half as wide.
+    /// stays as it is, as far out as it still reaches.
     fn narrower(&self, by: f64) -> Self {
-        let radius = (self.radius - by).max(self.radius / 2.0);
+        let radius = self.radius - by;
         Self {
             radius,
             tip_radius: self.tip_radius.min(radius),
@@ -1592,9 +1597,27 @@ mod tests {
         // Two places to the thousandth, each half of one off both ways.
         let places = 2.0 * 0.0005 * std::f64::consts::SQRT_2;
         assert!(RAPID_SLACK >= ARC_FIT_TOLERANCE + THIN_TOLERANCE + crate::gcode::ARC_TOLERANCE + places);
-        // A bit hardly wider than the slack is not narrowed to nothing.
-        let hair = ToolProfile::flat(0.03).narrower(RAPID_SLACK);
-        assert_eq!((hair.radius, hair.tip_radius), (0.0075, 0.0075));
+    }
+
+    /// A rapid straight down into uncut stock is reported wherever between
+    /// the cells the bit stands, however thin the bit: wherever it takes
+    /// anything off at all. If this fails, a thin bit driven fast into solid
+    /// material goes unsaid.
+    #[test]
+    fn a_thin_bit_rapiding_into_solid_stock_is_always_reported() {
+        for diameter in [0.03, 0.1, 0.15, 0.2, 0.3, 0.4, 0.8, 1.0, 3.175] {
+            for cell in [0.02, 0.05, 0.08, 0.1, 0.25, 0.5] {
+                let tool = ToolProfile::flat(diameter);
+                for k in 0..400 {
+                    let at = |k: usize| 20.0 * cell + cell * k as f64 / 20.0;
+                    let (x, y) = (at(k % 20), at(k / 20));
+                    let mut map = HeightMap::on(cell, 41, 41);
+                    let removed = map.clone().cut(&tool, [x, y, 1.0], [x, y, -2.0]);
+                    let said = map.cut_at_rapid(&tool, [x, y, 1.0], [x, y, -2.0]);
+                    assert_eq!(said, removed, "{diameter} wide on cells of {cell} at {x}, {y}");
+                }
+            }
+        }
     }
 
     #[test]
