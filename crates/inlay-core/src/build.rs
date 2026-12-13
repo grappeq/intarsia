@@ -6404,13 +6404,22 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
 
 /// One outline a pocket clears down to the part: its part's levels, and the
 /// areas of those asked for, kept within the stock and off the other parts.
+/// Or the sloped or curved faces of one part a pocket is held to: the same,
+/// bounded to beside and over those faces.
 struct DownTo<'m> {
-    shape: u32,
+    /// The outline's id; or the faces' ids, in the step's order.
+    shapes: Vec<u32>,
+    /// It is held to sloped or curved faces, not cleared over its outline.
+    surfaces: bool,
     levels: crate::levels::Levels<'m>,
     /// The outer edges of the outlines of the other parts.
     others: Vec<Region>,
     /// The stock's size, mm: no area goes past its edge.
     stock: (f64, f64),
+    /// Of sloped or curved faces, what the areas are bounded to: the faces
+    /// seen from above, grown by the widest of the step's tools. None for an
+    /// outline.
+    bound: Option<Vec<Region>>,
     /// The areas kept, by the depth's bits.
     kept: HashMap<u64, Vec<Region>>,
     /// Some area asked for runs out into the waste beside the part.
@@ -6420,14 +6429,28 @@ struct DownTo<'m> {
 impl DownTo<'_> {
     /// The areas of the level at `depth`, each apart, kept within the stock
     /// and off the other parts' outlines as a pocket on the part's flat levels
-    /// keeps them.
+    /// keeps them, and within the bound where there is one.
     fn kept(&mut self, depth: f64) -> Vec<Region> {
         if let Some(kept) = self.kept.get(&depth.to_bits()) {
             return kept.clone();
         }
         let areas = self.levels.area(depth).to_vec();
-        self.open |= areas.iter().any(|a| a.open);
-        let regions: Vec<Region> = areas.into_iter().map(|a| a.region).collect();
+        let regions: Vec<Region> = match &self.bound {
+            None => {
+                self.open |= areas.iter().any(|a| a.open);
+                areas.into_iter().map(|a| a.region).collect()
+            }
+            Some(bound) => {
+                let mut regions = Vec::new();
+                for area in areas {
+                    let within: Vec<Region> =
+                        intersection(&area.region, bound).into_iter().filter(|r| r.area() > SLIVER_AREA).collect();
+                    self.open |= area.open && !within.is_empty();
+                    regions.extend(within);
+                }
+                regions
+            }
+        };
         let off: Vec<Region> = if self.others.is_empty() {
             regions
         } else {
@@ -6440,6 +6463,28 @@ impl DownTo<'_> {
         let kept = within_the_stock(&off, self.stock);
         self.kept.insert(depth.to_bits(), kept.clone());
         kept
+    }
+
+    /// What it clears, as a sentence names it: "shape 13, the part's
+    /// outline", "shape 21, a sloped or curved face", "shapes 21 and 22,
+    /// sloped or curved faces".
+    fn said(&self) -> String {
+        if self.surfaces {
+            surfaces_said(&self.shapes)
+        } else {
+            format!("shape {}, the part's outline", self.shapes[0])
+        }
+    }
+}
+
+/// Sloped or curved faces of a part, `ids`, as a sentence names them: "shape
+/// 21, a sloped or curved face", "shapes 21 and 22, sloped or curved faces".
+fn surfaces_said(ids: &[u32]) -> String {
+    let named = crate::heights::list_of_shapes(ids);
+    if ids.len() == 1 {
+        format!("{named}, a sloped or curved face")
+    } else {
+        format!("{named}, sloped or curved faces")
     }
 }
 
@@ -6468,6 +6513,12 @@ fn within_the_stock(regions: &[Region], (width, height): (f64, f64)) -> Vec<Regi
 /// material to be gone before it runs, the shapes outside the stock. A shape
 /// with nothing to cut is left out, with a warning; the step is refused when
 /// it has nothing else.
+///
+/// The sloped or curved faces it is held to, all of one part's together, are
+/// one more such: the part's levels bounded to beside and over them, none
+/// below their lowest point. Each belongs to the outline of its part it lies
+/// in; where the step holds that outline too, the part is cleared whole, and
+/// they add nothing.
 fn down_to_the_part_plan<'m>(
     project: &Project,
     step: &Step,
@@ -6491,15 +6542,34 @@ fn down_to_the_part_plan<'m>(
     let mut bands = Vec::new();
     let mut nothing: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
+    let feature_of = |id: u32| design.regions.iter().find(|r| r.id == id).and_then(|r| r.feature.as_ref());
+    // The outlines the step holds, which clear their parts whole.
+    let outlines: Vec<u32> = cuts
+        .iter()
+        .filter(|cut| feature_of(cut.shape).is_some_and(|f| f.kind == FeatureKind::Outline && !f.lost))
+        .map(|cut| cut.shape)
+        .collect();
+    // The sloped or curved faces, by the part and the outline they belong
+    // to, in the step's order: each group is cleared at its first face.
+    let mut groups: Vec<(u32, Option<u32>, Vec<&crate::heights::ShapeCut>)> = Vec::new();
     for cut in cuts {
-        let feature = design
-            .regions
-            .iter()
-            .find(|r| r.id == cut.shape)
-            .and_then(|r| r.feature.as_ref())
-            .filter(|f| f.kind == FeatureKind::Outline);
+        let Some(feature) = feature_of(cut.shape) else { continue };
+        if feature.kind != FeatureKind::Surface || feature.lost || !design.models.iter().any(|m| m.id == feature.model) {
+            continue;
+        }
+        let owner = owning_outline(design, cut.shape, feature.model);
+        match groups.iter_mut().find(|(model, of, _)| *model == feature.model && *of == owner) {
+            Some((_, _, them)) => them.push(cut),
+            None => groups.push((feature.model, owner, vec![cut])),
+        }
+    }
+    for cut in cuts {
+        let feature = feature_of(cut.shape).filter(|f| matches!(f.kind, FeatureKind::Outline | FeatureKind::Surface));
         let Some(feature) = feature else {
-            nothing.push(format!("Shape {} is no part's outline, so there is no part to clear down to.", cut.shape));
+            nothing.push(format!(
+                "Shape {} is neither a part's outline nor a sloped or curved face of one, so there is no part to clear down to.",
+                cut.shape
+            ));
             continue;
         };
         if feature.lost {
@@ -6507,18 +6577,43 @@ fn down_to_the_part_plan<'m>(
             continue;
         }
         let Some(placed) = design.models.iter().find(|m| m.id == feature.model) else {
-            nothing.push(format!("Shape {} is the outline of a part that is no longer in the project.", cut.shape));
+            nothing.push(match feature.kind {
+                FeatureKind::Surface => format!("Shape {} is a sloped or curved face of a part that is no longer in the project.", cut.shape),
+                _ => format!("Shape {} is the outline of a part that is no longer in the project.", cut.shape),
+            });
             continue;
         };
+        if feature.kind == FeatureKind::Surface {
+            // Its group, at its first face; nothing where the step clears
+            // the part whole.
+            let Some(at) = groups.iter().position(|(_, _, them)| them[0].shape == cut.shape) else { continue };
+            let (model, owner, them) = &groups[at];
+            if owner.is_some_and(|o| outlines.contains(&o)) {
+                continue;
+            }
+            let Some(part_model) = parts.of(placed) else {
+                errors.push(parts.why_not(placed));
+                continue;
+            };
+            if let Some((part, band)) =
+                surfaces_down_to(project, step, design, them, *model, *owner, part_model, clearing, to_model, &mut nothing)
+            {
+                bands.push(band);
+                down.push(part);
+            }
+            continue;
+        }
         let Some(model) = parts.of(placed) else {
             errors.push(parts.why_not(placed));
             continue;
         };
         let mut part = DownTo {
-            shape: cut.shape,
+            shapes: vec![cut.shape],
+            surfaces: false,
             levels: crate::levels::Levels::new(model, clearing),
             others: other_outlines(design, cut.shape),
             stock: design.placed_size(),
+            bound: None,
             kept: HashMap::new(),
             open: false,
         };
@@ -6555,6 +6650,7 @@ fn down_to_the_part_plan<'m>(
         down.push(part);
     }
     if !errors.is_empty() {
+        errors.dedup();
         return Err(errors);
     }
     if down.is_empty() && !nothing.is_empty() {
@@ -6565,6 +6661,139 @@ fn down_to_the_part_plan<'m>(
     }
     let warnings = nothing.into_iter().map(|why| format!("{why} It is left out.")).collect();
     Ok((down, bands, warnings))
+}
+
+/// The outline of part `model` that sloped or curved face `shape` belongs
+/// to: of its part's outlines in the drawing, the one that shares the most
+/// of it, else the first. None where the drawing has none.
+fn owning_outline(design: &crate::project::Design, shape: u32, model: u32) -> Option<u32> {
+    let face = design.placed_regions(&[shape]);
+    let outlines: Vec<u32> = design
+        .regions
+        .iter()
+        .filter(|r| r.feature.as_ref().is_some_and(|f| f.model == model && f.kind == FeatureKind::Outline && !f.lost))
+        .map(|r| r.id)
+        .collect();
+    let shared = |id: u32| -> f64 {
+        let outline = design.placed_regions(&[id]);
+        face.iter().map(|f| total_area(&intersection(f, &outline))).sum()
+    };
+    outlines
+        .iter()
+        .map(|&id| (id, shared(id)))
+        .filter(|(_, area)| *area > SLIVER_AREA)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+        .or_else(|| outlines.first().copied())
+}
+
+/// The sloped or curved faces `them` of part `model`, of outline `owner`,
+/// that a pocket down to the part is held to, as one [`DownTo`] and its
+/// band: the part's levels, none below the lowest of the faces less the
+/// allowance, each bounded to the faces grown by the widest of the step's
+/// end mills. A face with nothing to cut, or that lies off the stock, is
+/// left out, with what is said of it in `nothing`; None where none is left
+/// or nothing is to be cut of them.
+#[allow(clippy::too_many_arguments)]
+fn surfaces_down_to<'m>(
+    project: &Project,
+    step: &Step,
+    design: &crate::project::Design,
+    them: &[&crate::heights::ShapeCut],
+    model: u32,
+    owner: Option<u32>,
+    part: &'m crate::model::Model,
+    clearing: crate::levels::Clearing,
+    to_model: &crate::project::ToModel,
+    nothing: &mut Vec<String>,
+) -> Option<(DownTo<'m>, Band)> {
+    let stock = design.placed_size();
+    let mut ids: Vec<u32> = Vec::new();
+    let mut lowest = f64::INFINITY;
+    for cut in them {
+        if let Some(why) = &cut.nothing_to_cut {
+            nothing.push(why.clone());
+            continue;
+        }
+        let placed = design.placed_regions(&[cut.shape]);
+        if within_the_stock(&placed, stock).is_empty() {
+            nothing.push(format!("Of {}, nothing lies within the stock, so it is not cut.", surfaces_said(&[cut.shape])));
+            continue;
+        }
+        let Some(feature) = design.regions.iter().find(|r| r.id == cut.shape).and_then(|r| r.feature.as_ref()) else {
+            continue;
+        };
+        lowest = lowest.min(feature.floor);
+        ids.push(cut.shape);
+    }
+    if ids.is_empty() {
+        return None;
+    }
+    // No level below the lowest of the faces, less the allowance.
+    let floor = project.base.thickness - lowest - to_model.allowance;
+    let deepest = Some(to_model.deepest.map_or(floor, |d| d.min(floor)));
+    // The widest of the step's end mills: the faces are reached from as far
+    // off as that.
+    let widest = match &step.task {
+        Task::Pocket { clearing_tool_ids, .. } => clearing_tool_ids
+            .iter()
+            .filter_map(|id| project.tools.iter().find(|t| &t.id == id))
+            .map(|t| t.diameter)
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .fold(0.0, f64::max),
+        _ => 0.0,
+    };
+    let faces = union(&design.placed_regions(&ids));
+    let bound = if widest > 0.0 { offset(&faces, widest) } else { faces };
+    let others = match owner {
+        Some(owner) => other_outlines(design, owner),
+        None => design
+            .regions
+            .iter()
+            .filter(|r| r.feature.as_ref().is_some_and(|f| f.kind == FeatureKind::Outline && !f.lost && f.model != model))
+            .flat_map(|r| design.placed_regions(&[r.id]))
+            .map(|r| Region::new(r.outer))
+            .collect(),
+    };
+    let mut down = DownTo {
+        shapes: ids.clone(),
+        surfaces: true,
+        levels: crate::levels::Levels::new(part, crate::levels::Clearing { deepest, ..clearing }),
+        others,
+        stock,
+        bound: Some(bound),
+        kept: HashMap::new(),
+        open: false,
+    };
+    let Some(&last) = down.levels.depths(f64::MAX).last() else {
+        let (named, has) = if ids.len() == 1 { (surfaces_said(&ids), "has") } else { (surfaces_said(&ids), "have") };
+        nothing.push(format!(
+            "{}, {has} nothing to cut down to the part below {} mm.",
+            crate::heights::capital(&named),
+            num(to_model.start)
+        ));
+        return None;
+    };
+    let widest = down.kept(to_model.start + 1e-4);
+    if widest.is_empty() {
+        nothing.push(format!(
+            "Of {}, nothing lies within the stock and off the other parts, so it is not cut.",
+            surfaces_said(&ids)
+        ));
+        return None;
+    }
+    let band = Band {
+        shapes: ids,
+        regions: union(&widest),
+        start: to_model.start,
+        depth: last,
+        through: false,
+        side: Side::Inside,
+        parts: Vec::new(),
+        levels: Vec::new(),
+        open: Vec::new(),
+    };
+    Some((down, band))
 }
 
 /// The most levels one tool goes down in to clear down to one part: 50 mm
@@ -7087,11 +7316,11 @@ fn down_to_the_part(
     for part in down.iter().filter(|part| part.open) {
         if margin > 0.0 && radius > margin + 1e-9 {
             let warning = format!(
-                "The radius of \"{}\" is {} mm, and Clear round the part is only {} mm at shape {}, the part's outline: the tool leaves material on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.",
+                "The radius of \"{}\" is {} mm, and Clear round the part is only {} mm at {}: the tool leaves material on the part where its open edges meet its walls. Set Clear round the part to at least the radius, or choose a smaller tool.",
                 smallest.name,
                 num(radius),
                 num(margin),
-                part.shape
+                part.said()
             );
             if !ctx.warnings.contains(&warning) {
                 ctx.warnings.push(warning);
@@ -27735,7 +27964,7 @@ pub(crate) mod tests {
         // What keeps it from being cut is said first.
         let step = p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap();
         step.region_ids = vec![13, 12];
-        assert!(build(&p, "m-to-model", Part::Pocket).unwrap_err()[0].contains("only on a part's outline"));
+        assert!(build(&p, "m-to-model", Part::Pocket).unwrap_err()[0].contains("a pocket clears down to the part only on those"));
         let step = p.steps.iter_mut().find(|s| s.id == "m-to-model").unwrap();
         step.region_ids = vec![13];
         // Without toModel it wants no part, and is made.
@@ -28520,11 +28749,11 @@ pub(crate) mod tests {
             };
             assert_eq!(
                 plan(&p, &[outline, area]).unwrap(),
-                [format!("Shape {area} is no part's outline, so there is no part to clear down to. It is left out.")]
+                [format!("Shape {area} is neither a part's outline nor a sloped or curved face of one, so there is no part to clear down to. It is left out.")]
             );
             assert_eq!(
                 plan(&p, &[area]).unwrap_err(),
-                [format!("Shape {area} is no part's outline, so there is no part to clear down to.")]
+                [format!("Shape {area} is neither a part's outline nor a sloped or curved face of one, so there is no part to clear down to.")]
             );
             assert_eq!(plan(&p, &[]).unwrap_err(), ["Choose a part's outline to clear down to the part."]);
             // An outline whose part is gone from the project.
@@ -29309,6 +29538,274 @@ pub(crate) mod tests {
                 warnings.iter().any(|w| w.starts_with("The radius of \"Ø6 end mill\" is 3 mm, and Clear round the part is only 2 mm at shape")),
                 "{warnings:?}"
             );
+        }
+
+        /// As [`down`], the part's shapes read with its faces, flat each as
+        /// [`crate::edges::plane_faces`] makes them, and the pocket held to
+        /// its sloped or curved faces in place of its outline: the project,
+        /// the part at hand, the faces' ids and the outline's.
+        fn on_faces(part: &[Triangle], thickness: f64, tools: &[&str], to_model: ToModel) -> (Project, Parts, Vec<u32>, u32) {
+            on_faces_read(part, &crate::edges::plane_faces(part), thickness, tools, to_model)
+        }
+
+        /// As [`on_faces`], with the part's faces as `faces` says.
+        fn on_faces_read(
+            part: &[Triangle],
+            faces: &[crate::holes::PartFace],
+            thickness: f64,
+            tools: &[&str],
+            to_model: ToModel,
+        ) -> (Project, Parts, Vec<u32>, u32) {
+            let mut p = on_a_part(Vec::new());
+            p.base.thickness = thickness;
+            let (low, high) = crate::model::extent(part).unwrap();
+            let placed = crate::project::PlacedModel {
+                id: 1,
+                size: [high[0] - low[0], high[1] - low[1], high[2] - low[2]],
+                ..placing(0.0, [15.0, 15.0])
+            };
+            let found = crate::features::features_with(part, Some(faces), &placed).unwrap().shapes;
+            let mut p = with_found(p, placed, &found);
+            let design = p.design.as_mut().unwrap();
+            (design.width, design.height) = STOCK;
+            let of = |kind: FeatureKind| -> Vec<u32> {
+                (0..found.len()).filter(|&i| found[i].feature.kind == kind).map(|i| 100 + i as u32).collect()
+            };
+            let (surfaces, outlines) = (of(FeatureKind::Surface), of(FeatureKind::Outline));
+            assert!(!surfaces.is_empty() && outlines.len() == 1, "{:?}", found.iter().map(|f| &f.feature.key).collect::<Vec<_>>());
+            p.steps = vec![tied_pocket("p", surfaces.clone(), tools)];
+            tie_of(&mut p, "p").to_model = Some(to_model);
+            p.validate().unwrap();
+            let parts = at_hand(&p, part);
+            (p, parts, surfaces, outlines[0])
+        }
+
+        /// The places of the tool's tip at the end of each move that cuts
+        /// below the stock's top, x, y and z.
+        fn cutting(built: &Built) -> Vec<[f64; 3]> {
+            built.interpreted.segments.iter().filter(|s| !s.rapid && s.to[2] < -1e-3).map(|s| s.to).collect()
+        }
+
+        /// A pocket held to the fillet round a pocket's floor, with one tool
+        /// and two, with an allowance and without: simulated, no problem;
+        /// nothing cut into the part, the allowance left; every move that
+        /// cuts stands within the fillet grown by the widest tool; the stock
+        /// far from the fillet is as it was, and it takes less time than the
+        /// pocket on the part's outline, which clears the whole part. If
+        /// this fails, a pocket held to a face clears where it was not asked
+        /// to, or cuts into the part beside it.
+        #[test]
+        fn a_pocket_held_to_a_fillet_clears_beside_it_and_not_across_the_part() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            for tools in [&["t-six"][..], &["t-six", "t-endmill"][..]] {
+                for allowance in [0.0, 0.3] {
+                    let what = format!("{tools:?}, {allowance}");
+                    let (p, at, faces, outline) = on_faces(&part, 12.0, tools, to(allowance));
+                    assert_eq!(faces.len(), 1, "{what}");
+                    let started = std::time::Instant::now();
+                    let alone = preview_given(&p, "p", Part::Pocket, &at).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                    let took = started.elapsed();
+                    assert_eq!(alone.problems, [], "{what}");
+                    assert_eq!(alone.built.stats.tool_changes as usize, tools.len(), "{what}");
+                    let smallest = if tools.len() == 2 { 3.175 } else { 6.0 };
+                    let found = held(&alone.map, &map_of(&p, &part), smallest / 2.0, allowance);
+                    assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
+                    assert!(found.least > allowance - 0.06, "{what}: only {} left", found.least);
+                    // Where it cuts: within the fillet grown by 6, and never
+                    // below its lowest point less the allowance.
+                    let design = p.design.as_ref().unwrap();
+                    let bound = offset(&union(&design.placed_regions(&faces)), 6.0 + 0.01);
+                    let moves = cutting(&alone.built);
+                    assert!(!moves.is_empty(), "{what}");
+                    for m in &moves {
+                        assert!(bound.iter().any(|r| r.contains([m[0], m[1]])), "{what}: the tool at {m:?}");
+                        assert!(m[2] > -(12.0 - 6.0 - allowance) - 1e-6, "{what}: the tool at {m:?}");
+                    }
+                    // The row says the depth it goes down to.
+                    let row = crate::heights::shape_cuts(&p, &p.steps[0]).unwrap()[0].depth.unwrap();
+                    let lowest = moves.iter().map(|m| m[2]).fold(f64::INFINITY, f64::min);
+                    assert!((row - (6.0 - allowance)).abs() < 1e-9 && (lowest + row).abs() < 1e-6, "{what}: the row says {row}, the file goes to {lowest}");
+                    // The plate's top far from the fillet, at its corners, is
+                    // not touched; over the pocket it is cleared.
+                    let cell = alone.map.cell;
+                    let at_xy = |x: f64, y: f64| alone.map.at((x / cell) as usize, (y / cell) as usize);
+                    for (x, y) in [(16.0, 16.0), (54.0, 16.0), (16.0, 44.0), (54.0, 44.0)] {
+                        assert_eq!(at_xy(x, y), 0.0, "{what}: at {x}, {y}");
+                    }
+                    assert!(at_xy(35.0, 30.0) < -5.0, "{what}: {}", at_xy(35.0, 30.0));
+                    // Against the pocket on the outline.
+                    let mut whole = p.clone();
+                    whole.steps[0].region_ids = vec![outline];
+                    let every = build_given(&whole, "p", Part::Pocket, None, None, &at).unwrap();
+                    eprintln!(
+                        "fillet {what}: {} ms, {:.2} min held to the fillet, {:.2} min on the outline, cut {:.3}, least {:.3}",
+                        took.as_millis(),
+                        alone.built.stats.minutes,
+                        every.stats.minutes,
+                        found.cut,
+                        found.least
+                    );
+                    assert!(alone.built.stats.minutes < every.stats.minutes, "{what}");
+                    assert!(alone.built.notes.iter().any(|n| n.starts_with("Cleared down to the part in")), "{what}: {:?}", alone.built.notes);
+                }
+            }
+        }
+
+        /// The same on a dome whose surface runs down to its bottom, and on
+        /// a pocket with drafted walls: nothing cut into the part, no problem.
+        #[test]
+        fn a_pocket_held_to_a_dome_or_drafted_walls_cuts_nothing_into_the_part() {
+            use crate::model::fixtures::drafted_pocket;
+            for (name, part) in [("dome", dome()), ("drafted", drafted_pocket())] {
+                // The dome is one curved face, as its file has it, not a
+                // face for each flat triangle: rings of these all round, of
+                // one slope, would be bevels.
+                let faces = if name == "dome" {
+                    let mut faces = crate::edges::plane_faces(&part);
+                    let bottom = faces.pop().unwrap();
+                    vec![
+                        crate::holes::PartFace {
+                            kind: crate::holes::FaceKind::Other,
+                            first: 0,
+                            count: bottom.first,
+                            normal: None,
+                            ..bottom.clone()
+                        },
+                        bottom,
+                    ]
+                } else {
+                    crate::edges::plane_faces(&part)
+                };
+                let (p, at, faces, _) = on_faces_read(&part, &faces, 12.0, &["t-six", "t-endmill"], to(0.0));
+                assert_eq!(faces.len(), 1, "{name}");
+                let alone = preview_given(&p, "p", Part::Pocket, &at).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+                assert_eq!(alone.problems, [], "{name}");
+                let found = held(&alone.map, &map_of(&p, &part), 3.175 / 2.0, 0.0);
+                assert!(found.cut < 0.05, "{name}: cut {} into the part", found.cut);
+                assert!(found.least > -0.06, "{name}: {}", found.least);
+                assert!(!cutting(&alone.built).is_empty(), "{name}");
+            }
+        }
+
+        /// A face whose own outline is in the step too adds nothing: the
+        /// file is the outline's alone, byte for byte. If this fails, a part
+        /// cleared whole is cleared again round its faces.
+        #[test]
+        fn a_face_with_its_own_outline_adds_nothing() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (mut p, at, faces, outline) = on_faces(&part, 12.0, &["t-six"], to(0.0));
+            p.steps[0].region_ids = vec![outline];
+            let alone = build_given(&p, "p", Part::Pocket, None, None, &at).unwrap();
+            for ids in [vec![outline, faces[0]], vec![faces[0], outline]] {
+                p.steps[0].region_ids = ids.clone();
+                let both = build_given(&p, "p", Part::Pocket, None, None, &at).unwrap();
+                assert_eq!(both.gcode, alone.gcode, "{ids:?}");
+                assert_eq!(both.warnings, alone.warnings, "{ids:?}");
+            }
+        }
+
+        /// Its start and its deepest are kept to: no move cuts above the
+        /// start's first level nor below the deepest.
+        #[test]
+        fn a_pocket_held_to_a_face_keeps_to_its_start_and_its_deepest() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (p, at, _, _) = on_faces(&part, 12.0, &["t-six"], ToModel { start: 2.0, deepest: Some(5.0), ..to(0.0) });
+            let alone = preview_given(&p, "p", Part::Pocket, &at).unwrap();
+            let moves = cutting(&alone.built);
+            assert!(!moves.is_empty());
+            let lowest = moves.iter().map(|m| m[2]).fold(f64::INFINITY, f64::min);
+            assert!((lowest + 5.0).abs() < 1e-6, "{lowest}");
+            // It counts on the wood above its start being gone, and says so.
+            assert!(!alone.built.before.is_empty(), "{:?}", alone.built);
+            let highest = moves.iter().map(|m| m[2]).fold(f64::NEG_INFINITY, f64::max);
+            assert!(highest < -2.0 + 1e-6, "{highest}");
+        }
+
+        /// Started below the face's lowest point, it has nothing to cut: the
+        /// step is refused in the words of the row. With the outline too,
+        /// only the outline is spoken of.
+        #[test]
+        fn a_face_with_nothing_to_cut_is_refused() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (mut p, at, faces, outline) = on_faces(&part, 12.0, &["t-six"], ToModel { start: 7.0, ..to(0.0) });
+            let said = build_given(&p, "p", Part::Pocket, None, None, &at).unwrap_err();
+            let words = format!(
+                "Shape {}, a sloped or curved face, has nothing to cut down to the part: it starts at 7 mm, and the face ends at 6 mm.",
+                faces[0]
+            );
+            assert_eq!(said, [words]);
+            // With the part's outline, the outline's words alone: the face
+            // within it adds nothing, so nothing is said of it.
+            p.steps[0].region_ids = vec![outline, faces[0]];
+            let said = build_given(&p, "p", Part::Pocket, None, None, &at).unwrap_err();
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].starts_with(&format!("Shape {outline}, the part's outline, has nothing to cut")), "{said:?}");
+        }
+
+        /// Its part not at hand, it is refused as the outline's pocket is.
+        #[test]
+        fn a_pocket_held_to_a_face_without_its_part_is_refused() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (mut p, _, _, outline) = on_faces(&part, 12.0, &["t-six"], to(0.0));
+            let said = build_given(&p, "p", Part::Pocket, None, None, &Parts::none()).unwrap_err();
+            p.steps[0].region_ids = vec![outline];
+            let outlines = build_given(&p, "p", Part::Pocket, None, None, &Parts::none()).unwrap_err();
+            assert_eq!(said, outlines);
+            assert_eq!(said.len(), 1, "{said:?}");
+        }
+
+        /// A tool whose cutting edges are too short for the face's depth is
+        /// refused in today's words.
+        #[test]
+        fn a_pocket_held_to_a_face_holds_each_tool_to_its_cutting_edges() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (mut p, at, _, _) = on_faces(&part, 12.0, &["t-six"], to(0.0));
+            p.tools.iter_mut().find(|t| t.id == "t-six").unwrap().flute_length = Some(3.0);
+            let said = build_given(&p, "p", Part::Pocket, None, None, &at).unwrap_err();
+            assert!(said.iter().any(|s| s.contains("but the cutting edges of \"Ø6 end mill\" are only 3 mm long")), "{said:?}");
+        }
+
+        /// A narrow end mill held to the fillet set to clear only what is
+        /// left, after a wide one on the part's outline: no problem in the
+        /// list, nothing cut into the part, and less time than clearing
+        /// everything round the fillet; not given the stock, it clears
+        /// everything and says so.
+        #[test]
+        fn only_what_is_left_round_a_face_after_a_wide_step() {
+            use crate::model::fixtures::pocket_with_fillet;
+            let part = pocket_with_fillet();
+            let (p, at, faces, outline) = on_faces(&part, 12.0, &["t-six"], to(0.0));
+            let mut wide = p.clone();
+            wide.steps[0].region_ids = vec![outline];
+            let narrow_on = |rest: bool| {
+                let mut q = then_narrow(&wide, rest, Pattern::Offset);
+                q.steps[1].region_ids = faces.clone();
+                q.validate().unwrap();
+                q
+            };
+            let (rest, plain) = (narrow_on(true), narrow_on(false));
+            let t = listed_clean("rest", &rest, &part, &at);
+            listed_clean("everything", &plain, &part, &at);
+            let narrow = listed(&t, "q");
+            assert!(narrow.before.contains(&AFTER_WIDE.to_string()), "{:?}", narrow.before);
+            let every = build_given(&plain, "q", Part::Pocket, None, None, &at).unwrap();
+            eprintln!("fillet, rest: {:.2} min set to what is left, {:.2} min clearing everything", narrow.stats.minutes, every.stats.minutes);
+            assert!(narrow.stats.minutes < every.stats.minutes);
+            let first = preview_given(&rest, "p", Part::Pocket, &at).unwrap().map;
+            let (after, problems, _) = run_on(&first, &narrow);
+            assert_eq!(problems, []);
+            let found = held(&after, &map_of(&rest, &part), 3.175 / 2.0, 0.0);
+            assert!(found.cut < 0.05, "cut {} into the part", found.cut);
+            // Not given the stock.
+            let unknown = build_given(&rest, "q", Part::Pocket, None, None, &at).unwrap();
+            assert!(unknown.warnings.contains(&REST_NOT_KNOWN.to_string()), "{:?}", unknown.warnings);
+            assert_eq!(unknown.gcode, every.gcode);
         }
     }
 

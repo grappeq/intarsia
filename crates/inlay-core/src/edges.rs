@@ -69,7 +69,11 @@
 //! and what looks up under something of the part higher, by its area.
 //!
 //! **Sloped or curved**: a face that is none of the above, nor of a hole,
-//! nor upright, nor level, which a cut to the model is for, later.
+//! nor upright, nor level. Such faces that hang together, sharing a corner,
+//! are one shape seen from above ([`Surface`]): of what of them looks up and
+//! is reached from above, each region big enough to be a floor, from its
+//! highest point to its lowest. A pocket down to the part may be held to
+//! such shapes.
 
 use crate::geom::boolean::union;
 use crate::geom::{distance, Point, Region, Ring};
@@ -128,6 +132,27 @@ pub struct Seen {
     /// How many bevels or roundings along part of an edge are no shape, which
     /// a note of [`edge_in_part`] counts.
     pub in_part: usize,
+    /// The sloped or curved faces, as the shapes they make seen from above:
+    /// see [`Surface`].
+    pub surfaces: Vec<Surface>,
+}
+
+/// Sloped or curved faces of a part that hang together, as one shape seen
+/// from above: what of them looks up and is reached from above, a region
+/// of that of at least [`crate::model::FLOOR_AREA`]. A fillet round a
+/// pocket's floor is a ring; a dome a disc; a face under an overhang is one
+/// only where it is seen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Surface {
+    /// Where it lies seen from above, as placed in the stock: its outer ring
+    /// and its holes.
+    pub region: Region,
+    /// Its highest point and its lowest, of what of it is seen in the
+    /// region, mm above the stock's bottom.
+    pub top: f64,
+    pub floor: f64,
+    /// How many faces are seen in it.
+    pub faces: usize,
 }
 
 /// Two edges are of one band where their tops and their feet are within
@@ -167,9 +192,15 @@ pub fn unreached_note(area: f64) -> String {
     format!("Not reached from above: {area} mm² of faces that look down or lie under what is higher.")
 }
 
-pub fn sloped_note(count: usize) -> String {
+/// The card's count of a part's sloped or curved faces, `count` of them, and
+/// the `shapes` they make ([`Surface`]): none where all are too small.
+pub fn sloped_note(count: usize, shapes: usize) -> String {
     let faces = if count == 1 { "1 face".to_string() } else { format!("{count} faces") };
-    format!("Sloped or curved: {faces}, cut to the part later.")
+    match shapes {
+        0 => format!("Sloped or curved: {faces}, too small to be shapes."),
+        1 => format!("Sloped or curved: {faces}, as 1 shape a pocket down to the part can be held to."),
+        n => format!("Sloped or curved: {faces}, as {n} shapes a pocket down to the part can be held to."),
+    }
 }
 
 /// What a face is, as an edge.
@@ -217,6 +248,9 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     // What is not reached from above.
     let mut unreached = 0.0;
     let mut all_unreached = vec![false; faces.len()];
+    // Of each face, its triangles that look up and are reached from above:
+    // what a sloped or curved one is seen as.
+    let mut seen_up: Vec<Vec<Triangle>> = vec![Vec::new(); faces.len()];
     for (i, look) in looks.iter().enumerate() {
         if look.is_none() {
             continue;
@@ -228,7 +262,11 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
             let hidden = if n[2] < -sin {
                 c[2] > reading.bottom + crate::model::LEVEL
             } else if n[2] > sin {
-                !reading.solid().clear_above([c[0], c[1], c[2] + 1e-3])
+                let hidden = !reading.solid().clear_above([c[0], c[1], c[2] + 1e-3]);
+                if !hidden {
+                    seen_up[i].push(*t);
+                }
+                hidden
             } else {
                 false
             };
@@ -484,7 +522,7 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
 
     // What is sloped or curved, and none of the above.
     let told = reading.told.borrow();
-    let sloped = faces
+    let sloped: Vec<usize> = faces
         .iter()
         .enumerate()
         .filter(|(i, f)| {
@@ -502,7 +540,9 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
             let flat = normals.iter().all(|n| n[2].abs() >= UPRIGHT.cos());
             !normals.is_empty() && !upright && !flat
         })
-        .count();
+        .map(|(i, _)| i)
+        .collect();
+    let surfaces = surfaces_of(reading, &sloped, &seen_up);
 
     let mut notes = Vec::new();
     if in_part > 0 {
@@ -511,8 +551,8 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
     if unreached >= 0.01 {
         notes.push(unreached_note(unreached));
     }
-    if sloped > 0 {
-        notes.push(sloped_note(sloped));
+    if !sloped.is_empty() {
+        notes.push(sloped_note(sloped.len(), surfaces.len()));
     }
     // Never two shapes for one rim: a plain ring on the line of a bevel's or
     // a rounding's foot or top is that edge's.
@@ -537,7 +577,122 @@ pub(crate) fn edges_in(reading: &Reading) -> Seen {
         unreached,
         notes,
         in_part,
+        surfaces,
     }
+}
+
+/// Corners of two faces within this of each other, mm, along each axis, are
+/// one corner: the faces hang together there. A few microns: what two
+/// faces' own triangles leave between the ends of the edge they share.
+const CORNER: f64 = 0.002;
+
+/// The shapes `sloped`, faces of the part, make: those that hang together,
+/// their triangles sharing a corner within [`CORNER`], are one group, and
+/// each region of a group's triangles that look up and are reached from
+/// above, `seen_up`, seen from above, of at least
+/// [`crate::model::FLOOR_AREA`], is one [`Surface`]. Its top and floor are
+/// the highest and lowest corners of the group's seen triangles whose middle
+/// lies in it.
+fn surfaces_of(reading: &Reading, sloped: &[usize], seen_up: &[Vec<Triangle>]) -> Vec<Surface> {
+    use std::collections::HashMap;
+    if sloped.is_empty() {
+        return Vec::new();
+    }
+    // A union of the faces, by their place in `sloped`.
+    let mut parent: Vec<usize> = (0..sloped.len()).collect();
+    fn root(parent: &mut [usize], mut k: usize) -> usize {
+        while parent[k] != k {
+            parent[k] = parent[parent[k]];
+            k = parent[k];
+        }
+        k
+    }
+    // Each corner by the cell of CORNER it lies in. Two corners within
+    // CORNER of each other lie in one cell or in cells side by side: each
+    // corner is looked for in its own cell and, along each axis, in the one
+    // on the side of the cell's edge it is nearer.
+    let mut cells: HashMap<[i64; 3], usize> = HashMap::new();
+    for (k, &face) in sloped.iter().enumerate() {
+        for t in reading.of(&reading.faces[face]) {
+            for p in t {
+                if !p.iter().all(|v| v.is_finite()) {
+                    continue;
+                }
+                let at = p.map(|v| v / CORNER);
+                let cell = at.map(|v| v.floor() as i64);
+                let side: [i64; 3] = std::array::from_fn(|a| if at[a] - at[a].floor() < 0.5 { -1 } else { 1 });
+                for m in 0..8 {
+                    let near: [i64; 3] = std::array::from_fn(|a| cell[a] + if m >> a & 1 == 1 { side[a] } else { 0 });
+                    if let Some(&other) = cells.get(&near) {
+                        let (a, b) = (root(&mut parent, k), root(&mut parent, other));
+                        if a != b {
+                            parent[a.max(b)] = a.min(b);
+                        }
+                    }
+                }
+                cells.entry(cell).or_insert(k);
+            }
+        }
+    }
+    // The groups, in the order of their first face.
+    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
+    for k in 0..sloped.len() {
+        let r = root(&mut parent, k);
+        match groups.iter_mut().find(|(g, _)| *g == r) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((r, vec![k])),
+        }
+    }
+    let mut out = Vec::new();
+    for (_, members) in groups {
+        // Each seen triangle, with the face it is of.
+        let seen: Vec<(usize, &Triangle)> = members.iter().flat_map(|&k| seen_up[sloped[k]].iter().map(move |t| (k, t))).collect();
+        let from_above: Vec<Region> = seen
+            .iter()
+            .filter_map(|(_, t)| {
+                let ring: Ring = t.iter().map(|p| [p[0], p[1]]).collect();
+                (crate::geom::ring_area(&ring).abs() > 1e-9).then(|| Region::new(ring))
+            })
+            .collect();
+        if from_above.is_empty() {
+            continue;
+        }
+        for region in union(&from_above) {
+            if region.area() < crate::model::FLOOR_AREA {
+                continue;
+            }
+            let (low, high) = region.outer.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(l, h), p| {
+                ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])])
+            });
+            let (mut top, mut floor) = (f64::NEG_INFINITY, f64::INFINITY);
+            let mut of: Vec<usize> = Vec::new();
+            for (k, t) in &seen {
+                let c = centroid(t);
+                let middle = [c[0], c[1]];
+                let boxed = middle[0] >= low[0] - 1e-6 && middle[0] <= high[0] + 1e-6 && middle[1] >= low[1] - 1e-6 && middle[1] <= high[1] + 1e-6;
+                if !boxed || !(region.contains(middle) || region.distance_to_boundary(middle) <= 1e-6) {
+                    continue;
+                }
+                for p in t.iter() {
+                    top = top.max(p[2]);
+                    floor = floor.min(p[2]);
+                }
+                if !of.contains(k) {
+                    of.push(*k);
+                }
+            }
+            if !(top.is_finite() && floor.is_finite()) {
+                continue;
+            }
+            out.push(Surface {
+                region,
+                top,
+                floor,
+                faces: of.len(),
+            });
+        }
+    }
+    out
 }
 
 /// How far from a plain edge's line, up and down, the solid is asked what is
@@ -1531,6 +1686,48 @@ impl Stretch {
     }
 }
 
+/// A part's faces as a reader of flat faces gives them, for tests: each run
+/// of triangles side by side in one plane, one after another in `triangles`,
+/// a plane face of its own. A curved surface made of flat triangles is then
+/// a face for each triangle, or each pair in one plane.
+#[cfg(test)]
+pub(crate) fn plane_faces(triangles: &[Triangle]) -> Vec<crate::holes::PartFace> {
+    let face = |first: usize, count: usize, normal: P3| crate::holes::PartFace {
+        kind: FaceKind::Plane,
+        first,
+        count,
+        reversed: false,
+        normal: Some(normal),
+        axis: None,
+        at: None,
+        radius: None,
+        semi_angle: None,
+        minor: None,
+        sweep: None,
+        area: None,
+        meets: Vec::new(),
+    };
+    let mut faces = Vec::new();
+    let mut first = 0;
+    let mut normal = [0.0; 3];
+    for (i, t) in triangles.iter().enumerate() {
+        let w = winding(t);
+        let n = if norm(w) > 1e-12 { unit(w) } else { normal };
+        let along = dot([t[0][0] - triangles[first][0][0], t[0][1] - triangles[first][0][1], t[0][2] - triangles[first][0][2]], normal);
+        if i > first && (dot(n, normal) < 1.0 - 1e-9 || along.abs() > 1e-9) {
+            faces.push(face(first, i - first, normal));
+            first = i;
+        }
+        if i == first {
+            normal = n;
+        }
+    }
+    if first < triangles.len() {
+        faces.push(face(first, triangles.len() - first, normal));
+    }
+    faces
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1757,7 +1954,7 @@ mod tests {
         assert!((edges[0].feature.floor - 9.0).abs() < 1e-9);
         let found = pocket(false, 2.0).found(&placed);
         assert!(edges_of(&found.shapes).is_empty());
-        assert_eq!(found.notes, [sloped_note(4)]);
+        assert_eq!(found.notes, [sloped_note(4, 1)]);
     }
 
     /// A 90° countersink round a hole right through: an inside edge round
@@ -2663,7 +2860,7 @@ mod tests {
         m.add(plane([0.0, -s, s]), cell(19.0, 0.5, 21.0, 1.0));
         let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
         assert!(edges_of(&found.shapes).is_empty(), "{:?}", edges_of(&found.shapes));
-        assert_eq!(found.notes, [edge_in_part(1), sloped_note(1)]);
+        assert_eq!(found.notes, [edge_in_part(1), sloped_note(1, 1)]);
     }
 
     /// A disc with a bevel round its top, of one angle, but 1 wide round one
@@ -2800,7 +2997,7 @@ mod tests {
         m.add(plane([0.0, 0.0, -1.0]), cap_down(&plate, 0.0));
         let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
         assert!(edges_of(&found.shapes).is_empty());
-        assert!(found.notes.contains(&sloped_note(1)), "{:?}", found.notes);
+        assert!(found.notes.contains(&sloped_note(1, 1)), "{:?}", found.notes);
     }
 
     /// A block with a bevel all round its top and a pocket with a bevel
@@ -2957,8 +3154,9 @@ mod tests {
             (edge_in_part(2), "not cut by a chamfer"),
             (unreached_note(790.4), "Not reached from above:"),
             (unreached_note(0.2), "under 1 mm²"),
-            (sloped_note(12), "Sloped or curved:"),
-            (sloped_note(1), "1 face,"),
+            (sloped_note(12, 3), "Sloped or curved:"),
+            (sloped_note(1, 1), "1 face, as 1 shape "),
+            (sloped_note(2, 0), "Sloped or curved:"),
         ] {
             assert!(note.contains(marker), "{note}");
             for other in ["not reached", "is not cut from above", "its bottom is not given", "faces do not fit", "faces could not be read", "the triangles are believed"] {
@@ -2966,8 +3164,191 @@ mod tests {
             }
         }
         assert_eq!(unreached_note(790.4), "Not reached from above: 790 mm² of faces that look down or lie under what is higher.");
-        assert_eq!(sloped_note(12), "Sloped or curved: 12 faces, cut to the part later.");
+        assert_eq!(sloped_note(12, 3), "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.");
+        assert_eq!(sloped_note(1, 1), "Sloped or curved: 1 face, as 1 shape a pocket down to the part can be held to.");
+        assert_eq!(sloped_note(5, 0), "Sloped or curved: 5 faces, too small to be shapes.");
+        assert_eq!(sloped_note(1, 0), "Sloped or curved: 1 face, too small to be shapes.");
         assert_eq!(edge_in_part(2), "A bevel or rounding along part of an edge that is not one even strip: 2, not cut by a chamfer.");
+    }
+
+    /// A part of flat faces made from a fixture's triangles: see
+    /// [`plane_faces`].
+    fn planar(triangles: Vec<Triangle>) -> Made {
+        Made { faces: plane_faces(&triangles), triangles }
+    }
+
+    /// The sloped or curved faces among a part's shapes.
+    fn surfaces_of(found: &[Found]) -> Vec<&Found> {
+        found.iter().filter(|f| f.feature.kind == FeatureKind::Surface).collect()
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    /// The fillet's facet round the floor of `pocket_with_fillet`, four
+    /// faces of a plane each, is one shape: a ring round the floor, from the
+    /// walls' foot at 8 down to the floor at 6, keyed at the middle of the
+    /// pocket on its floor, and taken by the project's file. If this fails,
+    /// a pocket held to the fillet clears where the fillet is not, or to a
+    /// depth it does not go to.
+    #[test]
+    fn the_fillet_round_a_pockets_floor_is_one_surface_a_ring() {
+        let found = planar(crate::model::fixtures::pocket_with_fillet()).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert_eq!(found.notes, [sloped_note(4, 1)]);
+        let surfaces = surfaces_of(&found.shapes);
+        assert_eq!(surfaces.len(), 1, "{:?}", found.shapes);
+        let s = surfaces[0];
+        assert!(close(s.feature.top.unwrap(), 8.0) && close(s.feature.floor, 6.0), "{:?}", s.feature);
+        assert_eq!(s.region.holes.len(), 1);
+        assert!(close(area(&s.region.outer), 280.0) && close(area(&s.region.holes[0]), 160.0), "{:?}", s.region);
+        assert!(s.region.contains([11.0, 15.0]) && !s.region.contains([20.0, 15.0]) && !s.region.contains([9.0, 15.0]));
+        assert_eq!(s.feature.key, "surface@20.00,15.00,6.00");
+        assert_eq!((s.feature.hole, s.feature.edge, s.feature.open), (None, None, None));
+        s.feature.validate_on(&s.region.outer).unwrap();
+        // The rest of the part's shapes are as without faces, but for the
+        // plain edges the faces tell.
+        let without = crate::features::features(&crate::model::fixtures::pocket_with_fillet(), &placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0)).unwrap();
+        for shape in &without {
+            assert!(found.shapes.iter().any(|f| f == shape), "{:?}", shape.feature.key);
+        }
+        assert!(found.shapes.iter().all(|f| matches!(f.feature.kind, FeatureKind::Surface | FeatureKind::Edge) || without.contains(f)));
+    }
+
+    /// A pocket whose walls are drafted by 2° down to its floor: its four
+    /// walls, which hang together at its corners, are one shape, a ring from
+    /// its rim to its floor. If this fails, each wall is held to alone, and
+    /// a pocket held to one leaves the corners.
+    #[test]
+    fn a_drafted_pockets_four_walls_are_one_surface() {
+        let found = pocket(false, 2.0).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        let surfaces = surfaces_of(&found.shapes);
+        assert_eq!(surfaces.len(), 1, "{:?}", found.shapes);
+        let s = surfaces[0];
+        assert!(close(s.feature.top.unwrap(), 10.0) && close(s.feature.floor, 6.0), "{:?}", s.feature);
+        assert_eq!(s.region.holes.len(), 1);
+        assert!(close(area(&s.region.holes[0]), 280.0), "{:?}", s.region);
+        assert!(s.region.contains([10.0 - 0.05, 15.0]));
+    }
+
+    /// A sloped floor under a shelf, seen from above only past the shelf's
+    /// edge: a shape there alone, from where it comes out from under the
+    /// shelf down to its foot. One wholly under the shelf is no shape and is
+    /// not counted. If this fails, a pocket is held to a face no tool can
+    /// reach, and clears under the shelf through it.
+    #[test]
+    fn a_sloped_face_under_an_overhang_is_a_surface_only_where_it_is_seen() {
+        // As `an_undercut_is_not_reached_from_above`, the floor of the slot
+        // sloped: from 4 at x = 20 down to 2 at x = 40, the shelf over it up
+        // to x = 30; or from 4 down to 3 at x = 30, under the shelf alone.
+        let slot = |all_under: bool| {
+            let mut m = Made::default();
+            let plate = rect(0.0, 0.0, 40.0, 30.0);
+            m.sides(&plate, 2.0, &plate, 0.0, |k| side_normal(k, 0.0, false));
+            m.add(plane([0.0, 0.0, -1.0]), cap_down(&plate, 0.0));
+            m.add(plane([0.0, 0.0, 1.0]), cap(&rect(0.0, 0.0, 30.0, 30.0), 10.0));
+            let q = |x: f64, y: f64, z: f64| [x, y, z];
+            let (far, low) = if all_under { (30.0, 3.0) } else { (40.0, 2.0) };
+            let z = |x: f64| 4.0 - (x - 20.0) / (far - 20.0) * (4.0 - low);
+            let n = unit([(4.0 - low) / (far - 20.0), 0.0, 1.0]);
+            let mut slope = quad(q(20.0, 0.0, z(20.0)), q(30.0, 0.0, z(30.0)), q(30.0, 30.0, z(30.0)), q(20.0, 30.0, z(20.0)));
+            if !all_under {
+                slope.extend(quad(q(30.0, 0.0, z(30.0)), q(40.0, 0.0, z(40.0)), q(40.0, 30.0, z(40.0)), q(30.0, 30.0, z(30.0))));
+            } else {
+                m.add(plane([0.0, 0.0, 1.0]), cap(&rect(30.0, 0.0, 40.0, 30.0), 3.0));
+            }
+            m.add(plane(n), slope);
+            m.add(plane([0.0, 0.0, -1.0]), cap_down(&rect(20.0, 0.0, 30.0, 30.0), 6.0));
+            m
+        };
+        let found = slot(false).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        let surfaces = surfaces_of(&found.shapes);
+        assert_eq!(surfaces.len(), 1, "{:?} {:?}", found.notes, found.shapes);
+        let s = surfaces[0];
+        assert!(close(area(&s.region.outer), 300.0), "{:?}", s.region);
+        assert!(s.region.contains([35.0, 15.0]) && !s.region.contains([25.0, 15.0]));
+        assert!(close(s.feature.top.unwrap(), 3.0) && close(s.feature.floor, 2.0), "{:?}", s.feature);
+        let found = slot(true).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        assert!(surfaces_of(&found.shapes).is_empty(), "{:?}", found.shapes);
+        assert!(found.notes.iter().all(|n| !n.starts_with("Sloped or curved:")), "{:?}", found.notes);
+    }
+
+    /// A bevel along part of a rim is an edge, and no surface as well; a
+    /// bevel all round is an edge alone too. If this fails, a chamfer's
+    /// shape is offered twice, once to a pocket down to the part.
+    #[test]
+    fn a_bevel_is_an_edge_and_no_surface() {
+        for made in [side_bevelled(&[(0.0, 40.0)], 1.5), side_bevelled(&[(10.0, 30.0)], 1.5), bevelled_block(1.5, 45.0), pocket(true, 0.0)] {
+            let found = made.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+            assert_eq!(edges_of(&found.shapes).len(), 1);
+            assert!(surfaces_of(&found.shapes).is_empty(), "{:?}", found.shapes);
+            assert_eq!(found.notes, Vec::<String>::new());
+        }
+    }
+
+    /// A surface keeps its key when the part is moved, turned and lifted,
+    /// its heights lifted with it. If this fails, a step loses the face it
+    /// is held to each time the part is dragged.
+    #[test]
+    fn a_surfaces_key_does_not_change_with_a_move_a_turn_or_a_lift() {
+        let made = planar(crate::model::fixtures::pocket_with_fillet());
+        let here = made.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
+        let key = surfaces_of(&here.shapes)[0].feature.key.clone();
+        for (turn, at, lift) in [(0.0, [12.5, 30.0], 0.0), (90.0, [5.0, 5.0], 0.0), (37.0, [100.0, 20.0], 0.0), (-123.0, [3.0, 4.0], 2.5)] {
+            let placed = placing(Up::PlusZ, turn, at, lift);
+            let there = made.found(&placed);
+            let s = surfaces_of(&there.shapes);
+            assert_eq!(s.len(), 1, "{turn}");
+            assert_eq!(s[0].feature.key, key, "{turn}");
+            assert!((s[0].feature.top.unwrap() - 8.0 - lift).abs() < 1e-6 && (s[0].feature.floor - 6.0 - lift).abs() < 1e-6, "{turn}");
+            assert!((s[0].region.area() - 120.0).abs() < 1e-3, "{turn}: {}", s[0].region.area());
+        }
+    }
+
+    /// After a new file is read in place of the old, a surface is the
+    /// surface it was: moved a little, by its key; with other heights, by
+    /// where it lies; gone, none. If this fails, a step held to a fillet
+    /// loses it when the file is exported again, or is held to another.
+    #[test]
+    fn a_surface_is_matched_again_after_a_new_file() {
+        use crate::geom::fixtures::rect as square;
+        use crate::model::fixtures::{band, cap, plate_below};
+        // As `pocket_with_fillet`, its walls ending at `foot` and its floor
+        // at `floor`, the floor `inset` in from the walls.
+        let filleted = |foot: f64, floor: f64, inset: f64| {
+            let (plate, pocket) = (square(0.0, 0.0, 40.0, 30.0), square(10.0, 8.0, 30.0, 22.0));
+            let bottom = square(10.0 + inset, 8.0 + inset, 30.0 - inset, 22.0 - inset);
+            let mut part = plate_below(&plate);
+            part.extend(band(&plate, 10.0, &pocket, 10.0));
+            part.extend(band(&pocket, 10.0, &pocket, foot));
+            part.extend(band(&pocket, foot, &bottom, floor));
+            part.extend(cap(&bottom, floor));
+            planar(part)
+        };
+        let placed = placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0);
+        let old = |shapes: &[Found]| -> Vec<(Region, crate::project::Feature)> {
+            shapes.iter().map(|f| (f.region.clone(), f.feature.clone())).collect()
+        };
+        let was = filleted(8.0, 6.0, 2.0).found(&placed).shapes;
+        let at = |shapes: &[Found]| shapes.iter().position(|f| f.feature.kind == FeatureKind::Surface).unwrap();
+        let (i, _) = (at(&was), ());
+        // The same file again, and one a hair other: by its key.
+        let again = filleted(8.0, 6.0, 2.0).found(&placed).shapes;
+        assert_eq!(crate::matching::match_features(&old(&was), &again)[i], Some(at(&again)));
+        let finer = filleted(8.0, 6.0, 2.001).found(&placed).shapes;
+        assert_eq!(finer[at(&finer)].feature.key, was[i].feature.key);
+        assert_eq!(crate::matching::match_features(&old(&was), &finer)[i], Some(at(&finer)));
+        // Deeper, its foot and floor lower: another key, the same surface by
+        // where it lies, with its new heights.
+        let deeper = filleted(7.5, 5.0, 2.0).found(&placed).shapes;
+        let j = at(&deeper);
+        assert_ne!(deeper[j].feature.key, was[i].feature.key);
+        assert!(close(deeper[j].feature.floor, 5.0) && close(deeper[j].feature.top.unwrap(), 7.5));
+        assert_eq!(crate::matching::match_features(&old(&was), &deeper)[i], Some(j));
+        // Made with no fillet: none, and never the floor or the outline.
+        let sharp = planar(crate::model::fixtures::plate_with_pocket()).found(&placed).shapes;
+        assert!(surfaces_of(&sharp).is_empty());
+        assert_eq!(crate::matching::match_features(&old(&was), &sharp)[i], None);
     }
 
     /// A part as the reader gives it, its numbers read as the page hands
@@ -3068,7 +3449,7 @@ mod tests {
         // The rounding and the top, sloped and curved; the bottom, tilted,
         // looks down.
         // and its upper side, its draft looking up, are sloped.
-        assert!(found.notes.contains(&sloped_note(3)), "{:?}", found.notes);
+        assert!(found.notes.contains(&sloped_note(3, 1)), "{:?}", found.notes);
     }
 
     /// A tool as a chamfer takes it, with cutting numbers.
@@ -3742,7 +4123,7 @@ mod tests {
         };
         let found = drafted(5.0).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
         assert!(edges_of(&found.shapes).is_empty());
-        assert_eq!(found.notes, [sloped_note(4)]);
+        assert_eq!(found.notes, [sloped_note(4, 1)]);
         let found = bevelled_block(1.0, 10.0).found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
         assert_eq!(edges_of(&found.shapes).len(), 1, "{:?}", found.notes);
         // A boss of 8 standing 4 on a plate, its top a half ball, or a cone
@@ -3786,7 +4167,18 @@ mod tests {
             m.add(plane([0.0, 0.0, -1.0]), cap_down(&plate, 0.0));
             let found = m.found(&placing(Up::PlusZ, 0.0, [0.0, 0.0], 0.0));
             assert!(edges_of(&found.shapes).is_empty());
-            assert_eq!(found.notes, [sloped_note(1)], "{dome}");
+            assert_eq!(found.notes, [sloped_note(1, 1)], "{dome}");
+            // One surface, a disc, from its foot on the boss to its top.
+            let surfaces: Vec<&Found> = found.shapes.iter().filter(|f| f.feature.kind == FeatureKind::Surface).collect();
+            assert_eq!(surfaces.len(), 1, "{dome}");
+            let s = surfaces[0];
+            // But for the pin-hole its rings leave at its top, a thousandth
+            // round.
+            assert!(s.region.holes.iter().all(|h| area(h) < 1e-4), "{dome}: {:?}", s.region.holes.len());
+            // The plate's corner at -20, -20 is placed at the stock's corner.
+            assert!(s.region.contains([20.5, 20.0]) && s.region.contains([27.5, 20.0]) && !s.region.contains([28.5, 20.0]), "{dome}");
+            let top = if dome { 22.0 } else { 18.0 };
+            assert!((s.feature.top.unwrap() - top).abs() < 1e-6 && (s.feature.floor - 14.0).abs() < 1e-6, "{dome}: {:?}", s.feature);
         }
     }
 
