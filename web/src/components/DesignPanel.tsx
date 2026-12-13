@@ -665,7 +665,7 @@ function OpEditor({ step }: { step: Step }) {
   // Tied to the model: each shape to its own heights, from the core, in place of the depth and start fields.
   const tied = isTied(step);
   const known = useStepCuts(step, tied);
-  const thread = useThreadView(step);
+  const thread = useThreadView(step, known);
   if (isInlay(inlay)) return null;
   const offered = tieOffered(step, project.design);
   // The tool list's reach, where it is the core's rule for a tied step: a contour's one tool against its deepest cut. A pocket's
@@ -815,7 +815,7 @@ function OpEditor({ step }: { step: Step }) {
             </>
           )}
           {!tied && inlay.type === "drill" && <DrillFields step={step} inlay={inlay} onChange={setInlay} />}
-          {inlay.type === "thread" && <ThreadCut view={thread} step={step} onChange={setInlay} />}
+          {inlay.type === "thread" && <ThreadCut view={thread} onChange={setInlay} />}
         </section>
 
         <section>

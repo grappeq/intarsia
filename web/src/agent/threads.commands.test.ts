@@ -98,3 +98,38 @@ describe("step_update of a thread", () => {
     expect(JSON.stringify(added.missing ?? added.step)).toMatch(/thread mill/i);
   });
 });
+
+describe("an agent's thread step and its tools", () => {
+  it("keeps the tool and the typed hole when the diameter or pitch changes", async () => {
+    const host = app([mill("m3", 3, 0.5), mill("m4", 4, 0.7)]);
+    const added = await run(host, "step_add", { type: "thread", shapeIds: [0], task: { diameter: 3, pitch: 0.5, hole: 2.4 } });
+    expect(added.step.task.toolId).toBe("m3");
+    const changed = await run(host, "step_update", { id: added.step.id, task: { diameter: 4, pitch: 0.7 } });
+    expect(changed.step.task).toMatchObject({ diameter: 4, pitch: 0.7, toolId: "m3", hole: 2.4 });
+  });
+
+  it("refuses a flag that is no true or false", async () => {
+    const host = app([mill("m3", 3, 0.5)]);
+    expect((await run(host, "step_add", { type: "thread", shapeIds: [0], task: { spring: "yes" } })).refused).toBe("task.spring must be true or false.");
+    expect((await run(host, "step_add", { type: "thread", shapeIds: [0], task: { holesThere: 1 } })).refused).toBe("task.holesThere must be true or false.");
+  });
+
+  it("does not choose a mill with more rows of teeth, and refuses one named", async () => {
+    const rows = { ...mill("r", 3, 0.5), teethRows: 3 } as Tool;
+    const host = app([rows]);
+    expect((await run(host, "step_add", { type: "thread", shapeIds: [0] })).step.task.toolId).toBeNull();
+    const named = await run(host, "step_add", { type: "thread", shapeIds: [0], task: { toolId: "r" } });
+    expect(named.refused).toContain("3 rows of teeth");
+    expect(named.refused).toMatch(/^task\.toolId: /);
+  });
+
+  it("lists a thread mill's reach and thread, and its teeth only for thread mills", async () => {
+    const full = { ...mill("m3", 3, 0.5), shoulderLength: 8, teethRows: 1, tipFlat: 0.05, neckDiameter: 2 } as Tool;
+    const host = app([full, endMill]);
+    const list = (await run(host, "tools_list", {})).tools as Record<string, unknown>[];
+    const one = list.find((t) => t.id === "m3")!;
+    expect(one).toMatchObject({ shoulderLength: 8, threadDiameter: 3, pitch: 0.5, teethRows: 1, tipFlat: 0.05, neckDiameter: 2 });
+    const plain = list.find((t) => t.id === "m")!;
+    for (const key of ["teethRows", "tipFlat", "neckDiameter", "shoulderLength", "threadDiameter", "pitch"]) expect(plain, key).not.toHaveProperty(key);
+  });
+});

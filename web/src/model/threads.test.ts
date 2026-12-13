@@ -24,12 +24,21 @@ import {
   usualDrill,
   withHoleCircles,
   partHoles,
+  answerFor,
+  holeWidthAt,
+  threadMillProblems,
+  threadProblemsFor,
+  tiedHoles,
+  tiedTask,
+  withThreadPicked,
   tiedCaption,
   tiedSample,
 } from "./threads";
 import { canTie, chooseShape, isTied, withShapesChosen } from "./tie";
 import { takesDepth } from "./depths";
 import type { Design } from "../core/types";
+import coreValues from "../core/core-values.json";
+import { THREAD_LIMITS } from "./threads";
 
 const thread = (rest: Partial<ThreadOp> = {}): ThreadOp => ({ ...(defaultInlay("thread") as ThreadOp), diameter: 4, pitch: 0.7, ...rest });
 const step = (task: ThreadOp, holes = 4): Step => ({ id: "s", name: "Thread 1", material: "brass", regionIds: Array.from({ length: holes }, (_, i) => i + 1), task });
@@ -236,12 +245,18 @@ describe("a tool that does not fit", () => {
   });
 
   it("is refused for holes that start below the stock, as the build refuses them", () => {
-    expect(threadToolProblems(thread({ depth: 2, startDepth: 9 }), mill(), 8, 0.2, null)).toEqual(["The holes start 9 mm deep, but the stock is 8 mm thick. Start them higher."]);
+    expect(threadToolProblems(thread({ depth: null, startDepth: 9 }), mill(), 8, 0.2, null)).toEqual(["The holes start 9 mm deep, but the stock is only 8 mm thick. Start them higher."]);
+    expect(threadToolProblems(thread({ depth: 2, startDepth: 9 }), mill(), 8, 0.2, null)).toEqual(["The holes start 9 mm deep, but the thread ends 11 mm deep. Start them higher."]);
   });
 
   it("is refused for a hole as wide as a looser-set thread's circle allows, narrower than the thread", () => {
-    expect(threadToolProblems(thread({ depth: 5, hole: 3.85, looser: -0.2 }), mill(), 8, 0.2, null)).toHaveLength(1);
-    expect(threadToolProblems(thread({ depth: 5, hole: 3.85 }), mill(), 8, 0.2, null)).toEqual([]);
+    // Counted as the core counts it: the thread's width, or twice the circle's radius and the cutter's half width.
+    const task = thread({ depth: 5, hole: 3.85, looser: -0.2 });
+    const answer = (radius: number) => ({ thread: {}, hole: 3.85, cutter: { circle: circle({ radius }), teethFeed: null, passes: [] } }) as unknown as ThreadNumbers;
+    expect(threadToolProblems(task, mill({ tipFlat: 0 }), 8, 0.2, null)).toEqual([]);
+    expect(threadToolProblems(task, mill({ tipFlat: 0 }), 8, 0.2, answer(0.45))).toEqual([]);
+    expect(threadToolProblems(task, mill({ tipFlat: 0 }), 8, 0.2, answer(0.3))).toEqual(["The hole is 3.85 mm wide: nothing is left for an M4×0.7 thread."]);
+    expect(threadToolProblems(thread({ depth: 5, hole: 4 }), mill(), 8, 0.2, answer(0.45))).toHaveLength(1);
   });
 
   it("is refused for reaching less deep than the thread", () => {
@@ -403,7 +418,7 @@ describe("a thread tied to the part's holes", () => {
   it("has a line saying its depths come from the part, with the thread and the holes", () => {
     const tied = { ...step({ ...thread(), fromModel: {} }, 4) };
     expect(stepSummary(tied)).toBe("Thread M4×0.7, depths from the part, 4 holes");
-    expect(stepSummary({ ...tied, regionIds: [1] , task: { ...thread({ diameter: 3, pitch: 0.5, hand: "left" }), fromModel: {} } })).toBe("Thread M3×0.5, depths from the part, 1 hole");
+    expect(stepSummary({ ...tied, regionIds: [1] , task: { ...thread({ diameter: 3, pitch: 0.5, hand: "left" }), fromModel: {} } })).toBe("Thread M3×0.5 left hand, depths from the part, 1 hole");
   });
 
   it("takes a depth typed for a hole, as a drilling does", () => {
@@ -417,8 +432,118 @@ describe("a thread tied to the part's holes", () => {
     expect(partHoles([1], null)).toEqual([]);
     expect(tiedSample(thread(), [3.3, 5])).toMatchObject({ hole: 3.3, startDepth: 0, depth: 8 });
     expect(tiedSample(thread(), [])).toMatchObject({ hole: null });
-    expect(tiedCaption([3.3])).toBe("Drawn for the first hole, Ø3.3 mm, from the part.");
-    expect(tiedCaption([3.3, 5])).toBe("Drawn for the first hole, Ø3.3 mm, from the part. The holes differ: Ø3.3, Ø5 mm.");
+    expect(tiedCaption([3.3])).toBe("Drawn for the first hole, Ø3.3 mm: its width, start and end come from the part.");
+    expect(tiedCaption([3.3, 5])).toBe("Drawn for the first hole, Ø3.3 mm: its width, start and end come from the part. Widths: Ø3.3, Ø5 mm.");
     expect(tiedCaption([])).toContain("No hole");
+  });
+});
+
+describe("picking a thread", () => {
+  const millOf = (id: string, d: number, p: number) => mill({ id, name: `M${d}`, threadDiameter: d, pitch: p });
+  const m3 = millOf("m3", 3, 0.5);
+  const m4 = millOf("m4", 4, 0.7);
+  const m5 = millOf("m5", 5, 0.8);
+  const flat = { id: "e", name: "End mill", kind: "flat_end", diameter: 3, cutting: [] } as unknown as Tool;
+
+  it("starts with the mill sold for it where none is chosen, or the chosen is no thread mill", () => {
+    expect(withThreadPicked({ toolId: null }, [m3, m4], 4, 0.7)).toEqual({ diameter: 4, pitch: 0.7, hole: null, toolId: "m4" });
+    expect(withThreadPicked({ toolId: "e" }, [flat, m3, m4], 3, 0.5)).toMatchObject({ toolId: "m3" });
+    expect(withThreadPicked({ toolId: "gone" }, [m3, m4], 3, 0.5)).toMatchObject({ toolId: "m3" });
+    expect(withThreadPicked({ toolId: null }, [m3, m4], 6, 1)).toEqual({ diameter: 6, pitch: 1, hole: null });
+  });
+
+  it("keeps the mill the user chose where its pitch suits, or where none is sold for the new thread", () => {
+    expect(withThreadPicked({ toolId: "m4" }, [m3, m4, m5], 4.2, 0.7)).toEqual({ diameter: 4.2, pitch: 0.7, hole: null });
+    expect(withThreadPicked({ toolId: "m4" }, [m3, m4], 6, 1)).not.toHaveProperty("toolId");
+    // A mill of another pitch is changed for the one sold for the thread.
+    expect(withThreadPicked({ toolId: "m3" }, [m3, m4], 4, 0.7)).toMatchObject({ toolId: "m4" });
+  });
+});
+
+describe("the mills a thread is cut with", () => {
+  it("are put out for rows of teeth and for a tooth angle other than 60°, in the build's words", () => {
+    expect(threadMillProblems(mill())).toEqual([]);
+    expect(threadMillProblems(mill({ teethRows: 3 }))).toEqual([expect.stringContaining("3 rows of teeth")]);
+    expect(threadMillProblems(mill({ tipAngle: 55 }))).toEqual([expect.stringContaining("60° profile")]);
+    const rows = mill({ id: "r", teethRows: 2 });
+    expect(threadMillFor([rows, mill()], 4, 0.7)?.id).toBe("t");
+    expect(threadMillFor([rows], 4, 0.7)).toBeUndefined();
+    expect(threadMillFor([mill({ id: "a", tipAngle: 90 })], 4, 0.7)).toBeUndefined();
+  });
+});
+
+describe("the passes a thread's tool row gives", () => {
+  it("are held to 1 to 10, as the core holds them", () => {
+    expect(passesOf({ passes: null }, { passes: 15 })).toBe(10);
+    expect(passesOf({ passes: null }, { passes: 0 })).toBe(1);
+    expect(passesOf({ passes: 4 }, { passes: 15 })).toBe(4);
+    expect(passesOf({ passes: null }, undefined)).toBe(2);
+  });
+});
+
+describe("the page's copy of the core's thread values", () => {
+  it("is the core's: the limits and the default step", () => {
+    expect(THREAD_LIMITS).toEqual({ diameter: coreValues.thread.diameter, pitch: coreValues.thread.pitch, passes: coreValues.thread.passes, looser: coreValues.thread.looser });
+    expect(defaultInlay("thread")).toEqual(coreValues.thread.defaults);
+    expect(defaultInlay("thread")).not.toBe(defaultInlay("thread"));
+  });
+});
+
+describe("a tied thread's holes, each with the part's numbers", () => {
+  const holeAt = (id: number, cx: number, d: number) => ({ id, layer: 1, outer: Array.from({ length: 24 }, (_, k) => [cx + (d / 2) * Math.cos((k / 24) * 2 * Math.PI), 10 + (d / 2) * Math.sin((k / 24) * 2 * Math.PI)]), holes: [], feature: { model: 1, key: `h${id}`, kind: "hole", floor: 0, hole: { diameter: d, end: "flat" } } });
+  const design = { width: 100, height: 60, scale: 1, models: [{ id: 1 }], regions: [holeAt(1, 10, 3.3), holeAt(2, 40, 5)] } as unknown as Design;
+  const cuts = [
+    { shape: 1, start: 0, depth: 6, through: false },
+    { shape: 2, start: 1, depth: null, through: true },
+  ];
+
+  it("take their start and end from the core's cuts, right through as null, and none where the core has not said", () => {
+    expect(tiedHoles([1, 2], design, cuts)).toEqual([
+      { shape: 1, width: 3.3, cut: { start: 0, end: 6 } },
+      { shape: 2, width: 5, cut: { start: 1, end: null } },
+    ]);
+    expect(tiedHoles([1], design, null)).toEqual([{ shape: 1, width: 3.3, cut: null }]);
+    expect(tiedHoles([1, 9], design, cuts)).toHaveLength(1);
+  });
+
+  it("are threads of their own numbers where known, a blind one as long as its end less its start", () => {
+    const [a, b] = tiedHoles([1, 2], design, cuts);
+    expect(tiedTask(thread(), a)).toMatchObject({ hole: 3.3, startDepth: 0, depth: 6 });
+    expect(tiedTask(thread(), b)).toMatchObject({ hole: 5, startDepth: 1, depth: null });
+    expect(tiedTask(thread(), { ...a, cut: null })).toBeNull();
+  });
+
+  it("judge the reach by each hole's own length, and not at all where it is not known", () => {
+    const deep = tiedHoles([1], design, [{ shape: 1, start: 0, depth: 14, through: false }]);
+    expect(threadProblemsFor(thread(), mill({ fluteLength: 9 }), 20, 0.2, null, deep)).toEqual([`The thread goes 14 mm deep, but "M4×0.7 Thread Mill 12 reach" reaches only 9 mm.`]);
+    const unknown = tiedHoles([1], design, null);
+    expect(threadProblemsFor(thread(), mill({ fluteLength: 9 }), 20, 0.2, null, unknown)).toEqual([]);
+    // Said once for holes that say it alike, and for each width its own.
+    const two = tiedHoles([1, 2], design, [{ shape: 1, start: 0, depth: 14, through: false }, { shape: 2, start: 0, depth: 14, through: false }]);
+    expect(threadProblemsFor(thread(), mill({ fluteLength: 9, diameter: 3.15 }), 20, 0.2, null, two).filter((p) => p.includes("reaches only"))).toHaveLength(1);
+    expect(threadProblemsFor(thread(), mill({ fluteLength: 9, diameter: 3.4 }), 20, 0.2, null, tiedHoles([1], design, null))[0]).toContain("does not go in");
+    // An untied step is judged as before.
+    expect(threadProblemsFor(thread({ depth: 14 }), mill({ fluteLength: 9 }), 20, 0.2, null, null)).toHaveLength(1);
+  });
+
+  it("have each drawn circle's width from the part's hole at its centre, the usual drill where none is near", () => {
+    const at = holeWidthAt([1, 2], design, 3.3);
+    expect(at(10, 10)).toBe(3.3);
+    expect(at(40.2, 10)).toBe(5);
+    expect(at(70, 10)).toBe(3.3);
+    const rings = [holeAt(1, 10, 4).outer, holeAt(2, 40, 7).outer] as [number, number][][];
+    const out = withHoleCircles(rings, at);
+    expect(out).toHaveLength(4);
+    expect(Math.hypot(out[2][0][0] - 10, out[2][0][1] - 10)).toBeCloseTo(1.65, 6);
+    expect(Math.hypot(out[3][0][0] - 40, out[3][0][1] - 10)).toBeCloseTo(2.5, 6);
+  });
+});
+
+describe("the core's answer for a thread", () => {
+  it("is shown only to the question it answers", () => {
+    expect(answerFor("a", { key: "a", numbers: 5 })).toBe(5);
+    expect(answerFor("b", { key: "a", numbers: 5 })).toBeNull();
+    expect(answerFor("", { key: "", numbers: 5 })).toBeNull();
+    expect(answerFor("a", { key: "a", numbers: null })).toBeNull();
   });
 });

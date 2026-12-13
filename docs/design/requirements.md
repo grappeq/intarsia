@@ -44,9 +44,9 @@ freely; the app is released under the MIT licence.
   from a file. That file format is documented and versioned like the project file.
 - The tool list holds everything the `tools.yaml` of `cnc-tooling-library` (the author's
   earlier tool list, not published) held, since this app took its place:
-  - Every kind of tool: flat end mills, V-bits and corner-rounding bits, which the app's
-    operations cut with, and ball end mills, drills and thread mills, which it keeps and
-    writes back out and cuts nothing with.
+  - Every kind of tool: flat end mills, V-bits, corner-rounding bits, ball end mills
+    (a contour's groove), drills (a drilling) and thread mills (a thread), which the app's
+    operations cut with.
   - Per tool: geometry, group, number, coating, style, note, recommended materials,
     source, inventory with a log of broken and worn cutters, things to verify, and its
     ids in the Makera apps.

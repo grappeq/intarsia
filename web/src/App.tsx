@@ -41,7 +41,7 @@ import { LogRunHost } from "./components/LogRunDialog";
 import { generateKey } from "./state/work";
 import { tasks } from "./state/tasks";
 import { thumbOf } from "./state/thumbs";
-import { holeOf, withHoleCircles } from "./model/threads";
+import { holeOf, holeWidthAt, withHoleCircles } from "./model/threads";
 
 export function App() {
   return (
@@ -220,7 +220,7 @@ function DesignView() {
               design={project.design}
               narrow={marks?.built.narrow ?? []}
               // A thread's holes: the thread's outer width, as the core has it, and the drilled width inside it.
-              cuttable={step?.task.type === "thread" && marks ? withHoleCircles(marks.built.cuttable, holeOf(step.task)) : (marks?.built.cuttable ?? [])}
+              cuttable={step?.task.type === "thread" && marks ? withHoleCircles(marks.built.cuttable, step.task.fromModel ? holeWidthAt(step.regionIds, project.design, holeOf(step.task)) : holeOf(step.task)) : (marks?.built.cuttable ?? [])}
               // Every tab the step's last files leave, a contour's in its file and loose inserts' in theirs: while they are of the project as it is.
               tabs={(step && freshTabs(mine, step.id, project)?.map(({ tab }) => tab)) ?? []}
             />

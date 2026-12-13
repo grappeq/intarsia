@@ -3206,6 +3206,13 @@ pub fn values_for_screens() -> serde_json::Value {
             "depths": { "mostPast": FromModel::MOST_PAST },
             "cuts": crate::heights::cut_kinds_for_screens(),
         },
+        "thread": {
+            "diameter": ThreadLimits::DIAMETER,
+            "pitch": ThreadLimits::PITCH,
+            "passes": ThreadLimits::PASSES,
+            "looser": ThreadLimits::LOOSER,
+            "defaults": Task::default_thread(),
+        },
         "log": {
             "minutes": { "max": crate::tools::CutResult::MOST_MINUTES },
         },

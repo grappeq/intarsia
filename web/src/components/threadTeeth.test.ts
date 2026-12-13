@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tool } from "../core/types";
-import { threadTeethAfterKind, threadTeethShown, tipFlatMax } from "./toolSheetTexts";
+import { neckMax, threadTeethAfterKind, threadTeethShown, tipFlatMax, withChange } from "./toolSheetTexts";
 import { threadEnd } from "./toolProfile";
 
 const tool = (rest: Partial<Tool> = {}) => ({ id: "t", name: "T", kind: "thread_mill", diameter: 3, shankDiameter: 3.175, ...rest }) as Tool;
@@ -49,5 +49,22 @@ describe("the thread mill's cutting end in the picture", () => {
     expect(wide.pts[0][1]).toBe(1.2);
     expect(wide.radiusAt(0)).toBe(1.2);
     expect(wide.radiusAt(9 - 0.35)).toBeCloseTo(1.5);
+  });
+});
+
+describe("the neck and the cleared fields", () => {
+  it("allows a neck strictly under the diameter, as the core does", () => {
+    expect(neckMax(tool({ diameter: 3 }))).toBe(2.999);
+    expect(neckMax(tool({ diameter: 2.42 }))).toBe(2.419);
+  });
+
+  it("leaves a key out of the tool where its field is cleared, and keeps the others", () => {
+    const t = tool({ teethRows: 3, tipFlat: 0.05, neckDiameter: 2 });
+    const cleared = withChange(t, { teethRows: undefined });
+    expect("teethRows" in cleared).toBe(false);
+    expect(cleared).toMatchObject({ tipFlat: 0.05, neckDiameter: 2 });
+    expect("neckDiameter" in withChange(t, { neckDiameter: undefined })).toBe(false);
+    expect(withChange(t, { tipFlat: 0.02 }).tipFlat).toBe(0.02);
+    expect(t.teethRows).toBe(3);
   });
 });

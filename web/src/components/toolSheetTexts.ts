@@ -36,6 +36,18 @@ export function tipFlatMax(tool: Pick<Tool, "pitch">): number | undefined {
   return tool.pitch !== undefined && tool.pitch > 0 ? tool.pitch / 8 : undefined;
 }
 
+/** The widest neck a thread mill can have: strictly under its diameter, as the core holds it, so a thousandth less. */
+export function neckMax(tool: Pick<Tool, "diameter">): number {
+  return Math.round((tool.diameter - 0.001) * 1000) / 1000;
+}
+
+/** A tool with a change made to it, where a field cleared (undefined) leaves its key out, as an optional field absent from the saved tool. */
+export function withChange<T extends object>(tool: T, change: Partial<T>): T {
+  const out: Record<string, unknown> = { ...tool, ...change };
+  for (const key of Object.keys(change)) if ((change as Record<string, unknown>)[key] === undefined) delete out[key];
+  return out as T;
+}
+
 /** The three as the sheet's facts show them, in words: rows 1 where not given, the others a dash. */
 export function threadTeethShown(tool: Pick<Tool, "teethRows" | "tipFlat" | "neckDiameter">, fmt: (v: number) => string): { rows: string; flat: string; neck: string } {
   return {

@@ -7,7 +7,7 @@ import { withDepthToPart } from "../model/facingDepth";
 import { downToPartProblem, downToPartWords, toModelOf } from "../model/downToPart";
 import { THREAD_LIMITS, threadName, threadSummary } from "../model/threads";
 import { linesOf, shapesFor } from "./arrange";
-import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
+import type { ContourOp, CutOverride, FacingOp, CutResult, CuttingSettings, Design, Layer, GlueStep, SawStep, Task, Step, Part, StepType, Machine, Material, MaterialInfo, Profile, Project, Ring, Setup, ThreadOp, Tool, ToolKind, ToolLists, TrueInlay } from "../core/types";
 
 import coreValues from "../core/core-values.json";
 import { DEFAULT_STOCK_COLOR, newInlayColor, suggestedStockColor } from "./swatches";
@@ -217,7 +217,7 @@ export function defaultInlay(type: StepType): Task {
       return { type, depth: null, toolId: null };
     case "thread":
       // A 3 mm thread, as the core's default step (`Task::default_thread`).
-      return { type, diameter: 3, pitch: 0.5, hand: "right", depth: null, startDepth: 0, hole: null, holesThere: false, passes: null, spring: true, looser: 0, toolId: null };
+      return { ...(coreValues.thread.defaults as ThreadOp) };
     case "glue":
       return { type, inlayId: "" };
     case "saw":
@@ -1000,6 +1000,7 @@ export function taskSettingsProblem(given: { type: string }, keys?: readonly str
     if (diameter !== null && pitch !== null && (!keys || keys.includes("diameter") || keys.includes("pitch")) && pitch >= diameter / 2) return "pitch must be less than half the diameter.";
     if ((!keys || keys.includes("hand")) && task.hand !== undefined && task.hand !== "right" && task.hand !== "left") return 'hand must be "right" or "left".';
     if ((!keys || keys.includes("hole")) && task.hole !== undefined && task.hole !== null && !(num("hole") !== null && (num("hole") as number) > 0)) return "hole must be a number greater than 0, or null.";
+    for (const key of ["spring", "holesThere"]) if ((!keys || keys.includes(key)) && task[key] !== undefined && typeof task[key] !== "boolean") return `${key} must be true or false.`;
     if ((!keys || keys.includes("passes")) && task.passes !== undefined && task.passes !== null) {
       const n = num("passes");
       if (n === null || !Number.isInteger(n) || n < THREAD_LIMITS.passes[0] || n > THREAD_LIMITS.passes[1]) return `passes must be a whole number from ${THREAD_LIMITS.passes[0]} to ${THREAD_LIMITS.passes[1]}, or null.`;
@@ -1851,7 +1852,7 @@ export function stepSummary(step: Step, design: Design | null = null): string {
   if (tieOf(step)) {
     const what = inlay.type === "drill" || inlay.type === "thread" ? `${step.regionIds.length} hole${step.regionIds.length === 1 ? "" : "s"}` : shapes;
     const toModel = inlay.type === "pocket" ? toModelOf(step) : undefined;
-    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : inlay.type === "thread" ? `Thread ${threadName(inlay.diameter, inlay.pitch)}` : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
+    return `${inlay.type === "chamfer" ? "Chamfer or rounded edge" : inlay.type === "thread" ? `Thread ${threadName(inlay.diameter, inlay.pitch)}${inlay.hand === "left" ? " left hand" : ""}` : STEP_LABELS[inlay.type]}, ${toModel ? downToPartWords(toModel) : "depths from the part"}, ${what}${inlay.type === "pocket" && inlay.rest ? REST_SUFFIX : ""}`;
   }
   switch (inlay.type) {
     case "vcarve":
