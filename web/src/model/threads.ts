@@ -4,7 +4,7 @@
 // passes) is the core's, asked through `threadNumbers`; the tables here are a copy of the core's, which a test there holds to it.
 
 import tables from "../core/thread-tables.json";
-import type { Hand, ThreadCircle, ThreadCutter, ThreadFacts, ThreadNumbers, ThreadOp, ThreadPass, ThreadStandard, Tool } from "../core/types";
+import type { Design, Hand, ThreadCircle, ThreadCutter, ThreadFacts, ThreadNumbers, ThreadOp, ThreadPass, ThreadStandard, Tool } from "../core/types";
 
 /** The step's limits, as the core has them (`ThreadLimits` in project.rs), mm. */
 export const THREAD_LIMITS = {
@@ -392,4 +392,32 @@ export function withHoleCircles(rings: [number, number][][], hole: number): [num
     return Array.from({ length: 64 }, (_, k): [number, number] => [cx + (hole / 2) * Math.cos((k / 64) * 2 * Math.PI), cy + (hole / 2) * Math.sin((k / 64) * 2 * Math.PI)]);
   });
   return [...rings, ...circles];
+}
+
+/**
+ * The widths of the holes a tied thread step threads, as the part has them (`feature.hole.diameter`), each once, in the order
+ * of the step's shapes. A shape that is no round hole of the part has none.
+ */
+export function partHoles(regionIds: number[], design: Design | null): number[] {
+  const out: number[] = [];
+  for (const id of regionIds) {
+    const width = design?.regions.find((r) => r.id === id)?.feature?.hole?.diameter;
+    if (width !== undefined && !out.some((w) => Math.abs(w - width) < 1e-6)) out.push(width);
+  }
+  return out;
+}
+
+/**
+ * A tied thread as the panel draws it: the drilled hole is the part's first one, and the length and start, which the part gives
+ * each hole, are a sample (twice the thread's width, from the surface) for the picture alone.
+ */
+export function tiedSample(task: ThreadOp, holes: number[]): ThreadOp {
+  return { ...task, hole: holes[0] ?? null, startDepth: 0, depth: 2 * task.diameter };
+}
+
+/** What a tied thread's picture is drawn for, in a line: the first hole's width, and that others differ. */
+export function tiedCaption(holes: number[]): string {
+  if (holes.length === 0) return "No hole of the part is picked yet: drawn for the thread's usual drill.";
+  const first = `Drawn for the first hole, Ø${thousandths(holes[0])} mm, from the part.`;
+  return holes.length > 1 ? `${first} The holes differ: ${holes.map((w) => `Ø${thousandths(w)}`).join(", ")} mm.` : first;
 }
