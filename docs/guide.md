@@ -833,7 +833,7 @@ is for the drawing: in the 3D view, switch **3D** off first.
   cleared over its whole area. It is worked out from the stock at the pocket's place in the list, for its own
   picture as for the Export, and again whenever a step above it changes. A step above that
   cannot be made is left out of it, and the pocket says which.
-- **Contour**: takes an end mill or a V-bit along the outlines. *Outside the shapes* keeps the shapes:
+- **Contour**: takes an end mill, a ball end mill, a tapered ball or a V-bit along the outlines. *Outside the shapes* keeps the shapes:
   the tool runs round them, and inside their holes. To cut round the outside of a part
   only, add everything inside it to the operation too. *Inside the shapes* cuts them away,
   leaving an opening of their size. *On the line* puts the tool's centre on the outline.
@@ -859,6 +859,12 @@ is for the drawing: in the 3D view, switch **3D** off first.
   as wide as the tool. A V-bit
   goes straight down, a pass at a time, does not cut through the stock and leaves no
   tabs; it cuts no deeper than its cone is high or its cutting edges are long.
+  A **ball end mill** or a **tapered ball** cuts a round-bottomed groove as a V-bit cuts
+  its line: as wide as the ball is at the depth, straight down a pass at a time, to a
+  depth, without tabs. A ball end mill deeper than its ball cuts as wide as it is, with
+  its straight flutes. Both are held to their cutting edges as an end mill is, from the
+  wood that stands beside the groove; a tapered ball whose flute length is not known goes
+  no deeper than its taper is high. No other operation takes either.
 - **Chamfer**: shapes the top edge along the outlines. With a V-bit the edge is bevelled
   to the width given. With a corner-rounding (fillet) bit it is rounded over to the bit's
   own radius, and there is no width to give. Choose the side where the material has been cut
