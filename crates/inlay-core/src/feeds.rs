@@ -24,6 +24,17 @@
 //! This is the feeds model of `cnc-tooling-library`, kept number for number:
 //! `tests/fixtures/feeds-reference.json` holds that model's answers for a
 //! spread of tools, and the tests require the same ones here.
+//!
+//! But for balls. The tooling library sizes a ball end mill as a flat one of
+//! its whole width, at a depth held to its radius. Here a ball end mill and
+//! a tapered ball are sized by the width they cut at the depth of the cut:
+//! speed, chip and power are those of a cutter that wide, and the feed per
+//! tooth is raised for the ball's curve, which thins the chip at the edge
+//! (by no more than twice). The depth is the class's share of the diameter
+//! the tool bends as, never deeper than the ball's radius; the stepover
+//! leaves ridges `SCALLOP_HEIGHT` high. A tapered ball is this app's own and
+//! untested. An adaptive cut with a ball end mill goes as deep as its
+//! radius, where it cuts its whole width: the library's numbers still.
 
 use std::collections::BTreeMap;
 
@@ -288,15 +299,109 @@ fn stop(level: Level) -> Stop {
 }
 
 /// The kinds of cutter the model tells apart. A corner-rounding bit is a
-/// V-bit with a wide flat tip to it.
+/// V-bit with a wide flat tip to it. A tapered ball is a ball of its tip
+/// diameter on a cone of its tip angle, out to its diameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cutter {
     FlatEnd,
     BallEnd,
+    TaperedBall,
     VBit,
     Drill,
     ThreadMill,
+}
+
+/// The ridges a ball's suggested stepover leaves on a flat floor, mm: fine
+/// enough for a finished face in wood, where the grain stands higher, and a
+/// light polish from a finished one in metal.
+pub const SCALLOP_HEIGHT: f64 = 0.01;
+/// A tapered ball bends as a cylinder of its width this far up its reach.
+/// A cone held at its wide end bends under a load at its tip as a cylinder
+/// of its width about 0.6 to 0.65 of the way up: the lower share, a little
+/// weaker than that.
+const TAPER_STIFF_SHARE: f64 = 0.6;
+
+/// A ball end mill or a tapered ball, as the model sizes its cut: by the
+/// width it cuts at the depth of the cut, not by its diameter.
+struct Ball {
+    /// The tool, made again from the geometry, whose helpers give the width
+    /// cut at a depth.
+    tool: Tool,
+    /// The ball's radius.
+    radius: f64,
+    /// The diameter of the cylinder the tool bends as: a ball end mill's
+    /// own; a tapered ball's width `TAPER_STIFF_SHARE` of the way up its
+    /// reach, or, its reach unknown, halfway between its tip and its top.
+    stiff_d: f64,
+    /// How thin the chip is to the feed per tooth on the cone: cos of half
+    /// the taper's angle; 1 on a ball end mill's straight side.
+    side: f64,
+    tapered: bool,
+}
+
+impl Ball {
+    /// The width cut with the tip `depth` below the surface.
+    fn width_at(&self, depth: f64) -> f64 {
+        self.tool.cutting_width_at(depth)
+    }
+
+    /// The width cut at a row's `depth`, or the tool's whole width for a
+    /// row whose depth is not yet given (0, or no number): a row half typed
+    /// is not read as a cut of no width.
+    fn width_at_or_whole(&self, depth: f64) -> f64 {
+        if depth > 0.0 {
+            self.width_at(depth)
+        } else {
+            self.tool.diameter
+        }
+    }
+
+    /// How thin the chip is to the feed per tooth where the cut is widest,
+    /// `width` across: a ball's curve leans its edge there, `r / R` from the
+    /// axis, and the cone leans it by its angle. The model counts it as
+    /// thinning the chip by no more than it lets adaptive clearing count
+    /// (`ADAPTIVE_THINNING_MAX`).
+    fn slant(&self, width: f64) -> f64 {
+        (width / (2.0 * self.radius))
+            .min(self.side)
+            .max(1.0 / ADAPTIVE_THINNING_MAX)
+    }
+}
+
+/// The ball of a ball end mill or a tapered ball, for a geometry with no
+/// problem (`geometry_problem`); `None` for any other cutter.
+fn ball_of(cutter: Cutter, geometry: &Geometry) -> Option<Ball> {
+    let d = geometry.diameter;
+    match cutter {
+        Cutter::BallEnd => Some(Ball {
+            tool: Tool::new("", ToolKind::BallEnd, d),
+            radius: d / 2.0,
+            stiff_d: d,
+            side: 1.0,
+            tapered: false,
+        }),
+        Cutter::TaperedBall => {
+            let tool = Tool {
+                tip_diameter: Some(geometry.tip_diameter),
+                tip_angle: Some(geometry.tip_angle),
+                ..Tool::new("", ToolKind::TaperedBall, d)
+            };
+            let stiff_d = if geometry.shoulder_length > 0.0 {
+                tool.cutting_width_at(TAPER_STIFF_SHARE * geometry.shoulder_length)
+            } else {
+                (geometry.tip_diameter + d) / 2.0
+            };
+            Some(Ball {
+                radius: geometry.tip_diameter / 2.0,
+                stiff_d,
+                side: (geometry.tip_angle / 2.0).to_radians().cos(),
+                tapered: true,
+                tool,
+            })
+        }
+        _ => None,
+    }
 }
 
 /// A tool's shape as the model reads it. 0 means unknown or not set, as in
@@ -317,9 +422,10 @@ pub struct Geometry {
 pub fn cutter_of(tool: &Tool) -> (Cutter, Geometry) {
     let (cutter, tip, angle) = match tool.kind {
         ToolKind::FlatEnd => (Cutter::FlatEnd, tool.tip_diameter, tool.tip_angle),
-        ToolKind::BallEnd | ToolKind::TaperedBall => {
-            (Cutter::BallEnd, tool.tip_diameter, tool.tip_angle)
-        }
+        // A ball end mill's stored angle is no taper: the Makera apps keep
+        // 60 on end mills.
+        ToolKind::BallEnd => (Cutter::BallEnd, tool.tip_diameter, tool.tip_angle),
+        ToolKind::TaperedBall => (Cutter::TaperedBall, tool.tip_diameter, tool.tip_angle),
         ToolKind::Drill => (Cutter::Drill, tool.tip_diameter, tool.tip_angle),
         ToolKind::ThreadMill => (Cutter::ThreadMill, tool.tip_diameter, tool.tip_angle),
         // A V-bit without a tip is a perfect point.
@@ -767,6 +873,17 @@ pub fn geometry_problem(cutter: Cutter, geometry: &Geometry, name: Option<&str>)
     if cutter == Cutter::VBit && gm.tip_diameter >= gm.diameter {
         return Some("No suggestion: the tip diameter is not below the diameter.".into());
     }
+    if cutter == Cutter::TaperedBall {
+        if !(gm.tip_diameter > 0.0 && gm.tip_diameter < gm.diameter) {
+            return Some(
+                "No suggestion: enter the diameter of the ball at the tip, below the diameter."
+                    .into(),
+            );
+        }
+        if !(gm.tip_angle > 0.0 && gm.tip_angle < 180.0) {
+            return Some("No suggestion: enter the included angle of the taper.".into());
+        }
+    }
     if cutter == Cutter::ThreadMill {
         match thread_of(gm, name) {
             Err(reason) => return Some(reason),
@@ -783,10 +900,15 @@ struct Cut {
     feed: i64,
     plunge: i64,
     stepover_pct: f64,
+    /// The stepover in mm where it is not a share of the diameter: a ball's,
+    /// from the height of its scallop.
+    stepover_mm: Option<f64>,
     stepdown: f64,
 }
 
-/// Chip load, surface speed and full-slot power for a row of values.
+/// Chip load, surface speed and full-slot power for a row of values. A
+/// ball's surface speed and power are for the width it cuts at `stepdown`:
+/// its slot is that wide.
 #[allow(clippy::too_many_arguments)]
 pub fn readouts(
     cutter: Cutter,
@@ -798,6 +920,25 @@ pub fn readouts(
     stepdown: f64,
     name: Option<&str>,
 ) -> Option<Readouts> {
+    readouts_as(
+        cutter, geometry, material, rpm, feed, plunge, stepdown, name, false,
+    )
+}
+
+/// `readouts`; with `full_width`, a ball end mill's are those of a slot as
+/// wide as its diameter, as the tooling library has them.
+#[allow(clippy::too_many_arguments)]
+fn readouts_as(
+    cutter: Cutter,
+    geometry: &Geometry,
+    material: &str,
+    rpm: i64,
+    feed: f64,
+    plunge: f64,
+    stepdown: f64,
+    name: Option<&str>,
+    full_width: bool,
+) -> Option<Readouts> {
     let cls = class_of(material)?;
     let z = (geometry.flutes as i64).max(1) as f64;
     let mut chip = feed / (rpm as f64 * z);
@@ -806,12 +947,21 @@ pub fn readouts(
         let (major, _) = thread_of(geometry, name).ok()?;
         chip *= major / (major - geometry.diameter);
     }
-    let vc = std::f64::consts::PI * geometry.diameter * rpm as f64 / 1000.0;
+    let ball = if full_width {
+        None
+    } else {
+        ball_of(cutter, geometry)
+    };
+    let cut_d = ball
+        .as_ref()
+        .map_or(geometry.diameter, |b| b.width_at_or_whole(stepdown));
+    let vc = std::f64::consts::PI * cut_d * rpm as f64 / 1000.0;
     let power = match cutter {
         Cutter::Drill => {
             cls.energy * std::f64::consts::PI * geometry.diameter.powi(2) / 4.0 * plunge / 60.0
         }
         Cutter::ThreadMill => 0.0,
+        _ if ball.is_some() => cls.energy * cut_d * stepdown * feed / 60.0,
         _ => cls.energy * slot_area(cutter, geometry, stepdown) * feed / 60.0,
     };
     Some(Readouts {
@@ -835,9 +985,83 @@ fn cam_readable(value: i64) -> i64 {
     u32::from_be_bytes(bytes) as i64
 }
 
-/// End mills, ball ends, chamfer, V-groove and corner-rounding bits and
-/// engravers. The last value is the chip-limited feed without the
-/// field-calibrated raises, which the adaptive cut starts from.
+/// A feed or plunge rate rounded up, where `rate` rounds down: to 10 above
+/// 100 mm/min, else to 1.
+fn rate_up(v: f64) -> Result<i64, String> {
+    if v.is_nan() {
+        return Err(NO_NUMBERS.into());
+    }
+    let v = v.max(1.0);
+    whole(if v >= 100.0 {
+        (v / 10.0 - 1e-9).ceil() * 10.0
+    } else {
+        (v - 1e-9).ceil()
+    })
+}
+
+/// A ball end mill's or a tapered ball's cut, sized by the width it cuts at
+/// the depth of the cut: that width, the chip at the edge, the depth (final)
+/// and how thin the chip is to the feed per tooth (`Ball::slant`).
+///
+/// The depth is the model's share of the diameter the tool bends as, eased
+/// for a long reach, and never deeper than the ball's radius: a ball end
+/// mill's straight side and a tapered ball's cone are not what it is made
+/// to cut with. The chip is the class's for a cutter as wide as the cut.
+fn ball_cut(
+    ball: &Ball,
+    geometry: &Geometry,
+    cls: &MaterialClass,
+    level: &Stop,
+    notes: &mut Vec<String>,
+) -> Result<(f64, f64, f64, f64), String> {
+    let stiff = ball.stiff_d;
+    let mut depth = cls.depth_per_d * level.depth_factor * stiff;
+    let ld = geometry.shoulder_length / stiff;
+    let f = if ld > 0.0 {
+        (REACH_LD / ld).min(1.0)
+    } else {
+        1.0
+    };
+    let mut ease = 1.0;
+    if f < 1.0 {
+        if is_metal(cls) {
+            if f < SLENDER_FACTOR {
+                return Err(format!(
+                    "No suggestion: reach {ld:.1} × D is too slender to cut metal dry."
+                ));
+            }
+            depth *= f * f;
+            notes.push(format!("Long reach ({ld:.1} × D): depth eased."));
+        } else {
+            depth *= f.sqrt();
+            ease = f.sqrt();
+            notes.push(format!("Long reach ({ld:.1} × D): depth and chip eased."));
+        }
+    }
+    depth = depth.min(ball.radius);
+    if geometry.flute_length > 0.0 {
+        depth = depth.min(geometry.flute_length);
+    }
+    if depth.is_nan() {
+        return Err(NO_NUMBERS.into());
+    }
+    let depth = round_to(floor_to(depth, 0.01), 2).max(0.01);
+    let width = ball.width_at(depth);
+    let mut chip = cls
+        .chip_max
+        .min(chip_floor(cls, width).max(cls.chip_per_mm * width * level.chip_factor));
+    if ease < 1.0 {
+        chip = chip_floor(cls, width).max(chip * ease);
+    }
+    Ok((width, chip, depth, ball.slant(width)))
+}
+
+/// End mills, ball ends, tapered balls, chamfer, V-groove and
+/// corner-rounding bits and engravers. The last value is the chip-limited
+/// feed without the field-calibrated raises, which the adaptive cut starts
+/// from. With `full_width`, a ball end mill is sized as the tooling library
+/// sizes it, as a slot as wide as its diameter, which is what it cuts as
+/// deep as its radius.
 fn mill(
     cutter: Cutter,
     geometry: &Geometry,
@@ -845,6 +1069,7 @@ fn mill(
     level: &Stop,
     options: &Options,
     name: Option<&str>,
+    full_width: bool,
 ) -> Result<(Cut, Vec<String>, f64, i64), String> {
     let (d, tip) = (geometry.diameter, geometry.tip_diameter);
     let z = geometry.flutes as i64;
@@ -854,15 +1079,54 @@ fn mill(
     let mut feed_max = level.feed_max;
     let mut notes = Vec::new();
     let engraver = is_engraver(cutter, geometry, name);
+    let ball = if full_width {
+        None
+    } else {
+        ball_of(cutter, geometry)
+    };
     // The chip before a field-calibrated raise, where one applies.
     let mut base_chip = None;
     let (cut_d, mut chip, mut depth);
+    // How thin a ball's chip is at its edge to the feed per tooth.
+    let mut slant = 1.0;
     if engraver {
         chip = cls.engrave_chip;
         depth = cls.engrave_depth;
         // Width of the groove it cuts.
         cut_d = tip + 2.0 * depth * tan;
         notes.push(NOTE_FIXED.to_string());
+    } else if let Some(ball) = &ball {
+        let (width, edge_chip, ball_depth, ball_slant) =
+            ball_cut(ball, geometry, cls, level, &mut notes)?;
+        (cut_d, depth, slant) = (width, ball_depth, ball_slant);
+        // The feed per tooth that gives that chip at the edge.
+        chip = edge_chip / slant;
+        if width < d - 0.005 {
+            notes.push(format!(
+                "At {} mm deep it cuts {} mm wide: speed, chip load and power are for that width.",
+                g(depth),
+                g(round_to(width, 2))
+            ));
+        }
+        if slant < 0.995 {
+            notes.push(format!(
+                "The ball's curve thins the chip at that width: feed per tooth raised {}× to make up for it, at most {}×.",
+                g(round_to(1.0 / slant, 2)),
+                g(ADAPTIVE_THINNING_MAX)
+            ));
+        }
+        if let (false, 1, true, Some((factor, one_max))) = (
+            ball.tapered,
+            z,
+            ONE_FLUTE_D.0 <= d && d <= ONE_FLUTE_D.1,
+            cls.one_flute_chip,
+        ) {
+            // Raised to the field result's cap at most, and never lowered
+            // by it: a feed raised for the curve may be over it already.
+            base_chip = Some(chip);
+            chip = chip.max(one_max.min(chip * factor));
+            notes.push("A 1-flute cutter clears its chip easily: chip load raised. A Ø3.175 1F slotted 6082 8.5 mm deep at 500 mm/min, 0.2 mm a pass (0.042 mm/tooth).".into());
+        }
     } else {
         cut_d = if v_bit { (d + tip) / 2.0 } else { d };
         chip = cls
@@ -930,6 +1194,20 @@ fn mill(
         notes.push(NOTE_FLUTE_UNKNOWN.to_string());
     }
     let rpm = spindle(cls, options.lubricated, cut_d, 1.0, &options.spindle)?;
+    // A narrow cut in metal wants more speed than a spindle has. Wood and
+    // plastic run at the spindle's most whatever the width.
+    if ball.is_some() && cut_d < d - 0.005 && is_metal(cls) {
+        let wanted = floor_to(
+            surface_speed(cls, options.lubricated) * 1000.0 / (std::f64::consts::PI * cut_d),
+            100.0,
+        );
+        if wanted > options.spindle.rpm_max as f64 && rpm == options.spindle.rpm_max {
+            notes.push(format!(
+                "That narrow a cut would want {} rpm: the spindle's most, {}, is suggested.",
+                wanted as i64, options.spindle.rpm_max
+            ));
+        }
+    }
     // What the edge allows, before the full slot's power.
     let mut feed = (chip * z as f64 * rpm as f64).min(feed_max);
     let chip_feed = match base_chip {
@@ -941,8 +1219,15 @@ fn mill(
     }
     let depth = round_to(floor_to(depth, 0.01), 2).max(0.01);
     let cap = power_limit(level, rpm, &options.spindle);
-    let power = cls.energy * slot_area(cutter, geometry, depth) * feed / 60.0;
-    if power > cap {
+    // A ball's slot is as wide as it cuts at that depth.
+    let area = if ball.is_some() {
+        cut_d * depth
+    } else {
+        slot_area(cutter, geometry, depth)
+    };
+    let power = cls.energy * area * feed / 60.0;
+    let lowered = power > cap;
+    if lowered {
         feed *= cap / power;
         notes.push(format!(
             "Feed lowered to stay within the {} W cap of the ~{} W spindle.",
@@ -950,19 +1235,63 @@ fn mill(
             SPINDLE_W
         ));
     }
-    let feed = rate(feed)?;
-    let plunge = rate(plunge_rate(cls, rpm, feed, options.ramping, drill_scale(d)))?;
+    let mut feed_out = rate(feed)?;
+    if ball.is_some() && !lowered {
+        // Rounded down, a ball's chip at its edge, which the curve thins,
+        // may come out a hair under the floor that was asked for: rounded
+        // up instead, where the caps allow.
+        let edge = |feed: i64| round_to(feed as f64 / (rpm * z) as f64 * slant, 4);
+        let up = rate_up(feed)?;
+        if edge(feed_out) < round_to(chip_floor(cls, cut_d), 4)
+            && up as f64 <= feed_max
+            && cls.energy * area * up as f64 / 60.0 <= cap
+        {
+            feed_out = up;
+        }
+    }
+    let feed = feed_out;
+    // A straight plunge goes in on the ball at the tip.
+    let plunge_d = ball.as_ref().map_or(d, |b| 2.0 * b.radius);
+    let plunge = rate(plunge_rate(
+        cls,
+        rpm,
+        feed,
+        options.ramping,
+        drill_scale(plunge_d),
+    ))?;
     if plunge < rate(plunge_rate(cls, rpm, feed, options.ramping, 1.0))? {
         notes.push(NOTE_SMALL_PLUNGE.to_string());
+    }
+    // A ball's stepover is the one that leaves ridges of `SCALLOP_HEIGHT`,
+    // a hair under it rather than over.
+    let stepover_mm = ball.as_ref().and_then(|b| {
+        let mm = round_to(
+            floor_to(b.tool.stepover_for_scallop(SCALLOP_HEIGHT)?, 0.0001),
+            4,
+        );
+        Some(mm.max(0.0001))
+    });
+    if stepover_mm.is_some() {
+        notes.push(scallop_note());
     }
     let cut = Cut {
         rpm,
         feed,
         plunge,
-        stepover_pct: if v_bit { 50.0 } else { cls.stepover_pct },
+        stepover_pct: match stepover_mm {
+            Some(mm) => round_to(floor_to(100.0 * mm / d, 0.01), 2),
+            None if v_bit => 50.0,
+            None => cls.stepover_pct,
+        },
+        stepover_mm,
         stepdown: depth,
     };
     Ok((cut, notes, cap, rate(chip_feed)?))
+}
+
+/// What a ball's suggestion says of its stepover.
+fn scallop_note() -> String {
+    format!("Stepover leaves ridges of {} mm.", g(SCALLOP_HEIGHT))
 }
 
 fn drill(
@@ -1005,6 +1334,7 @@ fn drill(
         feed: plunge,
         plunge,
         stepover_pct: 50.0,
+        stepover_mm: None,
         stepdown: peck,
     };
     Ok((cut, notes, cap))
@@ -1045,6 +1375,7 @@ fn thread_mill(
         feed,
         plunge,
         stepover_pct: 10.0,
+        stepover_mm: None,
         stepdown: pitch,
     };
     let notes = vec![
@@ -1154,6 +1485,7 @@ fn adaptive(
         plunge: base.plunge.min(feed),
         feed,
         stepover_pct: ADAPTIVE_STEPOVER_PCT,
+        stepover_mm: None,
         stepdown: depth,
     };
     Ok((cut, notes, cls.energy * area * feed as f64 / 60.0, cap))
@@ -1184,13 +1516,19 @@ fn join(first: &str, rest: Option<String>) -> String {
     }
 }
 
+/// `full_width`: a ball end mill sized as a slot as wide as its diameter,
+/// as the tooling library sizes it. An adaptive cut with a ball end mill is
+/// always so: it goes as deep as the ball's radius, where it cuts its whole
+/// width.
 fn unchecked(
     cutter: Cutter,
     geometry: &Geometry,
     material: &str,
     options: &Options,
     name: Option<&str>,
+    full_width: bool,
 ) -> Result<Suggestion, String> {
+    let full_width = full_width || (options.adaptive && cutter == Cutter::BallEnd);
     let level = stop(options.level);
     if let Some(problem) = geometry_problem(cutter, geometry, name) {
         return Err(problem);
@@ -1216,7 +1554,8 @@ fn unchecked(
             (cut, FIELDS.to_vec(), notes, cap, feed)
         }
         _ => {
-            let (cut, notes, cap, chip_feed) = mill(cutter, geometry, cls, &level, options, name)?;
+            let (cut, notes, cap, chip_feed) =
+                mill(cutter, geometry, cls, &level, options, name, full_width)?;
             (cut, FIELDS.to_vec(), notes, cap, chip_feed)
         }
     };
@@ -1274,6 +1613,16 @@ fn unchecked(
             caution,
         ));
     }
+    if let Some(ball) = ball_of(cutter, geometry).filter(|b| b.tapered) {
+        caution = Some(join(
+            &format!(
+                "Untested: a tapered ball is this app's own reckoning, with no test cut behind it. It is taken to bend as a cylinder of its width {}% of the way up its reach, Ø{} mm here.",
+                g(TAPER_STIFF_SHARE * 100.0),
+                g(round_to(ball.stiff_d, 2))
+            ),
+            caution,
+        ));
+    }
     // An untested class: its caution comes first.
     if let Some(class_caution) = cls.caution {
         caution = Some(join(class_caution, caution));
@@ -1285,10 +1634,12 @@ fn unchecked(
         feed: cam_readable(cut.feed),
         plunge: cam_readable(cut.plunge),
         stepover_pct: cut.stepover_pct,
-        stepover_mm: round_to(cut.stepover_pct * geometry.diameter / 100.0, 4),
+        stepover_mm: cut
+            .stepover_mm
+            .unwrap_or_else(|| round_to(cut.stepover_pct * geometry.diameter / 100.0, 4)),
         stepdown: cut.stepdown,
     };
-    let out = readouts(
+    let out = readouts_as(
         cutter,
         geometry,
         material,
@@ -1297,6 +1648,7 @@ fn unchecked(
         values.plunge as f64,
         values.stepdown,
         name,
+        full_width,
     )
     .ok_or(NO_NUMBERS)?;
     Ok(Suggestion {
@@ -1331,7 +1683,20 @@ pub fn suggest(
     options: &Options,
     name: Option<&str>,
 ) -> Suggestion {
-    let s = match unchecked(cutter, geometry, material, options, name) {
+    suggest_as(cutter, geometry, material, options, name, false)
+}
+
+/// `suggest`; with `full_width`, a ball end mill is sized as the tooling
+/// library sizes it, as a slot as wide as its diameter (`unchecked`).
+fn suggest_as(
+    cutter: Cutter,
+    geometry: &Geometry,
+    material: &str,
+    options: &Options,
+    name: Option<&str>,
+    full_width: bool,
+) -> Suggestion {
+    let s = match unchecked(cutter, geometry, material, options, name, full_width) {
         Ok(s) => s,
         Err(reason) => return none(reason, options, None),
     };
@@ -1384,6 +1749,9 @@ pub fn as_slot(mut suggestion: Suggestion, geometry: &Geometry) -> Suggestion {
         values.stepover_pct = 100.0;
         values.stepover_mm = round_to(geometry.diameter, 4);
     }
+    // A ball's stepover from its scallop is no longer the one given.
+    let scallop = scallop_note();
+    suggestion.notes.retain(|note| *note != scallop);
     suggestion
 }
 
@@ -1449,6 +1817,10 @@ pub struct Limits {
 
 /// The limits for a cutter in a material. `None` where there is no model,
 /// and for drills, thread mills and engravers, which follow one fixed rule.
+/// A ball end mill's are those of its whole width, as deep as its radius:
+/// no depth is given here, and the width it cuts is less above that, which
+/// `check_row` holds a row to. A tapered ball has none: the width it cuts
+/// runs from its tip's to its diameter with the depth.
 pub fn limits(
     cutter: Cutter,
     geometry: &Geometry,
@@ -1692,7 +2064,9 @@ pub fn check_row(
     if rpm == 0 || geometry_problem(cutter, &geometry, name).is_some() {
         return check;
     }
-    let Some(out) = readouts(
+    // An adaptive cut with a ball end mill is sized at its whole width, as
+    // its suggestion is (`unchecked`).
+    let Some(out) = readouts_as(
         cutter,
         &geometry,
         material,
@@ -1701,6 +2075,7 @@ pub fn check_row(
         plunge,
         stepdown,
         name,
+        adaptive && cutter == Cutter::BallEnd,
     ) else {
         return check;
     };
@@ -1722,18 +2097,27 @@ pub fn check_row(
     }
     check.power_w = Some(power);
 
-    let judged = matches!(cutter, Cutter::FlatEnd | Cutter::BallEnd | Cutter::VBit)
-        && !is_engraver(cutter, &geometry, name);
+    let judged = matches!(
+        cutter,
+        Cutter::FlatEnd | Cutter::BallEnd | Cutter::TaperedBall | Cutter::VBit
+    ) && !is_engraver(cutter, &geometry, name);
     if !judged {
         return check;
     }
     let v_bit = cutter == Cutter::VBit;
-    let cut_d = if v_bit {
-        (geometry.diameter + geometry.tip_diameter) / 2.0
-    } else {
-        geometry.diameter
+    // A ball is held to the band of a cutter as wide as it cuts at the row's
+    // depth, with the chip its curve leaves at the edge (`Ball::slant`).
+    let ball = ball_of(cutter, &geometry).map(|b| {
+        let width = b.width_at_or_whole(stepdown);
+        (width, b.slant(width))
+    });
+    let cut_d = match ball {
+        Some((width, _)) => width,
+        None if v_bit => (geometry.diameter + geometry.tip_diameter) / 2.0,
+        None => geometry.diameter,
     };
     let one_flute = !v_bit
+        && cutter != Cutter::TaperedBall
         && geometry.flutes as i64 == 1
         && ONE_FLUTE_D.0 <= geometry.diameter
         && geometry.diameter <= ONE_FLUTE_D.1;
@@ -1761,7 +2145,26 @@ pub fn check_row(
     check.chip_floor = Some(floor);
     check.chip_max = Some(max);
 
-    if out.chip_load < floor {
+    if let Some((width, slant)) = ball {
+        let z = (geometry.flutes as i64).max(1) as f64;
+        let edge = round_to(feed / (f64::from(rpm) * z) * slant, 4);
+        let wide = g(round_to(width, 2));
+        if edge < floor {
+            check.warnings.push(format!(
+                "Cutting {wide} mm wide, the ball takes a chip of {} mm at its edge, under the {} mm this tool needs in {}: it may rub and burn. Feed faster, or turn the spindle slower.",
+                g(edge),
+                g(floor),
+                cls.label.to_lowercase()
+            ));
+        } else if edge > max {
+            check.warnings.push(format!(
+                "Cutting {wide} mm wide, the ball takes a chip of {} mm at its edge, over the {} mm the model allows in {}. Feed slower.",
+                g(edge),
+                g(max),
+                cls.label.to_lowercase()
+            ));
+        }
+    } else if out.chip_load < floor {
         check.warnings.push(format!(
             "The chip is {} mm per tooth, under the {} mm this tool needs in {}: it may rub and burn. Feed faster, or turn the spindle slower.",
             g(out.chip_load),
@@ -2097,6 +2500,7 @@ mod tests {
 
         let mut wrong = Vec::new();
         let mut count = 0;
+        let mut library_balls = 0;
         for row in rows {
             let cutter = match row[0].as_str().unwrap() {
                 "flat_end" => Cutter::FlatEnd,
@@ -2164,7 +2568,19 @@ mod tests {
                                 lubricated,
                                 spindle: Spindle::default(),
                             };
-                            let got = suggest(cutter, &geometry, material, &options, name);
+                            // The tooling library sizes a ball end mill as
+                            // a slot as wide as its diameter, at any depth:
+                            // its conventional cuts are held to that model,
+                            // which an adaptive cut, as deep as the ball's
+                            // radius, still is. This app's own conventional
+                            // ball, sized by the width it cuts, is held to
+                            // it in `a_balls_cut_is_sized_by_the_width_it_cuts`.
+                            let full_width = cutter == Cutter::BallEnd && !adaptive;
+                            if full_width {
+                                library_balls += 1;
+                            }
+                            let got =
+                                suggest_as(cutter, &geometry, material, &options, name, full_width);
                             let status = match case[0].as_str().unwrap() {
                                 "ok" => Status::Ok,
                                 "caution" => Status::Caution,
@@ -2206,6 +2622,8 @@ mod tests {
             }
         }
         assert!(count > 16000);
+        // 33 rows of ball end mills, 20 conventional combinations each.
+        assert_eq!(library_balls, 33 * 20);
         assert!(
             wrong.is_empty(),
             "{} of {} differ, the first:\n{}",
@@ -2273,6 +2691,652 @@ mod tests {
         let unknown = suggest_entry(&tool, "oak", None, Spindle::default());
         assert!(!unknown.covered && unknown.limits.is_none());
         assert!(unknown.combos.values().all(|s| s.status == Status::None));
+    }
+
+    /// Everything the model says of every tool of the starter set that is not
+    /// a ball, in every material, plain, on each profile and as a slot, and
+    /// of every row it has: written down before balls were given widths of
+    /// their own, and held to that fingerprint since, so that nothing of a
+    /// flat end mill, a V-bit, a drill or a thread mill moves with them.
+    #[test]
+    fn what_the_model_says_of_every_tool_but_a_ball_is_what_it_said() {
+        let library = crate::starter::library();
+        let slot = Profile {
+            key: "contour".into(),
+            label: "Contour".into(),
+            note: None,
+            level: Some(Level::Firm),
+            ramping: false,
+            adaptive: None,
+            lubricated: false,
+            slot: true,
+        };
+        let mut profiles: Vec<Option<&Profile>> = vec![None, Some(&slot)];
+        profiles.extend(library.profiles.iter().map(Some));
+        let materials = [
+            "softwood",
+            "hardwood",
+            "plastic",
+            "pcb",
+            "synthetic_stone",
+            "aluminum",
+            "brass",
+            "copper",
+            "titanium",
+            "epoxy_tooling",
+            "oak",
+        ];
+        let air = Spindle::of(&crate::project::Machine::default());
+        let mut said = Vec::new();
+        let mut tools = 0;
+        for tool in &library.tools {
+            if matches!(tool.kind, ToolKind::BallEnd | ToolKind::TaperedBall) {
+                continue;
+            }
+            tools += 1;
+            for material in materials {
+                for profile in &profiles {
+                    said.push(
+                        serde_json::to_value(suggest_entry(tool, material, *profile, air)).unwrap(),
+                    );
+                }
+            }
+            for row in &tool.cutting {
+                for adaptive in [false, true] {
+                    said.push(
+                        serde_json::to_value(check_row(
+                            tool,
+                            row.material.key(),
+                            row.rpm,
+                            row.feed,
+                            row.plunge,
+                            row.stepover,
+                            row.stepdown,
+                            adaptive,
+                            air,
+                        ))
+                        .unwrap(),
+                    );
+                }
+            }
+        }
+        assert_eq!(tools, 44);
+        let text = serde_json::to_string(&said).unwrap();
+        assert_eq!(
+            crate::model::fingerprint(text.as_bytes()),
+            "ff87462efdd362ca8d5d4ac09ce3a837f407744939c3ccae1c762c865c6573ba"
+        );
+    }
+
+    fn ball(diameter: f64, flutes: u32, flute_length: f64) -> Tool {
+        let mut tool = Tool::new(
+            &format!("Ø{diameter} Ball {flutes}F"),
+            ToolKind::BallEnd,
+            diameter,
+        );
+        tool.flutes = Some(flutes);
+        tool.flute_length = Some(flute_length);
+        tool
+    }
+
+    /// The owner's kind of tapered ball: a 0.5 mm radius at the tip, a 10.4°
+    /// taper, 3.175 mm at the top and 15 mm of flutes.
+    fn tapered() -> Tool {
+        let mut tool = Tool::new(
+            "R0.5 10.4° Tapered Ball Ø3.175 2F",
+            ToolKind::TaperedBall,
+            3.175,
+        );
+        tool.flutes = Some(2);
+        tool.flute_length = Some(15.0);
+        tool.tip_diameter = Some(1.0);
+        tool.tip_angle = Some(10.4);
+        tool
+    }
+
+    fn values(s: &Suggestion) -> &Values {
+        s.values
+            .as_ref()
+            .unwrap_or_else(|| panic!("no values: {:?}", s.reason))
+    }
+
+    /// The model's rounding of a feed: down to 10 from 100 mm/min, else to 1.
+    fn down(feed: f64) -> i64 {
+        rate(feed).unwrap()
+    }
+
+    #[test]
+    fn a_balls_cut_is_sized_by_the_width_it_cuts() {
+        let tool = ball(3.0, 2, 9.0);
+        let (cutter, geometry) = cutter_of(&tool);
+        let plain = Options::default();
+
+        // Hardwood: as deep as before, 0.3 of the diameter, where it cuts
+        // 2.75 mm wide. The chip is hardwood's for a 2.75 mm cutter, and the
+        // feed per tooth is raised for the ball's curve, which leans the edge
+        // to 2.75 / 3 there.
+        let s = suggest_for(&tool, "hardwood", &plain);
+        let v = values(&s);
+        let width = 2.0 * (0.9f64 * 2.1).sqrt();
+        let chip = 0.012 * width / (width / 3.0);
+        assert_eq!((v.rpm, v.stepdown), (12000, 0.9));
+        assert_eq!(v.feed, down(chip * 2.0 * 12000.0));
+        assert_eq!(v.feed, 860);
+        assert_eq!(
+            s.surface_speed,
+            Some(round_to(std::f64::consts::PI * width * 12.0, 1))
+        );
+        assert_eq!(
+            s.power_w,
+            Some(round_to(0.10 * width * 0.9 * v.feed as f64 / 60.0, 1))
+        );
+        assert_eq!(
+            s.notes,
+            [
+                "At 0.9 mm deep it cuts 2.75 mm wide: speed, chip load and power are for that width.",
+                "The ball's curve thins the chip at that width: feed per tooth raised 1.09× to make up for it, at most 2×.",
+                "Stepover leaves ridges of 0.01 mm.",
+            ]
+        );
+        assert_eq!(s.status, Status::Ok);
+        // The stepover leaves ridges of 0.01 mm: 2 sqrt(0.01 × 2.99), a hair under.
+        assert_eq!((v.stepover_mm, v.stepover_pct), (0.3458, 11.52));
+        assert!(tool.scallop_height(v.stepover_mm).unwrap() <= SCALLOP_HEIGHT);
+
+        // Brass cuts shallow, 0.12 mm, and so only 1.18 mm wide: brass's
+        // chip for that width, the feed per tooth doubled for the curve (no
+        // more is counted), where the full width had more.
+        let s = suggest_for(&tool, "brass", &plain);
+        let v = values(&s);
+        let width = 2.0 * (0.12f64 * 2.88).sqrt();
+        let chip = (0.004 * width).max(0.004) * 2.0;
+        assert_eq!((v.rpm, v.stepdown), (12000, 0.12));
+        assert_eq!(v.feed, down(chip * 2.0 * 12000.0));
+        assert_eq!(v.feed, 220);
+        assert!(
+            s.notes.contains(
+                &"That narrow a cut would want 81200 rpm: the spindle's most, 12000, is suggested."
+                    .to_string()
+            ),
+            "{:?}",
+            s.notes
+        );
+
+        // Flutes shorter than the share of the diameter: no deeper than them.
+        let short = suggest_for(&ball(3.0, 2, 0.5), "hardwood", &plain);
+        assert_eq!(values(&short).stepdown, 0.5);
+        // A 1-flute Ø3.175 ball in aluminium takes the field result's raise
+        // on top of the curve's, never less than without it.
+        let one = suggest_for(&ball(3.175, 1, 12.0), "aluminum", &plain);
+        let two = suggest_for(&ball(3.175, 2, 12.0), "aluminum", &plain);
+        assert!(
+            one.notes.iter().any(|n| n.starts_with("A 1-flute cutter")),
+            "{:?}",
+            one.notes
+        );
+        assert!(
+            one.chip_load.unwrap() >= two.chip_load.unwrap(),
+            "{one:?} {two:?}"
+        );
+        let library = suggest_as(cutter, &geometry, "brass", &plain, None, true);
+        assert_eq!(
+            (values(&library).feed, values(&library).stepdown),
+            (280, 0.12)
+        );
+
+        // A wide ball in aluminium: the full width ran at 9500 rpm, the
+        // 4.36 mm it cuts at 0.5 mm deep wants more than the spindle has.
+        let wide = ball(10.0, 2, 20.0);
+        let (cutter, geometry) = cutter_of(&wide);
+        let library = suggest_as(cutter, &geometry, "aluminum", &plain, None, true);
+        assert_eq!(values(&library).rpm, 9500);
+        let s = suggest_for(&wide, "aluminum", &plain);
+        assert_eq!((values(&s).rpm, values(&s).stepdown), (12000, 0.5));
+        assert!(
+            s.notes.iter().any(|n| n.contains("would want 21900 rpm")),
+            "{:?}",
+            s.notes
+        );
+
+        // Titanium's speed is a hard limit: a Ø6 ball at the spindle's
+        // least ran too fast as its full width; as the 2.05 mm it cuts it
+        // does not, and it may run faster, at the 40 m/min it is covered to.
+        let six = ball(6.0, 2, 18.0);
+        let (cutter, geometry) = cutter_of(&six);
+        let library = suggest_as(cutter, &geometry, "titanium", &plain, None, true);
+        assert_eq!(library.status, Status::None);
+        assert!(library.reason.unwrap().contains("covered to 40 m/min"));
+        let s = suggest_for(&six, "titanium", &plain);
+        assert!(s.surface_speed.unwrap() <= 40.0, "{s:?}");
+        let width = 2.0 * (0.18f64 * 5.82).sqrt();
+        assert_eq!(
+            values(&s).rpm,
+            (40000.0 / (std::f64::consts::PI * width) / 100.0).floor() as i64 * 100
+        );
+        assert_eq!(values(&s).rpm, 6200);
+
+        // Its depth is the library's in every class and at every stop: the
+        // same share of the diameter, never deeper than the radius.
+        for tool in [
+            ball(1.0, 2, 4.0),
+            ball(3.0, 2, 8.0),
+            ball(6.0, 2, 0.0),
+            ball(6.0, 3, 30.0),
+        ] {
+            let (cutter, geometry) = cutter_of(&tool);
+            for material in CLASSES.iter().map(|c| c.name) {
+                for level in LEVELS {
+                    let options = Options {
+                        level,
+                        ..Options::default()
+                    };
+                    let ours = suggest_for(&tool, material, &options);
+                    let library = suggest_as(cutter, &geometry, material, &options, None, true);
+                    if let (Some(a), Some(b)) = (&ours.values, &library.values) {
+                        assert_eq!(a.stepdown, b.stepdown, "{} {material}", tool.name);
+                        assert!(a.stepdown <= tool.diameter / 2.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ball_for_a_slot_or_for_adaptive_clearing_cuts_its_whole_width() {
+        // Adaptive: as deep as its radius, where it cuts its whole width,
+        // the library's numbers.
+        let tool = ball(3.0, 2, 9.0);
+        let (cutter, geometry) = cutter_of(&tool);
+        let options = Options {
+            adaptive: true,
+            ..Options::default()
+        };
+        let ours = suggest_for(&tool, "hardwood", &options);
+        assert_eq!(
+            ours,
+            suggest_as(cutter, &geometry, "hardwood", &options, None, true)
+        );
+        assert_eq!(values(&ours).stepover_pct, 12.0);
+        // A profile for slots: the whole diameter across, and no word of a scallop.
+        let profile = Profile {
+            key: "contour".into(),
+            label: "Contour".into(),
+            note: None,
+            level: None,
+            ramping: false,
+            adaptive: None,
+            lubricated: false,
+            slot: true,
+        };
+        let entry = suggest_entry(&tool, "hardwood", Some(&profile), Spindle::default());
+        let s = &entry.combos["slot_safe"];
+        assert_eq!(
+            (values(s).stepover_pct, values(s).stepover_mm),
+            (100.0, 3.0)
+        );
+        assert!(
+            !s.notes.iter().any(|n| n.contains("ridges")),
+            "{:?}",
+            s.notes
+        );
+        // A ball's limits are those of its whole width: no depth is given.
+        let limits = entry.limits.unwrap();
+        assert_eq!((limits.cut_diameter, limits.slot.width), (3.0, 3.0));
+    }
+
+    #[test]
+    fn a_tapered_ball_is_not_a_cylinder_of_its_top() {
+        let tool = tapered();
+        let (cutter, geometry) = cutter_of(&tool);
+        assert_eq!(cutter, Cutter::TaperedBall);
+        assert_eq!(serde_json::to_value(cutter).unwrap(), "tapered_ball");
+        let s = suggest_for(&tool, "hardwood", &Options::default());
+        let v = values(&s);
+        // It bends as a cylinder of its width 9 mm up, 60% of its 15 mm.
+        let stiff = tool.cutting_width_at(9.0);
+        assert!((stiff - 2.551).abs() < 0.001, "{stiff}");
+        // Never deeper than its ball: 0.5 mm, where it cuts about 1 mm wide.
+        assert_eq!(v.stepdown, 0.5);
+        let width = tool.cutting_width_at(0.5);
+        assert!((width - 1.004).abs() < 0.001, "{width}");
+        assert_eq!(
+            s.surface_speed,
+            Some(round_to(std::f64::consts::PI * width * 12.0, 1))
+        );
+        // Its stepover is from its own ball: 0.01 mm ridges 0.1989 mm apart.
+        assert_eq!((v.stepover_mm, v.stepover_pct), (0.1989, 6.26));
+        assert!((2.0 * (0.01f64 * 0.99).sqrt() - 0.19899).abs() < 1e-5);
+        // Hardwood's chip floor at that width, eased for a 5.9 × D reach,
+        // over the 0.9959 the cone's slant leaves of it: the chip at the edge
+        // is 0.00996 mm, the floor to four places.
+        let chip = 0.01 / (5.2f64).to_radians().cos();
+        assert_eq!(v.feed, down(chip * 2.0 * 12000.0));
+        assert_eq!(v.feed, 240);
+        assert_eq!(s.chip_load, Some(0.01));
+        assert_eq!(s.notes[0], "Long reach (5.9 × D): depth and chip eased.");
+        assert_eq!(s.status, Status::Caution);
+        assert!(s.untested);
+        assert_eq!(
+            s.reason.as_deref(),
+            Some("Untested: a tapered ball is this app's own reckoning, with no test cut behind it. It is taken to bend as a cylinder of its width 60% of the way up its reach, Ø2.55 mm here.")
+        );
+        // Read as a cylinder of its top, it cut 0.75 mm deep at 720 mm/min.
+        let old = suggest_as(
+            Cutter::BallEnd,
+            &geometry,
+            "hardwood",
+            &Options::default(),
+            None,
+            true,
+        );
+        assert_eq!((values(&old).stepdown, values(&old).feed), (0.75, 720));
+
+        // Too slender to cut metal dry with all 15 mm of its flutes out.
+        let s = suggest_for(&tool, "brass", &Options::default());
+        assert_eq!(
+            s.reason.as_deref(),
+            Some("No suggestion: reach 5.9 × D is too slender to cut metal dry.")
+        );
+        // With 8 mm, it bends as Ø1.79 and cuts brass a little: its share of that, eased.
+        let mut short = tapered();
+        short.flute_length = Some(8.0);
+        let s = suggest_for(&short, "brass", &Options::default());
+        let stiff = short.cutting_width_at(4.8);
+        let f = 3.0 / (8.0 / stiff);
+        let depth = floor_to(0.04 * stiff * f * f, 0.01);
+        assert_eq!(values(&s).stepdown, round_to(depth, 2));
+        assert!((stiff - 1.787).abs() < 0.001, "{stiff}");
+        assert!(
+            s.reason.as_deref().unwrap().contains("Ø1.79 mm here"),
+            "{s:?}"
+        );
+
+        // Its reach unknown, it bends as halfway between its tip and its top.
+        let mut bare = tapered();
+        bare.flute_length = None;
+        let s = suggest_for(&bare, "hardwood", &Options::default());
+        assert!(s.reason.as_deref().unwrap().contains("Ø2.09 mm here"));
+        assert_eq!(values(&s).stepdown, 0.5);
+
+        // No adaptive clearing, and the geometry it needs.
+        let s = suggest_for(
+            &tool,
+            "hardwood",
+            &Options {
+                adaptive: true,
+                ..Options::default()
+            },
+        );
+        assert!(s.reason.unwrap().contains("flat and ball end mills only"));
+        let mut tipless = tapered();
+        tipless.tip_diameter = None;
+        assert_eq!(
+            suggest_for(&tipless, "hardwood", &Options::default())
+                .reason
+                .as_deref(),
+            Some("No suggestion: enter the diameter of the ball at the tip, below the diameter.")
+        );
+        let mut angleless = tapered();
+        angleless.tip_angle = None;
+        assert_eq!(
+            suggest_for(&angleless, "hardwood", &Options::default())
+                .reason
+                .as_deref(),
+            Some("No suggestion: enter the included angle of the taper.")
+        );
+        // A slot profile leaves its stepover alone: its diameter is not what it cuts.
+        let profile = Profile {
+            key: "contour".into(),
+            label: "Contour".into(),
+            note: None,
+            level: None,
+            ramping: false,
+            adaptive: None,
+            lubricated: false,
+            slot: true,
+        };
+        let entry = suggest_entry(&tool, "hardwood", Some(&profile), Spindle::default());
+        assert_eq!(values(&entry.combos["slot_safe"]).stepover_mm, 0.1989);
+        assert!(entry.limits.is_none());
+        // A tip under 1 mm plunges no faster than half what a drill that
+        // size feeds: 0.5 × 0.03 mm × 0.5 a turn.
+        let mut fine = tapered();
+        fine.tip_diameter = Some(0.5);
+        let s = suggest_for(&fine, "hardwood", &Options::default());
+        assert_eq!(values(&s).stepdown, 0.25);
+        assert!(
+            values(&s).plunge as f64 <= 0.5 * 0.03 * 0.5 * 12000.0,
+            "{s:?}"
+        );
+    }
+
+    /// Every ball and tapered ball the model suggests for, in every class,
+    /// at every stop and every way of cutting, passes its own check.
+    #[test]
+    fn a_suggested_ball_row_passes_its_own_check() {
+        let mut tools = Vec::new();
+        for (d, z, flutes) in [
+            (0.5, 2, 1.5),
+            (1.0, 2, 3.0),
+            (3.175, 1, 12.0),
+            (3.0, 2, 8.0),
+            (6.0, 3, 0.0),
+            (12.0, 2, 30.0),
+        ] {
+            tools.push(ball(d, z, flutes));
+        }
+        for (tip, angle, flutes) in [
+            (1.0, 10.4, 15.0),
+            (1.0, 10.4, 6.0),
+            (0.5, 30.0, 20.0),
+            (0.25, 20.0, 0.0),
+            (2.0, 60.0, 10.0),
+        ] {
+            let mut tool = tapered();
+            tool.tip_diameter = Some(tip);
+            tool.tip_angle = Some(angle);
+            tool.flute_length = (flutes > 0.0).then_some(flutes);
+            tools.push(tool);
+        }
+        let (mut checked, mut held) = (0, 0);
+        for tool in &tools {
+            for material in CLASSES.iter().map(|c| c.name) {
+                for spindle in [
+                    Spindle::default(),
+                    Spindle::of(&crate::project::Machine::default()),
+                ] {
+                    for ramping in [false, true] {
+                        for lubricated in [false, true] {
+                            for s in
+                                suggest_stops(tool, material, ramping, false, lubricated, spindle)
+                            {
+                                let Some(v) = &s.values else { continue };
+                                assert!(s.power_w <= s.power_limit_w);
+                                let check = check_row(
+                                    tool,
+                                    material,
+                                    v.rpm as u32,
+                                    v.feed as f64,
+                                    v.plunge as f64,
+                                    v.stepover_mm,
+                                    v.stepdown,
+                                    false,
+                                    spindle,
+                                );
+                                let what = format!("{} {material} {:?}", tool.name, s.options);
+                                // The power cap may hold the feed under the
+                                // chip floor, as it may a flat end mill's.
+                                if s.notes.iter().any(|n| n.starts_with("Feed lowered")) {
+                                    assert!(
+                                        check.warnings.iter().all(|w| w.contains("may rub")),
+                                        "{what}"
+                                    );
+                                    held += 1;
+                                } else {
+                                    assert_eq!(check.warnings, Vec::<String>::new(), "{what}");
+                                }
+                                assert_eq!(check.chip_load, s.chip_load, "{what}");
+                                assert_eq!(check.surface_speed, s.surface_speed, "{what}");
+                                assert_eq!(check.power_w, s.power_w, "{what}");
+                                if tool.kind == ToolKind::TaperedBall {
+                                    assert!(
+                                        v.stepdown <= tool.tip_diameter.unwrap() / 2.0,
+                                        "{what}"
+                                    );
+                                }
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 2500, "{checked}");
+        assert!(held < checked / 10, "{held} of {checked}");
+    }
+
+    #[test]
+    fn a_balls_row_is_judged_at_the_width_it_cuts() {
+        let tool = ball(3.0, 2, 9.0);
+        let row = |feed: f64, stepdown: f64| {
+            check_row(
+                &tool,
+                "hardwood",
+                12000,
+                feed,
+                100.0,
+                0.35,
+                stepdown,
+                false,
+                Spindle::default(),
+            )
+        };
+        // 0.1 mm deep it cuts 1.08 mm wide: the band of a 1.08 mm cutter,
+        // and the chip at its edge half the feed per tooth (all the curve
+        // is counted for).
+        let width = 2.0 * (0.1f64 * 2.9).sqrt();
+        let slow = row(300.0, 0.1);
+        assert_eq!(slow.chip_load, Some(0.0125));
+        assert_eq!((slow.chip_floor, slow.chip_max), (Some(0.01), Some(0.1)));
+        assert_eq!(
+            slow.warnings,
+            ["Cutting 1.08 mm wide, the ball takes a chip of 0.0063 mm at its edge, under the 0.01 mm this tool needs in hardwood: it may rub and burn. Feed faster, or turn the spindle slower."]
+        );
+        assert_eq!(
+            slow.surface_speed,
+            Some(round_to(std::f64::consts::PI * width * 12.0, 1))
+        );
+        assert_eq!(
+            slow.power_w,
+            Some(round_to(0.10 * width * 0.1 * 300.0 / 60.0, 1))
+        );
+        // 0.125 mm per tooth is over the band for a flat end mill; at the
+        // ball's edge it is 0.0625.
+        assert!(row(3000.0, 0.1).warnings.is_empty());
+        let mut flat = tool.clone();
+        flat.kind = ToolKind::FlatEnd;
+        let check = check_row(
+            &flat,
+            "hardwood",
+            12000,
+            3000.0,
+            100.0,
+            0.35,
+            0.1,
+            false,
+            Spindle::default(),
+        );
+        assert!(check.warnings[0].contains("over the 0.1 mm"), "{check:?}");
+        // As deep as its radius it is judged as its whole width, as before.
+        let deep = row(3000.0, 1.5);
+        assert_eq!(deep.chip_floor, Some(0.02));
+        assert!(
+            deep.warnings[0].contains("Cutting 3 mm wide, the ball takes a chip of 0.125 mm"),
+            "{deep:?}"
+        );
+
+        // A tapered ball is judged too, at the width of its tip.
+        let check = check_row(
+            &tapered(),
+            "hardwood",
+            12000,
+            100.0,
+            50.0,
+            0.2,
+            0.2,
+            false,
+            Spindle::default(),
+        );
+        let width = 2.0 * (0.2f64 * 0.8).sqrt();
+        assert_eq!(check.chip_floor, Some(0.01));
+        assert!(
+            check.warnings[0].starts_with(&format!("Cutting {} mm wide", g(round_to(width, 2)))),
+            "{check:?}"
+        );
+        // An adaptive row with a ball is judged at its own stepover, as any.
+        let adaptive = check_row(
+            &tool,
+            "hardwood",
+            12000,
+            3000.0,
+            100.0,
+            0.36,
+            1.5,
+            true,
+            Spindle::default(),
+        );
+        assert_eq!(
+            adaptive.power_w,
+            Some(round_to(0.10 * 0.36 * 1.5 * 3000.0 / 60.0, 1))
+        );
+        // A row whose depth is not given yet reads as the whole width, not as none.
+        let blank = row(600.0, 0.0);
+        assert_eq!(
+            blank.surface_speed,
+            Some(round_to(std::f64::consts::PI * 3.0 * 12.0, 1))
+        );
+        assert_eq!(blank.chip_floor, Some(0.02));
+
+        // An adaptive suggestion with a ball end mill and its own check agree,
+        // also where its depth stops short of the radius (aluminium holds it
+        // to 3 mm; a Ø10 ball's radius is 5).
+        for (tool, material) in [
+            (ball(10.0, 2, 30.0), "aluminum"),
+            (ball(3.0, 2, 9.0), "hardwood"),
+            (ball(6.0, 2, 4.0), "softwood"),
+        ] {
+            for level in LEVELS {
+                let options = Options {
+                    level,
+                    adaptive: true,
+                    ..Options::default()
+                };
+                let s = suggest_for(&tool, material, &options);
+                let v = values(&s);
+                assert!(v.stepdown <= tool.diameter / 2.0);
+                let check = check_row(
+                    &tool,
+                    material,
+                    v.rpm as u32,
+                    v.feed as f64,
+                    v.plunge as f64,
+                    v.stepover_mm,
+                    v.stepdown,
+                    true,
+                    Spindle::default(),
+                );
+                let what = format!("{} {material} {level:?}", tool.name);
+                assert_eq!(check.surface_speed, s.surface_speed, "{what}");
+                assert_eq!(check.chip_load, s.chip_load, "{what}");
+                // The adaptive power is the library's, from the depth before
+                // it is rounded, for a flat end mill as for a ball: within 0.1 W.
+                assert!(
+                    (check.power_w.unwrap() - s.power_w.unwrap()).abs() <= 0.11,
+                    "{what}"
+                );
+                assert_eq!(check.warnings, Vec::<String>::new(), "{what}");
+            }
+        }
     }
 
     #[test]

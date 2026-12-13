@@ -648,6 +648,40 @@ impl Tool {
         self.profile().height(width / 2.0)
     }
 
+    /// The height of the ridges that passes `stepover` mm apart leave on a
+    /// flat floor, for a ball end mill or a tapered ball: the height of the
+    /// underside halfway between them, `underside_height(stepover / 2)`. On a
+    /// ball of radius R, `R − sqrt(R² − (s/2)²)`; on a tapered ball whose
+    /// passes are so far apart that the cone meets the ridge, along the cone.
+    ///
+    /// `None` for any other kind, for a stepover below 0 or not a number, and
+    /// for one wider than the tool: passes that far apart do not meet, and
+    /// what stands between them is as high as the cut is deep, which the
+    /// stepover alone does not tell. A stepover as wide as a ball end mill
+    /// leaves ridges as high as its radius.
+    pub fn scallop_height(&self, stepover: f64) -> Option<f64> {
+        if self.ball_radius().is_none() || !(stepover >= 0.0) {
+            return None;
+        }
+        self.underside_height(stepover / 2.0)
+    }
+
+    /// The stepover whose ridges on a flat floor are `height` mm high, for a
+    /// ball end mill or a tapered ball: the inverse of
+    /// [`Tool::scallop_height`]. On a ball of radius R, `2 · sqrt(h · (2R − h))`;
+    /// beyond the ball of a tapered ball, along its cone. That is the width
+    /// the tool cuts at that depth, so a height the tool's whole width does
+    /// not reach gives the tool's diameter: no stepover wider than that is
+    /// one whose passes meet.
+    ///
+    /// `None` for any other kind, and for a height below 0 or not a number.
+    pub fn stepover_for_scallop(&self, height: f64) -> Option<f64> {
+        if self.ball_radius().is_none() || !(height >= 0.0) || !height.is_finite() {
+            return None;
+        }
+        Some(self.cutting_width_at(height))
+    }
+
     /// Checks that the tool describes something that can exist and cut.
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
@@ -2218,6 +2252,80 @@ mod tests {
         let along = 0.1 + 2.0 * 2.0 * 30f64.to_radians().tan();
         assert!((vee.cutting_width_at(2.0) - along).abs() < 1e-12);
         assert!((vee.depth_for_width(along).unwrap() - 2.0).abs() < 1e-12);
+    }
+
+    /// The ridges a stepover leaves, and the stepover a height of ridge
+    /// asks for, worked out here from the ball and the cone and held to the
+    /// helpers: each the other's inverse, and sensible at the edges.
+    #[test]
+    fn a_balls_scallop_and_the_stepover_that_leaves_it() {
+        let ball = Tool::new("Ø3 Ball", ToolKind::BallEnd, 3.0);
+        let bit = tapered_ball();
+        // On a ball of radius R: h = R − sqrt(R² − (s/2)²) and s = 2 sqrt(h (2R − h)).
+        let r: f64 = 1.5;
+        for s in [0.1, 0.3458, 1.0, 2.0, 3.0] {
+            let h = r - (r * r - (s / 2.0) * (s / 2.0)).sqrt();
+            assert!((ball.scallop_height(s).unwrap() - h).abs() < 1e-12, "{s}");
+            assert!((ball.stepover_for_scallop(h).unwrap() - s).abs() < 1e-9, "{s}");
+        }
+        // 0.01 mm ridges from a Ø3 ball: passes 0.3458 mm apart.
+        let s = ball.stepover_for_scallop(0.01).unwrap();
+        assert!((s - 2.0 * (0.01f64 * 2.99).sqrt()).abs() < 1e-12);
+        assert!((s - 0.345_832).abs() < 1e-6);
+
+        // A tapered ball: on its ball while the passes are close, then on the
+        // cone, whose apex is R / sin α below the ball's centre.
+        let (r, a) = (0.25, 15f64.to_radians());
+        let joint = 2.0 * r * a.cos();
+        for s in [0.05, 0.2, joint, 0.6, 1.0, 2.0, 3.175] {
+            let half = s / 2.0;
+            let want = if half <= r * a.cos() {
+                r - (r * r - half * half).sqrt()
+            } else {
+                r * (1.0 - a.sin()) + (half - r * a.cos()) / a.tan()
+            };
+            let got = bit.scallop_height(s).unwrap();
+            assert!((got - want).abs() < 1e-12, "{s}: {got} and {want}");
+            assert_eq!(Some(got), bit.underside_height(half));
+        }
+        // Each the other's inverse, on both tools, out to their whole width.
+        for tool in [&ball, &bit] {
+            for k in 0..=60 {
+                let s = tool.diameter * k as f64 / 60.0;
+                let h = tool.scallop_height(s).unwrap();
+                assert!((tool.stepover_for_scallop(h).unwrap() - s).abs() < 1e-9, "{} {s}", tool.name);
+            }
+            let top = tool.scallop_height(tool.diameter).unwrap();
+            for k in 0..=60 {
+                let h = top * k as f64 / 60.0;
+                let s = tool.stepover_for_scallop(h).unwrap();
+                assert!((tool.scallop_height(s).unwrap() - h).abs() < 1e-9, "{} {h}", tool.name);
+            }
+            // The edges: nothing between passes that meet at the tip; no
+            // ridge to speak of for passes that do not meet, or a stepover
+            // that is no number; and no stepover wider than the tool, however
+            // high the ridges may be.
+            assert_eq!(tool.scallop_height(0.0), Some(0.0));
+            assert_eq!(tool.stepover_for_scallop(0.0), Some(0.0));
+            assert_eq!(tool.scallop_height(tool.diameter * 1.001), None);
+            assert_eq!(tool.scallop_height(-0.1), None);
+            assert_eq!(tool.scallop_height(f64::NAN), None);
+            assert_eq!(tool.stepover_for_scallop(-0.01), None);
+            assert_eq!(tool.stepover_for_scallop(f64::NAN), None);
+            assert_eq!(tool.stepover_for_scallop(f64::INFINITY), None);
+            assert_eq!(tool.stepover_for_scallop(top * 2.0), Some(tool.diameter));
+        }
+        // A ball's passes its whole width apart leave ridges as high as its radius.
+        assert!((ball.scallop_height(3.0).unwrap() - 1.5).abs() < 1e-12);
+
+        // Other kinds leave no scallop the model knows of; nor does a tapered
+        // ball whose tip is not given.
+        for tool in [fixtures::end_mill(), fixtures::v_bit()] {
+            assert_eq!((tool.scallop_height(1.0), tool.stepover_for_scallop(0.01)), (None, None));
+        }
+        let mut bare = tapered_ball();
+        bare.tip_diameter = None;
+        assert_eq!((bare.scallop_height(0.1), bare.stepover_for_scallop(0.01)), (None, None));
     }
 
     /// A run's minutes are above 0 and at most a week's; its files are named;
