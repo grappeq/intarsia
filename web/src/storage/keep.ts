@@ -3,7 +3,8 @@
 // was read of the files in it, and how two places stood when they were last
 // synced. A storage of its own, beside the one that is itself a place (db.ts).
 
-const DB_NAME = "wooden-inlays-places";
+// Kept as it was named before the rename, so that folders remembered before it are still found.
+export const DB_NAME = "wooden-inlays-places";
 const STORE = "kept";
 
 let opening: Promise<IDBDatabase> | null = null;

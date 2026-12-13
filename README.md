@@ -1,6 +1,8 @@
-# inlay-cam
+# Intarsia
 
-[![CI](https://github.com/grappeq/inlay-cam/actions/workflows/ci.yml/badge.svg)](https://github.com/grappeq/inlay-cam/actions/workflows/ci.yml)
+The app was called inlay-cam before.
+
+[![CI](https://github.com/grappeq/intarsia/actions/workflows/ci.yml/badge.svg)](https://github.com/grappeq/intarsia/actions/workflows/ci.yml)
 
 A web app that turns drawings and 3D models into G-code for a Carvera Air: inlays (one file
 for the pocket, one for the piece that fills it), plain pockets, contours, chamfers, V-bit
@@ -30,7 +32,7 @@ and reports how an inlay's two parts will fit before anything is cut.
 - An AI agent such as Claude Code can [work in the page open in your browser](mcp/README.md):
   it draws, sets up inlays, builds and exports through the app, in front of you.
 
-Try it at <https://grappeq.github.io/inlay-cam/>, and read the
+Try it at <https://grappeq.github.io/intarsia/>, and read the
 [user guide](docs/guide.md).
 
 ## Screenshots
@@ -69,7 +71,7 @@ responsibility.
 | `crates/inlay-wasm` | WebAssembly wrapper around the core |
 | `crates/inlay-server` | Optional server: the built app, with tools, projects and settings kept in one data folder and an [HTTP API](docs/api.md) over them |
 | `web` | TypeScript + React UI; runs the core in a Web Worker |
-| `mcp` | [inlay-cam-mcp](mcp/README.md): the local server an AI agent starts to drive the open page. Node.js, no dependencies; the `package.json` at the root is its own, so that `npx` can run it from GitHub |
+| `mcp` | [intarsia-mcp](mcp/README.md): the local server an AI agent starts to drive the open page. Node.js, no dependencies; the `package.json` at the root is its own, so that `npx` can run it from GitHub |
 | `machine-tests` | G-code files to run on the real machine, with checklists |
 | `docs` | [User guide](docs/guide.md) and [file formats](docs/formats.md); [how the server works](docs/server.md) and its [API](docs/api.md); what is still to do is in the [roadmap](docs/roadmap.md); `docs/design` holds the original [requirements](docs/design/requirements.md) and the [build plan](docs/design/plan.md), with what was done and why |
 | `tools` | The script that writes the test drawings |
@@ -129,9 +131,11 @@ cargo run --release -p inlay-server -- --web web/dist --data data
 ```
 
 Every commit on main is also published as an image by `.github/workflows/image.yml`:
-`ghcr.io/grappeq/inlay-cam:main` is the newest, `:sha-<commit>` one in particular. To run
+`ghcr.io/grappeq/intarsia:main` is the newest, `:sha-<commit>` one in particular. To run
 that instead of building, put it in `compose.yaml` as the `image:` and take out `build: .`.
 
+- Started with Docker before the app was called Intarsia? Stop that one first with
+  `docker compose -p inlay-cam down`: it holds the port. The data stays, in the same volume.
 - The tool list is `tools.json` in the data folder (the volume `inlay-data`, `/data` in the
   container): a tool file as "Export a tool file" writes it. A new folder starts with an
   empty list; add the starter set or import your own in the app.
@@ -156,12 +160,14 @@ There is no login. The port is published on this machine only; to serve it on yo
 publish it on all interfaces and let it answer any host name:
 
 ```bash
-INLAY_BIND=0.0.0.0 INLAY_ANY_HOST=1 docker compose up -d
+INTARSIA_BIND=0.0.0.0 INTARSIA_ANY_HOST=1 docker compose up -d
 ```
 
 (`--host 0.0.0.0 --any-host` without Docker.) Then anyone who can reach the port can read
 and change everything kept there, so limit who can with a firewall or a proxy that asks for a login,
 and know what that leaves:
+
+The old `INLAY_…` names of these variables are still read.
 
 - By default the server only answers as `localhost`, which stops DNS rebinding. With any
   host answered, a malicious web page opened in a browser that can reach the server can read
@@ -171,7 +177,7 @@ and know what that leaves:
   chain or on a network firewall.
 - Traffic is plain HTTP; put an HTTPS reverse proxy in front on a shared network.
 
-While working on the app, `INLAY_SERVER=http://localhost:8000 npm run dev` makes the dev
+While working on the app, `INTARSIA_SERVER=http://localhost:8000 npm run dev` makes the dev
 server pass `/api` on to a running `inlay-server`.
 
 ## Contributing

@@ -1,4 +1,4 @@
-//! Core of inlay-cam: geometry, toolpaths, G-code, simulation.
+//! Core of Intarsia: geometry, toolpaths, G-code, simulation.
 //!
 //! Pure Rust with no browser dependencies, so everything here is tested natively.
 

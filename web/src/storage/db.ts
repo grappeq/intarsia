@@ -5,7 +5,8 @@
 import { allFolders, createFolderIn, deleteFolderIn, isFolderPath, renameFolderIn, resolveFolder } from "../state/folders";
 import { isFingerprint, modelsOfText, type ModelStore } from "./modelFile";
 
-const DB_NAME = "wooden-inlays";
+// Kept as it was named before the rename, so that projects kept before it are still found.
+export const DB_NAME = "wooden-inlays";
 // 2: the store of models beside that of the projects.
 // 3: the store of parts, what the reader made of the models, and the models listed by when they were kept.
 const DB_VERSION = 3;

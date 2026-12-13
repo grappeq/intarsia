@@ -94,7 +94,7 @@ ids. `<row>` names a cutting row: its material's key for the plain row, or
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | GET | `/api` | | Every route with a one-line summary |
-| GET | `/api/health` | | `{"ok": true, "app": "inlay-cam", "version"}` |
+| GET | `/api/health` | | `{"ok": true, "app": "intarsia", "version"}` |
 | GET | `/api/library` | | The tool file itself. `ETag` is the token; `If-None-Match` gives `304` |
 | PUT | `/api/library` | a tool file | Replaces the whole file. Needs `If-Match` |
 | GET | `/api/tools?q=<words>&material=<key>` | | A compact tool list |

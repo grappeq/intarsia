@@ -106,7 +106,8 @@ export async function findServer(): Promise<boolean> {
     const response = await fetch("api/health", { cache: "no-store" });
     if (!response.ok) return false;
     const body = await response.json();
-    return body?.app === "inlay-cam";
+    // "inlay-cam" is what a server made before the rename answers.
+    return body?.app === "intarsia" || body?.app === "inlay-cam";
   } catch {
     return false;
   }

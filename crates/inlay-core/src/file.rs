@@ -41,7 +41,7 @@ impl std::fmt::Display for FileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FileError::NotJson(e) => write!(f, "The file is not valid JSON: {e}"),
-            FileError::NotOurs => write!(f, "This is not an inlay-cam file."),
+            FileError::NotOurs => write!(f, "This is not an Intarsia file."),
             FileError::WrongKind { expected, found } => {
                 write!(f, "This is a {found} file, but a {expected} file is needed here.")
             }

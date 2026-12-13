@@ -8,7 +8,7 @@ exclude = ["vendor"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/grappeq/inlay-cam"
+repository = "https://github.com/grappeq/intarsia"
 
 # The Voronoi library's skip list, with levels from a fixed seed in place of
 # the thread's random generator, so that a build is the same every time.

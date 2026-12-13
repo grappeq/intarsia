@@ -1,4 +1,4 @@
-// Opening the pairing link in the default browser, so that inlay_open can
+// Opening the pairing link in the default browser, so that intarsia_open can
 // bring up a page that is already paired with this relay.
 
 import { spawn } from "node:child_process";

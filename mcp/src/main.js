@@ -1,5 +1,5 @@
-// inlay-cam-mcp: started by an AI agent, which talks to it over stdin and
-// stdout; the inlay-cam page in the browser connects to it on 127.0.0.1.
+// intarsia-mcp: started by an AI agent, which talks to it over stdin and
+// stdout; the Intarsia page in the browser connects to it on 127.0.0.1.
 
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -15,18 +15,18 @@ export async function main(argv) {
   if (options.help) return void process.stdout.write(`${USAGE}\n`);
   if (options.version) return void process.stdout.write(`${VERSION}\n`);
   if (options.error) {
-    process.stderr.write(`inlay-cam-mcp: ${options.error}\n\n${USAGE}\n`);
+    process.stderr.write(`intarsia-mcp: ${options.error}\n\n${USAGE}\n`);
     process.exitCode = 2;
     return;
   }
   const token = pairingToken(options.token);
   if (options.pair) {
-    process.stdout.write(`port:  ${options.port}\ntoken: ${token}\nlink:  ${pairingLink(options.app, options.port, token)}\n\nOpen the link once in the browser you use inlay-cam in.\n`);
+    process.stdout.write(`port:  ${options.port}\ntoken: ${token}\nlink:  ${pairingLink(options.app, options.port, token)}\n\nOpen the link once in the browser you use Intarsia in.\n`);
     return;
   }
 
   // stdout is the protocol's: everything else goes to stderr.
-  const log = (line) => process.stderr.write(`inlay-cam-mcp: ${line}\n`);
+  const log = (line) => process.stderr.write(`intarsia-mcp: ${line}\n`);
   const link = new SharedLink({ port: options.port, token, origins: [originOf(options.app)], version: VERSION, log });
   const mcp = new Mcp({
     link,

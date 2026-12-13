@@ -1,9 +1,9 @@
 {
-  "name": "inlay-cam-web",
+  "name": "intarsia-web",
   "private": true,
-  "description": "Web UI of inlay-cam: CNC toolpaths for inlays and other milling",
+  "description": "Web UI of Intarsia: CNC toolpaths for inlays and other milling",
   "license": "MIT",
-  "repository": "github:grappeq/inlay-cam",
+  "repository": "github:grappeq/intarsia",
   "version": "0.1.0",
   "type": "module",
   "scripts": {

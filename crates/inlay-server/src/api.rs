@@ -337,7 +337,7 @@ impl Api {
             ("GET", ["api"]) => Ok(index()),
             ("GET", ["api", "health"]) => Ok(Response::json(
                 200,
-                &json!({ "ok": true, "app": "inlay-cam", "version": inlay_core::version() }),
+                &json!({ "ok": true, "app": "intarsia", "version": inlay_core::version() }),
             )),
             ("GET", ["api", "library"]) => self.library(request),
             ("PUT", ["api", "library"]) => self.replace_library(request),
@@ -761,8 +761,8 @@ impl Api {
             ),
             _ => {
                 return Err(Refusal::not_found(format!(
-                "There is no export \"{kind}\": cam, studio and fusion are the three."
-            )))
+                    "There is no export \"{kind}\": cam, studio and fusion are the three."
+                )))
             }
         })
     }
@@ -1493,9 +1493,9 @@ fn index() -> Response {
     Response::json(
         200,
         &json!({
-            "name": "inlay-cam",
+            "name": "intarsia",
             "version": inlay_core::version(),
-            "docs": "docs/api.md in https://github.com/grappeq/inlay-cam",
+            "docs": "docs/api.md in https://github.com/grappeq/intarsia",
             "writes": "Send X-Inlay: 1, Content-Type: application/json (application/octet-stream for a model), and the token of your last read. dryRun: true checks without writing; diff: true answers the change to the file.",
             "routes": routes,
         }),

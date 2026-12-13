@@ -1,8 +1,8 @@
-inlay-cam: what comes with it under licences of its own
+Intarsia: what comes with it under licences of its own
 =======================================================
 
-inlay-cam itself is under the MIT licence. Its source, with the licence's text, is at
-https://github.com/grappeq/inlay-cam
+Intarsia itself is under the MIT licence. Its source, with the licence's text, is at
+https://github.com/grappeq/intarsia
 
 The reader of STEP files
 ------------------------

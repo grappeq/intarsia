@@ -1,7 +1,7 @@
 // What the server says of when the synced settings last changed, against a fetch that answers as it does.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { putSetting, readLibrary, settingSaved } from "./server";
+import { findServer, putSetting, readLibrary, settingSaved } from "./server";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -37,5 +37,21 @@ describe("when a setting kept on a server was last changed", () => {
     expect(await readLibrary()).toEqual({ text: "{tools}", token: "t1" });
     answers("{tools}", { ETag: '"t1"', "X-Saved-At": "some day" });
     expect(await readLibrary()).toEqual({ text: "{tools}", token: "t1" });
+  });
+});
+
+describe("whether the page was served by the server", () => {
+  it("is so for the name of the server, and for the one an older server has", async () => {
+    answers({ app: "intarsia" });
+    expect(await findServer()).toBe(true);
+    answers({ app: "inlay-cam" });
+    expect(await findServer()).toBe(true);
+  });
+
+  it("is not so for another name", async () => {
+    answers({ app: "something-else" });
+    expect(await findServer()).toBe(false);
+    answers({});
+    expect(await findServer()).toBe(false);
   });
 });

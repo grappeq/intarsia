@@ -1,4 +1,4 @@
-# inlay-cam with its server: the built app, and inlay-server with the tool file in a
+# Intarsia with its server: the built app, and inlay-server with the tool file in a
 # volume at /data. See README "With a server".
 
 # The core, twice: as WebAssembly for the page, and in the server.
@@ -26,6 +26,9 @@ COPY --from=core /src/target/release/inlay-server /usr/local/bin/inlay-server
 COPY --from=web /src/web/dist /app/web
 
 USER inlay
+# The image's own settings stay under the names from before the app was called Intarsia:
+# the server reads INTARSIA_<name> first and INLAY_<name> after it, so a value given to the
+# container under either name wins over these.
 ENV INLAY_WEB=/app/web INLAY_DATA=/data INLAY_HOST=0.0.0.0 INLAY_PORT=8000
 VOLUME /data
 EXPOSE 8000

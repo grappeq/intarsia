@@ -1,4 +1,4 @@
-// The link to the inlay-cam page: an HTTP server on 127.0.0.1 that the page
+// The link to the Intarsia page: an HTTP server on 127.0.0.1 that the page
 // calls when its agent connection is on. A page is let in from an allowed
 // origin, with the pairing token, one page at a time. Once in, it says which
 // commands it has and then asks, over and over, for the next one to run
@@ -124,7 +124,7 @@ export class PageLink extends EventEmitter {
   /** Asks the page to run a command. Resolves with its result, rejects with `{ code, message }`. */
   run(name, input, timeoutMs = CALL_MS) {
     const session = this.session;
-    if (!session) return Promise.reject({ code: "unavailable", message: "No inlay-cam page is connected." });
+    if (!session) return Promise.reject({ code: "unavailable", message: "No Intarsia page is connected." });
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -150,7 +150,7 @@ export class PageLink extends EventEmitter {
 
   #check() {
     const session = this.session;
-    if (session && !session.waiting && Date.now() - session.lastSeen > this.goneMs) this.#drop("The inlay-cam page stopped answering: its tab was closed or reloaded.");
+    if (session && !session.waiting && Date.now() - session.lastSeen > this.goneMs) this.#drop("The Intarsia page stopped answering: its tab was closed or reloaded.");
   }
 
   #drop(message) {
@@ -174,7 +174,7 @@ export class PageLink extends EventEmitter {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const origin = req.headers.origin;
     if (!hostIsLocal(req.headers.host)) return send(res, 403, { error: "This server answers on this computer only." });
-    if (origin !== undefined && !originAllowed(origin, this.origins)) return send(res, 403, { error: "This page may not connect. Start inlay-cam-mcp with --app <the page's address>." });
+    if (origin !== undefined && !originAllowed(origin, this.origins)) return send(res, 403, { error: "This page may not connect. Start intarsia-mcp with --app <the page's address>." });
     if (origin !== undefined) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
@@ -187,7 +187,9 @@ export class PageLink extends EventEmitter {
       res.writeHead(204).end();
       return;
     }
-    if (req.method === "GET" && url.pathname === "/inlay-cam-mcp") return send(res, 200, { app: "inlay-cam-mcp", version: this.version });
+    if (req.method === "GET" && url.pathname === PROBE_PATH) return send(res, 200, { app: PROBE_APP, version: this.version });
+    // Answered as before the rename, for a copy that still asks there.
+    if (req.method === "GET" && url.pathname === OLD_PROBE_PATH) return send(res, 200, { app: OLD_PROBE_APP, version: this.version });
     if (req.method !== "POST") return send(res, 404, { error: "Nothing here." });
 
     let body;
@@ -204,7 +206,7 @@ export class PageLink extends EventEmitter {
       case "/link/result":
         return this.#result(body, res);
       case "/link/bye":
-        if (this.session && body.session === this.session.id) this.#drop("The inlay-cam page was closed.");
+        if (this.session && body.session === this.session.id) this.#drop("The Intarsia page was closed.");
         return send(res, 200, { ok: true });
       case "/peer/state":
       case "/peer/call":
@@ -233,7 +235,7 @@ export class PageLink extends EventEmitter {
     if (this.session && this.session.pageId !== pageId) {
       // One page at a time. A page that has stopped asking gives way at once.
       if (this.session.waiting || Date.now() - this.session.lastSeen <= 1500) return send(res, 409, { refused: "taken" });
-      this.#drop("Another inlay-cam page took its place.");
+      this.#drop("Another Intarsia page took its place.");
     }
     if (this.session) {
       this.session.page = page;
@@ -297,9 +299,32 @@ function send(res, status, value) {
   res.end(text);
 }
 
+export const PROBE_PATH = "/intarsia-mcp";
+export const PROBE_APP = "intarsia-mcp";
+// What copies of this server answered before it was renamed.
+export const OLD_PROBE_PATH = "/inlay-cam-mcp";
+export const OLD_PROBE_APP = "inlay-cam-mcp";
+
+/**
+ * Asks whatever holds `port` on this computer whether it is a copy of this
+ * server: the new path, then the old one. Answers `{ app, version }` or null.
+ */
+export async function probeRelay(port, timeoutMs = 2000) {
+  for (const [path, app] of [[PROBE_PATH, PROBE_APP], [OLD_PROBE_PATH, OLD_PROBE_APP]]) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+      const body = await res.json().catch(() => null);
+      if (res.ok && body && body.app === app) return { app, version: typeof body.version === "string" ? body.version : null };
+    } catch {
+      // Nothing answered there: the next path.
+    }
+  }
+  return null;
+}
+
 /**
  * The link one copy of the relay uses. The copy that gets the port holds the
- * page link; a copy that finds the port taken by another inlay-cam-mcp sends
+ * page link; a copy that finds the port taken by another intarsia-mcp sends
  * its calls through that one, and takes the port over when it stops. `role`
  * says which: "holder", "relay", or "none" with `error` saying why.
  */
@@ -343,8 +368,11 @@ export class SharedLink extends EventEmitter {
     this.timer.unref?.();
   }
 
+  #generation = 0;
+
   async #settle() {
     if (this.closed || this.role === "holder") return;
+    const generation = ++this.#generation;
     if (await this.#listen()) {
       const was = this.peerPage;
       this.role = "holder";
@@ -356,13 +384,21 @@ export class SharedLink extends EventEmitter {
     }
     const state = await this.#peer("/peer/state", {}, 3000).catch((e) => ({ failed: e.message }));
     if (state.failed !== undefined || state.refused !== undefined) {
+      // The message is worked out first: the probe waits, and a later run may settle this meanwhile.
+      let error;
+      if (state.refused !== undefined) {
+        error = `Port ${this.port} is held by another intarsia-mcp with a different pairing token. Give both the same INTARSIA_MCP_TOKEN, or this one its own --port.`;
+      } else {
+        const holder = await probeRelay(this.port, 1000);
+        if (!holder) error = `Port ${this.port} is in use by another program (${state.failed}). Start intarsia-mcp with another --port.`;
+        else if (holder.app === OLD_PROBE_APP) error = `Port ${this.port} is held by an older copy of this server from before the rename (inlay-cam-mcp) that did not answer (${state.failed}). Close it, or start this one with another --port.`;
+        else error = `Port ${this.port} is held by another intarsia-mcp that did not answer (${state.failed}). Start this one with another --port.`;
+      }
+      if (generation !== this.#generation || this.closed) return;
       const had = this.peerPage;
       this.role = "none";
       this.peerPage = null;
-      this.error =
-        state.refused !== undefined
-          ? `Port ${this.port} is held by another inlay-cam-mcp with a different pairing token. Give both the same INLAY_MCP_TOKEN, or this one its own --port.`
-          : `Port ${this.port} is in use by another program (${state.failed}). Start inlay-cam-mcp with another --port.`;
+      this.error = error;
       if (had) this.emit("page", null);
       return;
     }
@@ -405,12 +441,12 @@ export class SharedLink extends EventEmitter {
   /** Asks the page to run a command, directly or through the copy that holds the port. */
   async run(name, input, timeoutMs = CALL_MS) {
     if (this.role === "holder") return this.holder.run(name, input, timeoutMs);
-    if (this.role !== "relay") throw { code: "unavailable", message: this.error ?? "No inlay-cam page is connected." };
+    if (this.role !== "relay") throw { code: "unavailable", message: this.error ?? "No Intarsia page is connected." };
     let answer;
     try {
       answer = await this.#peer("/peer/call", { name, input, timeoutMs }, timeoutMs + 5000);
     } catch (e) {
-      throw { code: "unavailable", message: `The inlay-cam-mcp this one sends its calls through did not answer (${e.message}). If the call was a change, it may still have been made: read project_get before running it again.` };
+      throw { code: "unavailable", message: `The intarsia-mcp this one sends its calls through did not answer (${e.message}). If the call was a change, it may still have been made: read project_get before running it again.` };
     }
     if (answer.error) throw answer.error;
     return answer.result;

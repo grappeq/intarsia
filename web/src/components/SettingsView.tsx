@@ -90,7 +90,7 @@ function AgentPage() {
   const { prefs, status, detail } = useSyncExternalStore(subscribeLink, getLink);
   const [port, setPort] = useState(String(prefs.port));
   const [token, setToken] = useState(prefs.token);
-  const install = "claude mcp add inlay-cam -- npx -y github:grappeq/inlay-cam";
+  const install = "claude mcp add intarsia -- npx -y github:grappeq/intarsia";
   return (
     <>
       <PageHead title="Agent">An AI agent on this computer, such as Claude Code, can work in this app: it reads the project and changes it in front of you.</PageHead>
@@ -110,7 +110,7 @@ function AgentPage() {
         </Row>
       </Rows>
       <Rows title="Pairing">
-        <Row label="Port" what={`Where inlay-cam-mcp listens on this computer. ${DEFAULT_PORT} unless it was started with another.`}>
+        <Row label="Port" what={`Where intarsia-mcp listens on this computer. ${DEFAULT_PORT} unless it was started with another.`}>
           <input
             className="cell-in"
             type="text"
@@ -124,7 +124,7 @@ function AgentPage() {
             }}
           />
         </Row>
-        <Row label="Token" what="Filled in when the agent opens the app. By hand: inlay-cam-mcp --pair prints it.">
+        <Row label="Token" what="Filled in when the agent opens the app. By hand: intarsia-mcp --pair prints it.">
           <input
             className="cell-in"
             type="password"
@@ -144,7 +144,7 @@ function AgentPage() {
           Run once in a terminal
         </Row>
         <Row label="Then" what="It opens this app paired with it, and the connection above switches on.">
-          Ask the agent to open inlay-cam
+          Ask the agent to open Intarsia
         </Row>
       </Rows>
     </>
