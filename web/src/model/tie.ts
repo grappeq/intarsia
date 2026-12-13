@@ -163,12 +163,12 @@ export function throughShapes(step: Pick<Step, "regionIds" | "task">, design: De
   return step.regionIds.filter((id) => through.has(id));
 }
 
-/** What a contour's tool is called where it is one that cuts a groove to a depth and no way through the stock: a V-bit, a ball end mill or a tapered ball. */
-const GROOVERS: Record<string, string> = { v_bit: "a V-bit", ball_end: "a ball end mill", tapered_ball: "a tapered ball" };
+/** What a contour's tool is called where it is one that cuts a groove to a depth and no way through the stock: a V-bit or a ball end mill. */
+const GROOVERS: Record<string, string> = { v_bit: "a V-bit", ball_end: "a ball end mill" };
 
 /**
- * Why a contour tied to the model cannot be cut with `tool`, in words, or null: a V-bit, a ball end mill and a tapered ball do not
- * cut right through the stock, and a tied contour has no depth to give it instead. (The name keeps the V-bit it was made for.)
+ * Why a contour tied to the model cannot be cut with `tool`, in words, or null: a V-bit and a ball end mill do not cut right through
+ * the stock, and a tied contour has no depth to give it instead. (The name keeps the V-bit it was made for.)
  */
 export function vbitProblem(step: Step, design: Design | null, tool: { kind: string } | undefined, thickness?: number): string | null {
   const what = tool === undefined ? undefined : GROOVERS[tool.kind];

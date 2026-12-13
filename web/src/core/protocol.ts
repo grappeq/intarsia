@@ -83,9 +83,9 @@ export interface CoreApi {
   libraryToFile(library: ToolLibrary): string;
   /** A starting point for a tool's cutting settings in a material. Its status says whether there are values, and whether to trust them. */
   suggestFeeds(tool: Tool, material: string, options: FeedOptions): FeedSuggestion;
-  /** The height of the ridges that passes `stepover` mm apart leave on a flat floor, mm: for a ball end mill or a tapered ball, else null (also for a stepover below 0 or wider than the tool). */
+  /** The height of the ridges that passes `stepover` mm apart leave on a flat floor, mm: for a ball end mill, else null (also for a stepover below 0 or wider than the tool). */
   scallopHeight(tool: Tool, stepover: number): number | null;
-  /** The stepover whose ridges on a flat floor are `height` mm high, at most the tool's diameter: for a ball end mill or a tapered ball, else null (also for a height below 0). */
+  /** The stepover whose ridges on a flat floor are `height` mm high, at most the tool's diameter: for a ball end mill, else null (also for a height below 0). */
   stepoverForScallop(tool: Tool, height: number): number | null;
   /** How wide a tool cuts with its tip `depth` mm below the surface, mm: never more than its diameter, 0 above the surface. */
   cuttingWidthAt(tool: Tool, depth: number): number;

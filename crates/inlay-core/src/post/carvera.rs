@@ -53,10 +53,6 @@ fn comment_text(text: &str) -> String {
 /// The community controller only recognises the line with two spaces on either
 /// side of the name, the fields in this order and one of Fusion's tool type names
 /// at the end. `TAPER` is the angle between the tool's axis and its cutting edge.
-///
-/// A tapered ball is written as Fusion writes its `tapered mill`: `D=` the
-/// widest it cuts, `CR=` the radius of its ball, `TD=` the ball's diameter and
-/// `TAPER=` half the included angle.
 fn tool_comment(t: &ProgramTool) -> String {
     let tool = &t.tool;
     let mut fields = format!(
@@ -65,32 +61,26 @@ fn tool_comment(t: &ProgramTool) -> String {
         number(match tool.kind {
             ToolKind::CornerRound => tool.corner_radius.unwrap_or(0.0),
             ToolKind::BallEnd => tool.diameter / 2.0,
-            ToolKind::TaperedBall => tool.tip_diameter.unwrap_or(0.0) / 2.0,
             _ => 0.0,
         }),
         number(tool.shank_diameter)
     );
-    // Fusion's own names. "radius mill" is what it calls a corner-rounding bit,
-    // "tapered mill" a tapered ball.
+    // Fusion's own names. "radius mill" is what it calls a corner-rounding bit.
     let type_name = match tool.kind {
         ToolKind::FlatEnd => "flat end mill",
         ToolKind::VBit => "chamfer mill",
         ToolKind::CornerRound => "radius mill",
         ToolKind::BallEnd => "ball end mill",
-        ToolKind::TaperedBall => "tapered mill",
         ToolKind::Drill => "drill",
         ToolKind::ThreadMill => "thread mill",
     };
-    if matches!(
-        tool.kind,
-        ToolKind::VBit | ToolKind::CornerRound | ToolKind::TaperedBall
-    ) {
+    if matches!(tool.kind, ToolKind::VBit | ToolKind::CornerRound) {
         write!(fields, " TD={}", number(tool.tip_diameter.unwrap_or(0.0))).unwrap();
     }
     if let Some(flutes) = tool.flute_length {
         write!(fields, " FL={}", number(flutes)).unwrap();
     }
-    if let (ToolKind::VBit | ToolKind::TaperedBall, Some(angle)) = (tool.kind, tool.tip_angle) {
+    if let (ToolKind::VBit, Some(angle)) = (tool.kind, tool.tip_angle) {
         write!(fields, " TAPER={}deg", number(angle / 2.0)).unwrap();
     }
     let head = format!("T{}  ", t.number);
@@ -518,35 +508,20 @@ M30
         assert_eq!(lint(&line), Vec::<String>::new());
     }
 
-    /// A ball end mill's line has its radius as `CR`; a tapered ball's is
-    /// Fusion's `tapered mill`, with its ball's radius, its ball's diameter
-    /// and half its taper's included angle.
+    /// A ball end mill's line has its radius as `CR`, and no angle, whatever
+    /// angle the tool carries.
     #[test]
-    fn ball_and_tapered_ball_lines_are_laid_out_as_fusion_writes_them() {
+    fn a_ball_end_mills_line_is_laid_out_as_fusion_writes_it() {
         use crate::tools::{Tool, ToolKind};
         let ball = Tool {
             flute_length: Some(12.0),
             shank_diameter: 6.0,
-            // What the Makera apps store on an end mill: never a taper.
+            // What the Makera apps store on an end mill: no measure of its shape.
             tip_angle: Some(60.0),
             ..Tool::new("Ball 6", ToolKind::BallEnd, 6.0)
         };
-        assert_eq!(
-            tool_comment(&ProgramTool { number: 3, tool: ball }),
-            "(T3  Ball 6  D=6 CR=3 SD=6 FL=12 - ball end mill)"
-        );
-        let tapered = Tool {
-            tip_diameter: Some(0.5),
-            tip_angle: Some(30.0),
-            flute_length: Some(20.0),
-            shank_diameter: 3.175,
-            ..Tool::new("R0.25 30 Tapered Ball", ToolKind::TaperedBall, 3.175)
-        };
-        let line = tool_comment(&ProgramTool { number: 4, tool: tapered });
-        assert_eq!(
-            line,
-            "(T4  R0.25 30 Tapered Ball  D=3.175 CR=0.25 SD=3.175 TD=0.5 FL=20 TAPER=15deg - tapered mill)"
-        );
+        let line = tool_comment(&ProgramTool { number: 3, tool: ball });
+        assert_eq!(line, "(T3  Ball 6  D=6 CR=3 SD=6 FL=12 - ball end mill)");
         assert_eq!(lint(&line), Vec::<String>::new());
     }
 

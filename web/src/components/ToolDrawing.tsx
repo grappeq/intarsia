@@ -8,7 +8,7 @@ import { matchStyle, profile, type ProfileGeometry } from "./toolProfile";
 
 export function ToolDrawing({ tool }: { tool: Tool }) {
   const holder = useRef<HTMLDivElement>(null);
-  const pointed = tool.kind === "v_bit" || tool.kind === "tapered_ball" || tool.kind === "corner_round" || tool.kind === "drill";
+  const pointed = tool.kind === "v_bit" || tool.kind === "corner_round" || tool.kind === "drill";
   const geometry: ProfileGeometry = {
     diameter: tool.diameter,
     length: tool.length ?? 0,
@@ -22,10 +22,9 @@ export function ToolDrawing({ tool }: { tool: Tool }) {
     pitch: tool.pitch ?? 0,
     cornerRadius: tool.cornerRadius ?? 0,
   };
-  // A tapered ball is drawn as a V-bit with a flat tip as wide as its ball, until the screen draws its ball: the minimal case that compiles.
   const key = JSON.stringify([tool.kind, geometry, tool.name, tool.style]);
   useEffect(() => {
-    const { svg } = profile(tool.kind === "tapered_ball" ? "v_bit" : tool.kind, geometry, tool.name || "the tool", tool.style);
+    const { svg } = profile(tool.kind, geometry, tool.name || "the tool", tool.style);
     holder.current?.replaceChildren(svg);
     // The key holds everything the drawing is made from.
     // eslint-disable-next-line react-hooks/exhaustive-deps

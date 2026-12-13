@@ -585,9 +585,9 @@ fn tool_of(tool_json: &str) -> Result<Tool, String> {
 }
 
 /// The height of the ridges that passes `stepover` mm apart leave on a flat
-/// floor, mm, for a ball end mill or a tapered ball. Nothing for any other
-/// kind, for a stepover below 0, and for one wider than the tool, whose
-/// passes do not meet.
+/// floor, mm, for a ball end mill. Nothing for any other kind, for a
+/// stepover below 0, and for one wider than the tool, whose passes do not
+/// meet.
 #[wasm_bindgen(js_name = scallopHeight)]
 pub fn scallop_height(tool_json: &str, stepover: f64) -> Result<Option<f64>, JsError> {
     scallop_height_of(tool_json, stepover).map_err(|e| JsError::new(&e))
@@ -598,8 +598,8 @@ fn scallop_height_of(tool_json: &str, stepover: f64) -> Result<Option<f64>, Stri
 }
 
 /// The stepover, mm, whose ridges on a flat floor are `height` mm high, for
-/// a ball end mill or a tapered ball: at most the tool's diameter. Nothing
-/// for any other kind, and for a height below 0.
+/// a ball end mill: at most the tool's diameter. Nothing for any other kind,
+/// and for a height below 0.
 #[wasm_bindgen(js_name = stepoverForScallop)]
 pub fn stepover_for_scallop(tool_json: &str, height: f64) -> Result<Option<f64>, JsError> {
     stepover_for_scallop_of(tool_json, height).map_err(|e| JsError::new(&e))
@@ -1446,17 +1446,12 @@ mod tests {
     fn a_balls_scallop_and_width_reach_the_page_as_the_core_has_them() {
         use inlay_core::tools::{Tool, ToolKind};
         let ball = to_json(&Tool::new("Ø3 Ball", ToolKind::BallEnd, 3.0));
-        let tapered = r#"{"id":"t","name":"R0.5 Tapered Ball","kind":"tapered_ball","diameter":3.175,"shankDiameter":3.175,"tipDiameter":1.0,"tipAngle":10.4}"#;
         let flat = to_json(&Tool::new("Ø3", ToolKind::FlatEnd, 3.0));
 
         let s = stepover_for_scallop_of(&ball, 0.01).unwrap().unwrap();
         assert!((s - 2.0 * (0.01f64 * 2.99).sqrt()).abs() < 1e-12);
         assert!((scallop_height_of(&ball, s).unwrap().unwrap() - 0.01).abs() < 1e-12);
-        let s = stepover_for_scallop_of(tapered, 0.01).unwrap().unwrap();
-        assert!((s - 2.0 * (0.01f64 * 0.99).sqrt()).abs() < 1e-12);
-        assert!((scallop_height_of(tapered, s).unwrap().unwrap() - 0.01).abs() < 1e-12);
         assert!((cutting_width_at_of(&ball, 0.2).unwrap() - 2.0 * (0.2f64 * 2.8).sqrt()).abs() < 1e-12);
-        assert!((cutting_width_at_of(tapered, 0.2).unwrap() - 0.8).abs() < 1e-12);
         assert_eq!(cutting_width_at_of(&flat, 0.2), Ok(3.0));
         // Nothing where there is no ridge to speak of.
         assert_eq!(scallop_height_of(&flat, 1.0), Ok(None));

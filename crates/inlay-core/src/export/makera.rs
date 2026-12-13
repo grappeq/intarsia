@@ -496,7 +496,6 @@ fn some(text: &str) -> Option<String> {
 pub fn build_cam(library: &ToolLibrary) -> Result<(Library, Vec<String>), String> {
     let spec = Spec::new(library);
     let mut warnings = spec.notes.clone();
-    warnings.extend(spec.left_out_notes("Makera CAM", Some(MakeraApp::Cam)));
     let mut setting_warnings = Vec::new();
     // No "All" group as in the app's own exports: importing one adds a group called "All".
     let groups = build_groups(&spec, MakeraApp::Cam, |entry| {
@@ -578,7 +577,6 @@ pub fn build_cam(library: &ToolLibrary) -> Result<(Library, Vec<String>), String
 pub fn build_studio(library: &ToolLibrary, now: &str) -> (Library, Vec<String>) {
     let spec = Spec::new(library);
     let mut warnings = spec.notes.clone();
-    warnings.extend(spec.left_out_notes("Makera Studio", Some(MakeraApp::Studio)));
     let mut setting_warnings = Vec::new();
     let groups = build_groups(&spec, MakeraApp::Studio, |entry| {
         let g = &entry.shape;

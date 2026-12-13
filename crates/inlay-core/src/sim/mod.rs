@@ -320,12 +320,9 @@ impl AboveFlutes {
 /// of a slope: beyond the tip its underside rises along a quarter circle of
 /// that radius, steep at the tip and level at the top, and is flat from there.
 ///
-/// A ball end mill and a tapered ball have `ball`, the radius of the ball at
-/// their tip: from the axis out to `tip_radius` the underside is that ball,
-/// and from there it rises at `slope` out to `radius`. The ball meets the
-/// cone tangentially, so `tip_radius` is `ball · cos α` where `slope` is
-/// `1 / tan α`. A ball end mill is a ball out to its `radius`, which is its
-/// `tip_radius` too, with no slope: a reader that does not know `ball` sees
+/// A ball end mill has `ball`, the radius of the ball at its tip: its
+/// underside is that ball out to its `radius`, which is its `ball` and its
+/// `tip_radius` too, with no slope. A reader that does not know `ball` sees
 /// it as the cylinder it was simulated as before.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -389,35 +386,12 @@ impl ToolProfile {
         }
     }
 
-    /// A tapered ball: a ball of `tip_diameter` at the tip, and a cone of the
-    /// included `angle` (degrees) above it, tangent to it, out to `diameter`.
-    /// A ball wider than the tool, which a valid tool never has, is cut off
-    /// at the tool's radius.
-    pub fn tapered_ball(diameter: f64, tip_diameter: f64, angle: f64) -> Self {
-        let half = (angle / 2.0).to_radians();
-        let (radius, ball) = (diameter / 2.0, tip_diameter / 2.0);
-        // A taper of no angle, which a valid tool never has, is no cone.
-        let slope = if half > 0.0 { 1.0 / half.tan() } else { 0.0 };
-        Self {
-            radius,
-            tip_radius: (ball * half.cos()).min(radius),
-            slope,
-            round: 0.0,
-            ball,
-        }
-    }
-
     pub fn of(tool: &Tool) -> Self {
         match tool.kind {
             // No operation cuts with a thread mill, so its teeth are not
             // modelled: it is its cylinder.
             ToolKind::FlatEnd | ToolKind::ThreadMill => Self::flat(tool.diameter),
             ToolKind::BallEnd => Self::ball(tool.diameter),
-            ToolKind::TaperedBall => Self::tapered_ball(
-                tool.diameter,
-                tool.tip_diameter.unwrap_or(tool.diameter),
-                tool.tip_angle.unwrap_or(0.0),
-            ),
             // A drill's point is a cone as wide as the drill.
             ToolKind::Drill => {
                 Self::v_bit(tool.diameter, 0.0, tool.tip_angle.unwrap_or(118.0))
@@ -453,20 +427,12 @@ impl ToolProfile {
         })
     }
 
-    /// The underside of a tool with a ball at `r` from the axis: the ball
-    /// out to `tip_radius`, the cone beyond. On the ball it is
-    /// `R − sqrt(R² − r²)`, worked out as `r² / (R + sqrt(R² − r²))`, which
-    /// loses nothing to cancellation near the axis.
+    /// The underside of a ball at `r` from the axis: `R − sqrt(R² − r²)`,
+    /// worked out as `r² / (R + sqrt(R² − r²))`, which loses nothing to
+    /// cancellation near the axis.
     fn ball_height(&self, r: f64) -> f64 {
-        let on_ball = |r: f64| {
-            let r = r.clamp(0.0, self.ball);
-            r * r / (self.ball + (self.ball * self.ball - r * r).max(0.0).sqrt())
-        };
-        if r <= self.tip_radius {
-            on_ball(r)
-        } else {
-            on_ball(self.tip_radius) + (r - self.tip_radius) * self.slope
-        }
+        let r = r.clamp(0.0, self.ball);
+        r * r / (self.ball + (self.ball * self.ball - r * r).max(0.0).sqrt())
     }
 
     /// How far out from the axis the underside reaches at `depth` above the
@@ -479,12 +445,9 @@ impl ToolProfile {
             return 0.0;
         }
         let out = if self.ball > 0.0 {
-            let joint = self.ball_height(self.tip_radius);
-            if depth <= joint {
+            if depth < self.ball {
                 // r² = 2 R d − d², from R − sqrt(R² − r²) = d.
                 (depth * (2.0 * self.ball - depth)).max(0.0).sqrt()
-            } else if self.slope > 0.0 {
-                self.tip_radius + (depth - joint) / self.slope
             } else {
                 self.radius
             }
@@ -515,12 +478,9 @@ impl ToolProfile {
     ///
     /// A ball is exact the same way. Its underside `R − sqrt(R² − r²)` is
     /// convex and rising in r, and r is convex in t, so the height over the
-    /// point is convex in t; where a cone goes on from the ball it meets it
-    /// at the same slope, so the whole underside of a tapered ball is convex
-    /// too. Inside the ball the height's derivative in t vanishes where
-    /// `(2a t + b)² = 4 dz² (R² − q)`, a quadratic in t solved outright; on
-    /// the cone it vanishes where the cone's own candidate says. So the
-    /// lowest point is among the candidates, with no search.
+    /// point is convex in t. Inside the ball the height's derivative in t
+    /// vanishes where `(2a t + b)² = 4 dz² (R² − q)`, a quadratic in t solved
+    /// outright. So the lowest point is among the candidates, with no search.
     fn lowest_over(&self, a: f64, b: f64, c: f64, z0: f64, dz: f64) -> Option<f64> {
         let mut candidates = [f64::NAN; 32];
         candidates[0] = 0.0;
@@ -868,11 +828,11 @@ fn run_segments(
                 );
             }
             if let Some(flutes) = above.flutes {
-                // A V-bit, a corner-rounding bit or a tapered ball may go
-                // deeper than its flutes where the material above has been
-                // taken already, as a wide chamfer's layers do: what counts is
-                // material its part above the flutes would take. Allowing for
-                // a cell's width, over which its flank rises at its slope.
+                // A V-bit or a corner-rounding bit may go deeper than its
+                // flutes where the material above has been taken already, as a
+                // wide chamfer's layers do: what counts is material its part
+                // above the flutes would take. Allowing for a cell's width,
+                // over which its flank rises at its slope.
                 //
                 // A straight tool likewise, a ball end mill among them, whose
                 // side is straight above its ball: it may go deeper than its edges
@@ -2346,53 +2306,29 @@ mod tests {
 
     // ---- Balls ----
 
-    /// A ball-nosed bit as the brute-force sweeps below see it, from its
-    /// geometry alone and not from `ToolProfile`: a ball of radius `ball`
-    /// whose centre is `ball` above the tip, and, for a tapered ball, a cone
-    /// of half angle `half` (degrees) tangent to it, out to `radius`.
+    /// A ball end mill as the brute-force sweeps below see it, from its
+    /// geometry alone and not from `ToolProfile`: a ball of radius `radius`
+    /// whose centre is `radius` above the tip.
     #[derive(Clone, Copy, Debug)]
     struct Nose {
-        ball: f64,
-        half: Option<f64>,
         radius: f64,
     }
 
     impl Nose {
         fn ball(diameter: f64) -> Self {
-            Nose { ball: diameter / 2.0, half: None, radius: diameter / 2.0 }
-        }
-
-        fn tapered(diameter: f64, tip: f64, angle: f64) -> Self {
-            Nose { ball: tip / 2.0, half: Some(angle / 2.0), radius: diameter / 2.0 }
+            Nose { radius: diameter / 2.0 }
         }
 
         fn profile(&self) -> ToolProfile {
-            match self.half {
-                None => ToolProfile::ball(2.0 * self.radius),
-                Some(half) => ToolProfile::tapered_ball(2.0 * self.radius, 2.0 * self.ball, 2.0 * half),
-            }
+            ToolProfile::ball(2.0 * self.radius)
         }
 
-        /// The underside at `r` from the axis. The cone's apex lies on the
-        /// axis `ball / sin α` below the ball's centre, so at height z the
-        /// cone is `(z − ball + ball / sin α) · tan α` from the axis; it
-        /// takes over from the ball where it touches it, `ball · cos α` out.
+        /// The underside at `r` from the axis.
         fn underside(&self, r: f64) -> Option<f64> {
             if r > self.radius + 1e-9 {
                 return None;
             }
-            let sphere = |r: f64| self.ball - (self.ball * self.ball - r * r).max(0.0).sqrt();
-            Some(match self.half {
-                None => sphere(r),
-                Some(half) => {
-                    let a = half.to_radians();
-                    if r <= self.ball * a.cos() {
-                        sphere(r)
-                    } else {
-                        r / a.tan() + self.ball - self.ball / a.sin()
-                    }
-                }
-            })
+            Some(self.radius - (self.radius * self.radius - r * r).max(0.0).sqrt())
         }
 
         /// The lowest the underside comes over (`x`, `y`) on the move, by
@@ -2426,15 +2362,7 @@ mod tests {
     }
 
     fn noses() -> Vec<Nose> {
-        vec![
-            Nose::ball(6.0),
-            Nose::ball(1.0),
-            // A fine tapered ball for steep V inlays, a wide one, and a blunt one.
-            Nose::tapered(3.175, 0.5, 30.0),
-            Nose::tapered(6.0, 2.0, 20.0),
-            Nose::tapered(10.0, 1.0, 90.0),
-            Nose::tapered(3.175, 0.25, 3.0),
-        ]
+        vec![Nose::ball(6.0), Nose::ball(1.0), Nose::ball(3.175)]
     }
 
     /// Level moves, moves that climb and dive at several slopes, a slanted
@@ -2456,9 +2384,7 @@ mod tests {
         moves
     }
 
-    /// The profile of a ball and of a tapered ball is their exact underside,
-    /// worked out another way: the ball out to where the cone touches it,
-    /// the cone beyond, one running into the other with no step.
+    /// The profile of a ball is its exact underside, worked out another way.
     #[test]
     fn a_balls_profile_is_its_exact_underside() {
         for nose in noses() {
@@ -2472,15 +2398,6 @@ mod tests {
                     (None, None) => {}
                     other => panic!("{nose:?} at {r}: {other:?}"),
                 }
-            }
-            if let Some(half) = nose.half {
-                let joint = nose.ball * half.to_radians().cos();
-                let (below, above) = (profile.height(joint - 1e-9).unwrap(), profile.height(joint + 1e-9).unwrap());
-                assert!((above - below).abs() < 1e-7, "{nose:?}: a step where the cone starts");
-                assert!((profile.tip_radius - joint).abs() < 1e-12);
-                // The height where the ball ends: R (1 − sin α).
-                let ends = nose.ball * (1.0 - half.to_radians().sin());
-                assert!((profile.height(joint).unwrap() - ends).abs() < 1e-12);
             }
             // The widths at a depth are where the underside reaches it.
             for k in 0..=200 {
@@ -2545,12 +2462,12 @@ mod tests {
         assert!(worst < 0.002, "{worst}");
     }
 
-    /// A height map cut with a ball and a tapered ball is, cell by cell, what
+    /// A height map cut with a ball is, cell by cell, what
     /// a brute-force sweep of the bit's exact underside leaves, and cells it
     /// cannot reach keep their height.
     #[test]
     fn a_balls_cut_in_a_height_map_matches_a_brute_force_sweep() {
-        for nose in [Nose::ball(4.0), Nose::tapered(6.0, 1.0, 30.0)] {
+        for nose in [Nose::ball(4.0), Nose::ball(1.0)] {
             let profile = nose.profile();
             for (from, to) in [
                 ([3.0, 5.0, -1.5], [13.0, 5.0, -1.5]),
@@ -2578,22 +2495,16 @@ mod tests {
 
     /// Through the G-code: a ball end mill's groove is round, as wide at the
     /// surface as its ball is there, where it was simulated as a flat end
-    /// mill as wide as itself; a tapered ball's flanks follow its cone.
+    /// mill as wide as itself; deeper than its ball, as wide as itself.
     #[test]
-    fn a_ball_and_a_tapered_ball_cut_their_own_grooves_from_a_file() {
+    fn a_ball_cuts_its_own_groove_from_a_file() {
         let ball = Tool { id: "b".into(), ..Tool::new("Ball 6", ToolKind::BallEnd, 6.0) };
-        let tapered = Tool {
-            id: "tb".into(),
-            tip_diameter: Some(1.0),
-            tip_angle: Some(30.0),
-            ..Tool::new("Tapered", ToolKind::TaperedBall, 6.0)
-        };
-        let tools = HashMap::from([(1, ball.clone()), (2, tapered.clone())]);
+        let tools = HashMap::from([(1, ball.clone()), (2, ball.clone())]);
         let text = "G90 G94\nG21\nM6 T1\nS12000 M3\nG54\nG0 X5.000 Y5.000\nG0 Z5.000\nG1 Z-1.000 F300\nG1 X35.000 F600\nG0 Z5.000\nM5\nM6 T2\nS12000 M3\nG0 X5.000 Y15.000\nG0 Z5.000\nG1 Z-3.000 F300\nG1 X35.000 F600\nG0 Z5.000\nM5\nG28\nM30\n";
         let sim = simulate(&interpret(text).unwrap(), &tools, 40.0, 20.0, 10.0, 0.05);
         assert!(sim.problems.is_empty(), "{:?}", sim.problems);
         let ix = (20.0 / 0.05) as usize;
-        for (tool, y0, depth) in [(&ball, 5.0, 1.0), (&tapered, 15.0, 3.0)] {
+        for (tool, y0, depth) in [(&ball, 5.0, 1.0), (&ball, 15.0, 3.0)] {
             for iy in 0..sim.map.ny {
                 let [_, y] = sim.map.centre(ix, iy);
                 let d = (y - y0).abs();
@@ -2620,6 +2531,5 @@ mod tests {
         assert_eq!(json(&ToolProfile::flat(3.0)), r#"{"radius":1.5,"tipRadius":1.5,"slope":0.0,"round":0.0}"#);
         assert_eq!(json(&ToolProfile::v_bit(6.0, 0.0, 90.0)).contains("ball"), false);
         assert_eq!(json(&ToolProfile::ball(3.0)), r#"{"radius":1.5,"tipRadius":1.5,"slope":0.0,"round":0.0,"ball":1.5}"#);
-        assert!(json(&ToolProfile::tapered_ball(6.0, 1.0, 30.0)).contains(r#""ball":0.5"#));
     }
 }

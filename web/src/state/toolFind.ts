@@ -162,7 +162,6 @@ export function parseQuery(text: string): Token[] {
 const KIND_WORDS: Record<string, string> = {
   flat_end: "flat end mill endmill",
   ball_end: "ball nose ballnose end mill",
-  tapered_ball: "tapered ball nose ballnose taper",
   drill: "drill",
   thread_mill: "thread mill threadmill",
 };

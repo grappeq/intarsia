@@ -679,7 +679,7 @@ pub fn build_listed(
         ));
     } else if depth >= thickness && !loose && !through_stock {
         // A V-bit has no such choice: it does not cut through the stock. Nor
-        // does a ball end mill or a tapered ball.
+        // does a ball end mill.
         let v_bit = match &step.task {
             Task::Contour {
                 tool_id: Some(id), ..
@@ -6973,8 +6973,8 @@ fn deepest_of(bands: &[Band], its: &[usize]) -> Option<f64> {
 ///
 /// Not a pocket that clears down to the part, which is measured from the
 /// surface, nor a contour cut with a V-bit, which is measured by its cone.
-/// A contour cut with a ball end mill or a tapered ball is held to its
-/// flutes as one with an end mill is.
+/// A contour cut with a ball end mill is held to its flutes as one with an
+/// end mill is.
 pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
     let through = project.base.thickness + Setup::of(project, step).through_cut;
     let (depth, tool_ids): (f64, &[String]) = match &step.task {
@@ -6984,7 +6984,7 @@ pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
     };
     let contour = matches!(step.task, Task::Contour { .. });
     let kinds: &[ToolKind] = if contour {
-        &[ToolKind::FlatEnd, ToolKind::BallEnd, ToolKind::TaperedBall]
+        &[ToolKind::FlatEnd, ToolKind::BallEnd]
     } else {
         &[ToolKind::FlatEnd]
     };
@@ -7820,9 +7820,9 @@ pub fn wood_over(project: &Project, step: &Step, stock: &HeightMap, whole: bool)
     let smallest = mills.iter().map(|tool| tool.diameter).reduce(f64::min).unwrap_or(0.0);
     let highest = |area: &[Region]| reach.standing.stock.highest(&Cells::of(stock, area)).map(|top| -top);
     // A contour with a V-bit is measured by its cone; one with a ball end
-    // mill or a tapered ball by its flutes, as one with an end mill.
+    // mill by its flutes, as one with an end mill.
     let milled = matches!(step.task, Task::Contour { .. })
-        && tools.iter().all(|tool| matches!(tool.kind, ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::TaperedBall));
+        && tools.iter().all(|tool| matches!(tool.kind, ToolKind::FlatEnd | ToolKind::BallEnd));
     let along = if milled && whole { contour_reach(project, step, &cuts, stock) } else { HashMap::new() };
     let mut out = WoodOver::default();
     for (k, (id, level, area, its)) in areas.into_iter().enumerate() {
@@ -8752,7 +8752,7 @@ fn halfway(line: &[Point]) -> Point {
 }
 
 
-/// A contour: an end mill, a ball end mill, a tapered ball or a V-bit taken along the outlines of the shapes, outside
+/// A contour: an end mill, a ball end mill or a V-bit taken along the outlines of the shapes, outside
 /// them, inside them or on them, down to the step's depth or right through
 /// the stock. Band by band, each from its start, where the material above is
 /// gone already, to its depth, on its side: the shallowest first, those
@@ -8808,8 +8808,8 @@ fn contour(
         .fold(0.0, f64::max);
     let typed_through = bands.iter().any(|b| b.through && typed_of(b));
     let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
-    // A V-bit, a ball end mill and a tapered ball cut a groove along the
-    // way, as wide as its depth makes it, to a depth and without tabs.
+    // A V-bit and a ball end mill cut a groove along the way, as wide as
+    // its depth makes it, to a depth and without tabs.
     let grooving = chosen.and_then(|t| groove_kind(t.kind));
     let engraving = grooving.is_some();
     let vbit = chosen.is_some_and(|t| t.kind == ToolKind::VBit);
@@ -8817,7 +8817,7 @@ fn contour(
     // An end mill whose cutting edges are shorter than the cut is deep is held to
     // the wood that really stands beside it, where the stock is known and
     // every step above could be made: below, once its path is known. A ball
-    // end mill and a tapered ball are held to their flutes as an end mill is.
+    // end mill is held to its flutes as an end mill is.
     let flutes = chosen.filter(|_| !vbit).and_then(|tool| tool.flute_length);
     let on_the_stock = ctx.stock.filter(|stock| stock.whole && flutes.is_some_and(|flutes| depth > flutes));
     if vbit || (engraving && through) || on_the_stock.is_some() {
@@ -8832,7 +8832,7 @@ fn contour(
             Some((kind, _)) => kind,
             None => ToolKind::FlatEnd,
         },
-        "an end mill, a ball end mill, a tapered ball or a V-bit",
+        "an end mill, a ball end mill or a V-bit",
     );
     ctx.depth = depth;
     let (tool, cutting) = found?;
@@ -8861,25 +8861,9 @@ fn contour(
     for band in &bands {
         let (depth, start) = (band.depth, band.start);
         radii.push(if engraving && !vbit {
-            let cut = (depth - start).max(0.0);
-            // A tapered ball with no flute length known goes no deeper
-            // than its taper is high: above it may be the body, which
-            // does not cut. A ball end mill deeper than its ball cuts
-            // with its straight flutes, as wide as it is, and is held to
-            // them as an end mill is.
-            if tool.kind == ToolKind::TaperedBall && tool.flute_length.is_none() {
-                let reach = tool.underside_height(tool.diameter / 2.0).unwrap_or(f64::INFINITY);
-                if cut > reach + 1e-9 {
-                    ctx.errors.push(format!(
-                        "The cut goes {} mm deep, but the taper of \"{}\" is only {} mm high, and its flute length is unknown. Give the flute length in the tool list, or make the cut shallower.",
-                        num(cut),
-                        tool.name,
-                        num((reach * 100.0).floor() / 100.0)
-                    ));
-                    return None;
-                }
-            }
-            tool.cutting_width_at(cut) / 2.0
+            // A ball end mill deeper than its ball cuts with its straight
+            // flutes, as wide as it is, and is held to them as an end mill is.
+            tool.cutting_width_at((depth - start).max(0.0)) / 2.0
         } else if engraving {
             let (half, tip) = vbit_shape(tool);
             let reach = edge_bit(tool).map_or(f64::INFINITY, |b| b.cut_height());
@@ -9382,13 +9366,11 @@ fn contour(
 
 /// Of a kind of tool that a contour runs as a groove along its way, to a
 /// depth and as wide as that depth makes it, the kind and what such a tool
-/// is called: a V-bit, a ball end mill or a tapered ball. `None` for any
-/// other kind.
+/// is called: a V-bit or a ball end mill. `None` for any other kind.
 fn groove_kind(kind: ToolKind) -> Option<(ToolKind, &'static str)> {
     match kind {
         ToolKind::VBit => Some((kind, "a V-bit")),
         ToolKind::BallEnd => Some((kind, "a ball end mill")),
-        ToolKind::TaperedBall => Some((kind, "a tapered ball")),
         _ => None,
     }
 }
@@ -9412,11 +9394,7 @@ fn edge_bit(bit: &Tool) -> Option<EdgeBit> {
             radius: bit.diameter / 2.0,
             flutes: bit.flute_length,
         }),
-        ToolKind::FlatEnd
-        | ToolKind::BallEnd
-        | ToolKind::TaperedBall
-        | ToolKind::Drill
-        | ToolKind::ThreadMill => None,
+        ToolKind::FlatEnd | ToolKind::BallEnd | ToolKind::Drill | ToolKind::ThreadMill => None,
     }
 }
 
@@ -10399,16 +10377,14 @@ pub fn join(
     Ok(Joined { built, starts })
 }
 
-/// Why a ball end mill or a tapered ball, `tool`, will not do for `task`
-/// where it asks for `what`: of the operations only a contour cuts with
-/// one. `None` for any other tool, and where there is nothing more to say
-/// than that it is not what is asked for.
+/// Why a ball end mill, `tool`, will not do for `task` where it asks for
+/// `what`: of the operations only a contour cuts with one. `None` for any
+/// other tool, and where there is nothing more to say than that it is not
+/// what is asked for.
 fn ball_refused(tool: &Tool, task: &Task, what: &str) -> Option<String> {
-    let kind = match tool.kind {
-        ToolKind::BallEnd => "a ball end mill",
-        ToolKind::TaperedBall => "a tapered ball",
-        _ => return None,
-    };
+    if tool.kind != ToolKind::BallEnd {
+        return None;
+    }
     let why = match (what, task) {
         ("an end mill to cut the plug out", _) => {
             "which does not cut a square wall to the bottom: a plug is cut out with a flat end mill"
@@ -10418,9 +10394,6 @@ fn ball_refused(tool: &Tool, task: &Task, what: &str) -> Option<String> {
         ("an end mill", Task::Flat { .. } | Task::Vcarve { .. }) => {
             "which leaves no flat floor: an inlay takes a flat end mill"
         }
-        ("a drill or an end mill", _) if tool.kind == ToolKind::TaperedBall => {
-            "which cuts a tapered hole: a drilling takes a drill or a flat end mill"
-        }
         ("a drill or an end mill", _) => "which leaves a round bottom: a drilling takes a drill or a flat end mill",
         ("a V-bit", _) => "which has no point for sharp corners: a V-carve takes a V-bit",
         ("a V-bit or a corner-rounding bit", _) => {
@@ -10428,7 +10401,7 @@ fn ball_refused(tool: &Tool, task: &Task, what: &str) -> Option<String> {
         }
         _ => return None,
     };
-    Some(format!("\"{}\" is {kind}, {why}.", tool.name))
+    Some(format!("\"{}\" is a ball end mill, {why}.", tool.name))
 }
 
 fn checked_tool<'a>(
@@ -14078,16 +14051,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// The tapered ball of the tool fixtures, with a row for hardwood.
-    fn tapered_ball() -> Tool {
-        Tool {
-            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 500.0, 120.0, 0.1, 1.0)],
-            ..crate::tools::fixtures::tapered_ball()
-        }
-    }
-
-    /// The test board with the ball end mill and the tapered ball, 18 mm
-    /// thick, and one step on the rectangle: a contour with `tool`.
+    /// The test board with the ball end mill, 18 mm thick, and one step on
+    /// the rectangle: a contour with `tool`.
     fn ball_contour(side: Side, depth: Option<f64>, start_depth: f64, tabs: bool, tool: &str) -> Project {
         let mut p = op_project(Task::Contour {
             tabs_at: Vec::new(),
@@ -14099,7 +14064,7 @@ pub(crate) mod tests {
             tabs,
             tool_id: Some(tool.into()),
         });
-        p.tools.extend([ball_end(), tapered_ball()]);
+        p.tools.push(ball_end());
         p.base.thickness = 18.0;
         p
     }
@@ -14194,19 +14159,6 @@ pub(crate) mod tests {
         assert!((deepest + 2.5).abs() < 0.003, "{deepest}");
     }
 
-    /// A tapered ball on the same line: the groove as its ball and its taper
-    /// leave it. If this fails, a tapered ball is cut with as a plain ball.
-    #[test]
-    fn a_tapered_ball_cuts_its_own_groove_along_a_line() {
-        for depth in [0.1, 0.5, 2.0] {
-            let p = with_line(ball_contour(Side::On, Some(depth), 0.0, false, "t-tapered"), vec![[8.0, 15.0], [32.0, 15.0]], &[5]);
-            let preview = preview(&p, "j", Part::Pocket).unwrap();
-            assert_eq!(preview.problems, [], "{depth}");
-            let deepest = groove_across(&preview.map, tool_of(&p, "t-tapered"), depth, 15.0, 10.0, 30.0);
-            assert!((deepest + depth).abs() < 0.003, "{depth}: {deepest}");
-        }
-    }
-
     /// Outside and inside the rectangle the centre of a ball runs half the
     /// width it cuts at its depth from the outline, on that side. If this
     /// fails, the groove is cut into the shape it is to go round, or away
@@ -14214,7 +14166,7 @@ pub(crate) mod tests {
     #[test]
     fn a_ball_runs_half_its_cut_off_the_outline() {
         let shape = rectangle();
-        for (id, depth) in [("t-ball", 0.5), ("t-ball", 2.5), ("t-tapered", 0.5), ("t-tapered", 3.0)] {
+        for (id, depth) in [("t-ball", 0.5), ("t-ball", 2.5)] {
             let p = ball_contour(Side::On, Some(depth), 0.0, false, id);
             let half = tool_of(&p, id).cutting_width_at(depth) / 2.0;
             for (side, inside, away) in [(Side::Outside, false, half), (Side::Inside, true, half), (Side::On, true, 0.0)] {
@@ -14239,16 +14191,12 @@ pub(crate) mod tests {
     }
 
     /// What a ball cannot do is refused in its own words, and what is too
-    /// deep for it, each kind by what holds it. If this fails, a ball is sent
-    /// through the stock, past its flutes, or a tapered ball past its taper
-    /// with nothing known above it.
+    /// deep for it. If this fails, a ball is sent through the stock or past
+    /// its flutes.
     #[test]
     fn a_contour_with_a_ball_is_held_to_what_a_ball_can_do() {
         let reasons = |p: &Project| build(p, "j", Part::Pocket).unwrap_err();
-        for (id, name, kind) in [
-            ("t-ball", "Ø3 Ball", "a ball end mill"),
-            ("t-tapered", "R0.25 30° Tapered Ball Ø3.175 2F", "a tapered ball"),
-        ] {
+        for (id, name, kind) in [("t-ball", "Ø3 Ball", "a ball end mill")] {
             assert_eq!(
                 reasons(&ball_contour(Side::On, None, 0.0, true, id)),
                 [
@@ -14270,34 +14218,6 @@ pub(crate) mod tests {
         let mut p = ball_contour(Side::On, Some(2.5), 0.0, false, "t-ball");
         p.tools.iter_mut().find(|t| t.id == "t-ball").unwrap().flute_length = Some(2.0);
         assert_eq!(reasons(&p), ["The cut goes 2.5 mm deep, but the cutting edges of \"Ø3 Ball\" are only 2 mm long."]);
-        // A tapered ball too, and past its taper where the flutes go on.
-        let mut p = ball_contour(Side::On, Some(6.0), 0.0, false, "t-tapered");
-        let taper = tool_of(&p, "t-tapered").underside_height(3.175 / 2.0).unwrap();
-        assert!((taper - 5.2088).abs() < 1e-3, "{taper}");
-        let preview = preview(&p, "j", Part::Pocket).unwrap();
-        assert_eq!(preview.problems, []);
-        assert_eq!(tool_of(&p, "t-tapered").cutting_width_at(6.0), 3.175);
-        p.tools.iter_mut().find(|t| t.id == "t-tapered").unwrap().flute_length = Some(4.0);
-        assert_eq!(
-            reasons(&p),
-            ["The cut goes 6 mm deep, but the cutting edges of \"R0.25 30° Tapered Ball Ø3.175 2F\" are only 4 mm long."]
-        );
-        // With the flute length unknown, no higher than its taper.
-        p.tools.iter_mut().find(|t| t.id == "t-tapered").unwrap().flute_length = None;
-        assert_eq!(
-            reasons(&p),
-            ["The cut goes 6 mm deep, but the taper of \"R0.25 30° Tapered Ball Ø3.175 2F\" is only 5.2 mm high, and its flute length is unknown. Give the flute length in the tool list, or make the cut shallower."]
-        );
-        if let Task::Contour { depth, .. } = &mut p.steps[0].task {
-            *depth = Some(5.0);
-        }
-        let built = build(&p, "j", Part::Pocket).unwrap();
-        assert!(built.warnings.iter().any(|w| w.contains("flute length of \"R0.25 30° Tapered Ball Ø3.175 2F\" is unknown")));
-        // From a start, the taper's height counts from there.
-        if let Task::Contour { depth, start_depth, .. } = &mut p.steps[0].task {
-            (*depth, *start_depth) = (Some(7.0), 2.0);
-        }
-        assert!(build(&p, "j", Part::Pocket).is_ok());
         // Shapes closer than the groove is wide cannot be told apart.
         let mut close = ball_contour(Side::Outside, Some(2.0), 0.0, false, "t-ball");
         let design = close.design.as_mut().unwrap();
@@ -14329,16 +14249,15 @@ pub(crate) mod tests {
         );
     }
 
-    /// Every operation but a contour refuses a ball end mill and a tapered
-    /// ball, saying why; other wrong kinds are told as they were. If this
+    /// Every operation but a contour refuses a ball end mill, saying why; other wrong kinds are told as they were. If this
     /// fails, a ball is run as a flat end mill, a drill or a V-bit.
     #[test]
     fn every_other_operation_refuses_a_ball() {
         let said = |p: &Project, part: Part| build(p, "j", part).unwrap_err().join(" | ");
-        let (ball, tapered) = ("\"Ø3 Ball\" is a ball end mill", "\"R0.25 30° Tapered Ball Ø3.175 2F\" is a tapered ball");
+        let ball = "\"Ø3 Ball\" is a ball end mill";
         let with = |task: Task| {
             let mut p = op_project(task);
-            p.tools.extend([ball_end(), tapered_ball()]);
+            p.tools.push(ball_end());
             p.base.thickness = 18.0;
             p
         };
@@ -14390,12 +14309,9 @@ pub(crate) mod tests {
         };
         for (p, why) in [
             (pocket("t-ball"), format!("{ball}, which leaves no flat floor: a pocket takes a flat end mill.")),
-            (pocket("t-tapered"), format!("{tapered}, which leaves no flat floor: a pocket takes a flat end mill.")),
             (facing("t-ball"), format!("{ball}, which leaves no flat floor: a facing takes a flat end mill.")),
             (drilling("t-ball"), format!("{ball}, which leaves a round bottom: a drilling takes a drill or a flat end mill.")),
-            (drilling("t-tapered"), format!("{tapered}, which cuts a tapered hole: a drilling takes a drill or a flat end mill.")),
             (chamfer("t-ball"), format!("{ball}, which cuts no bevel or rounded edge: a chamfer takes a V-bit or a corner-rounding bit.")),
-            (chamfer("t-tapered"), format!("{tapered}, which cuts no bevel or rounded edge: a chamfer takes a V-bit or a corner-rounding bit.")),
         ] {
             let got = said(&p, Part::Pocket);
             assert!(got.contains(&why), "{why} — {got}");
@@ -14403,22 +14319,22 @@ pub(crate) mod tests {
         // The inlays: a flat one's end mills, a V-carve's end mills and V-bit,
         // and what cuts a plug out.
         let mut flat = project();
-        flat.tools.extend([ball_end(), tapered_ball()]);
+        flat.tools.push(ball_end());
         if let Task::Flat { clearing_tool_ids, .. } = &mut flat.steps[0].task {
             *clearing_tool_ids = vec!["t-ball".into()];
         }
         assert!(said(&flat, Part::Pocket).contains(&format!("{ball}, which leaves no flat floor: an inlay takes a flat end mill.")));
         let mut vcarve = vcarve_project(true);
-        vcarve.tools.extend([ball_end(), tapered_ball()]);
+        vcarve.tools.push(ball_end());
         if let Task::Vcarve { vbit_tool_id, clearing_tool_ids, .. } = &mut vcarve.steps[0].task {
-            *vbit_tool_id = Some("t-tapered".into());
+            *vbit_tool_id = Some("t-ball".into());
             *clearing_tool_ids = vec!["t-ball".into()];
         }
         let got = said(&vcarve, Part::Pocket);
-        assert!(got.contains(&format!("{tapered}, which has no point for sharp corners: a V-carve takes a V-bit.")), "{got}");
+        assert!(got.contains(&format!("{ball}, which has no point for sharp corners: a V-carve takes a V-bit.")), "{got}");
         assert!(got.contains(&format!("{ball}, which leaves no flat floor: an inlay takes a flat end mill.")), "{got}");
         let mut plug = vcarve_project(false);
-        plug.tools.extend([ball_end(), tapered_ball()]);
+        plug.tools.push(ball_end());
         set_cut_out(&mut plug, true, true);
         plug.steps[0].cut_out_tool_id = Some("t-ball".into());
         let got = said(&plug, Part::Plug);
@@ -14427,18 +14343,18 @@ pub(crate) mod tests {
         assert!(said(&pocket("t-vbit"), Part::Pocket).contains("\"60° V-groove Ø12 S6\" is not an end mill."));
         plug.steps[0].cut_out_tool_id = Some("t-vbit".into());
         assert!(said(&plug, Part::Plug).contains("is not an end mill to cut the plug out"));
-        // A contour asks for any of its four kinds.
+        // A contour asks for any of its three kinds.
         let mut drill = ball_contour(Side::On, Some(1.0), 0.0, false, "t-drill");
         drill.tools.push(twist_drill());
         assert_eq!(
             said(&drill, Part::Pocket),
-            "\"Ø3 Drill\" is not an end mill, a ball end mill, a tapered ball or a V-bit."
+            "\"Ø3 Drill\" is not an end mill, a ball end mill or a V-bit."
         );
         let mut none = drill;
         if let Task::Contour { tool_id, .. } = &mut none.steps[0].task {
             *tool_id = None;
         }
-        assert_eq!(said(&none, Part::Pocket), "Choose an end mill, a ball end mill, a tapered ball or a V-bit.");
+        assert_eq!(said(&none, Part::Pocket), "Choose an end mill, a ball end mill or a V-bit.");
     }
 
     /// The test board's project with an open line added to its drawing, id
@@ -22549,15 +22465,15 @@ pub(crate) mod tests {
         assert!(!said.iter().any(|e| e.contains("does not cut through")), "{said:?}");
     }
 
-    /// A ball end mill and a tapered ball in a tied contour, as a V-bit:
+    /// A ball end mill in a tied contour, as a V-bit:
     /// refused a shape typed through, and each shape grooved to its own depth
     /// where all are typed short. If this fails, a ball is sent down through
     /// the stock, or a part's shapes cannot be grooved with one.
     #[test]
     fn a_ball_grooves_a_parts_shapes_each_to_its_depth() {
-        for id in ["t-ball", "t-tapered"] {
+        for id in ["t-ball"] {
             let mut p = on_a_part(vec![tied_contour("c", vec![13, 12], false)]);
-            p.tools.extend([ball_end(), tapered_ball()]);
+            p.tools.push(ball_end());
             if let Task::Contour { tool_id, side, .. } = &mut p.steps[0].task {
                 (*tool_id, *side) = (Some(id.into()), Side::On);
             }
@@ -26140,14 +26056,13 @@ pub(crate) mod tests {
         assert!(!stands_on_the_stock(&p, &cut));
     }
 
-    /// The three kinds of bit a contour holds to its flutes, each with flutes
+    /// The two kinds of bit a contour holds to its flutes, each with flutes
     /// `flutes` mm long, not known where None: an end mill and a ball end
-    /// mill 2 mm wide, and the tapered ball of the fixtures.
-    fn bits_held_to_their_flutes(flutes: Option<f64>) -> [Tool; 3] {
+    /// mill 2 mm wide.
+    fn bits_held_to_their_flutes(flutes: Option<f64>) -> [Tool; 2] {
         let mill = Tool { name: "Ø2 end mill".into(), flute_length: flutes, ..short_mill("t-held", 1.0, 2.0) };
         let ball = Tool { id: "t-held-ball".into(), name: "Ø2 ball".into(), kind: ToolKind::BallEnd, ..mill.clone() };
-        let tapered = Tool { id: "t-held-tapered".into(), flute_length: flutes, ..tapered_ball() };
-        [mill, ball, tapered]
+        [mill, ball]
     }
 
     /// A contour with `bit` round a square of a [`drawn_board`], 14 mm thick
@@ -26191,8 +26106,8 @@ pub(crate) mod tests {
         [alone, on_a_fresh_stock, listed]
     }
 
-    /// Drawn and tied contours deeper than the flutes of an end mill, a ball
-    /// end mill and a tapered ball: typed, from a start, right through, past
+    /// Drawn and tied contours deeper than the flutes of an end mill and a
+    /// ball end mill: typed, from a start, right through, past
     /// the stock's bottom, to a shape's own depth, beside a shape as shallow
     /// as the flutes or with nothing to cut. Each stands on the stock, and
     /// is refused however its file is made: by itself from the surface, on
@@ -26242,7 +26157,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Drawn and tied contours as deep as the flutes of each of the three
+    /// Drawn and tied contours as deep as the flutes of each of the two
     /// kinds, or with nothing deeper than them: nothing stands on the stock,
     /// and each is made however its file is. If this fails, a cut a bit can
     /// make is refused at its flutes' very length.
@@ -26262,30 +26177,17 @@ pub(crate) mod tests {
         }
     }
 
-    /// The three kinds with no flute length known: an end mill and a ball end
-    /// mill are made, saying the depth could not be checked; a tapered ball
-    /// goes no deeper than its taper is high, drawn or tied, however its
-    /// file is made. If this fails, a tapered ball's body is run into the
-    /// wood where the stock is known, or not.
+    /// The two kinds with no flute length known: an end mill and a ball end
+    /// mill are made, saying the depth could not be checked. If this fails,
+    /// a bit whose flutes are not known is refused, or made without a word.
     #[test]
     fn a_bit_whose_flutes_are_not_known_is_held_as_far_as_is_known_however_its_file_is_made() {
-        let [mill, ball, tapered] = bits_held_to_their_flutes(None);
-        for bit in [mill, ball] {
+        for bit in bits_held_to_their_flutes(None) {
             let p = drawn_held(&bit, Some(8.0), 0.0);
             assert!(!stands_on_the_stock(&p, &p.steps[0]));
             assert_eq!(said_in_every_way(&p), <[Vec<String>; 3]>::default(), "{}", bit.id);
             let unknown = format!("The flute length of \"{}\" is unknown, so the depth could not be checked against it.", bit.name);
             assert!(build(&p, "c", Part::Pocket).unwrap().warnings.contains(&unknown), "{}", bit.id);
-        }
-        let taper = |deep: &str| {
-            format!("The cut goes {deep} mm deep, but the taper of \"{}\" is only 5.2 mm high, and its flute length is unknown. Give the flute length in the tool list, or make the cut shallower.", tapered.name)
-        };
-        for p in [drawn_held(&tapered, Some(6.0), 0.0), tied_held(&tapered, &[13], &[(13, 6.0)])] {
-            assert!(!stands_on_the_stock(&p, &p.steps[0]));
-            assert_eq!(said_in_every_way(&p), [0; 3].map(|_| vec![taper("6")]));
-        }
-        for p in [drawn_held(&tapered, Some(5.0), 0.0), tied_held(&tapered, &[13], &[(13, 5.0)])] {
-            assert_eq!(said_in_every_way(&p), <[Vec<String>; 3]>::default());
         }
     }
 

@@ -135,12 +135,11 @@ describe("a depth typed for a shape", () => {
     expect(withOwnDepthsDropped(nothing, [cut({ shape: 11, depth: 4, part: { start: 0, depth: 4, through: false, nothing: true }, partEnd: 4 })])).toBe(nothing);
   });
 
-  it("holds a ball end mill and a tapered ball to the same: they do not cut right through either, and say which they are", () => {
+  it("holds a ball end mill to the same: it does not cut right through either, and says what it is", () => {
     const deep = tied("contour", [11], { "11": 12 });
     expect(vbitProblem(deep, design, { kind: "ball_end" }, 12)).toBe("Shape 11 goes right through the stock, which a ball end mill does not cut: choose an end mill, or take it out.");
-    expect(vbitProblem(deep, design, { kind: "tapered_ball" }, 12)).toBe("Shape 11 goes right through the stock, which a tapered ball does not cut: choose an end mill, or take it out.");
     expect(vbitProblem(deep, design, { kind: "flat_end" }, 12)).toBeNull();
-    expect(vbitProblem(tied("contour", [12], { "12": 9 }), design, { kind: "tapered_ball" }, 12)).toBeNull();
+    expect(vbitProblem(tied("contour", [12], { "12": 9 }), design, { kind: "ball_end" }, 12)).toBeNull();
   });
 
   it("decides whether a tied contour goes right through, for a V-bit, as the core does", () => {

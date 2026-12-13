@@ -4,12 +4,8 @@
 
 /** What is cut, as a key. Hardwood and softwood are always known; others come from the tool library's material list. */
 export type Material = string;
-/**
- * A contour is cut with a flat end mill, a ball end mill, a tapered ball or a V-bit; the other operations take no ball. Thread
- * mills are kept in the tool list; no operation cuts with them. A tapered ball: `diameter` is the widest it cuts, `tipDiameter` the
- * ball's diameter at the tip and `tipAngle` the taper's included angle.
- */
-export type ToolKind = "flat_end" | "v_bit" | "corner_round" | "ball_end" | "tapered_ball" | "drill" | "thread_mill";
+/** A contour is cut with a flat end mill, a ball end mill or a V-bit; the other operations take no ball. Thread mills are kept in the tool list; no operation cuts with them. */
+export type ToolKind = "flat_end" | "v_bit" | "corner_round" | "ball_end" | "drill" | "thread_mill";
 
 /** Ids a group, tool or cutting row has in the Makera apps. */
 export interface AppIds {
@@ -979,7 +975,7 @@ export interface ToolProfile {
   tipRadius: number;
   slope: number;
   round: number;
-  /** The radius of the ball at the tip, where the tool has one (a ball end mill, a tapered ball); absent for 0. */
+  /** The radius of the ball at the tip, where the tool has one (a ball end mill); absent for 0. */
   ball?: number;
 }
 

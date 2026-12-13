@@ -1,8 +1,7 @@
 //! A tool list as a Fusion 360 tool library (`.json`). Field names and
 //! allowed values follow Autodesk's tool library schema. Every tool is
-//! written, whatever Makera libraries it goes into, but a tapered ball (see
-//! [`Spec::left_out`]), and every cutting row is a preset: per material the
-//! plain row first, then its rows on profiles.
+//! written, whatever Makera libraries it goes into, and every cutting row is
+//! a preset: per material the plain row first, then its rows on profiles.
 
 use super::{fusion_guid, json_text, quoted, round_to, rows_by_material, Entry, Row, Spec};
 use crate::feeds::g;
@@ -437,7 +436,6 @@ pub struct Fusion {
 pub fn build_fusion(library: &ToolLibrary) -> Fusion {
     let spec = Spec::new(library);
     let mut warnings = spec.notes.clone();
-    warnings.extend(spec.left_out_notes("Fusion 360", None));
     let names = sections(&spec);
     let mut written: Vec<Written> = spec
         .tools

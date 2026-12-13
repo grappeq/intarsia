@@ -97,9 +97,7 @@ right.
 
 **Add a tool** offers an end mill, a V-bit, a corner-rounding bit, a drill and a ball end
 mill, which the app cuts with (a ball end mill along a contour only), and a thread mill,
-which it keeps and writes for other programs and cuts nothing with. A **tapered ball**
-(the kind `tapered_ball` in a tool file) is a tool of its own kind too, and is cut with
-along a contour only.
+which it keeps and writes for other programs and cuts nothing with.
 
 **Add the starter set**, on an empty list and under "Import and export", or **Use the
 starter tools** on the start page while the list is empty, adds 50 bits for a
@@ -254,12 +252,8 @@ field had is kept, and comes back when you leave it.
   the libraries for other programs are written from the two diameters.
 - **Flute length** is the deepest the tool can cut. The app refuses a cut deeper than
   that. Leave it empty if unknown and the app warns instead.
-- A **tapered ball** is a ball at the tip under a taper. Its *diameter* is the widest it
-  cuts, at the top of the taper; its *tip diameter* is the ball's diameter, smaller than
-  the diameter; its *tip angle* is the taper's included angle, between 0 and 180. The tip
-  angle of a ball end mill, which the Makera apps store on every end mill, is no taper and
-  means nothing here. The libraries written for Makera CAM, Makera Studio and Fusion 360
-  leave a tapered ball out, and say so: how those programs hold one is not known here.
+- A **ball end mill** is a ball as wide as its *diameter*. The tip angle the Makera apps
+  store on every end mill means nothing for it here.
 - **Tip flat diameter** of a V-bit: measure it. A bit sold as pointed often has a flat of
   0.1 mm or more, and the app's geometry depends on it.
 - **Cutting settings** are per material. A tool cannot be used on a material it has no
@@ -273,10 +267,7 @@ field had is kept, and comes back when you leave it.
   ball end mill cutting 0.2 mm deep cuts a good deal narrower than it is. The feed per tooth
   is raised, by at most twice, for the chip that the ball's curve thins. The suggested
   stepover is the one that leaves ridges 0.01 mm high on a flat floor, which is narrow:
-  wider leaves higher ridges. A tapered ball is suggested no deeper than the radius of its
-  tip, is taken to bend as a rod as thick as its taper is 60 % of the way up its reach, and
-  is marked untested: it has no adaptive suggestion and no limits of its own, and nothing of
-  it has been cut here on a machine.
+  wider leaves higher ridges.
 
 Tools are shared by all projects. A project keeps its own copy of the tools it uses, so it
 opens correctly elsewhere; the copy leaves out your stock, prices, sources and logs.
@@ -849,7 +840,7 @@ is for the drawing: in the 3D view, switch **3D** off first.
   cleared over its whole area. It is worked out from the stock at the pocket's place in the list, for its own
   picture as for the Export, and again whenever a step above it changes. A step above that
   cannot be made is left out of it, and the pocket says which.
-- **Contour**: takes an end mill, a ball end mill, a tapered ball or a V-bit along the outlines. *Outside the shapes* keeps the shapes:
+- **Contour**: takes an end mill, a ball end mill or a V-bit along the outlines. *Outside the shapes* keeps the shapes:
   the tool runs round them, and inside their holes. To cut round the outside of a part
   only, add everything inside it to the operation too. *Inside the shapes* cuts them away,
   leaving an opening of their size. *On the line* puts the tool's centre on the outline.
@@ -875,12 +866,11 @@ is for the drawing: in the 3D view, switch **3D** off first.
   as wide as the tool. A V-bit
   goes straight down, a pass at a time, does not cut through the stock and leaves no
   tabs; it cuts no deeper than its cone is high or its cutting edges are long.
-  A **ball end mill** or a **tapered ball** cuts a round-bottomed groove as a V-bit cuts
-  its line: as wide as the ball is at the depth, straight down a pass at a time, to a
-  depth, without tabs. A ball end mill deeper than its ball cuts as wide as it is, with
-  its straight flutes. Both are held to their cutting edges as an end mill is, from the
-  wood that stands beside the groove; a tapered ball whose flute length is not known goes
-  no deeper than its taper is high. No other operation takes either.
+  A **ball end mill** cuts a round-bottomed groove as a V-bit cuts its line: as wide as
+  the ball is at the depth, straight down a pass at a time, to a depth, without tabs.
+  Deeper than its ball it cuts as wide as it is, with its straight flutes. It is held to
+  its cutting edges as an end mill is, from the wood that stands beside the groove. No
+  other operation takes one.
 - **Chamfer**: shapes the top edge along the outlines. With a V-bit the edge is bevelled
   to the width given. With a corner-rounding (fillet) bit it is rounded over to the bit's
   own radius, and there is no width to give. Choose the side where the material has been cut

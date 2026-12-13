@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::export::makera::{self as lib, tool_id, Format, LibGroup, LibTool, Library, Setting};
 use crate::export::{round_to, shown, Entry, Row, Spec};
-use crate::naming::display_name;
 use crate::tools::{
     CuttingSettings, MakeraApp, Material, StepoverUnit, Tool, ToolKind, ToolLibrary,
 };
@@ -269,9 +268,6 @@ fn type_name(code: u32) -> String {
 fn kind_name(kind: ToolKind) -> &'static str {
     match kind {
         ToolKind::BallEnd => "ball end",
-        // Never compared: a tapered ball is in no library, and an export's
-        // tool is not matched with one (see `matched_tools`).
-        ToolKind::TaperedBall => "tapered ball",
         ToolKind::FlatEnd => "flat end",
         ToolKind::VBit | ToolKind::CornerRound => "v bit",
         ToolKind::Drill => "drill",
@@ -497,16 +493,6 @@ fn matched_tools<'e>(
                 matched.push((t, i, true));
                 taken.push((i, "by name"));
             }
-        } else if spec.left_out.iter().any(|tool| {
-            t.id.as_deref().filter(|id| !id.is_empty()) == Some(tool_id(tool, app).as_str())
-                || name.is_some_and(|n| {
-                    n == tool.name || n == display_name(&tool.name, tool.coating.as_deref())
-                })
-        }) {
-            p.skip(
-                shown,
-                format!("A tapered ball-nosed bit of yours: how {} holds one is not known, so no value of it is taken.", export.format.label()),
-            );
         } else {
             p.skip(
                 shown,
@@ -1236,33 +1222,6 @@ mod tests {
             ),
             ("aluminum", 0.6, StepoverUnit::Percent)
         );
-    }
-
-    /// A tool in an export named as a tapered ball of the list is not
-    /// matched with it: no Makera type for one is known.
-    #[test]
-    fn a_tapered_ball_of_the_list_takes_nothing_from_an_export() {
-        let mut list = library();
-        list.tools.push(crate::tools::fixtures::tapered_ball());
-        let (mut cam, _) = build_cam(&list).unwrap();
-        let mut stranger = tool(&mut cam, "Ø6 Ball 2F").clone();
-        stranger.id = Some("{other}".into());
-        stranger.name = Some("R0.25 30° Tapered Ball Ø3.175 2F".into());
-        cam.groups[0].tools.push(stranger);
-        let p = plan(&list, &write(&cam)).unwrap();
-        let reasons: Vec<(&str, &str)> = p
-            .not_imported
-            .iter()
-            .map(|n| (n.record.as_str(), n.reason.as_str()))
-            .collect();
-        assert_eq!(
-            reasons,
-            [(
-                "R0.25 30° Tapered Ball Ø3.175 2F",
-                "A tapered ball-nosed bit of yours: how Makera CAM holds one is not known, so no value of it is taken."
-            )]
-        );
-        assert!(p.tools.iter().all(|t| t.tool_id != "t-tapered"));
     }
 
     #[test]

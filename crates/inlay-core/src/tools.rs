@@ -11,20 +11,11 @@ use crate::file::{self, FileError, Migration};
 /// Current version of the tool-library file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written. Fields added with
 /// a default keep the version (see `file.rs`).
-pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 4;
+pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 3;
 pub const TOOL_LIBRARY_KIND: &str = "tool-library";
 
 /// Migrations for tool-library files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[ramp_angles, runs, tapered_balls];
-
-/// Version 3 to 4. A tool may be a tapered ball (`tapered_ball`). Nothing in
-/// a version 3 file changes: the version is raised so that an older app,
-/// which knows no such kind, says the list is from a newer version instead
-/// of calling it damaged.
-fn tapered_balls(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
-    file["formatVersion"] = 4.into();
-    Ok(file)
-}
+const MIGRATIONS: &[Migration] = &[ramp_angles, runs];
 
 /// Version 2 to 3. A log entry may hold a run logged from a project's files:
 /// its running `minutes` and where it came from (`run`). Nothing in a version
@@ -55,14 +46,9 @@ pub enum ToolKind {
     /// A ball end mill: its tip is a half ball as wide as the tool, of radius
     /// `diameter / 2`, and it has no other measure of its shape. Its
     /// `tip_angle`, where it has one, is the value the Makera apps store on
-    /// every end mill (see `docs/formats.md`), never a taper.
+    /// every end mill (see `docs/formats.md`), and means nothing for its
+    /// shape.
     BallEnd,
-    /// A tapered ball-nosed bit: a ball of `tip_diameter` at the tip, and
-    /// above it a cone of the included angle `tip_angle`, which meets the
-    /// ball tangentially and widens to `diameter`. With ball radius R and
-    /// half angle α the ball ends R·cos α from the axis, R·(1 − sin α) above
-    /// the tip, and the cone rises 1 / tan α per mm of radius from there.
-    TaperedBall,
     /// Drills holes, straight down.
     Drill,
     /// As for a ball end mill.
@@ -71,7 +57,7 @@ pub enum ToolKind {
 
 impl ToolKind {
     /// Whether any operation of this app can cut with such a tool. A ball
-    /// end mill and a tapered ball are, for the contour takes them.
+    /// end mill is, for the contour takes it.
     pub fn is_used_by_operations(self) -> bool {
         matches!(
             self,
@@ -80,7 +66,6 @@ impl ToolKind {
                 | ToolKind::CornerRound
                 | ToolKind::Drill
                 | ToolKind::BallEnd
-                | ToolKind::TaperedBall
         )
     }
 }
@@ -423,20 +408,16 @@ pub struct Tool {
     pub id: String,
     pub name: String,
     pub kind: ToolKind,
-    /// Cutting diameter. For a V-bit, the diameter at the top of the cone;
-    /// for a tapered ball, the widest it cuts, at the top of its taper.
+    /// Cutting diameter. For a V-bit, the diameter at the top of the cone.
     pub diameter: f64,
     /// V-bit: diameter of the flat at the tip, 0 for a perfect point.
     /// Corner-rounding bit: diameter of the tip below the rounded edge.
-    /// Tapered ball: diameter of the ball at the tip, twice its radius.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_diameter: Option<f64>,
     /// Corner-rounding bit only: radius of the rounded edge it cuts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f64>,
-    /// V-bit and tapered ball: included angle between the two cutting
-    /// edges, twice the angle of each to the axis. Drill: of its point.
-    /// On the other kinds it is kept for the Makera apps and means nothing.
+    /// V-bit only: included angle between the two cutting edges.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_angle: Option<f64>,
     /// Length of the cutting edges along the tool axis. `None` when unknown.
@@ -603,14 +584,9 @@ impl Tool {
     }
 
     /// The radius of the ball at the tip: half the diameter of a ball end
-    /// mill, half the tip diameter of a tapered ball. `None` for any other
-    /// kind, and for a tapered ball whose tip is not given.
+    /// mill. `None` for any other kind.
     pub fn ball_radius(&self) -> Option<f64> {
-        match self.kind {
-            ToolKind::BallEnd => Some(self.diameter / 2.0),
-            ToolKind::TaperedBall => self.tip_diameter.map(|tip| tip / 2.0),
-            _ => None,
-        }
+        (self.kind == ToolKind::BallEnd).then_some(self.diameter / 2.0)
     }
 
     /// The tool's shape as the simulation sees it. The helpers below all
@@ -621,17 +597,16 @@ impl Tool {
 
     /// How high the tool's underside is above its tip at `r` mm from its
     /// axis, or `None` beyond half its diameter. On a ball of radius R it is
-    /// `R − sqrt(R² − r²)`; on a tapered ball's cone, past `R · cos α`, it
-    /// rises `1 / tan α` per mm.
+    /// `R − sqrt(R² − r²)`.
     pub fn underside_height(&self, r: f64) -> Option<f64> {
         self.profile().height(r)
     }
 
     /// How wide the tool cuts with its tip `depth` below the surface: twice
     /// the radius at which its underside reaches the surface, never more
-    /// than its diameter. On a ball of radius R, `2 · sqrt(d · (2R − d))`;
-    /// on a tapered ball's cone beyond it, along the cone. 0 when the tip is
-    /// above the surface; a flat end mill cuts its whole width at any depth.
+    /// than its diameter. On a ball of radius R, `2 · sqrt(d · (2R − d))`.
+    /// 0 when the tip is above the surface; a flat end mill cuts its whole
+    /// width at any depth.
     pub fn cutting_width_at(&self, depth: f64) -> f64 {
         2.0 * self.profile().radius_at(depth)
     }
@@ -649,10 +624,9 @@ impl Tool {
     }
 
     /// The height of the ridges that passes `stepover` mm apart leave on a
-    /// flat floor, for a ball end mill or a tapered ball: the height of the
-    /// underside halfway between them, `underside_height(stepover / 2)`. On a
-    /// ball of radius R, `R − sqrt(R² − (s/2)²)`; on a tapered ball whose
-    /// passes are so far apart that the cone meets the ridge, along the cone.
+    /// flat floor, for a ball end mill: the height of the underside halfway
+    /// between them, `underside_height(stepover / 2)`, on a ball of radius R
+    /// `R − sqrt(R² − (s/2)²)`.
     ///
     /// `None` for any other kind, for a stepover below 0 or not a number, and
     /// for one wider than the tool: passes that far apart do not meet, and
@@ -667,12 +641,11 @@ impl Tool {
     }
 
     /// The stepover whose ridges on a flat floor are `height` mm high, for a
-    /// ball end mill or a tapered ball: the inverse of
-    /// [`Tool::scallop_height`]. On a ball of radius R, `2 · sqrt(h · (2R − h))`;
-    /// beyond the ball of a tapered ball, along its cone. That is the width
-    /// the tool cuts at that depth, so a height the tool's whole width does
-    /// not reach gives the tool's diameter: no stepover wider than that is
-    /// one whose passes meet.
+    /// ball end mill: the inverse of [`Tool::scallop_height`], on a ball of
+    /// radius R `2 · sqrt(h · (2R − h))`. That is the width the tool cuts at
+    /// that depth, so a height the tool's whole width does not reach gives
+    /// the tool's diameter: no stepover wider than that is one whose passes
+    /// meet.
     ///
     /// `None` for any other kind, and for a height below 0 or not a number.
     pub fn stepover_for_scallop(&self, height: f64) -> Option<f64> {
@@ -728,31 +701,6 @@ impl Tool {
                             return Err(format!("{what} must be smaller than the thread diameter"));
                         }
                     }
-                }
-            }
-            ToolKind::TaperedBall => {
-                let angle = self
-                    .tip_angle
-                    .ok_or("a tapered ball needs the included angle of its taper")?;
-                if !(angle.is_finite() && angle > 0.0 && angle < 180.0) {
-                    return Err("the taper's angle must be between 0 and 180 degrees".into());
-                }
-                let tip = self
-                    .tip_diameter
-                    .ok_or("a tapered ball needs the diameter of the ball at its tip")?;
-                positive(tip, "the diameter of the ball at the tip")?;
-                // Where the ball meets the cone: R cos α from the axis.
-                let reach = tip / 2.0 * (angle / 2.0).to_radians().cos();
-                if reach > self.diameter / 2.0 + 1e-9 {
-                    return Err(
-                        "the ball at the tip would be wider than the tool: make the ball smaller or the diameter larger"
-                            .into(),
-                    );
-                }
-                if tip >= self.diameter {
-                    return Err(
-                        "the diameter of the ball at the tip must be smaller than the diameter".into(),
-                    );
                 }
             }
             ToolKind::VBit => {
@@ -1345,20 +1293,6 @@ pub(crate) mod fixtures {
         }
     }
 
-    /// A tapered ball-nosed bit: a 0.5 mm ball, a 30° taper, 3.175 mm at
-    /// the top of the taper.
-    pub fn tapered_ball() -> Tool {
-        Tool {
-            id: "t-tapered".into(),
-            tip_diameter: Some(0.5),
-            tip_angle: Some(30.0),
-            flute_length: Some(20.0),
-            length: Some(50.0),
-            flutes: Some(2),
-            ..Tool::new("R0.25 30° Tapered Ball Ø3.175 2F", ToolKind::TaperedBall, 3.175)
-        }
-    }
-
     /// A library that uses every field a tool-library file can hold. The
     /// names, ids, shop and prices are made up.
     pub fn full_library() -> ToolLibrary {
@@ -1749,12 +1683,8 @@ mod tests {
             ],
             "a drill is cut with, so what it lacks is listed too"
         );
-        // A ball end mill and a tapered ball are cut with too; a thread mill is not.
-        for (kind, listed) in [
-            (ToolKind::BallEnd, true),
-            (ToolKind::TaperedBall, true),
-            (ToolKind::ThreadMill, false),
-        ] {
+        // A ball end mill is cut with too; a thread mill is not.
+        for (kind, listed) in [(ToolKind::BallEnd, true), (ToolKind::ThreadMill, false)] {
             let mut tools = tools.clone();
             tools.last_mut().unwrap().kind = kind;
             let lacks: Vec<AttentionKind> = needs_attention(&tools)
@@ -1949,7 +1879,6 @@ mod tests {
             .all(|kind| text.contains(&format!("\"kind\": \"{kind}\""))));
         assert_eq!(tools_from_file_json(&text).unwrap(), tools);
         assert!(ToolKind::CornerRound.is_used_by_operations());
-        assert!(ToolKind::TaperedBall.is_used_by_operations());
     }
 
     #[test]
@@ -2016,9 +1945,8 @@ mod tests {
     /// they were before those fields existed, but for the version.
     #[test]
     fn plain_tools_are_written_as_before() {
-        let now = format!("\"formatVersion\": {TOOL_LIBRARY_FORMAT_VERSION}");
         let text = include_str!("../tests/fixtures/tool-library-v1.json")
-            .replace("\"formatVersion\": 1", &now);
+            .replace("\"formatVersion\": 1", "\"formatVersion\": 3");
         let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
         assert_eq!(
             lines(&tools_to_file_json(&[end_mill(), v_bit()])),
@@ -2027,10 +1955,9 @@ mod tests {
         for (version, kept) in [
             (2, include_str!("../tests/fixtures/tool-library-v2.json")),
             (3, include_str!("../tests/fixtures/tool-library-v3.json")),
-            (4, include_str!("../tests/fixtures/tool-library-v4.json")),
         ] {
             assert_eq!(
-                lines(&kept.replace(&format!("\"formatVersion\": {version}"), &now)),
+                lines(&kept.replace(&format!("\"formatVersion\": {version}"), "\"formatVersion\": 3")),
                 lines(&text)
             );
         }
@@ -2054,14 +1981,14 @@ mod tests {
         assert_eq!(library, full_library_v2());
         assert_eq!(
             library_to_file_json(&library),
-            text.replace("\"formatVersion\": 2", "\"formatVersion\": 4")
+            text.replace("\"formatVersion\": 2", "\"formatVersion\": 3")
         );
         let v1 = include_str!("../tests/fixtures/tool-library-v1-full.json");
         let old = library_from_file_json(v1).unwrap();
         assert_eq!(old, full_library());
         assert_eq!(
             library_to_file_json(&old),
-            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 4")
+            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 3")
         );
     }
 
@@ -2107,95 +2034,19 @@ mod tests {
         assert!(text.contains("\"formatVersion\": 3") && text.contains("\"minutes\": 11.5") && text.contains("\"run\": {"));
         let library = library_from_file_json(text).unwrap();
         assert_eq!(library, full_library_v3());
-        assert_eq!(
-            library_to_file_json(&library),
-            text.replace("\"formatVersion\": 3", "\"formatVersion\": 4")
-        );
-    }
-
-    /// The full library as version 4 holds it: a tapered ball, and a ball
-    /// end mill with the angle the Makera apps store on it.
-    fn full_library_v4() -> ToolLibrary {
-        let mut library = full_library_v3();
-        library.tools.push(Tool {
-            id: "t-ball".into(),
-            tip_angle: Some(60.0),
-            flute_length: Some(12.0),
-            flutes: Some(2),
-            ..Tool::new("Ø6 Ball 2F", ToolKind::BallEnd, 6.0)
-        });
-        library.tools.push(tapered_ball());
-        library
-    }
-
-    /// Version 4 lets a tool be a tapered ball. A version 3 file means what
-    /// it meant, and is written back as version 4; the fixture loads and is
-    /// written back as it was. An app of version 3 refuses a version 4 list
-    /// as newer, where it would have called a tapered ball damage.
-    #[test]
-    fn version_4_fixture_loads_and_is_what_version_3_becomes() {
-        let text = include_str!("../tests/fixtures/tool-library-v4-full.json");
-        assert!(text.contains("\"formatVersion\": 4") && text.contains("\"kind\": \"tapered_ball\""));
-        let library = library_from_file_json(text).unwrap();
-        assert_eq!(library, full_library_v4());
         assert_eq!(library_to_file_json(&library), text);
         // A newer file is refused, not read without what it holds.
-        let newer = text.replace("\"formatVersion\": 4", "\"formatVersion\": 5");
+        let newer = text.replace("\"formatVersion\": 3", "\"formatVersion\": 4");
         assert!(matches!(
             library_from_file_json(&newer),
-            Err(FileError::NewerVersion { found: 5, supported: 4 })
+            Err(FileError::NewerVersion { found: 4, supported: 3 })
         ));
-        // What an older app made of a tapered ball: an unknown kind is damage.
-        let older = crate::file::read::<ToolLibrary>(
-            &text.replace("tapered_ball", "lollipop"),
-            TOOL_LIBRARY_KIND,
-            TOOL_LIBRARY_FORMAT_VERSION,
-            MIGRATIONS,
-        );
-        match older {
-            Err(FileError::Invalid(e)) => assert!(e.contains("unknown variant `lollipop`"), "{e}"),
-            other => panic!("{other:?}"),
-        }
     }
 
-    /// A tapered ball needs its ball and its taper, the ball no wider than
-    /// the tool; it goes through the file as it is.
+    /// A ball end mill's stored angle is no measure of its shape, and it
+    /// needs no tip: it is a ball as wide as itself.
     #[test]
-    fn a_tapered_ball_needs_its_ball_and_its_taper() {
-        let bit = tapered_ball();
-        assert_eq!(bit.validate(), Ok(()));
-        let text = tools_to_file_json(std::slice::from_ref(&bit));
-        assert!(text.contains("\"kind\": \"tapered_ball\""), "{text}");
-        assert_eq!(tools_from_file_json(&text).unwrap(), vec![bit.clone()]);
-
-        let refused = |change: &dyn Fn(&mut Tool)| {
-            let mut tool = tapered_ball();
-            change(&mut tool);
-            tool.validate().unwrap_err()
-        };
-        assert_eq!(refused(&|t| t.tip_angle = None), "a tapered ball needs the included angle of its taper");
-        for angle in [0.0, 180.0, -5.0, f64::NAN] {
-            assert_eq!(refused(&|t| t.tip_angle = Some(angle)), "the taper's angle must be between 0 and 180 degrees");
-        }
-        assert_eq!(refused(&|t| t.tip_diameter = None), "a tapered ball needs the diameter of the ball at its tip");
-        assert_eq!(refused(&|t| t.tip_diameter = Some(0.0)), "the diameter of the ball at the tip must be greater than 0");
-        // A ball whose widest, where the cone takes over, is wider than the tool.
-        assert_eq!(
-            refused(&|t| t.tip_diameter = Some(4.0)),
-            "the ball at the tip would be wider than the tool: make the ball smaller or the diameter larger"
-        );
-        // Narrower there, but as wide as the tool or wider all the same.
-        assert_eq!(
-            refused(&|t| t.tip_diameter = Some(3.2)),
-            "the diameter of the ball at the tip must be smaller than the diameter"
-        );
-        // A flute length shorter than the taper is left alone, as a V-bit's is.
-        let mut short = tapered_ball();
-        short.flute_length = Some(2.0);
-        assert!(short.underside_height(short.diameter / 2.0).unwrap() > 2.0);
-        assert_eq!(short.validate(), Ok(()));
-
-        // A ball end mill's stored angle is no taper, and it needs no tip.
+    fn a_ball_end_mill_is_a_ball_whatever_angle_it_carries() {
         let ball = Tool { tip_angle: Some(60.0), ..Tool::new("Ø6 Ball", ToolKind::BallEnd, 6.0) };
         assert_eq!(ball.validate(), Ok(()));
         assert_eq!(ball.profile(), crate::sim::ToolProfile::ball(6.0));
@@ -2203,13 +2054,11 @@ mod tests {
 
     /// The geometry the feeds and the contour read: the ball's radius, the
     /// underside, the width cut at a depth and its inverse, worked out here
-    /// from the ball and the cone and held to the helpers.
+    /// from the ball and held to the helpers.
     #[test]
     fn a_balls_width_at_a_depth_and_its_inverse() {
         let ball = Tool::new("Ø6 Ball", ToolKind::BallEnd, 6.0);
-        let bit = tapered_ball();
         assert_eq!(ball.ball_radius(), Some(3.0));
-        assert_eq!(bit.ball_radius(), Some(0.25));
         assert_eq!(fixtures::v_bit().ball_radius(), None);
         assert_eq!(fixtures::end_mill().ball_radius(), None);
 
@@ -2218,32 +2067,16 @@ mod tests {
             assert!((ball.cutting_width_at(depth) - width).abs() < 1e-12, "{depth}");
         }
         assert_eq!(ball.cutting_width_at(-0.1), 0.0);
-        // A tapered ball: on the ball below R (1 − sin α), then along the
-        // cone, whose apex is R / sin α below the ball's centre.
-        let (r, a) = (0.25, 15f64.to_radians());
-        let joint = r * (1.0 - a.sin());
-        let cone = |z: f64| 2.0 * (z - r + r / a.sin()) * a.tan();
-        for depth in [0.01, 0.1, joint, 0.5, 1.0, 3.0, 5.0] {
-            let want = if depth <= joint { 2.0 * (depth * (2.0 * r - depth)).sqrt() } else { cone(depth) };
-            let got = bit.cutting_width_at(depth);
-            assert!((got - want.min(bit.diameter)).abs() < 1e-12, "{depth}: {got} and {want}");
-        }
-        // 1 mm deep: about 0.92 mm wide.
-        assert!((bit.cutting_width_at(1.0) - 0.919_562).abs() < 1e-6);
-        // Never wider than the tool, which this one is from about 5.2 mm down.
-        assert_eq!(bit.cutting_width_at(20.0), bit.diameter);
 
         // The inverse.
-        for tool in [&ball, &bit] {
-            for k in 1..=50 {
-                let width = tool.diameter * k as f64 / 50.0;
-                let depth = tool.depth_for_width(width).unwrap();
-                assert!((tool.cutting_width_at(depth) - width).abs() < 1e-9, "{} {width}", tool.name);
-                assert_eq!(tool.underside_height(width / 2.0), Some(depth));
-            }
-            assert_eq!(tool.depth_for_width(tool.diameter * 1.01), None);
-            assert_eq!(tool.depth_for_width(0.0), Some(0.0));
+        for k in 1..=50 {
+            let width = ball.diameter * k as f64 / 50.0;
+            let depth = ball.depth_for_width(width).unwrap();
+            assert!((ball.cutting_width_at(depth) - width).abs() < 1e-9, "{width}");
+            assert_eq!(ball.underside_height(width / 2.0), Some(depth));
         }
+        assert_eq!(ball.depth_for_width(ball.diameter * 1.01), None);
+        assert_eq!(ball.depth_for_width(0.0), Some(0.0));
         // Other kinds read the same way: a flat end mill cuts its width at
         // once, a V-bit along its cone.
         let mill = fixtures::end_mill();
@@ -2255,12 +2088,11 @@ mod tests {
     }
 
     /// The ridges a stepover leaves, and the stepover a height of ridge
-    /// asks for, worked out here from the ball and the cone and held to the
-    /// helpers: each the other's inverse, and sensible at the edges.
+    /// asks for, worked out here from the ball and held to the helpers: each
+    /// the other's inverse, and sensible at the edges.
     #[test]
     fn a_balls_scallop_and_the_stepover_that_leaves_it() {
         let ball = Tool::new("Ø3 Ball", ToolKind::BallEnd, 3.0);
-        let bit = tapered_ball();
         // On a ball of radius R: h = R − sqrt(R² − (s/2)²) and s = 2 sqrt(h (2R − h)).
         let r: f64 = 1.5;
         for s in [0.1, 0.3458, 1.0, 2.0, 3.0] {
@@ -2273,23 +2105,8 @@ mod tests {
         assert!((s - 2.0 * (0.01f64 * 2.99).sqrt()).abs() < 1e-12);
         assert!((s - 0.345_832).abs() < 1e-6);
 
-        // A tapered ball: on its ball while the passes are close, then on the
-        // cone, whose apex is R / sin α below the ball's centre.
-        let (r, a) = (0.25, 15f64.to_radians());
-        let joint = 2.0 * r * a.cos();
-        for s in [0.05, 0.2, joint, 0.6, 1.0, 2.0, 3.175] {
-            let half = s / 2.0;
-            let want = if half <= r * a.cos() {
-                r - (r * r - half * half).sqrt()
-            } else {
-                r * (1.0 - a.sin()) + (half - r * a.cos()) / a.tan()
-            };
-            let got = bit.scallop_height(s).unwrap();
-            assert!((got - want).abs() < 1e-12, "{s}: {got} and {want}");
-            assert_eq!(Some(got), bit.underside_height(half));
-        }
-        // Each the other's inverse, on both tools, out to their whole width.
-        for tool in [&ball, &bit] {
+        // Each the other's inverse, out to its whole width.
+        for tool in [&ball] {
             for k in 0..=60 {
                 let s = tool.diameter * k as f64 / 60.0;
                 let h = tool.scallop_height(s).unwrap();
@@ -2318,14 +2135,10 @@ mod tests {
         // A ball's passes its whole width apart leave ridges as high as its radius.
         assert!((ball.scallop_height(3.0).unwrap() - 1.5).abs() < 1e-12);
 
-        // Other kinds leave no scallop the model knows of; nor does a tapered
-        // ball whose tip is not given.
+        // Other kinds leave no scallop the model knows of.
         for tool in [fixtures::end_mill(), fixtures::v_bit()] {
             assert_eq!((tool.scallop_height(1.0), tool.stepover_for_scallop(0.01)), (None, None));
         }
-        let mut bare = tapered_ball();
-        bare.tip_diameter = None;
-        assert_eq!((bare.scallop_height(0.1), bare.stepover_for_scallop(0.01)), (None, None));
     }
 
     /// A run's minutes are above 0 and at most a week's; its files are named;
@@ -2370,7 +2183,7 @@ mod tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
         std::fs::write(
             format!("{dir}/tool-library-v{TOOL_LIBRARY_FORMAT_VERSION}-full.json"),
-            library_to_file_json(&full_library_v4()),
+            library_to_file_json(&full_library_v3()),
         )
         .unwrap();
     }
