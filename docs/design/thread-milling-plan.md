@@ -354,7 +354,7 @@ the cutter's own). Measured across the hole it is 1.73 times that.
 | M30×3 | 21.7 mm | 4.15 | 0.034 mm | 0.060 mm | 0.07 mm |
 | M30×3 | 11.7 mm | 9.15 | 0.008 mm | 0.015 mm | 0.01 mm |
 | M3×0.5 | 2.42 mm, Makera's | 0.29 | 0.015 mm | 0.026 mm | |
-| M4×0.7 | 3.15 mm, Makera's | 0.425 | 0.019 mm | 0.033 mm | |
+| M4×0.7 | 3.15 mm, Makera's | 0.425 | 0.020 mm | 0.034 mm | |
 
 So it lands near Sandvik's two published figures, and for Makera's bits it is about 3%
 of the pitch. A warning only above a twentieth of the pitch. The formula is this plan's
@@ -396,11 +396,12 @@ shallower than the thread's own.
   by that reach where it is the smaller of the two.
 - A tool with no tip flat given is taken as P/8: it reaches no further, and nothing is
   taken off.
-- For M4×0.7 and Makera's 3.15 mm bit the loss is 0.033 mm across. A tip flat of 0.05 mm
+- For M4×0.7 and Makera's 3.15 mm bit the loss is 0.034 mm across with no tip flat given, and a little less for a sharper
+  tooth, whose circle is larger. A tip flat of 0.05 mm
   or less takes all of it back; one of 0.07 mm takes back 0.015 mm and leaves 0.018 mm.
 - The circle itself hardly moves by this. A sharper tooth is first run further out, by
   its reach, so that its flanks land on the thread's; what is taken back comes off that.
-  With a tip flat of 0.05 mm the circle's radius is 0.458 mm before and 0.427 mm after;
+  With a tip flat of 0.05 mm the circle's radius is 0.458 mm before and 0.426 mm after;
   with 0.07 mm, 0.440 and 0.425; with none given, 0.425 and 0.425. Said the other way:
   the tooth's tip is never run inside the thread's own outer width, and a tooth sharp
   enough is run so that its flanks come out right.
