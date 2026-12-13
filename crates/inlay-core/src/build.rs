@@ -26140,6 +26140,155 @@ pub(crate) mod tests {
         assert!(!stands_on_the_stock(&p, &cut));
     }
 
+    /// The three kinds of bit a contour holds to its flutes, each with flutes
+    /// `flutes` mm long, not known where None: an end mill and a ball end
+    /// mill 2 mm wide, and the tapered ball of the fixtures.
+    fn bits_held_to_their_flutes(flutes: Option<f64>) -> [Tool; 3] {
+        let mill = Tool { name: "Ø2 end mill".into(), flute_length: flutes, ..short_mill("t-held", 1.0, 2.0) };
+        let ball = Tool { id: "t-held-ball".into(), name: "Ø2 ball".into(), kind: ToolKind::BallEnd, ..mill.clone() };
+        let tapered = Tool { id: "t-held-tapered".into(), flute_length: flutes, ..tapered_ball() };
+        [mill, ball, tapered]
+    }
+
+    /// A contour with `bit` round a square of a [`drawn_board`], 14 mm thick
+    /// with a through cut of 0.4 mm: `depth` deep, right through where None,
+    /// from `start`.
+    fn drawn_held(bit: &Tool, depth: Option<f64>, start: f64) -> Project {
+        let mut p = drawn_board(&[Region::new(crate::geom::fixtures::rect(20.0, 15.0, 40.0, 35.0))]);
+        p.tools.push(bit.clone());
+        let mut cut = drawn_contour(&p, &[0], Side::Outside, depth, false);
+        if let Task::Contour { tool_id, start_depth, .. } = &mut cut.task {
+            (*tool_id, *start_depth) = (Some(bit.id.clone()), start);
+        }
+        p.steps = vec![cut];
+        p
+    }
+
+    /// A contour with `bit` tied to the part of [`on_a_part`], on `shapes`,
+    /// with the depths `depths` typed for them.
+    fn tied_held(bit: &Tool, shapes: &[u32], depths: &[(u32, f64)]) -> Project {
+        let mut p = on_a_part(vec![tied_contour("c", shapes.to_vec(), false)]);
+        p.tools.push(bit.clone());
+        if let Task::Contour { tool_id, .. } = &mut p.steps[0].task {
+            *tool_id = Some(bit.id.clone());
+        }
+        tie_of(&mut p, "c").depths = depths.iter().copied().collect();
+        p
+    }
+
+    /// What is said against the contour "c" of `p`, built in each way a file
+    /// of it is made: by itself, with no stock known; on a whole stock with
+    /// nothing cut from it, as one that stands on the stock is built; and as
+    /// the list makes it.
+    fn said_in_every_way(p: &Project) -> [Vec<String>; 3] {
+        p.validate().unwrap();
+        let alone = build(p, "c", Part::Pocket).err().unwrap_or_default();
+        let (width, height) = p.design.as_ref().unwrap().placed_size();
+        let fresh = crate::sim::HeightMap::new(width, height, 0.25);
+        let on_a_fresh_stock = build_on(p, "c", Part::Pocket, None, Some(&fresh)).err().unwrap_or_default();
+        let list = crate::timeline::timeline(p).unwrap();
+        let listed = list.steps.iter().find(|went| went.step_id == "c").unwrap().errors.clone();
+        [alone, on_a_fresh_stock, listed]
+    }
+
+    /// Drawn and tied contours deeper than the flutes of an end mill, a ball
+    /// end mill and a tapered ball: typed, from a start, right through, past
+    /// the stock's bottom, to a shape's own depth, beside a shape as shallow
+    /// as the flutes or with nothing to cut. Each stands on the stock, and
+    /// is refused however its file is made: by itself from the surface, on
+    /// the stock by the wood beside it. If this fails, a bit is buried past
+    /// its flutes where the check from the surface is let go for the one
+    /// against the stock and that one does not run.
+    #[test]
+    fn a_contour_deeper_than_its_bits_flutes_is_refused_however_its_file_is_made() {
+        let through_refused = ", which does not cut through the stock. Give the cut a depth.";
+        let check = |p: &Project, bit: &Tool, deep: f64, through: bool, case: &str| {
+            let flutes = bit.flute_length.unwrap();
+            assert!(stands_on_the_stock(p, &p.steps[0]), "{} {case}", bit.id);
+            let said = said_in_every_way(p);
+            if through && bit.kind != ToolKind::FlatEnd {
+                for said in &said {
+                    assert!(said.len() == 1 && said[0].ends_with(through_refused), "{} {case}: {said:?}", bit.id);
+                }
+                return;
+            }
+            let (deep, flutes, name) = (num(deep), num(flutes), &bit.name);
+            let [alone, fresh, listed] = said;
+            assert_eq!(alone, [format!("The cut goes {deep} mm deep, but the cutting edges of \"{name}\" are only {flutes} mm long.")], "{case}");
+            let reaches = format!("The cut goes {deep} mm deep, but \"{name}\" reaches only {flutes} mm there: the wood beside it stands from 0 mm.");
+            assert_eq!(fresh, [reaches.clone()], "{case}");
+            assert_eq!(listed, [reaches], "{case}");
+        };
+        for bit in bits_held_to_their_flutes(Some(5.0)) {
+            for (depth, start, deep) in [(Some(8.0), 0.0, 8.0), (Some(8.0), 2.0, 8.0), (Some(5.001), 0.0, 5.001), (None, 0.0, 14.4)] {
+                check(&drawn_held(&bit, depth, start), &bit, deep, depth.is_none(), &format!("drawn {depth:?} from {start}"));
+            }
+        }
+        // Shape 11 starts 2 mm down, and goes to 5 by the part; 12 goes
+        // right through it; 13 is the part's outline.
+        for bit in bits_held_to_their_flutes(Some(2.0)) {
+            let cases: [(&[u32], &[(u32, f64)], f64, bool); 7] = [
+                (&[11], &[], 5.0, false),
+                (&[13], &[(13, 3.0)], 3.0, false),
+                (&[12], &[], 8.2, true),
+                (&[12], &[(12, 9.0)], 9.0, true),
+                (&[13, 11], &[(13, 2.0)], 5.0, false),
+                (&[11, 13], &[(11, 2.0), (13, 3.0)], 3.0, false),
+                (&[13, 12], &[(13, 2.0)], 8.2, true),
+            ];
+            for (shapes, depths, deep, through) in cases {
+                check(&tied_held(&bit, shapes, depths), &bit, deep, through, &format!("tied {shapes:?} {depths:?}"));
+            }
+        }
+    }
+
+    /// Drawn and tied contours as deep as the flutes of each of the three
+    /// kinds, or with nothing deeper than them: nothing stands on the stock,
+    /// and each is made however its file is. If this fails, a cut a bit can
+    /// make is refused at its flutes' very length.
+    #[test]
+    fn a_contour_as_deep_as_its_bits_flutes_is_made_however_its_file_is_made() {
+        for bit in bits_held_to_their_flutes(Some(5.0)) {
+            for start in [0.0, 2.0] {
+                let p = drawn_held(&bit, Some(5.0), start);
+                assert!(!stands_on_the_stock(&p, &p.steps[0]), "{}", bit.id);
+                assert_eq!(said_in_every_way(&p), <[Vec<String>; 3]>::default(), "{} from {start}", bit.id);
+            }
+        }
+        for bit in bits_held_to_their_flutes(Some(2.0)) {
+            let p = tied_held(&bit, &[13], &[(13, 2.0)]);
+            assert!(!stands_on_the_stock(&p, &p.steps[0]), "{}", bit.id);
+            assert_eq!(said_in_every_way(&p), <[Vec<String>; 3]>::default(), "{}", bit.id);
+        }
+    }
+
+    /// The three kinds with no flute length known: an end mill and a ball end
+    /// mill are made, saying the depth could not be checked; a tapered ball
+    /// goes no deeper than its taper is high, drawn or tied, however its
+    /// file is made. If this fails, a tapered ball's body is run into the
+    /// wood where the stock is known, or not.
+    #[test]
+    fn a_bit_whose_flutes_are_not_known_is_held_as_far_as_is_known_however_its_file_is_made() {
+        let [mill, ball, tapered] = bits_held_to_their_flutes(None);
+        for bit in [mill, ball] {
+            let p = drawn_held(&bit, Some(8.0), 0.0);
+            assert!(!stands_on_the_stock(&p, &p.steps[0]));
+            assert_eq!(said_in_every_way(&p), <[Vec<String>; 3]>::default(), "{}", bit.id);
+            let unknown = format!("The flute length of \"{}\" is unknown, so the depth could not be checked against it.", bit.name);
+            assert!(build(&p, "c", Part::Pocket).unwrap().warnings.contains(&unknown), "{}", bit.id);
+        }
+        let taper = |deep: &str| {
+            format!("The cut goes {deep} mm deep, but the taper of \"{}\" is only 5.2 mm high, and its flute length is unknown. Give the flute length in the tool list, or make the cut shallower.", tapered.name)
+        };
+        for p in [drawn_held(&tapered, Some(6.0), 0.0), tied_held(&tapered, &[13], &[(13, 6.0)])] {
+            assert!(!stands_on_the_stock(&p, &p.steps[0]));
+            assert_eq!(said_in_every_way(&p), [0; 3].map(|_| vec![taper("6")]));
+        }
+        for p in [drawn_held(&tapered, Some(5.0), 0.0), tied_held(&tapered, &[13], &[(13, 5.0)])] {
+            assert_eq!(said_in_every_way(&p), <[Vec<String>; 3]>::default());
+        }
+    }
+
     /// The part of [`three_deep`], with each of its pockets a shape of its own
     /// beside the outline.
     fn pockets_as_shapes() -> Nested {
