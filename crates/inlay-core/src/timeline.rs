@@ -1418,8 +1418,9 @@ impl Pass<'_> {
     /// and no lower than the step really cut, in its check and every later
     /// one. Only of a step whose file was made and that cut: a step that
     /// could not be made, or is suppressed, asks nothing. A step known from
-    /// last time brings back what was asked up to it (`known`).
-    fn ask(&mut self, index: usize) {
+    /// last time brings back what was asked up to it (`known`). `before` is
+    /// the stock over each part checked before the step, as `check` takes it.
+    fn ask(&mut self, index: usize, before: &[Option<Vec<f32>>]) {
         if self.checked.is_empty() {
             return;
         }
@@ -1432,7 +1433,15 @@ impl Pass<'_> {
             Rc::make_mut(&mut self.asked).add(&bevels, &self.stock.map, part);
         }
         if !rings.is_empty() {
-            Rc::make_mut(&mut self.asked).add_rings(&rings, &self.stock.map, part);
+            // The stock as it stood before the step, over each part.
+            let earlier = |model: u32, ix: usize, iy: usize| {
+                let k = checked.iter().position(|(id, _, _)| *id == model)?;
+                let window = checked[k].2.window();
+                let heights = before.get(k)?.as_ref()?;
+                let (i, j) = (ix.checked_sub(window.x0)?, iy.checked_sub(window.y0)?);
+                (i < window.w && j < window.h).then(|| heights[j * window.w + i])
+            };
+            Rc::make_mut(&mut self.asked).add_rings(&rings, &self.stock.map, part, earlier);
         }
     }
 
@@ -2021,7 +2030,7 @@ impl Pass<'_> {
                     // The material before the step, where it goes down to the
                     // stock's bottom: what it cuts free is looked for only then.
                     let bottom = project.base.thickness;
-                    let before = sim::reaches_bottom(&segments, bottom)
+                    let material_before = sim::reaches_bottom(&segments, bottom)
                         .then(|| self.stock.map.material(bottom));
                     let already = self.cut_already(index).and_then(|(stock, outcome)| {
                         let (problems, leasts) = outcome.from(start);
@@ -2053,9 +2062,9 @@ impl Pass<'_> {
                         went.warnings.push(rest_without_warning(&names));
                     }
                     went.warnings.extend(air_warning(step, feeding));
-                    if let Some(before) = before {
+                    if let Some(material_before) = material_before {
                         let map = &self.stock.map;
-                        let (freed, found) = sim::cut_free_found(&before, &map.material(bottom), map.nx, map.cell);
+                        let (freed, found) = sim::cut_free_found(&material_before, &map.material(bottom), map.nx, map.cell);
                         // Which of the pieces are parts checked: those that
                         // hold most of a part's cells.
                         let parts: Vec<sim::OfParts> = freed
@@ -2087,7 +2096,7 @@ impl Pass<'_> {
                     }
                     went.segments = segments;
                     // Cut: what it asks of the parts, from what it cut.
-                    self.ask(index);
+                    self.ask(index, &before);
                 }
                 self.check(&mut went, &before, true, touched);
                 self.keep(index, &went, start)
@@ -5748,6 +5757,33 @@ mod tests {
         let cut = thread.against[0].cut_into.expect("the thread cut below the hole's floor");
         assert!(cut.most > 1.0, "{cut:?}");
         assert_eq!(cut_into_said(thread).len(), 1, "{:?}", thread.warnings);
+    }
+
+    /// A drawn pocket 6.8 mm wide cut down the part's 6 mm hole, into its
+    /// wall, before the thread: the thread's ring is asked only where the
+    /// thread itself cut, so the pocket's cut into the wall stays a cut into
+    /// the part at the end. If this fails, a thread excuses a gouge an
+    /// earlier step made in the wall of the hole.
+    #[test]
+    fn a_threads_ring_does_not_excuse_an_earlier_cut_into_the_wall() {
+        use crate::geom::fixtures::circle;
+        use crate::model::fixtures::counterbore;
+        let wide = DesignRegion {
+            layer: 0,
+            feature: None,
+            outer: circle(30.0, 20.0, 3.4, 64),
+            ..shape_at(57, [0.0; 4], 0.0)
+        };
+        let mut p = on_the_counterbore(vec![]);
+        p.design.as_mut().unwrap().regions.push(wide);
+        p.steps = vec![tied_pocket("bore", 55, 0.0), drawn_pocket("gouge", 57, 8.0), tied_m7(false)];
+        p.validate().unwrap();
+        let t = timeline_with(&p, &mut Cache::default(), Some(&maps_of(&p, &[(1, counterbore(false))]))).unwrap();
+        for went in &t.steps {
+            assert!(went.errors.is_empty(), "{}: {:?}", went.step_id, went.errors);
+        }
+        let end = t.models[0].end.cut_into.expect("the gouge stays a cut into the part");
+        assert!(end.most > 4.0, "{end:?}");
     }
 
     #[test]

@@ -290,8 +290,18 @@ impl Asked {
     /// whose middles lie beyond the hole's wall and within the thread's
     /// outer width, down to where the hole goes, but no lower than the stock
     /// stands there now, and only where the part stands no higher than where
-    /// the hole begins.
-    pub fn add_rings<'a>(&mut self, rings: &[Ring], stock: &HeightMap, part: impl Fn(u32) -> Option<&'a ModelMap>) {
+    /// the hole begins. Only what the thread itself took is asked: a cell
+    /// that `before`, the stock's height there before the step by the
+    /// part's id and the cell's column and row, has cut into the part
+    /// already, below its top there, or that it does not give, is not, so
+    /// that a cut an earlier step made into the wall stays one.
+    pub fn add_rings<'a>(
+        &mut self,
+        rings: &[Ring],
+        stock: &HeightMap,
+        part: impl Fn(u32) -> Option<&'a ModelMap>,
+        before: impl Fn(u32, usize, usize) -> Option<f32>,
+    ) {
         let grid = Grid { cell: stock.cell, nx: stock.nx, ny: stock.ny };
         if grid.nx == 0 || grid.ny == 0 {
             return;
@@ -319,7 +329,13 @@ impl Asked {
                         continue;
                     }
                     // A wall of the part standing above where the hole begins.
-                    if map.and_then(|m| m.at(ix, iy).top).is_some_and(|top| top > -(ring.top as f32) + ON_THE_FACE) {
+                    let top = map.and_then(|m| m.at(ix, iy).top);
+                    if top.is_some_and(|top| top > -(ring.top as f32) + ON_THE_FACE) {
+                        continue;
+                    }
+                    // Cut into before the thread came to it.
+                    let intact = top.unwrap_or(-(ring.top as f32)) - UNTOUCHED;
+                    if before(ring.model, ix, iy).is_none_or(|z| z < intact) {
                         continue;
                     }
                     let at = iy * grid.nx + ix;
@@ -338,6 +354,11 @@ impl Asked {
 /// How far above a bevel's top the part may stand where it is asked, mm:
 /// the face the bevel is cut from, as its map has it.
 const ON_THE_FACE: f32 = 0.01;
+
+/// How far below the part's top the stock may stand where a thread's ring
+/// is asked, mm, before the thread, and the wall still be taken as whole
+/// there: what a step that cleared down to the face may leave below it.
+const UNTOUCHED: f32 = 0.05;
 
 /// Lowers `floors`, one a cell of `grid` row by row from its lowest, to how
 /// low each of `bevels` asks the stock to stand there (see

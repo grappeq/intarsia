@@ -138,14 +138,14 @@ but for its `formatVersion`; a missing field is never written as a default.
 | `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. A ball end mill is a ball as wide as this, and has no other measure of its shape. Greater than 0. |
 | `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Other kinds: kept for the Makera apps, which store a value here. |
 | `cornerRadius` | corner-rounding bit | Radius of the rounded edge the bit cuts. Greater than 0. `tipDiameter` plus twice this must not exceed `diameter`. |
-| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. On other kinds, a ball end mill's among them, it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
+| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. Of a thread mill, the angle of its teeth: a thread step refuses one that is more than 0 and not 60; missing or 0 is taken as 60. On other kinds, a ball end mill's among them, it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
 | `fluteLength` | no | Length of the cutting edges along the axis: the deepest the tool can cut. Missing means unknown. |
 | `shoulderLength` | no, later | From the tip to where the body widens to the shank. At least `fluteLength`. Missing means it is the flute length. |
 | `shankDiameter` | yes | Greater than 0. |
 | `length` | no | Overall length. Missing means unknown. |
 | `flutes` | no | Number of cutting edges. |
 | `threadDiameter`, `pitch`, `drillDiameter` | no, later | Thread mill: the thread's diameter, its pitch, and the hole drilled before threading. The last two are smaller than the first. |
-| `teethRows`, `tipFlat`, `neckDiameter` | no, later | Thread mill: the rows of teeth (a whole number, at least 1; missing means 1, a single-form cutter), the width of the flat on a tooth's tip (0 or more, and where the tool has a `pitch`, at most an eighth of it), and the width of the neck above the teeth (greater than 0 and smaller than `diameter`). Missing means not given. |
+| `teethRows`, `tipFlat`, `neckDiameter` | no, later | Thread mill: the rows of teeth (a whole number, at least 1; missing means 1, a single-form cutter), the width of the flat on a tooth's tip (0 or more, and where the tool has a `pitch`, at most an eighth of it), and the width of the neck above the teeth (greater than 0 and smaller than `diameter`), which a thread step checks against the hole (see the thread task). Missing means not given. |
 | `studioUnknown1` | no, later | A value Makera Studio stores and does not show. Kept as it was. |
 | `group` | no, later | Where the tool is filed, with `/` between nested groups. |
 | `number` | no, later | The tool number other CAM programs list it under. |
@@ -1084,9 +1084,25 @@ between the hole's wall and that one. The row's `feed` is the feed at the centre
 the tool is sold for (`threadDiameter`): each pass keeps the feed at the teeth the same and is
 written with its own feed at the centre. The row's `plunge` takes the tool down the middle; its
 stepdown and stepover are not used. A file is refused when the tool has more than one row of
-teeth, teeth of another angle than 60°, a flat on its teeth too wide for the pitch, is not
-narrower than the hole, reaches less deep than the thread (`shoulderLength`, else `fluteLength`),
-or when the hole leaves nothing to cut. In the simulation a thread mill is its cylinder, which
+teeth, teeth of another angle than 60° (a `tipAngle` more than 0), a flat on its teeth too wide
+for the pitch, is not narrower than the hole, reaches less deep than the thread
+(`shoulderLength`, else `fluteLength`), or when the hole leaves nothing to cut ("The hole is 4 mm
+wide: nothing is left for an M4 thread.": an ISO metric coarse thread is named by its diameter
+alone, any other by its name). It is refused too when "Looser by", less than 0, is what leaves the
+tool no circle to run on ("Looser by -0.2 mm leaves \"…\" no room to go round inside an M4
+thread: make the fit less tight."); when a pass would cut more than half the tool's width into
+the wall, from where the pass before left it, or the drilled wall for the first ("The first pass
+would cut 1.77 mm into the wall of the hole, more than half the width of \"…\", 1 mm. Drill the
+hole wider or take more passes."); when a pass's centre would be fed under 1 mm/min ("On its
+circle of 0.425 mm, \"…\" would be fed only 0.5 mm/min at its centre to keep its teeth at 2
+mm/min: choose a narrower thread mill, or give its row a faster feed."); and, where the tool
+gives a `neckDiameter` and the thread is longer than its teeth are tall (`teethRows` × the
+pitch), when the neck on the last pass would reach past the hole's wall ("The neck of \"…\" is
+2.6 mm wide: on the last pass it would rub the wall of the 3.3 mm hole above its teeth. Choose a
+thread mill with a slimmer neck."). A hole narrower than the thread's smallest bore is warned
+of, with what the first pass cuts ("The hole is 3 mm wide, under the 6.65 mm M8×1.25 wants at the
+least: the first pass cuts 0.88 mm into the wall."). The step's panel is given the same passes
+and feeds as the file is written with. In the simulation a thread mill is its cylinder, which
 leaves the hole at the thread's outer width; the thread itself is not drawn.
 
 The holes are looked for in the stock as the steps before leave it, and the step is built on
@@ -1138,20 +1154,26 @@ the stock is left out ("… so it is not threaded. It is left out."). Each hole 
 centre of area of its outline, as wide as the part has it (`feature.hole.diameter`), from where
 its material begins; two of one width on one centre are one hole. How far the thread goes in
 it: a hole right through the stock, past its bottom by the pitch and `throughCut`, as a thread
-right through; one through a part lifted off the stock's bottom, down to the part's bottom; one
-with a flat floor, and one ending in a point, whose floor is where its full width ends, to 0.2 mm
-short of that floor, the hole being needed down to the floor. A depth typed for a hole (`depths`)
+right through; one through a part lifted off the stock's bottom, one with a flat floor, and one
+ending in a point, whose floor is where its full width ends, to 0.2 mm short of the part's bottom
+or that floor, the hole being needed down to it; one whose floor is the stock's bottom, to 0.2 mm
+short of it, the hole being needed only as deep as the tool goes, which no drilling could make
+otherwise. A depth typed for a hole (`depths`)
 is where its full width ends, in place of the part's; at or past the stock's thickness the hole
 is threaded right through. A start typed (`starts`) is where it starts. `leave` is not used: the
 hole is the part's. The task's `depth`, `startDepth` and `hole` are kept and not used while it is
 tied; the thread, its hand, `passes`, `spring`, `looser`, `holesThere` and `toolId` are. A
+shape that gives no hole's width is refused ("Shape 47 is a hole whose width the part does not
+give, so it is not threaded."). A
 hole the thread mill does not go into, or that leaves nothing of the thread, is refused naming
 it ("Shape 43 is a hole 3 mm wide, and \"M4×0.7 Thread Mill 12 reach\" is 3.15 mm across its
 teeth: it does not go in."). Its holes are looked for in the stock as a drawn thread's are, each
 with its own width and depth. The thread bores the hole out past the part's wall to the thread's
 outer width: once the step has been made and cut, the check against the part takes that ring,
 from the hole's top down to where the part has the hole go, no lower than the step really cut
-and only where the part stands no higher than the hole's top, as no cut into the part, and the
+and only where the part stands no higher than the hole's top, as no cut into the part, where the
+stock before the step stood no more than 0.05 mm below the part's top (so a cut an earlier step
+made into the wall stays a cut into the part), and the
 file's notes say so once: "Shape 56 is threaded wider than the part has it, to the thread's
 outer width, 7 mm: the check against the part takes that as asked for." A thread that goes
 below the hole's floor, as by a depth typed deeper, still cuts into the part, and is said to.

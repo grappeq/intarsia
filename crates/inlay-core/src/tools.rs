@@ -429,7 +429,10 @@ pub struct Tool {
     /// Corner-rounding bit only: radius of the rounded edge it cuts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f64>,
-    /// V-bit only: included angle between the two cutting edges.
+    /// V-bit: included angle between the two cutting edges; drill: of its
+    /// point. Thread mill: the angle of its teeth, which a thread step holds
+    /// to 60 where it is more than 0. Kept on other kinds for the Makera
+    /// apps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_angle: Option<f64>,
     /// Length of the cutting edges along the tool axis. `None` when unknown.

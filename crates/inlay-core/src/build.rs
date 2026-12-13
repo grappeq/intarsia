@@ -32,7 +32,7 @@ use crate::post::carvera;
 use crate::progress::{self, Stage};
 use crate::project::{
     DrillDepth, FacingStop, FeatureKind, Hand, InsertStyle, Machine, OriginX, OriginY, OriginZ, PassDirection,
-    Pattern, Project, Setup, Side, Step, Task, TabsBy, ThreadLimits, VcarveTuning,
+    Pattern, Project, Setup, Side, Step, Task, TabsBy, VcarveTuning,
 };
 use crate::sim::{self, HeightMap, ToolProfile};
 use crate::toolpath::{
@@ -10229,14 +10229,6 @@ fn hole_in_stock(map: &HeightMap, at: Point, radius: f64, start: f64, needed: f6
     HoleInStock::Shallow { depth: shallowest }
 }
 
-/// Passes in the radius of a thread whose step and row give none.
-const THREAD_PASSES: u32 = 2;
-
-/// The smallest circle a thread mill's centre is run on, mm: an arc of a
-/// lead in, half as wide, still reads back from a file written to the
-/// thousandth of a mm.
-const SMALLEST_THREAD_CIRCLE: f64 = 0.02;
-
 /// A thread too fine for wood, below this pitch, is warned of, mm.
 const FINE_IN_WOOD: f64 = 1.5;
 
@@ -10422,10 +10414,11 @@ fn thread(ctx: &mut Context, regions: &[Region], how: Threading, tool_id: Option
 /// A thread step tied to the model: a thread in each round hole of a part
 /// it holds, as wide as the part has the hole, from where its material
 /// begins. A hole right through the stock is threaded right through, past
-/// the stock's bottom by the pitch; one through a part lifted off the
-/// stock's bottom down to the part's bottom. A hole with a flat floor, and
-/// one ending in a point, whose floor is where its full width ends, is
-/// threaded to 0.2 mm short of that floor. A depth typed for a hole is where
+/// the stock's bottom by the pitch. One through a part lifted off the
+/// stock's bottom, one with a flat floor, and one ending in a point, whose
+/// floor is where its full width ends, is threaded to 0.2 mm short of the
+/// part's bottom or that floor, and needed down to it; one whose floor is
+/// the stock's bottom is needed only as deep as the tool goes. A depth typed for a hole is where
 /// its full width ends in place of the part's; typed at or past the stock's
 /// thickness the hole is right through. What is left above the floors
 /// (`leave`) is not taken: the hole is the part's.
@@ -10438,10 +10431,13 @@ fn thread_tied(ctx: &mut Context, shapes: &[TiedShape], how: Threading, tool_id:
     let upwards = |v: f64| (v * 1000.0 - 1e-6).ceil() / 1000.0;
     let mut holes: Vec<ThreadHole> = Vec::new();
     for s in shapes {
+        let n = s.shape;
         let Some(hole) = s.feature.hole else {
+            ctx.errors.push(format!(
+                "Shape {n} is a hole whose width the part does not give, so it is not threaded."
+            ));
             continue;
         };
-        let n = s.shape;
         let start = s.cut.start;
         let full = s.cut.depth.unwrap_or(thickness);
         let (bottom, through, needed) = match hole.end {
@@ -10450,12 +10446,15 @@ fn thread_tied(ctx: &mut Context, shapes: &[TiedShape], how: Threading, tool_id:
             _ if s.cut.through && (hole.end == HoleEnd::Through || s.cut.depth.is_some()) => {
                 (upwards(thickness + setup.through_cut + pitch), true, thickness)
             }
-            // Through a part lifted off the stock's bottom: down to the
-            // part's bottom, which a drilling tied to the part takes the
-            // hole's full width to.
-            HoleEnd::Through => (full, false, full),
-            // To short of the floor, which may be the stock's bottom.
-            HoleEnd::Flat | HoleEnd::Point => (full - SHORT_OF_THE_FLOOR, false, full),
+            // A floor on the stock's bottom: no drilling makes that hole,
+            // so it is needed as deep as the tool goes, short of the floor.
+            HoleEnd::Flat | HoleEnd::Point if full >= thickness - 1e-6 => {
+                (full - SHORT_OF_THE_FLOOR, false, full - SHORT_OF_THE_FLOOR)
+            }
+            // Short of the floor, as in any blind hole; through a part
+            // lifted off the stock's bottom, short of the part's bottom, on
+            // which a drilling's point may leave less than the full width.
+            HoleEnd::Through | HoleEnd::Flat | HoleEnd::Point => (full - SHORT_OF_THE_FLOOR, false, full),
         };
         if bottom <= start + 1e-9 {
             ctx.errors.push(format!(
@@ -10489,6 +10488,13 @@ fn thread_tied(ctx: &mut Context, shapes: &[TiedShape], how: Threading, tool_id:
         }
     }
     if !ctx.errors.is_empty() {
+        return None;
+    }
+    // Every shape left out: what was said of them is why.
+    if holes.is_empty() {
+        let why = std::mem::take(&mut ctx.warnings);
+        ctx.errors.push("No hole is left to thread.".to_string());
+        ctx.errors.extend(why);
         return None;
     }
     // Nearest first, from the origin.
@@ -10542,6 +10548,8 @@ fn thread_cut(
     } = how;
     let thickness = ctx.project.base.thickness;
     let name = thread.name();
+    // As in "an M4 thread".
+    let short = thread.short_name();
     let pitch = thread.pitch;
     let cents = |v: f64| num((v * 100.0).round() / 100.0);
     // Checked below, against the tool's reach.
@@ -10555,22 +10563,23 @@ fn thread_cut(
             tool.name
         ));
     }
-    if let Some(angle) = tool.tip_angle.filter(|a| (a - 60.0).abs() > 0.5) {
+    // An angle not given, or given as 0, is taken as the profile's.
+    if let Some(angle) = tool.tip_angle.filter(|a| *a > 0.0 && (a - 60.0).abs() > 0.5) {
         ctx.errors.push(format!(
             "The teeth of \"{}\" are {}°, and a thread here has a 60° profile.",
             tool.name,
             num(angle)
         ));
     }
-    let circle = match threads::circle(
-        thread,
-        looser,
-        Cutter {
-            diameter: d,
-            tip_flat: tool.tip_flat,
-        },
-    ) {
-        Ok(circle) if circle.radius >= SMALLEST_THREAD_CIRCLE => Some(circle),
+    let cutter = Cutter {
+        diameter: d,
+        tip_flat: tool.tip_flat,
+    };
+    // Whether the circle is there with the fit as the thread has it: where
+    // it is and "Looser by" takes it away, that is what is said.
+    let fits_as_drawn = threads::circle(thread, 0.0, cutter).is_ok_and(|c| c.radius >= threads::SMALLEST_CIRCLE);
+    let circle = match threads::circle(thread, looser, cutter) {
+        Ok(circle) if circle.radius >= threads::SMALLEST_CIRCLE => Some(circle),
         Err(CircleError::ToothTooFlat { tip_flat, finest, .. }) => {
             ctx.errors.push(format!(
                 "The flat on the teeth of \"{}\" is {} mm, too wide for a pitch of {} mm: the finest it cuts is {} mm.",
@@ -10581,12 +10590,21 @@ fn thread_cut(
             ));
             None
         }
+        Ok(_) | Err(CircleError::CutterTooWide { .. }) if fits_as_drawn && looser < 0.0 => {
+            ctx.errors.push(format!(
+                "Looser by {} mm leaves \"{}\" no room to go round inside {} {short} thread: make the fit less tight.",
+                num(looser),
+                tool.name,
+                article(&short)
+            ));
+            None
+        }
         Ok(_) | Err(CircleError::CutterTooWide { .. }) => {
             ctx.errors.push(format!(
-                "\"{}\" is {} mm across its teeth, too wide to go round inside {} {name} thread.",
+                "\"{}\" is {} mm across its teeth, too wide to go round inside {} {short} thread.",
                 tool.name,
                 num(d),
-                article(&name)
+                article(&short)
             ));
             None
         }
@@ -10598,7 +10616,11 @@ fn thread_cut(
     };
     for (hole, shapes) in &widths {
         let hole = *hole;
-        if hole <= d + 1e-9 {
+        let fit = circle.map_or(
+            if hole <= d + 1e-9 { threads::HoleFit::TooNarrow } else { threads::HoleFit::Fits },
+            |c| threads::hole_fit(thread, hole, d, c.radius),
+        );
+        if fit == threads::HoleFit::TooNarrow {
             ctx.errors.push(if shapes.is_empty() {
                 format!(
                     "\"{}\" is {} mm across its teeth, and the hole is {} mm: it does not go in.{}",
@@ -10620,15 +10642,15 @@ fn thread_cut(
                     num(d)
                 )
             });
-        } else if circle.is_some_and(|c| hole >= thread.diameter || hole / 2.0 >= c.radius + d / 2.0 - 1e-9) {
+        } else if fit == threads::HoleFit::NothingLeft {
             ctx.errors.push(if shapes.is_empty() {
-                format!("The hole is {} mm wide: nothing is left for {} {name} thread.", num(hole), article(&name))
+                format!("The hole is {} mm wide: nothing is left for {} {short} thread.", num(hole), article(&short))
             } else {
                 format!(
-                    "{} a hole {} mm wide: nothing is left for {} {name} thread.",
+                    "{} a hole {} mm wide: nothing is left for {} {short} thread.",
                     capital(&shapes_named(shapes, "is", "are")),
                     cents(hole),
-                    article(&name)
+                    article(&short)
                 )
             });
         }
@@ -10667,10 +10689,99 @@ fn thread_cut(
     let Some(circle) = circle else {
         return None;
     };
+    // The row's feed is the centre's for the thread the tool is sold for;
+    // its teeth are kept at what that means in every pass.
+    let teeth = threads::teeth_feed(cutting.feed, threads::sold_for(tool.thread_diameter, d, thread), d);
+    let count = threads::pass_count(passes.or(cutting.passes));
+    let passes_of = |hole: f64| threads::passes(hole, d, circle.radius, Some(count), spring, teeth);
+    // Of each width of hole that takes the tool: no pass cuts more than
+    // half the tool's width into the wall, and none is fed slower than a
+    // feed to cut with.
+    let ordinal = |i: usize| match i {
+        0 => "first".to_string(),
+        1 => "second".to_string(),
+        2 => "third".to_string(),
+        i => format!("{}th", i + 1),
+    };
+    if ctx.errors.is_empty() {
+        for (hole, shapes) in &widths {
+            let all = passes_of(*hole);
+            let whose = if shapes.is_empty() {
+                String::new()
+            } else {
+                format!(" in {}", crate::heights::list_of_shapes(shapes))
+            };
+            let deepest = all
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.cut.total_cmp(&b.1.cut))
+                .filter(|(_, p)| p.cut > d / 2.0 + 1e-9);
+            if let Some((i, deepest)) = deepest {
+                ctx.errors.push(format!(
+                    "The {} pass{whose} would cut {} mm into the wall of the hole, more than half the width of \"{}\", {} mm. Drill the hole wider or take more passes.",
+                    ordinal(i),
+                    cents(deepest.cut),
+                    tool.name,
+                    num(d / 2.0)
+                ));
+            }
+            if let Some(slowest) = all.iter().find(|p| p.feed < threads::LEAST_FEED) {
+                ctx.errors.push(format!(
+                    "On its circle of {} mm{whose}, \"{}\" would be fed only {} mm/min at its centre to keep its teeth at {} mm/min: choose a narrower thread mill, or give its row a faster feed.",
+                    num(slowest.radius),
+                    tool.name,
+                    num(slowest.feed),
+                    num(teeth.round())
+                ));
+            }
+        }
+        // Above its teeth a thread mill is as wide as its neck: where the
+        // thread is longer than the teeth are tall, the neck goes down the
+        // threaded hole, and on the last pass it may reach its crests.
+        let teeth_tall = tool.teeth_rows.unwrap_or(1) as f64 * pitch;
+        if let Some(neck) = tool.neck_diameter {
+            let rubbed = holes
+                .iter()
+                .filter(|h| h.bottom - h.start > teeth_tall + 1e-9 && circle.radius + neck / 2.0 > h.hole / 2.0 + 1e-9)
+                .min_by(|a, b| a.hole.total_cmp(&b.hole));
+            if let Some(h) = rubbed {
+                ctx.errors.push(format!(
+                    "The neck of \"{}\" is {} mm wide: on the last pass it would rub the wall of the {} mm hole above its teeth{}. Choose a thread mill with a slimmer neck.",
+                    tool.name,
+                    num(neck),
+                    cents(h.hole),
+                    if h.shapes.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", crate::heights::list_of_shapes(&h.shapes))
+                    }
+                ));
+            }
+        }
+    }
     if !ctx.errors.is_empty() || holes.is_empty() {
         return None;
     }
     ctx.warnings.extend(said);
+    // A hole narrower than the thread's smallest bore: the first pass takes
+    // the more.
+    for (hole, shapes) in &widths {
+        if *hole >= thread.minor() - 1e-9 {
+            continue;
+        }
+        let first = passes_of(*hole).first().map_or(0.0, |p| p.cut);
+        ctx.warnings.push(format!(
+            "{}, under the {} mm {} wants at the least: the first pass cuts {} mm into the wall.",
+            if shapes.is_empty() {
+                format!("The hole is {} mm wide", num(*hole))
+            } else {
+                format!("{} a hole {} mm wide", capital(&shapes_named(shapes, "is", "are")), cents(*hole))
+            },
+            cents(thread.minor()),
+            name,
+            cents(first)
+        ));
+    }
     for (hole, shapes) in &widths {
         let Some(largest) = thread.largest_bore().filter(|largest| *hole > largest + 1e-9) else {
             continue;
@@ -10822,28 +10933,6 @@ fn thread_cut(
         ));
     }
 
-    // The passes of each width, the last as the circle has it.
-    let count = passes
-        .or(cutting.passes)
-        .unwrap_or(THREAD_PASSES)
-        .clamp(ThreadLimits::PASSES[0], ThreadLimits::PASSES[1]);
-    let radii_of = |hole: f64| {
-        let mut radii: Vec<f64> = threads::pass_radii(hole, d, circle.radius, count)
-            .into_iter()
-            .map(|r| r.max(SMALLEST_THREAD_CIRCLE).min(circle.radius))
-            .collect();
-        if spring {
-            radii.push(circle.radius);
-        }
-        radii
-    };
-    // The row's feed is the centre's for the thread the tool is sold for;
-    // its teeth are kept at what that means in every pass.
-    let sold = tool
-        .thread_diameter
-        .filter(|sold| *sold > d + 1e-9)
-        .unwrap_or(thread.diameter);
-    let teeth = threads::teeth_feed(cutting.feed, sold, d);
 
     let number = ctx.project.machine.first_tool;
     let mut path = ctx.path();
@@ -10853,10 +10942,10 @@ fn thread_cut(
         let at = h.at;
         let above = -h.start + path.clearance();
         let turns = half_turns(-h.bottom, -h.start, pitch);
-        for (pass, radius) in radii_of(h.hole).iter().enumerate() {
+        for (pass, one) in passes_of(h.hole).iter().enumerate() {
             let helix = Helix {
                 at,
-                radius: *radius,
+                radius: one.radius,
                 pitch,
                 bottom: -h.bottom,
                 half_turns: turns,
@@ -10887,7 +10976,7 @@ fn thread_cut(
                     path.feed_to(begin, cutting.plunge);
                 }
             }
-            helix.cut(&mut path, threads::centre_feed(teeth, *radius, d));
+            helix.cut(&mut path, one.feed);
             // Up the middle after a left-hand pass, which ends at the bottom.
             if hand == Hand::Left {
                 path.rapid_z(above);
@@ -31451,7 +31540,7 @@ pub(crate) mod tests {
                 *hole = Some(4.1);
             }
         });
-        assert_eq!(said, "The hole is 4.1 mm wide: nothing is left for an M4×0.7 thread.");
+        assert_eq!(said, "The hole is 4.1 mm wide: nothing is left for an M4 thread.");
         // Deeper than the tool reaches, its shoulder first.
         let mut deep = p();
         deep.base.thickness = 20.0;
@@ -31480,7 +31569,7 @@ pub(crate) mod tests {
         assert!(said.contains("are 55°, and a thread here has a 60° profile"), "{said}");
         // A cutter as wide as the thread.
         let said = change_tool(&|tool| tool.diameter = 4.0);
-        assert!(said.contains("too wide to go round inside an M4×0.7 thread"), "{said}");
+        assert!(said.contains("too wide to go round inside an M4 thread"), "{said}");
         // No tool, and no row for the material.
         let said = change_task(&|t| {
             if let Task::Thread { tool_id, .. } = t {
@@ -32132,5 +32221,401 @@ pub(crate) mod tests {
         let errors = &went(&timeline, "t").errors;
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors.iter().all(|e| e.starts_with("There is no hole")), "{errors:?}");
+    }
+
+    // Mends after the review of the thread's core half.
+
+    /// The thread project with its thread mill changed.
+    fn with_mill(p: Project, change: impl FnOnce(&mut Tool)) -> Project {
+        let mut p = p;
+        change(p.tools.iter_mut().find(|t| t.id == "t-m4").unwrap());
+        p
+    }
+
+    /// The thread project as an M8×1.25 thread in a hole `hole` wide, with
+    /// a thread mill 2 mm across its teeth, in `passes` passes.
+    fn m8_with_a_small_mill(hole: f64, passes: u32) -> Project {
+        let p = with_thread(thread_project(Some(5.0), Hand::Right), |t| {
+            if let Task::Thread { diameter, pitch, hole: h, passes: n, .. } = t {
+                (*diameter, *pitch, *h, *n) = (8.0, 1.25, Some(hole), Some(passes));
+            }
+        });
+        with_mill(p, |m| {
+            m.diameter = 2.0;
+            m.thread_diameter = None;
+            m.shank_diameter = 3.175;
+        })
+    }
+
+    /// A hole much narrower than the thread's bore: a pass that would cut
+    /// more than half the tool's width into the wall is refused, saying to
+    /// drill wider or take more passes; one narrower than the smallest bore
+    /// whose passes the tool can take is warned of, with what the first
+    /// pass cuts. If this fails, a 2 mm cutter is sent 1.8 mm into the wall
+    /// of a 3 mm hole for an M8 thread with nothing said.
+    #[test]
+    fn a_hole_much_narrower_than_the_threads_bore_is_refused_or_warned_of() {
+        assert_eq!(
+            thread_refused(&m8_with_a_small_mill(3.0, 2)),
+            "The first pass would cut 1.77 mm into the wall of the hole, more than half the width of \"M4×0.7 Thread Mill 12 reach\", 1 mm. Drill the hole wider or take more passes."
+        );
+        // In enough passes it is cut, and the narrow hole is said.
+        let built = thread_built(&m8_with_a_small_mill(3.0, 8));
+        assert!(
+            built.warnings.contains(&"The hole is 3 mm wide, under the 6.65 mm M8×1.25 wants at the least: the first pass cuts 0.88 mm into the wall.".to_string()),
+            "{:?}",
+            built.warnings
+        );
+        // The usual drill: nothing said of it.
+        let built = thread_built(&m8_with_a_small_mill(6.8, 2));
+        assert!(!built.warnings.iter().any(|w| w.contains("wants at the least")), "{:?}", built.warnings);
+    }
+
+    /// A tip angle given as 0 is none given: the tool is taken as of the
+    /// profile's 60. Any other angle is refused. A flat of 0 on the teeth
+    /// is a sharp tooth, run out by its whole reach.
+    #[test]
+    fn a_tip_angle_of_0_is_none_and_a_tip_flat_of_0_is_a_sharp_tooth() {
+        let p = tick(thread_project(Some(5.0), Hand::Right));
+        thread_built(&with_mill(p.clone(), |m| m.tip_angle = Some(0.0)));
+        thread_built(&with_mill(p.clone(), |m| m.tip_angle = None));
+        assert_eq!(
+            thread_refused(&with_mill(p.clone(), |m| m.tip_angle = Some(55.0))),
+            "The teeth of \"M4×0.7 Thread Mill 12 reach\" are 55°, and a thread here has a 60° profile."
+        );
+        let sharp = thread_built(&with_mill(p.clone(), |m| m.tip_flat = Some(0.0)));
+        let blunt = thread_built(&p);
+        let last = |b: &Built| helices(b).last().unwrap().0;
+        // Out by 0.866 × P / 8 less what was taken back for the size.
+        assert!(last(&sharp) > last(&blunt) + 0.01, "{} {}", last(&sharp), last(&blunt));
+        assert!(sharp.notes.iter().any(|n| n.starts_with("Taken back for the cutter's size: 0.")), "{:?}", sharp.notes);
+    }
+
+    /// "an M4 thread", as the plan says it; and where "Looser by" is what
+    /// leaves the tool no circle, that is what is said.
+    #[test]
+    fn a_thread_is_said_as_the_plan_says_it_and_a_fit_too_tight_is_said_so() {
+        let p = with_thread(tick(thread_project(Some(5.0), Hand::Right)), |t| {
+            if let Task::Thread { hole, .. } = t {
+                *hole = Some(4.0);
+            }
+        });
+        assert_eq!(thread_refused(&p), "The hole is 4 mm wide: nothing is left for an M4 thread.");
+        // A tool of 3.9 mm runs on a circle of 0.05 mm, and 0.2 tighter on
+        // none.
+        let tight = with_mill(
+            with_thread(tick(thread_project(Some(5.0), Hand::Right)), |t| {
+                if let Task::Thread { hole, looser, .. } = t {
+                    (*hole, *looser) = (Some(3.95), -0.2);
+                }
+            }),
+            |m| m.diameter = 3.9,
+        );
+        assert_eq!(
+            thread_refused(&tight),
+            "Looser by -0.2 mm leaves \"M4×0.7 Thread Mill 12 reach\" no room to go round inside an M4 thread: make the fit less tight."
+        );
+        let as_drawn = with_thread(tight, |t| {
+            if let Task::Thread { looser, .. } = t {
+                *looser = 0.0;
+            }
+        });
+        assert!(build(&as_drawn, "j", Part::Pocket).is_ok());
+        // A fine thread keeps its pitch in its name.
+        let fine = with_mill(
+            with_thread(tick(thread_project(Some(5.0), Hand::Right)), |t| {
+                if let Task::Thread { diameter, pitch, hole, .. } = t {
+                    (*diameter, *pitch, *hole) = (8.0, 1.0, Some(8.0));
+                }
+            }),
+            |m| m.diameter = 6.0,
+        );
+        assert_eq!(thread_refused(&fine), "The hole is 8 mm wide: nothing is left for an M8×1 thread.");
+    }
+
+    /// A neck given that would rub the threaded wall on the last pass is
+    /// refused; one that clears it, and none given, are not.
+    #[test]
+    fn a_neck_that_would_rub_the_wall_is_refused() {
+        let p = tick(thread_project(Some(5.0), Hand::Right));
+        thread_built(&with_mill(p.clone(), |m| m.neck_diameter = Some(2.4)));
+        thread_built(&with_mill(p.clone(), |m| m.neck_diameter = None));
+        assert_eq!(
+            thread_refused(&with_mill(p.clone(), |m| m.neck_diameter = Some(2.6))),
+            "The neck of \"M4×0.7 Thread Mill 12 reach\" is 2.6 mm wide: on the last pass it would rub the wall of the 3.3 mm hole above its teeth. Choose a thread mill with a slimmer neck."
+        );
+        // A thread no longer than the teeth are tall keeps the neck out.
+        let short = with_thread(p, |t| {
+            if let Task::Thread { depth, .. } = t {
+                *depth = Some(0.6);
+            }
+        });
+        thread_built(&with_mill(short, |m| m.neck_diameter = Some(2.6)));
+    }
+
+    /// A pass whose centre would be fed under 1 mm/min is refused, never
+    /// written as F0.
+    #[test]
+    fn a_feed_too_slow_to_write_is_refused() {
+        let p = with_mill(tick(thread_project(Some(5.0), Hand::Right)), |m| m.cutting[0].feed = 0.5);
+        assert_eq!(
+            thread_refused(&p),
+            "On its circle of 0.425 mm, \"M4×0.7 Thread Mill 12 reach\" would be fed only 0.5 mm/min at its centre to keep its teeth at 2 mm/min: choose a narrower thread mill, or give its row a faster feed."
+        );
+    }
+
+    /// A left-hand thread starting below the surface, in two passes and the
+    /// last again: each pass goes down from the top of its helix to the
+    /// bottom, out of the hole up the middle after it, and the passes widen.
+    #[test]
+    fn a_left_hand_thread_from_below_the_surface_in_passes() {
+        let p = with_thread(tick(thread_project(Some(3.0), Hand::Left)), |t| {
+            if let Task::Thread { start_depth, passes, spring, .. } = t {
+                (*start_depth, *passes, *spring) = (2.0, Some(2), true);
+            }
+        });
+        let built = thread_built(&p);
+        let radii: Vec<f64> = helices(&built).iter().map(|h| h.0).collect();
+        assert_eq!(radii.len(), 3, "{radii:?}");
+        assert!(radii[0] < radii[1] && (radii[1] - radii[2]).abs() < 1e-9, "{radii:?}");
+        let clearance = p.steps[0].setup.as_ref().unwrap_or(&p.setup).plunge_clearance;
+        let mut arcs_since = 0;
+        let mut lowest = f64::MAX;
+        let mut highest = f64::MIN;
+        for m in &built.program.moves {
+            match m {
+                Move::Arc { to, .. } => {
+                    arcs_since += 1;
+                    lowest = lowest.min(to[2]);
+                    highest = highest.max(to[2]);
+                }
+                Move::Rapid { to } if arcs_since > 0 => {
+                    // Up the middle, to above where the holes start.
+                    assert!((to[2] - (-2.0 + clearance)).abs() < 1e-6 || to[2] >= -2.0 + clearance, "{to:?}");
+                    arcs_since = 0;
+                }
+                _ => {}
+            }
+        }
+        assert!((lowest + 5.0).abs() < 1e-6, "{lowest}");
+        assert!(highest <= -2.0 + 0.7 && highest >= -2.0 - 1e-6, "{highest}");
+    }
+
+    /// Two drawn holes: the nearer to the origin first, the tool out of the
+    /// first before it goes to the second, and never sideways at full speed
+    /// below the surface.
+    #[test]
+    fn two_drawn_holes_are_threaded_one_after_the_other_out_of_the_material() {
+        let mut p = tick(thread_project(Some(5.0), Hand::Right));
+        p.design.as_mut().unwrap().regions.push(drawn_circle(11, [8.0, 6.0], 3.3));
+        p.steps[0].region_ids = vec![10, 11];
+        let built = thread_built(&p);
+        let mut at = [0.0, 0.0, crate::gcode::TOOL_CHANGE_Z];
+        let mut order: Vec<[f64; 2]> = Vec::new();
+        for m in &built.program.moves {
+            match m {
+                Move::RapidXy { to } => at = [to[0], to[1], at[2]],
+                Move::Rapid { to } => {
+                    let sideways = (to[0] - at[0]).hypot(to[1] - at[1]) > 1e-9;
+                    assert!(!sideways || (at[2] > 0.0 && to[2] > 0.0), "a rapid sideways in the material, {at:?} to {to:?}");
+                    at = *to;
+                }
+                Move::Feed { to, .. } => at = *to,
+                Move::Arc { to, center, .. } => {
+                    if order.last().is_none_or(|c| distance(*c, *center) > 1.0) {
+                        order.push(*center);
+                    }
+                    at = *to;
+                }
+                _ => {}
+            }
+        }
+        // Each centre a lead in's half circle away from the hole's: the
+        // nearer hole's arcs first.
+        assert!(distance(order[0], [8.0, 6.0]) < 1.0, "{order:?}");
+        assert!(distance(*order.last().unwrap(), HOLE) < 1.0, "{order:?}");
+        assert!(order.iter().all(|c| distance(*c, [8.0, 6.0]) < 1.0 || distance(*c, HOLE) < 1.0));
+        let switches = order.windows(2).filter(|w| distance(w[0], w[1]) > 5.0).count();
+        assert_eq!(switches, 1, "{order:?}");
+    }
+
+    /// A hole at an odd place, a fine pitch and the work origin in the
+    /// stock's middle: the file passes the firmware's rules and reads back
+    /// with the thread round the hole where it was drawn.
+    #[test]
+    fn an_odd_hole_with_a_fine_pitch_reads_back_from_another_origin() {
+        let at = [12.3457, 7.8913];
+        let mut p = tick(with_thread(thread_project(Some(4.0), Hand::Right), |t| {
+            if let Task::Thread { diameter, pitch, .. } = t {
+                (*diameter, *pitch) = (2.5, 0.45);
+            }
+        }));
+        p.design.as_mut().unwrap().regions.retain(|r| r.id != 10);
+        p.design.as_mut().unwrap().regions.push(drawn_circle(10, at, 2.05));
+        p.base.origin = crate::project::WorkOrigin {
+            x: crate::project::OriginX::Middle,
+            y: crate::project::OriginY::Middle,
+            ..Default::default()
+        };
+        let p = with_mill(p, |m| {
+            m.diameter = 1.6;
+            m.thread_diameter = Some(2.5);
+            m.shank_diameter = 3.175;
+        });
+        let built = thread_built(&p);
+        assert_eq!(crate::post::carvera::lint(&built.gcode), Vec::<String>::new());
+        let (w, h) = p.design.as_ref().unwrap().placed_size();
+        let read = crate::gcode::interpret_at(&built.gcode, [w / 2.0, h / 2.0, 0.0]).unwrap();
+        let cut: Vec<&crate::gcode::Segment> = read.segments.iter().filter(|s| !s.rapid && s.to[2] < 0.0).collect();
+        assert!(!cut.is_empty());
+        let far = cut.iter().map(|s| distance([s.to[0], s.to[1]], at)).fold(0.0, f64::max);
+        let last = helices_round(&built, at).last().unwrap().0;
+        assert!((far - last).abs() < 2e-3, "{far} {last}");
+        let lowest = cut.iter().map(|s| s.to[2]).fold(f64::MAX, f64::min);
+        assert!((lowest + 4.0).abs() < 1e-3, "{lowest}");
+    }
+
+    /// The passes round a hole at `at`, as [`helices`] gives them round the
+    /// usual one.
+    fn helices_round(built: &Built, at: [f64; 2]) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        let mut in_helix = false;
+        for m in &built.program.moves {
+            match m {
+                Move::Arc { to, center, feed, .. } if distance(*center, at) < 1e-6 => {
+                    if !in_helix {
+                        out.push((distance(*center, [to[0], to[1]]), *feed));
+                    }
+                    in_helix = true;
+                }
+                _ => in_helix = false,
+            }
+        }
+        out
+    }
+
+    /// A hole at the stock's edge is judged over the cells of the disc that
+    /// are in the stock; one off the stock altogether has nothing to cut.
+    #[test]
+    fn a_hole_at_the_stocks_edge_or_off_it_is_judged_on_the_stock_there() {
+        let edge = [0.5, 15.0];
+        assert_eq!(hole_in_stock(&stock_with_holes(&[edge], 3.3, 5.2), edge, 1.575, 0.0, 5.2), HoleInStock::Ready);
+        assert_eq!(
+            hole_in_stock(&stock_with_holes(&[], 3.3, 5.2), edge, 1.575, 0.0, 5.2),
+            HoleInStock::Missing { top: 0.0 }
+        );
+        assert_eq!(
+            hole_in_stock(&stock_with_holes(&[edge], 3.3, 4.0), edge, 1.575, 0.0, 5.2),
+            HoleInStock::Shallow { depth: 4.0 }
+        );
+        // At the far corner, half off both ways.
+        let corner = [59.9, 39.9];
+        assert_eq!(hole_in_stock(&stock_with_holes(&[corner], 3.3, 5.2), corner, 1.575, 0.0, 5.2), HoleInStock::Ready);
+        assert_eq!(hole_in_stock(&stock_with_holes(&[], 3.3, 5.2), [-10.0, -10.0], 1.575, 0.0, 5.2), HoleInStock::Ready);
+        assert_eq!(hole_in_stock(&stock_with_holes(&[], 3.3, 5.2), [80.0, 15.0], 1.575, 0.0, 5.2), HoleInStock::Ready);
+    }
+
+    /// The list taken through again and again on one cache: an earlier
+    /// drilling made shallower makes the thread's refusal come, made deep
+    /// enough again takes it away, and the tick "The holes are already
+    /// there" does as well. If this fails, a thread keeps a refusal, or a
+    /// file, from a list that has changed since.
+    #[test]
+    fn a_thread_hears_of_an_earlier_drilling_changed_on_a_kept_cache() {
+        let mut p = listed_thread(vec![(drilling_at_the_hole(), Some(m4_drill()))], false);
+        let mut cache = crate::timeline::Cache::default();
+        let errors = |p: &Project, cache: &mut crate::timeline::Cache| {
+            let t = crate::timeline::timeline_with(p, cache, None).unwrap();
+            went(&t, "j").errors.clone()
+        };
+        assert_eq!(errors(&p, &mut cache), Vec::<String>::new());
+        let depth = |p: &mut Project, d: f64| {
+            if let Task::Drill { depth, .. } = &mut p.steps[0].task {
+                *depth = Some(d);
+            }
+        };
+        depth(&mut p, 3.0);
+        assert_eq!(errors(&p, &mut cache), ["The hole at X 20, Y 15 is 3 mm deep, and the thread needs 5.2 mm."]);
+        if let Task::Thread { holes_there, .. } = &mut p.steps[1].task {
+            *holes_there = true;
+        }
+        assert_eq!(errors(&p, &mut cache), Vec::<String>::new());
+        if let Task::Thread { holes_there, .. } = &mut p.steps[1].task {
+            *holes_there = false;
+        }
+        assert_eq!(errors(&p, &mut cache), ["The hole at X 20, Y 15 is 3 mm deep, and the thread needs 5.2 mm."]);
+        depth(&mut p, 5.2);
+        assert_eq!(errors(&p, &mut cache), Vec::<String>::new());
+    }
+
+    /// Tied, a hole whose floor is the stock's bottom is needed only as
+    /// deep as the tool goes, which a hole can be drilled to; a hole
+    /// through a part lifted off the stock's bottom is threaded to 0.2 mm
+    /// short of the part's bottom, and needed down to it.
+    #[test]
+    fn a_tied_hole_on_the_stocks_bottom_or_through_a_lifted_part_is_threaded_short_of_it() {
+        let mut p = with_thread_holes(vec![]);
+        flat_hole(&mut p, 45, [30.0, 20.0], 3.3, 6.0, 0.0);
+        another_shape(&mut p, 20, 46, circle_ring([60.0, 22.5], 3.3), |f| {
+            f.kind = crate::project::FeatureKind::Area;
+            f.top = Some(7.5);
+            f.floor = 1.5;
+            f.hole = Some(crate::project::HoleShape {
+                diameter: 3.3,
+                end: crate::project::HoleEnd::Through,
+                angle: None,
+                tip: None,
+            });
+        });
+        p.steps = vec![tied_thread("t", vec![45, 46], false)];
+        p.validate().unwrap();
+        let built = build(&p, "t", Part::Pocket).unwrap_or_else(|e| panic!("{e:?}"));
+        let lowest = |at: [f64; 2]| -cut_over(&built, at, 0.01).0;
+        assert!((lowest([30.0, 20.0]) - 7.8).abs() < 1e-6, "{}", lowest([30.0, 20.0]));
+        assert!((lowest([60.0, 22.5]) - 6.3).abs() < 1e-6, "{}", lowest([60.0, 22.5]));
+        assert!(!built.before.iter().any(|b| b.starts_with("Put a spoilboard")), "{:?}", built.before);
+        let (width, height) = p.design.as_ref().unwrap().placed_size();
+        let map = HeightMap::new(width, height, 0.1);
+        assert_eq!(
+            build_given(&p, "t", Part::Pocket, None, Some(&map), &Parts::none()).unwrap_err(),
+            [
+                "There is no hole at X 30, Y 20: the stock stands 7.8 mm high where the tool goes down. Drill it first, 3.3 mm wide and 7.8 mm deep.",
+                "There is no hole at X 60, Y 22.5: the stock stands 6.3 mm high where the tool goes down. Drill it first, 3.3 mm wide and 6.5 mm deep.",
+            ]
+        );
+    }
+
+    /// A tied shape that gives no hole's width is refused, saying so; and
+    /// where every shape is left out, the refusal says that and why. If this
+    /// fails, a tied thread is refused with nothing said.
+    #[test]
+    fn a_tied_thread_with_nothing_to_thread_says_why() {
+        let mut p = with_thread_holes(vec![]);
+        another_shape(&mut p, 11, 47, circle_ring([30.0, 20.0], 3.3), |f| {
+            f.kind = crate::project::FeatureKind::Hole;
+            f.top = Some(6.0);
+            f.floor = 2.0;
+        });
+        // Refused as the project is read; built as it stands.
+        p.steps = vec![tied_thread("t", vec![47], true)];
+        assert_eq!(
+            build(&p, "t", Part::Pocket).unwrap_err(),
+            ["Shape 47 is a hole whose width the part does not give, so it is not threaded."]
+        );
+        // Its one hole typed to start below where it ends, and one whose
+        // centre is off the stock: each said.
+        let mut none = with_thread_holes(vec![tied_thread("t", vec![40], true)]);
+        none.steps[0].from_model.as_mut().unwrap().starts.insert(40, 7.5);
+        assert_eq!(
+            build(&none, "t", Part::Pocket).unwrap_err(),
+            ["Shape 40 has nothing to cut: the start typed, 7.5 mm, is not above where its cut ends, 7 mm."]
+        );
+        let mut off = with_thread_holes(vec![]);
+        flat_hole(&mut off, 48, [-4.0, 10.0], 3.3, 6.0, 2.0);
+        off.steps = vec![tied_thread("t", vec![48], true)];
+        assert_eq!(
+            build(&off, "t", Part::Pocket).unwrap_err(),
+            ["The centre of shape 48 lies outside the stock, so it is not threaded."]
+        );
     }
 }

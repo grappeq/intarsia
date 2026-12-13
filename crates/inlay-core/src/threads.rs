@@ -287,6 +287,18 @@ impl Thread {
         self.line().map_or_else(|| self.typed_drill(), |l| l.drill)
     }
 
+    /// What it is called for short, as in "an M4 thread": an ISO metric
+    /// coarse thread by its diameter alone, "M4", which says its pitch;
+    /// any other as [`Thread::name`] has it.
+    pub fn short_name(&self) -> String {
+        match self.line() {
+            Some(line) if METRIC_COARSE.iter().any(|l| std::ptr::eq(l, line)) => {
+                line.name.split('×').next().unwrap_or(line.name).to_string()
+            }
+            _ => self.name(),
+        }
+    }
+
     /// What it is called: its line's name, else `M` with its diameter and
     /// pitch, as "M4.2×0.6".
     pub fn name(&self) -> String {
@@ -423,6 +435,105 @@ pub fn pass_radii(hole: f64, cutter: f64, last: f64, passes: u32) -> Vec<f64> {
                 last
             } else {
                 start + (last - start) * (i as f64 / n as f64).sqrt()
+            }
+        })
+        .collect()
+}
+
+/// The smallest circle a thread mill's centre is run on, mm: an arc of a
+/// lead in, half as wide, still reads back from a file written to the
+/// thousandth of a mm.
+pub const SMALLEST_CIRCLE: f64 = 0.02;
+
+/// Passes in the radius where neither the step nor the tool's row gives a
+/// number.
+pub const PASSES: u32 = 2;
+
+/// The fewest and the most passes in the radius.
+pub const PASSES_RANGE: [u32; 2] = [1, 10];
+
+/// The slowest a pass's centre is fed, mm/min: a file is written to the
+/// thousandth, and a feed slower than this is no feed to cut with.
+pub const LEAST_FEED: f64 = 1.0;
+
+/// How many passes in the radius `count` asks for: the step's or the row's,
+/// else [`PASSES`], held within [`PASSES_RANGE`].
+pub fn pass_count(count: Option<u32>) -> u32 {
+    count.unwrap_or(PASSES).clamp(PASSES_RANGE[0], PASSES_RANGE[1])
+}
+
+/// The major diameter a thread mill's row feed is for: the thread the tool
+/// was sold for, `sold`, where that is wider than the tool is across its
+/// teeth (`cutter`), else the thread being cut.
+pub fn sold_for(sold: Option<f64>, cutter: f64, thread: Thread) -> f64 {
+    sold.filter(|sold| *sold > cutter + 1e-9).unwrap_or(thread.diameter)
+}
+
+/// Whether a hole drilled `hole` wide takes a thread mill `cutter` wide
+/// across its teeth whose last pass runs on a circle of `circle` radius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleFit {
+    Fits,
+    /// The hole is no wider than the cutter: it does not go in.
+    TooNarrow,
+    /// The hole is as wide as the thread, or as the cutter reaches on the
+    /// last pass: nothing is left to cut.
+    NothingLeft,
+}
+
+/// See [`HoleFit`].
+pub fn hole_fit(thread: Thread, hole: f64, cutter: f64, circle: f64) -> HoleFit {
+    if hole <= cutter + 1e-9 {
+        HoleFit::TooNarrow
+    } else if hole >= thread.diameter || hole / 2.0 >= circle + cutter / 2.0 - 1e-9 {
+        HoleFit::NothingLeft
+    } else {
+        HoleFit::Fits
+    }
+}
+
+/// One pass round a hole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pass {
+    /// The radius the tool's centre runs on.
+    pub radius: f64,
+    /// The feed at the tool's centre that keeps the teeth at their feed.
+    pub feed: f64,
+    /// The last pass run again.
+    pub again: bool,
+    /// How far into the wall it cuts, in the radius: from where the pass
+    /// before left the wall, or the drilled hole's wall for the first.
+    pub cut: f64,
+}
+
+/// The passes round a hole drilled `hole` wide, of a thread mill `cutter`
+/// wide across its teeth whose last pass runs on a circle of `circle`
+/// radius: [`pass_count`] of `count` passes of equal area
+/// ([`pass_radii`]), none on a circle smaller than [`SMALLEST_CIRCLE`] or
+/// larger than the last, the last run again where `spring` says so, each
+/// fed to keep the teeth at `teeth` ([`centre_feed`]). What the step's
+/// builder writes and the step's panel shows.
+pub fn passes(hole: f64, cutter: f64, circle: f64, count: Option<u32>, spring: bool, teeth: f64) -> Vec<Pass> {
+    let mut radii: Vec<f64> = pass_radii(hole, cutter, circle, pass_count(count))
+        .into_iter()
+        .map(|r| r.max(SMALLEST_CIRCLE).min(circle))
+        .collect();
+    let first_again = radii.len();
+    if spring {
+        radii.push(circle);
+    }
+    let mut wall = hole / 2.0 - cutter / 2.0;
+    radii
+        .iter()
+        .enumerate()
+        .map(|(i, &radius)| {
+            let cut = (radius - wall).max(0.0);
+            wall = wall.max(radius);
+            Pass {
+                radius,
+                feed: centre_feed(teeth, radius, cutter),
+                again: i >= first_again,
+                cut,
             }
         })
         .collect()

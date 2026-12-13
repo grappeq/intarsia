@@ -158,7 +158,8 @@ What the fields that are there mean for the operation:
   where the shank begins. `threadDiameter`, `pitch` and
   `drillDiameter` are the thread the cutter was sold for: they fill in a new step and a
   single-form cutter is not held to them.
-- `tipAngle` is the profile's angle, 60. Any other is refused by the operation.
+- `tipAngle` is the profile's angle, 60. Any other more than 0 is refused by the operation;
+  none, or 0, is taken as 60.
 - `passes` on a cutting row is the step's default.
 
 What follows from them:
@@ -304,12 +305,17 @@ Refused, with no file:
 | Pitch too fine for the tooth | `The flat on the teeth of "…" is 0.1 mm, too wide for a pitch of 0.5 mm: the finest it cuts is 0.8 mm.` |
 | Multi-form cutter, other pitch | `"…" has 3 rows of teeth 0.7 mm apart: it cuts that pitch and no other.` |
 | Hole as wide as the thread | `The hole is 4.1 mm wide: nothing is left for an M4 thread.` |
+| A fit so tight the tool has no circle | `Looser by -0.2 mm leaves "…" no room to go round inside an M4 thread: make the fit less tight.` |
+| A pass cutting more than half the tool's width into the wall | `The first pass would cut 1.77 mm into the wall of the hole, more than half the width of "…", 1 mm. Drill the hole wider or take more passes.` |
+| A pass fed under 1 mm/min | `On its circle of 0.425 mm, "…" would be fed only 0.5 mm/min at its centre to keep its teeth at 2 mm/min: choose a narrower thread mill, or give its row a faster feed.` |
+| The neck, given, reaching the wall on the last pass (a thread longer than the teeth are tall) | `The neck of "…" is 2.6 mm wide: on the last pass it would rub the wall of the 3.3 mm hole above its teeth. Choose a thread mill with a slimmer neck.` |
 
 Warned of, with a file:
 
 | Case | As it would read |
 |---|---|
 | Hole wider than the standard's largest bore | `The hole is 3.6 mm wide, and M4×0.7 wants 3.24 to 3.42 mm: the thread comes out about half as deep as it should.` |
+| Hole narrower than the smallest bore | `The hole is 3 mm wide, under the 6.65 mm M8×1.25 wants at the least: the first pass cuts 0.88 mm into the wall.` |
 | Cutter large for the thread | `"…" is 88% of the thread's width: the flanks come out 0.05 mm thin. A looser fit, not a fault.` Only above a threshold |
 | Wood | `A thread this fine in softwood is weak across the grain. Makera gives no feed for it.` |
 | Thread longer than is of use | `The thread is 14 mm long, more than 3 times its width: the far end adds little and the tool bends.` |

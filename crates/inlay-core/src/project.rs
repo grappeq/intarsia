@@ -3336,7 +3336,7 @@ pub struct ThreadLimits;
 impl ThreadLimits {
     pub const DIAMETER: [f64; 2] = [1.0, 30.0];
     pub const PITCH: [f64; 2] = [0.2, 4.0];
-    pub const PASSES: [u32; 2] = [1, 10];
+    pub const PASSES: [u32; 2] = crate::threads::PASSES_RANGE;
     pub const LOOSER: [f64; 2] = [-0.2, 0.5];
 }
 
