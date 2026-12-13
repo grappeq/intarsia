@@ -11,9 +11,13 @@ which, and [Not confirmed](#not-confirmed) lists what could not be.
 
 ## What is agreed, and what is only proposed
 
-Agreed: nothing yet. The owner asked for the operation to be looked into.
+Agreed with the owner on 2026-12-13:
 
-Everything below is proposed. The decisions that are the owner's are gathered under
+- A hole that the stock does not show is refused, and a tick on the step, "The holes are
+  already there", lets a thread be cut in holes made outside the app (decision 5 under
+  [To decide](#to-decide)).
+
+Everything else below is proposed. The decisions that are the owner's are gathered under
 [To decide](#to-decide), each with a recommendation; the rest of the text is written as
 if the recommendations were taken, so that it reads as one design.
 
@@ -90,6 +94,7 @@ A step of type `thread`. Lengths in mm.
 | Thread length | `depth` | | above 0 | How deep below the start the tool's end goes |
 | Start depth | `startDepth` | 0 | 0 or more | Where the hole begins, as a drilling's |
 | Drilled hole | `hole` | from the table | above the tool's width, under the thread's | The width of the hole that is there |
+| The holes are already there | `holesThere` | off | | The holes were made outside the app: the stock is not asked for them |
 | Passes | `passes` | the row's, else 2 | 1 to 10 | Passes in the radius |
 | Last pass twice | `spring` | on | | The last pass run again at the same width |
 | Looser by | `looser` | 0 | -0.2 to 0.5 | Added to the thread's diameter, to tune the fit |
@@ -312,6 +317,21 @@ has to be at or below the thread's bottom. The stock is a grid of heights, so a 
 known to within a cell, and the message says "about". The steps that made the holes are
 named in "Run this after", as for a short end mill.
 
+**"The holes are already there."** Holes drilled by hand, or by a file of another
+program, are not in the app's stock, and a refusal would stop a good file. With the tick
+on:
+
+- The stock is not asked whether the holes are there, how wide or how deep. The three
+  refusals for it fall away, and so does "Run this after".
+- The file's notes say what is counted on, before the cut: `Make sure each hole is
+  there, 3.3 mm wide and at least 5.2 mm deep: the app did not check.`
+- Everything typed is still checked: the tool against the typed hole, the reach, the
+  pitch.
+- The simulation shows the tool going down where it has no hole, and the stock after it
+  bored to the thread's outer width. The step's notes say that the holes were taken as
+  there.
+- The tick is off in a new step, and is the step's own: it is not a default.
+
 **How large a cutter may be.** Tool makers say: no more than 70% of the thread's width,
 because a round cutter in a round hole thins the thread's flanks. Makera's own bits are
 about 80% (2.4 for M3, 3.15 for M4, 4 for M5, 4.8 for M6). So the rule as a wall would
@@ -407,7 +427,7 @@ a few, large a week.
 | 1 | **Tables and geometry**, `threads.rs`: the table, bores, the tool's circle, passes, flank thinning | Small | Bores against published tables; the circle for each starter bit; passes of equal area; the thinning against Sandvik's two figures |
 | 2 | **The tool**: three fields, validation, the picture, the sheet, Fusion's rows, the library's version | Small to medium | Old library reads the same; round trip; export fixture; a tooth too flat for its own pitch refused |
 | 3 | **The operation in the core**: the task, arcs said directly, both hands, passes, through and blind, the project's version | Large | G-code for M4 checked by hand; every point of a helix on the thread's own helix; no arc over the writer's limits; the tool never past the outer radius nor into the wall on its way down; the file read back by the app's own reader; the time |
-| 4 | **The hole, from the stock**: `OnStock`, the refusals, "Run this after", the bored-out ring in the stock | Medium | No hole, too narrow, too shallow, stock not known; a drilling then a thread in the timeline; a later pocket counts the ring as gone |
+| 4 | **The hole, from the stock**: `OnStock`, the refusals, "Run this after", the tick "The holes are already there", the bored-out ring in the stock | Medium | No hole, too narrow, too shallow, stock not known; each of them with the tick on gives a file and the note; a drilling then a thread in the timeline; a later pocket counts the ring as gone |
 | 5 | **The page**: panel, section, line, icon, help, the drawing's circles | Medium | The line's text; the section's numbers; a typed thread; a tool that does not fit |
 | 6 | **Agents and the documents**: commands, the snapshot, guide, formats, README | Small | The commands' own tests; `step_add` with a thread mill and with a drill |
 | 7 | **A part's holes**: a tied step, lengths from the hole, the ring asked for against the model | Medium | Through, flat and pointed holes; the check does not call the ring a cut into the part |
@@ -428,8 +448,10 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
    wood and point to threaded inserts.
 4. **Always climb, with no setting?** Recommended: yes. Fusion and FreeCAD offer
    conventional; it is one more thing to get wrong, and can be added.
-5. **A hole that is not in the stock: refuse, or warn?** Recommended: refuse. A thread
-   mill fed into solid brass breaks.
+5. **A hole that is not in the stock: refuse, or warn?** Decided by the owner on
+   2026-12-13: refused, with a tick on the step, "The holes are already there", for
+   holes made outside the app. Recommended was to refuse: a thread mill fed into solid
+   brass breaks. The tick was the owner's choice among the three put to them.
 6. **A cutter over 70% of the thread: the makers' rule, or the thinning worked out?**
    Recommended: worked out, and a warning only where it is large. The rule would warn of
    every Makera bit.
