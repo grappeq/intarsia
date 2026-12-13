@@ -6439,19 +6439,58 @@ struct DownTo<'m> {
 /// passed by a hair.
 const BOUND_STAIR: f64 = 2.0 * crate::geom::offset::ARC_TOLERANCE + 0.002;
 
+/// For tests: the stair as it is, none, or never capped, to show what
+/// guards what.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stair {
+    AsItIs,
+    None,
+}
+
+#[cfg(test)]
+thread_local! {
+    static STAIR: std::cell::Cell<Stair> = const { std::cell::Cell::new(Stair::AsItIs) };
+    /// For tests: the start of a pocket held to faces tested as an
+    /// outline's is, not strictly.
+    static LOOSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the start of a pocket with a bound is held strictly: always,
+/// but in tests that show what the stair alone does.
+fn held_strictly() -> bool {
+    #[cfg(test)]
+    if LOOSE.with(|l| l.get()) {
+        return false;
+    }
+    true
+}
+
+/// The stair, `steps` of it, and the most it may come to: see
+/// [`BOUND_STAIR`] and [`DownTo::kept_within`].
+fn stair(steps: usize, reach: f64) -> f64 {
+    let most = reach / 4.0;
+    #[cfg(test)]
+    match STAIR.with(|s| s.get()) {
+        Stair::AsItIs => {}
+        Stair::None => return 0.0,
+    }
+    (BOUND_STAIR * steps as f64).min(most)
+}
+
 impl DownTo<'_> {
     /// The areas of the level at `depth`, each apart, kept within the stock
     /// and off the other parts' outlines as a pocket on the part's flat levels
     /// keeps them, and within the bound where there is one.
     fn kept(&mut self, depth: f64) -> Vec<Region> {
-        self.kept_within(depth, 0.0)
+        self.kept_within(depth, 0)
     }
 
-    /// As [`Self::kept`], `within` mm inside the bound where there is one:
-    /// see [`BOUND_STAIR`]. Never so far in that the widest tool could no
-    /// longer stand beside a face: no more than a quarter of the reach.
-    fn kept_within(&mut self, depth: f64, within: f64) -> Vec<Region> {
-        let within = if self.bound.is_some() { within.clamp(0.0, self.reach / 4.0) } else { 0.0 };
+    /// As [`Self::kept`], `steps` of [`BOUND_STAIR`] inside the bound where
+    /// there is one. Never so far in that the widest tool could no longer
+    /// stand beside a face: no more than a quarter of the reach ([`stair`]).
+    fn kept_within(&mut self, depth: f64, steps: usize) -> Vec<Region> {
+        let within = if self.bound.is_some() { stair(steps, self.reach) } else { 0.0 };
         if let Some(kept) = self.kept.get(&(depth.to_bits(), within.to_bits())) {
             return kept.clone();
         }
@@ -6878,19 +6917,57 @@ fn start_on(
     first: f64,
     stock: Option<(&HeightMap, f64)>,
 ) -> (f64, Option<Vec<Region>>) {
+    start_held(to, radius, above, own, earlier, first, stock, None)
+}
+
+/// How far what a tool sweeps may fall short of the rings it is sent round,
+/// mm: the chords and arcs of the file leave them by up to
+/// [`crate::geom::offset::ARC_TOLERANCE`], one way, and the rings of the
+/// level it starts on may have been left the other way; and a hair.
+const SWEPT_SHORT: f64 = 2.0 * crate::geom::offset::ARC_TOLERANCE + 0.001;
+
+/// As [`start_on`], and held strictly near the edge of a bound, outside
+/// `inner`: there the tool starts on a level above only where all it stands
+/// over, to its full radius, lies inside what was swept there drawn in by
+/// [`SWEPT_SHORT`], with nothing given as slack. Past the bound of a pocket
+/// held to faces the wood is never cut, and the levels' rings by it are not
+/// the same rings: a level's plunge may stand a hair past what the level
+/// above truly swept, beside wood as high as the stock's top. Inside
+/// `inner`, the tool stands beside the part's walls, other parts and the
+/// stock's edge, where every level's areas meet in the same rings, as for an
+/// outline: there the slack holds, as it does for every outline.
+#[allow(clippy::too_many_arguments)]
+fn start_held(
+    to: &[Region],
+    radius: f64,
+    above: &[f64],
+    own: &[(f64, &[Region])],
+    earlier: &[(f64, &[Region])],
+    first: f64,
+    stock: Option<(&HeightMap, f64)>,
+    inner: Option<&[Region]>,
+) -> (f64, Option<Vec<Region>>) {
     let over = offset(to, radius - STANDS_WITHIN);
     if over.is_empty() {
         return (first, None);
     }
-    let Some(within) = extent(&over) else {
+    // All the tool stands over near the bound's edge, to its full radius.
+    let near: Vec<Region> = match inner {
+        Some(inner) => offset(to, radius).iter().flat_map(|r| difference(r, inner)).collect(),
+        None => Vec::new(),
+    };
+    // All of it: what the stock is asked about.
+    let both: Vec<Region> = if near.is_empty() { Vec::new() } else { [over.as_slice(), &near].concat() };
+    let stood: &[Region] = if near.is_empty() { &over } else { &both };
+    let Some(within) = extent(stood) else {
         return (first, None);
     };
-    let near = |r: &&Region| {
+    let near_by = |r: &&Region| {
         extent(std::slice::from_ref(*r)).is_some_and(|b| b[0] <= within[2] && b[2] >= within[0] && b[1] <= within[3] && b[3] >= within[1])
     };
     // Over all the tool stands over, how high the stock stands, and how much
     // that is: asked once, whatever the level.
-    let whole = stock.map(|(map, _)| (crate::ops::rest::highest(map, &over), total_area(&over)));
+    let whole = stock.map(|(map, _)| (crate::ops::rest::highest(map, stood), total_area(stood)));
     // No material of the stock stands above the level at `depth`, where it
     // stands `top` high over so much: where no cell's middle lies in what is
     // more than a sliver, it is not known, and not clear.
@@ -6905,26 +6982,35 @@ fn start_on(
             .iter()
             .chain(earlier)
             .filter(|(at, _)| *at >= depth - 1e-6)
-            .flat_map(|(_, swept)| swept.iter().filter(near).cloned())
+            .flat_map(|(_, swept)| swept.iter().filter(near_by).cloned())
             .collect();
         if cleared.is_empty() {
-            if whole.is_some_and(|(top, area)| clear(top, area, depth)) {
+            if whole.is_some_and(|(top, area)| clear(top, area, depth)) && near.is_empty() {
                 found = (depth, Some(over.clone()));
                 break;
             }
             continue;
         }
         let cleared = union(&cleared);
-        let pieces: Vec<Vec<Region>> = over.iter().map(|r| difference(r, &cleared)).collect();
-        let left: f64 = pieces.iter().map(|piece| total_area(piece)).sum();
-        if left < SLIVER_AREA {
+        let by_piece: Vec<Vec<Region>> = over.iter().map(|r| difference(r, &cleared)).collect();
+        let mut left: f64 = by_piece.iter().map(|piece| total_area(piece)).sum();
+        let mut pieces: Vec<Region> = by_piece.concat();
+        // Near the bound's edge, nothing may be left at all.
+        let mut short = 0.0;
+        if !near.is_empty() {
+            let truly = offset(&cleared, -SWEPT_SHORT);
+            let out: Vec<Region> = near.iter().flat_map(|r| difference(r, &truly)).collect();
+            short = total_area(&out);
+            left += short;
+            pieces.extend(out);
+        }
+        if left - short < SLIVER_AREA && short < 1e-6 {
             found = (depth, None);
             break;
         }
         if let Some((map, _)) = stock {
-            let rest: Vec<Region> = pieces.concat();
-            if clear(crate::ops::rest::highest(map, &rest), left, depth) {
-                found = (depth, Some(rest));
+            if clear(crate::ops::rest::highest(map, &pieces), left, depth) {
+                found = (depth, Some(pieces));
                 break;
             }
         }
@@ -6934,7 +7020,7 @@ fn start_on(
     if let (Some((_, level)), Some((Some(top), _))) = (stock, whole) {
         let below = ((-top * 100.0).floor() / 100.0).min(level - 0.05);
         if below > found.0 {
-            return (below, Some(over));
+            return (below, Some(if near.is_empty() { over } else { both }));
         }
     }
     found
@@ -7123,6 +7209,24 @@ fn down_to_the_part(
     let mut swept: Vec<Vec<Vec<Vec<Region>>>> = Vec::new();
     // The levels each tool cut, by its name.
     let mut cut_by: Vec<(&str, usize)> = Vec::new();
+    // Held to faces, what guards a tool coming down fast onto a level above
+    // from the wood past the bound, which is never cut: the stair keeps each
+    // level within its bound further than every level cut before it
+    // ([`BOUND_STAIR`]), and the start is held strictly ([`start_held`]).
+    // While the stair holds, the strict start finds the levels above clear
+    // as the usual one would; past its cap, where the levels share one
+    // bound, the strict start alone does, and the tool starts higher. Beside
+    // the part's walls, other parts and the stock's edge, every level's
+    // areas meet in the same rings, as for an outline.
+    // Where the strict start holds: outside what lies further within the
+    // bound than the stair ever draws a level in, and the swept short.
+    let inner: Vec<Option<Vec<Region>>> = down
+        .iter()
+        .map(|part| match &part.bound {
+            Some(bound) if held_strictly() => Some(offset(bound, -(part.reach / 4.0 + SWEPT_SHORT + 0.01))),
+            _ => None,
+        })
+        .collect();
     for (t, (tool, cutting)) in end_mills.iter().enumerate() {
         // Where it goes, worked out before it cuts: it hangs only on the
         // tools before it, and on the steps before where it clears only
@@ -7141,7 +7245,7 @@ fn down_to_the_part(
                     })
                     .flatten()
                     .collect();
-                let kept = part.kept_within(depth, BOUND_STAIR * (t * most + k + 1) as f64);
+                let kept = part.kept_within(depth, t * most + k + 1);
                 if let Some(map) = stock {
                     let already = cut_already
                         .entry((s, depth.to_bits()))
@@ -7234,7 +7338,8 @@ fn down_to_the_part(
                 }
                 let own: Vec<(f64, &[Region])> = at.iter().zip(&by_level).map(|(&d, r)| (d, &r[..])).collect();
                 let on_stock = stock.map(|map| (map, at[k]));
-                let (start, counted) = start_on(to, tool.diameter / 2.0, &at[..k], &own, &earlier, to_model.start, on_stock);
+                let (start, counted) =
+                    start_held(to, tool.diameter / 2.0, &at[..k], &own, &earlier, to_model.start, on_stock, inner[s].as_deref());
                 counted_on.extend(counted.map(|over| (over, start)));
                 let params = ClearParams {
                     start,
@@ -29974,6 +30079,35 @@ pub(crate) mod tests {
         /// above it passed by a hair (see [`BOUND_STAIR`]).
         #[test]
         fn a_pocket_held_to_any_shape_whatever_never_comes_down_fast_through_wood() {
+            any_shape_whatever();
+        }
+
+        /// The same with no stair at all: the strict start alone keeps every
+        /// file clean. And with neither, the slot's floor in rings is not:
+        /// what shows the cases test what each guards. If the first fails,
+        /// the start of a pocket held to faces hangs on the stair, which
+        /// runs out past its cap.
+        #[test]
+        fn the_strict_start_alone_keeps_a_pocket_held_to_faces_from_coming_down_fast() {
+            // Put back whatever comes of it, for a test run after on this thread.
+            struct AsItWas;
+            impl Drop for AsItWas {
+                fn drop(&mut self) {
+                    STAIR.with(|s| s.set(Stair::AsItIs));
+                    LOOSE.with(|l| l.set(false));
+                }
+            }
+            let _as_it_was = AsItWas;
+            STAIR.with(|s| s.set(Stair::None));
+            any_shape_whatever();
+            LOOSE.with(|l| l.set(true));
+            let neither = std::panic::catch_unwind(any_shape_whatever).expect_err("clean with neither guard");
+            let said = neither.downcast_ref::<String>().cloned().unwrap_or_default();
+            assert!(said.contains("rapid"), "{said}");
+        }
+
+        /// The cases of [`a_pocket_held_to_any_shape_whatever_never_comes_down_fast_through_wood`].
+        fn any_shape_whatever() {
             use crate::geom::fixtures::circle;
             use crate::model::fixtures::pocket_with_fillet;
             let fillet = pocket_with_fillet();
@@ -30000,6 +30134,77 @@ pub(crate) mod tests {
                     for pattern in [Pattern::Offset, Pattern::Raster] {
                         let radius = if tools.len() == 2 { 3.175 / 2.0 } else { 3.0 };
                         clean(&format!("slot {split}, {tools:?}, {pattern:?}"), &patterned(&p, pattern), &at, &part, radius);
+                    }
+                }
+            }
+        }
+
+        /// A pocket held to faces in a hundred levels and more for one tool,
+        /// at a stepdown of 0.1 mm, as for brass: the fillet's pocket 10 deep,
+        /// the slot's floor, and a round patch half off the part; with the
+        /// 3.175 end mill, one of 1 mm, and the two; in rows and rings. Far
+        /// past the cap of the stair, no problem in the simulation, nothing
+        /// cut into the part. If this fails, a tool comes down fast through
+        /// wood past the bound where the stair has run out: the strict start
+        /// ([`start_held`]) does not hold. Past the cap such a file is slow,
+        /// as the tool feeds down from higher: 110 minutes with the 3.175
+        /// end mill on the fillet, in rings, where 47 would do.
+        #[test]
+        fn a_pocket_held_to_faces_in_a_hundred_levels_never_comes_down_fast() {
+            a_hundred_levels(&[&["t-endmill"], &["t-one"]]);
+        }
+
+        /// The same with the two tools in one step, which takes a quarter
+        /// of an hour to run.
+        #[test]
+        #[ignore = "slow: about a quarter of an hour"]
+        fn a_pocket_held_to_faces_in_a_hundred_levels_with_two_tools_never_comes_down_fast() {
+            a_hundred_levels(&[&["t-endmill", "t-one"]]);
+        }
+
+        fn a_hundred_levels(sets: &[&[&str]]) {
+            use crate::geom::fixtures::circle;
+            use crate::model::fixtures::{pocket_with_fillet, slot_under_a_shelf};
+            let fillet = pocket_with_fillet();
+            let slot = slot_under_a_shelf(true);
+            let cases: [(&str, &[Triangle], f64, Option<Vec<Point>>); 3] = [
+                ("fillet", &fillet, 16.0, None),
+                ("slot", &slot, 12.0, None),
+                ("round patch", &fillet, 16.0, Some(circle(47.0, 36.0, 5.5, 72))),
+            ];
+            for (name, part, thickness, outer) in &cases {
+                for tools in sets {
+                    let (mut p, at, faces, _) = on_faces(part, *thickness, tools, to(0.0));
+                    if let Some(outer) = outer {
+                        let region = p.design.as_mut().unwrap().regions.iter_mut().find(|r| r.id == faces[0]).unwrap();
+                        (region.outer, region.holes) = (outer.clone(), Vec::new());
+                    }
+                    p.tools.push(Tool {
+                        id: "t-one".into(),
+                        flute_length: Some(12.0),
+                        cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 400.0, 100.0, 0.4, 0.1)],
+                        ..Tool::new("Ø1 end mill", ToolKind::FlatEnd, 1.0)
+                    });
+                    for tool in &mut p.tools {
+                        for row in &mut tool.cutting {
+                            row.stepdown = 0.1;
+                        }
+                    }
+                    p.validate().unwrap();
+                    let radius = if tools.contains(&"t-one") { 0.5 } else { 3.175 / 2.0 };
+                    for pattern in [Pattern::Offset, Pattern::Raster] {
+                        let what = format!("{name}, {tools:?}, {pattern:?}");
+                        let q = patterned(&p, pattern);
+                        clean(&what, &q, &at, part, radius);
+                        let built = build_given(&q, "p", Part::Pocket, None, None, &at).unwrap();
+                        // The most levels any one tool cuts: its flat moves'
+                        // depths, apart.
+                        let mut by_tool: HashMap<u32, std::collections::BTreeSet<i64>> = HashMap::new();
+                        for m in built.interpreted.segments.iter().filter(|m| !m.rapid && m.to[2] < -1e-3 && (m.from[2] - m.to[2]).abs() < 1e-9) {
+                            by_tool.entry(m.tool).or_default().insert((m.to[2] * 1000.0).round() as i64);
+                        }
+                        let levels = by_tool.values().map(|depths| depths.len()).max().unwrap_or(0);
+                        assert!(levels > 80, "{what}: {levels} depths");
                     }
                 }
             }

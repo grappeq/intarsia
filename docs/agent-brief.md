@@ -33,7 +33,8 @@ same part among the shapes the file is the outline's. Only a pocket down to the 
 pocket not down to the part, is refused in words. The usual way is two steps: a pocket down to the part on the outline for
 the wood above, then one on the surfaces with `task.rest` true and a smaller bit. Wood further from a slope than the bit's
 width is not cleared by the second, and the stairs a level high that it leaves on the slope stay until a ball end mill follows
-(not built yet). The check against the part still reports wood left on slopes: say so, and do not call it a fault.
+(not built yet). With very many levels (a depth per pass so fine that the step's tools cut more than some 60 levels between
+them) such a pocket is safe but slow, and its time says so: use a deeper pass. The check against the part still reports wood left on slopes: say so, and do not call it a fault.
 
 ## Starts and ends on a 3D part
 

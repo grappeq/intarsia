@@ -130,16 +130,16 @@ export function openStep(step: Pick<Step, "task" | "regionIds"> | undefined, des
 
 /**
  * By shape id, whether a slope the step does not hold is lit in 3D as cut all the same: the step is a pocket down to the part that holds
- * the slope's part's outline whole, and so clears the whole part, its slopes too.
+ * the slope's part's outline, and so clears the whole part, its slopes too. Levels picked for the outline before are kept and not used
+ * down to the part, as the core has it, so they change nothing here.
  */
 export function clearedWhole(step: Pick<Step, "task" | "regionIds"> | undefined, design: Regions): (shape: number) => boolean {
   if (!step || step.task.type !== "pocket" || clearsOf(step) !== "part") return () => false;
   const regions = new Map((design?.regions ?? []).map((r) => [r.id, r]));
-  const levels = tieOf(step)?.levels ?? {};
   const whole = new Set(
     step.regionIds.flatMap((id) => {
       const f = regions.get(id)?.feature;
-      return f?.kind === "outline" && !f.lost && levels[String(id)] === undefined ? [f.model] : [];
+      return f?.kind === "outline" && !f.lost ? [f.model] : [];
     }),
   );
   return (shape) => {

@@ -1245,7 +1245,14 @@ and make a pocket on it with *Down to the part*: no other step, and no pocket on
 a Slope, and the panel says so. The pocket's depth table has a row for it.
 
 - It clears only over the Slope and as far beside it as the width of the widest end mill of the step: a
-  6 mm bit clears 6 mm beyond the Slope's edge. There is no margin to type.
+  6 mm bit clears up to 6 mm beyond the Slope's edge. There is no margin to type.
+- Each level is cut a hair (0.012 mm) further inside that edge than the one before, so that the bit
+  never comes down fast beside wood the level above passed by a hair. Over many levels that adds up, to
+  a quarter of the bit's width at most: with a 6 mm bit the deepest levels reach 4.5 mm beside the Slope.
+- Past that quarter (some 60 levels of a 3.175 mm bit, 125 of a 6 mm one, counted over all the step's
+  tools) the file is still safe but slow: the bit feeds down from higher at each level, and the time
+  shown says so. It comes up only with a very fine depth per pass; a deeper pass, or a first step that
+  takes the wood above, avoids it.
 - It goes no deeper than the Slope's lowest point, less *Leave on the part*, and never into the part.
 - *Start at*, *No deeper than* and *Only what is left* hold for it as for the outline.
 - Several Slopes of one part are cleared as one.

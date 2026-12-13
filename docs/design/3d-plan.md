@@ -2120,6 +2120,19 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     min; the narrow bit held to the fillet after a wide outline step with "Only what is
     left" 1.40 min against 4.13 min clearing everything. Builds take 81 to 194 ms
     natively.
+  - No fast move through wood past the bound, at any number of levels, by two guards in
+    `build.rs`. The stair (`BOUND_STAIR`, 0.012 mm): each level of each tool is kept that
+    much further inside the bound than the one before, a quarter of the bit's width at
+    most. The strict start (`start_held`): near the bound's edge the tool starts on a
+    level above only where all it stands over, to its full radius, was swept there, the
+    swept drawn in by the paths' tolerance, with no slack. Tested with each guard alone
+    and with neither (which fails, as it should). An outline's pocket computes what it
+    did, and no kept file moved.
+  - Past the stair's cap (some 66 levels of a 3.175 mm bit, 125 of a 6 mm one, counted
+    over all the step's tools) the file is safe and slow, the bit feeding down from
+    higher: at a 0.1 mm depth per pass the fillet's pocket takes a 3.175 mm bit 110 min in
+    rings where 47 would do, and a 1 mm bit 2565 min where 95 would do. Not mended: it
+    needs levels that end on the same rings at the bound, as an outline's do.
   - Limits: a dome given as flat facets, each its own face, reads as rings of bevels and
     splits; wood above the part further than a bit's width from the slope is not cleared
     by such a pocket (the file names the steps it counts on); stairs a level high stay on

@@ -443,7 +443,7 @@ describe("a slope in the 3D view", () => {
       for (const name of ["fillet", "ramp a"]) expect(face(table, givingWay(pick.regions, openStep(open, pick), false), name)).toEqual({ type: "clickRegion", id: 5 });
   });
 
-  it("is lit as cut with the outline picked whole in a pocket down to the part, which clears the whole part, and only then", () => {
+  it("is lit as cut with the outline in a pocket down to the part, which clears the whole part, and only then", () => {
     const fillet = { name: "fillet", normal: [-1, 0, 1] as P3, tris: quad([12, 2, 4], [14, 2, 6], [14, 4, 6], [12, 4, 4], [-1, 0, 1]), meets: [0] };
     const { pick, names } = ramped([fillet]);
     const table = faceTable(pick);
@@ -455,7 +455,8 @@ describe("a slope in the 3D view", () => {
     expect(lit(pocketOf([1], { toModel: {} }))).toBe(true);
     expect(lit(pocketOf([1], { toModel: {} }), "fillet")).toBe(true);
     expect(lit(pocketOf([1, 5], { toModel: {} }))).toBe(true);
-    expect(lit(pocketOf([1], { levels: { "1": ["area@low"] }, toModel: {} }))).toBe(false);
+    // Levels picked before are kept and not used down to the part: the core clears the whole part all the same.
+    expect(lit(pocketOf([1], { levels: { "1": ["area@low"] }, toModel: {} }))).toBe(true);
     expect(lit(pocketOf([6], { toModel: {} }))).toBe(false);
     // On its flat levels a fillet's face is the level at its foot, lit as that level is.
     expect(lit(pocketOf([1], { levels: { "1": ["area@low"] } }), "fillet")).toBe(true);
