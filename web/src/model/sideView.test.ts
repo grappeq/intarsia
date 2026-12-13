@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { pointedLevel, pointedWhole, sameTargets, targetOfMembers } from "./levels";
 import type { Design, DesignRegion, FlatArea, Ring } from "../core/types";
-import { markHalf,
+import {
+  markHalf,
+  stripSpans,
+  stripWide,
   bandLabels,
   depthAtPointer,
   dragBegun,
@@ -98,6 +101,54 @@ describe("where a line is inside an area", () => {
   });
   it("finds nothing where the line is a point", () => {
     expect(insideSpans({ from: [1, 1], to: [1, 1], length: 0 }, { outer: rect(0, 0, 4, 4), holes: [] })).toEqual([]);
+  });
+});
+
+describe("the strip a contour cuts", () => {
+  const round = (spans: { t0: number; t1: number }[]) => spans.map((s) => [s.t0, s.t1].map((v) => Math.round(v * 100) / 100));
+  const box = { outer: rect(10, 5, 40, 25), holes: [rect(20, 10, 30, 20)] };
+
+  it("runs outside, inside or on the outlines, those of the holes as well", () => {
+    expect(round(stripSpans(across(15), box, "outside", 3))).toEqual([[7, 10], [20, 23], [27, 30], [40, 43]]);
+    expect(round(stripSpans(across(15), box, "inside", 3))).toEqual([[10, 13], [17, 20], [30, 33], [37, 40]]);
+    expect(round(stripSpans(across(15), box, "on", 3))).toEqual([[8.5, 11.5], [18.5, 21.5], [28.5, 31.5], [38.5, 41.5]]);
+  });
+
+  it("is as wide as the line crosses it, where it crosses aslant", () => {
+    const slanted = { outer: [[10, 0], [50, 0], [50, 40]] as Ring, holes: [] };
+    // The side from (50, 40) to (10, 0) goes up at 45 degrees: 3 mm of strip are 4.24 along the line.
+    expect(round(stripSpans(across(20), slanted, "outside", 3))).toEqual([[25.76, 30], [50, 53]]);
+  });
+
+  it("is one where two meet, stops at the stock's edge, and is none without a width", () => {
+    expect(round(stripSpans(across(15), { outer: rect(1, 5, 59, 25), holes: [rect(20, 10, 24, 20)] }, "outside", 3))).toEqual([[0, 1], [20, 24], [59, 60]]);
+    expect(stripSpans(across(15), box, "outside", 0)).toEqual([]);
+    expect(stripSpans(across(35), box, "outside", 3)).toEqual([]);
+  });
+
+  it("is as wide as an end mill, or as a V-bit is at the top of its cut", () => {
+    expect(stripWide({ kind: "flat_end", diameter: 6 }, 28)).toBe(6);
+    expect(stripWide({ kind: "v_bit", diameter: 6, tipDiameter: 0.2, tipAngle: 90 }, 1)).toBeCloseTo(2.2);
+    expect(stripWide({ kind: "v_bit", diameter: 6, tipAngle: 90 }, 20)).toBe(6);
+    expect(stripWide(undefined, 5)).toBeGreaterThan(0);
+  });
+
+  it("is what a contour's bands are: round the part's rim alone, on the side each shape is cut on", () => {
+    const part: DesignRegion = { ...outline([]), outer: rect(10, 5, 40, 25), holes: [rect(20, 10, 30, 20)] };
+    const hole: DesignRegion = { id: 2, outer: rect(20, 10, 30, 20), holes: [], feature: { model: 1, key: "h", kind: "hole", floor: 0 } };
+    const members: CutMember[] = [
+      { shape: 13, label: "13", start: 0, end: 28.4, cut: { side: "outside" } },
+      { shape: 2, label: "2", start: 3, end: 28.4, cut: { side: "inside" } },
+    ];
+    const bands = bandsOf(across(15), designOf(part, hole), members, [members[0]], THICK, { wide: 3, side: "on" });
+    expect(bands.map((b) => [b.member, Math.round(b.t0), Math.round(b.t1), b.from, b.to, b.picked])).toEqual([
+      ["13", 7, 10, 0, 28, true],
+      ["13", 40, 43, 0, 28, true],
+      ["2", 20, 23, 3, 28, false],
+      ["2", 27, 30, 3, 28, false],
+    ]);
+    // A step that clears its shapes cuts all that lies within.
+    expect(bandsOf(across(15), designOf(hole), [members[1]], [], THICK)).toHaveLength(1);
   });
 });
 

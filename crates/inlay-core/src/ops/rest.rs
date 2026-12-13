@@ -13,7 +13,7 @@
 use crate::geom::boolean::{difference, intersection, union};
 use crate::geom::offset::open;
 use crate::geom::simplify::simplify;
-use crate::geom::Region;
+use crate::geom::{distance, Point, Region};
 use crate::sim::HeightMap;
 
 /// A cell whose material stands no more than this above the floor is cut down
@@ -119,6 +119,63 @@ impl Cells {
             cells.ends.push(cells.spans.len());
         });
         cells.ends.resize(along[1], cells.spans.len());
+        cells
+    }
+
+    /// Those of `map`'s grid whose middles lie within `reach` of open `lines`:
+    /// what a round tool of that radius covers with its centre taken along
+    /// them, as the simulation cuts it.
+    pub fn along(map: &HeightMap, lines: &[Vec<Point>], reach: f64) -> Cells {
+        let cell = map.cell;
+        let mut found: Vec<(usize, usize, usize)> = Vec::new();
+        for pair in lines.iter().flat_map(|line| line.windows(2)) {
+            let (a, b) = (pair[0], pair[1]);
+            let (low, high) = (a[1].min(b[1]) - reach, a[1].max(b[1]) + reach);
+            let first = ((low / cell - 0.5).ceil().max(0.0) as usize).min(map.ny);
+            let end = ((high / cell + 0.5).floor().max(0.0) as usize).min(map.ny);
+            let length = distance(a, b);
+            // The corners of the straight strip between the two ends, one
+            // side's and back along the other's.
+            let aside = if length > 0.0 { reach / length } else { 0.0 };
+            let (nx, ny) = ((a[1] - b[1]) * aside, (b[0] - a[0]) * aside);
+            let corners =
+                [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]];
+            for iy in first..end {
+                let y = (iy as f64 + 0.5) * cell;
+                // A row crosses the round ends and the strip in one piece.
+                let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
+                for q in [a, b] {
+                    let room = reach * reach - (y - q[1]) * (y - q[1]);
+                    if room >= 0.0 {
+                        (from, to) = (from.min(q[0] - room.sqrt()), to.max(q[0] + room.sqrt()));
+                    }
+                }
+                for k in 0..4 {
+                    let (p, q) = (corners[k], corners[(k + 1) % 4]);
+                    if (p[1] <= y) != (q[1] <= y) {
+                        let x = p[0] + (y - p[1]) * (q[0] - p[0]) / (q[1] - p[1]);
+                        (from, to) = (from.min(x), to.max(x));
+                    }
+                }
+                let from = ((from / cell - 0.5).ceil().max(0.0) as usize).min(map.nx);
+                let to = ((to / cell + 0.5).floor().max(0.0) as usize).min(map.nx);
+                if to > from {
+                    found.push((iy, from, to));
+                }
+            }
+        }
+        found.sort_unstable();
+        let mut cells = Cells { spans: Vec::new(), ends: Vec::with_capacity(map.ny) };
+        for (iy, from, to) in found {
+            cells.ends.resize(iy, cells.spans.len());
+            // The row's last span, which none of it begins before.
+            let its = cells.ends.last().copied().unwrap_or(0);
+            match cells.spans[its..].last_mut() {
+                Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                _ => cells.spans.push((from, to)),
+            }
+        }
+        cells.ends.resize(map.ny, cells.spans.len());
         cells
     }
 
@@ -379,6 +436,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The cells a round tool covers along lines, against how far each cell's
+    /// middle is from them. If this fails, the wood a contour has cut away is
+    /// looked for where it still stands, or beside where it does.
+    #[test]
+    fn cells_along_lines_are_those_within_reach_of_them() {
+        let map = HeightMap::new(40.0, 30.0, 0.1);
+        let lines = vec![
+            vec![[5.03, 4.0], [20.0, 4.0], [22.0, 17.5], [22.0, 17.5], [8.0, 9.0], [5.03, 4.0]],
+            vec![[30.0, -3.0], [44.0, 20.0]],
+            vec![[33.01, 24.0], [33.01, 24.0]],
+            vec![[1.0, 28.0], [12.0, 28.0]],
+        ];
+        for reach in [0.04, 1.5, 3.07] {
+            let cells = Cells::along(&map, &lines, reach);
+            let mut held = vec![false; map.nx * map.ny];
+            for (iy, from, to) in cells.spans() {
+                held[iy * map.nx + from..iy * map.nx + to].fill(true);
+            }
+            let mut wrong = 0;
+            for iy in 0..map.ny {
+                for ix in 0..map.nx {
+                    let q = map.centre(ix, iy);
+                    let off = lines
+                        .iter()
+                        .flat_map(|l| l.windows(2))
+                        .map(|w| crate::geom::point_segment_distance(q, w[0], w[1]))
+                        .fold(f64::INFINITY, f64::min);
+                    // A cell right at the reach may be either.
+                    wrong += usize::from((off - reach).abs() > 1e-6 && held[iy * map.nx + ix] != (off < reach));
+                }
+            }
+            assert_eq!(wrong, 0, "{reach}");
+            assert!(!cells.is_empty());
+        }
+        assert!(Cells::along(&map, &[], 3.0).is_empty());
+        assert!(Cells::along(&map, &[vec![[60.0, 50.0], [70.0, 50.0]]], 3.0).is_empty());
     }
 
     /// The cells of areas and what is worked out of them, against a look at

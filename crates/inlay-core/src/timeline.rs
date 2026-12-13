@@ -588,7 +588,8 @@ struct Outcome {
     snapshot: Rc<Snapshot>,
     /// The stock after the step.
     after: Option<Rc<Workpiece>>,
-    /// Every step up to it and it could be made.
+    /// See [`build::OnStock::whole`]: nothing up to it and it could not be
+    /// glued in.
     whole: bool,
     /// What the steps up to it asked of the parts, the step's own with it:
     /// what the steps after it are checked with.
@@ -1495,7 +1496,7 @@ impl Pass<'_> {
                 snapshot: snapshot.clone(),
                 after,
                 // Of a file's steps, those after it are built by now too.
-                whole: !self.failed.iter().any(|&failed| failed <= index),
+                whole: !self.lacks_wood(index),
                 asked: self.asked.clone(),
             },
         );
@@ -1650,6 +1651,16 @@ impl Pass<'_> {
         went.against = against;
     }
 
+    /// Whether the stock as it was taken through step `index` may lack wood
+    /// that stands there: where a glue-up up to it could not be done. A step
+    /// that cuts and could not be made leaves the wood it was to take, which
+    /// the stock shows.
+    fn lacks_wood(&self, index: usize) -> bool {
+        self.failed
+            .iter()
+            .any(|&failed| failed <= index && matches!(self.project.steps[failed].task, Task::Glue { .. }))
+    }
+
     /// A step done by hand: a glue-up, or the sawing off of a backer.
     fn by_hand(
         &mut self,
@@ -1753,7 +1764,7 @@ impl Pass<'_> {
                 ..
             }
         );
-        // A pocket built on the stock hangs on it, which hangs on every step
+        // A pocket or a contour built on the stock hangs on it, which hangs on every step
         // above it, as its key does.
         let rest = is_rest(&step.task) || self.stands[index];
         let key = if listed || hangs || rest {
@@ -1780,7 +1791,7 @@ impl Pass<'_> {
                     let deep = (tolerance - depth) as f32;
                     lowered(&shots, nx, cell, over, |before, after| before > deep && after <= deep)
                 };
-                let stock = build::OnStock { map, whole: self.failed.is_empty(), taken_by: Some(&taken_by) };
+                let stock = build::OnStock { map, whole: !self.lacks_wood(index), taken_by: Some(&taken_by) };
                 let built = build::build_listed(self.project, &step.id, Part::Pocket, None, Some(stock), self.parts);
                 self.cache.builds.insert(key, Rc::new(built));
             }
@@ -1843,7 +1854,7 @@ impl Pass<'_> {
         // it: those are run on a copy, each from its own file, which cuts
         // the same material as its stretch of the joined one.
         let mut ahead: Option<Workpiece> = None;
-        // The stock after each of those, thinned, for the pockets that say
+        // The stock after each of those, thinned, for the pockets and contours that say
         // which steps took away what they count on being gone.
         let mut shots: Vec<(usize, Rc<Snapshot>)> = Vec::new();
         let mut parts: Vec<Rc<Result<Built, Vec<String>>>> = Vec::new();
@@ -2125,9 +2136,10 @@ pub fn starts_above_given(project: &Project, step_id: &str, cache: &mut Cache, p
         .starts_above
 }
 
-/// For a pocket that clears only what is left, or one that
-/// [`build::stands_on_the_stock`]: its file as the list makes it, on the stock as it stands when the list gets to it, which is the
-/// file its part of the stock's file is. Takes the stock through the list
+/// For a pocket that clears only what is left, or a pocket or a contour that
+/// [`build::stands_on_the_stock`]: its file as the list makes it, on the
+/// stock as it stands when the list gets to it, which is the file its part
+/// of the stock's file is. Takes the stock through the list
 /// for it, going on from what `cache` holds. One that is suppressed has no
 /// file in the list: it is built by itself, on a stock that is not known,
 /// which for what is left clears the whole of its shapes and says so. `None` for any other step.

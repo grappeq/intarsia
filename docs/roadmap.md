@@ -271,11 +271,14 @@ Looked at, and left for the reason given. None is waiting to be built.
   - A tool is refused beyond 500 levels, and told to take a larger stepdown.
   - A flat end mill leaves its rounding in a corner of the stock.
 - **From and To, and a bit's reach**:
-  - A contour and a drilling take a start, and a bit's reach is measured from the stock's
-    surface for them, as before: only a pocket is measured from the wood that stands.
+  - A drilling takes a start, and its bit's reach is measured from the stock's surface, as
+    before: only a pocket and a contour are measured from the wood that stands.
+  - Wood within 0.5 mm of a bit counts as beside it, though it does not touch: a contour whose
+    waste stands a finishing allowance away from the bit is refused, where the simulation finds
+    nothing.
   - A pocket down to the part is measured from the surface too.
-  - Where a step above could not be made, the reach is measured from the surface, and the
-    pocket's file may be refused or run on wood that is gone by hand.
+  - Where a glue-up above could not be done, the reach is measured from the surface, and the
+    pocket's or contour's file may be refused or run on wood that is gone by hand.
   - No one number leaves material over all the floors of a step any more: a finishing
     step on a part types a To for each shape or level, or a group of them. A project that
     had "Leave above the floors" opens with each end typed so; only an outline whose areas

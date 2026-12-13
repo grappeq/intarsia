@@ -7,7 +7,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { core } from "../core/client";
 import type { Feature, FromModel, Step, StepWood } from "../core/types";
 import { oneAtATime, type Asking, samePartsAs } from "../model/oneAtATime";
-import { lineFor, lineKey, pointsOf, type Line } from "../model/sideView";
+import { lineFor, lineKey, pointsOf, stripWide, type Line } from "../model/sideView";
 import { publishSide } from "../state/sideView";
 import { cutRow, cutTable, cutsHeading, hotRowSelector, scrollToSee, ownWords, sayingsByMember, sayingsByShape, type CutRow, type CutsAnswer, type RowWidth } from "../model/cuts";
 import { deepestTyped, depthTyped, startTyped, type End, type Member } from "../model/depths";
@@ -15,6 +15,7 @@ import { groupFieldTaken, groupsOf, groupWarnings, isPicked, memberId, membersOf
 import { MOST_WIDTH, plainField, widthTaken, withWidth } from "../model/widths";
 import { lostShapes, MARGIN, takesMargin, tieOf, withTie, withoutLost } from "../model/tie";
 import { changedCuts, sameCounts, stepsToAsk } from "../model/built";
+import { edgeHeld } from "../model/rowWarnings";
 import { chosenBit, edgeFit } from "../model/edgeBits";
 import { MOST_MARGIN } from "../model/features";
 import { clearsOf, firstBit, leastDeepest, levelsLine, MOST_ALLOWANCE, MOST_DEEPEST, MOST_START, offersDownToPart, toModelOf, toModelProblem, withClears, withToModelNumber, type ToModelKey } from "../model/downToPart";
@@ -207,11 +208,15 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const groups = made?.groups ?? null;
   // What the side view and the drawing are given of the table while it is shown: the rows, the wood, the line and the bit.
   const sideTool = step.task.type === "pocket" ? resolveTool(step.task.clearingToolIds[0] ?? null, tools, project) : step.task.type === "contour" || step.task.type === "drill" ? resolveTool(step.task.toolId, tools, project) : undefined;
-  const sideBit = sideTool && sideTool.diameter > 0 ? { diameter: sideTool.diameter, shank: sideTool.shankDiameter > 0 ? sideTool.shankDiameter : sideTool.diameter, edge: sideTool.fluteLength && sideTool.fluteLength > 0 ? sideTool.fluteLength : null } : null;
+  const sideBit = sideTool && sideTool.diameter > 0 ? { diameter: sideTool.diameter, shank: sideTool.shankDiameter > 0 ? sideTool.shankDiameter : sideTool.diameter, edge: step.task.type === "drill" ? sideTool.fluteLength || null : edgeHeld(step.task.type, sideTool) } : null;
   const sideKey = sideBit ? `${sideBit.diameter}|${sideBit.shank}|${sideBit.edge}` : "";
+  // A contour cuts a strip round its shapes: as wide as its end mill, or as a V-bit is at the top of the deepest of them.
+  const runsOn = step.task.type === "contour" ? step.task.side : null;
+  const wide = runsOn && groups ? stripWide(sideTool, Math.max(0, ...groups.map((g) => g.end - g.start))) : 0;
+  const strip = useMemo(() => (runsOn ? { wide, side: runsOn } : null), [runsOn, wide]);
   const side = useMemo(
-    () => (groups && groups.length > 0 ? { stepId: step.id, groups, wood: sideWood, line, waiting: !woodAnswer.lineFresh, bit: sideBit, thickness: project.base.thickness, fresh: known.fresh } : null),
-    [groups, sideWood, line, woodAnswer.lineFresh, sideKey, step.id, project.base.thickness, known.fresh], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (groups && groups.length > 0 ? { stepId: step.id, groups, wood: sideWood, line, waiting: !woodAnswer.lineFresh, bit: sideBit, strip, thickness: project.base.thickness, fresh: known.fresh } : null),
+    [groups, strip, sideWood, line, woodAnswer.lineFresh, sideKey, step.id, project.base.thickness, known.fresh], // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => publishSide(side), [side]);
   useEffect(() => () => publishSide(null), []);
@@ -280,8 +285,8 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const setClears = (clears: "levels" | "part") => dispatch({ type: "updateStep", id: step.id, update: (j) => withClears(j, clears) });
   const setNumber = (key: ToModelKey, v: number | undefined) => dispatch({ type: "updateStep", id: step.id, update: (j) => withToModelNumber(j, key, v) });
   const bit = firstBit(step, step.task.type === "pocket" ? resolveTool(step.task.clearingToolIds[0] ?? null, tools, project) : undefined, project.base.material);
-  // How far the cutting edges of a pocket's first end mill reach: what it can cut below the wood beside it.
-  const edge = step.task.type === "pocket" ? (resolveTool(step.task.clearingToolIds[0] ?? null, tools, project)?.fluteLength ?? null) : null;
+  // How far the cutting edges of a pocket's first end mill, or a contour's, reach: what it can cut below the wood beside it.
+  const edge = edgeHeld(step.task.type, sideTool);
   const outlineCuts = cuts ? cuts.filter((cut) => step.regionIds.includes(cut.shape)) : null;
   const levels = down ? levelsLine(outlineCuts, bit) : null;
   const problem = down ? toModelProblem(toModel) : null;

@@ -86,7 +86,7 @@ export function SideViewPicture(props: SideViewPictureProps) {
 
   const members = useMemo(() => groups.flatMap((g) => g.members), [groups]);
   const first = shown?.members[0];
-  const bands = useMemo(() => (line && shown ? bandsOf(line, design, members, shown.members, thickness) : []), [line, design, members, shown, thickness]);
+  const bands = useMemo(() => (line && shown ? bandsOf(line, design, members, shown.members, thickness, source.strip) : []), [line, design, members, shown, thickness, source.strip]);
   const floors = useMemo(() => (line ? floorsOf(line, floorAreas(design, members, thickness)) : []), [line, design, members, thickness]);
   const standing = useMemo(() => (line ? woodAlong(wood?.line, line.length) : null), [line, wood]);
   const wooden = first ? woodAt(wood, first) : null;
@@ -125,7 +125,8 @@ export function SideViewPicture(props: SideViewPictureProps) {
   const end = Math.min(drag?.end === "depth" ? drag.value : shown.end, thickness);
   const reachFrom = wooden?.found ? wooden.reachFrom : null;
   const woodTop = wooden?.found ? wooden.woodTop : null;
-  const reach = reachWords(end, reachFrom, bit?.edge);
+  // A cut right through goes past the bottom, where the picture ends: the bit has to reach that far.
+  const reach = reachWords(drag?.end === "depth" ? drag.value : shown.end, reachFrom, bit?.edge);
   const known = { woodTop, ownStart: shown.ownStart, ownEnd: shown.ownEnd, reachFrom, edge: bit?.edge };
   const pointed = (m: Member) => (m.key === undefined ? pointedWhole(hovered, m.shape) : pointedLevel(hovered, m.shape, m.key));
   const groupOf = (id: string) => groups.find((g) => g.members.some((m) => (m.key === undefined ? String(m.shape) : `${m.shape}/${m.key}`) === id));

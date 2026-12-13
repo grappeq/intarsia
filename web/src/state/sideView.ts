@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from "react";
 import type { StepWood } from "../core/types";
 import type { Group } from "../model/groups";
-import type { Line } from "../model/sideView";
+import type { Line, Strip } from "../model/sideView";
 
 /** Where the browser keeps whether the side view is open. */
 export const SIDE_VIEW_KEY = "inlay.sideView";
@@ -33,6 +33,8 @@ export interface SideSource {
   /** Whether the core is still working out where the wood stands: until then the picture is of the whole stock, and says so. */
   waiting: boolean;
   bit: SideBit | null;
+  /** Of a contour, the strip its tool cuts along the outlines; null for a step that clears its shapes. */
+  strip?: Strip | null;
   thickness: number;
   /** The rows are of the step as it stands: what the part has in them is to be trusted for dropping a number typed as the part's own. */
   fresh: boolean;

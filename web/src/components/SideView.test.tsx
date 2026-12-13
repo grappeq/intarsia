@@ -56,6 +56,16 @@ describe("what is said while the wood is not known", () => {
   });
 });
 
+describe("a cut right through", () => {
+  it("is held to the bit as deep as it goes, past the bottom where the picture ends", () => {
+    const through = groupsOf(membersOf([cut(1, { depth: null, through: true, end: 28.4 })], { step, design, thickness: 28, rest: false, wood: null }).members);
+    const says = (reachFrom: number) =>
+      view(source({ groups: through, bit: { diameter: 6, shank: 6, edge: 28 }, wood: { shapes: { "1": { over: 0, reachFrom } }, levels: {}, after: [] } }));
+    expect(says(0)).toContain("28.4 mm of wood beside the bit, 28 mm of cutting edge: too short");
+    expect(says(3)).toContain("25.4 mm of wood beside the bit, 28 mm of cutting edge: reaches");
+  });
+});
+
 describe("the wood taken away before the step", () => {
   it("is not drawn: the board begins at the top of the wood, and what is gone above it is only outlined", () => {
     // A board faced by 3 mm: its wood begins 3 mm down, and the tan with it.

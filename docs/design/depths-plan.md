@@ -57,7 +57,8 @@ In `fromModel`, each left out when empty:
 ## The wood that stands
 
 The list's simulation keeps the stock as a grid of heights. A pocket that clears only what is
-left is already built on the stock at its place in the list. So is, from now on, a pocket:
+left is already built on the stock at its place in the list. So is, from now on, a pocket, or a
+contour cut with an end mill:
 
 - with a start typed, or
 - with an end mill whose cutting edges are shorter than its deepest cut.
@@ -67,8 +68,9 @@ Every other step is built as before, byte for byte, and hangs on nothing above i
 **The bit's reach.** For each band: the highest wood over the band and within 0.5 mm, or two
 cells if wider, of it, as it stands when the step gets to the band: before the step, less what
 the step's own shallower bands have really cleared round it by then. The cut's end less that height must be no
-more than the cutting edges' length. Where the stock is not known, or a step above could not be
-made, it is measured from the surface, as before. Refused in a sentence that says how deep the
+more than the cutting edges' length. Where the stock is not known, or a glue-up above could
+not be done, it is measured from the surface, as before. A step above that cuts and could not be
+made took nothing, and the stock shows what it left. Refused in a sentence that says how deep the
 bit reaches there. The simulation's own check of a straight end mill is made in the same way:
 wood beside the part of the bit above its cutting edges, in place of the depth alone. It may
 only ever find fewer problems than before. The check of a wider shank stays as it is.
@@ -76,7 +78,22 @@ only ever find fewer problems than before. The check of a wider shank stays as i
 Where a file is right only because earlier steps took wood away, its `before` lines say which
 steps must have been run.
 
-This is for pockets. Contours and drillings take a start, and are measured as before.
+**Beside a contour** it is the same, measured on every lap its end mill really makes, down to
+where that lap ends: the laps short of the wall, the pass that takes what was left on it, the
+laps between the tabs and those along open lines. What counts is the wood within 0.5 mm, or two
+cells, on both sides of the strip the mill runs in, and within the reach of a wider shank; and
+of the strip itself what that lap still meets: no more than one stepdown, where it is cut lap by
+lap, and all its height where a pass takes it at once. What is left for the finishing pass stands beside the
+laps short of the wall too. A tab stands from its top. What the step's own laps before have cut
+is gone, those of its shallower shapes among them. Where the wood does not stand as high all
+along, the sentence says near which place it does.
+
+The measure is stricter than the simulation in one way, as a pocket's is: wood that stands clear
+of the mill's side by less than 0.5 mm counts, where the simulation speaks only of what the mill
+touches. With a finishing allowance and tabs that can be all that stands against a cut.
+
+A contour cut with a V-bit is measured by its cone, as before. Drillings take a start, and are
+measured from the surface, as before. So is a pocket that clears down to the part.
 
 **`stepWood(project, stepId)`**, a call of the page into the core, answers for a tied pocket,
 contour or drilling: by shape and by level the highest wood over it and beside it, mm below the
@@ -95,7 +112,11 @@ stepWood(project, stepId, line: [[x, y], [x, y]] | null) ->
 
 `over`: the highest wood over the shape itself, nothing beside it. `reachFrom`: the highest over
 and beside it, which a bit's reach is measured from, as the build measures it. Both as the step
-gets to that shape: before the step, less what its own earlier bands have cleared by then. So a
+gets to that shape: before the step, less what its own earlier bands have cleared by then. Of a
+contour `over` is of the strip its tool runs in, and `reachFrom` is right for the shape's whole
+depth: the bit is too short where that less `reachFrom` is more than its edges are long. Beside a
+lap that ends higher, as at the tabs' tops, it lies as much deeper than the wood there. It is 0 for
+a V-bit, a drilling and a pocket down to the part. So a
 typed start is judged by `over`, and the wall beside an inner pocket never counts against it. `line.wood`:
 heights at even places from the first point to the last. `after`: the steps whose cuts lowered
 the wood there, by name.

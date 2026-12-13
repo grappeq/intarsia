@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { intoPartWarning, reachOf, reachWarning, rowWarnings, woodWarning } from "./rowWarnings";
+import { edgeHeld, intoPartWarning, reachOf, reachWarning, rowWarnings, woodWarning } from "./rowWarnings";
 
 describe("the warning that wood still stands", () => {
   it("is said where a start lies below the top of the wood, with the number that mends it", () => {
@@ -32,6 +32,21 @@ describe("the warning that a bit is too short", () => {
   });
 });
 
+describe("the cutting edges a step is held to", () => {
+  const mill = { kind: "flat_end" as const, fluteLength: 28 };
+  it("are those of a pocket's or a contour's end mill", () => {
+    expect(edgeHeld("pocket", mill)).toBe(28);
+    expect(edgeHeld("contour", mill)).toBe(28);
+  });
+
+  it("are not known for a V-bit, another step, no tool, or a mill whose edges are not measured", () => {
+    expect(edgeHeld("contour", { kind: "v_bit", fluteLength: 6 })).toBeNull();
+    expect(edgeHeld("drill", mill)).toBeNull();
+    expect(edgeHeld("contour", undefined)).toBeNull();
+    expect(edgeHeld("contour", { kind: "flat_end", fluteLength: 0 })).toBeNull();
+  });
+});
+
 describe("the warning that a depth goes into the part", () => {
   it("says how far, to the thousandth, and is silent at or short of the floor", () => {
     expect(intoPartWarning(23.5, 22.75)).toEqual({ text: "0.75 mm into the part" });
@@ -54,8 +69,16 @@ describe("the warnings of a row of several shapes", () => {
     expect(rowWarnings([m(5, 10, 3, 3, 8)], null, true, true).map((w) => w.text)).toEqual(["Wood still stands here from 3 mm", "2 mm into the part"]);
   });
 
-  it("leave a cut right through out of the reach and the part", () => {
-    expect(rowWarnings([{ ...m(0, 30.2, 0, 0, 28), through: true }], 12, false, true)).toEqual([]);
+  it("say of a cut right through how far the bit reaches and how far through is, with no button, and nothing of the part", () => {
+    const through = (reachFrom: number) => ({ ...m(0, 28.4, 0, reachFrom, 28), through: true });
+    expect(rowWarnings([through(0)], 28, false, true)).toEqual([{ text: "Too deep for this bit: it reaches 28 mm here, and through is 28.4 mm" }]);
+    // The stock faced by 3 mm: the bit reaches from there.
+    expect(rowWarnings([through(3)], 28, false, true)).toEqual([]);
+    expect(rowWarnings([through(3), through(0.2)], 28, false, true).map((w) => w.text)).toEqual(["Too deep for this bit: it reaches 28.2 mm here, and through is 28.4 mm"]);
+  });
+
+  it("say the highest wood of them all, also where it is glued in above the surface and nothing mends it", () => {
+    expect(rowWarnings([m(5, 10, -1.2, 0), m(5, 10, 3, 3)], null, true, false).map((w) => w.text)).toEqual(["Wood stands 1.2 mm above the surface here"]);
   });
 });
 

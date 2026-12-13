@@ -3,7 +3,7 @@
 // stands, the part's floors, what the step cuts, how a dragged end snaps, and the words on the bit's reach. Free of the window and
 // the core, so that it can be tested. Lengths are mm, the drawing's own (Y up); depths are mm below the stock's surface.
 
-import type { Design, Ring, StepWood } from "../core/types";
+import type { Design, Ring, ShapeCut, Side, StepWood, Tool } from "../core/types";
 import { fmt } from "../state/model";
 import { toThousandths, type Member } from "./depths";
 import { levelsOf } from "./levels";
@@ -68,6 +68,68 @@ export function insideSpans(line: Line, area: Rings): Span[] {
   return spans;
 }
 
+/** The stretches of the line that lie in both lists, each in order and none over another. */
+function bothSpans(a: readonly Span[], b: readonly Span[]): Span[] {
+  return a.flatMap((p) => b.map((q) => ({ t0: Math.max(p.t0, q.t0), t1: Math.min(p.t1, q.t1) }))).filter((s) => s.t1 - s.t0 > 1e-6);
+}
+
+/** Where the line is no further than `reach` from the stretch `a` to `b` of an outline: one stretch, or none. */
+function nearEdge(line: Line, a: Pt, b: Pt, reach: number): Span | null {
+  const [ux, uy] = [(line.to[0] - line.from[0]) / line.length, (line.to[1] - line.from[1]) / line.length];
+  // Each end as it lies from the line: how far along it, and how far beside.
+  const of = (p: Pt): Pt => [ux * (p[0] - line.from[0]) + uy * (p[1] - line.from[1]), ux * (p[1] - line.from[1]) - uy * (p[0] - line.from[0])];
+  const [[at, as], [bt, bs]] = [of(a), of(b)];
+  let [t0, t1] = [Infinity, -Infinity];
+  const add = (t: number) => {
+    t0 = Math.min(t0, t);
+    t1 = Math.max(t1, t);
+  };
+  // Round each end.
+  for (const [t, s] of [[at, as], [bt, bs]] as Pt[]) {
+    if (Math.abs(s) > reach) continue;
+    const half = Math.sqrt(reach * reach - s * s);
+    add(t - half);
+    add(t + half);
+  }
+  // Along each side of it: where the line crosses the edge moved out by `reach`.
+  const length = Math.hypot(bt - at, bs - as);
+  if (length > 1e-9) {
+    for (const way of [-1, 1]) {
+      const [nt, ns] = [(-way * reach * (bs - as)) / length, (way * reach * (bt - at)) / length];
+      const [s0, s1] = [as + ns, bs + ns];
+      if (s0 > 0 === s1 > 0) continue;
+      add(at + nt + (s0 / (s0 - s1)) * (bt - at));
+    }
+  }
+  return t1 - t0 > 1e-6 ? { t0, t1 } : null;
+}
+
+/**
+ * Where the line is in the strip that a tool `wide` mm wide cuts as it runs along the outlines of the area: on their outside, on
+ * their inside, or with half its width on each side.
+ */
+export function stripSpans(line: Line, area: Rings, side: Side, wide: number): Span[] {
+  if (!(line.length > 0) || !(wide > 0)) return [];
+  const near: Span[] = [];
+  for (const ring of [area.outer, ...area.holes]) for (let i = 0; i < ring.length; i++) {
+    const found = nearEdge(line, ring[i], ring[(i + 1) % ring.length], side === "on" ? wide / 2 : wide);
+    if (found) near.push({ t0: Math.max(0, found.t0), t1: Math.min(line.length, found.t1) });
+  }
+  const joined: Span[] = [];
+  for (const s of near.filter((one) => one.t1 > one.t0).sort((p, q) => p.t0 - q.t0)) {
+    const last = joined[joined.length - 1];
+    if (last && s.t0 <= last.t1 + 1e-6) last.t1 = Math.max(last.t1, s.t1);
+    else joined.push({ ...s });
+  }
+  if (side === "on") return joined;
+  const inside = insideSpans(line, area);
+  if (side === "inside") return bothSpans(joined, inside);
+  const ends = [0, ...inside.flatMap((s) => [s.t0, s.t1]), line.length];
+  const outside: Span[] = [];
+  for (let i = 0; i + 1 < ends.length; i += 2) outside.push({ t0: ends[i], t1: ends[i + 1] });
+  return bothSpans(joined, outside);
+}
+
 const total = (spans: readonly Span[]) => spans.reduce((sum, s) => sum + s.t1 - s.t0, 0);
 
 /** Where along the area's box the line is tried, as fractions of it: the middle first. */
@@ -122,6 +184,24 @@ export interface CutMember extends Member {
   start: number;
   end: number;
   nothing?: string;
+  /** The core's cut of it, for the side a contour runs on. */
+  cut?: Pick<ShapeCut, "side">;
+}
+
+/** Of a contour, what it cuts round its shapes: a strip as wide as its tool, on the side the step runs on where a shape has none of its own. */
+export interface Strip {
+  wide: number;
+  side: Side;
+}
+
+/** How wide a contour's strip is drawn until its tool is chosen, mm. */
+const STRIP_UNKNOWN = 3;
+
+/** How wide the strip is that `tool` cuts at the surface of a cut `deep` mm deep: an end mill its own width, a V-bit as wide as its cone is there. */
+export function stripWide(tool: Pick<Tool, "kind" | "diameter" | "tipDiameter" | "tipAngle"> | undefined, deep: number): number {
+  if (!tool || !(tool.diameter > 0)) return STRIP_UNKNOWN;
+  if (tool.kind !== "v_bit" || !tool.tipAngle) return tool.diameter;
+  return Math.min(tool.diameter, (tool.tipDiameter ?? 0) + 2 * Math.max(0, deep) * Math.tan((tool.tipAngle * Math.PI) / 360));
 }
 
 const same = (a: Member, b: Member) => a.shape === b.shape && a.key === b.key;
@@ -130,15 +210,18 @@ const idOf = (m: Member) => (m.key === undefined ? String(m.shape) : `${m.shape}
 /**
  * The profile of what the step cuts: one band for each stretch of each member that has something to cut, from its start down to its
  * end, never past `thickness`. A level's area holds the deeper levels inside it, so the outer's band runs on each side of an inner
- * one, and the inner's lies from the outer's floor down. The picked group's are marked.
+ * one, and the inner's lies from the outer's floor down. The picked group's are marked. Of a contour, the `strip` its tool cuts along
+ * each outline, and not what lies within: of the part's own outline along its rim alone, as the holes in it are shapes of their own.
  */
-export function bandsOf(line: Line, design: Design | null | undefined, members: readonly CutMember[], picked: readonly Member[], thickness: number): Band[] {
+export function bandsOf(line: Line, design: Design | null | undefined, members: readonly CutMember[], picked: readonly Member[], thickness: number, strip: Strip | null = null): Band[] {
   const out: Band[] = [];
   for (const m of members) {
     const rings = ringsOf(design, m);
     const to = Math.min(m.end, thickness);
     if (!rings || m.nothing !== undefined || !(to > m.start + 1e-6)) continue;
-    for (const s of insideSpans(line, rings)) out.push({ ...s, from: m.start, to, member: idOf(m), label: m.label, picked: picked.some((p) => same(p, m)) });
+    const rim = design?.regions.find((r) => r.id === m.shape)?.feature?.kind === "outline" ? { outer: rings.outer, holes: [] } : rings;
+    const spans = strip ? stripSpans(line, rim, m.cut?.side ?? strip.side, strip.wide) : insideSpans(line, rings);
+    for (const s of spans) out.push({ ...s, from: m.start, to, member: idOf(m), label: m.label, picked: picked.some((p) => same(p, m)) });
   }
   return out;
 }

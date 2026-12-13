@@ -4,6 +4,7 @@
 // the window and the core, so that it can be tested.
 
 import { fmt } from "../state/model";
+import type { Tool } from "../core/types";
 import { toThousandths } from "./depths";
 import type { End } from "./depths";
 
@@ -32,19 +33,30 @@ export function woodWarning(start: number, woodTop: number | null | undefined): 
   return { text: `Wood still stands here from ${n(woodTop)} mm`, fix: { label: `Start at ${n(woodTop)}`, end: "start", value: toThousandths(woodTop) } };
 }
 
+/**
+ * How long the cutting edges of `tool` are, mm, where a step of `type` is held to them from the wood beside its cut: a pocket's or a
+ * contour's end mill. Null for a V-bit, whose reach hangs on its cone, for any other step, and where the length is not known.
+ */
+export function edgeHeld(type: string, tool: Pick<Tool, "kind" | "fluteLength"> | undefined): number | null {
+  if ((type !== "pocket" && type !== "contour") || tool?.kind !== "flat_end") return null;
+  return tool.fluteLength && tool.fluteLength > 0 ? tool.fluteLength : null;
+}
+
 /** How deep a bit with cutting edges `edge` mm long reaches into wood whose top is `reachFrom`, mm below the surface. */
 export const reachOf = (reachFrom: number, edge: number): number => toThousandths(reachFrom + edge);
 
 /**
  * Where a row ends, `end`, against how deep the bit reaches there: the wood a bit's reach is measured from, `reachFrom`, and the
  * length of its cutting edges, `edge`. Null where either is not known, or the cut is within the bit's reach. The button ends the cut
- * where the bit reaches.
+ * where the bit reaches; a cut right `through` has none, as it would no longer go through.
  */
-export function reachWarning(end: number, reachFrom: number | null | undefined, edge: number | null | undefined): RowWarning | null {
+export function reachWarning(end: number, reachFrom: number | null | undefined, edge: number | null | undefined, through = false): RowWarning | null {
   if (reachFrom === null || reachFrom === undefined || edge === null || edge === undefined || !(edge > 0) || !Number.isFinite(reachFrom)) return null;
   const reaches = reachOf(reachFrom, edge);
   if (end <= reaches + WOOD_SLACK) return null;
-  return { text: `Too deep for this bit: it reaches ${n(reaches)} mm here`, fix: { label: `Stop at ${n(reaches)}`, end: "depth", value: reaches } };
+  const text = `Too deep for this bit: it reaches ${n(reaches)} mm here`;
+  if (through) return { text: `${text}, and through is ${n(end)} mm` };
+  return { text, fix: { label: `Stop at ${n(reaches)}`, end: "depth", value: reaches } };
 }
 
 /** A depth typed past where the part ends the cut: "0.75 mm into the part". Null where it stops at the part's floor or short of it, or the part has no floor to name. */
@@ -64,7 +76,7 @@ export interface WoodKnown {
  * The warnings of a row of several shapes, one line each: of each kind the one of the member it is worst for, so that the number on
  * its button mends them all: the start at the highest wood, the end at the shortest reach. `members`: where each starts and ends,
  * what is known of the wood at it, and where the part ends it. `edge`: the bit's cutting edges, null where it has none to reach
- * with or it is not a pocket's; `typedStart`: wood is warned of for a start typed only.
+ * with or the step is neither a pocket nor a contour; `typedStart`: wood is warned of for a start typed only.
  */
 export function rowWarnings(
   members: readonly { start: number; end: number; wood: WoodKnown; partEnd: number | null; through: boolean }[],
@@ -73,10 +85,25 @@ export function rowWarnings(
   typedEnd: boolean,
 ): RowWarning[] {
   const out: RowWarning[] = [];
-  const worst = (found: (RowWarning | null)[], by: (w: RowWarning) => number) => found.filter((w): w is RowWarning => w !== null).sort((a, b) => by(a) - by(b))[0];
-  const wood = typedStart ? worst(members.map((m) => woodWarning(m.start, m.wood.woodTop)), (w) => w.fix!.value) : undefined;
+  /** The one whose number, `by`, is the least. */
+  const worst = (found: readonly (RowWarning | null)[], by: readonly (number | null)[]): RowWarning | undefined => {
+    let at = -1;
+    found.forEach((w, i) => {
+      if (w && (at < 0 || (by[i] ?? Infinity) < (by[at] ?? Infinity))) at = i;
+    });
+    return at < 0 ? undefined : (found[at] ?? undefined);
+  };
+  const wood = typedStart
+    ? worst(
+        members.map((m) => woodWarning(m.start, m.wood.woodTop)),
+        members.map((m) => m.wood.woodTop),
+      )
+    : undefined;
   if (wood) out.push(wood);
-  const reach = worst(members.map((m) => (m.through ? null : reachWarning(m.end, m.wood.reachFrom, edge))), (w) => w.fix!.value);
+  const reach = worst(
+    members.map((m) => reachWarning(m.end, m.wood.reachFrom, edge, m.through)),
+    members.map((m) => m.wood.reachFrom),
+  );
   if (reach) out.push(reach);
   if (typedEnd) {
     // The deepest into the part of them all.

@@ -1003,8 +1003,8 @@ fn preview_part_now(
         other => return Err(JsError::new(&format!("Unknown part \"{other}\"."))),
     };
     let parts = parts_for(&project);
-    // A pocket that clears only what is left, or that stands on the stock by
-    // a start typed or a short bit, is the file the list made for it, on the
+    // A pocket that clears only what is left, or a pocket or a contour that
+    // stands on the stock by a start typed or a short bit, is the file the list made for it, on the
     // stock as it stands at its place: the stock is taken through
     // the list for it, from what is kept. By itself it is simulated on a
     // fresh board with what the steps before cut to its floor taken out.

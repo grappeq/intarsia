@@ -104,6 +104,28 @@ pub struct ProfileReport {
     /// Tabs of which nothing is left by what is cut beside them: not among
     /// the tabs.
     pub gone: usize,
+    /// Every way the tool's centre was taken, in the order it was.
+    pub laps: Vec<Laps>,
+}
+
+/// One way the tool's centre goes round a ring, or along a line, again and
+/// again, deeper each time by as much: what the moves are, for whoever asks
+/// what stands beside the tool on them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Laps {
+    /// The way, as open lines: of a ring, all round it and back to where it
+    /// was entered. Without the stretches over tabs.
+    pub along: Vec<Vec<Point>>,
+    /// The stretches over tabs, where the tool goes no deeper than `tab_top`.
+    pub over: Vec<Vec<Point>>,
+    /// How deep the tops of those tabs lie, mm.
+    pub tab_top: f64,
+    /// How deep the way is cut already as the first lap begins, and how deep
+    /// the last one goes, mm.
+    pub from: f64,
+    pub to: f64,
+    /// How many laps there are.
+    pub laps: usize,
 }
 
 /// Tabs put where they are wanted, or stretches of the outlines kept free
@@ -439,6 +461,7 @@ pub fn follow_with(
         .then(|| p.stepdown.min(p.tool_diameter));
     // Round a ring from depth `from` to depth `to`, `step` at a time.
     let descend = |path: &mut PathBuilder,
+                   laps: &mut Vec<Laps>,
                    ring: &Ring,
                    stations: &[(Point, f64)],
                    start: usize,
@@ -451,6 +474,14 @@ pub fn follow_with(
         }
         let length = stations.last().map_or(0.0, |s| s.1);
         let passes = pass_count(to - from, step);
+        laps.push(Laps {
+            along: full_depth_runs(stations, tabs),
+            over: tabs.iter().map(|&(a, b)| run_between(stations, a, b)).collect(),
+            tab_top,
+            from,
+            to,
+            laps: passes,
+        });
         for pass in 1..=passes {
             let z = from + (to - from) * pass as f64 / passes as f64;
             let above = from + (to - from) * (pass - 1) as f64 / passes as f64;
@@ -489,6 +520,7 @@ pub fn follow_with(
                         );
                         descend(
                             path,
+                            &mut report.laps,
                             ring,
                             &stations(ring, start),
                             start,
@@ -585,7 +617,7 @@ pub fn follow_with(
                 if let (true, Some(step)) = (roughed > p.start + 1e-9, held) {
                     // What was left on the wall, too much for one pass down
                     // its whole height: by the step.
-                    descend(path, ring, &stations, start, &[], p.start, roughed, step);
+                    descend(path, &mut report.laps, ring, &stations, start, &[], p.start, roughed, step);
                     if pass_count(roughed - p.start, step) > 1 {
                         report.held = Some(step);
                     }
@@ -608,8 +640,16 @@ pub fn follow_with(
                         p.plunge,
                     );
                     cut_round(path, &stations, roughed, tab_top, &[], p);
+                    report.laps.push(Laps {
+                        along: full_depth_runs(&stations, &[]),
+                        over: Vec::new(),
+                        tab_top,
+                        from: p.start,
+                        to: roughed,
+                        laps: 1,
+                    });
                 }
-                descend(path, ring, &stations, start, &tabs, roughed, p.depth, p.stepdown);
+                descend(path, &mut report.laps, ring, &stations, start, &tabs, roughed, p.depth, p.stepdown);
             }
         }
         report.tabs.push(tabs_left);
@@ -811,12 +851,14 @@ pub fn follow_runs(path: &mut PathBuilder, runs: &[Vec<Point>], depths: &[f64], 
 /// straight down. No tabs and no finishing pass: a line has no part to hold
 /// and no wall to keep.
 ///
-/// The lines are taken nearest first, each from its nearer end.
-pub fn follow_line(path: &mut PathBuilder, lines: &[Vec<Point>], p: &ProfileParams) {
+/// The lines are taken nearest first, each from its nearer end. Returns the
+/// way along each, in that order.
+pub fn follow_line(path: &mut PathBuilder, lines: &[Vec<Point>], p: &ProfileParams) -> Vec<Laps> {
+    let mut laps = Vec::new();
     let mut left: Vec<&Vec<Point>> = lines.iter().filter(|l| l.len() >= 2).collect();
     let span = p.depth - p.start;
     if span <= 0.0 {
-        return;
+        return laps;
     }
     let passes = pass_count(span, p.stepdown);
     while !left.is_empty() {
@@ -837,6 +879,14 @@ pub fn follow_line(path: &mut PathBuilder, lines: &[Vec<Point>], p: &ProfilePara
         if end(line).1 {
             points.reverse();
         }
+        laps.push(Laps {
+            along: vec![points.clone()],
+            over: Vec::new(),
+            tab_top: p.depth,
+            from: p.start,
+            to: p.depth,
+            laps: passes,
+        });
         let mut above = p.start;
         for k in 1..=passes {
             let z = p.start + span * k as f64 / passes as f64;
@@ -852,6 +902,7 @@ pub fn follow_line(path: &mut PathBuilder, lines: &[Vec<Point>], p: &ProfilePara
         }
         path.retract();
     }
+    laps
 }
 
 /// The ring's points from `start` round to `start` again, each with its

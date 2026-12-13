@@ -1133,8 +1133,9 @@ nothing typed shows where the wood stands, when that is known and deeper.
 - "Wood still stands here from 3 mm", **Start at 3**: a start typed below where the wood is.
   Said only for a start typed, and where the stock is worked out. Glued-in material above the
   surface is said too ("Wood stands 1.2 mm above the surface here"), with no button.
-- "Too deep for this bit: it reaches 12 mm here", **Stop at 12**: of a pocket's end mill whose
-  cutting edges are shorter than the cut is deep (below).
+- "Too deep for this bit: it reaches 12 mm here", **Stop at 12**: of a pocket's or a contour's end
+  mill whose cutting edges are shorter than the cut is deep (below). Of a cut right through it
+  says how deep through is, with no button.
 - "0.75 mm into the part", for a To typed past the part's floor.
 
 The file is made all the same: the wood may have been cleared by hand. Where the simulation
@@ -1149,9 +1150,14 @@ shallower levels have cleared round it, and not from the stock's surface. Where 
 right only because earlier steps took that wood away, its notes say "Run this after "Pocket 1" is
 done: it takes away wood this file counts on being gone." A bit that reaches too short is refused,
 with how far it does reach there. A wider shank is looked at in the same way. Where the stock is
-not known, or a step above could not be made, the reach is measured from the surface, as before. This is
-so for pockets only: a contour, a drilling and a pocket down to the part are measured from the
-surface.
+not known, or a glue-up above could not be done, the reach is measured from the surface, as before. A drilling
+and a pocket down to the part are always measured from the surface.
+
+**A contour's bit** is measured in the same way, from the wood on both sides of the strip it runs
+in. Facing the part first makes the part's side lower, but the waste on the other side counts too:
+where the facing stops at the part's edge, waste stands at its full height beside the bit. Give the
+facing a margin of about half the contour's bit, so that it takes that waste down as well. The
+refusal says near which X and Y the wood stands so high.
 
 **One pocket inside another.** A level holds the deeper ones inside it, and the rules go for each. Cleared in one step
 with the part's numbers, the outer is cut first and the inner from the outer's floor. An outer

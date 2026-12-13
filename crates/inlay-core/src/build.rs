@@ -22,8 +22,8 @@ use crate::ops::clear::{
     centres, clear_centres, finish_wall_pieces, finish_walls, raster_centres, tracks_within, ClearParams,
 };
 use crate::ops::profile::{
-    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, Placed, ProfileError,
-    ProfileParams, ProfileReport, Tabs,
+    follow, follow_depths, follow_line, follow_runs, follow_with, profile, profile_with, Laps, Placed,
+    ProfileError, ProfileParams, ProfileReport, Tabs,
 };
 use crate::ops::vcarve::{
     narrow_parts, plug_relief, vcarve, vcarve_plug, VcarveError, VcarveParams,
@@ -294,15 +294,16 @@ impl Gone {
                 map.cut(&mill, [a[0], a[1], -depth], [b[0], b[1], -depth]);
             }
         }
-        for (regions, depth) in &self.areas {
-            let Some([x0, y0, x1, y1]) = extent(regions) else {
+        // One by one: many of them lie far apart.
+        for (region, depth) in self.areas.iter().flat_map(|(regions, depth)| regions.iter().map(move |r| (r, depth))) {
+            let Some([x0, y0, x1, y1]) = extent(std::slice::from_ref(region)) else {
                 continue;
             };
             let index = |v: f64, n: usize| ((v / map.cell).floor().max(0.0) as usize).min(n);
             for iy in index(y0, map.ny)..index(y1 + map.cell, map.ny) {
                 for ix in index(x0, map.nx)..index(x1 + map.cell, map.nx) {
                     let centre = map.centre(ix, iy);
-                    if regions.iter().any(|r| r.contains(centre)) {
+                    if region.contains(centre) {
                         let z = &mut map.z[iy * map.nx + ix];
                         *z = z.min(-*depth as f32);
                     }
@@ -404,9 +405,10 @@ pub fn build_given(
 #[derive(Clone, Copy)]
 pub struct OnStock<'a> {
     pub map: &'a HeightMap,
-    /// Every step above this one could be made. Where one could not, more may
-    /// be gone once it is mended than the stock shows, or less: how far a bit
-    /// reaches is then measured from the surface.
+    /// No wood may stand that the map lacks: every glue-up above this step
+    /// could be done. Where one could not, how far a bit reaches is measured
+    /// from the surface. A step above that cuts and could not be made took
+    /// nothing, and the map shows what it left.
     pub whole: bool,
     /// The places in the project's list of the steps that took the material
     /// over an area down to a depth, mm: those after which it no longer
@@ -418,8 +420,8 @@ pub struct OnStock<'a> {
 pub type TakenBy<'a> = dyn Fn(&[Region], f64) -> Vec<usize> + 'a;
 
 /// As [`build_given`], for a step the list makes on the stock as it stands
-/// at its place: a pocket that clears only what is left, and one that
-/// [`stands_on_the_stock`].
+/// at its place: a pocket that clears only what is left, and a pocket or a
+/// contour that [`stands_on_the_stock`].
 pub fn build_listed(
     project: &Project,
     step_id: &str,
@@ -631,11 +633,7 @@ pub fn build_listed(
     }
     // Open lines have no area: a contour runs along them, and nothing else
     // can be made of them.
-    let mut lines = design.placed_lines(&step.region_ids);
-    for line in &mut lines {
-        line.dedup_by(|a, b| distance(*a, *b) < 1e-9);
-    }
-    lines.retain(|line| line.len() >= 2);
+    let mut lines = open_lines(design, &step.region_ids);
     let mut warnings: Vec<String> = said_of_bands;
     warnings.extend(said_of_shapes);
     if !matches!(&step.task, Task::Contour { .. }) && !lines.is_empty() {
@@ -749,6 +747,7 @@ pub fn build_listed(
         helices: Helices::default(),
         stock,
         counted: Vec::new(),
+        laps: Vec::new(),
     };
     // What is to be gone first: of a pocket's or a contour's bands; of a
     // drilling's holes and a chamfer's edges, each from where it starts. A
@@ -1422,12 +1421,14 @@ struct Context<'a> {
     /// How its end mills went down into the areas they cleared, where a
     /// helix was asked for.
     helices: Helices,
-    /// The stock as it stands when the list gets to the step, for a pocket
-    /// that hangs on it. None where it is not known.
+    /// The stock as it stands when the list gets to the step, for a pocket or
+    /// a contour that hangs on it. None where it is not known.
     stock: Option<OnStock<'a>>,
     /// Material that steps above this one took away and a bit longer than its
     /// cutting edges counts on being gone.
     counted: Vec<Counted>,
+    /// How a contour's end mill goes, with the band each way is of.
+    laps: Vec<(usize, Laps)>,
 }
 
 /// Material gone before a step that its file is right only without.
@@ -1439,6 +1440,17 @@ struct Counted {
     gone: f64,
     /// How deep it has to be gone for the file to be right, mm.
     needed: f64,
+}
+
+/// The open lines among these shapes of a drawing, where they lie on the
+/// stock, without points on top of one another.
+fn open_lines(design: &crate::project::Design, ids: &[u32]) -> Vec<Vec<Point>> {
+    let mut lines = design.placed_lines(ids);
+    for line in &mut lines {
+        line.dedup_by(|a, b| distance(*a, *b) < 1e-9);
+    }
+    lines.retain(|line| line.len() >= 2);
+    lines
 }
 
 /// The moves that cut one part, and the tools they use.
@@ -6282,7 +6294,10 @@ fn plain_pocket(ctx: &mut Context, bands: &[Band], tool_ids: &[String]) -> Optio
         // And what a bit deeper than its edges are long counts on.
         .chain(ctx.counted.iter().map(|counted| Gone::over(&counted.over, counted.gone)))
         .reduce(Gone::and);
-    run_after(ctx, given);
+    run_after(ctx, || {
+        let below = (0..given.len()).filter(|&i| given[i].start > 0.0);
+        below.map(|i| (uncovered(given, i, true), given[i].start)).collect()
+    });
     // Nothing it can reach is left: no tool is loaded, and the file has no
     // moves.
     let moves = if rest && tools.is_empty() {
@@ -6948,27 +6963,31 @@ fn deepest_of(bands: &[Band], its: &[usize]) -> Option<f64> {
     its.iter().map(|&i| bands[i].depth).reduce(f64::max)
 }
 
-/// Whether a pocket is built on the stock as it stands when the list gets to
-/// it, though it does not clear only what is left: one tied to the model with
-/// a start typed for a shape or a level it cuts, or one with an end mill
-/// whose cutting edges are shorter than the deepest it cuts. It hangs on
-/// every step above it; every other step is built by itself.
+/// Whether a pocket or a contour is built on the stock as it stands when the
+/// list gets to it, though it does not clear only what is left: one tied to
+/// the model with a start typed for a shape or a level it cuts, or one with
+/// an end mill whose cutting edges are shorter than the deepest it cuts. It
+/// hangs on every step above it; every other step is built by itself.
 ///
 /// Not a pocket that clears down to the part, which is measured from the
-/// surface.
+/// surface, nor a contour cut with a V-bit, which is measured by its cone.
 pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
-    let Task::Pocket { depth, clearing_tool_ids, .. } = &step.task else {
-        return false;
+    let through = project.base.thickness + Setup::of(project, step).through_cut;
+    let (depth, tool_ids): (f64, &[String]) = match &step.task {
+        Task::Pocket { depth, clearing_tool_ids, .. } => (*depth, clearing_tool_ids),
+        Task::Contour { depth, tool_id, .. } => (depth.unwrap_or(through), tool_id.as_slice()),
+        _ => return false,
     };
-    let tools: Vec<&Tool> = clearing_tool_ids
+    let contour = matches!(step.task, Task::Contour { .. });
+    let tools: Vec<&Tool> = tool_ids
         .iter()
         .filter_map(|id| project.tools.iter().find(|t| &t.id == id && t.kind == ToolKind::FlatEnd))
         .collect();
     let short = |tool: &Tool, depth: f64| tool.flute_length.is_some_and(|flutes| depth > flutes);
     let Some(tie) = &step.from_model else {
-        return tools.iter().any(|tool| short(tool, *depth));
+        return tools.iter().any(|tool| short(tool, depth));
     };
-    if tie.to_model.is_some() {
+    if tie.to_model.is_some() || (contour && tools.is_empty()) {
         return false;
     }
     if step.region_ids.iter().any(|id| tie.starts.contains_key(id)) {
@@ -6983,7 +7002,6 @@ pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
     }
     // No band is worked out where none can be too deep.
     let through_cut = Setup::of(project, step).through_cut;
-    let through = project.base.thickness + through_cut;
     let deepest = cuts
         .iter()
         .filter(|cut| cut.nothing_to_cut.is_none())
@@ -6995,6 +7013,10 @@ pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
     let Ok((bands, _)) = tied_bands(project, step, &cuts, through_cut) else {
         return false;
     };
+    // A contour's one end mill cuts every band.
+    if contour {
+        return tools.iter().any(|tool| bands.iter().any(|band| short(tool, band.depth)));
+    }
     tools
         .iter()
         .any(|tool| deepest_of(&bands, &bands_of(&bands, tool)).is_some_and(|depth| short(tool, depth)))
@@ -7013,11 +7035,9 @@ const REACH_SLACK: f64 = 0.001;
 struct Reach<'a> {
     bands: &'a [Band],
     tools: &'a [&'a Tool],
-    /// The stock before the pocket.
-    stock: Tops<'a>,
+    /// The stock before the pocket, with the floors of the bands.
+    standing: Standing<'a>,
     turns: Vec<Turn>,
-    /// The bands by how deep they end, the deepest first.
-    deepest_first: Vec<usize>,
 }
 
 /// One time an end mill clears a band: to rough it, or to finish its walls.
@@ -7033,26 +7053,136 @@ struct Turn {
     reached: Vec<Region>,
 }
 
-/// Wood that an end mill finds over or beside a band, of one depth that the
-/// pocket itself has cleared by then: how deep the highest of it stands
-/// before the pocket, and the band the pocket cleared it by, None where it
-/// has not.
+/// The stock before a step, and the floors the step itself cuts it down to one
+/// after another: what stands anywhere at any time while it cuts.
+struct Standing<'a> {
+    stock: Tops<'a>,
+    /// How deep each floor lies, mm.
+    floors: Vec<f64>,
+    /// The floors by their places, the deepest first.
+    deepest_first: Vec<usize>,
+}
+
+/// Wood that an end mill finds somewhere, of one floor that the step itself
+/// has cut it to by then: how deep the highest of it stands before the step,
+/// and the floor the step cut it to, None where it has not.
 struct Piece {
     stands: f64,
     own: Option<usize>,
 }
 
+impl<'a> Standing<'a> {
+    fn of(stock: &'a HeightMap, floors: Vec<f64>) -> Standing<'a> {
+        let mut deepest_first: Vec<usize> = (0..floors.len()).collect();
+        deepest_first.sort_by(|&a, &b| floors[b].total_cmp(&floors[a]));
+        Standing { stock: Tops::of(stock), floors, deepest_first }
+    }
+
+    /// How deep the highest wood stands over `area`, mm below the surface,
+    /// less than 0 where it stands above it: on the stock, less what the
+    /// step itself has `cleared` by then, the cells of each floor. With
+    /// the pieces of that wood. 0 where the area holds no cell.
+    fn wood_over(&self, area: &Cells, cleared: &[Cells]) -> (f64, Vec<Piece>) {
+        let mut pieces = Vec::new();
+        let mut left = area.clone();
+        for &floor in &self.deepest_first {
+            if left.is_empty() {
+                break;
+            }
+            if cleared[floor].is_empty() {
+                continue;
+            }
+            let its = left.both(&cleared[floor]);
+            if let Some(top) = self.stock.highest(&its) {
+                pieces.push(Piece { stands: -top, own: Some(floor) });
+                left = left.without(&cleared[floor]);
+            }
+        }
+        if let Some(top) = self.stock.highest(&left) {
+            pieces.push(Piece { stands: -top, own: None });
+        }
+        let from = pieces
+            .iter()
+            .map(|piece| piece.own.map_or(piece.stands, |own| piece.stands.max(self.floors[own])))
+            .reduce(f64::min)
+            .unwrap_or(0.0);
+        ((from * 1000.0).round() / 1000.0, pieces)
+    }
+
+    /// Where in `area` the wood stands from `from`, mm below the surface, as
+    /// the middle of the first such run of cells. None where all of it stands
+    /// so high, or none.
+    fn only_near(&self, area: &Cells, cleared: &[Cells], from: f64) -> Option<Point> {
+        let map = self.stock.map;
+        let (mut near, mut lower) = (None, false);
+        let mut left = area.clone();
+        let layers = self.deepest_first.iter().map(|&floor| Some(floor)).chain([None]);
+        for layer in layers {
+            let its = layer.map_or_else(|| left.clone(), |floor| left.both(&cleared[floor]));
+            let floor = layer.map_or(f64::NEG_INFINITY, |floor| self.floors[floor]);
+            for (iy, first, end) in its.spans() {
+                let high = |ix: &usize| floor.max(-map.at(*ix, iy) as f64) <= from + REACH_SLACK;
+                let run = (first..end).find(high).map(|a| (a, (a..end).take_while(high).count()));
+                lower |= run.is_none_or(|(_, long)| long < end - first);
+                if let (None, Some((a, long))) = (near, run) {
+                    near = Some(map.centre(a + long / 2, iy));
+                }
+            }
+            if let Some(floor) = layer {
+                left = left.without(&cleared[floor]);
+            }
+        }
+        near.filter(|_| lower)
+    }
+
+    /// What of those pieces is counted on being gone, by a bit that needs
+    /// it gone down to `needed`: how deep each stands before the step, with
+    /// the floor the step cut it to, where it stands lower than both that
+    /// floor and the surface.
+    fn taken_before<'p>(&'p self, pieces: &'p [Piece]) -> impl Iterator<Item = (f64, Option<f64>)> + 'p {
+        pieces
+            .iter()
+            .map(|piece| (piece.stands, piece.own.map(|own| self.floors[own])))
+            .filter(|(stands, own)| *stands > own.unwrap_or(0.0) + REACH_SLACK)
+    }
+}
+
+/// What of `area` is cut down to the floor `own`, mm, by what `cuts` cut, and no
+/// deeper, or where it is None, not at all. Each of them with its floor.
+fn cleared_to<'r>(area: &[Region], own: Option<f64>, cuts: impl Iterator<Item = (f64, &'r [Region])>) -> Vec<Region> {
+    let (mut its, mut deeper): (Vec<Region>, Vec<Region>) = (Vec::new(), Vec::new());
+    for (floor, over) in cuts {
+        match own {
+            Some(own) if floor == own => its.extend(over.iter().cloned()),
+            Some(own) if floor < own => {}
+            _ => deeper.extend(over.iter().cloned()),
+        }
+    }
+    let area: Vec<Region> = match own {
+        None => area.to_vec(),
+        Some(_) => {
+            let its = union(&its);
+            area.iter().flat_map(|r| intersection(r, &its)).collect()
+        }
+    };
+    if deeper.is_empty() {
+        return area;
+    }
+    let deeper = union(&deeper);
+    let left: Vec<Region> = area.iter().flat_map(|r| difference(r, &deeper)).collect();
+    open(&left, SLIVER_WIDTH / 2.0).into_iter().filter(|r| r.area() > SLIVER_AREA).collect()
+}
+
 impl<'a> Reach<'a> {
     fn of(stock: &'a HeightMap, bands: &'a [Band], tools: &'a [&'a Tool], allowance: f64) -> Reach<'a> {
-        let mut deepest_first: Vec<usize> = (0..bands.len()).collect();
-        deepest_first.sort_by(|&a, &b| bands[b].depth.total_cmp(&bands[a].depth));
-        Reach { bands, tools, stock: Tops::of(stock), turns: turns_of(bands, tools, allowance), deepest_first }
+        let standing = Standing::of(stock, bands.iter().map(|band| band.depth).collect());
+        Reach { bands, tools, standing, turns: turns_of(bands, tools, allowance) }
     }
 
     /// Tells `look` of every turn in its order, with the cells of each band
     /// that the turns before it have cleared.
     fn walk(&self, mut look: impl FnMut(usize, &Turn, &[Cells])) {
-        let map = self.stock.map;
+        let map = self.standing.stock.map;
         let mut cleared = vec![Cells::none(map); self.bands.len()];
         for (k, turn) in self.turns.iter().enumerate() {
             look(k, turn, &cleared);
@@ -7061,63 +7191,6 @@ impl<'a> Reach<'a> {
             let wide = offset(&turn.reached, SLIVER_WIDTH / 2.0);
             cleared[turn.band] = cleared[turn.band].either(&Cells::of(map, &wide));
         }
-    }
-
-    /// How deep the highest wood stands over `area`, mm below the surface,
-    /// less than 0 where it stands above it: on the stock, less what the
-    /// pocket itself has `cleared` by then, as [`Reach::walk`] tells it. With
-    /// the pieces of that wood. 0 where the area holds no cell.
-    fn wood_over(&self, area: &Cells, cleared: &[Cells]) -> (f64, Vec<Piece>) {
-        let mut pieces = Vec::new();
-        let mut left = area.clone();
-        for &band in &self.deepest_first {
-            if left.is_empty() {
-                break;
-            }
-            if cleared[band].is_empty() {
-                continue;
-            }
-            let its = left.both(&cleared[band]);
-            if let Some(top) = self.stock.highest(&its) {
-                pieces.push(Piece { stands: -top, own: Some(band) });
-                left = left.without(&cleared[band]);
-            }
-        }
-        if let Some(top) = self.stock.highest(&left) {
-            pieces.push(Piece { stands: -top, own: None });
-        }
-        let from = pieces
-            .iter()
-            .map(|piece| piece.own.map_or(piece.stands, |own| piece.stands.max(self.bands[own].depth)))
-            .reduce(f64::min)
-            .unwrap_or(0.0);
-        ((from * 1000.0).round() / 1000.0, pieces)
-    }
-
-    /// What of `area` the turns before turn `k` cleared down to band `own`'s
-    /// floor and no deeper, or where it is None, not at all.
-    fn cleared_to(&self, area: &[Region], k: usize, own: Option<usize>) -> Vec<Region> {
-        let depth = |band: usize| self.bands[band].depth;
-        let by = |counts: &dyn Fn(usize) -> bool| -> Vec<Region> {
-            let its: Vec<Region> = self.turns[..k]
-                .iter()
-                .filter(|turn| counts(turn.band))
-                .flat_map(|turn| turn.reached.iter().cloned())
-                .collect();
-            union(&its)
-        };
-        let (area, deeper) = match own {
-            None => (area.to_vec(), by(&|_| true)),
-            Some(own) => {
-                let its = by(&|band| depth(band) == depth(own));
-                (area.iter().flat_map(|r| intersection(r, &its)).collect(), by(&|band| depth(band) > depth(own)))
-            }
-        };
-        if deeper.is_empty() {
-            return area;
-        }
-        let left: Vec<Region> = area.iter().flat_map(|r| difference(r, &deeper)).collect();
-        open(&left, SLIVER_WIDTH / 2.0).into_iter().filter(|r| r.area() > SLIVER_AREA).collect()
     }
 
     /// Whether end mill `at`, whose cutting edges may be shorter than a band is
@@ -7132,7 +7205,7 @@ impl<'a> Reach<'a> {
     /// a pocket that clears only what is left, `rest`, they took what of its own
     /// bands it finds cut down to the floor.
     fn reaches(&self, its: &[usize], at: usize, rest: bool) -> Result<Vec<Counted>, String> {
-        let (tool, stock) = (self.tools[at], self.stock.map);
+        let (tool, stock) = (self.tools[at], self.standing.stock.map);
         let Some(flutes) = tool.flute_length else {
             return Ok(Vec::new());
         };
@@ -7154,17 +7227,15 @@ impl<'a> Reach<'a> {
             }
             for &(length, beside) in lengths.iter().filter(|(length, _)| depth > *length) {
                 let round = offset(&turn.area, beside);
-                let (from, pieces) = self.wood_over(&Cells::of(stock, &round), cleared);
+                let (from, pieces) = self.standing.wood_over(&Cells::of(stock, &round), cleared);
                 let from = from.max(0.0);
                 let mut counted = Vec::new();
                 if !lacks(depth - from - length, from) {
-                    for piece in pieces {
-                        let own = piece.own.map_or(0.0, |own| self.bands[own].depth);
-                        if piece.stands > own + REACH_SLACK {
-                            let over = self.cleared_to(&round, k, piece.own);
-                            if !over.is_empty() {
-                                counted.push(Counted { over, gone: piece.stands, needed: depth - length });
-                            }
+                    for (stands, own) in self.standing.taken_before(&pieces) {
+                        let before = self.turns[..k].iter().map(|t| (self.bands[t.band].depth, &t.reached[..]));
+                        let over = cleared_to(&round, own, before);
+                        if !over.is_empty() {
+                            counted.push(Counted { over, gone: stands, needed: depth - length });
                         }
                     }
                     if rest {
@@ -7196,15 +7267,298 @@ impl<'a> Reach<'a> {
         }
         match worst {
             None => Ok(all),
-            Some((_, depth, reach, from)) => Err(format!(
-                "The cut goes {} mm deep, but \"{}\" reaches only {} mm there: the wood beside it stands from {} mm.",
-                num(depth),
-                tool.name,
-                num(reach),
-                num(from)
-            )),
+            Some((_, depth, reach, from)) => Err(reaches_only(tool, depth, reach, from)),
         }
     }
+}
+
+/// Why `tool` is too short for a cut `depth` mm deep: the wood beside it stands
+/// from `from`, so that it reaches only to `reach`.
+fn reaches_only(tool: &Tool, depth: f64, reach: f64, from: f64) -> String {
+    format!(
+        "The cut goes {} mm deep, but \"{}\" reaches only {} mm there: the wood beside it stands from {} mm.",
+        num(depth),
+        tool.name,
+        num(reach),
+        num(from)
+    )
+}
+
+/// A contour's end mill as it goes along its ways lap by lap, on the stock as
+/// it stands before the step: what stands beside it and ahead of it on each lap.
+///
+/// Made of what the path really does ([`Laps`]): the laps down short of the
+/// wall, the pass that takes what was left on it, down its whole height at
+/// once where that is light, the laps below the tabs' tops between the tabs, and the
+/// laps along open lines.
+struct Along<'a> {
+    bands: &'a [Band],
+    /// The stock before the contour, with every depth its laps end at.
+    standing: Standing<'a>,
+    /// Half as wide as the end mill cuts, mm.
+    radius: f64,
+    /// The ways the tool's centre takes, as open lines.
+    ways: Vec<Vec<Vec<Point>>>,
+    laps: Vec<Lap>,
+}
+
+/// The tool's centre taken once along a way: one lap, or the last of several
+/// on which nothing else stands.
+struct Lap {
+    /// The band it is of, and its way, by their places.
+    band: usize,
+    way: usize,
+    /// The floor it cuts down to, by its place.
+    floor: usize,
+    /// What stands beside it is looked at. Of the laps between the first along a
+    /// way and the last, nothing stands more above the tip than on those.
+    looked: bool,
+}
+
+impl<'a> Along<'a> {
+    fn of(stock: &'a HeightMap, bands: &'a [Band], taken: &[(usize, Laps)], radius: f64) -> Along<'a> {
+        let (mut floors, mut ways, mut laps): (Vec<f64>, Vec<Vec<Vec<Point>>>, Vec<Lap>) = Default::default();
+        for (band, its) in taken {
+            let z = |lap: usize| its.from + (its.to - its.from) * lap as f64 / its.laps as f64;
+            let between = |first: usize, last: usize| {
+                let mut some = Vec::new();
+                if first <= last {
+                    some.push((z(first), true));
+                }
+                if first + 1 < last {
+                    some.push((z(last - 1), false));
+                }
+                if first < last {
+                    some.push((z(last), true));
+                }
+                some
+            };
+            // The laps that go all the way round, over the tabs' tops.
+            let round = if its.over.is_empty() {
+                its.laps
+            } else {
+                (1..=its.laps).take_while(|&lap| z(lap) <= its.tab_top + 1e-9).count()
+            };
+            let mut go = |way: &Vec<Vec<Point>>, to: Vec<(f64, bool)>| {
+                ways.push(way.clone());
+                for (to, looked) in to {
+                    let known = floors.iter().position(|floor| (floor - to).abs() < 1e-6);
+                    let floor = known.unwrap_or_else(|| {
+                        floors.push(to);
+                        floors.len() - 1
+                    });
+                    laps.push(Lap { band: *band, way: ways.len() - 1, floor, looked });
+                }
+            };
+            if round > 0 {
+                go(&its.along.iter().chain(&its.over).cloned().collect(), between(1, round));
+            }
+            if round < its.laps {
+                // The first below the tabs' tops meets the tabs as high as
+                // the lap before left them, and takes them down to their tops.
+                go(&its.along, between(round + 1, round + 1));
+                if its.tab_top > its.from.max(z(round)) + 1e-9 {
+                    go(&its.over, vec![(its.tab_top, true)]);
+                }
+                go(&its.along, between(round + 2, its.laps));
+            }
+        }
+        Along { bands, standing: Standing::of(stock, floors), radius, ways, laps }
+    }
+
+    /// Tells `look` of every lap that is looked at, in their order, with its
+    /// place among them all and the cells of each floor that the laps before it
+    /// have cleared.
+    fn walk(&self, mut look: impl FnMut(usize, &Lap, &[Cells])) {
+        let map = self.standing.stock.map;
+        let mut cleared = vec![Cells::none(map); self.standing.floors.len()];
+        let mut under: Option<(usize, Cells)> = None;
+        for (k, lap) in self.laps.iter().enumerate() {
+            if lap.looked {
+                look(k, lap, &cleared);
+            }
+            let its = match under.take() {
+                Some((way, its)) if way == lap.way => its,
+                _ => Cells::along(map, &self.ways[lap.way], self.radius),
+            };
+            cleared[lap.floor] = cleared[lap.floor].either(&its);
+            under = Some((lap.way, its));
+        }
+    }
+
+    /// What the laps before lap `k` cut, each with its floor, where that is
+    /// `from` or deeper. What is cut deeper than `from` a hair narrower than
+    /// it is made, and what is cut down to it a hair wider, as far as the
+    /// file's path may lie off the way it was made from: what is counted
+    /// beside it leaves out no cell between the two. Only what comes within
+    /// `reach` of `lines`.
+    fn cut_before(&self, k: usize, from: f64, lines: &[Vec<Point>], reach: f64) -> Vec<(f64, Vec<Region>)> {
+        let box_of = |lines: &[Vec<Point>]| {
+            lines.iter().flatten().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| {
+                [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]
+            })
+        };
+        let (near, apart) = (box_of(lines), reach + self.radius + 1.0);
+        let comes_near = |way: usize| {
+            let b = box_of(&self.ways[way]);
+            b[0] <= near[2] + apart && b[2] >= near[0] - apart && b[1] <= near[3] + apart && b[3] >= near[1] - apart
+        };
+        let mut cuts: Vec<(f64, usize)> =
+            self.laps[..k].iter().map(|lap| (self.standing.floors[lap.floor], lap.way)).collect();
+        // Of a way gone along again and again, the last.
+        cuts.reverse();
+        let mut seen = Vec::new();
+        cuts.retain(|(floor, way)| {
+            let first = !seen.contains(way);
+            seen.push(*way);
+            first && *floor > from - REACH_SLACK && comes_near(*way)
+        });
+        let wide = |floor: f64| self.radius + if floor > from + REACH_SLACK { -ROUNDING_ROOM } else { ROUNDING_ROOM };
+        cuts.into_iter().map(|(floor, way)| (floor, stroke(&self.ways[way], false, wide(floor)))).collect()
+    }
+
+    /// How far beside what the end mill cuts the wood counts, mm, for how
+    /// deep it reaches.
+    fn beside(&self) -> f64 {
+        BESIDE_A_BAND.max(2.0 * self.standing.stock.map.cell)
+    }
+
+    /// Whether `tool`, the contour's end mill, whose cutting edges may be shorter
+    /// than a band is deep, reaches down to where each lap ends: the wood
+    /// under it and beside it, on both sides, stands no higher above its tip
+    /// than the edges are long, and where its shank is wider than it cuts,
+    /// none within the shank's reach higher than the shank begins.
+    ///
+    /// Returns what of that the steps above took away, where it would not
+    /// reach without; or why it does not reach, of the lap it lacks the most
+    /// on, and where, if the wood does not stand so high all along.
+    fn reaches(&self, tool: &Tool) -> Result<Vec<Counted>, String> {
+        let Some(flutes) = tool.flute_length else {
+            return Ok(Vec::new());
+        };
+        let map = self.standing.stock.map;
+        let mut lengths = vec![(flutes, self.radius + self.beside())];
+        if let Some(shank) = sim::Shank::of(tool) {
+            // As far as the file's path may lie off the way it was made from.
+            lengths.push((shank.from, (shank.diameter + ROUNDING_ROOM) / 2.0));
+        }
+        let mut worst: Option<(f64, String)> = None;
+        let mut all: Vec<Counted> = Vec::new();
+        self.walk(|k, lap, cleared| {
+            let to = self.standing.floors[lap.floor];
+            for &(length, aside) in lengths.iter().filter(|(length, _)| to > *length) {
+                let round = Cells::along(map, &self.ways[lap.way], aside);
+                // Past the stock's edge nothing stands.
+                if round.is_empty() {
+                    continue;
+                }
+                let (from, pieces) = self.standing.wood_over(&round, cleared);
+                let from = from.max(0.0);
+                let short = to - from - length;
+                if lacks(short, from) {
+                    if worst.as_ref().is_none_or(|w| short > w.0) {
+                        let mut why = reaches_only(tool, self.bands[lap.band].depth, from + length, from);
+                        // Of the walls the band's own laps leave standing.
+                        let mut walls = round.clone();
+                        let its = self.laps.iter().take(k + 1).filter(|its| its.band == lap.band);
+                        let mut ways: Vec<usize> = its.map(|its| its.way).collect();
+                        ways.dedup();
+                        for way in ways {
+                            walls = walls.without(&Cells::along(map, &self.ways[way], self.radius));
+                        }
+                        if let Some([x, y]) = self.standing.only_near(&walls, cleared, from) {
+                            let tenth = |v: f64| num((v * 10.0).round() / 10.0);
+                            why += &format!(" It stands so high near X {} Y {} mm, and lower elsewhere.", tenth(x), tenth(y));
+                        }
+                        worst = Some((short, why));
+                    }
+                    continue;
+                }
+                if worst.is_some() {
+                    continue;
+                }
+                for (stands, own) in self.standing.taken_before(&pieces) {
+                    let before = self.cut_before(k, own.unwrap_or(0.0), &self.ways[lap.way], aside);
+                    // A hair wider: the round of it is made of straight
+                    // pieces, which leave out cells right at its edge.
+                    let over = cleared_to(
+                        &stroke(&self.ways[lap.way], false, aside + ROUNDING_ROOM),
+                        own,
+                        before.iter().map(|(floor, over)| (*floor, &over[..])),
+                    );
+                    if over.is_empty() {
+                        continue;
+                    }
+                    // Those of the same wood in one.
+                    let needed = to - length;
+                    match all.iter_mut().find(|c| (c.gone, c.needed) == (stands, needed)) {
+                        Some(same) => same.over.extend(over),
+                        None => all.push(Counted { over, gone: stands, needed }),
+                    }
+                }
+            }
+        });
+        match worst {
+            None => Ok(all),
+            Some((_, why)) => Err(why),
+        }
+    }
+
+    /// Of each band, how deep the wood under and beside the end mill may be
+    /// taken to stand from, mm, for how far it must reach down to the band's
+    /// floor: where it really stands, beside the laps that end there, and beside
+    /// one that ends above the floor, as that of the wall down to the tabs' tops
+    /// does, as much deeper. None of a band nothing stands beside. The wood in
+    /// the way of the shank of `tool`, where that is wider than it cuts, counts
+    /// as [`shank_aside`] has it.
+    fn reach_from(&self, tool: &Tool) -> Vec<Option<f64>> {
+        let map = self.standing.stock.map;
+        let mut rounds = vec![(self.radius + self.beside(), 0.0)];
+        rounds.extend(shank_aside(tool).map(|(aside, deeper)| (self.radius + aside + ROUNDING_ROOM / 2.0, deeper)));
+        let mut round: Vec<Option<f64>> = vec![None; self.bands.len()];
+        self.walk(|_, lap, cleared| {
+            let above = self.bands[lap.band].depth - self.standing.floors[lap.floor];
+            for &(aside, deeper) in &rounds {
+                let beside = Cells::along(map, &self.ways[lap.way], aside);
+                if beside.is_empty() {
+                    continue;
+                }
+                let from = self.standing.wood_over(&beside, cleared).0.max(0.0) + above + deeper;
+                let known = &mut round[lap.band];
+                *known = Some(known.map_or(from, |known| known.min(from)));
+            }
+        });
+        round
+    }
+
+    /// Where the laps of each band that starts below the surface run, with
+    /// where it starts: what it counts on being gone above. Not where the laps
+    /// of the bands before it cut down to there themselves.
+    fn above_the_starts(&self) -> Vec<(Vec<Region>, f64)> {
+        let starts = self.bands.iter().enumerate().filter(|(_, band)| band.start > 0.0);
+        starts
+            .filter_map(|(i, band)| {
+                let first = self.laps.iter().position(|lap| lap.band == i)?;
+                let its = self.laps[first..].iter().take_while(|lap| lap.band == i);
+                let mut ways: Vec<usize> = its.map(|lap| lap.way).collect();
+                ways.dedup();
+                let lines: Vec<Vec<Point>> = ways.iter().flat_map(|&way| self.ways[way].iter().cloned()).collect();
+                let before = self.cut_before(first, band.start, &lines, self.radius);
+                let cuts = before.iter().map(|(floor, over)| (*floor, &over[..]));
+                let over = cleared_to(&stroke(&lines, false, self.radius), None, cuts);
+                (!over.is_empty()).then_some((over, band.start))
+            })
+            .collect()
+    }
+}
+
+/// Of `tool`, where its shank is wider than it cuts: how much wider on each
+/// side, mm, and how much further up the shank begins than the cutting edges
+/// end. Wood that far beside the tool is in the way of a cut as deep as wood
+/// beside its edges that stands so much deeper would be.
+fn shank_aside(tool: &Tool) -> Option<(f64, f64)> {
+    let shank = sim::Shank::of(tool)?;
+    Some(((shank.diameter - tool.diameter) / 2.0, shank.from - tool.flute_length?))
 }
 
 /// Whether a bit that is `short` by so much, mm, of wood that stands from
@@ -7250,11 +7604,12 @@ fn turns_of(bands: &[Band], tools: &[&Tool], allowance: f64) -> Vec<Turn> {
         .collect()
 }
 
-/// Says which steps above a pocket must have been run before its file: those
-/// that took the wood a bit deeper than its edges are long counts on being
-/// gone, and where the pocket [`stands_on_the_stock`], the wood above where
-/// its bands start. Nothing where the steps are not known.
-fn run_after(ctx: &mut Context, bands: &[Band]) {
+/// Says which steps above a pocket or a contour must have been run before its
+/// file: those that took the wood a bit deeper than its edges are long counts
+/// on being gone, and where the step [`stands_on_the_stock`], the wood above
+/// where its bands start, `above`: over what, and down to how deep. Nothing
+/// where the steps are not known.
+fn run_after(ctx: &mut Context, above: impl FnOnce() -> Vec<(Vec<Region>, f64)>) {
     let Some(taken_by) = ctx.stock.and_then(|stock| stock.taken_by) else {
         return;
     };
@@ -7263,11 +7618,8 @@ fn run_after(ctx: &mut Context, bands: &[Band]) {
         steps.extend(taken_by(&counted.over, counted.needed));
     }
     if stands_on_the_stock(ctx.project, ctx.step) {
-        for (i, band) in bands.iter().enumerate().filter(|(_, band)| band.start > 0.0) {
-            let over = uncovered(bands, i, true);
-            if !over.is_empty() {
-                steps.extend(taken_by(&over, band.start));
-            }
+        for (over, start) in above().iter().filter(|(over, _)| !over.is_empty()) {
+            steps.extend(taken_by(over, *start));
         }
     }
     steps.sort_unstable();
@@ -7301,8 +7653,10 @@ pub struct Wood {
     pub over: f64,
     /// How deep the highest wood over and beside it stands then: what a
     /// bit's reach is measured from, as a pocket's build measures it
-    /// ([`Reach::reaches`]). 0, the surface, for a contour, a drilling and a pocket
-    /// down to the part, and where a step above could not be made.
+    /// ([`Reach::reaches`]). Of a contour, the wood on both sides of the strip
+    /// its end mill runs in, as it stands on each lap ([`Along::reach_from`]).
+    /// 0, the surface, for a contour cut with a V-bit, a drilling and a
+    /// pocket down to the part, and where a glue-up above could not be done.
     pub reach_from: f64,
 }
 
@@ -7313,6 +7667,47 @@ pub struct WoodOver {
     pub shapes: std::collections::BTreeMap<u32, Wood>,
     pub levels: std::collections::BTreeMap<u32, std::collections::BTreeMap<String, Wood>>,
     pub regions: Vec<Region>,
+}
+
+/// Of each shape that a contour tied to the model cuts, how deep its end mill's
+/// reach is measured from on `stock`, as its build measures it, as
+/// [`Along::reach_from`] has it. None of a shape it does not cut, and nothing
+/// where it cannot be built.
+fn contour_reach(project: &Project, step: &Step, cuts: &[crate::heights::ShapeCut], stock: &HeightMap) -> HashMap<u32, f64> {
+    let Task::Contour { tabs, tool_id, .. } = &step.task else {
+        return HashMap::new();
+    };
+    let through_cut = Setup::of(project, step).through_cut;
+    let (Some(design), Ok((bands, _))) = (&project.design, tied_bands(project, step, cuts, through_cut)) else {
+        return HashMap::new();
+    };
+    let Some(tool) = tool_id.as_ref().and_then(|id| project.tools.iter().find(|t| &t.id == id)) else {
+        return HashMap::new();
+    };
+    // Built as the list builds it, for the way its end mill goes: however
+    // short that is.
+    let mut ctx = Context {
+        project,
+        step,
+        material: project.cut_material(step, false),
+        machine: &project.machine,
+        depth: 0.0,
+        start: 0.0,
+        pattern: Pattern::Offset,
+        direction: PassDirection::Longer,
+        errors: Vec::new(),
+        before: Vec::new(),
+        warnings: Vec::new(),
+        notes: Vec::new(),
+        helices: Helices::default(),
+        stock: None,
+        counted: Vec::new(),
+        laps: Vec::new(),
+    };
+    contour(&mut ctx, &bands, &open_lines(design, &step.region_ids), *tabs, Some(&tool.id));
+    let round = Along::of(stock, &bands, &ctx.laps, tool.diameter / 2.0).reach_from(tool);
+    let its = bands.iter().zip(round).filter_map(|(band, from)| Some((band, from?)));
+    its.flat_map(|(band, from)| band.shapes.iter().map(move |&shape| (shape, from))).collect()
 }
 
 /// The wood over the shapes of a pocket, a contour or a drilling tied to the
@@ -7398,31 +7793,36 @@ pub fn wood_over(project: &Project, step: &Step, stock: &HeightMap, whole: bool)
             return;
         }
         if whole {
-            let beside = Cells::of(stock, &offset(&turn.area, beside));
-            higher(&mut round[turn.band], reach.wood_over(&beside, cleared).0);
+            for (aside, deeper) in std::iter::once((beside, 0.0)).chain(shank_aside(mills[turn.at])) {
+                let beside = Cells::of(stock, &offset(&turn.area, aside));
+                higher(&mut round[turn.band], reach.standing.wood_over(&beside, cleared).0 + deeper);
+            }
         }
         let reached = Cells::of(stock, &turn.reached);
         for (k, _) in areas.iter().enumerate().filter(|(_, (_, _, _, its))| its.contains(&turn.band)) {
             let its = cells[k].both(&reached);
             if !its.is_empty() {
-                higher(&mut over[k], reach.wood_over(&its, cleared).0);
+                higher(&mut over[k], reach.standing.wood_over(&its, cleared).0);
             }
         }
     });
     let rounded = |v: f64| (v.min(thickness) * 1000.0).round() / 1000.0 + 0.0;
     // Of a shape the step does not cut, what its smallest end mill would reach.
     let smallest = mills.iter().map(|tool| tool.diameter).reduce(f64::min).unwrap_or(0.0);
-    let highest = |area: &[Region]| reach.stock.highest(&Cells::of(stock, area)).map(|top| -top);
+    let highest = |area: &[Region]| reach.standing.stock.highest(&Cells::of(stock, area)).map(|top| -top);
+    // A contour with a V-bit is measured by its cone.
+    let milled = matches!(step.task, Task::Contour { .. }) && tools.iter().all(|tool| tool.kind == ToolKind::FlatEnd);
+    let along = if milled && whole { contour_reach(project, step, &cuts, stock) } else { HashMap::new() };
     let mut out = WoodOver::default();
     for (k, (id, level, area, its)) in areas.into_iter().enumerate() {
         let over = over[k]
             .or_else(|| highest(&open(&within[k], smallest / 2.0)))
             .or_else(|| highest(&within[k]))
             .unwrap_or(0.0);
-        let reach_from = if !pocket || !whole {
+        let reach_from = if !(pocket || milled) || !whole {
             0.0
         } else {
-            let of_its = its.iter().filter_map(|&i| round[i]).reduce(f64::min);
+            let of_its = its.iter().filter_map(|&i| round[i]).reduce(f64::min).or_else(|| along.get(&id).copied());
             of_its.or_else(|| highest(&offset(&within[k], beside))).unwrap_or(0.0).max(0.0)
         };
         let wood = Wood { over: rounded(over), reach_from: rounded(reach_from) };
@@ -8399,7 +8799,12 @@ fn contour(
     let chosen = tool_id.and_then(|id| ctx.project.tools.iter().find(|t| t.id == id));
     let engraving = chosen.is_some_and(|t| t.kind == ToolKind::VBit);
     let depth = ctx.depth;
-    if engraving {
+    // An end mill whose cutting edges are shorter than the cut is deep is held to
+    // the wood that really stands beside it, where the stock is known and
+    // every step above could be made: below, once its path is known.
+    let flutes = chosen.filter(|_| !engraving).and_then(|tool| tool.flute_length);
+    let on_the_stock = ctx.stock.filter(|stock| stock.whole && flutes.is_some_and(|flutes| depth > flutes));
+    if engraving || on_the_stock.is_some() {
         // A cone is not held to its flute length as a cylinder is: how deep
         // it may go is checked below, against the height of its cone.
         ctx.depth = 0.0;
@@ -8764,8 +9169,10 @@ fn contour(
                 ctx.notes.push(note);
             }
         }
+        ctx.laps.extend(report.laps.into_iter().map(|laps| (i, laps)));
         // The lines after the outlines: a slot as wide as the tool, without tabs.
-        follow_line(&mut path, lines_of(i), &params);
+        let along = follow_line(&mut path, lines_of(i), &params);
+        ctx.laps.extend(along.into_iter().map(|laps| (i, laps)));
         // Those on holes too, which hold what is in them.
         let these: usize = report.tabs.iter().sum::<usize>() + report.hole_tabs;
         if these > 0 && !thick.contains(&tab_thickness) {
@@ -8789,6 +9196,24 @@ fn contour(
             gone = Some(match gone {
                 Some(gone) => gone.and(strips),
                 None => strips,
+            });
+        }
+    }
+    if let Some(stock) = ctx.stock.filter(|_| stands_on_the_stock(ctx.project, ctx.step)) {
+        let along = Along::of(stock.map, &bands, &ctx.laps, radius);
+        if on_the_stock.is_some() {
+            match along.reaches(tool) {
+                Ok(counted) => ctx.counted.extend(counted),
+                Err(why) => ctx.errors.push(why),
+            }
+        }
+        run_after(ctx, || along.above_the_starts());
+        // Its file run by itself shows what it counts on gone.
+        for counted in &ctx.counted {
+            let more = Gone::over(&counted.over, counted.gone);
+            gone = Some(match gone {
+                Some(gone) => gone.and(more),
+                None => more,
             });
         }
     }
@@ -22998,6 +23423,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// An inlay without shapes, whose plug cannot be made, and its glue-up,
+    /// which cannot be done then.
+    fn not_glued(like: &Step) -> [Step; 2] {
+        let bare = |id: &str, task: Task| Step {
+            id: id.into(),
+            name: id.into(),
+            region_ids: Vec::new(),
+            from_model: None,
+            task,
+            ..like.clone()
+        };
+        [bare("inlay", vcarve_project(true).steps[0].task.clone()), bare("glue", Task::Glue { inlay_id: "inlay".into() })]
+    }
+
     fn left_out(mut step: Step) -> Step {
         step.suppressed = true;
         step
@@ -23658,6 +24097,38 @@ pub(crate) mod tests {
         }
     }
 
+    /// What the page is told a bit reaches from is too little exactly where the
+    /// file is refused, also where only the shank is in the way. If this
+    /// fails, the row says nothing of a bit that gets no file.
+    #[test]
+    fn the_page_is_told_of_the_wood_in_a_wide_shanks_way_where_the_file_is_refused() {
+        let (mut n, _) = Nested::with_short_mills();
+        let outer = n.pocket("outer", &[9.0], &[]);
+        for (tool, reaches) in [("t-narrow", true), ("t-wide", false)] {
+            let inner = with_tools(n.pocket("p", &[6.0], &[]), &[tool]);
+            let steps = vec![outer.clone(), inner];
+            assert_eq!(n.went(steps.clone()).step("p").errors.is_empty(), reaches, "{tool}");
+            let (over, from) = n.wood_by_level(steps, "p", &[6.0])[0];
+            assert_eq!((over, 6.0 - from <= 4.0), (3.0, reaches), "{tool} {from}");
+        }
+        let mut seen = [0, 0];
+        for margin in [2.5, 3.0, 4.0] {
+            for shank in [6.0, 9.0, 12.0, 20.0] {
+                for shoulder in [None, Some(29.0)] {
+                    let mut n = a_plate_faced_and_cut_out(margin);
+                    let tool = n.p.tools.last_mut().unwrap();
+                    (tool.shank_diameter, tool.shoulder_length) = (shank, shoulder);
+                    let steps = n.p.steps.clone();
+                    let reaches = n.went(steps.clone()).step("out").errors.is_empty();
+                    let from = n.wood(steps, "out", None).unwrap().shapes[&n.outline].reach_from;
+                    assert_eq!(28.4 - from <= 28.0, reaches, "{margin} {shank} {shoulder:?}: {from}");
+                    seen[usize::from(reaches)] += 1;
+                }
+            }
+        }
+        assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+    }
+
     /// Case 10, with the outer's wall so close beside the inner's that the
     /// bit itself runs along it above its edges.
     #[test]
@@ -23722,18 +24193,26 @@ pub(crate) mod tests {
         assert_eq!(went.after("p"), [""; 0]);
     }
 
-    /// Where a step above could not be made, the stock shows wood that may
-    /// be gone, or lacks some that may stand: the reach is measured from the
-    /// surface, as where the stock is not known.
+    /// A step above that could not be made took no wood: what the others took
+    /// is gone all the same, and what it was to take still stands.
     #[test]
-    fn a_short_bit_is_measured_from_the_surface_where_a_step_above_could_not_be_made() {
+    fn a_short_bit_is_measured_from_the_wood_also_where_a_step_above_could_not_be_made() {
         let (mut n, _) = Nested::with_short_mills();
         let outer = n.pocket("outer", &[9.0], &[]);
         let inner = with_tools(n.pocket("inner", &[6.0], &[]), &["t-short"]);
         let broken = with_tools(n.pocket("broken", &[3.0], &[]), &[]);
         let went = n.went(vec![outer.clone(), broken.clone(), inner.clone()]);
+        assert_eq!(went.step("inner").errors, [""; 0]);
+        // The one that could not be made is the one the bit counts on.
+        let went = n.went(vec![with_tools(outer.clone(), &[]), inner.clone()]);
         assert_eq!(
             went.step("inner").errors,
+            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."]
+        );
+        // A glue-up that could not be done: wood may stand that the stock
+        // lacks, and the reach is measured from the surface.
+        assert_eq!(
+            n.went([vec![outer.clone()], not_glued(&outer).to_vec(), vec![inner.clone()]].concat()).step("inner").errors,
             ["The cut goes 6 mm deep, but the cutting edges of \"Ø2×4\" are only 4 mm long."]
         );
         // Below it, or left out, it is none of its matter.
@@ -23796,10 +24275,10 @@ pub(crate) mod tests {
         assert_eq!(n.safe(vec![outer, top]).after("inner"), [""; 0]);
     }
 
-    /// Which pockets are built on the stock: no other comes to hang on the
+    /// Which pockets and contours are built on the stock: no other comes to hang on the
     /// steps above it.
     #[test]
-    fn only_a_pocket_with_a_start_typed_or_a_bit_too_short_stands_on_the_stock() {
+    fn only_a_pocket_or_a_contour_with_a_start_typed_or_a_bit_too_short_stands_on_the_stock() {
         let (mut n, _) = Nested::with_short_mills();
         let plain = n.pocket("p", &[], &[]);
         let typed = n.pocket("p", &[], &[(6.0, Some(3.0), None)]);
@@ -23809,8 +24288,25 @@ pub(crate) mod tests {
         let shallow = with_tools(n.pocket("p", &[9.0], &[]), &["t-short"]);
         let mut contour = plain.clone();
         contour.task = tied_contour("c", vec![n.outline], false).task;
+        // A contour goes right through the part here: 12 mm, and 0.3 more.
+        let on = |tool: Option<&str>, start: Option<f64>| {
+            let mut step = contour.clone();
+            if let Task::Contour { tool_id, .. } = &mut step.task {
+                *tool_id = tool.map(String::from);
+            }
+            step.from_model.as_mut().unwrap().starts = start.map(|start| (n.outline, start)).into_iter().collect();
+            step
+        };
+        let contours = [
+            (on(Some("t-endmill"), None), false),
+            (on(Some("t-endmill"), Some(3.0)), true),
+            (on(Some("t-short"), None), true),
+            (on(Some("t-vbit"), Some(3.0)), false),
+            (on(None, Some(3.0)), false),
+        ];
+        assert!(n.p.tools.iter().any(|t| t.id == "t-vbit" && t.kind == ToolKind::VBit));
         for (step, stands) in
-            [(plain, false), (typed, true), (ended, false), (uncleared, false), (short, true), (shallow, false), (contour, false)]
+            [(plain, false), (typed, true), (ended, false), (uncleared, false), (short, true), (shallow, false)].into_iter().chain(contours)
         {
             n.p.steps = vec![step.clone()];
             assert_eq!(stands_on_the_stock(&n.p, &step), stands, "{step:#?}");
@@ -23854,10 +24350,12 @@ pub(crate) mod tests {
         for steps in [vec![left_out(outer.clone()), inner.clone()], vec![inner.clone(), outer.clone()], vec![inner.clone()]] {
             assert_eq!(n.wood_by_level(steps, "p", &floors), [(0.0, 0.0); 3]);
         }
-        // A step above that could not be made: the wood as the list has it,
-        // and the reach from the surface, as the build measures it.
+        // A step above that could not be made took nothing: the wood is as
+        // the list has it. Where a glue-up could not be done, more may stand
+        // than that, and the reach is from the surface, as the build has it.
         let broken = with_tools(n.pocket("broken", &[6.0], &[]), &[]);
-        assert_eq!(n.wood_by_level(vec![outer, broken, inner], "p", &floors), [(3.0, 0.0); 3]);
+        assert_eq!(n.wood_by_level(vec![outer.clone(), broken, inner.clone()], "p", &floors), [(3.0, 0.0), (3.0, 3.0), (3.0, 3.0)]);
+        assert_eq!(n.wood_by_level([vec![outer.clone()], not_glued(&outer).to_vec(), vec![inner]].concat(), "p", &floors), [(3.0, 0.0); 3]);
     }
 
     /// An inner pocket that runs along a wall of its outer, with its start
@@ -24639,6 +25137,633 @@ pub(crate) mod tests {
             }
         }
         assert!(asked > 30 && spared > 20, "{asked} {spared}");
+    }
+
+    /// A plain plate with round corners, 51.5 by 96.5 and 25 high, lying 5 mm
+    /// in from each edge of a stock 61.5 by 106.5 by 28: a step that faces it
+    /// down to its top, `margin` mm round it, with a 6 mm end mill, and one
+    /// that cuts it out with the same, right through and 0.4 mm further, with
+    /// tabs. The mill's cutting edges are 28 mm long.
+    fn a_plate_faced_and_cut_out(margin: f64) -> Nested {
+        use crate::model::fixtures::{cap, cap_down};
+        let (w, h, r) = (51.5, 96.5, 8.0);
+        let edge: Vec<Point> = [(w - r, r, -90.0), (w - r, h - r, 0.0), (r, h - r, 90.0), (r, r, 180.0)]
+            .into_iter()
+            .flat_map(|(x, y, from): (f64, f64, f64)| {
+                (0..=24).map(move |i| {
+                    let a = (from + 90.0 * i as f64 / 24.0).to_radians();
+                    [x + r * a.cos(), y + r * a.sin()]
+                })
+            })
+            .collect();
+        let mut part = cap_down(&edge, 0.0);
+        part.extend(cap(&edge, 25.0));
+        let (mut p, found) = with_features(&part, placing(0.0, [5.0, 5.0]), 28.0);
+        let design = p.design.as_mut().unwrap();
+        (design.width, design.height) = (61.5, 106.5);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        p.tools.push(Tool {
+            id: "t-long".into(),
+            flute_length: Some(28.0),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 800.0, 250.0, 2.0, 2.4)],
+            ..Tool::new("Ø6×28".to_string(), ToolKind::FlatEnd, 6.0)
+        });
+        let mut face = tied_pocket("face", vec![outline], &[]);
+        face.from_model = None;
+        face.name = "Facing 1".into();
+        face.task = Task::Facing {
+            start_depth: 0.0,
+            above: 0.0,
+            above_auto: false,
+            depth: 3.0,
+            margin,
+            margin_auto: false,
+            stop: crate::project::FacingStop::Edge,
+            stop_past: 0.0,
+            pattern: Pattern::Raster,
+            direction: PassDirection::Longer,
+            tool_id: Some("t-long".into()),
+        };
+        let mut out = tied_contour("out", vec![outline], true);
+        out.name = "Cut out".into();
+        if let Task::Contour { tool_id, side, .. } = &mut out.task {
+            *tool_id = Some("t-long".into());
+            *side = Side::Outside;
+        }
+        let setup = out.setup.get_or_insert_with(Setup::default);
+        (setup.through_cut, setup.tab_spacing, setup.tab_width, setup.tab_thickness) = (0.4, 40.0, 4.0, 1.0);
+        (setup.finish_allowance, setup.ramp_angle) = (0.1, 5.0);
+        p.steps = vec![face, out];
+        p.validate().unwrap();
+        Nested { p, found, outline, maps: crate::against::Maps::default() }
+    }
+
+    /// What the simulation finds wrong with step 1 of `p`, cut by the same
+    /// moves as with `flutes` mm of cutting edges and this shank, on the stock
+    /// as the steps before leave it, whatever a build would say to it.
+    fn simulated_with(p: &Project, flutes: f64, shank: f64) -> Vec<String> {
+        let mut long = p.clone();
+        let tool = long.tools.last_mut().unwrap();
+        (tool.flute_length, tool.shank_diameter) = (Some(500.0), tool.diameter);
+        let list = crate::timeline::timeline(&long).unwrap();
+        let file = list.files.last().unwrap().built.as_ref().unwrap();
+        let mut tools: HashMap<u32, Tool> = file.program.tools.iter().map(|t| (t.number, t.tool.clone())).collect();
+        for tool in tools.values_mut().filter(|tool| tool.id == p.tools.last().unwrap().id) {
+            (tool.flute_length, tool.shank_diameter) = (Some(flutes), shank);
+        }
+        let design = p.design.as_ref().unwrap();
+        let (width, height) = design.placed_size();
+        let cell = crate::against::Grid::of(p).unwrap().cell;
+        let sim = sim::simulate(&file.interpreted, &tools, width, height, p.base.thickness + 1.0, cell);
+        sim.problems.into_iter().map(|p| p.message).collect()
+    }
+
+    /// The plate cut out with its facing at each margin, against what stands:
+    /// the facing goes 3 mm past the area with the margin, and the strip the
+    /// mill runs in 6.1, so that at a margin of 0 to 2 mm waste stands from
+    /// the surface at the stock's corners, right beside the strip, and at more
+    /// the part's own side stands highest, from 3 mm. If this fails, a part that
+    /// was faced cannot be cut out with a mill that reaches, or one is buried
+    /// past its edges at the corners.
+    #[test]
+    fn a_faced_part_is_cut_out_by_a_mill_that_reaches_from_the_facing() {
+        for (margin, reaches) in [(0.0, false), (1.0, false), (2.0, false), (2.5, true), (7.0, true)] {
+            let mut n = a_plate_faced_and_cut_out(margin);
+            let steps = n.p.steps.clone();
+            let went = n.went(steps.clone());
+            let wood = n.wood(steps.clone(), "out", None).unwrap().shapes[&n.outline];
+            assert_eq!(went.step("out").problems, [], "{margin}");
+            if reaches {
+                assert_eq!(went.step("out").errors, [""; 0], "{margin}");
+                assert_eq!(simulated(went.built("out").clone()).problems, [], "{margin}");
+                assert_eq!((wood.over, wood.reach_from), (3.0, 3.0), "{margin}");
+                assert_eq!(
+                    went.after("out"),
+                    ["Run this after \"Facing 1\" is done: it takes away wood this file counts on being gone."]
+                );
+            } else {
+                let said = &went.step("out").errors;
+                assert_eq!(said.len(), 1, "{margin}");
+                let sentence = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the wood beside it stands from 0 mm. It stands so high near X 7.";
+                assert!(said[0].starts_with(sentence) && said[0].ends_with(" Y 0 mm, and lower elsewhere."), "{margin}: {said:?}");
+                assert_eq!((wood.over, wood.reach_from), (0.0, 0.0), "{margin}");
+            }
+            // Without tabs the laps short of the wall go right down beside
+            // that waste, and the simulation says the same.
+            if let Task::Contour { tabs, .. } = &mut n.p.steps[1].task {
+                *tabs = false;
+            }
+            let steps = n.p.steps.clone();
+            assert_eq!(n.went(steps).step("out").errors.is_empty(), reaches, "{margin}");
+            assert_eq!(simulated_with(&n.p, 28.0, 6.0).is_empty(), reaches, "{margin}");
+        }
+        // Just long enough from the faced top, and a hair too short.
+        let mut n = a_plate_faced_and_cut_out(7.0);
+        for (flutes, said) in [
+            (25.4, None),
+            (25.39, Some("The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28.39 mm there: the wood beside it stands from 3 mm.")),
+        ] {
+            n.p.tools.last_mut().unwrap().flute_length = Some(flutes);
+            let steps = n.p.steps.clone();
+            let went = n.went(steps);
+            assert_eq!(went.step("out").errors.first().map(|s| &s[..said.map_or(0, str::len)]), said, "{flutes}");
+        }
+        // The facing left out, below it or not to be made: from where it
+        // left the wood. With a glue-up that could not be done: the stock is
+        // not known.
+        n.p.tools.last_mut().unwrap().flute_length = Some(28.0);
+        let [face, out] = [0, 1].map(|k| n.p.steps[k].clone());
+        let mut broken = face.clone();
+        if let Task::Facing { tool_id, .. } = &mut broken.task {
+            *tool_id = None;
+        }
+        let measured = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the wood beside it stands from 0 mm.";
+        let unknown = "The cut goes 28.4 mm deep, but the cutting edges of \"Ø6×28\" are only 28 mm long.";
+        for (steps, said) in [
+            (vec![left_out(face.clone()), out.clone()], measured),
+            (vec![out.clone(), face.clone()], measured),
+            (vec![out.clone()], measured),
+            (vec![broken, out.clone()], measured),
+            ([vec![face.clone()], not_glued(&face).to_vec(), vec![out.clone()]].concat(), unknown),
+        ] {
+            assert_eq!(n.went(steps.clone()).step("out").errors, [said]);
+            assert_eq!(n.wood(steps, "out", None).unwrap().shapes[&n.outline].reach_from, 0.0);
+        }
+        // Built by itself, where no stock is known.
+        n.p.steps = vec![face, out];
+        assert_eq!(build(&n.p, "out", Part::Pocket).unwrap_err(), [unknown]);
+    }
+
+    /// A contour kept through a change of the step above it is made again
+    /// from the stock that leaves. If this fails, a file made for a facing
+    /// that is no more is run.
+    #[test]
+    fn a_contour_made_on_a_faced_stock_is_made_again_as_the_facing_changes() {
+        let mut n = a_plate_faced_and_cut_out(7.0);
+        let mut cache = crate::timeline::Cache::default();
+        let mut errors = |p: &Project| crate::timeline::timeline_with(p, &mut cache, None).unwrap().steps[1].errors.len();
+        let with = |n: &mut Nested, to: f64| {
+            if let Task::Facing { margin, .. } = &mut n.p.steps[0].task {
+                *margin = to;
+            }
+        };
+        for (margin, refused) in [(7.0, 0), (1.0, 1), (7.0, 0), (0.0, 1)] {
+            with(&mut n, margin);
+            assert_eq!(errors(&n.p), refused, "{margin}");
+            let listed = crate::timeline::listed_part(&n.p, "out", &mut Default::default()).unwrap();
+            assert_eq!(listed.is_err(), refused == 1, "{margin}");
+        }
+        with(&mut n, 7.0);
+        n.p.steps[0].suppressed = true;
+        assert_eq!(errors(&n.p), 1);
+    }
+
+    /// A board 60 by 50 by 14 with these shapes drawn on it, numbered from 0,
+    /// and no steps: with a 4 mm end mill whose edges are 40 mm long, `t-long`, and
+    /// last, one whose edges are 5 mm long, `t-short`.
+    fn drawn_board(shapes: &[Region]) -> Project {
+        let mut p = op_project(Task::Saw { inlay_id: String::new(), leave: 0.0 });
+        p.base.thickness = 14.0;
+        let design = p.design.as_mut().unwrap();
+        (design.width, design.height) = (60.0, 50.0);
+        let template = design.regions[0].clone();
+        design.regions = shapes
+            .iter()
+            .enumerate()
+            .map(|(id, shape)| DesignRegion { id: id as u32, outer: shape.outer.clone(), holes: shape.holes.clone(), ..template.clone() })
+            .collect();
+        for (id, flutes) in [("t-long", 40.0), ("t-short", 5.0)] {
+            p.tools.push(Tool { diameter: 4.0, name: id.into(), ..short_mill(id, flutes, 4.0) });
+        }
+        // In few passes: what is asked of it is only where it has been.
+        let long = p.tools.iter_mut().find(|t| t.id == "t-long").unwrap();
+        (long.cutting[0].stepover, long.cutting[0].stepdown) = (2.5, 10.0);
+        let setup = &mut p.steps[0].setup.get_or_insert_with(Setup::default);
+        (setup.through_cut, setup.finish_allowance, setup.ramp_angle) = (0.4, 0.0, 5.0);
+        p
+    }
+
+    /// A pocket on the shapes `ids` of a [`drawn_board`], with its long end mill.
+    fn drawn_pocket(p: &Project, id: &str, ids: &[u32], depth: f64) -> Step {
+        let task = Task::Pocket {
+            depth,
+            start_depth: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            clearing_tool_ids: vec!["t-long".into()],
+            rest: false,
+        };
+        Step { id: id.into(), name: id.into(), region_ids: ids.to_vec(), task, ..p.steps[0].clone() }
+    }
+
+    /// A contour on the shapes `ids` of a [`drawn_board`], with its short one:
+    /// right through where it has no depth.
+    fn drawn_contour(p: &Project, ids: &[u32], side: Side, depth: Option<f64>, tabs: bool) -> Step {
+        let task = Task::Contour {
+            tabs_at: Vec::new(),
+            tabs_free: Vec::new(),
+            tabs_by: Default::default(),
+            side,
+            depth,
+            start_depth: 0.0,
+            tabs,
+            tool_id: Some("t-short".into()),
+        };
+        Step { id: "c".into(), name: "c".into(), region_ids: ids.to_vec(), task, ..p.steps[0].clone() }
+    }
+
+    /// What the list says against its last step, the contour, where what the
+    /// simulation finds against it is the same: nothing where nothing is said,
+    /// and something where it is refused.
+    fn said_of_the_contour(p: &mut Project, steps: Vec<Step>) -> Vec<String> {
+        p.steps = steps;
+        p.validate().unwrap();
+        let list = crate::timeline::timeline(p).unwrap();
+        let last = list.steps.last().unwrap();
+        assert_eq!(last.problems, []);
+        let tool = p.tools.last().unwrap();
+        let found = simulated_with(p, tool.flute_length.unwrap(), tool.shank_diameter);
+        assert_eq!(found.is_empty(), last.errors.is_empty(), "{:?} {found:?}", last.errors);
+        last.errors.clone()
+    }
+
+    /// A square 20 mm wide, and round it and in it the areas pocketed before
+    /// it is cut round: all, what lies within the strip the mill runs in, and
+    /// what lies round it.
+    fn square_and_its_sides(side: Side) -> Vec<Region> {
+        use crate::geom::fixtures::rect;
+        // The middle of the strip, from the square's edge out.
+        let middle = match side {
+            Side::Outside => 2.0,
+            Side::Inside => -2.0,
+            Side::On => 0.0,
+        };
+        let square = Region::new(rect(20.0, 15.0, 40.0, 35.0));
+        let all = Region::new(rect(8.0, 3.0, 52.0, 47.0));
+        let [within, up_to] = [-1.0, 1.0].map(|d| offset(std::slice::from_ref(&square), middle + d));
+        let round = difference(&all, &up_to);
+        [vec![square, all], within, round].concat()
+    }
+
+    /// A contour deeper than its bit's edges are long, with the wood gone on
+    /// both sides of its strip, on one and on none. If this fails, the bit is
+    /// buried past its edges along the one wall, or a cut it can make is
+    /// refused.
+    #[test]
+    fn a_short_bit_cuts_round_a_shape_only_where_neither_side_of_its_way_stands_too_high() {
+        for side in [Side::Outside, Side::Inside, Side::On] {
+            let mut p = drawn_board(&square_and_its_sides(side));
+            let cut = drawn_contour(&p, &[0], side, Some(12.0), false);
+            let pocket = |ids: &[u32]| drawn_pocket(&p, "pocket", ids, 8.0);
+            let (all, within, round) = (pocket(&[1]), pocket(&[2]), pocket(&[3]));
+            let both = Step { id: "both".into(), ..round.clone() };
+            let refused = "The cut goes 12 mm deep, but \"t-short\" reaches only 5 mm there: the wood beside it stands from 0 mm.";
+            assert_eq!(said_of_the_contour(&mut p, vec![cut.clone()]), [refused]);
+            assert_eq!(said_of_the_contour(&mut p, vec![all, cut.clone()]), [""; 0]);
+            // The strip's own wood is in nobody's way: it goes lap by lap.
+            assert_eq!(said_of_the_contour(&mut p, vec![within.clone(), both, cut.clone()]), [""; 0]);
+            for (step, outer_stands) in [(within, true), (round, false)] {
+                let said = said_of_the_contour(&mut p, vec![step, cut.clone()]);
+                assert!(said[0].starts_with(refused) && said[0].ends_with("mm, and lower elsewhere."), "{side:?}: {said:?}");
+                // And which side it is.
+                let places: Vec<f64> = said[0].split(" near X ").nth(1).unwrap().split([' ', ',']).filter_map(|s| s.parse().ok()).collect();
+                let on = |v: f64, lo: f64, hi: f64| (v - lo).min(hi - v);
+                let inward = on(places[0], 20.0, 40.0).min(on(places[1], 15.0, 35.0));
+                let middle = match side { Side::Outside => -2.0, Side::Inside => 2.0, Side::On => 0.0 };
+                assert_eq!(inward < middle, outer_stands, "{side:?}: {said:?}");
+            }
+        }
+    }
+
+    /// A rib 2 mm wide, all that is left of the board round a square, cut away
+    /// by a bit whose edges are 5 mm long, from floors 10 mm down on either side: what
+    /// of the rib the bit meets at once. If this fails, a lap, the pass along
+    /// the wall or a tab is taller than the edges, and they rub.
+    #[test]
+    fn what_a_contour_meets_at_once_of_its_own_way_counts_for_its_edges() {
+        let shapes = square_and_its_sides(Side::On);
+        let mut p = drawn_board(&shapes);
+        let sides = [drawn_pocket(&p, "within", &[2], 10.0), drawn_pocket(&p, "round", &[3], 10.0)];
+        let mut said = |tabs: Option<f64>, stepdown: f64| {
+            let mut cut = drawn_contour(&p, &[0], Side::On, None, tabs.is_some());
+            cut.setup.as_mut().unwrap().tab_thickness = tabs.unwrap_or(1.0);
+            p.tools.last_mut().unwrap().cutting[0].stepdown = stepdown;
+            let said = said_of_the_contour(&mut p, vec![sides[0].clone(), sides[1].clone(), cut]);
+            said.first().cloned().unwrap_or_default()
+        };
+        let from = |reach: &str, from: &str| {
+            format!("The cut goes 14.4 mm deep, but \"t-short\" reaches only {reach} mm there: the wood beside it stands from {from} mm.")
+        };
+        assert_eq!(said(None, 1.0), "");
+        assert_eq!(said(None, 4.8), "");
+        // Two laps of 7.2 mm: each is as much too deep, and the first is told.
+        assert_eq!(said(None, 8.0), from("5", "0"));
+        // Tabs whose tops lie 11 and 7.5 mm down.
+        assert_eq!(said(Some(3.0), 1.0), "");
+        let tall = said(Some(6.5), 1.0);
+        assert!(tall.starts_with(&from("12.5", "7.5")), "{tall}");
+    }
+
+    /// What is left on the wall for a finishing pass stands beside the bit from
+    /// where the stock does, though all round it is gone: as the laps short of
+    /// the wall go down past it, and as it is taken. If this fails, that skin
+    /// rubs along the bit above its edges.
+    #[test]
+    fn the_skin_left_for_a_finishing_pass_counts_from_where_it_stands() {
+        let circle = |r: f64| -> Vec<Point> {
+            (0..180).map(|k| (k as f64 * 2.0).to_radians()).map(|a| [30.0 + r * a.cos(), 25.0 + r * a.sin()]).collect()
+        };
+        let mut hole = circle(13.0);
+        hole.reverse();
+        let round = Region::with_holes(crate::geom::fixtures::rect(8.0, 3.0, 52.0, 47.0), vec![hole]);
+        let mut p = drawn_board(&[Region::new(circle(10.0)), Region::new(circle(10.05)), round]);
+        let before = [drawn_pocket(&p, "within", &[1], 10.0), drawn_pocket(&p, "round", &[2], 10.0)];
+        // None left, so little that it goes at once, and more, taken by the
+        // row's stepdown.
+        for (allowance, reaches) in [(0.0, true), (0.3, false), (0.5, false)] {
+            let mut cut = drawn_contour(&p, &[0], Side::Outside, None, false);
+            cut.setup.as_mut().unwrap().finish_allowance = allowance;
+            let said = said_of_the_contour(&mut p, vec![before[0].clone(), before[1].clone(), cut]);
+            assert_eq!(said.is_empty(), reaches, "{allowance}: {said:?}");
+            assert!(reaches || said[0].contains("reaches only 5 mm there: the wood beside it stands from 0 mm."), "{said:?}");
+        }
+    }
+
+    /// A bit with a shank wider than it cuts, beside a wall its shank reaches
+    /// over and one it does not. If this fails, the shank is run into the
+    /// wood, or a cut it clears is refused.
+    #[test]
+    fn a_contours_wider_shank_must_clear_the_wood_within_its_reach() {
+        use crate::geom::fixtures::rect;
+        let mut p = drawn_board(&[Region::new(rect(20.0, 15.0, 40.0, 35.0)), Region::new(rect(13.0, 8.0, 47.0, 42.0))]);
+        let cut = drawn_contour(&p, &[0], Side::Outside, Some(12.0), false);
+        let all = drawn_pocket(&p, "pocket", &[1], 8.0);
+        // The mill runs 4 mm out, and the pocket's wall is 3 mm further.
+        for (shank, clears) in [(4.0, true), (9.8, true), (10.6, false)] {
+            p.tools.last_mut().unwrap().shank_diameter = shank;
+            let said = said_of_the_contour(&mut p, vec![all.clone(), cut.clone()]);
+            assert_eq!(said.is_empty(), clears, "{shank}: {said:?}");
+            assert!(clears || said[0].contains("stands from 0 mm. It stands so high near X"), "{said:?}");
+        }
+        // Where the shank begins higher, further up than the edges end.
+        p.tools.last_mut().unwrap().shoulder_length = Some(12.0);
+        assert_eq!(said_of_the_contour(&mut p, vec![all, cut]), [""; 0]);
+    }
+
+    /// Open lines, from a step that pocketed all round them and from one that
+    /// stopped short of an end. If this fails, the slot a line makes is not
+    /// measured, or is at its middle alone.
+    #[test]
+    fn a_short_bit_runs_along_a_line_only_where_all_of_its_way_is_low_enough() {
+        use crate::geom::fixtures::rect;
+        for (wall, reaches) in [(51.0, true), (41.0, false)] {
+            let mut p = drawn_board(&[Region::new(rect(8.0, 10.0, wall, 40.0))]);
+            let line = DesignRegion {
+                open: true,
+                id: 7,
+                outer: vec![[15.0, 25.0], [30.0, 30.0], [40.0, 20.0]],
+                holes: Vec::new(),
+                ..p.design.as_ref().unwrap().regions[0].clone()
+            };
+            p.design.as_mut().unwrap().regions.push(line);
+            let steps = vec![drawn_pocket(&p, "pocket", &[0], 10.0), drawn_contour(&p, &[7], Side::On, None, false)];
+            let said = said_of_the_contour(&mut p, steps);
+            assert_eq!(said.is_empty(), reaches, "{said:?}");
+            assert!(reaches || said[0].contains("from 0 mm. It stands so high near X 41"), "{said:?}");
+        }
+    }
+
+    /// The part of [`three_deep`], with each of its pockets a shape of its own
+    /// beside the outline.
+    fn pockets_as_shapes() -> Nested {
+        let (n, _) = three_deep();
+        let at = n.p.design.as_ref().unwrap().models[0].at;
+        let (p, found) = with_every_shape(&three_nested_pockets(), placing(0.0, at), 12.0);
+        let outline = found_id(&found, FeatureKind::Outline, 0.0);
+        Nested { p, found, outline, ..n }
+    }
+
+    /// A contour tied to the part round two pockets one in the other, the
+    /// inner deeper than the bit's edges are long: the strip of the outer, cut
+    /// first by the same step, is gone as the bit gets to the inner, with the
+    /// middle pocketed by a step above. If this fails, a step does not count
+    /// what it cuts itself, or counts it where it does not cut it.
+    #[test]
+    fn a_contour_counts_what_its_own_shallower_shapes_have_cut_by_then() {
+        let mut n = pockets_as_shapes();
+        let [outer, inner] = [9.0, 6.0].map(|floor| found_id(&n.found, FeatureKind::Area, floor));
+        n.p.tools.push(Tool { diameter: 8.0, shank_diameter: 8.0, ..short_mill("t-wide-short", 4.0, 8.0) });
+        let contour = |shapes: &[u32]| {
+            let mut step = tied_contour("c", shapes.to_vec(), false);
+            if let Task::Contour { tool_id, .. } = &mut step.task {
+                *tool_id = Some("t-wide-short".into());
+            }
+            step
+        };
+        // The inner lies 5 mm in from the outer. The middle, past 8 mm in
+        // from the outer, is pocketed as deep as the outer.
+        let mut middle = n.pocket("middle", &[], &[]);
+        middle.from_model = None;
+        middle.name = "middle".into();
+        middle.task = Task::Pocket {
+            depth: 3.0,
+            start_depth: 0.0,
+            pattern: Pattern::Offset,
+            direction: PassDirection::Longer,
+            clearing_tool_ids: vec!["t-endmill".into()],
+            rest: false,
+        };
+        let design = n.p.design.as_mut().unwrap();
+        let template = design.regions[0].clone();
+        design.regions.push(DesignRegion {
+            id: 900,
+            outer: crate::geom::fixtures::rect(31.0, 31.0, 59.0, 49.0),
+            holes: Vec::new(),
+            feature: None,
+            ..template
+        });
+        middle.region_ids = vec![900];
+        let both = n.safe(vec![middle.clone(), contour(&[outer, inner])]);
+        assert_eq!(both.after("c"), ["Run this after \"middle\" is done: it takes away wood this file counts on being gone."]);
+        let wood = n.wood(vec![middle.clone(), contour(&[outer, inner])], "c", None).unwrap();
+        assert_eq!([outer, inner].map(|id| wood.shapes[&id].reach_from), [0.0, 3.0]);
+        // Without the outer in the step, or without the middle gone.
+        for steps in [vec![middle, contour(&[inner])], vec![contour(&[outer, inner])]] {
+            let went = n.went(steps.clone());
+            let said = &went.step("c").errors;
+            assert!(said[0].starts_with("The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."), "{said:?}");
+            assert_eq!(n.wood(steps, "c", None).unwrap().shapes[&inner].reach_from, 0.0);
+        }
+    }
+
+    /// A start typed for a contour tied to the part, with a bit that reaches
+    /// from there and one that does not. If this fails, the file does not say
+    /// which step takes away the wood it starts below, or a typed start is
+    /// taken for wood that is gone.
+    #[test]
+    fn a_typed_start_of_a_contour_names_the_step_it_counts_on_and_takes_no_wood_away() {
+        let mut n = pockets_as_shapes();
+        n.p.tools.push(short_mill("t-short", 4.0, 2.0));
+        let inner = found_id(&n.found, FeatureKind::Area, 6.0);
+        let outer = tied_pocket("outer", vec![found_id(&n.found, FeatureKind::Area, 9.0)], &["t-endmill"]);
+        for tool in ["t-endmill", "t-short"] {
+            let mut cut = tied_contour("c", vec![inner], false);
+            if let Task::Contour { tool_id, .. } = &mut cut.task {
+                *tool_id = Some(tool.into());
+            }
+            cut.from_model.as_mut().unwrap().starts = [(inner, 3.0)].into();
+            assert!(stands_on_the_stock(&n.p, &cut));
+            let went = n.safe(vec![outer.clone(), cut.clone()]);
+            assert_eq!(went.after("c"), ["Run this after \"outer\" is done: it takes away wood this file counts on being gone."], "{tool}");
+            // With nothing gone above it, the long one goes fast into wood,
+            // as the list says, and the short one does not reach.
+            let went = n.went(vec![cut]);
+            let said = &went.step("c").errors;
+            assert_eq!(said.is_empty(), tool == "t-endmill", "{said:?}");
+            assert!(said.is_empty() || said[0].ends_with("reaches only 4 mm there: the wood beside it stands from 0 mm."), "{said:?}");
+        }
+    }
+
+    /// The moves of a contour are those it has with long edges, whatever the
+    /// stock it is measured on, and one whose edges are long enough hangs on
+    /// no step above it. If this fails, how a contour is cut comes to hang on
+    /// how far its bit reaches.
+    #[test]
+    fn a_short_bits_contour_is_cut_by_the_moves_of_a_long_one() {
+        let mut p = drawn_board(&square_and_its_sides(Side::Outside));
+        let cut = drawn_contour(&p, &[0], Side::Outside, None, true);
+        p.steps = vec![drawn_pocket(&p, "pocket", &[1], 11.0), cut.clone()];
+        let part = |p: &Project| {
+            let list = crate::timeline::timeline(p).unwrap();
+            (**list.steps[1].part.as_ref().unwrap()).clone().unwrap()
+        };
+        let short = part(&p);
+        assert!(stands_on_the_stock(&p, &cut));
+        p.tools.last_mut().unwrap().flute_length = Some(40.0);
+        let long = part(&p);
+        assert!(!stands_on_the_stock(&p, &cut));
+        assert_eq!(short.program.moves, long.program.moves);
+        assert_eq!(long, build(&p, "c", Part::Pocket).unwrap());
+        assert!(long.before.iter().all(|said| !said.contains("counts on being gone")));
+    }
+
+    /// Contours of random shapes, on stocks pocketed at random before them,
+    /// with short edges and wide shanks: none that is made gives a fault of its
+    /// edges or its shank as it is simulated, and every one that is refused is
+    /// made with edges longer by what it lacks. If this fails, how far a bit
+    /// reaches beside a contour is measured otherwise than it is cut.
+    #[test]
+    fn every_contour_a_short_bit_is_let_make_simulates_clean_and_one_refused_lacks_what_is_said() {
+        use crate::geom::fixtures::{rect, rect_cw};
+        let mut seed = 20261213u64;
+        let mut draw = move |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        let (mut made, mut refused) = (0, 0);
+        for turn in 0..40 {
+            let r = |draw: &mut dyn FnMut(usize) -> usize, least: usize, wide: usize| -> [f64; 4] {
+                let (w, h) = ((least + draw(wide)) as f64, (least + draw(wide)) as f64);
+                let (x, y) = (4.0 + draw(40) as f64, 4.0 + draw(30) as f64);
+                [x, y, (x + w).min(57.0), (y + h).min(47.0)]
+            };
+            let [a, b, c, d] = r(&mut draw, 14, 16);
+            let circle: Vec<Point> = (0..72)
+                .map(|k| (k as f64 * 5.0).to_radians())
+                .map(|t| [30.0 + 9.0 * t.cos(), 25.0 + 9.0 * t.sin()])
+                .collect();
+            let cut = match draw(3) {
+                0 => Region::new(circle),
+                1 => Region::with_holes(rect(20.0, 15.0, 42.0, 35.0), vec![rect_cw(26.0, 20.0, 36.0, 30.0)]),
+                _ => Region::new(rect(a, b, c, d)),
+            };
+            // Round all of it, and more of the board.
+            let near = |shape: &Region, by: f64| {
+                let mut out = offset(std::slice::from_ref(shape), by).remove(0);
+                out.holes.clear();
+                out
+            };
+            let grown = [near(&cut, 5.0), near(&cut, 9.0), near(&cut, -2.0)];
+            let [e, f, g, h] = r(&mut draw, 10, 40);
+            let mut p = drawn_board(&[vec![cut], grown.to_vec(), vec![Region::new(rect(e, f, g, h))]].concat());
+            let mut line = p.design.as_ref().unwrap().regions[0].clone();
+            (line.open, line.id, line.outer, line.holes) =
+                (true, 7, vec![[a, b], [a + 12.0, b + 3.0], [a + 10.0, b + 14.0]], Vec::new());
+            p.design.as_mut().unwrap().regions.push(line);
+            let side = [Side::Outside, Side::Inside, Side::On][draw(3)];
+            let depth = [None, Some(12.0), Some(9.5)][draw(3)];
+            let mut contour = drawn_contour(&p, [&[7][..], &[0, 7], &[0], &[0], &[0], &[0], &[0]][draw(7)], side, depth, draw(2) == 0);
+            let setup = contour.setup.as_mut().unwrap();
+            setup.finish_allowance = [0.0, 0.1, 0.3, 0.6][draw(4)];
+            setup.ramp_angle = [0.0, 3.0, 20.0][draw(3)];
+            setup.tab_thickness = [1.0, 3.0, 7.0][draw(3)];
+            let mut steps: Vec<Step> = (0..1 + draw(3))
+                .map(|k| {
+                    let on = [1, 2, 2, 3, 4][draw(5)];
+                    drawn_pocket(&p, &format!("p{k}"), &[on], [2.0, 5.0, 8.5, 10.0][draw(4)])
+                })
+                .collect();
+            steps.push(contour);
+            let tool = p.tools.last_mut().unwrap();
+            tool.flute_length = Some([3.0, 5.0, 7.5, 9.0][draw(4)]);
+            tool.shank_diameter = [4.0, 4.0, 6.0, 12.0][draw(4)];
+            tool.cutting[0].stepdown = [0.7, 1.5, 4.0, 9.0][draw(4)];
+            p.steps = steps;
+            p.validate().unwrap();
+            for again in [false, true] {
+                let list = crate::timeline::timeline(&p).unwrap();
+                let last = list.steps.last().unwrap();
+                let Some(why) = last.errors.first() else {
+                    assert_eq!(last.problems, [], "turn {turn}");
+                    // Nor run by itself, where what it counts on is gone.
+                    let own = simulated((**last.part.as_ref().unwrap()).clone().unwrap());
+                    assert_eq!(own.problems, [], "turn {turn}");
+                    made += usize::from(!again);
+                    break;
+                };
+                assert!(!again, "turn {turn}: {why}");
+                let Some((goes, rest)) = why.strip_prefix("The cut goes ").and_then(|s| s.split_once(" mm deep, but \"t-short\" reaches only ")) else {
+                    // Too wide for the shape.
+                    break;
+                };
+                let reach: f64 = rest.split(' ').next().unwrap().parse().unwrap();
+                let lacks = goes.parse::<f64>().unwrap() - reach;
+                assert!(lacks > 0.0, "turn {turn}: {why}");
+                let tool = p.tools.last_mut().unwrap();
+                tool.flute_length = tool.flute_length.map(|flutes| flutes + lacks + 0.001);
+                refused += 1;
+            }
+        }
+        assert!(made > 10 && refused > 10, "{made} {refused}");
+    }
+
+    /// Thirty pegs side by side in one contour, on a floor pocketed round all
+    /// of them and round some. If this fails, the waste between two of them is
+    /// counted though the bit has cut it, the file run by itself counts on too
+    /// little, or the many shapes take minutes.
+    #[test]
+    fn a_contour_round_many_shapes_side_by_side_is_measured_at_each() {
+        let peg = |k: usize| -> Region {
+            let at = [10.0 + 8.0 * (k % 6) as f64, 9.0 + 8.0 * (k / 6) as f64];
+            Region::new((0..48).map(|k| (k as f64 * 7.5).to_radians()).map(|a| [at[0] + 1.5 * a.cos(), at[1] + 1.5 * a.sin()]).collect())
+        };
+        let mut shapes: Vec<Region> = (0..30).map(peg).collect();
+        shapes.extend([60.0, 33.0].map(|wide| Region::new(crate::geom::fixtures::rect(-1.0, -1.0, wide + 1.0, 51.0))));
+        let mut p = drawn_board(&shapes);
+        p.tools.last_mut().unwrap().cutting[0].stepdown = 4.0;
+        let cut = drawn_contour(&p, &(0..30).collect::<Vec<_>>(), Side::Outside, Some(12.0), false);
+        for (on, reaches) in [(30, true), (31, false)] {
+            let steps = vec![drawn_pocket(&p, "pocket", &[on], 8.0), cut.clone()];
+            let said = said_of_the_contour(&mut p, steps);
+            assert_eq!(said.is_empty(), reaches, "{said:?}");
+            if reaches {
+                let built = crate::timeline::listed_part(&p, "c", &mut Default::default()).unwrap().unwrap();
+                assert_eq!(simulated(built).problems, []);
+            } else {
+                let x = said[0].split(" near X ").nth(1).and_then(|s| s.split(' ').next()).and_then(|x| x.parse::<f64>().ok());
+                assert!(x.is_some_and(|x| x > 34.0), "{said:?}");
+            }
+        }
     }
 
     fn area_feature(p: &Project, id: u32) -> &crate::project::Feature {
