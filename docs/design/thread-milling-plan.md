@@ -519,16 +519,46 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
    cuts show a number for a bit and a material, it could move to the tool's row.
 9. **A part's holes in the first version?** Decided 2026-12-13, as recommended: yes, as the last slice. The
    owner's parts come from STEP files.
-10. **Which thread mills the owner has**, and what they look like: one ring of teeth or
-    several. Not a choice but a fact the plan needs, and still open: see below. Since
-    decision 6 the flat on the teeth is wanted too: with none given, nothing is taken
-    back for the cutter's size.
+10. **Which thread mills the owner has**, and what they look like. Not a choice but a
+    fact. Looked up on 2026-12-13 from the owner's tool list and the shop pages its
+    tools link to:
+
+    | Bit | From | Cutter | Reach | Shank |
+    |---|---|---|---|---|
+    | M1.4×0.3 | Kortools | 1.05 mm | 4.4 mm | 4 mm |
+    | M1.6×0.35 | Kortools | 1.2 mm | 5 mm | 4 mm |
+    | M2×0.4 | Kortools | 1.5 mm | 6.2 mm | 4 mm |
+    | M2.5×0.45 | Kortools | 1.95 mm | 7.7 mm | 4 mm |
+    | M3×0.5 | Makera | 2.42 mm | 9 mm | 3.175 mm |
+    | M4×0.7 | Makera | 3.15 mm | 12 mm | 3.175 mm |
+    | M5×0.8 | Makera | 4.0 mm | 15 mm | 3.175 mm |
+    | M6×1 | Kortools | 4.8 mm | 19 mm | 6 mm |
+
+    - **One ring of teeth, all eight.** Kortools says so in words ("single-form", one
+      level of the profile at the end of the tool, which is not one flute); Makera's
+      pictures show one ring at the end of a thinner neck. So "Rows of teeth" is 1 for
+      every bit the owner has, and a first version can leave bits with several rings
+      out without leaving any of the owner's out.
+    - **The flat on a tooth's tip: on neither page.** It stays to be measured, and until
+      it is, nothing is taken back for the cutter's size (decision 6).
+    - **The neck's width: on neither page.**
+    - **Flutes:** 3 on the Makera bits, counted on the bits by the owner's tool notes.
+      Kortools does not give a number.
+    - `tipDiameter` in the tool list (0.2 on the Kortools bits, 1.0 on Makera's) is not
+      the tooth's flat, and what it stands for is not known.
+    - **One of them has cut.** The M1.4 bit's row holds four logged runs in aluminium:
+      holes of 1.15 mm, 12000 rpm, 20 mm/min, 3 passes to path radii 0.122, 0.149 and
+      0.175 mm, lubricated; "screw a bit stiff the first time in". The last radius is
+      the thread's own radius less the cutter's (0.7 − 0.525), with nothing added or
+      taken back: what this plan's path gives for a tooth with no tip flat typed. A
+      thread a little tight from that is what a tooth sharper than the thread's root
+      would leave, or a cutter bending away: it does not say which.
 
 ## To learn on the machine
 
-- **What the Makera bits are.** The shop gives a width and a length for each and "3
-  flutes" is in the starter set; whether a bit has one ring of teeth or several, and the
-  flat on its teeth, is not written anywhere found. One look with a loupe settles it.
+- **The flat on the teeth.** Every bit the owner has is known to have one ring of teeth
+  (decision 10); the flat on a tooth's tip and the neck's width are on neither shop's
+  page. A loupe with a scale, or a thread cut and tried with a screw, settles it.
 - **Arcs this small.** A helix 0.3 mm in radius, cut by the firmware into pieces of some
   0.07 mm: whether the machine runs it evenly, and what its `config.txt` has for
   `mm_per_arc_segment` and `mm_max_arc_error`.
