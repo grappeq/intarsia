@@ -76,6 +76,12 @@ export interface Tool {
   threadDiameter?: number;
   pitch?: number;
   drillDiameter?: number;
+  /** Thread mill only: rows of teeth. Absent means 1. */
+  teethRows?: number;
+  /** Thread mill only: the width of the flat on a tooth's tip. Absent means not given. */
+  tipFlat?: number;
+  /** Thread mill only: the width of the neck above the teeth. Absent means not given. */
+  neckDiameter?: number;
   studioUnknown1?: number;
   /** Where the tool is filed, with "/" between nested groups. */
   group?: string;

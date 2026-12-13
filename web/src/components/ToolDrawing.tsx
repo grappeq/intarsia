@@ -21,6 +21,9 @@ export function ToolDrawing({ tool }: { tool: Tool }) {
     flutes: tool.flutes ?? 0,
     pitch: tool.pitch ?? 0,
     cornerRadius: tool.cornerRadius ?? 0,
+    teethRows: tool.teethRows ?? 1,
+    tipFlat: tool.tipFlat ?? 0,
+    neckDiameter: tool.neckDiameter ?? 0,
   };
   const key = JSON.stringify([tool.kind, geometry, tool.name, tool.style]);
   useEffect(() => {

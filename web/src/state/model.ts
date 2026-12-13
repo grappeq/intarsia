@@ -1341,8 +1341,8 @@ export function projectOnlyTools(project: Project, tools: Tool[]): Tool[] {
 
 /** What makes a tool the tool it is, whatever its id: its name, its kind and its measures. */
 function toolDetails(tool: Tool): string {
-  const { name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter } = tool;
-  return JSON.stringify([name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter].map((v) => v ?? null));
+  const { name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter, teethRows, tipFlat, neckDiameter } = tool;
+  return JSON.stringify([name, kind, diameter, tipDiameter, cornerRadius, tipAngle, fluteLength, shankDiameter, length, flutes, shoulderLength, threadDiameter, pitch, drillDiameter, teethRows, tipFlat, neckDiameter].map((v) => v ?? null));
 }
 
 /**

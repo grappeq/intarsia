@@ -2442,7 +2442,7 @@ export const COMMANDS: Command[] = [
     name: "tools_list",
     title: "List the tools",
     description:
-      "The user's tools, each with its id, kind (flat_end, ball_end, v_bit, corner_round, drill, thread_mill), sizes (mm; diameter is the widest a tool cuts; a ball end mill is a ball as wide as its diameter, and a tipAngle it shows is only kept for the Makera apps) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
+      "The user's tools, each with its id, kind (flat_end, ball_end, v_bit, corner_round, drill, thread_mill), sizes (mm; diameter is the widest a tool cuts; a ball end mill is a ball as wide as its diameter, and a tipAngle it shows is only kept for the Makera apps; a thread mill shows teethRows, tipFlat and neckDiameter where it gives them, the rows of teeth, the flat on a tooth's tip and the neck's width, all mm but the first) and `rows`: the materials it has cutting settings for (material, or material@profile). A step can only cut with a tool that has a row for what it cuts. Also answers the material keys (materials_list gives them with their ramp angles). `query` words must all appear in a tool's name, kind, group or coating.",
     inputSchema: object({
       query: { type: "string" },
       kind: { type: "string", enum: Object.keys(TOOL_KIND_LABELS) },
@@ -2480,6 +2480,9 @@ export const COMMANDS: Command[] = [
             ? { fluteLength: t.fluteLength }
             : {}),
           ...(t.flutes !== undefined ? { flutes: t.flutes } : {}),
+          ...(t.kind === "thread_mill" && t.teethRows !== undefined ? { teethRows: t.teethRows } : {}),
+          ...(t.kind === "thread_mill" && t.tipFlat !== undefined ? { tipFlat: t.tipFlat } : {}),
+          ...(t.kind === "thread_mill" && t.neckDiameter !== undefined ? { neckDiameter: t.neckDiameter } : {}),
           ...(t.group ? { group: t.group } : {}),
           rows: t.cutting.map((c) =>
             c.profile ? `${c.material}@${c.profile}` : c.material,

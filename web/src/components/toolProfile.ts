@@ -41,9 +41,13 @@ export interface ProfileGeometry {
   flutes: number;
   pitch: number;
   cornerRadius: number;
+  /** Thread mill: rows of teeth (1 where not given), the flat on a tooth's tip and the neck's width; 0 is not given. */
+  teethRows?: number;
+  tipFlat?: number;
+  neckDiameter?: number;
 }
 
-interface End {
+export interface End {
   pts: Pt[];
   radiusAt: (x: number) => number;
   /** The flutes run straight along the axis. */
@@ -105,11 +109,41 @@ const f1 = (v: number) => v.toFixed(1);
 const conical = (kind: ProfileKind) => kind === "v_bit" || kind === "corner_round";
 
 /**
+ * A thread mill's cutting end: its rows of teeth (a 60° form, each a pitch
+ * wide, with the flat on its point where one is given) at the tip, on the
+ * neck. The neck is as wide as it is given, else as deep as the teeth's roots.
+ * c: cutting length, r: cutting radius, neck: the neck's diameter, 0 if not given.
+ */
+export function threadEnd(c: number, r: number, pitch: number, rows: number, flat: number, neck: number): End {
+  const p = Math.min(pitch > 0 ? pitch : Math.max(c / 8, 0.2), c);
+  const depth = Math.min(0.866 * p, r * 0.6);
+  const root = r - depth;
+  const rn = neck > 0 ? Math.min(neck / 2, r) : root;
+  const teeth = Math.max(1, Math.min(Math.floor(c / p), Math.floor(rows) || 1));
+  const t0 = c - teeth * p;
+  // The flat is half on each side of the point, and never more than the tooth is wide at its root.
+  const w = Math.min(Math.max(flat, 0), p * 0.9) / 2;
+  const pts: Pt[] = [[0, rn], [t0, rn]];
+  if (rn !== root) pts.push([t0, root]);
+  for (let k = 0; k < teeth; k++) {
+    const mid = t0 + (k + 0.5) * p;
+    pts.push(...(w > 0 ? ([[mid - w, r], [mid + w, r]] as Pt[]) : ([[mid, r]] as Pt[])), [t0 + (k + 1) * p, root]);
+  }
+  pts.push([c, 0]);
+  const radiusAt = (x: number) => {
+    if (x < t0) return rn;
+    const off = Math.abs(((x - t0) % p) / p - 0.5) * p;
+    return off <= w ? r : Math.max(root, r - ((off - w) / (p / 2 - w || 1)) * depth);
+  };
+  return { pts, radiusAt, straight: true, cutsFrom: t0 };
+}
+
+/**
  * The upper half of the cutting end as [axial mm from where it starts, radius
  * mm] points, tip last, plus the radius at any axial position, for projecting
  * the flutes. c: cutting length, r: cutting radius, rt: tip radius.
  */
-function cuttingEnd(kind: ProfileKind, c: number, r: number, rt: number, half: number, pitch: number, corner: number): End {
+function cuttingEnd(kind: ProfileKind, c: number, r: number, rt: number, half: number, pitch: number, corner: number, rows = 1, flat = 0, neck = 0): End {
   if (kind === "ball_end") {
     // A hemisphere of radius r centred at xc; a cutting end shorter than r is a truncated sphere.
     const xc = c - r;
@@ -146,21 +180,7 @@ function cuttingEnd(kind: ProfileKind, c: number, r: number, rt: number, half: n
     ];
     return { pts, radiusAt: (x) => (x <= c - tp ? r : r - ((r - rt) * (x - (c - tp))) / (tp || 1)) };
   }
-  if (kind === "thread_mill") {
-    // Thread teeth (a sharp 60° form) over the last few pitches, on a relieved neck.
-    const p = Math.min(pitch > 0 ? pitch : Math.max(c / 8, 0.2), c);
-    const depth = Math.min(0.866 * p, r * 0.6);
-    const rn = r - depth;
-    const teeth = Math.max(1, Math.min(Math.floor(c / p), 4));
-    const t0 = c - teeth * p;
-    const pts: Pt[] = [
-      [0, rn],
-      [t0, rn],
-    ];
-    for (let k = 0; k < teeth; k++) pts.push([t0 + (k + 0.5) * p, r], [t0 + (k + 1) * p, rn]);
-    pts.push([c, 0]);
-    return { pts, radiusAt: (x) => (x < t0 ? rn : rn + depth * (1 - Math.abs(((x - t0) % p) / p - 0.5) * 2)), straight: true, cutsFrom: t0 };
-  }
+  if (kind === "thread_mill") return threadEnd(c, r, pitch, rows, flat, neck);
   return {
     pts: [
       [0, r],
@@ -355,7 +375,7 @@ export function profile(kind: ProfileKind, geo: ProfileGeometry, name: string, s
   const rs = ds / 2;
 
   // The outline's upper half, in mm from the shank end: back chamfer, shank, step or taper, cutting end.
-  let end = cuttingEnd(kind, cutLen, r, tipD / 2, half, g.pitch, g.cornerRadius);
+  let end = cuttingEnd(kind, cutLen, r, tipD / 2, half, g.pitch, g.cornerRadius, g.teethRows || 1, g.tipFlat || 0, g.neckDiameter || 0);
   // A rougher: a fine serration along the cutting end, in the silhouette and the flute edges.
   const ripP = Math.max(0.12 * d, cutLen / 160);
   if (style === "Roughing") end = serrate(end, r, Math.max(1 / sc, 0.04 * r), ripP);

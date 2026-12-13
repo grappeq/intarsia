@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 19 and the tool library format at version 3. They may still change until the
+is at version 19 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -33,7 +33,9 @@ require every later version of the app to read them back unchanged.
 `tool-library-v1-full.json` a version 1 tool library that uses every field version 1
 came to hold. `tool-library-v2.json` and `tool-library-v2-full.json` are the same as
 version 2 writes them, the second with a material's `rampAngle`; `tool-library-v3.json`
-and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log.
+and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log;
+`tool-library-v4.json` and `tool-library-v4-full.json` as version 4 does, the second with a
+thread mill that gives its rows of teeth, the flat on its tooth and its neck.
 
 ### Compatibility rule
 
@@ -65,7 +67,7 @@ also holds where each tool was bought, what it cost and what was logged about it
 {
   "app": "wooden-inlays",
   "kind": "tool-library",
-  "formatVersion": 3,
+  "formatVersion": 4,
   "materials": [
     { "key": "aluminum", "rampAngle": 2.0, "cam": { "id": "{71a0…}", "name": "Aluminum" } },
     { "key": "oak", "label": "Oak, quarter-sawn" }
@@ -114,11 +116,17 @@ reading, and it is written back as version 2. The version is raised so that an o
 which would read the library without its ramp angles and write it back so, refuses it
 instead.
 
-**Version 3** is the current one. It lets a log entry hold a run: its `minutes` and its
+**Version 3** lets a log entry hold a run: its `minutes` and its
 `run` (see the log entry below). Nothing in a version 2 file changes on reading, and it is
 written back as version 3. The version is raised for the same reason: an older app would
 read the log without them and write it back so. A library without a run is written as
 before, but for its `formatVersion`.
+
+**Version 4** is the current one. It lets a thread mill say its `teethRows`, its `tipFlat` and
+its `neckDiameter` (see the tool below). Nothing in a version 3 file changes on reading, and it
+is written back as version 4. The version is raised for the same reason: an older app would read
+the tool without them and write it back so. A tool that gives none of them is written as before,
+but for its `formatVersion`; a missing field is never written as a default.
 
 ### Tool
 
@@ -137,6 +145,7 @@ before, but for its `formatVersion`.
 | `length` | no | Overall length. Missing means unknown. |
 | `flutes` | no | Number of cutting edges. |
 | `threadDiameter`, `pitch`, `drillDiameter` | no, later | Thread mill: the thread's diameter, its pitch, and the hole drilled before threading. The last two are smaller than the first. |
+| `teethRows`, `tipFlat`, `neckDiameter` | no, later | Thread mill: the rows of teeth (a whole number, at least 1; missing means 1, a single-form cutter), the width of the flat on a tooth's tip (0 or more, and where the tool has a `pitch`, at most an eighth of it), and the width of the neck above the teeth (greater than 0 and smaller than `diameter`). Missing means not given. |
 | `studioUnknown1` | no, later | A value Makera Studio stores and does not show. Kept as it was. |
 | `group` | no, later | Where the tool is filed, with `/` between nested groups. |
 | `number` | no, later | The tool number other CAM programs list it under. |
