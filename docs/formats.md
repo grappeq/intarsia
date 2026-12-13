@@ -1066,7 +1066,7 @@ region, the hole drilled before. Since version 20. Every field is written.
 | `depth` | How far below `startDepth` the tool's end goes, greater than 0; or `null` (default) for right through the stock, past its bottom by the pitch and `throughCut`, so that the last turn is whole. |
 | `startDepth` | How deep the holes start, 0 or more: the material above, over each hole, is taken to be gone already. Default 0. |
 | `hole` | The width the holes were drilled, mm, greater than 0; or `null` (default) for the thread's usual drill: its table's, else `diameter` − `pitch` to 0.1 mm. |
-| `holesThere` | The user says the holes are there, drilled by hand or outside the app. Default false. Kept, and not yet read. |
+| `holesThere` | The user says the holes are there, drilled by hand or by another program: the stock is not asked for them (see below). Default false. |
 | `passes` | Passes in the radius, 1 to 10, of equal area; or `null` (default) for the tool's cutting row's `passes`, else 2. |
 | `spring` | The last pass is run again. Default true. |
 | `looser` | mm added to the thread's diameter, −0.2 to 0.5: the circle the tool runs on goes out by half of it. Default 0. |
@@ -1087,6 +1087,20 @@ teeth, teeth of another angle than 60°, a flat on its teeth too wide for the pi
 narrower than the hole, reaches less deep than the thread (`shoulderLength`, else `fluteLength`),
 or when the hole leaves nothing to cut. In the simulation a thread mill is its cylinder, which
 leaves the hole at the thread's outer width; the thread itself is not drawn.
+
+The holes are looked for in the stock as the steps before leave it, and the step is built on
+that stock in the list. Over a disc as wide as the cutter at each centre, every cell has to be
+cut down to 0.2 mm below where the tool's end goes in a blind thread, so that the tool stops
+short of the floor, and right through in a thread right through or where that is past the
+stock's bottom (each to within 0.02 mm). A hole whose centre is not cut below `startDepth` is no
+hole; one cut at its centre but with the stock standing at `startDepth` within the disc is too
+narrow, and its width is said "about", to the grid; any other is too shallow, and the shallowest
+over the disc is said. Each such hole is refused with where it is and what to drill, the first
+three of them and how many more. The steps that made the holes, and that took the material
+above `startDepth` over them, are named in "Run this after". Built by itself, on a stock that is
+not known, the step says that the holes could not be checked, and is made. With `holesThere`
+the stock is not asked, the step is built by itself, and the file's notes say what it counts on:
+each hole that wide and at least that deep, or right through.
 
 #### A step tied to the model
 

@@ -1021,9 +1021,7 @@ pub fn build_listed(
                 spring,
                 looser,
                 tool_id,
-                // Asked of the stock, which a thread step does not look at
-                // yet: carried in the file.
-                holes_there: _,
+                holes_there,
             },
         ) => thread(
             &mut ctx,
@@ -1037,6 +1035,7 @@ pub fn build_listed(
                 passes: *passes,
                 spring: *spring,
                 looser: *looser,
+                holes_there: *holes_there,
             },
             tool_id.as_deref(),
         ),
@@ -7262,12 +7261,16 @@ fn deepest_of(bands: &[Band], its: &[usize]) -> Option<f64> {
 /// One down to the part that clears only what is left is built on the stock
 /// for that alone.
 /// A contour cut with a ball end mill is held to its flutes as one with an
-/// end mill is.
+/// end mill is. A thread stands on the stock, which it asks whether its
+/// holes are there, unless the step says they are.
 pub fn stands_on_the_stock(project: &Project, step: &Step) -> bool {
     let through = project.base.thickness + Setup::of(project, step).through_cut;
     let (depth, tool_ids): (f64, &[String]) = match &step.task {
         Task::Pocket { depth, clearing_tool_ids, .. } => (*depth, clearing_tool_ids),
         Task::Contour { depth, tool_id, .. } => (depth.unwrap_or(through), tool_id.as_slice()),
+        // A thread looks for its holes in the stock, but where the step
+        // says they are there.
+        Task::Thread { holes_there, .. } => return !holes_there,
         _ => return false,
     };
     let contour = matches!(step.task, Task::Contour { .. });
@@ -10135,6 +10138,83 @@ struct Threading {
     spring: bool,
     /// Added to the thread's diameter.
     looser: f64,
+    /// The holes were made outside the app: the stock is not asked for them.
+    holes_there: bool,
+}
+
+/// How much deeper than the tool's end a blind hole is to be drilled, mm, so
+/// that the tool stops short of its floor.
+const SHORT_OF_THE_FLOOR: f64 = 0.2;
+
+/// What the stock as it stands holds at one hole of a thread step, over a
+/// disc as wide as its cutter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum HoleInStock {
+    /// Deep enough over the whole disc.
+    Ready,
+    /// Nothing taken at the hole's centre below where the holes start: how
+    /// deep the highest of the stock over the disc stands, mm below the
+    /// surface.
+    Missing { top: f64 },
+    /// Cut at the centre, but the stock stands at the start within the
+    /// disc: about how wide the hole is, mm.
+    Narrow { width: f64 },
+    /// As wide as the cutter, not as deep as needed: the shallowest over the
+    /// disc, mm below the surface.
+    Shallow { depth: f64 },
+}
+
+/// What `map` holds at `at`, over a disc of `radius`, for a hole that starts
+/// `start` mm below the surface and is to go `needed` mm below it: taken
+/// over the cells whose middles lie in the disc, or the one the centre lies
+/// in where none does. A cell cut to within [`crate::ops::rest::ON_THE_FLOOR`]
+/// of a depth counts as cut to it.
+fn hole_in_stock(map: &HeightMap, at: Point, radius: f64, start: f64, needed: f64) -> HoleInStock {
+    let tolerance = crate::ops::rest::ON_THE_FLOOR;
+    let cell = map.cell;
+    let range = |c: f64, n: usize| {
+        let low = ((c - radius) / cell - 0.5).ceil().max(0.0) as usize;
+        let high = (((c + radius) / cell - 0.5).floor().max(-1.0) + 1.0) as usize;
+        low..high.min(n)
+    };
+    // Each cell's depth below the surface, and how far its middle is from
+    // the centre.
+    let mut cells: Vec<(f64, f64)> = Vec::new();
+    for iy in range(at[1], map.ny) {
+        for ix in range(at[0], map.nx) {
+            let [x, y] = map.centre(ix, iy);
+            let off = (x - at[0]).hypot(y - at[1]);
+            if off <= radius {
+                cells.push((-(map.at(ix, iy) as f64), off));
+            }
+        }
+    }
+    let centre = map.sample(at[0], at[1]).map(|z| -(z as f64));
+    if cells.is_empty() {
+        cells.extend(centre.map(|depth| (depth, 0.0)));
+    }
+    let Some(centre) = centre.or_else(|| cells.first().map(|c| c.0)) else {
+        // Outside the stock: nothing there to cut.
+        return HoleInStock::Ready;
+    };
+    let shallowest = cells.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
+    if shallowest >= needed - tolerance {
+        return HoleInStock::Ready;
+    }
+    if centre <= start + tolerance {
+        return HoleInStock::Missing { top: shallowest };
+    }
+    let wall = cells
+        .iter()
+        .filter(|(depth, _)| *depth <= start + tolerance)
+        .map(|c| c.1)
+        .fold(f64::INFINITY, f64::min);
+    if wall.is_finite() {
+        return HoleInStock::Narrow {
+            width: 2.0 * (wall - cell / 2.0).max(0.0),
+        };
+    }
+    HoleInStock::Shallow { depth: shallowest }
 }
 
 /// Passes in the radius of a thread whose step and row give none.
@@ -10192,6 +10272,7 @@ fn thread(ctx: &mut Context, regions: &[Region], how: Threading, tool_id: Option
         passes,
         spring,
         looser,
+        holes_there,
     } = how;
     let setup = ctx.setup();
     let thickness = ctx.project.base.thickness;
@@ -10375,6 +10456,88 @@ fn thread(ctx: &mut Context, regions: &[Region], how: Threading, tool_id: Option
             num(circle.left_across)
         ));
     }
+    // Whether each hole is there, as wide as the cutter and as deep as the
+    // thread needs, in the stock as the steps before leave it; or, where
+    // the step says the holes are there, what it counts on.
+    let through = length.is_none();
+    // How deep below the surface each hole is to go: right through, or
+    // short of the tool's end by a little, which is right through where
+    // that is past the stock's bottom.
+    let needed = if through { thickness } else { (bottom + SHORT_OF_THE_FLOOR).min(thickness) };
+    if holes_there {
+        ctx.notes.push(format!(
+            "Make sure each hole is there, {} mm wide and {}: the app did not check.",
+            num(hole),
+            if needed >= thickness {
+                "right through".to_string()
+            } else {
+                format!("at least {} mm deep", num(needed))
+            }
+        ));
+        ctx.notes.push(
+            "The holes are taken as there, as the step says: the simulation shows the tool going down where the stock has none."
+                .to_string(),
+        );
+    } else if let Some(stock) = ctx.stock {
+        let tenths = |v: f64| num((v * 10.0).round() / 10.0);
+        let mut faults: Vec<String> = Vec::new();
+        for h in &holes {
+            let place = format!("X {}, Y {}", tenths(h.at[0]), tenths(h.at[1]));
+            faults.push(match hole_in_stock(stock.map, h.at, d / 2.0, start, needed) {
+                HoleInStock::Ready => continue,
+                HoleInStock::Missing { top } => format!(
+                    "There is no hole at {place}: the stock stands {} mm high where the tool goes down. Drill it first, {} mm wide{}.",
+                    tenths((bottom.min(needed) - top).max(0.1)),
+                    num(hole),
+                    if needed >= thickness {
+                        ", right through".to_string()
+                    } else {
+                        format!(" and {} mm deep", num(needed))
+                    }
+                ),
+                HoleInStock::Narrow { width } => format!(
+                    "The hole at {place} is about {} mm wide in the stock, and the tool is {} mm.",
+                    tenths(width),
+                    num(d)
+                ),
+                HoleInStock::Shallow { depth } => format!(
+                    "The hole at {place} is {} mm deep, and the thread needs {}.",
+                    tenths(depth),
+                    if needed >= thickness {
+                        "it right through".to_string()
+                    } else {
+                        format!("{} mm", num(needed))
+                    }
+                ),
+            });
+        }
+        // The first few, and how many more.
+        const SAID: usize = 3;
+        if faults.len() > SAID {
+            let more = faults.len() - SAID;
+            faults.truncate(SAID);
+            faults.push(format!(
+                "{more} more {} not ready for the thread either.",
+                if more == 1 { "hole is" } else { "holes are" }
+            ));
+        }
+        ctx.errors.extend(faults);
+        // The steps that made the holes, and that took the material above
+        // where they start.
+        let mut over = vec![(holes.iter().map(|h| disc(h.at, d / 2.0)).collect::<Vec<_>>(), needed)];
+        if start > 0.0 {
+            let outer = circle.radius + d / 2.0;
+            over.push((holes.iter().map(|h| disc(h.at, outer)).collect(), start));
+        }
+        run_after_over(ctx, &over);
+    } else {
+        ctx.warnings.push(
+            "Whether the holes are there could not be checked: the steps before this one are not built.".to_string(),
+        );
+    }
+    if !ctx.errors.is_empty() {
+        return None;
+    }
     let material = ctx.material.key();
     if material.contains("wood") && pitch < FINE_IN_WOOD {
         ctx.warnings.push(format!(
@@ -10499,7 +10662,6 @@ fn thread(ctx: &mut Context, regions: &[Region], how: Threading, tool_id: Option
             cents(bottom - reach)
         ));
     }
-    let through = length.is_none();
     if through {
         ctx.before.push(format!(
             "Put a spoilboard under the stock: the thread mill goes {} mm past its bottom.",
@@ -30568,7 +30730,8 @@ pub(crate) mod tests {
             assert!(lines.contains(&line), "{line}");
         }
         assert!(!built.gcode.contains("G2 "));
-        assert_eq!(built.warnings, Vec::<String>::new());
+        // Built by itself, on a stock not known.
+        assert_eq!(built.warnings, ["Whether the holes are there could not be checked: the steps before this one are not built."]);
         assert_eq!(built.before, Vec::<String>::new());
         let notes = built.notes.join(" | ");
         assert!(notes.contains("gives no flat on its teeth"), "{notes}");
@@ -31088,7 +31251,7 @@ pub(crate) mod tests {
         let mut outer = p();
         outer.design.as_mut().unwrap().regions.push(drawn_circle(11, [40.0, 15.0], 4.0));
         outer.steps[0].region_ids = vec![10, 11];
-        assert_eq!(thread_built(&outer).warnings, Vec::<String>::new());
+        assert_eq!(thread_built(&outer).warnings, ["Whether the holes are there could not be checked: the steps before this one are not built."]);
         // "Looser by" moves the last pass out by half of itself.
         let loose = thread_built(&with_thread(p(), |t| {
             if let Task::Thread { looser, .. } = t {
@@ -31096,5 +31259,343 @@ pub(crate) mod tests {
             }
         }));
         assert!((helices(&loose)[0].0 - 0.475).abs() < 1e-9, "{:?}", helices(&loose));
+    }
+
+    // The holes of a thread, from the stock.
+
+    /// The stock of the test board, 60 by 40 mm on cells of 0.1 mm, with a
+    /// hole `width` wide and `depth` deep at each of `at`: 8 mm or more is
+    /// right through.
+    fn stock_with_holes(at: &[[f64; 2]], width: f64, depth: f64) -> HeightMap {
+        let mut map = HeightMap::new(60.0, 40.0, 0.1);
+        for iy in 0..map.ny {
+            for ix in 0..map.nx {
+                let [x, y] = map.centre(ix, iy);
+                if at.iter().any(|c| (x - c[0]).hypot(y - c[1]) <= width / 2.0) {
+                    map.z[iy * map.nx + ix] = -depth as f32;
+                }
+            }
+        }
+        map
+    }
+
+    fn on_stock(p: &Project, map: &HeightMap) -> Result<Built, Vec<String>> {
+        build_given(p, "j", Part::Pocket, None, Some(map), &Parts::none())
+    }
+
+    fn tick(p: Project) -> Project {
+        with_thread(p, |t| {
+            if let Task::Thread { holes_there, .. } = t {
+                *holes_there = true;
+            }
+        })
+    }
+
+    const NOT_CHECKED: &str = "Whether the holes are there could not be checked: the steps before this one are not built.";
+    const MAKE_SURE: &str = "Make sure each hole is there, 3.3 mm wide and at least 5.2 mm deep: the app did not check.";
+
+    /// A hole that is there, as wide as the cutter and 0.2 mm deeper than
+    /// the tool's end, is threaded; one missing, too narrow or too shallow
+    /// is refused, saying where it is and what to drill. With the tick "The
+    /// holes are already there" the stock is not asked, and the file says
+    /// what it counts on.
+    #[test]
+    fn a_thread_finds_its_hole_in_the_stock_or_says_what_is_wrong() {
+        let p = thread_project(Some(5.0), Hand::Right);
+        let at = [HOLE];
+        // There, as deep as needed.
+        let built = on_stock(&p, &stock_with_holes(&at, 3.3, 5.2)).unwrap();
+        assert_eq!(built.warnings, Vec::<String>::new());
+        assert!(!built.notes.iter().any(|n| n.starts_with("Make sure")));
+        // The 0.2 mm short of the floor is asked for.
+        let said = on_stock(&p, &stock_with_holes(&at, 3.3, 5.1)).unwrap_err();
+        assert_eq!(said, ["The hole at X 20, Y 15 is 5.1 mm deep, and the thread needs 5.2 mm."]);
+        let cases = [
+            (
+                stock_with_holes(&[], 3.3, 5.2),
+                "There is no hole at X 20, Y 15: the stock stands 5 mm high where the tool goes down. Drill it first, 3.3 mm wide and 5.2 mm deep.",
+            ),
+            (stock_with_holes(&at, 3.3, 4.1), "The hole at X 20, Y 15 is 4.1 mm deep, and the thread needs 5.2 mm."),
+            (
+                stock_with_holes(&at, 2.9, 6.0),
+                "The hole at X 20, Y 15 is about 2.8 mm wide in the stock, and the tool is 3.15 mm.",
+            ),
+        ];
+        for (map, sentence) in &cases {
+            assert_eq!(on_stock(&p, map).unwrap_err(), [sentence.to_string()]);
+            // With the tick on, a file, and the note.
+            let built = on_stock(&tick(p.clone()), map).unwrap();
+            assert!(built.notes.contains(&MAKE_SURE.to_string()), "{:?}", built.notes);
+            assert!(built.notes.iter().any(|n| n.starts_with("The holes are taken as there")));
+            assert_eq!(built.warnings, Vec::<String>::new());
+            assert!(!built.before.iter().any(|b| b.starts_with("Run this after")));
+        }
+        // Not known: a warning and a file; with the tick, the note and no
+        // warning.
+        let alone = thread_built(&p);
+        assert_eq!(alone.warnings, [NOT_CHECKED]);
+        let ticked = thread_built(&tick(p.clone()));
+        assert_eq!(ticked.warnings, Vec::<String>::new());
+        assert!(ticked.notes.contains(&MAKE_SURE.to_string()));
+        // What is typed is still checked with the tick on.
+        let narrow = tick(with_thread(p.clone(), |t| {
+            if let Task::Thread { hole, .. } = t {
+                *hole = Some(3.0);
+            }
+        }));
+        assert!(thread_refused(&narrow).contains("it does not go in"));
+        // A hole that starts lower is asked from there: the material above it
+        // gone over a wider disc counts as no hole above the start.
+        let started = with_thread(p.clone(), |t| {
+            if let Task::Thread { start_depth, depth, .. } = t {
+                *start_depth = 2.0;
+                *depth = Some(3.0);
+            }
+        });
+        let mut map = stock_with_holes(&at, 6.0, 2.0);
+        assert_eq!(
+            on_stock(&started, &map).unwrap_err(),
+            ["There is no hole at X 20, Y 15: the stock stands 3 mm high where the tool goes down. Drill it first, 3.3 mm wide and 5.2 mm deep."]
+        );
+        for iy in 0..map.ny {
+            for ix in 0..map.nx {
+                let [x, y] = map.centre(ix, iy);
+                if (x - HOLE[0]).hypot(y - HOLE[1]) <= 1.65 {
+                    map.z[iy * map.nx + ix] = -5.2;
+                }
+            }
+        }
+        assert!(on_stock(&started, &map).is_ok());
+    }
+
+    #[test]
+    fn a_thread_right_through_needs_its_holes_right_through() {
+        let p = thread_project(None, Hand::Left);
+        let at = [HOLE];
+        assert!(on_stock(&p, &stock_with_holes(&at, 3.3, 8.0)).is_ok());
+        assert_eq!(
+            on_stock(&p, &stock_with_holes(&at, 3.3, 7.5)).unwrap_err(),
+            ["The hole at X 20, Y 15 is 7.5 mm deep, and the thread needs it right through."]
+        );
+        assert_eq!(
+            on_stock(&p, &stock_with_holes(&[], 3.3, 8.0)).unwrap_err(),
+            ["There is no hole at X 20, Y 15: the stock stands 8 mm high where the tool goes down. Drill it first, 3.3 mm wide, right through."]
+        );
+        let built = on_stock(&tick(p), &stock_with_holes(&[], 3.3, 8.0)).unwrap();
+        assert!(built
+            .notes
+            .contains(&"Make sure each hole is there, 3.3 mm wide and right through: the app did not check.".to_string()));
+        // A blind thread whose hole would end past the bottom wants it
+        // right through.
+        let deep = with_thread(thread_project(Some(7.9), Hand::Right), |_| {});
+        assert_eq!(
+            on_stock(&deep, &stock_with_holes(&[HOLE], 3.3, 7.9)).unwrap_err(),
+            ["The hole at X 20, Y 15 is 7.9 mm deep, and the thread needs it right through."]
+        );
+    }
+
+    #[test]
+    fn a_thread_says_the_first_three_holes_that_are_not_ready_and_how_many_more() {
+        let mut p = thread_project(Some(5.0), Hand::Right);
+        let design = p.design.as_mut().unwrap();
+        for k in 0..4 {
+            design.regions.push(drawn_circle(20 + k, [8.0 + 8.0 * k as f64, 30.0], 3.3));
+        }
+        p.steps[0].region_ids = vec![10, 20, 21, 22, 23];
+        // The hole at X 20 Y 15 is there; the others are not.
+        let said = on_stock(&p, &stock_with_holes(&[HOLE], 3.3, 5.2)).unwrap_err();
+        assert_eq!(said.len(), 4, "{said:?}");
+        assert!(said[..3].iter().all(|s| s.starts_with("There is no hole at X ")), "{said:?}");
+        assert_eq!(said[3], "1 more hole is not ready for the thread either.");
+        assert!(!said.iter().any(|s| s.contains("X 20, Y 15")));
+    }
+
+    /// A drill as wide as the M4 thread's hole, with a row for hardwood.
+    fn m4_drill() -> Tool {
+        Tool {
+            diameter: 3.3,
+            name: "Ø3.3 Drill".into(),
+            ..twist_drill()
+        }
+    }
+
+    /// The thread project in hardwood, with `before` above the thread step
+    /// and the tools they take, and the thread mill given a row for
+    /// hardwood.
+    fn listed_thread(before: Vec<(Step, Option<Tool>)>, holes_there: bool) -> Project {
+        let mut p = thread_project(Some(5.0), Hand::Right);
+        p.base.material = Material::HARDWOOD;
+        let m4 = p.tools.iter_mut().find(|t| t.id == "t-m4").unwrap();
+        m4.cutting[0].material = Material::HARDWOOD;
+        p.steps[0].name = "Thread".into();
+        if let Task::Thread { holes_there: there, .. } = &mut p.steps[0].task {
+            *there = holes_there;
+        }
+        let thread = p.steps.remove(0);
+        for (step, tool) in before {
+            p.tools.extend(tool);
+            p.steps.push(step);
+        }
+        p.steps.push(thread);
+        p
+    }
+
+    fn step_of(id: &str, name: &str, regions: Vec<u32>, task: Task) -> Step {
+        let mut step = op_project(task).steps.remove(0);
+        step.id = id.into();
+        step.name = name.into();
+        step.region_ids = regions;
+        step
+    }
+
+    fn drilling_at_the_hole() -> Step {
+        step_of(
+            "d",
+            "Drill",
+            vec![10],
+            Task::Drill {
+                depth: Some(5.2),
+                depth_of: DrillDepth::FullWidth,
+                start_depth: 0.0,
+                pause: 0,
+                tool_id: Some("t-drill".into()),
+            },
+        )
+    }
+
+    /// A pocket over a circle drawn `width` wide at the hole, `depth` deep,
+    /// with a 1 mm end mill.
+    fn pocket_at_the_hole(id: &str, name: &str, region: u32, depth: f64) -> Step {
+        step_of(
+            id,
+            name,
+            vec![region],
+            Task::Pocket {
+                start_depth: 0.0,
+                pattern: Pattern::Offset,
+                direction: PassDirection::Longer,
+                depth,
+                clearing_tool_ids: vec!["t-small".into()],
+                rest: false,
+            },
+        )
+    }
+
+    fn small_end_mill() -> Tool {
+        Tool {
+            id: "t-small".into(),
+            flute_length: Some(8.0),
+            cutting: vec![CuttingSettings::new(Material::HARDWOOD, 12000, 300.0, 60.0, 0.4, 0.3)],
+            ..Tool::new("Ø1 End mill", ToolKind::FlatEnd, 1.0)
+        }
+    }
+
+    fn went<'a>(timeline: &'a crate::timeline::Timeline, id: &str) -> &'a crate::timeline::StepRun {
+        timeline.steps.iter().find(|s| s.step_id == id).unwrap()
+    }
+
+    fn part_of<'a>(run: &'a crate::timeline::StepRun) -> &'a Result<Built, Vec<String>> {
+        run.part.as_deref().unwrap()
+    }
+
+    /// A drilling then a thread: the list builds clean, the thread's file
+    /// names the drilling in "Run this after", and the stock after it is
+    /// bored to the thread's outer width over its length.
+    #[test]
+    fn a_thread_after_a_drilling_in_the_list_finds_its_hole() {
+        let p = listed_thread(vec![(drilling_at_the_hole(), Some(m4_drill()))], false);
+        assert!(stands_on_the_stock(&p, &p.steps[1]));
+        let timeline = crate::timeline::timeline(&p).unwrap();
+        let thread = went(&timeline, "j");
+        let built = part_of(thread).as_ref().unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(thread.errors, Vec::<String>::new());
+        assert_eq!(thread.problems, Vec::<crate::sim::SimProblem>::new());
+        assert!(
+            built.before.contains(&"Run this after \"Drill\" is done: it takes away wood this file counts on being gone.".to_string()),
+            "{:?}",
+            built.before
+        );
+        assert!(!built.warnings.iter().any(|w| w == NOT_CHECKED));
+        // As the page asks for the step's own file.
+        let mut cache = crate::timeline::Cache::default();
+        let listed = crate::timeline::listed_part(&p, "j", &mut cache).unwrap().unwrap();
+        assert_eq!(listed.gcode, built.gcode);
+        // Without the drilling: no hole, refused in the list.
+        let alone = listed_thread(vec![], false);
+        let timeline = crate::timeline::timeline(&alone).unwrap();
+        assert_eq!(
+            went(&timeline, "j").errors,
+            ["There is no hole at X 20, Y 15: the stock stands 5 mm high where the tool goes down. Drill it first, 3.3 mm wide and 5.2 mm deep."]
+        );
+        // The drilling suppressed is no hole either.
+        let mut off = p.clone();
+        off.steps[0].suppressed = true;
+        let timeline = crate::timeline::timeline(&off).unwrap();
+        assert!(went(&timeline, "j").errors[0].starts_with("There is no hole at X 20, Y 15"));
+    }
+
+    /// With the tick on and no hole in the stock, the list still builds: the
+    /// thread is a file with the note, and the stock after it is bored out
+    /// as though the hole had been there.
+    #[test]
+    fn a_thread_ticked_as_there_builds_in_the_list_without_a_hole() {
+        let p = listed_thread(vec![], true);
+        assert!(!stands_on_the_stock(&p, &p.steps[0]));
+        let timeline = crate::timeline::timeline(&p).unwrap();
+        let thread = went(&timeline, "j");
+        let built = part_of(thread).as_ref().unwrap();
+        assert_eq!(thread.errors, Vec::<String>::new());
+        assert!(built.notes.contains(&MAKE_SURE.to_string()));
+        assert!(!built.before.iter().any(|b| b.starts_with("Run this after")));
+        // The tool is shown going down where there is no hole.
+        assert!(!thread.segments.is_empty());
+        assert_eq!(thread.problems, Vec::<crate::sim::SimProblem>::new());
+        assert_eq!(thread.warnings, Vec::<String>::new());
+    }
+
+    /// The stock after a thread is bored to its outer width: a later pocket
+    /// as wide inside it finds nothing there to cut, where after the
+    /// drilling alone it cuts the ring between the drill and the thread.
+    #[test]
+    fn a_later_pocket_counts_the_threads_ring_as_gone() {
+        let list = |thread_on: bool| {
+            let mut p = listed_thread(vec![(drilling_at_the_hole(), Some(m4_drill()))], false);
+            p.tools.push(small_end_mill());
+            p.design.as_mut().unwrap().regions.push(drawn_circle(30, HOLE, 3.9));
+            p.steps.push(pocket_at_the_hole("q", "Pocket", 30, 4.5));
+            p.steps[1].suppressed = !thread_on;
+            let timeline = crate::timeline::timeline(&p).unwrap();
+            let pocket = went(&timeline, "q");
+            assert_eq!(pocket.errors, Vec::<String>::new());
+            (pocket.feed_minutes.unwrap(), pocket.air_minutes.unwrap())
+        };
+        let (feed, air) = list(true);
+        assert!(air > 0.97 * feed, "{air} of {feed}");
+        let (feed, air) = list(false);
+        assert!(air < 0.9 * feed, "{air} of {feed}");
+    }
+
+    /// A hole made by a pocket, or bored round a helix by one, is found as
+    /// a drilled one is, and the pocket named.
+    #[test]
+    fn a_thread_finds_a_hole_a_pocket_made() {
+        for helix in [false, true] {
+            let mut p = listed_thread(vec![(pocket_at_the_hole("q", "Bore", 31, 5.2), Some(small_end_mill()))], false);
+            p.design.as_mut().unwrap().regions.push(drawn_circle(31, HOLE, 3.4));
+            p.setup.helix = helix;
+            let timeline = crate::timeline::timeline(&p).unwrap();
+            let thread = went(&timeline, "j");
+            assert_eq!(thread.errors, Vec::<String>::new(), "helix {helix}");
+            let built = part_of(thread).as_ref().unwrap();
+            assert!(
+                built.before.contains(&"Run this after \"Bore\" is done: it takes away wood this file counts on being gone.".to_string()),
+                "{:?}",
+                built.before
+            );
+            if helix {
+                let bore = part_of(went(&timeline, "q")).as_ref().unwrap();
+                assert!(bore.gcode.contains("G2 ") || bore.gcode.contains("G3 "), "no helix in the bore");
+            }
+        }
     }
 }
