@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Setup, Step } from "../core/types";
+import { sentenceCase } from "../state/model";
 import { previewPartOf } from "../state/work";
 import { useApp, useDispatch, type TabMode } from "../state/store";
 import { escapeOnMode, evenShown, placesWords, startFromEven, tabsShown, withEvenStart, withUsedCleared, type EvenPress, type TabsWay } from "../state/tabPlaces";
@@ -19,6 +20,8 @@ export function TabsSection(props: {
   onSetup: (change: Partial<Setup>) => void;
   onWay: (way: TabsWay) => void;
   vbit?: boolean;
+  /** What the bit is called in the warning, as a sentence starts with it: "V-bit", "Ball end mill". */
+  bitName?: string;
   off?: string;
   hint?: ReactNode;
 }) {
@@ -32,7 +35,7 @@ export function TabsSection(props: {
       <PictureChoice label="Tabs" help="tabs" value={way} options={options} onChange={props.onWay} />
       {shown.size && <TabFields setup={setup} onChange={onSetup} spacing={shown.spacing} />}
       {shown.places && way !== "none" && <TabPlaces step={step} way={way} />}
-      {shown.vbit && <p className="hint warn">A V-bit leaves no tabs.</p>}
+      {shown.vbit && <p className="hint warn">{sentenceCase(props.bitName ?? "a V-bit")} leaves no tabs.</p>}
       {props.hint && <p className="hint">{props.hint}</p>}
     </>
   );

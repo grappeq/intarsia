@@ -253,7 +253,7 @@ export function SideViewPicture(props: SideViewPictureProps) {
             {bit && bit.edge && at !== null && (
               <g className={`side-bit${reach && !reach.ok ? " short" : ""}`} pointerEvents="none">
                 <rect className="shank" x={at - (bit.shank * k) / 2} y={4} width={bit.shank * k} height={Math.max(0, Y(end - bit.edge) - 4)} />
-                <rect className="edge" x={at - (bit.diameter * k) / 2} y={Math.max(4, Y(end - bit.edge))} width={bit.diameter * k} height={Math.max(0, Y(end) - Math.max(4, Y(end - bit.edge)))} />
+                {bit.ball ? <path className="edge" d={ballEdge(at, bit.diameter * k, Math.max(4, Y(end - bit.edge)), Y(end))} /> : <rect className="edge" x={at - (bit.diameter * k) / 2} y={Math.max(4, Y(end - bit.edge))} width={bit.diameter * k} height={Math.max(0, Y(end) - Math.max(4, Y(end - bit.edge)))} />}
               </g>
             )}
           </g>
@@ -274,4 +274,14 @@ export function SideViewPicture(props: SideViewPictureProps) {
       </div>
     </section>
   );
+}
+
+/** A ball end mill's cutting end in section: its edges up to the ball, whose underside is a half circle where it is as tall as it is wide, a part of one where it is not. `width` and the heights in px. */
+export function ballEdge(at: number, width: number, top: number, bottom: number): string {
+  const [left, right, r] = [at - width / 2, at + width / 2, width / 2];
+  const height = Math.max(0, bottom - top);
+  if (height >= r) return `M${left} ${top}H${right}V${bottom - r}A${r} ${r} 0 0 1 ${left} ${bottom - r}Z`;
+  // Shorter than the ball is deep: the edges end inside it, where it is as wide as `w`.
+  const w = 2 * Math.sqrt(Math.max(r * r - (r - height) ** 2, 0));
+  return `M${at - w / 2} ${top}H${at + w / 2}A${r} ${r} 0 0 1 ${at - w / 2} ${top}Z`;
 }

@@ -12,6 +12,7 @@ import {
   LEVELS,
   LEVEL_LABELS,
   PLAIN_PICK,
+  ballFlags,
   byPlunge,
   cutPlace,
   matchOf,
@@ -23,6 +24,7 @@ import {
   profilePick,
   rowCut,
   rowFlags,
+  type Flag,
   rowStatus,
   sameValue,
   sanePick,
@@ -36,6 +38,7 @@ import { OUTCOMES, atRowNumbers, correctedLog, currentResult, feedMaterial, fmt,
 import { entryLine, entryMinutes } from "../state/runLog";
 import { minutesShown, minutesTyped, noOutcomeSaid } from "../state/runForm";
 import { recall, remember } from "../storage/view";
+import { RIDGE_DEFAULT, hasRidge, ridgeShown } from "./ridge";
 
 export { round6 } from "../state/feedsView";
 export const percentOf = (row: CuttingSettings, diameter: number) => Math.round((row.stepover / diameter) * 100000) / 1000;
@@ -60,7 +63,7 @@ export function rememberPick(pick: Pick) {
 }
 
 /** The tool as the model reads it: its shape and name. Its rows are left out, so one being edited cannot trip it. */
-const shapeOf = (tool: Tool) => JSON.stringify({ ...tool, id: tool.id || "new", name: tool.name || "Tool", cutting: [], verify: undefined, inventory: undefined, source: undefined, description: undefined, note: undefined });
+export const shapeOf = (tool: Tool) => JSON.stringify({ ...tool, id: tool.id || "new", name: tool.name || "Tool", cutting: [], verify: undefined, inventory: undefined, source: undefined, description: undefined, note: undefined });
 
 const entries = new Map<string, FeedEntry>();
 
@@ -100,6 +103,53 @@ export function useEntry(tool: Tool, row: CuttingSettings, lists: ToolLists): Fe
   return entry;
 }
 
+/** The height of the ridges a ball end mill's stepover leaves, from the core; null for any other tool, or while it is worked out. */
+export function useRidge(tool: Tool, stepover: number): number | null {
+  const [ridge, setRidge] = useState<number | null>(null);
+  const shape = shapeOf(tool);
+  const ball = hasRidge(tool);
+  useEffect(() => {
+    if (!ball) return setRidge(null);
+    let stale = false;
+    core.call("scallopHeight", JSON.parse(shape), stepover).then(
+      (next) => !stale && setRidge(ridgeShown(next) ?? null),
+      () => !stale && setRidge(null),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [shape, ball, stepover]);
+  return ridge;
+}
+
+/** The core's check of a row's numbers against the feeds model; null until worked out. Only asked for where `on`. */
+export function useRowCheck(tool: Tool, row: CuttingSettings, entry: FeedEntry | null, on = true): RowCheck | null {
+  const [check, setCheck] = useState<RowCheck | null>(null);
+  const { lists, machine } = useApp();
+  const adaptive = entry ? parseCombo(entry.default).adaptive : false;
+  const shape = shapeOf(tool);
+  const material = feedMaterial(row.material, lists);
+  useEffect(() => {
+    if (!on) return setCheck(null);
+    let stale = false;
+    core.call("checkRow", JSON.parse(shape), material, { rpm: row.rpm, feed: row.feed, plunge: row.plunge, stepover: row.stepover, stepdown: row.stepdown, adaptive }, machine).then(
+      (next) => !stale && setCheck(next),
+      () => !stale && setCheck(null),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [on, shape, material, adaptive, row.rpm, row.feed, row.plunge, row.stepover, row.stepdown, machine.minRpm, machine.maxRpm]);
+  return check;
+}
+
+/** What a row's own numbers do outside anything the model allows: a ball end mill's as the core's check judges them at the width it cuts at the row's depth, any other tool's from the model's limits. */
+export function useRowFlags(tool: Tool, row: CuttingSettings, entry: FeedEntry | null): Flag[] {
+  const ball = hasRidge(tool);
+  const check = useRowCheck(tool, row, entry, ball && entry !== null && entry.covered);
+  return ball ? ballFlags(check) : entry ? rowFlags(entry, rowCut(row, tool)) : [];
+}
+
 const TICKS = [2, 20, 38, 56, 74];
 
 /**
@@ -110,6 +160,7 @@ const TICKS = [2, 20, 38, 56, 74];
  */
 export function Ruler(props: { tool: Tool; row: CuttingSettings; entry: FeedEntry | null; pick?: Pick | null }) {
   const { entry } = props;
+  const rowFlagsNow = useRowFlags(props.tool, props.row, entry);
   if (!entry) return <span className="ruler none" />;
   if (!entry.covered) return <span className="muted">no model</span>;
   const def = parseCombo(entry.default);
@@ -118,7 +169,7 @@ export function Ruler(props: { tool: Tool; row: CuttingSettings; entry: FeedEntr
   const cut = rowCut(props.row, props.tool);
   const place = cutPlace(entry, pick, cut, defIdx);
   const text = placeText(place);
-  const flags = place.kind === "none" ? [] : rowFlags(entry, cut);
+  const flags = place.kind === "none" ? [] : rowFlagsNow;
   const plunge = byPlunge(entry, pick);
   const label =
     place.kind === "none"
@@ -179,22 +230,9 @@ export function ResultMark({ row, short }: { row: CuttingSettings; short?: boole
 /** What a row's numbers come to at the edge, and where they are outside what the model allows. */
 export function RowFacts(props: { tool: Tool; row: CuttingSettings; lists: ToolLists; entry: FeedEntry | null }) {
   const { tool, row, lists, entry } = props;
-  const [check, setCheck] = useState<RowCheck | null>(null);
   const adaptive = entry ? parseCombo(entry.default).adaptive : false;
-  const shape = shapeOf(tool);
-  const material = feedMaterial(row.material, lists);
-  const { machine } = useApp();
-  useEffect(() => {
-    let stale = false;
-    core.call("checkRow", JSON.parse(shape), material, { rpm: row.rpm, feed: row.feed, plunge: row.plunge, stepover: row.stepover, stepdown: row.stepdown, adaptive }, machine).then(
-      (next) => !stale && setCheck(next),
-      () => !stale && setCheck(null),
-    );
-    return () => {
-      stale = true;
-    };
-  }, [shape, material, adaptive, row.rpm, row.feed, row.plunge, row.stepover, row.stepdown, machine.minRpm, machine.maxRpm]);
-  const flags = entry ? rowFlags(entry, rowCut(row, tool)) : [];
+  const check = useRowCheck(tool, row, entry);
+  const flags = hasRidge(tool) ? ballFlags(check) : entry ? rowFlags(entry, rowCut(row, tool)) : [];
   if (entry && !entry.covered) {
     return <p className="hint">The feeds model does not know {materialLabel(row.material, lists).toLowerCase()}. Under Settings, Materials, say which material it cuts like to have this row placed and checked.</p>;
   }
@@ -204,7 +242,7 @@ export function RowFacts(props: { tool: Tool; row: CuttingSettings; lists: ToolL
         <p className="readouts">
           <span>
             chip <b>{fmt(check.chipLoad)}</b> mm/tooth
-            {entry?.limits ? ` (${entry.limits.classLabel.toLowerCase()}: ${num(entry.limits.chipFloor)} to ${num(entry.limits.chipMax)})` : ""}
+            {entry?.limits ? ` (${entry.limits.classLabel.toLowerCase()}: ${num(hasRidge(tool) && check.chipFloor != null ? check.chipFloor : entry.limits.chipFloor)} to ${num(hasRidge(tool) && check.chipMax != null ? check.chipMax : entry.limits.chipMax)})` : ""}
           </span>
           {check.surfaceSpeed != null && (
             <span>
@@ -237,13 +275,15 @@ const FIELD_NAMES: Record<CutField, string> = { rpm: "speed", feed: "feed", plun
  * values and the suggested ones one above the other, where the suggestion
  * comes from, whether the row holds it, and what to know about it.
  */
-export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists: ToolLists; passes: boolean; pick: Pick; onPick: (pick: Pick) => void; onUse: (change: Partial<CutValues>) => void }) {
+export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists: ToolLists; passes: boolean; ridge: boolean; pick: Pick; onPick: (pick: Pick) => void; onUse: (change: Partial<CutValues>) => void }) {
   const { tool, row, lists, pick } = props;
   const entry = useEntry(tool, row, lists);
+  const flagsNow = useRowFlags(tool, row, entry);
+  const ridge = useRidge(tool, row.stepover);
   const profile = lists.profiles?.find((p) => p.key === row.profile);
   const material = materialLabel(row.material, lists);
   const label = profile ? `${material}, ${profile.label}` : row.profile ? `${material}, ${row.profile}` : material;
-  const cols = props.passes ? 9 : 8;
+  const cols = 8 + (props.passes ? 1 : 0) + (props.ridge ? 1 : 0);
   const index = LEVELS.indexOf(pick.level);
   const s = sugCombo(entry, pick);
   const percent = row.stepoverUnit === "percent";
@@ -317,7 +357,7 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
   const notes: { warn: boolean; text: string }[] = has
     ? [
         ...(blocked ? [{ warn: true, text: `An adaptive row belongs on a profile: a plain row is used for any cut, a full slot included. Keep these numbers in a row for ${material.toLowerCase()} on a profile instead.` }] : []),
-        ...rowFlags(entry, cut).map((f) => ({ warn: true, text: f.sentence })),
+        ...flagsNow.map((f) => ({ warn: true, text: f.sentence })),
         ...(s.status === "caution" && s.reason ? [{ warn: false, text: s.reason }] : []),
         ...s.notes.map((n) => ({ warn: false, text: n })),
       ]
@@ -369,18 +409,23 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
       </tr>
       <tr className="vals">
         <td className="k">This row</td>
-        {CUT_FIELDS.map((f) => (
+        {CUT_FIELDS.map((f) => [
           <td key={f} className="num">
             {shown(f, own)}
-          </td>
-        ))}
+          </td>,
+          f === "stepover" && props.ridge && (
+            <td key="ridge" className="num">
+              {ridge === null ? "—" : `${fmt(ridge)} mm`}
+            </td>
+          ),
+        ])}
         {props.passes && <td className="num">{row.passes ?? "—"}</td>}
         <td colSpan={2} />
       </tr>
       {has && out && model ? (
         <tr className="vals">
           <td className="k">Suggested</td>
-          {CUT_FIELDS.map((f) =>
+          {CUT_FIELDS.map((f) => [
             s.fields.includes(f) ? (
               <td key={f} className={differs(f) ? "num d" : "num"}>
                 {shown(f, out)}
@@ -391,7 +436,9 @@ export function SuggestionSlot(props: { tool: Tool; row: CuttingSettings; lists:
                 kept
               </td>
             ),
-          )}
+            // The stepover of a ball is worked out from the ridge it leaves.
+            f === "stepover" && props.ridge && <td key="ridge" className={s.fields.includes(f) ? "num" : "num fill"}>{s.fields.includes(f) ? `${fmt(RIDGE_DEFAULT)} mm` : ""}</td>,
+          ])}
           {props.passes && <td />}
           <td colSpan={2} />
         </tr>

@@ -7,20 +7,7 @@ import type { Material, Tool, ToolKind } from "../core/types";
 import { TOOL_KIND_LABELS, fmt, materialLabel, numberedName, resolveTool, startingKind, startingWithSettings, stepMaterials, stepToolIds, toolChoices, toolMatches } from "../state/model";
 import { useApp, useDispatch } from "../state/store";
 import { ToolShape } from "./ToolShape";
-
-/** The measure that tells tools of a kind apart, after the diameter. */
-function secondMeasure(tool: Tool): string {
-  if (tool.kind === "v_bit") return `${fmt(tool.tipAngle ?? 0)}°`;
-  if (tool.kind === "corner_round") return `R${fmt(tool.cornerRadius ?? 0)}`;
-  return tool.fluteLength === undefined ? "–" : fmt(tool.fluteLength);
-}
-
-function secondHeading(kinds: ToolKind[]): { text: string; title: string } {
-  if (kinds.every((k) => k === "v_bit")) return { text: "Angle", title: "Included angle" };
-  if (kinds.every((k) => k === "corner_round")) return { text: "Radius", title: "Radius of the rounded edge, mm" };
-  if (kinds.every((k) => k === "v_bit" || k === "corner_round")) return { text: "Angle / R", title: "Included angle, or radius of the rounded edge in mm" };
-  return { text: "Flute", title: "Flute length, mm" };
-}
+import { secondHeading, secondMeasure } from "./toolMeasures";
 
 export function ToolSelect(props: {
   /** What the tool is chosen for: the name of the control. */
@@ -173,7 +160,7 @@ export function ToolSelect(props: {
           {without && <span className="tool-option-sub warn">No {materials.length === 1 ? materialLabel(materials[0], lists).toLowerCase() : "matching"} settings</span>}
         </span>
         <span className="tool-option-num">{fmt(tool.diameter)}</span>
-        <span className="tool-option-num">{secondMeasure(tool)}</span>
+        <span className="tool-option-num">{secondMeasure(tool, kindChips.length > 0 ? kindChips : kinds)}</span>
       </div>
     );
   };

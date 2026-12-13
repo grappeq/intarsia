@@ -208,9 +208,9 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
   const groups = made?.groups ?? null;
   // What the side view and the drawing are given of the table while it is shown: the rows, the wood, the line and the bit.
   const sideTool = step.task.type === "pocket" ? resolveTool(step.task.clearingToolIds[0] ?? null, tools, project) : step.task.type === "contour" || step.task.type === "drill" ? resolveTool(step.task.toolId, tools, project) : undefined;
-  const sideBit = sideTool && sideTool.diameter > 0 ? { diameter: sideTool.diameter, shank: sideTool.shankDiameter > 0 ? sideTool.shankDiameter : sideTool.diameter, edge: step.task.type === "drill" ? sideTool.fluteLength || null : edgeHeld(step.task.type, sideTool) } : null;
-  const sideKey = sideBit ? `${sideBit.diameter}|${sideBit.shank}|${sideBit.edge}` : "";
-  // A contour cuts a strip round its shapes: as wide as its end mill, or as a V-bit is at the top of the deepest of them.
+  const sideBit = sideTool && sideTool.diameter > 0 ? { diameter: sideTool.diameter, shank: sideTool.shankDiameter > 0 ? sideTool.shankDiameter : sideTool.diameter, edge: step.task.type === "drill" ? sideTool.fluteLength || null : edgeHeld(step.task.type, sideTool), ...(sideTool.kind === "ball_end" ? { ball: true } : {}) } : null;
+  const sideKey = sideBit ? `${sideBit.diameter}|${sideBit.shank}|${sideBit.edge}|${sideBit.ball ?? false}` : "";
+  // A contour cuts a strip round its shapes: as wide as its end mill, or as a V-bit or a ball end mill is at the top of the deepest of them.
   const runsOn = step.task.type === "contour" ? step.task.side : null;
   const wide = runsOn && groups ? stripWide(sideTool, Math.max(0, ...groups.map((g) => g.end - g.start))) : 0;
   const strip = useMemo(() => (runsOn ? { wide, side: runsOn } : null), [runsOn, wide]);

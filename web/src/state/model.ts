@@ -718,6 +718,16 @@ export function grooverName(tool: { kind: ToolKind }): string {
   return tool.kind === "ball_end" ? "a ball end mill" : "a V-bit";
 }
 
+/** The same as a noun, said alone: "V-bit", "ball end mill". */
+export function grooverNoun(tool: { kind: ToolKind }): string {
+  return grooverName(tool).replace(/^an? /, "");
+}
+
+/** A phrase with its first letter a capital, to start a sentence with. */
+export function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** What of a tool the width of its groove is worked out from. */
 export type GrooveBit = Pick<Tool, "kind" | "diameter" | "tipDiameter" | "tipAngle">;
 

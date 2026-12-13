@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CuttingSettings, FeedEntry, FeedLimits, FeedSuggestion } from "../core/types";
-import { comboKey, cutFlags, cutPlace, matchOf, parseCombo, placeAmong, placeText, rowFlags, rowHolds, rowStatus, suggestedValues, thinning, volPerRev, type Cut } from "./feedsView";
+import type { CuttingSettings, FeedEntry, FeedLimits, FeedSuggestion, RowCheck, Tool } from "../core/types";
+import { ballFlags, comboKey, cutFlags, cutPlace, matchOf, parseCombo, placeAmong, placeText, rowFlags, rowCut, rowHolds, rowStatus, suggestedValues, thinning, volPerRev, type Cut } from "./feedsView";
 
 // The cases of the tooling library's own smoke test for its ruler, word for word.
 describe("placeAmong", () => {
@@ -185,5 +185,32 @@ describe("a row against its suggestions", () => {
   it("judges a row's flags at its own default", () => {
     expect(rowFlags(entry(), asCut(row({ feed: 2700 }))).map((f) => f.key)).toEqual(["chip-thick"]);
     expect(rowFlags({ ...entry(), limits: null }, asCut(row({ feed: 2700 })))).toEqual([]);
+  });
+});
+
+describe("a ball end mill's row", () => {
+  const tool = (kind: Tool["kind"]) => ({ id: "t", name: "T", kind, diameter: 3, flutes: 2 }) as Tool;
+  const check = (warnings: string[]): RowCheck => ({ covered: true, lubricationMatters: false, classLabel: "Hardwood", chipLoad: 0.03, surfaceSpeed: 100, powerW: 10, chipFloor: 0.02, chipMax: 0.1, powerCapW: 120, warnings });
+
+  it("is not judged by the model's limits, which are for the whole width, but marks the cut as a ball's", () => {
+    expect(rowCut(row(), tool("ball_end")).ball).toBe(true);
+    expect("ball" in rowCut(row(), tool("flat_end"))).toBe(false);
+    const ball = { ...asCut(row({ feed: 2700 })), ball: true };
+    expect(rowFlags(entry(), ball)).toEqual([]);
+    // The same cut of a flat end mill is flagged, as it was.
+    expect(rowFlags(entry(), asCut(row({ feed: 2700 }))).map((f) => f.key)).toEqual(["chip-thick"]);
+  });
+
+  it("takes its flags from the core's check, at the width it cuts at its depth", () => {
+    expect(ballFlags(null)).toEqual([]);
+    expect(ballFlags(check([]))).toEqual([]);
+    const thin = "Cutting 1.5 mm wide, the ball takes a chip of 0.004 mm at its edge, under the 0.02 mm this tool needs in hardwood: it may rub and burn. Feed faster, or turn the spindle slower.";
+    const thick = "Cutting 3 mm wide, the ball takes a chip of 0.2 mm at its edge, over the 0.1 mm the model allows in hardwood. Feed slower.";
+    const power = "As a full-width cut this takes about 150 W, over the 120 W the hardest stop allows at 12000 rpm. Cut shallower or feed slower.";
+    expect(ballFlags(check([thin])).map((f) => [f.key, f.word])).toEqual([["chip-thin", "chip thin"]]);
+    expect(ballFlags(check([thick])).map((f) => f.key)).toEqual(["chip-thick"]);
+    expect(ballFlags(check([thin, power])).map((f) => f.key)).toEqual(["chip-thin", "power-high"]);
+    expect(ballFlags(check([power]))[0].sentence).toBe(power);
+    expect(ballFlags(check(["At this stepover and depth the cut takes about 130 W, over the 120 W the hardest stop allows at 12000 rpm. Cut shallower or feed slower."])).map((f) => f.key)).toEqual(["power-high"]);
   });
 });

@@ -9,7 +9,8 @@ import type { Attention, CuttingSettings, Material, Tool, ToolKind, ToolLists } 
 import { rowStatus, type CutValues, type Pick } from "../state/feedsView";
 import { COATINGS, CUT_FIELDS, CUTTING_KINDS, TOOL_KIND_LABELS, allMaterials, displayName, fmt, goesTo, stepToolIds, makeraWarnings, materialLabel, radiusMismatch, rowLabel, today } from "../state/model";
 import { message, useApp } from "../state/store";
-import { LogList, LogResult, ResultMark, RowFacts, Ruler, StatusTag, SuggestionSlot, entryFor, percentOf, round6, rowKey, startPick, useEntry, valuesOf } from "./RowInsight";
+import { LogList, LogResult, ResultMark, RowFacts, Ruler, StatusTag, SuggestionSlot, entryFor, percentOf, round6, rowKey, shapeOf, startPick, useEntry, useRidge, valuesOf } from "./RowInsight";
+import { RIDGE_DEFAULT, hasRidge, newRowStepover, ridgeShown, stepoverOfRidge } from "./ridge";
 import { Num, Text } from "./Cells";
 import { ToolDrawing } from "./ToolDrawing";
 import { HelpTip } from "./HelpTip";
@@ -111,14 +112,17 @@ export function ToolCard(props: {
     const next = { ...source, ...change };
     set({ source: Object.values(next).some((v) => v !== undefined) ? next : undefined });
   };
-  const addRow = () => {
+  const addRow = async () => {
     if (!draft) return;
     const has = (material: Material, profile?: string) => draft.cutting.some((c) => c.material === material && c.profile === profile);
     let next: { material: Material; profile?: string } | undefined = materials.map((m) => ({ material: m.value })).find((r) => !has(r.material));
     for (const m of materials) next ??= (lists.profiles ?? []).map((p) => ({ material: m.value, profile: p.key })).find((r) => !has(r.material, r.profile));
     if (!next) return setError("Every material already has a row for every profile.");
-    const stepover = draft.kind === "v_bit" ? 0.2 : draft.kind === "corner_round" ? 0.5 : Math.round(draft.diameter * 400) / 1000;
-    set({ cutting: [...draft.cutting, { ...next, rpm: 12000, feed: 500, plunge: 150, stepover, stepdown: 0.5 }] });
+    // A ball's stepover starts from the ridge it leaves, as the model suggests it.
+    const width = hasRidge(draft) ? await core.call("stepoverForScallop", JSON.parse(shapeOf(draft)), RIDGE_DEFAULT).catch(() => null) : null;
+    const stepover = newRowStepover(draft.kind, draft.diameter, width);
+    // The sheet may have moved on while the core was asked.
+    setDraft((t) => (t && t.id === draft.id ? { ...t, cutting: [...t.cutting, { ...next, rpm: 12000, feed: 500, plunge: 150, stepover, stepdown: 0.5 }] } : t));
     setInspect(draft.cutting.length);
   };
 
@@ -188,6 +192,7 @@ export function ToolCard(props: {
   ].filter((item): item is string => typeof item === "string");
   const v = tool.kind === "v_bit";
   const passes = tool.kind === "thread_mill";
+  const ridge = hasRidge(tool);
   const rounder = tool.kind === "corner_round";
 
   return (
@@ -354,7 +359,7 @@ export function ToolCard(props: {
           <p className="block-empty">None yet.</p>
         ) : (
           <div className="cut-wrap">
-            <table className={passes ? "cut-table with-passes" : "cut-table"}>
+            <table className={passes || ridge ? "cut-table with-passes" : "cut-table"}>
               <thead>
                 <tr>
                   <th>
@@ -372,6 +377,11 @@ export function ToolCard(props: {
                   <th className="num">
                     Stepover <HelpTip topic={stepoverTopic(tool.kind)} />
                   </th>
+                  {ridge && (
+                    <th className="num" title="The height of the ridges the passes leave between them on a flat floor">
+                      Ridge <small>mm</small>
+                    </th>
+                  )}
                   <th className="num">
                     {STEPDOWN.label} <HelpTip topic="stepdown" /> <small>mm</small>
                   </th>
@@ -396,6 +406,7 @@ export function ToolCard(props: {
                     materials={materials}
                     editing={editing}
                     passes={passes}
+                    ridge={ridge}
                     inspected={editing && inspectAt === index}
                     pick={editing && inspectAt === index ? pick : null}
                     onInspect={() => setInspect(index)}
@@ -416,6 +427,7 @@ export function ToolCard(props: {
                   row={readRow}
                   lists={lists}
                   passes={passes}
+                  ridge={ridge}
                   pick={readPick}
                   onPick={(next) => setPicked({ at: open!, row: rowKey(readRow), pick: next })}
                   onUse={(change: Partial<CutValues>) => editWith(open!, change)}
@@ -428,6 +440,7 @@ export function ToolCard(props: {
                   row={inspected}
                   lists={lists}
                   passes={passes}
+                  ridge={ridge}
                   pick={pick}
                   onPick={(next) => setPicked({ at: inspectAt, row: rowKey(inspected), pick: next })}
                   onUse={(change: Partial<CutValues>) => changeRow(inspectAt, { ...inspected, ...change })}
@@ -820,6 +833,8 @@ function CutLine(props: {
   materials: { value: Material; label: string }[];
   editing: boolean;
   passes: boolean;
+  /** A ridge column beside the stepover: a ball end mill's. */
+  ridge: boolean;
   /** While editing: this is the row the suggestion at the foot of the table is for. */
   inspected: boolean;
   /** The combination that suggestion is shown at, which this row's ruler then follows. */
@@ -833,6 +848,7 @@ function CutLine(props: {
   const { tool, row, lists, editing } = props;
   const set = (change: Partial<CuttingSettings>) => props.onChange({ ...row, ...change });
   const entry = useEntry(tool, row, lists);
+  const ridgeOf = useRidge(tool, row.stepover);
   const profile = lists.profiles?.find((p) => p.key === row.profile);
   const percent = row.stepoverUnit === "percent";
   const rowTaken = (m: Material, p: string | undefined) => tool.cutting.some((c) => c !== row && c.material === m && c.profile === p);
@@ -889,6 +905,11 @@ function CutLine(props: {
             </button>
           </span>
         </td>
+        {props.ridge && (
+          <td className="num">
+            <RidgeField tool={tool} row={row} onStepover={(stepover) => set({ stepover })} />
+          </td>
+        )}
         <td className="num">
           <Num label={`${STEPDOWN.label}, mm`} min={0.001} value={row.stepdown} onChange={(n) => n !== undefined && set({ stepdown: n })} />
         </td>
@@ -924,13 +945,14 @@ function CutLine(props: {
           {percent ? `${fmt(percentOf(row, tool.diameter))} %` : `${fmt(row.stepover)} mm`}
           <small> {percent ? `${fmt(row.stepover)} mm` : `${fmt(percentOf(row, tool.diameter))} %`}</small>
         </td>
+        {props.ridge && <td className="num">{ridgeOf === null ? "" : `${fmt(ridgeOf)} mm`}</td>}
         <td className="num">{fmt(row.stepdown)}</td>
         {props.passes && <td className="num">{row.passes ?? ""}</td>}
         <td className="col-hard">{hard}</td>
       </tr>
       {props.open && (
         <tr className="cut-detail">
-          <td colSpan={props.passes ? 8 : 7}>
+          <td colSpan={7 + (props.passes ? 1 : 0) + (props.ridge ? 1 : 0)}>
             <p className="readouts">
               <ResultMark row={row} />
               {lands && <span className="muted">Goes to: {lands}</span>}
@@ -943,6 +965,23 @@ function CutLine(props: {
       )}
     </>
   );
+}
+
+/** A ball end mill's ridge, the height of what its stepover leaves between passes on a flat floor: shown, and typed to set the stepover. */
+function RidgeField({ tool, row, onStepover }: { tool: Tool; row: CuttingSettings; onStepover: (stepover: number) => void }) {
+  const ridge = useRidge(tool, row.stepover);
+  const shape = shapeOf(tool);
+  const type = (height: number | undefined) => {
+    if (height === undefined) return;
+    core.call("stepoverForScallop", JSON.parse(shape), height).then(
+      (width) => {
+        const stepover = stepoverOfRidge(width, tool.diameter);
+        if (stepover !== undefined) onStepover(stepover);
+      },
+      () => undefined,
+    );
+  };
+  return <Num label="Ridge height, mm" min={0.0001} value={ridgeShown(ridge)} onChange={type} />;
 }
 
 /**

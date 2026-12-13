@@ -22,6 +22,8 @@ export interface SideBit {
   diameter: number;
   shank: number;
   edge: number | null;
+  /** A ball end mill: its end is drawn round. */
+  ball?: boolean;
 }
 
 /** What the table of the open step knows, for the side view and the drawing. */

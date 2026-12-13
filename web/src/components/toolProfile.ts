@@ -336,7 +336,8 @@ export function profile(kind: ProfileKind, geo: ProfileGeometry, name: string, s
   const lengthKnown = g.length > 0;
   const L = lengthKnown ? g.length : Math.max(fl * 2.5, taper * 3, 40);
   // Unknown flute length: a V-bit is drawn as just its cone, other tools with a nominal length.
-  const guess = conical(kind) && taper > 0 ? taper : Math.max(taper, Math.min(L * 0.3, 15));
+  // A ball end mill's, at least as long as its ball is deep, so that its nose is drawn whole.
+  const guess = conical(kind) && taper > 0 ? taper : Math.max(taper, Math.min(L * 0.3, 15), kind === "ball_end" ? d / 2 : 0);
   const cutLen = Math.min(fl || guess, L * 0.9);
   // A long tool with a short cutting end would be drawn with that end a few pixels long. Its
   // shank is then shortened, with a break line where it is cut, so that the end can be read.

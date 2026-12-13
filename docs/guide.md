@@ -96,8 +96,8 @@ right.
 - A group's heading folds it away. "in use" marks the tools the open project cuts with.
 
 **Add a tool** offers an end mill, a V-bit, a corner-rounding bit, a drill and a ball end
-mill, which the app cuts with (a ball end mill along a contour only), and a thread mill,
-which it keeps and writes for other programs and cuts nothing with.
+mill, which the app cuts with (a ball end mill for a contour's groove only), and a thread
+mill, which it keeps and writes for other programs and cuts nothing with.
 
 **Add the starter set**, on an empty list and under "Import and export", or **Use the
 starter tools** on the start page while the list is empty, adds 50 bits for a
@@ -201,7 +201,11 @@ asks first.
 In a cutting row, the two choices at the left say which material the row is for and which
 kind of cut ("any cut" is the plain row). The button beside the stepover switches it
 between mm and percent of the diameter. The × at the right deletes the row, and "Add a
-row" adds one for the next material without settings.
+row" adds one for the next material without settings. A ball end mill's row has a **Ridge**
+beside its stepover: the height of the ridges that stepover leaves between passes on a flat
+floor. Type a ridge and the stepover follows; type a stepover and the ridge follows. A new
+row starts from a ridge of 0.01 mm. Its "chip thin", "chip thick" and "power high" are
+judged at the width the ball cuts at the row's depth.
 
 Under the name, **Suggested** offers the standard name for a tool of its kind and sizes
 when the name is another: `Ø6×15 2F`, `Ø1 Ball S4 2F`, `90° Chamfer Ø6`, `R1 Corner Round
@@ -267,7 +271,7 @@ field had is kept, and comes back when you leave it.
   ball end mill cutting 0.2 mm deep cuts a good deal narrower than it is. The feed per tooth
   is raised, by at most twice, for the chip that the ball's curve thins. The suggested
   stepover is the one that leaves ridges 0.01 mm high on a flat floor, which is narrow:
-  wider leaves higher ridges.
+  wider leaves higher ridges. The Ridge column of a ball's row shows that height.
 
 Tools are shared by all projects. A project keeps its own copy of the tools it uses, so it
 opens correctly elsewhere; the copy leaves out your stock, prices, sources and logs.
@@ -755,7 +759,7 @@ By hand is in a contour, on drawn shapes or tied to a model's, and in a flat inl
 inserts. A tied contour leaves tabs only where it cuts right through; a tab placed on a shape
 it does not cut through does nothing, and the file says so. The cut that frees a plug's
 blank (a V-carve inlay, or a flat inlay on a backer) is round a rectangle: None and Evenly
-only. A contour cut with a V-bit leaves no tabs: None and Evenly only, to turn them off.
+only. A contour cut with a V-bit or a ball end mill leaves no tabs: None and Evenly only, to turn them off.
 
 ### Clearances
 
@@ -867,10 +871,11 @@ is for the drawing: in the 3D view, switch **3D** off first.
   goes straight down, a pass at a time, does not cut through the stock and leaves no
   tabs; it cuts no deeper than its cone is high or its cutting edges are long.
   A **ball end mill** cuts a round-bottomed groove as a V-bit cuts its line: as wide as
-  the ball is at the depth, straight down a pass at a time, to a depth, without tabs.
+  the ball is at the depth, straight down a pass at a time, to a depth, without tabs. The
+  panel has the same "Line width", and a picture of the groove with its round bottom.
   Deeper than its ball it cuts as wide as it is, with its straight flutes. It is held to
   its cutting edges as an end mill is, from the wood that stands beside the groove. No
-  other operation takes one.
+  other operation takes one: a step that has one chosen says why when it is built.
 - **Chamfer**: shapes the top edge along the outlines. With a V-bit the edge is bevelled
   to the width given. With a corner-rounding (fillet) bit it is rounded over to the bit's
   own radius, and there is no width to give. Choose the side where the material has been cut

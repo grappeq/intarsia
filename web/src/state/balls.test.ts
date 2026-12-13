@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ContourOp, Tool } from "../core/types";
 import { edgeHeld } from "../model/rowWarnings";
 import { stripWide } from "../model/sideView";
-import { DEFAULT_SETUP, CUTTING_KINDS, TOOL_KIND_LABELS, contourAsSaid, contourSettingsProblem, contourWithTool, grooveDepth, grooveReach, grooveWidth, isGroover, missingFor, newStep, toolSize } from "./model";
+import { DEFAULT_SETUP, CUTTING_KINDS, TOOL_KIND_LABELS, contourAsSaid, contourSettingsProblem, contourWithTool, grooveDepth, grooveReach, grooveWidth, grooverName, grooverNoun, isGroover, missingFor, newStep, sentenceCase, toolSize } from "./model";
 
 const ball = { id: "b", name: "Ø3 Ball", kind: "ball_end", diameter: 3, shankDiameter: 3, cutting: [] } as unknown as Tool;
 const endMill = { id: "m", name: "End mill", kind: "flat_end", diameter: 3, shankDiameter: 3, cutting: [] } as unknown as Tool;
@@ -78,5 +78,15 @@ describe("a ball end mill in the tool list", () => {
     expect(TOOL_KIND_LABELS.ball_end).toBe("Ball end mill");
     expect(CUTTING_KINDS).toContain("ball_end");
     expect(toolSize(ball)).toBe("Ø3 ball");
+  });
+});
+
+describe("what a contour's groove bit is called on the screen", () => {
+  it("is a noun, a phrase and a sentence's start, for each of the two kinds", () => {
+    const [v, ball] = [{ kind: "v_bit" }, { kind: "ball_end" }] as const;
+    expect([grooverName(v), grooverName(ball)]).toEqual(["a V-bit", "a ball end mill"]);
+    expect([grooverNoun(v), grooverNoun(ball)]).toEqual(["V-bit", "ball end mill"]);
+    expect([sentenceCase(grooverName(v)), sentenceCase(grooverName(ball))]).toEqual(["A V-bit", "A ball end mill"]);
+    expect([sentenceCase(grooverNoun(ball)), sentenceCase("")]).toEqual(["Ball end mill", ""]);
   });
 });
