@@ -18,10 +18,14 @@ Agreed with the owner on 2026-12-13:
   [To decide](#to-decide)).
 - The flanks a large cutter would thin are put right by a smaller circle for the tool,
   but only as far as the bottom of the thread still comes out full (decision 6).
+- Decisions 1 to 4 and 7 to 9 are taken as recommended: internal threads only; metric
+  coarse and fine, UNC and UNF; wood allowed with a warning; always climb; "Last pass
+  twice" on; "Looser by" on the step from 0; a part's holes as the last slice.
 
-Everything else below is proposed. The decisions that are the owner's are gathered under
-[To decide](#to-decide), each with a recommendation; the rest of the text is written as
-if the recommendations were taken, so that it reads as one design.
+Still open is what the owner's thread mills are (10): a fact, not a choice.
+
+The rest below is this plan's own working, not yet built. The owner's decisions are
+gathered under [To decide](#to-decide), each with what was recommended.
 
 ## What was found first
 
@@ -488,14 +492,14 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
 
 ## To decide
 
-1. **Internal threads only at first?** Recommended: yes. Nearly every use is a tapped
+1. **Internal threads only at first?** Decided 2026-12-13, as recommended: yes. Nearly every use is a tapped
    hole, and a peg needs checks of its own.
-2. **Which tables.** Recommended: metric coarse and fine, UNC and UNF; no pipe threads.
+2. **Which tables.** Decided 2026-12-13, as recommended: metric coarse and fine, UNC and UNF; no pipe threads.
    A table is cheap, and a typed thread covers the rest.
-3. **Threads in wood.** Recommended: allowed in every material, with a warning for a
+3. **Threads in wood.** Decided 2026-12-13, as recommended: allowed in every material, with a warning for a
    fine pitch in wood, until a cut says whether they hold. The other choice is to refuse
    wood and point to threaded inserts.
-4. **Always climb, with no setting?** Recommended: yes. Fusion and FreeCAD offer
+4. **Always climb, with no setting?** Decided 2026-12-13, as recommended: yes. Fusion and FreeCAD offer
    conventional; it is one more thing to get wrong, and can be added.
 5. **A hole that is not in the stock: refuse, or warn?** Decided by the owner on
    2026-12-13: refused, with a tick on the step, "The holes are already there", for
@@ -509,14 +513,16 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
    paper, and the limit from what it costs: a blunt tooth on a smaller circle leaves the
    bottom shallow, and a full-size screw rubs there. The makers' rule of 70% would have
    warned of every Makera bit.
-7. **"Last pass twice" on from the start?** Recommended: on. It costs seconds, and a
+7. **"Last pass twice" on from the start?** Decided 2026-12-13, as recommended: on. It costs seconds, and a
    thin-necked cutter bends away from the wall.
-8. **Where the fit lives.** Recommended: "Looser by" on the step, starting at 0. Once
+8. **Where the fit lives.** Decided 2026-12-13, as recommended: "Looser by" on the step, starting at 0. Once
    cuts show a number for a bit and a material, it could move to the tool's row.
-9. **A part's holes in the first version?** Recommended: yes, as the last slice. The
+9. **A part's holes in the first version?** Decided 2026-12-13, as recommended: yes, as the last slice. The
    owner's parts come from STEP files.
 10. **Which thread mills the owner has**, and what they look like: one ring of teeth or
-    several. Not a choice but a fact the plan needs: see below.
+    several. Not a choice but a fact the plan needs, and still open: see below. Since
+    decision 6 the flat on the teeth is wanted too: with none given, nothing is taken
+    back for the cutter's size.
 
 ## To learn on the machine
 
