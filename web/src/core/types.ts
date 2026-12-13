@@ -4,7 +4,7 @@
 
 /** What is cut, as a key. Hardwood and softwood are always known; others come from the tool library's material list. */
 export type Material = string;
-/** Ball end mills, drills and thread mills are kept in the tool list; no operation cuts with them. */
+/** A contour is cut with a flat end mill, a ball end mill or a V-bit; the other operations take no ball. Thread mills are kept in the tool list; no operation cuts with them. */
 export type ToolKind = "flat_end" | "v_bit" | "corner_round" | "ball_end" | "drill" | "thread_mill";
 
 /** Ids a group, tool or cutting row has in the Makera apps. */
@@ -975,6 +975,8 @@ export interface ToolProfile {
   tipRadius: number;
   slope: number;
   round: number;
+  /** The radius of the ball at the tip, where the tool has one (a ball end mill); absent for 0. */
+  ball?: number;
 }
 
 /** The two halves of an inlay; each has its own board and file. */

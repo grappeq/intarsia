@@ -26,7 +26,7 @@ import {
   drillReach,
   contourSides,
   contourWithTool,
-  grooveDepth,
+  lineWidthRule,
   grooveReach,
   grooveWidth,
   MAX_PECK_PAUSE,
@@ -60,6 +60,10 @@ import {
   fittedDepth,
   withSuppressed,
   withoutStep,
+  isGroover,
+  grooverName,
+  grooverNoun,
+  sentenceCase,
 } from "../state/model";
 import { useFileActions } from "../state/files";
 import { pickable } from "../state/layers";
@@ -663,15 +667,16 @@ function OpEditor({ step }: { step: Step }) {
   // end mills, a drill and a chamfer's bit are each held to their own cuts, and are not filtered.
   const deepest = known.answer && "cuts" in known.answer ? deepestCut(known.answer.cuts, project.base.thickness, setup.throughCut) : null;
   const reach = tied && inlay.type === "contour" && deepest !== null ? deepest : undefined;
-  // A V-bit does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
+  // A V-bit or a ball end mill does not cut right through, and a tied contour has no depth to give it: such a contour takes end mills.
   const endMillsOnly = tied && inlay.type === "contour" && throughShapes(step, project.design, project.base.thickness).length > 0;
   const vbit = inlay.type === "contour" ? vbitProblem(step, project.design, resolveTool(inlay.toolId, tools, project), project.base.thickness) : null;
   // What the step's last files said, for the rows they name.
   const said = output.mine && !output.stale ? [...output.mine.errors, ...Object.values(output.mine.parts).flatMap((part) => part?.built.warnings ?? [])] : [];
   const label = STEP_LABELS[inlay.type];
   const shapes = `${step.regionIds.length} shape${step.regionIds.length === 1 ? "" : "s"}`;
-  // A contour cut with a V-bit engraves a line: no way through the stock, no tabs, no ramp.
-  const engraving = inlay.type === "contour" && resolveTool(inlay.toolId, tools, project)?.kind === "v_bit";
+  // A contour cut with a V-bit or a ball end mill engraves a line: no way through the stock, no tabs, no ramp.
+  const grooverBit = inlay.type === "contour" ? resolveTool(inlay.toolId, tools, project) : undefined;
+  const engraving = isGroover(grooverBit);
 
   const remove = () => {
     if (!confirm(`Delete "${step.name}"?`)) return;
@@ -720,7 +725,7 @@ function OpEditor({ step }: { step: Step }) {
               <ModelCuts step={step} known={known} said={said} />
               {vbit && (
                 <p className="hint warn" title={vbit}>
-                  V-bit · not through the stock
+                  {sentenceCase(grooverBit ? grooverNoun(grooverBit) : "V-bit")} · not through the stock
                 </p>
               )}
               {inlay.type === "pocket" && (
@@ -736,7 +741,7 @@ function OpEditor({ step }: { step: Step }) {
                 <PatternField value={inlay.pattern} walls onChange={(pattern) => setInlay({ pattern })} direction={inlay.direction} onDirection={(direction) => setInlay({ direction })} />
               )}
               {/* A model's shapes are shapes of the drawing: tabs are placed on them as on drawn ones. */}
-              {inlay.type === "contour" && (!engraving || inlay.tabs) && <TabsSection step={step} setup={setup} onSetup={setSetup} onWay={setTabsWay} vbit={engraving} />}
+              {inlay.type === "contour" && (!engraving || inlay.tabs) && <TabsSection step={step} setup={setup} onSetup={setSetup} onWay={setTabsWay} vbit={engraving} bitName={grooverBit && engraving ? grooverName(grooverBit) : undefined} />}
               {inlay.type === "chamfer" && resolveTool(inlay.toolId, tools, project)?.kind === "v_bit" && (
                 <NumberField
                   {...FIELD.tipClearance}
@@ -807,9 +812,9 @@ function OpEditor({ step }: { step: Step }) {
           {inlay.type === "facing" && <ToolPicker label="End mill" kind="flat_end" value={inlay.toolId} use="facing" onChange={(id) => setInlay({ toolId: id })} />}
           {inlay.type === "contour" && (
             <ToolPicker
-              label={endMillsOnly ? "End mill" : "End mill or V-bit"}
-              kind={endMillsOnly ? "flat_end" : ["flat_end", "v_bit"]}
-              noun={endMillsOnly ? "flat end mills" : "end mills or V-bits"}
+              label={endMillsOnly ? "End mill" : "End mill, V-bit or ball end mill"}
+              kind={endMillsOnly ? "flat_end" : ["flat_end", "v_bit", "ball_end"]}
+              noun={endMillsOnly ? "flat end mills" : "end mills, V-bits or ball end mills"}
               hint={endMillsOnly ? "End mills only: it cuts right through" : undefined}
               value={inlay.toolId}
               use="contour"
@@ -1387,7 +1392,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
   const setSetup = (change: Partial<Setup>) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, setup: mergeSetup(stepSetup(j, project), change) }) });
   const setTabsWay = (way: TabsWay) => dispatch({ type: "updateStep", id: step.id, update: (j) => ({ ...j, task: withTabsWay(j.task, way) }) });
   const chosen = resolveTool(inlay.toolId, tools, project);
-  const bit = chosen?.kind === "v_bit" ? chosen : undefined;
+  const bit = chosen && isGroover(chosen) ? chosen : undefined;
   const thickness = project.base.thickness;
   const start = inlay.startDepth ?? 0;
   const through = inlay.depth === null;
@@ -1397,6 +1402,8 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
   const short = bit !== undefined && !through && cut > reach + 1e-9;
   const past = bit !== undefined && inlay.depth !== null && inlay.depth >= thickness;
   const [hot, setHot] = useState<GrooveHot>(null);
+  // The widest a ball cuts, while the width typed is more than that.
+  const [heldWidth, setHeldWidth] = useState<number | null>(null);
   const mark = (which: GrooveHot) => (focused: boolean) => setHot(focused ? which : null);
   // With an open line among the shapes the contour runs on the line, for all of them: there is no side to choose.
   const lines = project.design ? linesOf(project.design, step.regionIds).length : 0;
@@ -1440,8 +1447,9 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
             min={0.01}
             value={round2(grooveWidth(bit, cut))}
             onChange={(v) => {
-              const deep = v === undefined ? 0 : grooveDepth(bit, v);
-              if (deep > 0) onChange({ depth: Math.round((start + deep) * 1000) / 1000 });
+              const rule = v === undefined ? { depth: null, held: undefined } : lineWidthRule(bit, v);
+              setHeldWidth(rule.held ?? null);
+              if (rule.depth !== null) onChange({ depth: Math.round((start + rule.depth) * 1000) / 1000 });
             }}
             onFocusChange={mark("width")}
           />
@@ -1461,7 +1469,10 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
           {fmt(thickness + setup.throughCut)} mm deep: the stock's {fmt(thickness)} mm and {fmt(setup.throughCut)} mm past its bottom. Put a spoilboard under it.
         </p>
       )}
-      {bit && through && <p className="hint warn">A V-bit does not cut through the stock.</p>}
+      {bit && heldWidth !== null && (
+        <p className="hint warn">{sentenceCase(grooverName(bit))} cuts no wider than its diameter, {fmt(round2(heldWidth))} mm: the line is held to that.</p>
+      )}
+      {bit && through && <p className="hint warn">{sentenceCase(grooverName(bit))} does not cut through the stock.</p>}
       {short && bit && (
         <p className="hint warn">
           Too deep for this bit: it cuts {fmt(round2(cut))} mm deep, and its cutting edges reach {fmt(Math.floor(reach * 100) / 100)} mm up from its tip.
@@ -1480,6 +1491,7 @@ function ContourFields({ step, inlay, onChange }: { step: Step; inlay: ContourOp
           onSetup={setSetup}
           onWay={setTabsWay}
           vbit={bit !== undefined}
+          bitName={bit ? grooverName(bit) : undefined}
           hint={!bit && through && !inlay.tabs ? "Without tabs, what the cut frees comes loose on the last pass: hold it down with tape." : undefined}
         />
       )}

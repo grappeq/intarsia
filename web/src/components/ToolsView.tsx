@@ -39,6 +39,7 @@ import { downloadBytes, downloadText, pickTextFile } from "../util/files";
 import { ExportReportDialog, type ExportReport } from "./LibraryDialogs";
 import { HelpTip } from "./HelpTip";
 import { ToolCard } from "./ToolCard";
+import { addHint } from "./toolSheetTexts";
 import { foldedNames, zipFiles } from "../util/zip";
 
 const ZIP_NAME = "tools-fusion-360-by-group.zip";
@@ -353,8 +354,8 @@ export function ToolsArea() {
         { label: "V-bit", run: () => add("v_bit") },
         { label: "Corner-rounding bit", run: () => add("corner_round") },
         { label: "Drill", run: () => add("drill") },
-        { label: "Ball end mill", hint: "Kept, not cut with here.", run: () => add("ball_end") },
-        { label: "Thread mill", hint: "Kept, not cut with here.", run: () => add("thread_mill") },
+        { label: "Ball end mill", hint: addHint("ball_end"), run: () => add("ball_end") },
+        { label: "Thread mill", hint: addHint("thread_mill"), run: () => add("thread_mill") },
       ]}
     />
   );

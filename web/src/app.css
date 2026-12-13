@@ -7297,3 +7297,8 @@ span.layer-count {
     padding: 0 10px;
   }
 }
+
+/* A figure with its unit, kept on one line in a narrow sheet. */
+td.nowrap {
+  white-space: nowrap;
+}

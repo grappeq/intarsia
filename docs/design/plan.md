@@ -4164,3 +4164,53 @@ points (a) to (g), on 2026-12-12.
     measured again.
 - **Not verified.** Nothing was cut on the machine. Times on a large real part in a
   browser were not measured.
+
+### Ball end mills (2026-12-13)
+
+Stage 6 of [3d-plan.md](3d-plan.md), for the ball end mill alone: the owner put the
+tapered ball off on 2026-12-13. The core's part and what the page's rules need. How the
+tool list shows a ball is the screen work, and is not written here.
+
+- **Built.**
+  - A ball end mill is a ball of half its diameter and nothing more; its stored
+    `tipAngle` is what the Makera apps keep on every end mill, and means nothing for its
+    shape. The tool list's file stays at version 3: a ball end mill was always a kind it
+    could hold.
+  - The simulation cuts with a ball end mill as it is, a ball, where it was a cylinder.
+    The lowest point over a cell is found outright, as the underside is convex, and the
+    result is held against a brute-force sweep to 0.002 mm.
+  - A contour takes a ball end mill: a round-bottomed groove along the line to the depth
+    typed, as a V-bit engraves, as wide at each depth as the ball makes it. Not through
+    the stock, no tabs, no ramp, no wall pass, a stepdown a pass. It is held to its flute
+    length as an end mill is, lap by lap against the wood beside its groove. Every other
+    operation refuses it in a sentence that says why: a pocket, a facing and an inlay
+    leave no flat floor, a chamfer cuts no bevel, a drilling takes a drill or a flat end
+    mill, a plug is cut out with a flat end mill.
+  - Feeds are suggested and judged from the width the bit cuts at its depth. A ball end
+    mill was a flat end mill of its whole width. The feed per tooth is raised, by at most
+    twofold, for the chip that the ball's curve thins. The stepover is suggested from the
+    ridge it leaves, 0.01 mm. The core gives the page the ridge a stepover leaves and the
+    stepover for a ridge: `scallopHeight` and `stepoverForScallop`. The width cut at a
+    depth stays in the core, which feeds and contours use; the page works it out itself.
+  - A G-code file's header names a ball end mill a `ball end mill` with `CR` its radius,
+    as before; its stored angle is not written.
+  - On the page, with no look of its own: `ball` in the profile a build gives for each
+    tool, the two calls, the rules of a contour (depth and no tabs for a V-bit and a
+    ball end mill, the words of a refusal, the default depth), the page's own sums of a
+    groove's width, depth and reach for a ball, and the agents' commands, which take a
+    ball end mill for a contour and say so.
+- **Chosen.**
+  - The project file's version did not move. A project that holds a ball end mill in a
+    contour is read by an older app, which then refuses to build the contour, as it
+    refused any ball end mill.
+  - A ball end mill's stored angle is not read as anything, so that a list from the
+    Makera apps keeps meaning what it meant.
+  - The stepover for a ball is a ridge, not a share of its diameter, since a ball's ridge
+    is what the passes leave.
+- **Not verified.**
+  - Nothing was cut on the machine with a ball end mill, and the feeds for one are the
+    model's, not tried.
+  - Time and memory on a full board: the simulation's cost for a ball was not measured.
+    A ball is worked out outright for each cell a move covers, as a V-bit is, but how
+    long that takes over a full board, and with a fine pass of many short moves, is not
+    known.
