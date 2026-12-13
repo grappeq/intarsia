@@ -179,6 +179,7 @@ export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentenc
   { kind: "sloped", says: /sloped or curved/i, mark: (_n, sentences) => {
     const shapes = slopesSaid(sentences);
     if (shapes !== undefined) return shapes > 0 ? `Slopes: ${shapes}` : SLOPES_TOO_SMALL;
+    if (sentences.some((sentence) => /not seen from above|none of them seen from above/.test(sentence))) return SLOPES_NOT_SEEN;
     const faces = total(sentences, /(\d+) faces?/g);
     return faces > 0 ? `Sloped faces: ${faces}` : "Sloped faces";
   } },
@@ -187,6 +188,9 @@ export const NOTE_KINDS: { kind: string; says: RegExp; mark: (n: number, sentenc
   // The faces used, but doubted about a wall: the faces say a hole and the triangles a pin, or the other way, and the triangles win.
   { kind: "faces doubted", says: /the triangles are believed/, mark: (n) => (n === 1 ? "Faces doubted at 1 wall" : `Faces doubted at ${n} walls`) },
 ];
+
+/** The mark of a part's sloped faces where none of them is seen from above. */
+export const SLOPES_NOT_SEEN = "Sloped faces: none seen from above";
 
 /** The mark of a part's sloped faces where none of them is large enough to be a slope. */
 export const SLOPES_TOO_SMALL = "Sloped faces: none large enough to be a shape";

@@ -132,6 +132,9 @@ const SAID: [string, string][] = [
   // slice 5.8: the faces as slopes, shapes of kind surface.
   ["Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.", "sloped"],
   ["Sloped or curved: 2 faces, too small to be shapes.", "sloped"],
+  ["Sloped or curved: 5 faces, seen from above only in pieces too small to be shapes.", "sloped"],
+  ["Sloped or curved: 5 faces, none of them seen from above.", "sloped"],
+  ["Sloped or curved: 1 face, not seen from above.", "sloped"],
 ];
 const FIXTURES = [point, counterbore, through].flatMap((fixture) => [...fixture.withFaces.notes, ...fixture.withoutFaces.notes]) as string[];
 
@@ -237,6 +240,10 @@ describe("the notes of level edges and of what cannot be seen from above (slice 
     const SMALL = "Sloped or curved: 2 faces, too small to be shapes.";
     expect(noteMarks([SMALL])).toEqual([{ text: SLOPES_TOO_SMALL, title: SMALL, slopes: 0 }]);
     expect(SLOPES_TOO_SMALL).toBe("Sloped faces: none large enough to be a shape");
+    const PIECES = "Sloped or curved: 5 faces, seen from above only in pieces too small to be shapes.";
+    expect(noteMarks([PIECES]).map((m) => m.text)).toEqual([SLOPES_TOO_SMALL]);
+    for (const hidden of ["Sloped or curved: 5 faces, none of them seen from above.", "Sloped or curved: 1 face, not seen from above."])
+      expect(noteMarks([hidden]).map((m) => m.text)).toEqual(["Sloped faces: none seen from above"]);
     // Of two bodies' sentences, the slopes added up.
     expect(slopesSaid([AS, ONE, SMALL])).toBe(4);
     expect(slopesSaid([SMALL])).toBe(0);

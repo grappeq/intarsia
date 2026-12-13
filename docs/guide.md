@@ -1331,7 +1331,7 @@ it: its row says "2 mm, V-bit 90°", or "r 3" for a rounding. Before a file is m
 says "no V-bit of 90°" or "no bit of r 3" where your tool list has no bit that cuts the
 edge, and which bit of the list would ('use "V 90°"') where the step's own does not. The
 part's row names what it cannot give: the area of
-faces not reached from above ("790 mm² not reached"); and faces sloped or curved, which are shapes of their own, **Slopes** ("Slopes: 2"; see below). Faces too small to be shapes are said to be so.
+faces not reached from above ("790 mm² not reached"); and faces sloped or curved, which are shapes of their own, **Slopes** ("Slopes: 2"; see below). Where none comes of them, the row says why: seen only in pieces too small, or not seen from above.
 
 A bevel or rounding that runs along only part of a rim is a shape too, and a chamfer cuts it
 along that stretch only:

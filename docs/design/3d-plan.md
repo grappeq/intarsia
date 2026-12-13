@@ -1895,7 +1895,8 @@ be picked in the drawing and in 3D, and are named in a step's rows.
 - No other step takes a surface, as today.
 - The card's count stays, with words that no longer say "later". (Built: the card says
   "Sloped or curved: 12 faces, as 3 shapes a pocket down to the part can be held to.",
-  or "too small to be shapes" where none is found.)
+  or that they are seen from above only in pieces too small to be shapes, or not seen
+  from above, where none is found.)
 
 **Agents.** `step_settings` names `fromModel.toModel` and its three numbers; `step_add`
 and `step_update` set and take it away; `project_get` shows it, with the levels'
