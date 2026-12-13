@@ -16,6 +16,8 @@ Agreed with the owner on 2026-12-13:
 - A hole that the stock does not show is refused, and a tick on the step, "The holes are
   already there", lets a thread be cut in holes made outside the app (decision 5 under
   [To decide](#to-decide)).
+- The flanks a large cutter would thin are put right by a smaller circle for the tool,
+  but only as far as the bottom of the thread still comes out full (decision 6).
 
 Everything else below is proposed. The decisions that are the owner's are gathered under
 [To decide](#to-decide), each with a recommendation; the rest of the text is written as
@@ -381,9 +383,25 @@ Two more things the paper finds:
   loss. The thread's outer width then comes out smaller by twice that (15.77 mm for 16),
   which the paper mends with a sharper tooth.
 
-That makes a third way beside the makers' rule and a warning: take the loss off the
-circle, so nothing is thinned. With a tooth sharper than the thread's root, as "Tip flat"
-says of the tool, the outer width still comes out full.
+**What the app does about it** (the owner's decision 6). It takes the loss off the circle
+the tool's centre runs on, but never so far that the bottom of the thread comes out
+shallower than the thread's own.
+
+- The tooth's "Tip flat" says how far it reaches past the thread's root:
+  0.866 × (P/8 − tip flat). The circle is made smaller by the loss across the hole, or
+  by that reach where it is the smaller of the two.
+- A tool with no tip flat given is taken as P/8: it reaches no further, and nothing is
+  taken off.
+- For M4×0.7 and Makera's 3.15 mm bit the loss is 0.033 mm across. A tip flat of 0.05 mm
+  or less takes all of it back (the circle's radius 0.392 mm where it was 0.425); one of
+  0.07 mm takes back 0.015 mm and leaves 0.018 mm.
+- The step's facts say both: "Taken back for the cutter's size: 0.015 mm" and "Flanks
+  still thinned by: 0.018 mm".
+- What is left is warned of where it is more than a twentieth of the pitch, along the
+  axis, as before.
+- "Looser by" is added after this. A cutter that bends away from the wall cuts tight, and
+  with the loss taken back nothing loosens the thread but that setting: the first thread
+  on the machine says how much it wants.
 
 **The tool's reach and its shank.** The thread's depth is held to the flute length, as a
 drilling's, or to the shoulder length where the tool gives one. The simulation's check of a shank that meets material does the rest: the M3
@@ -484,9 +502,13 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
    holes made outside the app. Recommended was to refuse: a thread mill fed into solid
    brass breaks. The tick was the owner's choice among the three put to them.
 6. **A cutter over 70% of the thread: the makers' rule, or the thinning worked out?**
-   Recommended: worked out, and a warning only where it is large. The rule would warn of
-   every Makera bit. A third way came from the paper named under the checks: take the
-   loss off the tool's circle, so the thread is not thinned at all, and warn of nothing.
+   **Decided 2026-12-13:** neither as it stood. The loss is worked out and taken off the
+   tool's circle, as far as the bottom of the thread still comes out full; what is left
+   is said in the step's facts and warned of where it is large. First recommended was
+   only to work it out and warn; the correction came from Fromentin and Poulachon's
+   paper, and the limit from what it costs: a blunt tooth on a smaller circle leaves the
+   bottom shallow, and a full-size screw rubs there. The makers' rule of 70% would have
+   warned of every Makera bit.
 7. **"Last pass twice" on from the start?** Recommended: on. It costs seconds, and a
    thin-necked cutter bends away from the wall.
 8. **Where the fit lives.** Recommended: "Looser by" on the step, starting at 0. Once
