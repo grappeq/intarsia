@@ -7311,6 +7311,8 @@ td.nowrap {
   margin: 8px 0 0;
 }
 .thread-facts .fact {
+  /* Not the tool sheet's .fact, a row of two columns: a box, number over label. */
+  display: block;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: 5px;
