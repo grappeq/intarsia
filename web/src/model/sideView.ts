@@ -4,7 +4,7 @@
 // the core, so that it can be tested. Lengths are mm, the drawing's own (Y up); depths are mm below the stock's surface.
 
 import type { Design, Ring, ShapeCut, Side, StepWood, Tool } from "../core/types";
-import { fmt } from "../state/model";
+import { fmt, grooveWidth } from "../state/model";
 import { toThousandths, type Member } from "./depths";
 import { levelsOf } from "./levels";
 
@@ -197,9 +197,10 @@ export interface Strip {
 /** How wide a contour's strip is drawn until its tool is chosen, mm. */
 const STRIP_UNKNOWN = 3;
 
-/** How wide the strip is that `tool` cuts at the surface of a cut `deep` mm deep: an end mill its own width, a V-bit as wide as its cone is there. */
+/** How wide the strip is that `tool` cuts at the surface of a cut `deep` mm deep: an end mill its own width, a V-bit as wide as its cone is there, a ball end mill or a tapered ball as wide as its ball and taper are there (`grooveWidth`). */
 export function stripWide(tool: Pick<Tool, "kind" | "diameter" | "tipDiameter" | "tipAngle"> | undefined, deep: number): number {
   if (!tool || !(tool.diameter > 0)) return STRIP_UNKNOWN;
+  if (tool.kind === "ball_end" || tool.kind === "tapered_ball") return grooveWidth(tool, deep);
   if (tool.kind !== "v_bit" || !tool.tipAngle) return tool.diameter;
   return Math.min(tool.diameter, (tool.tipDiameter ?? 0) + 2 * Math.max(0, deep) * Math.tan((tool.tipAngle * Math.PI) / 360));
 }

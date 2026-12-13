@@ -150,7 +150,7 @@ can be changed one at a time instead, below.
 ```
 
 `q` holds words that must all appear, in any case, in a tool's name, shown name, group, kind
-(`flat end`, `thread mill`), coating or style. `material` keeps the tools with a cutting row
+(`flat end`, `thread mill`, `tapered ball`), coating or style. `material` keeps the tools with a cutting row
 for that material. Any other parameter is a `400`. `rows` are the keys of the tool's cutting
 rows, and `attention` counts what wants looking at on it.
 

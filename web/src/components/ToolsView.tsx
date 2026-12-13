@@ -49,6 +49,7 @@ import { recall, remember } from "../storage/view";
 const KIND_GROUPS: Record<ToolKind, string> = {
   flat_end: "End mills",
   ball_end: "Ball end mills",
+  tapered_ball: "Tapered balls",
   v_bit: "V-bits",
   corner_round: "Corner-rounding bits",
   drill: "Drills",

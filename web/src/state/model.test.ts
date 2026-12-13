@@ -138,8 +138,8 @@ describe("steps", () => {
     if (drilling.task.type === "drill") drilling.task.toolId = "d";
     expect(missingFor(drilling)).toBeNull();
     expect(stepToolIds(drilling)).toEqual(["d"]);
-    // A drill is a tool the app cuts with, as the core has it: its card shows its rows as such.
-    expect(CUTTING_KINDS).toEqual(["flat_end", "v_bit", "corner_round", "drill"]);
+    // A drill and the two balls are tools the app cuts with, as the core has them: its card shows its rows as such.
+    expect(CUTTING_KINDS).toEqual(["flat_end", "v_bit", "corner_round", "ball_end", "tapered_ball", "drill"]);
     // A shape may be drilled and belong to an inlay as well: only inlays own shapes.
     expect(regionOwners([drilling]).size).toBe(0);
   });
@@ -613,7 +613,7 @@ describe("what a step is cut in, and with which numbers", () => {
     // No deeper than the bit reaches, or than half the stock.
     expect(contourWithTool(through, { ...bit, fluteLength: 0.6 } as Tool, "v", 10)).toEqual({ toolId: "v", depth: 0.6, tabs: false });
     expect(contourWithTool(through, bit, "v", 1.5)).toEqual({ toolId: "v", depth: 0.75, tabs: false });
-    expect(missingFor({ id: "s", name: "S", material: "hardwood", regionIds: [0], task: through } as Step)).toBe("Choose an end mill or a V-bit first.");
+    expect(missingFor({ id: "s", name: "S", material: "hardwood", regionIds: [0], task: through } as Step)).toBe("Choose an end mill, a ball end mill, a tapered ball or a V-bit first.");
     // An agent that names a V-bit and nothing else gets the same; what it does name stays as said, to be refused.
     const named = { ...through, toolId: "v" };
     expect(contourAsSaid(named, bit, ["toolId"], 10)).toEqual({ ...named, depth: 1, tabs: false });

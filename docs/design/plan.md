@@ -4133,3 +4133,71 @@ points (a) to (g), on 2026-12-12.
   - Slice 5.8, sloped and curved faces as shapes of the part.
 - **Not verified.** Nothing was cut on the machine. Times on a large real part in a
   browser were not measured.
+
+### Ball end mills and tapered balls (2026-12-13)
+
+Stage 6 of [3d-plan.md](3d-plan.md), the core's part and what the page's rules need.
+How the tool list shows them is the screen work, and is not written here.
+
+- **Built.**
+  - A tapered ball is a kind of its own, `tapered_ball`, and uses the V-bit's fields:
+    `diameter` is the widest it cuts, `tipDiameter` the ball's diameter at the tip, and
+    `tipAngle` the taper's included angle. Both of the last are required. A ball end mill
+    is a ball of half its diameter and nothing more; its stored `tipAngle` is what the
+    Makera apps keep on every end mill, and is never a taper.
+  - The tool list's file is at version 4, with a migration that changes nothing. It is
+    raised so that an older app says the list is from a newer version, where it would
+    call a tapered ball damage.
+  - The simulation cuts with both as they are: a ball that runs into a cone, where a ball
+    was a cylinder. The lowest point over a cell is found outright, as the underside is
+    convex, and the result is held against a brute-force sweep to 0.002 mm.
+  - A contour takes a ball end mill or a tapered ball: a round-bottomed groove along the
+    line to the depth typed, as a V-bit engraves, as wide at each depth as the ball makes
+    it. Not through the stock, no tabs, no ramp, no wall pass, a stepdown a pass. A ball
+    end mill is held to its flute length as an end mill is, lap by lap against the wood
+    beside its groove; a tapered ball to its flutes, or to the height of its taper where
+    they are not known. Every other operation refuses the two kinds in a sentence that
+    says why: a pocket, a facing and an inlay leave no flat floor, a chamfer cuts no
+    bevel, a drilling takes a drill or a flat end mill, a plug is cut out with a flat end
+    mill.
+  - Feeds are suggested and judged from the width the bit cuts at its depth. A ball end
+    mill was a flat end mill of its whole width. The feed per tooth is raised, by at most
+    twofold, for the chip that the ball's curve thins. The stepover is suggested from the
+    ridge it leaves, 0.01 mm. The core gives the page the ridge a stepover leaves, the
+    stepover for a ridge, and the width cut at a depth: `scallopHeight`,
+    `stepoverForScallop` and `cuttingWidthAt`.
+  - A tapered ball goes no deeper than its tip radius in a suggestion, bends as a rod as
+    thick as its taper 60 % of the way up its reach, is marked untested, and has no
+    adaptive suggestion and no `limits`.
+  - The libraries for Makera CAM, Makera Studio and Fusion 360 leave a tapered ball out and
+    say so in a warning; a ball end mill is written as before. The Makera importer skips a
+    tool of an export that matches a tapered ball of the list. A G-code file's header
+    names a tapered ball a `tapered mill`, with `CR` its tip radius, `TD` its tip diameter
+    and `TAPER` the half angle.
+  - On the page, with no look of its own: the new kind and `ball` in the profile a build
+    gives for each tool, the three calls, the rules of a contour (depth and no tabs for the
+    three grooving kinds, the words of a refusal, the default depth), the page's own sums
+    of a groove's width, depth and reach for a ball, and the agents' commands, which take a
+    ball for a contour and say so.
+- **Chosen.**
+  - The project file's version did not move. A project that holds a ball in a contour, or
+    a tapered ball among its tools, is refused by an older app as damaged, "unknown
+    variant", where a ball end mill kept in a project was always read. It is never
+    misread, only misnamed.
+  - A tapered ball is left out of the libraries for other programs, not written as a type
+    that is known: how Makera CAM, Makera Studio and Fusion 360 hold one is not known, and
+    written as another type it would be cut as another bit.
+  - A ball end mill's stored angle is not read as a taper, so that a list from the Makera
+    apps keeps meaning what it meant.
+  - The stepover for a ball is a ridge, not a share of its diameter, since a ball's ridge
+    is what the passes leave.
+- **Not verified.**
+  - Nothing was cut on the machine with a ball or a tapered ball, and the feeds for them
+    are the model's, not tried.
+  - No library written for them was opened in Makera CAM, Makera Studio or Fusion 360,
+    and none holds a tapered ball; the header's `tapered mill` is Fusion's name, and
+    whether the Carvera controller draws it has not been checked.
+  - Time and memory on a full board: the simulation's cost for a ball was not measured.
+    A ball is worked out outright for each cell a move covers, as a V-bit is, but how
+    long that takes over a full board, and with a fine pass of many short moves, is not
+    known.

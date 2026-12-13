@@ -627,7 +627,7 @@ export function missingFor(step: Step, design: Design | null = null, toolOf?: (i
             ? "Give a start above the surface, a depth below it, or both."
             : null;
     case "contour":
-      return inlay.toolId === null ? "Choose an end mill or a V-bit first." : null;
+      return inlay.toolId === null ? "Choose an end mill, a ball end mill, a tapered ball or a V-bit first." : null;
     case "drill":
       return inlay.toolId === null ? "Choose a drill or an end mill first." : null;
     case "glue":
@@ -705,54 +705,118 @@ const USE_WORDS: Record<CutUse, RegExp> = {
   drill: /drill|peck|hole/,
 };
 
+/** The kinds of tool a contour runs as a groove along its line, to a depth: as wide as that depth makes it (`groove_kind` in the core). */
+export const GROOVE_KINDS: ToolKind[] = ["v_bit", "ball_end", "tapered_ball"];
+
+/** Whether a contour with this tool is a groove: a V-bit, a ball end mill or a tapered ball, none of which cuts through the stock or leaves tabs. */
+export function isGroover(tool: { kind: ToolKind } | undefined): boolean {
+  return tool !== undefined && GROOVE_KINDS.includes(tool.kind);
+}
+
+/** What such a tool is called in a sentence about what it does not cut: "a V-bit", "a ball end mill", "a tapered ball" (`groove_kind` in the core). */
+export function grooverName(tool: { kind: ToolKind }): string {
+  return tool.kind === "ball_end" ? "a ball end mill" : tool.kind === "tapered_ball" ? "a tapered ball" : "a V-bit";
+}
+
+/** What of a tool the width of its groove is worked out from. */
+export type GrooveBit = Pick<Tool, "kind" | "diameter" | "tipDiameter" | "tipAngle">;
+
 /** The tangent of half a V-bit's angle and half the width of its tip (`vbit_shape` in the core). */
-function vShape(bit: Tool): { tan: number; tip: number } {
+function vShape(bit: GrooveBit): { tan: number; tip: number } {
   return { tan: Math.tan((((bit.tipAngle ?? 90) / 2) * Math.PI) / 180), tip: (bit.tipDiameter ?? 0) / 2 };
 }
 
-/** How wide the line is that a V-bit cuts `cut` mm deep, at the level it is cut from (`contour` in build.rs). */
-export function grooveWidth(bit: Tool, cut: number): number {
+/**
+ * A ball end mill's or a tapered ball's underside as the core's simulation has it (`ToolProfile` in sim/mod.rs): a ball of radius
+ * `ball` out to `tipRadius`, then a cone rising `slope` per mm of radius, out to `radius`. Null for any other tool.
+ */
+function ballShape(bit: GrooveBit): { radius: number; ball: number; tipRadius: number; slope: number } | null {
+  const radius = bit.diameter / 2;
+  if (bit.kind === "ball_end") return { radius, ball: radius, tipRadius: radius, slope: 0 };
+  if (bit.kind !== "tapered_ball") return null;
+  const half = (((bit.tipAngle ?? 0) / 2) * Math.PI) / 180;
+  const ball = (bit.tipDiameter ?? bit.diameter) / 2;
+  return { radius, ball, tipRadius: Math.min(ball * Math.cos(half), radius), slope: half > 0 ? 1 / Math.tan(half) : 0 };
+}
+
+/** How high a ball's underside is above its tip at `r` from the axis, beyond the radius of the tool Infinity. */
+function ballHeight(shape: { radius: number; ball: number; tipRadius: number; slope: number }, r: number): number {
+  if (r > shape.radius + 1e-9) return Infinity;
+  const onBall = (x: number) => {
+    const c = Math.min(Math.max(x, 0), shape.ball);
+    return (c * c) / (shape.ball + Math.sqrt(Math.max(shape.ball * shape.ball - c * c, 0)));
+  };
+  return r <= shape.tipRadius ? onBall(r) : onBall(shape.tipRadius) + (r - shape.tipRadius) * shape.slope;
+}
+
+/** How wide the line is that a V-bit, a ball end mill or a tapered ball cuts `cut` mm deep, at the level it is cut from (`contour` in build.rs, `cutting_width_at` in the core). */
+export function grooveWidth(bit: GrooveBit, cut: number): number {
+  const ball = ballShape(bit);
+  if (ball) {
+    if (!(cut >= 0)) return 0;
+    const joint = ballHeight(ball, ball.tipRadius);
+    const out = cut <= joint ? Math.sqrt(Math.max(cut * (2 * ball.ball - cut), 0)) : ball.slope > 0 ? ball.tipRadius + (cut - joint) / ball.slope : ball.radius;
+    return 2 * Math.min(out, ball.radius);
+  }
   const { tan, tip } = vShape(bit);
   return 2 * (tip + Math.max(cut, 0) * tan);
 }
 
-/** How deep a V-bit has to cut for a line `width` mm wide: the other way round from `grooveWidth`. 0 for a line no wider than its tip. */
-export function grooveDepth(bit: Tool, width: number): number {
+/**
+ * How deep a V-bit, a ball end mill or a tapered ball has to cut for a line `width` mm wide: the other way round from `grooveWidth`.
+ * 0 for a line no wider than its tip, and for a ball a line wider than the tool, which it cuts at no depth.
+ */
+export function grooveDepth(bit: GrooveBit, width: number): number {
+  const ball = ballShape(bit);
+  if (ball) {
+    const deep = ballHeight(ball, Math.max(width, 0) / 2);
+    return Number.isFinite(deep) ? deep : 0;
+  }
   const { tan, tip } = vShape(bit);
   return tan > 0 ? Math.max(width / 2 - tip, 0) / tan : 0;
 }
 
-/** How deep a V-bit can cut: the height of its cone, or of its cutting edges where they are shorter (`EdgeBit::cut_height` in the core). */
+/**
+ * How deep a V-bit, a ball end mill or a tapered ball can cut: for a V-bit the height of its cone, or of its cutting edges where
+ * they are shorter (`EdgeBit::cut_height` in the core); for a ball end mill its flute length; for a tapered ball its flute length,
+ * or where that is unknown the height of its taper.
+ */
 export function grooveReach(bit: Tool): number {
+  const ball = ballShape(bit);
+  if (ball) {
+    const taper = bit.kind === "tapered_ball" ? ballHeight(ball, ball.radius) : Infinity;
+    return bit.fluteLength ?? taper;
+  }
   const { tan, tip } = vShape(bit);
   const cone = tan > 0 ? Math.max(bit.diameter / 2 - tip, 0) / tan : Infinity;
   return Math.min(cone, bit.fluteLength ?? Infinity);
 }
 
-/** What is wrong with a contour's settings for the tool that cuts it, as a sentence; null when nothing is. A V-bit neither cuts through the stock nor leaves tabs. */
+/** What is wrong with a contour's settings for the tool that cuts it, as a sentence; null when nothing is. A V-bit, a ball end mill and a tapered ball neither cut through the stock nor leave tabs. */
 export function contourSettingsProblem(task: { depth?: unknown; tabs?: unknown; fromModel?: unknown }, tool: Tool | undefined): string | null {
-  if (tool?.kind !== "v_bit") return null;
+  if (!tool || !isGroover(tool)) return null;
+  const what = grooverName(tool);
   // Tied to the model, a contour cuts to the model's heights, and is not asked for a depth it does not use.
   const tied = task.fromModel !== undefined && task.fromModel !== null;
-  if (!tied && typeof task.depth !== "number") return "depth must be a number for a V-bit, which does not cut through the stock.";
-  if (task.tabs === true) return "tabs must be false for a V-bit, which leaves none.";
+  if (!tied && typeof task.depth !== "number") return `depth must be a number for ${what}, which does not cut through the stock.`;
+  if (task.tabs === true) return `tabs must be false for ${what}, which leaves none.`;
   return null;
 }
 
 /**
- * What changes in a contour when `tool` is chosen for it: a V-bit takes a
+ * What changes in a contour when `tool` is chosen for it: a V-bit, a ball end mill or a tapered ball takes a
  * depth it can cut where the contour went through the stock, 1 mm or as
  * deep as it reaches or half the stock where that is less, and no tabs.
  */
 export function contourWithTool(task: ContourOp, tool: Tool | undefined, toolId: string | null, thickness: number): Partial<ContourOp> {
-  if (tool?.kind !== "v_bit") return { toolId };
+  if (!tool || !isGroover(tool)) return { toolId };
   const depth = task.depth ?? Math.round(Math.min(1, grooveReach(tool), thickness / 2) * 100) / 100;
   return { toolId, depth, tabs: false };
 }
 
 /**
  * A contour as an agent has just set it, naming the keys in `said`: where it
- * named a V-bit and neither a depth nor the tabs, they are what the panel
+ * named a V-bit, a ball end mill or a tapered ball and neither a depth nor the tabs, they are what the panel
  * gives on choosing one. What it did name stays, to be refused if it is wrong.
  */
 export function contourAsSaid(task: ContourOp, tool: Tool | undefined, said: string[], thickness: number): ContourOp {
@@ -981,8 +1045,8 @@ export function defaultProfile(use: CutUse, tool: Tool, material: Material, list
   const keys = tool.cutting.filter((c) => c.material === material && c.profile !== undefined && c.profile !== null).map((c) => c.profile as string);
   const known = [...(lists.profiles ?? []), ...(project.profiles ?? [])].map((p) => p.key);
   const ordered = [...new Set([...known.filter((key) => keys.includes(key)), ...keys])];
-  // A V-bit on a contour engraves a line: its profiles are those of carving, and a slot's is not for it.
-  const of: CutUse = use === "contour" && tool.kind === "v_bit" ? "vcarve" : use;
+  // A V-bit, a ball end mill or a tapered ball on a contour engraves a line: its profiles are those of carving, and a slot's is not for it.
+  const of: CutUse = use === "contour" && isGroover(tool) ? "vcarve" : use;
   return ordered.find((key) => {
     const profile = findProfile(key, lists, project);
     if (isAdaptive(key, profile)) return false;
@@ -1412,6 +1476,8 @@ export function blankTool(kind: ToolKind): Tool {
       return { ...base, diameter: 8, tipDiameter: 2, cornerRadius: 3, shankDiameter: 6 };
     case "drill":
       return { ...base, diameter: 3, tipAngle: 118, shankDiameter: 3 };
+    case "tapered_ball":
+      return { ...base, diameter: 3.175, tipDiameter: 0.5, tipAngle: 30, shankDiameter: 3.175 };
     case "thread_mill":
       return { ...base, diameter: 2.4, shankDiameter: 4 };
     default:
@@ -1429,6 +1495,8 @@ export function toolSize(tool: Tool): string {
       return `R${fmt(tool.cornerRadius ?? 0)} ${d}`;
     case "ball_end":
       return `${d} ball`;
+    case "tapered_ball":
+      return `${tool.tipDiameter !== undefined ? `R${fmt(tool.tipDiameter / 2)} ` : ""}${tool.tipAngle !== undefined ? `${fmt(tool.tipAngle)}° ` : ""}${d}`;
     case "thread_mill":
       return tool.threadDiameter !== undefined && tool.pitch !== undefined ? `M${fmt(tool.threadDiameter)}×${fmt(tool.pitch)}` : d;
     default:
@@ -1442,12 +1510,13 @@ export const TOOL_KIND_LABELS: Record<ToolKind, string> = {
   v_bit: "V-bit",
   corner_round: "Corner-rounding bit",
   ball_end: "Ball end mill",
+  tapered_ball: "Tapered ball",
   drill: "Drill",
   thread_mill: "Thread mill",
 };
 
-/** The kinds of tool an operation of this app can cut with. The others are only kept. */
-export const CUTTING_KINDS: ToolKind[] = ["flat_end", "v_bit", "corner_round", "drill"];
+/** The kinds of tool an operation of this app can cut with (a contour takes the two balls, no other operation does). The others are only kept. */
+export const CUTTING_KINDS: ToolKind[] = ["flat_end", "v_bit", "corner_round", "ball_end", "tapered_ball", "drill"];
 
 /**
  * Merges the materials, profiles and groups of an imported library into the

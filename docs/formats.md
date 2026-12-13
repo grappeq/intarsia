@@ -5,7 +5,7 @@ The app writes two kinds of file of its own, both JSON. It reads SVG and DXF dra
 Lengths are millimetres, angles are degrees, feeds are mm/min.
 
 The definitions in code are `crates/inlay-core/src/tools.rs` and `project.rs`. The project format
-is at version 19 and the tool library format at version 3. They may still change until the
+is at version 19 and the tool library format at version 4. They may still change until the
 first release; from then on the compatibility rule below applies.
 
 ## Common envelope
@@ -33,7 +33,9 @@ require every later version of the app to read them back unchanged.
 `tool-library-v1-full.json` a version 1 tool library that uses every field version 1
 came to hold. `tool-library-v2.json` and `tool-library-v2-full.json` are the same as
 version 2 writes them, the second with a material's `rampAngle`; `tool-library-v3.json`
-and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log.
+and `tool-library-v3-full.json` as version 3 does, the second with two runs in a row's log;
+`tool-library-v4.json` and `tool-library-v4-full.json` as version 4 does, the second with a ball end mill and a
+tapered ball.
 
 ### Compatibility rule
 
@@ -65,7 +67,7 @@ also holds where each tool was bought, what it cost and what was logged about it
 {
   "app": "wooden-inlays",
   "kind": "tool-library",
-  "formatVersion": 3,
+  "formatVersion": 4,
   "materials": [
     { "key": "aluminum", "rampAngle": 2.0, "cam": { "id": "{71a0…}", "name": "Aluminum" } },
     { "key": "oak", "label": "Oak, quarter-sawn" }
@@ -114,11 +116,18 @@ reading, and it is written back as version 2. The version is raised so that an o
 which would read the library without its ramp angles and write it back so, refuses it
 instead.
 
-**Version 3** is the current one. It lets a log entry hold a run: its `minutes` and its
+**Version 3** lets a log entry hold a run: its `minutes` and its
 `run` (see the log entry below). Nothing in a version 2 file changes on reading, and it is
 written back as version 3. The version is raised for the same reason: an older app would
 read the log without them and write it back so. A library without a run is written as
 before, but for its `formatVersion`.
+
+**Version 4** is the current one. It lets a tool be a tapered ball (`tapered_ball`). Nothing in
+a version 3 file changes on reading, and it is written back as version 4. The version is
+raised so that an older app, which knows no such kind and would call the file damaged
+("unknown variant"), says instead that it is from a newer version. A library without a
+tapered ball is written as before, but for its `formatVersion`. A ball end mill needs no
+new version: it was always a kind the file could hold.
 
 ### Tool
 
@@ -126,11 +135,11 @@ before, but for its `formatVersion`.
 |---|---|---|
 | `id` | yes | Unique within the list. Steps refer to tools by it. Not shown to the user. |
 | `name` | yes | Not empty. |
-| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit) or `drill`: the kinds the app's operations cut with. Later: `ball_end` and `thread_mill`, which are kept in the list and written for other programs, and which no operation accepts. |
-| `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a corner-rounding bit, that of its body. Greater than 0. |
-| `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Other kinds: kept for the Makera apps, which store a value here. |
+| `kind` | yes | `flat_end`, `v_bit`, `corner_round` (a corner-rounding, or fillet, bit), `drill`, `ball_end` or `tapered_ball` (version 4): the kinds the app's operations cut with. A contour cuts with a flat end mill, a ball end mill, a tapered ball or a V-bit; of the two balls, no other operation takes one (see the contour's `task` below). Later: `thread_mill`, which is kept in the list and written for other programs, and which no operation accepts. |
+| `diameter` | yes | Cutting diameter. For a V-bit, the diameter at the top of the cone; for a tapered ball, the widest it cuts, at the top of its taper; for a corner-rounding bit, that of its body. A ball end mill is a ball as wide as this, and has no other measure of its shape. Greater than 0. |
+| `tipDiameter` | no | V-bit: diameter of the flat at the tip; missing or 0 means a perfect point; must be smaller than `diameter`. Corner-rounding bit: diameter across the tip, below the rounded edge; missing means 0. Tapered ball (required): diameter of the ball at the tip, twice its radius, greater than 0 and smaller than `diameter`; the ball where it meets the taper (its radius times the cosine of half the angle, out from the axis) must not be wider than the tool. Other kinds: kept for the Makera apps, which store a value here. |
 | `cornerRadius` | corner-rounding bit | Radius of the rounded edge the bit cuts. Greater than 0. `tipDiameter` plus twice this must not exceed `diameter`. |
-| `tipAngle` | V-bit and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. On other kinds it means nothing to this app and is kept for the Makera apps, which store 60 on end mills. |
+| `tipAngle` | V-bit, tapered ball and drill | Included angle between the two cutting edges, or of the drill point, between 0 and 180. Of a tapered ball (required), the included angle of its taper, which meets the ball at the tip without a corner. On other kinds, a ball end mill's among them, it means nothing to this app, is never a taper, and is kept for the Makera apps, which store 60 on end mills. |
 | `fluteLength` | no | Length of the cutting edges along the axis: the deepest the tool can cut. Missing means unknown. |
 | `shoulderLength` | no, later | From the tip to where the body widens to the shank. At least `fluteLength`. Missing means it is the flute length. |
 | `shankDiameter` | yes | Greater than 0. |
@@ -956,13 +965,13 @@ cut before they came, and makes the same G-code.
 | `tabsBy` | With `tabs`: `"spacing"` or `"hand"`, as for a flat inlay. Default `"spacing"`; not written then. Since version 12. |
 | `tabsAt` | With `tabs` and `tabsBy` `"hand"`: tabs put where they are wanted, a list of `{ "shape", "ring", "at" }`, as for a flat inlay. The places are on the outer outline or a hole (`ring`) of a closed shape of the step. A drawn contour cuts its shapes as one area: an outline inside another of its shapes, or a hole another of them fills, is not cut, and a tab there is not left. Default none; not written when empty. |
 | `tabsFree` | With `tabs` and `tabsBy` `"spacing"`: stretches of outline kept free of worked-out tabs, a list of `{ "shape", "ring", "from", "to" }`, as for a flat inlay. Default none; not written when empty. |
-| `toolId` | A flat end mill or a V-bit, or `null` when not chosen yet. |
+| `toolId` | A flat end mill, a ball end mill, a tapered ball or a V-bit, or `null` when not chosen yet. |
 | `fromModel` | The contour takes its heights from the model: see "A step tied to the model" below. May be missing. |
 
 With an open line among the regions the whole contour is cut on the line, whatever `side`
 says, the closed regions too. A line is cut from one end to the
 other and back, a pass deeper each way: an end mill goes down along the stretch it cuts
-next, at the ramp angle, and a V-bit straight down. They get no tabs and no finishing pass.
+next, at the ramp angle, and a V-bit, a ball end mill or a tapered ball straight down. They get no tabs and no finishing pass.
 
 With a V-bit the contour engraves a line. Half its width at `startDepth` is the tip's radius
 plus (`depth` - `startDepth`) × tan(half the bit's angle), and that stands in for the tool's
@@ -970,6 +979,19 @@ radius under `side`: `outside` and `inside` put the edge of the line on the outl
 goes straight down and round in passes of its row's stepdown, without a ramp or a finishing
 pass. A file is then made only with a `depth`, without `tabs`, and with `depth` -
 `startDepth` no more than the height of the bit's cone or its `fluteLength`.
+
+A ball end mill or a tapered ball engraves a round-bottomed groove in the same way, and is
+cut as a V-bit is: straight down and round in passes of its row's stepdown, without a ramp,
+a finishing pass or tabs, and a file is made only with a `depth`. The line is as wide as the
+ball makes it at the depth of the cut (`depth` - `startDepth`): on a ball of radius R, 2 ×
+sqrt(d × (2R - d)) at depth d, and its whole width from a depth of R down, as a ball end mill's
+straight flutes cut; on a tapered ball, that of the ball down to where it meets the taper,
+then the cone's, out to `diameter`. That width stands in for the tool's under `side`, as a
+V-bit's does. A ball end mill is held to its `fluteLength` as an end mill is, lap by lap
+against the wood that stands beside its groove; a tapered ball to its `fluteLength`, or,
+where that is not known, to the height of its taper. No other step takes either kind: a
+pocket, a facing, a chamfer, a drilling, an inlay and the cutting out of a plug refuse one
+in a sentence that says it leaves no flat floor or no bevel.
 
 `task` for a chamfer: the top edge along the outlines of the regions, bevelled with a
 V-bit or rounded over with a corner-rounding bit.
@@ -997,6 +1019,16 @@ is then a quarter circle of that radius, ending level with the surface.
 In the G-code's header a corner-rounding bit is written as Fusion writes one: type
 `radius mill`, with `CR=` its corner radius and `TD=` its tip diameter. Whether the
 Carvera controller draws that type has not been checked.
+
+A tapered ball is written in the header as Fusion writes a `tapered mill`: `D=` the widest
+it cuts, `CR=` the radius of its ball, `TD=` the ball's diameter and `TAPER=` half the
+included angle of its taper, as in `TAPER=15deg`. A ball end mill is a `ball end mill`
+with `CR=` its radius, as before; its stored `tipAngle` is not written. Whether the Carvera
+controller draws a tapered mill has not been checked.
+
+In the simulation a ball end mill is a ball as wide as the tool, and a tapered ball a ball
+of its `tipDiameter` that runs into a cone of its `tipAngle` and widens to `diameter`. What
+the simulation leaves is held against a brute-force sweep of the same shape to 0.002 mm.
 
 When a G-code file is read back (to check it or to simulate it), numbers are read as the post writes them: an optional minus, digits, and digits after a point if any, so no exponent (`1E1`), no plus sign, no bare point (`.5`, `5.`), and no `NaN` or `inf`; a word with such a number is refused.
 
@@ -1205,6 +1237,12 @@ hold the app to those bytes; they cannot be made again from here.
 
 ### Makera CAM and Makera Studio (`.tlslibrary`)
 
+A tapered ball is left out of every library below: how Makera CAM, Makera Studio and
+Fusion 360 hold one is not known here, and written as any type that is known it would be
+cut as another bit. Each writer says so in a warning naming the tool (for the Makera apps,
+only where the tool goes into that app: see `apps`), and every other tool is written
+byte for byte as before. A ball end mill is written as it was.
+
 Both are dumps of Qt's `QDataStream` with no header, compression or checksum, all
 big-endian: unsigned 32-bit numbers, doubles, one-byte truth values, and text as a byte
 length followed by UTF-16, where a length of `0xFFFFFFFF` is null. The layouts, decoded
@@ -1238,4 +1276,6 @@ flute length and name. Guids are derived from names, so the same list gives the 
 
 `inlay-core::import::makera` reads either layout (whichever takes the whole file) and
 compares it with the list at the rounding the writers use, so a library written from the
-list shows no differences, except where a value had to be moved for Makera CAM.
+list shows no differences, except where a value had to be moved for Makera CAM. A tool of
+an export that matches a tapered ball of the list, by its id or its name, is skipped, and
+the plan says that no value of it is taken, since no Makera type for one is known.

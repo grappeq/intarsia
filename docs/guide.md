@@ -95,9 +95,11 @@ right.
   after a tool's name counts them, in red when a row failed.
 - A group's heading folds it away. "in use" marks the tools the open project cuts with.
 
-**Add a tool** offers an end mill, a V-bit, a corner-rounding bit and a drill, which the
-app cuts with, and a ball end mill and a thread mill, which it keeps and writes for other
-programs and cuts nothing with.
+**Add a tool** offers an end mill, a V-bit, a corner-rounding bit, a drill and a ball end
+mill, which the app cuts with (a ball end mill along a contour only), and a thread mill,
+which it keeps and writes for other programs and cuts nothing with. A **tapered ball**
+(the kind `tapered_ball` in a tool file) is a tool of its own kind too, and is cut with
+along a contour only.
 
 **Add the starter set**, on an empty list and under "Import and export", or **Use the
 starter tools** on the start page while the list is empty, adds 50 bits for a
@@ -252,6 +254,12 @@ field had is kept, and comes back when you leave it.
   the libraries for other programs are written from the two diameters.
 - **Flute length** is the deepest the tool can cut. The app refuses a cut deeper than
   that. Leave it empty if unknown and the app warns instead.
+- A **tapered ball** is a ball at the tip under a taper. Its *diameter* is the widest it
+  cuts, at the top of the taper; its *tip diameter* is the ball's diameter, smaller than
+  the diameter; its *tip angle* is the taper's included angle, between 0 and 180. The tip
+  angle of a ball end mill, which the Makera apps store on every end mill, is no taper and
+  means nothing here. The libraries written for Makera CAM, Makera Studio and Fusion 360
+  leave a tapered ball out, and say so: how those programs hold one is not known here.
 - **Tip flat diameter** of a V-bit: measure it. A bit sold as pointed often has a flat of
   0.1 mm or more, and the app's geometry depends on it.
 - **Cutting settings** are per material. A tool cannot be used on a material it has no
@@ -261,6 +269,14 @@ field had is kept, and comes back when you leave it.
   wider leaves higher ridges, and an inlay puts the passes closer where it must, to keep
   the ridges under its "Ridges on the floor, at most". The "?" beside Stepover on a
   V-bit's sheet shows it.
+- A ball's feeds are judged from the width it cuts at its depth, not from its diameter: a
+  ball end mill cutting 0.2 mm deep cuts a good deal narrower than it is. The feed per tooth
+  is raised, by at most twice, for the chip that the ball's curve thins. The suggested
+  stepover is the one that leaves ridges 0.01 mm high on a flat floor, which is narrow:
+  wider leaves higher ridges. A tapered ball is suggested no deeper than the radius of its
+  tip, is taken to bend as a rod as thick as its taper is 60 % of the way up its reach, and
+  is marked untested: it has no adaptive suggestion and no limits of its own, and nothing of
+  it has been cut here on a machine.
 
 Tools are shared by all projects. A project keeps its own copy of the tools it uses, so it
 opens correctly elsewhere; the copy leaves out your stock, prices, sources and logs.
