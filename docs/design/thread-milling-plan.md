@@ -354,6 +354,37 @@ So it lands near Sandvik's two published figures, and for Makera's bits it is ab
 of the pitch. A warning only above a twentieth of the pitch. The formula is this plan's
 own working, for a small angle, and wants a second pair of eyes when it is built.
 
+**What a published paper says of it.** Fromentin and Poulachon (2010) work the same loss
+out without a short formula: they take the surface the mill sweeps and find its edge by
+numbers. Their table gives the loss across the hole for thirteen threads and cutters.
+This plan's formula, across the hole (0.038 × P² × (r − R) / (r × R)), lands on all of
+them, 4 to 12% high:
+
+| Thread | Cutter | The paper | This plan |
+|---|---|---|---|
+| 8×1 | 6 mm | 0.026 mm | 0.029 mm |
+| 16×1 | 6 mm | 0.0028 mm | 0.0029 mm |
+| 16×1 | 12 mm | 0.013 mm | 0.014 mm |
+| 16×2 | 12 mm | 0.053 to 0.057 mm | 0.057 mm |
+| 16×4 | 12 mm | 0.204 mm | 0.228 mm |
+| 32×1 | 6 mm | 0.0005 mm | 0.0006 mm |
+| 32×2 | 12 mm | 0.0056 mm | 0.0057 mm |
+| 32×4 | 12 mm | 0.022 mm | 0.023 mm |
+| 32×2 | 24 mm | 0.027 mm | 0.029 mm |
+| 32×4 | 24 mm | 0.107 mm | 0.114 mm |
+
+Two more things the paper finds:
+
+- The flank stays straight and at its angle (60.07°): the loss is the whole flank moved
+  outward, as if the cut were that much too deep.
+- So it can be taken back: the circle the tool's centre runs on is made smaller by the
+  loss. The thread's outer width then comes out smaller by twice that (15.77 mm for 16),
+  which the paper mends with a sharper tooth.
+
+That makes a third way beside the makers' rule and a warning: take the loss off the
+circle, so nothing is thinned. With a tooth sharper than the thread's root, as "Tip flat"
+says of the tool, the outer width still comes out full.
+
 **The tool's reach and its shank.** The thread's depth is held to the flute length, as a
 drilling's, or to the shoulder length where the tool gives one. The simulation's check of a shank that meets material does the rest: the M3
 bit's shank, 3.175 mm, is wider than its thread.
@@ -454,7 +485,8 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
    brass breaks. The tick was the owner's choice among the three put to them.
 6. **A cutter over 70% of the thread: the makers' rule, or the thinning worked out?**
    Recommended: worked out, and a warning only where it is large. The rule would warn of
-   every Makera bit.
+   every Makera bit. A third way came from the paper named under the checks: take the
+   loss off the tool's circle, so the thread is not thinned at all, and warn of nothing.
 7. **"Last pass twice" on from the start?** Recommended: on. It costs seconds, and a
    thin-necked cutter bends away from the wall.
 8. **Where the fit lives.** Recommended: "Looser by" on the step, starting at 0. Once
@@ -533,6 +565,7 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
 - Makera: thread milling bits with a [1/8 inch shank](https://eu.makera.com/products/thread-milling-bit-1-8-shank) and a [6 mm shank](https://eu.makera.com/products/thread-milling-bit-6mm-shank); videos for [Makera CAM](https://www.youtube.com/watch?v=RIjdWSy70B4) and [Makera Studio](https://www.youtube.com/watch?v=4Yx0X6D0wwA).
 - Carbide Create: [why it has none](https://community.carbide3d.com/t/thread-millinggg/83956).
 - Estlcam: [its feature list](https://www.estlcam.de/).
+- The loss on the flanks: [Fromentin and Poulachon, "Modeling of interferences during thread milling operation", Int J Adv Manuf Technol 49 (2010)](https://hal.science/hal-00880753/document), read in full. Not read: Dogrusadik (2022), "Analytical derivation of thread profile in internal thread milling process" (behind a paywall), and ISCAR's threading handbook (the page would not load).
 - Practice: [Sandvik Coromant, application tips](https://www.sandvik.coromant.com/en-us/knowledge/threading/thread-milling/application-tips) and [formulas](https://www.sandvik.coromant.com/en-us/knowledge/machining-formulas-definitions/threading-formulas-definitions); [CNCCookbook](https://www.cnccookbook.com/threadmills-and-thread-milling-speeds-feeds/); [Harvey Tool](https://www.harveyperformance.com/in-the-loupe/tag/thread-milling/).
 - Threads: [ISO metric screw thread](https://en.wikipedia.org/wiki/ISO_metric_screw_thread), [Unified Thread Standard](https://en.wikipedia.org/wiki/Unified_Thread_Standard), [drill sizes](https://www.engineeringtoolbox.com/metric-threads-d_777.html).
 - Firmware: [Makera's Robot.cpp](https://github.com/MakeraInc/CarveraFirmware), [Smoothie's arc settings](https://smoothieware.org/motion-control-options), [cutter compensation in the community firmware](https://github.com/carvera-community/carvera_community_firmware/pull/303).
