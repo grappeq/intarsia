@@ -1266,6 +1266,10 @@ fillet, a 6 mm bit held to the slope takes 0.54 min where the outline takes 1.05
 bit after a wide outline step takes 1.40 min with *Only what is left* where clearing everything takes
 4.13 min.
 
+On a part turned 45° a pocket down to the part cut *In rows* may be told of a rapid move through the
+stock that is not one (the bit touches a wall less than a thousandth of a millimetre past what the level
+above cut). It is known and not mended: cut such a pocket *In rings*.
+
 Wood above the part further than a bit's width from the Slope is not cleared by this pocket: the first
 step does that, and the file names the steps it counts on. A dome that the STEP file gives as flat
 facets, each its own face, is read as rings of bevels and split. Nothing of this has been on the machine.

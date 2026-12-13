@@ -30106,6 +30106,30 @@ pub(crate) mod tests {
             assert!(said.contains("rapid"), "{said}");
         }
 
+        /// Not mended, and not of the faces: a pocket down to the part in
+        /// rows, on a part turned 45 degrees, is told of a rapid move through
+        /// the stock where there is none to speak of. The bit comes down at
+        /// the end of a row touching a wall that runs at 45 degrees, at a
+        /// place no pass of the level above ended on, and the file's three
+        /// decimals put it 0.0007 mm past what that level swept. On the
+        /// part's outline 16 of 49 places of the part show it, held to the
+        /// faces 24 of 49; in rings none. When it is mended this passes.
+        #[test]
+        #[ignore = "known: rows on a wall at 45 degrees, a rapid 0.0007 mm past what the level above swept"]
+        fn a_pocket_in_rows_on_a_part_turned_45_degrees_is_told_of_no_rapid_through_the_stock() {
+            let part = crate::model::fixtures::slot_under_a_shelf(true);
+            let faces = crate::edges::plane_faces(&part);
+            let (p, at, _, outline) =
+                on_faces_placed(&part, &faces, placing(45.0, [35.0, 30.0]), (110.0, 110.0), 12.0, &["t-six"], to(0.0));
+            let held = preview_given(&patterned(&p, Pattern::Raster), "p", Part::Pocket, &at).unwrap();
+            assert_eq!(held.problems, [], "held to the faces");
+            let (mut q, at, _, _) =
+                on_faces_placed(&part, &faces, placing(45.0, [28.0, 24.0]), (110.0, 110.0), 12.0, &["t-six"], to(0.0));
+            q.steps[0].region_ids = vec![outline];
+            let whole = preview_given(&patterned(&q, Pattern::Raster), "p", Part::Pocket, &at).unwrap();
+            assert_eq!(whole.problems, [], "on the outline");
+        }
+
         /// The cases of [`a_pocket_held_to_any_shape_whatever_never_comes_down_fast_through_wood`].
         fn any_shape_whatever() {
             use crate::geom::fixtures::circle;

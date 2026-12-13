@@ -2133,6 +2133,12 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     higher: at a 0.1 mm depth per pass the fillet's pocket takes a 3.175 mm bit 110 min in
     rings where 47 would do, and a 1 mm bit 2565 min where 95 would do. Not mended: it
     needs levels that end on the same rings at the bound, as an outline's do.
+  - Known, not mended, and not of this slice alone: a pocket down to the part cut in
+    rows, on a part turned 45 degrees, may be told of "a rapid move goes through the
+    stock" where the bit comes down touching a wall 0.0007 mm past what the level above
+    swept (the file's three decimals). On the test slot 16 of 49 places show it on the
+    part's outline, 24 of 49 held to its slope; in rings none. An ignored test in
+    `build.rs` holds the case.
   - Limits: a dome given as flat facets, each its own face, reads as rings of bevels and
     splits; wood above the part further than a bit's width from the slope is not cleared
     by such a pocket (the file names the steps it counts on); stairs a level high stay on
