@@ -193,7 +193,7 @@ function shapeMember(cut: ShapeCut, m: Making): GroupMember | undefined {
     ownStart: shown.own,
     ownEnd,
     ownThrough: typed ? (cut.part?.through ?? false) : cut.through,
-    ...(type === "drill" ? { endTitle: row.end?.title, endWord: point ? "tip" : feature.hole?.end === "flat" && !cut.through ? "floor" : "full width" } : {}),
+    ...(type === "drill" || type === "thread" ? { endTitle: row.end?.title, endWord: point ? "tip" : feature.hole?.end === "flat" && !cut.through ? "floor" : "full width" } : {}),
     ...wasOf(cut, type),
     cut,
   };

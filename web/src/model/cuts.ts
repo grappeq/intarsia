@@ -203,22 +203,25 @@ function rowOf(cut: ShapeCut, feature: Feature | undefined, type: Task["type"], 
       ...(field ? { width: field } : {}),
     };
   }
-  if (type === "drill") {
+  if (type === "drill" || type === "thread") {
+    const threaded = type === "thread";
     const hole = feature?.hole;
     const size = hole ? `Ø ${mm(hole.diameter)}` : "hole";
-    const point = hole?.end === "point" && !cut.through;
+    const point = !threaded && hole?.end === "point" && !cut.through;
     const end = rowEnd(cut);
     // Of a hole, what its number is: where the drill's point ends, its flat floor, or where its full width ends.
     const field = end && {
       ...end,
       from: `${size}, ${cut.start > 0.005 ? `${mm(cut.start)} to` : "to"}${point ? " tip" : ""}`,
-      title: point
+      title: threaded
+        ? "Where the thread ends, mm below the top: the thread mill stops there, and 0.2 mm short of the hole's floor where it has one."
+        : point
         ? "Where the drill's point ends, mm below the top: the whole hole moves with it."
         : hole?.end === "flat" && !cut.through
           ? "Where the hole's floor is, mm below the top: the drill's point goes past it."
           : "Where the hole's full width ends, mm below the top: the drill's point goes past it.",
     };
-    const typedWords = end?.typed ? (cut.through ? `Drilled right through to ${mm(end.value)} mm, the depth typed.` : `Drilled to ${mm(end.value)} mm, the depth typed.`) : undefined;
+    const typedWords = end?.typed ? (threaded ? `Threaded ${cut.through ? "right through " : ""}to ${mm(end.value)} mm, the depth typed.` : cut.through ? `Drilled right through to ${mm(end.value)} mm, the depth typed.` : `Drilled to ${mm(end.value)} mm, the depth typed.`) : undefined;
     if (cut.through) return { shape, text: cut.start > 0 ? `${size}, ${mm(cut.start)} mm to through` : `${size}, through`, ...titled(raised, typedWords), ...(field ? { end: field } : {}) };
     if (point && cut.depth !== null) {
       // The number is where the point ends; the full width ends higher, at the bottom of the hole's cylinder.
@@ -316,7 +319,7 @@ export function cutTable(step: Pick<Step, "regionIds" | "task">, design: Design 
     const type = step.task.type;
     const longest = design ? Math.max(design.width, design.height) * design.scale : Infinity;
     return {
-      heading: type === "chamfer" ? "Edge" : type === "drill" ? "Hole" : "mm below the top",
+      heading: type === "chamfer" ? "Edge" : type === "drill" || type === "thread" ? "Hole" : "mm below the top",
       rows: answer.cuts.map((cut) => {
         const feature = regions.get(cut.shape)?.feature;
         const region = regions.get(cut.shape);

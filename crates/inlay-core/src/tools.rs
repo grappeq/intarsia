@@ -11,11 +11,11 @@ use crate::file::{self, FileError, Migration};
 /// Current version of the tool-library file. Raise it, and add a migration,
 /// whenever an old file could no longer be read as written. Fields added with
 /// a default keep the version (see `file.rs`).
-pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 3;
+pub const TOOL_LIBRARY_FORMAT_VERSION: u32 = 4;
 pub const TOOL_LIBRARY_KIND: &str = "tool-library";
 
 /// Migrations for tool-library files: entry `i` upgrades version `i + 1`.
-const MIGRATIONS: &[Migration] = &[ramp_angles, runs];
+const MIGRATIONS: &[Migration] = &[ramp_angles, runs, thread_teeth];
 
 /// Version 2 to 3. A log entry may hold a run logged from a project's files:
 /// its running `minutes` and where it came from (`run`). Nothing in a version
@@ -23,6 +23,16 @@ const MIGRATIONS: &[Migration] = &[ramp_angles, runs];
 /// read the log without them and write it back so, refuses it instead.
 fn runs(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
     file["formatVersion"] = 3.into();
+    Ok(file)
+}
+
+/// Version 3 to 4. A thread mill may say its rows of teeth (`teethRows`), the
+/// flat on a tooth's tip (`tipFlat`) and the width of its neck
+/// (`neckDiameter`). Nothing in a version 3 file changes: the version is
+/// raised so that an older app, which would read the tool without them and
+/// write it back so, refuses it instead.
+fn thread_teeth(mut file: serde_json::Value) -> Result<serde_json::Value, String> {
+    file["formatVersion"] = 4.into();
     Ok(file)
 }
 
@@ -56,8 +66,9 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-    /// Whether any operation of this app can cut with such a tool. A ball
-    /// end mill is, for the contour takes it.
+    /// Whether any operation of this app can cut with such a tool: every
+    /// kind. A ball end mill is, for the contour takes it, and a thread
+    /// mill, for the thread step takes it.
     pub fn is_used_by_operations(self) -> bool {
         matches!(
             self,
@@ -66,6 +77,7 @@ impl ToolKind {
                 | ToolKind::CornerRound
                 | ToolKind::Drill
                 | ToolKind::BallEnd
+                | ToolKind::ThreadMill
         )
     }
 }
@@ -417,7 +429,10 @@ pub struct Tool {
     /// Corner-rounding bit only: radius of the rounded edge it cuts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f64>,
-    /// V-bit only: included angle between the two cutting edges.
+    /// V-bit: included angle between the two cutting edges; drill: of its
+    /// point. Thread mill: the angle of its teeth, which a thread step holds
+    /// to 60 where it is more than 0. Kept on other kinds for the Makera
+    /// apps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_angle: Option<f64>,
     /// Length of the cutting edges along the tool axis. `None` when unknown.
@@ -442,6 +457,18 @@ pub struct Tool {
     /// Thread mill only: diameter of the hole drilled before threading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drill_diameter: Option<f64>,
+    /// Thread mill only: rows of teeth. `None` means 1, a single-form cutter;
+    /// more is a multi-form one, which cuts only its own `pitch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teeth_rows: Option<u32>,
+    /// Thread mill only: the width of the flat on a tooth's tip. `None` when
+    /// not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_flat: Option<f64>,
+    /// Thread mill only: the width of the neck above the teeth. `None` when
+    /// not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neck_diameter: Option<f64>,
     /// Makera Studio only: a stored value the app does not show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio_unknown_1: Option<f64>,
@@ -504,7 +531,10 @@ impl Tool {
                 && self.flutes == other.flutes
                 && self.thread_diameter == other.thread_diameter
                 && self.pitch == other.pitch
-                && self.drill_diameter == other.drill_diameter)
+                && self.drill_diameter == other.drill_diameter
+                && self.teeth_rows == other.teeth_rows
+                && self.tip_flat == other.tip_flat
+                && self.neck_diameter == other.neck_diameter)
     }
 
     /// A tool with a shank as wide as its cutting diameter and nothing else
@@ -526,6 +556,9 @@ impl Tool {
             thread_diameter: None,
             pitch: None,
             drill_diameter: None,
+            teeth_rows: None,
+            tip_flat: None,
+            neck_diameter: None,
             studio_unknown_1: None,
             group: None,
             number: None,
@@ -680,6 +713,29 @@ impl Tool {
                 }
             }
             ToolKind::ThreadMill => {
+                if self.teeth_rows == Some(0) {
+                    return Err("rows of teeth must be at least 1".into());
+                }
+                if let Some(flat) = self.tip_flat {
+                    if !(flat.is_finite() && flat >= 0.0) {
+                        return Err("tip flat must be 0 or more".into());
+                    }
+                    if let Some(pitch) = self.pitch {
+                        if flat > pitch / 8.0 + 1e-9 {
+                            return Err(format!(
+                                "the tip flat is too wide for the pitch: at most {} mm, an eighth of {} mm",
+                                trim_mm(pitch / 8.0),
+                                trim_mm(pitch)
+                            ));
+                        }
+                    }
+                }
+                if let Some(neck) = self.neck_diameter {
+                    positive(neck, "neck diameter")?;
+                    if neck >= self.diameter {
+                        return Err("neck diameter must be smaller than the diameter".into());
+                    }
+                }
                 if let Some(thread) = self.thread_diameter {
                     for (value, what) in [
                         (self.pitch, "pitch"),
@@ -826,6 +882,11 @@ fn positive(value: f64, what: &str) -> Result<(), String> {
     } else {
         Err(format!("{what} must be greater than 0"))
     }
+}
+
+/// A length for a message: to ten thousandths, without a tail of zeros.
+fn trim_mm(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
 }
 
 fn has_duplicates<T: PartialEq>(items: &[T]) -> bool {
@@ -1671,8 +1732,8 @@ mod tests {
             ],
             "a drill is cut with, so what it lacks is listed too"
         );
-        // A ball end mill is cut with too; a thread mill is not.
-        for (kind, listed) in [(ToolKind::BallEnd, true), (ToolKind::ThreadMill, false)] {
+        // A ball end mill is cut with too, and so is a thread mill.
+        for (kind, listed) in [(ToolKind::BallEnd, true), (ToolKind::ThreadMill, true)] {
             let mut tools = tools.clone();
             tools.last_mut().unwrap().kind = kind;
             let lacks: Vec<AttentionKind> = needs_attention(&tools)
@@ -1836,7 +1897,7 @@ mod tests {
     }
 
     #[test]
-    fn thread_mills_are_kept_but_not_cut_with_and_ball_end_mills_are_cut_with() {
+    fn thread_mills_and_ball_end_mills_are_kept_and_cut_with() {
         let ball = Tool::new("Ø1 Ball", ToolKind::BallEnd, 1.0);
         let mut drill = Tool::new("Ø2.7 Drill", ToolKind::Drill, 2.7);
         let mut thread = Tool::new("M3 Thread Mill", ToolKind::ThreadMill, 2.42);
@@ -1856,10 +1917,7 @@ mod tests {
         let mut tools = vec![ball, drill, thread];
         for (i, tool) in tools.iter_mut().enumerate() {
             tool.id = format!("t{i}");
-            assert_eq!(
-                tool.kind.is_used_by_operations(),
-                tool.kind != ToolKind::ThreadMill
-            );
+            assert!(tool.kind.is_used_by_operations());
         }
         let text = tools_to_file_json(&tools);
         assert!(["ball_end", "drill", "thread_mill"]
@@ -1934,7 +1992,7 @@ mod tests {
     #[test]
     fn plain_tools_are_written_as_before() {
         let text = include_str!("../tests/fixtures/tool-library-v1.json")
-            .replace("\"formatVersion\": 1", "\"formatVersion\": 3");
+            .replace("\"formatVersion\": 1", "\"formatVersion\": 4");
         let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
         assert_eq!(
             lines(&tools_to_file_json(&[end_mill(), v_bit()])),
@@ -1943,9 +2001,10 @@ mod tests {
         for (version, kept) in [
             (2, include_str!("../tests/fixtures/tool-library-v2.json")),
             (3, include_str!("../tests/fixtures/tool-library-v3.json")),
+            (4, include_str!("../tests/fixtures/tool-library-v4.json")),
         ] {
             assert_eq!(
-                lines(&kept.replace(&format!("\"formatVersion\": {version}"), "\"formatVersion\": 3")),
+                lines(&kept.replace(&format!("\"formatVersion\": {version}"), "\"formatVersion\": 4")),
                 lines(&text)
             );
         }
@@ -1969,14 +2028,14 @@ mod tests {
         assert_eq!(library, full_library_v2());
         assert_eq!(
             library_to_file_json(&library),
-            text.replace("\"formatVersion\": 2", "\"formatVersion\": 3")
+            text.replace("\"formatVersion\": 2", "\"formatVersion\": 4")
         );
         let v1 = include_str!("../tests/fixtures/tool-library-v1-full.json");
         let old = library_from_file_json(v1).unwrap();
         assert_eq!(old, full_library());
         assert_eq!(
             library_to_file_json(&old),
-            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 3")
+            v1.replace("\"formatVersion\": 1", "\"formatVersion\": 4")
         );
     }
 
@@ -2022,13 +2081,91 @@ mod tests {
         assert!(text.contains("\"formatVersion\": 3") && text.contains("\"minutes\": 11.5") && text.contains("\"run\": {"));
         let library = library_from_file_json(text).unwrap();
         assert_eq!(library, full_library_v3());
+        assert_eq!(
+            library_to_file_json(&library),
+            text.replace("\"formatVersion\": 3", "\"formatVersion\": 4")
+        );
+    }
+
+    /// The full library as version 4 holds it: a thread mill with its rows of
+    /// teeth, the flat on a tooth and its neck, and one with none of them.
+    fn full_library_v4() -> ToolLibrary {
+        let mut library = full_library_v3();
+        let mut multi = Tool::new("M4 Multi-form", ToolKind::ThreadMill, 3.0);
+        multi.id = "thread-multi".into();
+        multi.shank_diameter = 4.0;
+        multi.flute_length = Some(10.0);
+        multi.thread_diameter = Some(4.0);
+        multi.pitch = Some(0.7);
+        multi.teeth_rows = Some(3);
+        multi.tip_flat = Some(0.05);
+        multi.neck_diameter = Some(2.4);
+        let mut plain = Tool::new("M3 Thread Mill", ToolKind::ThreadMill, 2.42);
+        plain.id = "thread-plain".into();
+        plain.shank_diameter = 3.175;
+        plain.thread_diameter = Some(3.0);
+        plain.pitch = Some(0.5);
+        library.tools.push(multi);
+        library.tools.push(plain);
+        library
+    }
+
+    /// Version 4 lets a thread mill say its rows of teeth, the flat on a
+    /// tooth's tip and its neck. A version 3 file means what it meant and is
+    /// written back as version 4; the fixture loads and is written back as it
+    /// was, and a tool that gives none of the three is written without them.
+    #[test]
+    fn version_4_fixture_loads_and_is_what_version_3_becomes() {
+        let text = include_str!("../tests/fixtures/tool-library-v4-full.json");
+        assert!(text.contains("\"formatVersion\": 4") && text.contains("\"teethRows\": 3"));
+        let library = library_from_file_json(text).unwrap();
+        assert_eq!(library, full_library_v4());
         assert_eq!(library_to_file_json(&library), text);
+        // Absent stays absent: nothing is written for a tool that gave none.
+        let again = library_to_file_json(&library);
+        let plain = again.split("\"name\": \"M3 Thread Mill\"").nth(1).unwrap();
+        assert!(!plain.contains("teethRows") && !plain.contains("tipFlat") && !plain.contains("neckDiameter"));
+        let old = include_str!("../tests/fixtures/tool-library-v3-full.json");
+        let old = library_from_file_json(old).unwrap();
+        assert!(old.tools.iter().all(|t| t.teeth_rows.is_none() && t.tip_flat.is_none() && t.neck_diameter.is_none()));
         // A newer file is refused, not read without what it holds.
-        let newer = text.replace("\"formatVersion\": 3", "\"formatVersion\": 4");
+        let newer = text.replace("\"formatVersion\": 4", "\"formatVersion\": 5");
         assert!(matches!(
             library_from_file_json(&newer),
-            Err(FileError::NewerVersion { found: 4, supported: 3 })
+            Err(FileError::NewerVersion { found: 5, supported: 4 })
         ));
+    }
+
+    /// The three fields of a thread mill are checked: a tooth too flat for
+    /// the tool's own pitch is refused, and so is a neck as wide as the teeth.
+    #[test]
+    fn a_thread_mills_teeth_are_checked() {
+        let mut mill = Tool::new("M4 Thread Mill", ToolKind::ThreadMill, 3.15);
+        mill.thread_diameter = Some(4.0);
+        mill.pitch = Some(0.7);
+        assert_eq!(mill.validate(), Ok(()));
+        for (flat, ok) in [(0.0, true), (0.05, true), (0.0875, true), (0.09, false), (-0.01, false), (f64::NAN, false)] {
+            mill.tip_flat = Some(flat);
+            assert_eq!(mill.validate().is_ok(), ok, "{flat}");
+        }
+        mill.tip_flat = Some(0.2);
+        assert_eq!(
+            mill.validate().unwrap_err(),
+            "the tip flat is too wide for the pitch: at most 0.0875 mm, an eighth of 0.7 mm"
+        );
+        // A tool with no pitch of its own is not held to one.
+        mill.pitch = None;
+        assert_eq!(mill.validate(), Ok(()));
+        mill.tip_flat = None;
+        for (rows, ok) in [(0, false), (1, true), (4, true)] {
+            mill.teeth_rows = Some(rows);
+            assert_eq!(mill.validate().is_ok(), ok, "{rows}");
+        }
+        mill.teeth_rows = None;
+        for (neck, ok) in [(1.5, true), (3.14, true), (3.15, false), (4.0, false), (0.0, false), (-1.0, false)] {
+            mill.neck_diameter = Some(neck);
+            assert_eq!(mill.validate().is_ok(), ok, "{neck}");
+        }
     }
 
     /// A ball end mill's stored angle is no measure of its shape, and it
@@ -2167,7 +2304,7 @@ mod tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
         std::fs::write(
             format!("{dir}/tool-library-v{TOOL_LIBRARY_FORMAT_VERSION}-full.json"),
-            library_to_file_json(&full_library_v3()),
+            library_to_file_json(&full_library_v4()),
         )
         .unwrap();
     }

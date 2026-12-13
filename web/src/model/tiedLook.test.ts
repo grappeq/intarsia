@@ -262,12 +262,16 @@ describe("a chamfer's and a drilling's shapes, as pockets' are", () => {
   });
 
   it("the kinds each step cuts are the core's table, not a copy of its rule", () => {
-    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain", "edge_partial"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole", "surface"] });
+    expect(coreValues.fromModel.cuts).toEqual({ chamfer: ["edge", "edge_plain", "edge_partial"], contour: ["outline", "area", "area_with_hole", "hole", "edge"], drill: ["area_with_hole", "hole"], pocket: ["outline", "area", "area_with_hole", "hole", "surface"], thread: ["area_with_hole", "hole"] });
     // A slope (a surface) is a pocket's alone, and one down to the part only, which the core holds it to.
-    expect(["pocket", "contour", "chamfer", "drill"].map((type) => stepCutsShape(type, { kind: "surface" }))).toEqual([true, false, false, false]);
+    expect(["pocket", "contour", "chamfer", "drill", "thread"].map((type) => stepCutsShape(type, { kind: "surface" }))).toEqual([true, false, false, false, false]);
     // An area with a round hole is told from one without.
     expect(stepCutsShape("drill", { kind: "area", hole: { diameter: 3, end: "flat" } })).toBe(true);
     expect(stepCutsShape("drill", { kind: "area" })).toBe(false);
+    // A thread takes the same: round holes and areas with a round hole, and no plain area, outline or edge.
+    expect(stepCutsShape("thread", { kind: "area", hole: { diameter: 3, end: "flat" } })).toBe(true);
+    expect(stepCutsShape("thread", { kind: "hole" })).toBe(true);
+    expect(["area", "outline", "edge"].map((kind) => stepCutsShape("thread", { kind: kind as "area" }))).toEqual([false, false, false]);
     // A bevel along part of a rim is a chamfer's alone: a contour, which takes a bevel all the way round, does not take it.
     const partial = { kind: "edge" as const, edge: { side: "outside" as const, width: 1.5, angle: 45, along: { from: 0, to: 1 } } };
     expect(kindOf(partial)).toBe("edge_partial");

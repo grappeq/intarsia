@@ -811,7 +811,7 @@ defaults" returns to them. The app's own values are in brackets.
 
 ## 4. Other operations on the stock
 
-Pockets, contours, chamfers, drilled holes and facing are made like inlays: click shapes,
+Pockets, contours, chamfers, drilled holes, threads and facing are made like inlays: click shapes,
 then choose the operation. They are listed with the inlays, and each has a panel and a file of its own.
 
 A shape is cut from one material, so it belongs to one inlay at most. Operations are not bound by that:
@@ -952,6 +952,28 @@ is for the drawing: in the 3D view, switch **3D** off first.
   meanwhile, and lubricant runs back in. The file's time counts the waits. The feed and
   stepover of the row are not used. For a hole wider than any tool, cut a pocket or an
   inside contour with an end mill.
+- **Thread**: mills a screw thread with a thread mill in the hole at the centre of each
+  shape. The hole is drilled first, by a drilling step before it in the list, or outside the
+  app: tick *The holes are already there*, and the stock is not asked for them (the file's
+  notes say to make sure each is there). Without the tick the holes are looked for in the
+  stock. Pick the thread from the table (ISO metric coarse and fine, UNC, UNF) or type its
+  diameter and pitch, and its hand. The panel gives the bore range, the usual drill and the
+  thread depth, and draws the hole in section, to scale, with the thread mill on its last
+  pass. *Right through the stock* or a *thread length*, a *start depth* as for a drilling,
+  and the *drilled hole* (the usual drill unless you type another). *Passes* (empty takes
+  the tool's row), *Looser by* (to tune the fit) and *Last pass twice* set the cut. The
+  table of passes gives each pass's width, the circle the tool's centre runs on and its
+  feed, and two lines say how much was taken back for the cutter's size and how much the
+  flanks are still thinned. The cut always climbs: a right hand thread from the bottom up,
+  a left hand one from the top down. A new thread step starts with the thread mill sold
+  for its thread, or the only one in the list. The drawing, after generating, shows two
+  dashed circles to each hole: the thread's width and the drilled hole's.
+  A thread step on a 3D part's holes (round holes, and areas with a round hole) takes its
+  holes from the part: each is threaded as wide as the part has it, from where its material
+  begins to 0.2 mm short of its floor, or right through. The panel then has no length, start or
+  drilled hole to type; each hole's *From* and *To* are typed in the table as for a drilling,
+  and the picture is drawn for the first hole, with the widths of the others named under it.
+  The line in the list reads "depths from the part".
 - **Facing**: mills an area flat with an end mill. Without shapes that is the whole stock,
   and the tool runs out over every edge. With shapes it is the rectangle around them plus
   the *Face beyond the shapes*. Give a *depth below the surface* to flatten the stock, and *start above the

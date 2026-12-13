@@ -338,7 +338,7 @@ export function ModelCuts({ step, known, said }: { step: Step; known: KnownCuts;
     dispatch({ type: "updateStep", id: step.id, update: (j) => withGroupGivenBack(j, group) });
   };
   const openKind = (bucket: string) => setOpen((was) => new Set(was.has(bucket) ? [...was].filter((k) => k !== bucket) : [...was, bucket]));
-  const takesRows = type === "pocket" || type === "contour" || type === "drill";
+  const takesRows = type === "pocket" || type === "contour" || type === "drill" || type === "thread";
 
   return (
     <>

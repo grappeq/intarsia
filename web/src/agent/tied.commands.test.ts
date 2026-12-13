@@ -310,7 +310,7 @@ describe("an agent changing a tied step", () => {
     expect((await depths("p", proto.depths)).refused).toBe(`"__proto__" is not a shape id: give each shape's id as a whole number, as "12".`);
     expect((await depths("p", [9])).refused).toBe('task.fromModel.depths must be an object of depths in mm by shape id, as { "12": 9 }, or null.');
     expect((await depths("c", { "11": 3 })).refused).toBe(
-      "task.fromModel.depths is for a pocket, a contour or a drilling: a chamfer shapes each edge from its own top, and takes a bevel's width in task.fromModel.widths.",
+      "task.fromModel.depths is for a pocket, a contour, a drilling or a thread: a chamfer shapes each edge from its own top, and takes a bevel's width in task.fromModel.widths.",
     );
     // Nothing was kept of what was refused.
     expect("depths" in (tieOfHost(host, "p") ?? {})).toBe(false);
@@ -392,7 +392,7 @@ describe("an agent changing a tied step", () => {
 describe("what an agent reads of the settings", () => {
   it("names fromModel among a pocket's, a contour's, a chamfer's and a drilling's, and not an inlay's", async () => {
     const types = (await run(app(), "step_settings", {})).types as { type: string; optional: string[]; settings: Record<string, string> }[];
-    for (const type of ["pocket", "contour", "chamfer", "drill"]) {
+    for (const type of ["pocket", "contour", "chamfer", "drill", "thread"]) {
       const one = types.find((t) => t.type === type)!;
       expect(one.optional, type).toContain("fromModel");
       expect(one.settings.fromModel, type).toContain("leave");
@@ -500,5 +500,33 @@ describe("an agent typing a bevel's width for a chamfer, and a depth for a drill
     const host = app([{ ...made, id: "d", task: { ...made.task, fromModel: {} } as Step["task"] }]);
     expect((await run(host, "step_update", { id: "d", task: { fromModel: { depths: { "16": 15 } } } })).step.task.fromModel.depths).toEqual({ "16": 15 });
     expect((await run(host, "step_update", { id: "d", task: { fromModel: { depths: { "16": 21 } } } })).refused).toMatch(/^The depth typed for shape 16 must be/);
+  });
+});
+
+describe("an agent tying a thread to the part's holes", () => {
+  it("ties a thread step on a part's hole, which keeps its own settings and is told as tied", async () => {
+    const host = app();
+    const added = await run(host, "step_add", { type: "thread", shapeIds: [16], task: { diameter: 4, pitch: 0.7 } });
+    expect(added.refused).toBeUndefined();
+    expect(added.became).toBe("tied to the model");
+    expect(added.step.task).toMatchObject({ type: "thread", diameter: 4, pitch: 0.7, fromModel: {} });
+    const steps = (await run(host, "project_get", {})).steps as { task: Record<string, unknown> }[];
+    expect(steps[0].task.fromModel).toEqual({});
+  });
+
+  it("types a depth and a start for a hole of a tied thread, and takes them away again", async () => {
+    const made = newStep("thread", [16], [], initial.project.setup);
+    const host = app([{ ...made, id: "t", task: { ...made.task, fromModel: {} } as Step["task"] }]);
+    const depth = await run(host, "step_update", { id: "t", task: { fromModel: { depths: { "16": 6 }, starts: { "16": 2 } } } });
+    expect(depth.step.task.fromModel).toMatchObject({ depths: { "16": 6 }, starts: { "16": 2 } });
+    expect((await run(host, "step_update", { id: "t", task: { fromModel: { depths: { "16": null } } } })).step.task.fromModel.depths).toBeUndefined();
+    expect((await run(host, "step_update", { id: "t", task: { fromModel: { depths: { "16": 99 } } } })).refused).toMatch(/^The depth typed for shape 16 must be/);
+  });
+
+  it("refuses what a thread does not take of the part", async () => {
+    const made = newStep("thread", [16], [], initial.project.setup);
+    const host = app([{ ...made, id: "t", task: { ...made.task, fromModel: {} } as Step["task"] }]);
+    expect((await run(host, "step_update", { id: "t", task: { fromModel: { widths: { "16": 2 } } } })).refused).toBeTruthy();
+    expect((await run(host, "step_update", { id: "t", task: { fromModel: { margin: 3 } } })).refused).toBe("task.fromModel.margin is for a pocket on a part's outline.");
   });
 });

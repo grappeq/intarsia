@@ -562,6 +562,31 @@ export const HELP = {
     text: "Where the holes begin, below the surface: the drill comes down fast to here, and the depth is still measured from the surface. For holes in the floor of a pocket. The material above must be gone over each hole. 0 starts at the surface.",
     picture: START,
   },
+  threadStart: {
+    title: "Start depth",
+    text: "Where the holes begin, below the surface: the tool comes down fast to here. For holes in the floor of a pocket. The material above must be gone over each hole. 0 starts at the surface.",
+    picture: START,
+  },
+  threadHole: {
+    title: "Drilled hole",
+    text: "How wide the hole was drilled. Left alone it is the thread's usual drill. A narrower hole leaves more to cut, a wider one a shallower thread.",
+  },
+  threadHolesThere: {
+    title: "The holes are already there",
+    text: "For holes made outside the app: the stock is not asked for them, and the file's notes say to make sure each is there. Off: the holes are looked for in the stock, and a step before must have drilled them.",
+  },
+  threadLooser: {
+    title: "Looser by",
+    text: "Added to the thread's width to tune the fit: the last pass goes out by half of it. Cut one thread, try a screw in it, and set what it wants.",
+  },
+  threadSpring: {
+    title: "Last pass twice",
+    text: "The last pass is run again at the same width, to cut what a cutter that bent away from the wall left. It costs seconds.",
+  },
+  threadPasses: {
+    title: "Passes",
+    text: "How many passes go round the hole, each taking the same area of the groove, so the first is the deepest. Empty takes the number of the tool's row.",
+  },
   drillPause: {
     title: "Wait between pecks",
     text: "After each lift out of the hole the tool waits this long before it goes back down, in whole seconds, with the spindle running. Chips fall off a small drill meanwhile, and lubricant runs back into the hole. 0 for no wait.",

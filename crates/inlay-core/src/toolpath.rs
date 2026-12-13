@@ -210,6 +210,27 @@ impl PathBuilder {
         }
     }
 
+    /// Cuts along an arc round `center` to `to`, the height changing evenly
+    /// along it: an arc known exactly, said as it is, which [`fit_arcs`]
+    /// and [`thin`] pass through untouched. Nothing is said from where the
+    /// tool is not known, nor for an arc that ends where it starts, which
+    /// the file's reader would take for a whole circle.
+    pub fn arc_to(&mut self, to: P3, center: [f64; 2], clockwise: bool, feed: f64) {
+        let Some(from) = self.position else {
+            return;
+        };
+        if (from[0] - to[0]).hypot(from[1] - to[1]) < 1e-9 {
+            return;
+        }
+        self.moves.push(Move::Arc {
+            to,
+            center,
+            clockwise,
+            feed,
+        });
+        self.position = Some(to);
+    }
+
     /// Moves straight up or down at full speed to `z`, where the tool
     /// stands: out of a hole it has drilled, or back down into it.
     pub fn rapid_z(&mut self, z: f64) {

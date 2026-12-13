@@ -7321,3 +7321,96 @@ span.layer-count {
 td.nowrap {
   white-space: nowrap;
 }
+
+/* A thread step: what the thread comes to, the passes of the thread mill in a table, and what was done about the cutter's size. */
+.thread-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.thread-facts .fact {
+  /* Not the tool sheet's .fact, a row of two columns: a box, number over label. */
+  display: block;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 7px;
+  min-width: 0;
+}
+.thread-facts .fact b {
+  display: block;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.thread-facts .fact span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.pass-wrap {
+  overflow-x: auto;
+  margin-top: 4px;
+}
+.pass-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pass-table th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.pass-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.thread-sizes {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.thread-sizes div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 3px 0;
+}
+.thread-sizes dt {
+  color: var(--muted);
+}
+.thread-sizes dd {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* The thread's section: the hole and the grooves are air, the axis and the passes lines over them. */
+.th-air {
+  fill: var(--surface-2);
+  stroke: none;
+}
+.th-axis {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 8 3 2 3;
+}
+.th-pass {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+}
+.th-pass-no {
+  fill: var(--accent);
+  font-size: 10px;
+}

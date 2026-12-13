@@ -10,7 +10,7 @@ import coreValues from "../core/core-values.json";
 import { heldByPart } from "../state/arrange";
 
 /** The kinds of step that can take their heights from the model. */
-export const TIEABLE = ["pocket", "contour", "chamfer", "drill"] as const;
+export const TIEABLE = ["pocket", "contour", "chamfer", "drill", "thread"] as const;
 type Tieable = Extract<Task, { type: (typeof TIEABLE)[number] }>;
 
 /** True for a pocket, a contour, a chamfer or a drilling: the steps that can take their heights from the model. */

@@ -3,6 +3,8 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod thread_numbers;
+
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -2388,11 +2390,15 @@ pub fn build_parts_lacking(project_json: &str, step_id: Option<String>) -> Resul
 
 /// The ids of the parts `step_id`'s own build needs, or those of every step
 /// where it is not given, where it is not a step of the project, or where it
-/// is a pocket of what is left, which is built through the list.
+/// is built through the list: a pocket of what is left, and a step that
+/// stands on the stock (a thread that looks for its holes there, a pocket or
+/// a contour with a start typed or a short bit), whose file is made on the
+/// stock as the steps before it leave it, each of them built for that.
 fn wanted_for(project: &Project, step_id: Option<&str>) -> Vec<u32> {
     let step = step_id
         .and_then(|id| project.steps.iter().find(|s| s.id == id))
-        .filter(|s| !matches!(s.task, project::Task::Pocket { rest: true, .. }));
+        .filter(|s| !matches!(s.task, project::Task::Pocket { rest: true, .. }))
+        .filter(|s| !build::stands_on_the_stock(project, s));
     match step {
         Some(step) => inlay_core::parts::wanted_by(project, step),
         None => inlay_core::parts::wanted(project),
@@ -2954,6 +2960,18 @@ mod build_parts_tests {
         assert!(wanted_for(&project, Some("m-pocket")).is_empty());
         assert_eq!(wanted_for(&project, None), vec![1]);
         assert_eq!(wanted_for(&project, Some("no-such-step")), vec![1]);
+        // A thread looks for its holes in the stock the steps before it leave: the pocket down to the
+        // part is built for it, and its part is wanted. One whose holes are said to be there is built alone.
+        let mut threaded = project.clone();
+        let mut thread = threaded.steps.iter().find(|s| s.id == "m-pocket").unwrap().clone();
+        thread.id = "m-thread".into();
+        thread.task = project::Task::default_thread();
+        threaded.steps.push(thread.clone());
+        assert_eq!(wanted_for(&threaded, Some("m-thread")), vec![1]);
+        if let project::Task::Thread { holes_there, .. } = &mut threaded.steps.last_mut().unwrap().task {
+            *holes_there = true;
+        }
+        assert!(wanted_for(&threaded, Some("m-thread")).is_empty());
         // Wanted alone, a step's part is kept in place of one of another step.
         let mut store = BuildParts { most: Some((1, 100)), ..Default::default() };
         store.keep("other".into(), "other.step", model(1)).unwrap();

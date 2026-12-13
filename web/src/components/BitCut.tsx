@@ -51,6 +51,8 @@ export function BitCut({ tool }: { tool: Tool }) {
     setChange(next);
   };
 
+  // A thread mill runs the row's speed and feeds only: its stepdown and stepover are not read (the pitch and the passes take their place).
+  const fields = tool.kind === "thread_mill" ? CUT_FIELDS.filter((f) => f.key === "rpm" || f.key === "feed" || f.key === "plunge") : CUT_FIELDS;
   const rows = materials.map((material) => ({ material, row: cutRow(tool, material, profile) }));
   const first = rows.find((r) => r.row !== undefined)?.row;
   /** A number of the rows as they are: one value, or one for each material when they differ. */
@@ -80,7 +82,7 @@ export function BitCut({ tool }: { tool: Tool }) {
           {rows.length > 1 && <span className="bit-part">{material === step.material && material !== stepMaterial(step, project) ? "Plug" : "Pocket"}</span>}
           {row ? (
             <span className="bit-numbers">
-              {CUT_FIELDS.map((f, n) => (
+              {fields.map((f, n) => (
                 <span key={f.key} className={change?.[f.key] !== undefined ? "changed" : undefined} title={`${f.label}, ${f.unit}`}>
                   {n > 0 && <span className="sep"> · </span>}
                   {fmt(change?.[f.key] ?? row[f.key])} {f.short}
@@ -99,7 +101,7 @@ export function BitCut({ tool }: { tool: Tool }) {
       ))}
       {open && (
         <div className="bit-fields">
-          {CUT_FIELDS.map((f) => (
+          {fields.map((f) => (
             <ChangeField
               key={f.key}
               label={f.label}
