@@ -42,6 +42,14 @@ Each session gets its own worktree. Its brief says:
 - **Not to push to main.** It commits on its own branch and reports the branch and what
   it left undone or unverified. Its push would be refused anyway, and merging here is
   what lets the suites run on the merged tree.
+- **Which builders it uses**, by CLAUDE.md's rule: `builder-core` (opus) for geometry,
+  toolpaths, simulation and G-code in `crates/inlay-core`, `builder` (sonnet) for the
+  rest; one fresh builder per slice, none carried on to the next; at most two opus
+  builders at once.
+
+Count the opus builders across all the sessions of the batch, not in each: sessions that
+each start two will together reach the usage limit, and a limit stops every session at
+once. When the limit is near, merge what is finished before starting more.
 
 ### Version numbers
 

@@ -1,18 +1,105 @@
 # Working on Intarsia
 
+Intarsia makes CNC toolpaths in the browser. The owner cuts real material with the files
+it writes: a wrong cut is the costly kind of bug.
+
+## Where things live
+
+| Folder | What it is |
+|---|---|
+| `crates/inlay-core` | Geometry, toolpaths, simulation, G-code. The core |
+| `crates/inlay-wasm` | The core as the page calls it |
+| `crates/inlay-server` | The server that serves the page and keeps a tool list |
+| `web/` | The page (React, vite). `src/state` holds the model and store, `src/components` the screen, `src/agent` the commands an agent drives the page with |
+| `mcp/` | The MCP server that passes an agent's calls to the page |
+| `vendor/` | Other crates, changed, used through `[patch.crates-io]` |
+| `tools/step-trial` | Makes the test STEP parts |
+| `docs/` | `roadmap.md` (what is open), `guide.md`, `formats.md`, `design/` (the plans) |
+
+Some files are too long to read whole. Search them, then read the part needed:
+`crates/inlay-core/src/build.rs` (over 30,000 lines), `project.rs`, `timeline.rs`,
+`web/src/app.css`, `web/src/agent/commands.ts`, `docs/design/plan.md`,
+`docs/design/3d-plan.md`.
+
+## Commands
+
+| What | Where | Command | Takes about |
+|---|---|---|---|
+| Core tests | root | `cargo test --workspace` | one to several minutes |
+| Page tests | `web/` | `npm test` | 10 s |
+| MCP tests | root | `npm test` | 4 s |
+| Types and build of the page | `web/` | `npm run build` | |
+| The core for the page | `web/` | `npm run wasm` | half a minute to a minute |
+
+- A fresh worktree has no `web/node_modules` and no `web/src/wasm`: run `npm ci` and
+  `npm run wasm` in `web/` before the page's tests or the page itself.
+- After any change in `crates/`, run `npm run wasm` again before the page's tests or a
+  look in the browser. The page otherwise runs the old core.
+- To look at the page, use the `try-the-page` skill.
+
+## Habits that save time here
+
+- Change files with the Edit and Write tools. A script fed to bash or python through a
+  quoted heredoc fails here on its quotes. For a change in many places, write the script
+  to the scratchpad with Write, then run it.
+- No `sleep` to wait for a build or a test: run the command in the background and wait
+  for its notice.
+- Run one `cargo` at a time in a tree: a second waits on the build folder's lock.
+- Scratch files, probes and throwaway tests go in the scratchpad, never in the tree.
+  `git status` shows only the change itself when the work is handed over.
+
+## Rules of the owner
+
+- What a user or an agent reads says **material**, not wood, where any stock is meant.
+- No wall of text on the screen: lists and summaries hold short facts, and longer notes
+  go to the detail of the thing they belong to.
+- For anything that changes the screen, a mockup first, published as an Artifact, and
+  the owner's word before building.
+- The owner's own STEP files are for testing only. Neither they, nor anything made from
+  them, nor their names or paths go into a committed file. The STEP reader (`occt-wasm`)
+  is fetched by `npm`, not committed.
+- A commit message is plain sentences that say what is now true, with no attribution
+  lines. Do not push to main unless the owner asked for it.
+
+## Agents and their models
+
+Definitions are in `.claude/agents/`: `builder-core`, `builder`, `tester`, `reviewer`.
+Name the agent type and the brief holds only what is this task's: for a builder the
+slice, what done looks like, the commit to start from and the files it may touch; for a
+tester or a reviewer the goal and the diff. This part is for the session that starts
+agents.
+
+- **Geometry, toolpaths, simulation and G-code in `crates/inlay-core`**: `builder-core`
+  (opus). A fault there makes a wrong cut.
+- **The page's layout and wording, docs, agent command plumbing, renames**: `builder`
+  (sonnet).
+- **Tester and reviewer**: sonnet.
+- **Searching and fetching** (Explore, web fetch): always name `sonnet` or `haiku`. With
+  no model named they run on the session's model.
+- **One slice, one fresh builder**, briefed from the plan and the commit to start from.
+  Do not carry a builder on to the next slice, and do not resume one whose context has
+  passed about 300,000 tokens: start a fresh one with what it needs to know.
+- **At most two opus builders at once**, counted across every session at work on the
+  repo, so that a usage limit does not stop everything.
+- A builder cannot ask a question while it runs: it stops and reports the open choice,
+  and the session answers by starting it again or a fresh one.
+- An agent in a worktree of its own starts from main, not from the session's commit:
+  give it the commit's hash and have it check `git log -1` before it starts.
+
 ## Every change
 
 1. **Tests.** Cover what was built or mended with tests, in the suite of the part changed:
    - `web/`: `npm test` (vitest, no DOM: keep what is to be tested free of the window)
    - `crates/`: `cargo test`
    - `mcp/`: `npm test` at the root
-2. **Independent testing and review.** When the work is done and its tests pass, start two
-   agents on a cheaper model than the session's (`sonnet`, say), at the same time:
-   - **A tester**, who runs the suites, tries the change as a user would, and looks for the
+2. **Independent testing and review.** When the work is done and its tests pass, start a
+   `tester` and a `reviewer` at the same time:
+   - **The tester** runs the suites, tries the change as a user would, and looks for the
      cases that break it.
-   - **A reviewer**, who reads the diff for bugs, for what it breaks elsewhere, and for
+   - **The reviewer** reads the diff for bugs, for what it breaks elsewhere, and for
      what is not tested.
 
-   Give each the goal and the diff, not your own conclusions about it.
+   Give each the goal and the diff, not your own conclusions about it. For a change of
+   wording, styles or documentation only, one reviewer is enough.
 3. **Mend what they find**, with a test for each bug, and tell the user what was found and
    what was left as it is, and why.
