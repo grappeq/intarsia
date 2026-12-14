@@ -30659,6 +30659,138 @@ pub(crate) mod tests {
             assert_eq!(said.into_inner().unwrap(), [""; 0]);
         }
 
+        /// As [`checked`] for a part with upright walls that do not lie
+        /// along the grid, where a cell with the wall in it has the part's
+        /// top and the floor's stock: no problem, nothing cut into the
+        /// part, no more left over it than a level where the tool reaches,
+        /// and the tool's centre on the stock.
+        fn checked_round(what: &str, p: &Project, at: &Parts, part: &[Triangle]) -> Preview {
+            let alone = preview_given(p, "p", Part::Pocket, at).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert_eq!(alone.problems, [], "{what}");
+            let found = held(&alone.map, &map_of(p, part), 3.0, 0.0);
+            assert!(found.cells > 500, "{what}");
+            assert!(found.cut < 0.05, "{what}: cut {} into the part", found.cut);
+            assert!(found.most < 2.15, "{what}: {} left above what the tool reaches", found.most);
+            let (w, h) = p.design.as_ref().unwrap().placed_size();
+            for (x, y) in centres_of(&alone.built.gcode) {
+                assert!(x > 3.0 - 1e-3 && x < w - 3.0 + 1e-3 && y > 3.0 - 1e-3 && y < h - 3.0 + 1e-3, "{what}: the tool at {x}, {y}");
+            }
+            alone
+        }
+
+        /// A disc 30 across and 10 high; a round plate with a counterbore;
+        /// a cone's lower part, 30 across at its foot and 20 at its top, 8
+        /// high; and a plate 40 by 30 with corners rounded by 8 and a round
+        /// hollow down to height 6. None fills the corners of its box.
+        fn round_parts() -> Vec<(&'static str, Vec<Triangle>)> {
+            use crate::geom::fixtures::circle;
+            use crate::model::fixtures::{band, cap, cap_down, counterbore};
+            let disc = circle(15.0, 15.0, 15.0, 64);
+            let mut cylinder = band(&disc, 10.0, &disc, 0.0);
+            cylinder.extend(cap(&disc, 10.0));
+            cylinder.extend(cap_down(&disc, 0.0));
+            let (foot, top) = (circle(0.0, 0.0, 15.0, 48), circle(0.0, 0.0, 10.0, 48));
+            let mut cone = band(&top, 8.0, &foot, 0.0);
+            cone.extend(cap(&top, 8.0));
+            cone.extend(cap_down(&foot, 0.0));
+            // Twelve points to a corner, 48 in all, as the hollow has.
+            let rounded: Vec<crate::geom::Point> = [[32.0, 22.0], [8.0, 22.0], [8.0, 8.0], [32.0, 8.0]]
+                .iter()
+                .enumerate()
+                .flat_map(|(corner, &[cx, cy])| {
+                    (0..12).map(move |i| {
+                        let a = (corner as f64 * 90.0 + i as f64 * 90.0 / 11.0).to_radians();
+                        [cx + 8.0 * a.cos(), cy + 8.0 * a.sin()]
+                    })
+                })
+                .collect();
+            let hollow = circle(20.0, 15.0, 9.0, 48);
+            let mut plate = band(&rounded, 10.0, &rounded, 0.0);
+            plate.extend(cap_down(&rounded, 0.0));
+            plate.extend(band(&rounded, 10.0, &hollow, 10.0));
+            plate.extend(band(&hollow, 10.0, &hollow, 6.0));
+            plate.extend(cap(&hollow, 6.0));
+            vec![("cylinder", cylinder), ("counterbore", counterbore(false)), ("cone", cone), ("rounded plate", plate)]
+        }
+
+        /// A pocket down to a round part turned by a third of a turn has
+        /// its file. A round part fills no corner of the box round it, and
+        /// was taken for one placed elsewhere whenever it was turned off
+        /// the square: if this fails, it is refused with "Place it again",
+        /// which placing it again does not mend.
+        #[test]
+        fn a_pocket_down_to_a_round_part_turned_off_the_square_has_its_file() {
+            use crate::model::fixtures::counterbore;
+            let part = counterbore(false);
+            let (mut p, at) = down_placed(&part, placing(30.0, [28.0, 24.0]), 12.0, &["t-six"], to(0.0));
+            let design = p.design.as_mut().unwrap();
+            (design.width, design.height) = (110.0, 110.0);
+            checked_round("counterbore turned 30", &p, &at, &part);
+            // Handed over for where it lay before it was moved, it is still
+            // refused, and said to lie elsewhere.
+            let mut moved = p.clone();
+            moved.design.as_mut().unwrap().models[0].at = [30.0, 24.0];
+            let said = build_given(&moved, "p", Part::Pocket, None, None, &at).unwrap_err();
+            assert_eq!(
+                said,
+                ["\"part.step\" does not match its place in the project: its lowest corner is at 28, 24, 0 mm here and at 30, 24, 0 mm in the project. Place it again."]
+            );
+            // And so is one whose size in the project is stale.
+            let mut stale = p.clone();
+            stale.design.as_mut().unwrap().models[0].size = [40.0, 38.0, 10.0];
+            let said = build_given(&stale, "p", Part::Pocket, None, None, &at).unwrap_err();
+            assert_eq!(
+                said,
+                ["\"part.step\" does not match its place in the project: it is 40 by 40 by 10 mm here and 40 by 38 by 10 mm in the project. Place it again."]
+            );
+        }
+
+        /// However a round part is turned and wherever it lies, a pocket
+        /// down to it has its file, in rows and in rings: the simulation
+        /// says no problem of it, nothing is cut into the part, and the
+        /// tool stays on the stock. The turns are not all steps of 15
+        /// degrees, and go both ways round. If this fails, a round part
+        /// turned is refused, or is cut where it does not lie.
+        #[test]
+        fn a_pocket_down_to_a_round_part_is_cut_safely_however_it_is_turned() {
+            let parts = round_parts();
+            let (rings, rows) = (Pattern::Offset, Pattern::Raster);
+            let turns = [0.0, 7.0, 22.5, 33.3, 45.0, 61.7, 90.0, 100.0, 137.5, 180.0, 200.0, 222.2, 271.0, 301.3, 359.0, -17.9, -123.4];
+            let mut cases = Vec::new();
+            for (name, part) in &parts {
+                for (i, &turn) in turns.iter().enumerate() {
+                    for (j, at) in [[28.0, 24.0], [35.411, 31.216]].into_iter().enumerate() {
+                        cases.push((*name, part, turn, at, if (i + j) % 2 == 0 { rows } else { rings }));
+                    }
+                }
+            }
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let said = std::sync::Mutex::new(Vec::new());
+            std::thread::scope(|scope| {
+                for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+                    scope.spawn(|| {
+                        while let Some(&(name, part, turn, place, pattern)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            let what = format!("{name} turned {turn} at {place:?}, {pattern:?}");
+                            let run = std::panic::catch_unwind(|| {
+                                let (mut p, at) = down_placed(part, placing(turn, place), 12.0, &["t-six"], to(0.0));
+                                let design = p.design.as_mut().unwrap();
+                                (design.width, design.height) = (110.0, 110.0);
+                                if let Task::Pocket { pattern: its, .. } = &mut p.steps[0].task {
+                                    *its = pattern;
+                                }
+                                checked_round(&what, &p, &at, part);
+                            });
+                            if let Err(why) = run {
+                                let why = why.downcast_ref::<String>().cloned().unwrap_or_else(|| what.clone());
+                                said.lock().unwrap().push(why);
+                            }
+                        }
+                    });
+                }
+            });
+            assert_eq!(said.into_inner().unwrap(), [""; 0]);
+        }
+
         /// A pocket started below the surface is clean alone, where the
         /// material above its start is taken as gone, and in the list with
         /// nothing cut above it the simulation says it runs into material.

@@ -245,10 +245,6 @@ In the order proposed:
   explodes, and the stair makes the nest. Found on 2026-12-13 and not mended; the case
   and its input are in `slopes-union-explodes.md` and `union-that-explodes.json` in the
   sessions' shared notes folder, not in the repository.
-- **A pocket down to a round part turned by anything but a multiple of 90°** is always
-  refused with "Place it again", and placing it again cannot help. Found on 2026-12-13
-  by the session that mended the false rapid alarm, which went round the check in a
-  scratch copy only; not looked into further, and not mended.
 - **A pocket held to slopes, slow in very many levels.** Past about 66 levels of a
   3.175 mm bit, or 125 of a 6 mm one, counted over all the step's tools, the file is safe
   and slow, as the bit feeds down from higher near the pocket's bound: a fillet at 0.1 mm
@@ -341,6 +337,12 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 Looked at, and left for the reason given. None is waiting to be built.
 
+- **A part's place, as the build checks it.** A part handed to a build is turned back
+  by its placing's turn, and its own box must then have the size and the place the
+  project keeps, each to 0.01 mm, so a part may lie about 0.02 mm off. A box cannot tell
+  a half turn, or a round part turned otherwise; the page keeps each part by its turn,
+  so it does not hand over the wrong one. A turn that is not a number is answered as a
+  part not brought; whether validation stops such a turn first was not checked.
 - **How deep a finishing pass goes**, by the owner's decision of 2026-11-30:
   - With a finishing allowance of at most a tenth of the tool's diameter, a light cut is
     taken deep. A pocket's walls are finished in steps as deep as the tool is wide, and a

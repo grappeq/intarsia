@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::model::{extent, Model, Triangle};
+use crate::model::{Model, Triangle};
+#[cfg(test)]
+use crate::model::extent;
 use crate::project::{FeatureKind, PlacedModel, Project, Step, Task, Up};
 
 /// How far a part handed over may lie from where the project places it
@@ -78,12 +80,13 @@ impl Parts {
     /// where it is at hand and lies where the project places it: one handed
     /// over for another placing of the part is not taken.
     ///
-    /// The part handed over has its lower corner where the project places
-    /// it, and its height and the box round it as the project has them
-    /// ([`PlacedModel::bounds`]): so one stood on another side, or turned
-    /// another way, is not taken though it lies at the same corner. Turned
-    /// off the square, a part is only within its box, which it need not
-    /// fill.
+    /// The part handed over is turned back by the placing's turn, and the
+    /// box round it then is the part's own box as it stands: it has the
+    /// size the project keeps ([`PlacedModel::size`]), and lies where the
+    /// placing puts it. So one stood on another side, or turned another
+    /// way, or lying elsewhere, is not taken, whatever its outline: a round
+    /// part, which fills the corners of no box, is known as a square one
+    /// is.
     pub(crate) fn of(&self, placed: &PlacedModel) -> Option<&Model> {
         let model = self.get(placed.id)?;
         unlike(model, placed).is_none().then_some(model)
@@ -101,37 +104,66 @@ impl Parts {
 /// is read otherwise than when it was placed. Placing the part again writes
 /// its size anew; bringing the file again changes nothing.
 fn unlike(model: &Model, placed: &PlacedModel) -> Option<String> {
-    let Some((low, high)) = extent(model.triangles()) else {
+    let Some((here, at)) = as_it_lies(model, placed.turn) else {
         return Some(not_at_hand(placed));
     };
     let near = |a: f64, b: f64| (a - b).abs() <= PLACED_WITHIN;
-    let within = |a: f64, b: f64| a <= b + PLACED_WITHIN;
-    let [x0, y0, x1, y1] = placed.bounds();
-    let square = (placed.turn / 90.0 - (placed.turn / 90.0).round()).abs() < 1e-9;
-    let here = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
-    let there = [x1 - x0, y1 - y0, placed.size[2]];
-    let sides = if square {
-        near(here[0], there[0]) && near(here[1], there[1])
-    } else {
-        within(here[0], there[0]) && within(here[1], there[1])
-    };
+    let there = placed.size;
     let place = |v: [f64; 3]| v.iter().map(|&n| mm(n)).collect::<Vec<_>>();
-    if !(sides && near(here[2], there[2])) {
+    if !(near(here[0], there[0]) && near(here[1], there[1]) && near(here[2], there[2])) {
         let (a, b) = (place(here), place(there));
         return Some(format!(
             "\"{}\" does not match its place in the project: it is {} by {} by {} mm here and {} by {} by {} mm in the project. Place it again.",
             placed.name, a[0], a[1], a[2], b[0], b[1], b[2]
         ));
     }
-    let lies = near(low[0], placed.at[0]) && near(low[1], placed.at[1]) && near(low[2], placed.lift);
+    let lies = near(at[0], placed.at[0]) && near(at[1], placed.at[1]) && near(at[2], placed.lift);
     if !lies {
-        let (a, b) = (place(low), place([placed.at[0], placed.at[1], placed.lift]));
+        let (a, b) = (place(at), place([placed.at[0], placed.at[1], placed.lift]));
         return Some(format!(
             "\"{}\" does not match its place in the project: its lowest corner is at {}, {}, {} mm here and at {}, {}, {} mm in the project. Place it again.",
             placed.name, a[0], a[1], a[2], b[0], b[1], b[2]
         ));
     }
     None
+}
+
+/// What a placing of `model`, a part set in the stock, turned by `turn`
+/// degrees, would say of it: its size ([`PlacedModel::size`]), and where it
+/// lies and how high it is lifted ([`PlacedModel::at`] and `lift`). None of
+/// a part with no triangles, or with a corner that is not a number.
+///
+/// The part is turned back about the stock's corner, where the box round it
+/// is its own box as it stands; that box turned again has the box round it
+/// whose lower left corner a placing names: [`PlacedModel::place`] undone.
+/// The box round the part as it lies says neither its size nor its place
+/// once it is turned off the square, as a part reaches the sides of that
+/// box only where it fills the corners of its own: a round part never does.
+fn as_it_lies(model: &Model, turn: f64) -> Option<([f64; 3], [f64; 3])> {
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let back = |p: [f64; 3]| [p[0] * cos + p[1] * sin, p[1] * cos - p[0] * sin, p[2]];
+    let (low, high) = extent_of(model.triangles().iter().flatten().map(|&p| back(p)))?;
+    let size = [high[0] - low[0], high[1] - low[1], high[2] - low[2]];
+    // The least of the corners of its own box, turned about the first.
+    let turned = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos];
+    let corners = [turned(0.0, 0.0), turned(size[0], 0.0), turned(size[0], size[1]), turned(0.0, size[1])];
+    let corner = corners.iter().fold([f64::INFINITY; 2], |least, c| [least[0].min(c[0]), least[1].min(c[1])]);
+    let [x, y] = turned(low[0], low[1]);
+    Some((size, [x + corner[0], y + corner[1], low[2]]))
+}
+
+/// The box round `points`: its least and greatest corner. None of no
+/// point, or where one is not a number, as [`crate::model::extent`] has it.
+fn extent_of(mut points: impl Iterator<Item = [f64; 3]>) -> Option<([f64; 3], [f64; 3])> {
+    let first = points.next()?;
+    std::iter::once(first).chain(points).try_fold((first, first), |(low, high), p| {
+        p.iter().all(|n| n.is_finite()).then(|| {
+            (
+                [low[0].min(p[0]), low[1].min(p[1]), low[2].min(p[2])],
+                [high[0].max(p[0]), high[1].max(p[1]), high[2].max(p[2])],
+            )
+        })
+    })
 }
 
 /// A length as a sentence says it: to a hundredth, without zeros that say
@@ -305,7 +337,8 @@ mod tests {
             assert!(parts.of(asked).is_none(), "{:?} {} taken for {:?} {}", handed.up, handed.turn, asked.up, asked.turn);
             assert!(parts.of(handed).is_some(), "{:?} {}", handed.up, handed.turn);
         }
-        // Turned off the square, it is taken within its box.
+        // Turned off the square, it is known as surely: by its own box,
+        // turned back.
         let parts = Parts::none().with(flat.id, Rc::new(placed(&triangles, &at_an_angle)));
         assert!(parts.of(&at_an_angle).is_some());
         assert!(parts.of(&flat).is_none());
@@ -333,6 +366,16 @@ mod tests {
         assert!(parts.why_not(&lower).contains("it is 40 by 30 by 10 mm here and 40 by 30 by 12.5 mm in the project"));
         let moved = PlacedModel { at: [6.0, 7.0], ..flat.clone() };
         assert!(parts.why_not(&moved).contains("its lowest corner is at 5, 7, 0 mm here and at 6, 7, 0 mm in the project. Place it again."));
+        // Of a part turned, the sizes said are those of the part as it
+        // stands before it is turned, as the project keeps them.
+        let quarter = PlacedModel { turn: 90.0, ..flat.clone() };
+        let turned = Parts::none().with(flat.id, Rc::new(placed(&triangles, &quarter)));
+        assert!(turned.of(&quarter).is_some());
+        assert!(turned.why_not(&PlacedModel { size: [30.0, 40.0, 10.0], ..quarter.clone() }).contains("it is 40 by 30 by 10 mm here and 30 by 40 by 10 mm in the project"));
+        let askew = PlacedModel { turn: 33.3, ..flat.clone() };
+        let turned = Parts::none().with(flat.id, Rc::new(placed(&triangles, &askew)));
+        assert!(turned.why_not(&PlacedModel { size: [40.0, 31.0, 10.0], ..askew.clone() }).contains("it is 40 by 30 by 10 mm here and 40 by 31 by 10 mm in the project"));
+        assert!(turned.why_not(&PlacedModel { at: [5.0, 9.0], ..askew.clone() }).contains("its lowest corner is at 5, 7, 0 mm here and at 5, 9, 0 mm in the project"));
         // Matching, nothing is said; not handed over, it is not read here.
         assert!(parts.of(&flat).is_some());
         assert_eq!(Parts::none().why_not(&stale), not_at_hand(&stale));
@@ -340,6 +383,115 @@ mod tests {
         let mut refused = parts.clone();
         refused.refuse(flat.id, "Too many.".into());
         assert_eq!(refused.why_not(&stale), "Too many.");
+    }
+
+    /// A disc of 64 sides, 40 across and 10 high; a cone's lower part, 30
+    /// across at its foot and 20 at its top; and a prism on a triangle,
+    /// which fills three corners of its box.
+    fn round_parts() -> Vec<(&'static str, Vec<Triangle>)> {
+        use crate::geom::fixtures::circle;
+        use crate::model::fixtures::{band, cap, cap_down, counterbore};
+        let disc = circle(20.0, 20.0, 20.0, 64);
+        let mut cylinder = band(&disc, 10.0, &disc, 0.0);
+        cylinder.extend(cap(&disc, 10.0));
+        cylinder.extend(cap_down(&disc, 0.0));
+        let (foot, top) = (circle(0.0, 0.0, 15.0, 48), circle(0.0, 0.0, 10.0, 48));
+        let mut cone = band(&top, 8.0, &foot, 0.0);
+        cone.extend(cap(&top, 8.0));
+        cone.extend(cap_down(&foot, 0.0));
+        let three = vec![[0.0, 0.0], [40.0, 0.0], [0.0, 30.0]];
+        let mut prism = band(&three, 10.0, &three, 0.0);
+        prism.extend(cap(&three, 10.0));
+        prism.extend(cap_down(&three, 0.0));
+        vec![("cylinder", cylinder), ("counterbore", counterbore(false)), ("cone", cone), ("prism", prism)]
+    }
+
+    fn standing(triangles: &[Triangle], turn: f64, at: [f64; 2], lift: f64) -> PlacedModel {
+        let first = sample_with_to_model().design.unwrap().models[0].clone();
+        sized(triangles, &PlacedModel { up: Up::PlusZ, turn, at, lift, ..first })
+    }
+
+    /// A part that does not fill the corners of its box is taken however it
+    /// is turned, at every third of a degree and wherever it lies, and what
+    /// its placing says of it is found again to far less than the
+    /// hundredth it may differ by. If this fails, a pocket down to a round
+    /// part turned off the square is refused, and placing it again does
+    /// not help.
+    #[test]
+    fn a_round_part_is_the_part_however_it_is_turned() {
+        let mut most: f64 = 0.0;
+        for (name, triangles) in round_parts() {
+            for step in 0..=2160 {
+                let turn = step as f64 / 3.0 - 360.0;
+                for (at, lift) in [([15.0, 15.0], 0.0), ([35.411, 31.216], 2.5), ([99_000.0, 0.0], 0.0)] {
+                    let asked = standing(&triangles, turn, at, lift);
+                    let part = placed(&triangles, &asked);
+                    let (size, lies) = as_it_lies(&part, asked.turn).unwrap();
+                    for (here, there) in size.iter().zip(asked.size).chain(lies.iter().zip([at[0], at[1], lift])) {
+                        most = most.max((here - there).abs());
+                    }
+                    let parts = Parts::none().with(asked.id, Rc::new(part));
+                    assert!(parts.of(&asked).is_some(), "{name} turned {turn} at {at:?}: {}", parts.why_not(&asked));
+                }
+            }
+        }
+        // Measured: 4.4e-11 mm, of a part 99 m from the stock's corner.
+        assert!(most < 1e-9, "{most}");
+    }
+
+    /// A round part turned off the square that lies elsewhere than its
+    /// placing says, is lifted or turned otherwise, or whose size in the
+    /// project is stale, is not taken, and is said to differ. If this
+    /// fails, a pocket clears down to a part that is not where it cuts.
+    #[test]
+    fn a_round_part_placed_otherwise_is_not_the_part() {
+        for (name, triangles) in round_parts() {
+            for turn in [0.0, 7.0, 30.0, 45.0, 90.0, 137.5, 200.0, 301.3, -22.5] {
+                let asked = standing(&triangles, turn, [15.0, 15.0], 0.0);
+                let parts = Parts::none().with(asked.id, Rc::new(placed(&triangles, &asked)));
+                assert!(parts.of(&asked).is_some(), "{name} {turn}");
+                let size = asked.size;
+                let others = [
+                    ("moved along x", PlacedModel { at: [15.05, 15.0], ..asked.clone() }, "its lowest corner is at"),
+                    ("moved along y", PlacedModel { at: [15.0, 14.95], ..asked.clone() }, "its lowest corner is at"),
+                    ("lifted", PlacedModel { lift: 0.05, ..asked.clone() }, "its lowest corner is at"),
+                    ("wider", PlacedModel { size: [size[0] + 0.05, size[1], size[2]], ..asked.clone() }, " mm in the project. Place it again."),
+                    ("less deep", PlacedModel { size: [size[0], size[1] - 0.05, size[2]], ..asked.clone() }, " mm in the project. Place it again."),
+                    ("higher", PlacedModel { size: [size[0], size[1], size[2] + 0.05], ..asked.clone() }, " mm in the project. Place it again."),
+                ];
+                for (how, other, says) in others {
+                    assert!(parts.of(&other).is_none(), "{name} turned {turn}, {how}: taken");
+                    let why = parts.why_not(&other);
+                    assert!(why.contains("does not match its place in the project") && why.contains(says), "{name} turned {turn}, {how}: {why}");
+                }
+                // Turned otherwise, a part that is not round is not taken,
+                // but by half a turn, which leaves its box as it was. A
+                // disc is: turned, it is the same disc, and its box says
+                // nothing of what is in it, as a square plate's does not
+                // of a quarter turn.
+                if name == "prism" {
+                    for by in [-90.0, -30.0, -1.0, 0.5, 2.0, 45.0, 135.0] {
+                        let other = PlacedModel { turn: turn + by, ..asked.clone() };
+                        assert!(parts.of(&other).is_none(), "{name} turned {turn}, asked {by} more: taken");
+                        assert!(parts.why_not(&other).ends_with("Place it again."));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where a part lies is said as its placing would say it, not as the
+    /// corner of the box round it, which a round part does not reach.
+    #[test]
+    fn a_round_part_moved_is_said_to_lie_where_its_placing_would_have_it() {
+        let (_, cylinder) = round_parts().swap_remove(0);
+        let asked = standing(&cylinder, 30.0, [15.0, 15.0], 0.0);
+        let parts = Parts::none().with(asked.id, Rc::new(placed(&cylinder, &asked)));
+        let moved = PlacedModel { at: [18.0, 15.0], ..asked.clone() };
+        assert_eq!(
+            parts.why_not(&moved),
+            format!("\"{}\" does not match its place in the project: its lowest corner is at 15, 15, 0 mm here and at 18, 15, 0 mm in the project. Place it again.", asked.name)
+        );
     }
 
     #[test]
