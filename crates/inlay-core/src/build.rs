@@ -19729,7 +19729,15 @@ pub(crate) mod tests {
     // version or a random id, and nothing is taken from a hash map in its
     // order. Lengths beside the G-code are hashed to a ten-thousandth, and the
     // circles drawn here are worked out without sines and cosines, so that
-    // the hashes hang as little as can be on a machine's maths library.
+    // the hashes hang as little as can be on a machine's maths library; the
+    // round holes of the fixtures of tied steps and of threads are drawn
+    // again so. What still works with them is the code's own: a thread's
+    // helix, a drill's point, a part turned off the square.
+    //
+    // The builds hold as well the steps tied to the model, the pockets down
+    // to the part, threads, a moved work origin and the steps the list makes
+    // on the stock as it stands, so that the split of this file into smaller
+    // ones is seen to change no file.
 
     /// What a build of `golden_builds` makes.
     enum Golden {
@@ -19739,7 +19747,35 @@ pub(crate) mod tests {
         File(&'static str, Part, Option<f64>),
         /// One file of several steps, as `build_combined` makes it.
         Joined(&'static [&'static str]),
+        /// The stock's file of one step with the part of the project's
+        /// first model at hand, as `build_given` makes it: the step, and the
+        /// part's triangles as its file has them.
+        Given(&'static str, Vec<crate::model::Triangle>),
+        /// The file of a step that the list makes on the stock as it stands
+        /// when it gets there, as `listed_part_given` makes it: a pocket
+        /// that clears only what is left, or a pocket or a contour that
+        /// stands on the stock; with the part of the project's first model
+        /// at hand where its triangles are given.
+        Listed(&'static str, Option<Vec<crate::model::Triangle>>),
     }
+
+    /// The part `part` at hand, as the project's first model places it.
+    fn golden_at_hand(project: &Project, part: &[crate::model::Triangle]) -> Parts {
+        let placed = &project.design.as_ref().unwrap().models[0];
+        Parts::none().with(placed.id, std::rc::Rc::new(crate::parts::placed(part, placed)))
+    }
+
+    /// Draws each of the shapes `circles` of `p`, a circle a fixture of the
+    /// tests drew with sines and cosines, again round the same centre and
+    /// as wide with `round_shape`.
+    fn golden_round(p: &mut Project, circles: &[(u32, [f64; 2], f64)]) {
+        for &(id, at, diameter) in circles {
+            region_mut(p, id).outer = round_shape(id, at, diameter).outer;
+        }
+    }
+
+    /// The round holes of `with_holes_and_edges`.
+    const HOLES_AND_EDGES: &[(u32, [f64; 2], f64)] = &[(12, [15.0, 12.0], 3.0), (14, [35.0, 12.0], 3.0), (30, [25.0, 18.0], 3.175)];
 
     /// The stock's file of a step.
     fn stock_file(step: &'static str) -> Golden {
@@ -21245,6 +21281,259 @@ pub(crate) mod tests {
         // Steps that have no file.
         all.push(("glue-up-by-hand", faced_after_glue(), stock_file("glue")));
         all.push(("no-such-step", project(), stock_file("gone")));
+
+        // Pockets tied to the model: a counterbore and the hole through its
+        // floor, three heights with two end mills, an open area run to the
+        // stock's edge, material left above the floors; a part's outline
+        // with a ring round it, with one level picked, with a level typed
+        // deeper than the part has it; and a shape the part has lost.
+        all.push((
+            "tied-pocket-counterbore-and-the-hole-through-it",
+            on_a_part(vec![tied_pocket("p", vec![12, 11], &["t-endmill"])]),
+            stock_file("p"),
+        ));
+        let mut p = on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-six", "t-endmill"])]);
+        tie_of(&mut p, "p").margin = 0.0;
+        all.push(("tied-pocket-two-end-mills-three-heights", p, stock_file("p")));
+        all.push((
+            "tied-pocket-open-area-to-the-stocks-edge",
+            on_a_part(vec![tied_pocket("p", vec![10], &["t-six"])]),
+            stock_file("p"),
+        ));
+        let mut p = on_a_part(vec![tied_pocket("p", vec![11, 12], &["t-endmill"])]);
+        tie_of(&mut p, "p").leave = 0.5;
+        all.push(("tied-pocket-left-above-the-floors", p, stock_file("p")));
+        let (mut p, outline, rebate, _, _) = rebated_pocketed();
+        tie_of(&mut p, "p").margin = 6.0;
+        p.validate().unwrap();
+        all.push(("tied-pocket-outline-with-a-ring-round-it", p.clone(), stock_file("p")));
+        tie_of(&mut p, "p").levels = [(outline, vec![rebate])].into();
+        p.validate().unwrap();
+        all.push(("tied-pocket-outline-one-level-picked", p, stock_file("p")));
+        let (mut nested, _) = three_deep();
+        let typed = nested.pocket("p", &[], &[(9.0, None, Some(4.0))]);
+        nested.p.steps = vec![typed];
+        nested.p.validate().unwrap();
+        all.push(("tied-pocket-outline-level-typed-deeper", nested.p, stock_file("p")));
+        all.push((
+            "tied-pocket-shape-lost",
+            crate::project::tests::sample_with_model_shapes(),
+            stock_file("m-lost"),
+        ));
+
+        // Contours tied to the model: the part's outline through with tabs
+        // and an area inside it to its floor, an area alone, the outline to a
+        // depth typed; and drawn and tied shapes in one.
+        all.push((
+            "tied-contour-outline-through-tabs-and-an-area",
+            on_a_part(vec![tied_contour("c", vec![13, 11], true)]),
+            stock_file("c"),
+        ));
+        all.push((
+            "tied-contour-area-to-its-floor",
+            on_a_part(vec![tied_contour("c", vec![11], false)]),
+            stock_file("c"),
+        ));
+        let mut p = on_a_part(vec![tied_contour("c", vec![13], true)]);
+        tie_of(&mut p, "c").depths = [(13, 6.0)].into();
+        all.push(("tied-contour-outline-to-a-depth-typed", p, stock_file("c")));
+        let mut p = crate::project::tests::sample_with_model_shapes();
+        p.steps.iter_mut().find(|s| s.id == "m-contour").unwrap().region_ids.push(0);
+        all.push(("tied-contour-drawn-and-tied-shapes", p, stock_file("m-contour")));
+
+        // Chamfers, drillings and a thread tied to the model, their round
+        // holes drawn again by `round_shape`.
+        let holes_and_edges = |steps: Vec<Step>| {
+            let mut p = with_holes_and_edges(steps);
+            golden_round(&mut p, HOLES_AND_EDGES);
+            p
+        };
+        all.push((
+            "tied-chamfer-modelled-bevels",
+            holes_and_edges(vec![tied_chamfer("c", vec![31, 33], "t-v90")]),
+            stock_file("c"),
+        ));
+        let mut p = with_plain_edges(vec![tied_chamfer("c", vec![42], "t-v90")]);
+        golden_round(&mut p, HOLES_AND_EDGES);
+        golden_round(&mut p, &[(40, [25.0, 18.0], 3.175), (41, [25.0, 18.0], 3.175), (46, [15.0, 12.0], 3.0)]);
+        tie_of(&mut p, "c").widths = [(42, 1.2)].into();
+        all.push(("tied-chamfer-plain-edge-width-typed", p, stock_file("c")));
+        all.push((
+            "tied-drill-through-a-counterbores-floor",
+            holes_and_edges(vec![tied_drilling("d", vec![12], "t-drill")]),
+            stock_file("d"),
+        ));
+        let mut p = holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+        tie_of(&mut p, "d").leave = 0.3;
+        all.push(("tied-drill-blind-to-its-point", p, stock_file("d")));
+        all.push((
+            "tied-drill-flat-floor-end-mill",
+            holes_and_edges(vec![tied_drilling("d", vec![30], "t-endmill")]),
+            stock_file("d"),
+        ));
+        let mut p = with_thread_holes(vec![tied_thread("t", vec![40, 41, 42], false)]);
+        golden_round(&mut p, HOLES_AND_EDGES);
+        golden_round(&mut p, &[(40, [25.0, 10.0], 3.3), (41, [35.0, 18.0], 3.3), (42, [40.0, 10.0], 3.3)]);
+        all.push(("tied-thread-flat-through-and-pointed-holes", p, stock_file("t")));
+
+        // Pockets down to the part, with the part at hand: one end mill
+        // over two hollows, two with an allowance, from a start below the
+        // surface, held to a sloped face, raster, a part turned off the
+        // square; only what is left after a wider step, in the list and by
+        // itself; and refused without its part and with a bit too short.
+        use down_to_the_part::{down, down_placed, on_faces, then_narrow, to, two_hollows};
+        use crate::model::fixtures::{counterbore, drafted_pocket, plate_with_pocket, pocket_with_fillet};
+        let given = |made: (Project, Parts), part: Vec<crate::model::Triangle>, step: &'static str| {
+            (made.0, Golden::Given(step, part))
+        };
+        let (p, golden) = given(down(&two_hollows(), 10.0, &["t-endmill"], to(0.0)), two_hollows(), "p");
+        all.push(("down-to-the-part-one-tool-two-hollows", p, golden));
+        let (p, golden) = given(
+            down(&plate_with_pocket(), 12.0, &["t-six", "t-endmill"], to(0.4)),
+            plate_with_pocket(),
+            "p",
+        );
+        all.push(("down-to-the-part-two-tools-an-allowance", p, golden));
+        let start = crate::project::ToModel { start: 3.0, ..to(0.0) };
+        let (p, golden) = given(down(&drafted_pocket(), 12.0, &["t-six", "t-endmill"], start), drafted_pocket(), "p");
+        all.push(("down-to-the-part-from-below-the-surface", p, golden));
+        let (p, _, _, _) = on_faces(&pocket_with_fillet(), 12.0, &["t-six"], to(0.0));
+        all.push(("down-to-the-part-held-to-a-face", p, Golden::Given("p", pocket_with_fillet())));
+        let (mut p, _) = down(&plate_with_pocket(), 12.0, &["t-six"], to(0.0));
+        if let Task::Pocket { pattern, .. } = &mut p.steps[0].task {
+            *pattern = raster;
+        }
+        all.push(("down-to-the-part-raster", p, Golden::Given("p", plate_with_pocket())));
+        let (mut p, _) = down_placed(&counterbore(false), placing(30.0, [28.0, 24.0]), 12.0, &["t-six"], to(0.0));
+        let design = p.design.as_mut().unwrap();
+        (design.width, design.height) = (110.0, 110.0);
+        all.push(("down-to-the-part-turned-off-the-square", p, Golden::Given("p", counterbore(false))));
+        let (p, _) = down(&drafted_pocket(), 12.0, &["t-six"], to(0.0));
+        let rest = then_narrow(&p, true, offset);
+        all.push((
+            "down-to-the-part-only-what-is-left-in-the-list",
+            rest.clone(),
+            Golden::Listed("q", Some(drafted_pocket())),
+        ));
+        all.push((
+            "down-to-the-part-only-what-is-left-by-itself",
+            rest,
+            Golden::Given("q", drafted_pocket()),
+        ));
+        let p = crate::project::tests::sample_with_to_model();
+        p.validate().unwrap();
+        all.push(("down-to-the-part-without-its-part", p, stock_file("m-to-model")));
+        let (mut p, _) = down(&two_hollows(), 10.0, &["t-endmill"], to(0.0));
+        p.tools.iter_mut().find(|t| t.id == "t-endmill").unwrap().flute_length = Some(3.0);
+        all.push(("down-to-the-part-bit-too-short", p, Golden::Given("p", two_hollows())));
+
+        // Drawn threads, their hole drawn by `round_shape`: right hand
+        // blind in one pass, right through, left hand from below the
+        // surface in passes and the last again, a small mill in many
+        // passes, and one whose first pass would cut too deep.
+        let round_hole = |mut p: Project| {
+            golden_round(&mut p, &[(10, HOLE, 3.3)]);
+            p
+        };
+        all.push((
+            "thread-right-hand-blind-one-pass",
+            round_hole(thread_project(Some(5.0), Hand::Right)),
+            stock_file("j"),
+        ));
+        all.push((
+            "thread-right-hand-right-through",
+            round_hole(thread_project(None, Hand::Right)),
+            stock_file("j"),
+        ));
+        let p = with_thread(tick(thread_project(Some(3.0), Hand::Left)), |t| {
+            if let Task::Thread { start_depth, passes, spring, .. } = t {
+                (*start_depth, *passes, *spring) = (2.0, Some(2), true);
+            }
+        });
+        all.push(("thread-left-hand-below-the-surface-in-passes", round_hole(p), stock_file("j")));
+        all.push((
+            "thread-small-mill-in-eight-passes",
+            round_hole(m8_with_a_small_mill(3.0, 8)),
+            stock_file("j"),
+        ));
+        all.push((
+            "thread-first-pass-too-deep-in-the-wall",
+            round_hole(m8_with_a_small_mill(3.0, 2)),
+            stock_file("j"),
+        ));
+
+        // A work origin moved: the stock's file and an insert board's with
+        // Z0 on the bed, a plug's from its board's middle, a backer plug cut
+        // out of a larger board, a file of several steps and a step tied to
+        // the model.
+        let [on_the_bed, middle, left_on_the_bed] = moved_origins();
+        let from = |mut p: Project, origin: WorkOrigin| {
+            p.base.origin = origin;
+            p
+        };
+        all.push(("origin-flat-pocket-top-right-on-the-bed", from(project(), on_the_bed), stock_file("j")));
+        all.push(("origin-flat-inserts-top-right-on-the-bed", from(project(), on_the_bed), second_file("j")));
+        all.push(("origin-vcarve-plug-from-the-middle", from(vcarve_project(true), middle), second_file("j")));
+        let mut p = backer();
+        set_cut_out(&mut p, true, true);
+        all.push(("origin-backer-plug-cut-out-top-right-on-the-bed", from(p, on_the_bed), second_file("j")));
+        all.push((
+            "origin-joined-left-middle-on-the-bed",
+            from(three_ops(), left_on_the_bed),
+            Golden::Joined(&["j", "c", "v"]),
+        ));
+        all.push((
+            "origin-tied-pocket-top-right-on-the-bed",
+            from(on_a_part(vec![tied_pocket("p", vec![10, 11, 12], &["t-six", "t-endmill"])]), on_the_bed),
+            stock_file("p"),
+        ));
+
+        // Short bits, made as the list gets to them on the stock: a pocket
+        // with one after the outer pocket round it and alone; a contour
+        // after a pocket all round it and beside material left on one side;
+        // and a pocket on drawn shapes set to only what is left after a
+        // wider one.
+        let (mut nested, _) = Nested::with_short_mills();
+        let outer = nested.pocket("outer", &[9.0], &[]);
+        let inner = with_tools(nested.pocket("inner", &[6.0], &[]), &["t-short"]);
+        nested.p.steps = vec![outer, inner.clone()];
+        nested.p.validate().unwrap();
+        all.push(("short-bit-pocket-after-the-outer", nested.p.clone(), Golden::Listed("inner", None)));
+        nested.p.steps = vec![inner];
+        nested.p.validate().unwrap();
+        all.push(("short-bit-pocket-alone", nested.p, Golden::Listed("inner", None)));
+        let mut p = drawn_board(&square_and_its_sides(outside));
+        let cut = drawn_contour(&p, &[0], outside, Some(12.0), false);
+        p.steps = vec![drawn_pocket(&p, "pocket", &[1], 8.0), cut.clone()];
+        p.validate().unwrap();
+        all.push(("short-bit-contour-after-a-pocket-all-round", p.clone(), Golden::Listed("c", None)));
+        p.steps[0] = drawn_pocket(&p, "pocket", &[2], 8.0);
+        p.validate().unwrap();
+        all.push(("short-bit-contour-beside-material-left", p, Golden::Listed("c", None)));
+        let mut p = with_big(pocket(pocket_task(3.0, 0.0, offset, longer, &["t-big"]), &[0, 1]));
+        let mut rest = another_step(&p, "k", "Rest", pocket_task(3.0, 0.0, offset, longer, &one));
+        if let Task::Pocket { rest, .. } = &mut rest.task {
+            *rest = true;
+        }
+        p.steps.push(rest);
+        all.push(("rest-pocket-on-drawn-shapes-after-a-wider-one", p, Golden::Listed("k", None)));
+
+        // Files of several steps that hold steps tied to the model.
+        let mut p = holes_and_edges(vec![
+            tied_pocket("top", vec![10], &["t-six"]),
+            tied_pocket("bore", vec![11], &["t-endmill"]),
+            tied_chamfer("c", vec![31], "t-v90"),
+        ]);
+        tie_of(&mut p, "top").margin = 0.0;
+        all.push(("joined-tied-pockets-and-a-tied-chamfer", p, Golden::Joined(&["top", "bore", "c"])));
+        all.push((
+            "joined-tied-pocket-and-tied-contour",
+            on_a_part(vec![
+                tied_pocket("p", vec![10, 11, 12], &["t-six", "t-endmill"]),
+                tied_contour("c", vec![13, 11], true),
+            ]),
+            Golden::Joined(&["p", "c"]),
+        ));
         all
     }
 
@@ -21315,6 +21604,13 @@ pub(crate) mod tests {
         "fixture-v4-flat-backer-plug",
         "glue-up-by-hand",
         "no-such-step",
+        "tied-pocket-shape-lost",
+        "tied-contour-drawn-and-tied-shapes",
+        "down-to-the-part-without-its-part",
+        "down-to-the-part-bit-too-short",
+        "thread-first-pass-too-deep-in-the-wall",
+        "short-bit-pocket-alone",
+        "short-bit-contour-beside-material-left",
     ];
 
     /// Builds and simulates what a build of `golden_builds` asks for.
@@ -21325,6 +21621,16 @@ pub(crate) mod tests {
                 project,
                 &steps.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
             ),
+            Golden::Given(step, part) => {
+                preview_given(project, step, Part::Pocket, &golden_at_hand(project, part))
+            }
+            Golden::Listed(step, part) => {
+                let parts = part.as_ref().map_or_else(Parts::none, |part| golden_at_hand(project, part));
+                let cache = &mut crate::timeline::Cache::default();
+                crate::timeline::listed_part_given(project, step, cache, &parts)
+                    .unwrap_or_else(|| panic!("{step} is not made by the list on the stock"))
+                    .map(preview_built)
+            }
         }
     }
 
@@ -29866,12 +30172,12 @@ pub(crate) mod tests {
         /// A project with `part` placed at 15, 15 in a stock `thickness`
         /// thick, a pocket down to the part on its outline with `tools`,
         /// and the part at hand.
-        fn down(part: &[Triangle], thickness: f64, tools: &[&str], to_model: ToModel) -> (Project, Parts) {
+        pub(super) fn down(part: &[Triangle], thickness: f64, tools: &[&str], to_model: ToModel) -> (Project, Parts) {
             down_placed(part, placing(0.0, [15.0, 15.0]), thickness, tools, to_model)
         }
 
         /// As [`down`], with the part placed as `placed` says.
-        fn down_placed(
+        pub(super) fn down_placed(
             part: &[Triangle],
             placed: crate::project::PlacedModel,
             thickness: f64,
@@ -29898,13 +30204,13 @@ pub(crate) mod tests {
             Parts::none().with(placed.id, Rc::new(crate::parts::placed(part, placed)))
         }
 
-        fn to(allowance: f64) -> ToModel {
+        pub(super) fn to(allowance: f64) -> ToModel {
             ToModel { allowance, ..ToModel::default() }
         }
 
         /// A plate 40 by 30 by 10 with two pockets 10 by 14 in its top, 10
         /// apart, their floors at height 6, drafted by 1 all round.
-        fn two_hollows() -> Vec<Triangle> {
+        pub(super) fn two_hollows() -> Vec<Triangle> {
             use crate::geom::fixtures::rect;
             use crate::model::fixtures::{band, cap, plate_below};
             let plate = rect(0.0, 0.0, 40.0, 30.0);
@@ -31002,7 +31308,7 @@ pub(crate) mod tests {
         /// `p`, its pocket named "Wide", with a second step after it on the
         /// same outline with the narrow end mill alone, set to clear only
         /// what is left or not; both cut in `pattern`.
-        fn then_narrow(p: &Project, rest: bool, pattern: Pattern) -> Project {
+        pub(super) fn then_narrow(p: &Project, rest: bool, pattern: Pattern) -> Project {
             let mut q = p.clone();
             q.steps[0].name = "Wide".into();
             let mut second = q.steps[0].clone();
@@ -31546,7 +31852,7 @@ pub(crate) mod tests {
         /// [`crate::edges::plane_faces`] makes them, and the pocket held to
         /// its sloped or curved faces in place of its outline: the project,
         /// the part at hand, the faces' ids and the outline's.
-        fn on_faces(part: &[Triangle], thickness: f64, tools: &[&str], to_model: ToModel) -> (Project, Parts, Vec<u32>, u32) {
+        pub(super) fn on_faces(part: &[Triangle], thickness: f64, tools: &[&str], to_model: ToModel) -> (Project, Parts, Vec<u32>, u32) {
             on_faces_read(part, &crate::edges::plane_faces(part), thickness, tools, to_model)
         }
 
