@@ -304,8 +304,8 @@ describe("a dragged end", () => {
 
 describe("the words on the bit's reach", () => {
   it("say the wood beside the bit against its cutting edge", () => {
-    expect(reachWords(12, 0, 12)).toEqual({ text: "12 mm of wood beside the bit, 12 mm of cutting edge: reaches", ok: true });
-    expect(reachWords(14.5, 3, 8)).toEqual({ text: "11.5 mm of wood beside the bit, 8 mm of cutting edge: too short", ok: false });
+    expect(reachWords(12, 0, 12)).toEqual({ text: "12 mm of material beside the bit, 12 mm of cutting edge: reaches", ok: true });
+    expect(reachWords(14.5, 3, 8)).toEqual({ text: "11.5 mm of material beside the bit, 8 mm of cutting edge: too short", ok: false });
   });
   it("say nothing without a cutting length or without the wood", () => {
     expect(reachWords(12, 0, null)).toBeNull();

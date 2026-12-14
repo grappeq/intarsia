@@ -219,7 +219,7 @@ const NAMING: [string, number[]][] = [
   ["Nothing is left of shape 10 once it is kept within the stock and the part's outline and off the other parts, so it is not cut.", [10]],
   ["Shape 16 ends in a point whose depth is not known: the drill's tip goes down to where the hole's full width ends, 6 mm deep, and no further.", [16]],
   ["The cut goes 18.2 mm deep, but the cutting edges are only 12 mm long.", []],
-  ['The cut goes 15 mm deep, but "Ø2×12" reaches only 12 mm there: the wood beside it stands from 0 mm.', []],
+  ['The cut goes 15 mm deep, but "Ø2×12" reaches only 12 mm there: the material beside it stands from 0 mm.', []],
 ];
 
 describe("the shapes the core's sentences name", () => {

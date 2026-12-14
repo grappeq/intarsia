@@ -110,7 +110,7 @@ const fn number(n: f64) -> f64 {
 // The usual drills are the tap drills of the common charts: for metric
 // threads about D − P, for unified ones the number, letter or fraction
 // drill for about 75% of the thread.
-const METRIC_COARSE: [Line; 14] = [
+const METRIC_COARSE: [Line; 15] = [
     metric("M1×0.25", 1.0, 0.25, 0.75),
     metric("M1.2×0.25", 1.2, 0.25, 0.95),
     metric("M1.4×0.3", 1.4, 0.3, 1.1),
@@ -122,6 +122,7 @@ const METRIC_COARSE: [Line; 14] = [
     metric("M4×0.7", 4.0, 0.7, 3.3),
     metric("M5×0.8", 5.0, 0.8, 4.2),
     metric("M6×1", 6.0, 1.0, 5.0),
+    metric("M7×1", 7.0, 1.0, 6.0),
     metric("M8×1.25", 8.0, 1.25, 6.8),
     metric("M10×1.5", 10.0, 1.5, 8.5),
     metric("M12×1.75", 12.0, 1.75, 10.2),
@@ -586,6 +587,7 @@ mod tests {
             ("M4", 3.242, 3.422),
             ("M5", 4.134, 4.334),
             ("M6", 4.917, 5.153),
+            ("M7", 5.917, 6.153),
             ("M8", 6.647, 6.912),
             ("M10", 8.376, 8.676),
             ("M12", 10.106, 10.441),
@@ -641,10 +643,18 @@ mod tests {
             "M4",
             "M5",
             "M6",
+            "M7",
         ] {
             assert!(find(Standard::MetricCoarse, name).is_some(), "{name}");
         }
         assert_eq!(find(Standard::MetricCoarse, "M1.4").unwrap().pitch, 0.3);
+        let m7 = find(Standard::MetricCoarse, "M7").unwrap();
+        assert_eq!((m7.name, m7.diameter, m7.pitch, m7.drill), ("M7×1", 7.0, 1.0, 6.0));
+        for typed in ["M7x1", "M7×1", "M7 x 1"] {
+            assert_eq!(find(Standard::MetricCoarse, typed).unwrap().name, "M7×1", "{typed}");
+        }
+        // M7 has no fine pitch in the table.
+        assert!(find(Standard::MetricFine, "M7×0.75").is_none());
         assert_eq!(
             find(Standard::MetricCoarse, "M4 x 0.7").unwrap().name,
             "M4×0.7"

@@ -1,4 +1,4 @@
-// The short warnings under a row of the depth table that need to know where the wood stands: "Wood still stands here from 3 mm" and
+// The short warnings under a row of the depth table that need to know where the wood stands: "Material still stands here from 3 mm" and
 // "Too deep for this bit: it reaches 12 mm here", each with the number that mends it, and the one that does not, "0.75 mm into the
 // part". The wood comes from the core's `stepWood`, which may be slow or missing: without it the first two are not said. Free of
 // the window and the core, so that it can be tested.
@@ -29,8 +29,8 @@ export function woodWarning(start: number, woodTop: number | null | undefined): 
   if (woodTop === null || woodTop === undefined || !Number.isFinite(woodTop)) return null;
   if (start <= woodTop + WOOD_SLACK) return null;
   // Something glued in stands above the surface: no start is above it, so there is nothing that mends it.
-  if (woodTop < -WOOD_SLACK) return { text: `Wood stands ${n(-woodTop)} mm above the surface here` };
-  return { text: `Wood still stands here from ${n(woodTop)} mm`, fix: { label: `Start at ${n(woodTop)}`, end: "start", value: toThousandths(woodTop) } };
+  if (woodTop < -WOOD_SLACK) return { text: `Material stands ${n(-woodTop)} mm above the surface here` };
+  return { text: `Material still stands here from ${n(woodTop)} mm`, fix: { label: `Start at ${n(woodTop)}`, end: "start", value: toThousandths(woodTop) } };
 }
 
 /**

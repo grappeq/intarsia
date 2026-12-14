@@ -105,6 +105,13 @@ Built and checked in tests and in the simulation only. Most of it is the owner's
   and the panel, the picture and the refusals read. After the last mends only the panel's
   reach warning was looked at again; the dashed circles of the drilled holes in the
   drawing were not.
+- **Fields in a row, in the page.** Since 2026-12-14 a row where one field has small
+  text under its box keeps the boxes on one line, by a rule in the shared style sheet;
+  seen for the thread step's Passes and Looser by at the usual width and at 375 px. Not
+  seen: rows that show only once shapes and tools are picked (tabs, per-row fields),
+  widths between 375 and 1024 px, and the holes' caption ("All 8 holes are that wide")
+  with a real part. A select beside a number box still sits 3 px off. M7×1 is in the
+  thread list; its largest bore, 6.153, was not checked against a quoted table.
 - **A ball end mill, in the page.** The side view with a ball's round nose, and the last
   mends to its rows (the ridge of a suggested row, a typed ridge setting the stepover, a
   line held to the ball's diameter) were not seen in a browser.

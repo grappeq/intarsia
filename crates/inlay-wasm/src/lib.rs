@@ -1903,7 +1903,7 @@ mod tests {
         let errors = listed(&project(pocket("out", 0, 2.0, 0.0, "long"))).unwrap_err();
         assert_eq!(
             errors,
-            ["The cut goes 8 mm deep, but \"short\" reaches only 7 mm there: the wood beside it stands from 2 mm."]
+            ["The cut goes 8 mm deep, but \"short\" reaches only 7 mm there: the material beside it stands from 2 mm."]
         );
     }
 

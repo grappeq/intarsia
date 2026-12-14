@@ -7955,7 +7955,7 @@ impl<'a> Reach<'a> {
 /// from `from`, so that it reaches only to `reach`.
 fn reaches_only(tool: &Tool, depth: f64, reach: f64, from: f64) -> String {
     format!(
-        "The cut goes {} mm deep, but \"{}\" reaches only {} mm there: the wood beside it stands from {} mm.",
+        "The cut goes {} mm deep, but \"{}\" reaches only {} mm there: the material beside it stands from {} mm.",
         num(depth),
         tool.name,
         num(reach),
@@ -8316,9 +8316,9 @@ fn run_after_over(ctx: &mut Context, over: &[(Vec<Region>, f64)]) {
         .collect();
     ctx.before.extend(match names.as_slice() {
         [] => None,
-        [one] => Some(format!("Run this after {one} is done: it takes away wood this file counts on being gone.")),
+        [one] => Some(format!("Run this after {one} is done: it takes away material this file counts on being gone.")),
         [rest @ .., last] => Some(format!(
-            "Run this after {} and {last} are done: they take away wood this file counts on being gone.",
+            "Run this after {} and {last} are done: they take away material this file counts on being gone.",
             rest.join(", ")
         )),
     });
@@ -26121,7 +26121,7 @@ pub(crate) mod tests {
         let (mut n, at) = Nested::with_short_mills();
         let two = [9.0, 6.0];
         let refused = |deep: &str, reach: &str, from: &str| {
-            vec![format!("The cut goes {deep} mm deep, but \"Ø2×4\" reaches only {reach} mm there: the wood beside it stands from {from} mm.")]
+            vec![format!("The cut goes {deep} mm deep, but \"Ø2×4\" reaches only {reach} mm there: the material beside it stands from {from} mm.")]
         };
         // By the step itself.
         let own = with_tools(n.pocket("own", &two, &[]), &["t-short"]);
@@ -26140,7 +26140,7 @@ pub(crate) mod tests {
         let inner = with_tools(n.pocket("inner", &[6.0], &[]), &["t-short"]);
         let went = n.safe(vec![outer.clone(), inner.clone()]);
         assert_eq!(went.deep(&at), [3.0, 6.0, 6.0, 0.0]);
-        assert_eq!(went.after("inner"), ["Run this after \"outer\" is done: it takes away wood this file counts on being gone."]);
+        assert_eq!(went.after("inner"), ["Run this after \"outer\" is done: it takes away material this file counts on being gone."]);
         // Its own file, run on a board where that is gone, meets nothing.
         let alone = preview_built(went.built("inner").clone());
         assert_eq!(alone.problems, []);
@@ -26194,7 +26194,7 @@ pub(crate) mod tests {
                 } else {
                     assert_eq!(
                         n.went(steps).step("p").errors,
-                        ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."]
+                        ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the material beside it stands from 0 mm."]
                     );
                 }
             }
@@ -26256,7 +26256,7 @@ pub(crate) mod tests {
                     n.safe(steps);
                 } else {
                     let said = n.went(steps).step("p").errors.clone();
-                    assert!(said.len() == 1 && said[0].ends_with("the wood beside it stands from 0 mm."), "{gap}: {said:?}");
+                    assert!(said.len() == 1 && said[0].ends_with("the material beside it stands from 0 mm."), "{gap}: {said:?}");
                 }
             }
         }
@@ -26289,7 +26289,7 @@ pub(crate) mod tests {
         let went = n.went(vec![left_out(outer.clone()), inner]);
         assert_eq!(
             went.step("p").errors,
-            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."]
+            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the material beside it stands from 0 mm."]
         );
         // With a bit long enough, its file says what it always said.
         let long = rest(n.pocket("p", &[6.0], &[]));
@@ -26311,7 +26311,7 @@ pub(crate) mod tests {
         let went = n.went(vec![with_tools(outer.clone(), &[]), inner.clone()]);
         assert_eq!(
             went.step("inner").errors,
-            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."]
+            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the material beside it stands from 0 mm."]
         );
         // A glue-up that could not be done: wood may stand that the stock
         // lacks, and the reach is measured from the surface.
@@ -26343,7 +26343,7 @@ pub(crate) mod tests {
         let step = with_tools(n.pocket("p", &[], &[]), &["t-eight", "t-short"]);
         assert_eq!(
             n.went(vec![step]).step("p").errors,
-            ["The cut goes 9 mm deep, but \"Ø2×4\" reaches only 7 mm there: the wood beside it stands from 3 mm."]
+            ["The cut goes 9 mm deep, but \"Ø2×4\" reaches only 7 mm there: the material beside it stands from 3 mm."]
         );
         // A pocket whose wide mill is short of the deepest it does not cut
         // hangs on nothing above it.
@@ -26361,13 +26361,13 @@ pub(crate) mod tests {
         let inner = |n: &Nested, start: f64| n.pocket("inner", &[6.0], &[(6.0, Some(start), None)]);
         let step = inner(&n, 3.0);
         let went = n.safe(vec![outer.clone(), step.clone()]);
-        assert_eq!(went.after("inner"), ["Run this after \"outer\" is done: it takes away wood this file counts on being gone."]);
+        assert_eq!(went.after("inner"), ["Run this after \"outer\" is done: it takes away material this file counts on being gone."]);
         // Two steps, each of which took its share of the area above it.
         let more = n.pocket("more", &[3.0], &[(3.0, None, Some(5.0))]);
         let round = n.pocket("round", &[6.0], &[(6.0, None, Some(4.0))]);
         let deeper = inner(&n, 4.0);
         let went = n.safe(vec![outer.clone(), more, round, deeper]);
-        assert_eq!(went.after("inner"), ["Run this after \"more\" and \"round\" are done: they take away wood this file counts on being gone."]);
+        assert_eq!(went.after("inner"), ["Run this after \"more\" and \"round\" are done: they take away material this file counts on being gone."]);
         // Wood over the start: made as typed, the fast move found, and no
         // step is said to have taken it.
         let wood = inner(&n, 5.0);
@@ -26489,7 +26489,7 @@ pub(crate) mod tests {
         n.safe(vec![both.clone()]);
         assert_eq!(
             n.went(vec![with_tools(both, &["t-short"])]).step("p").errors,
-            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."]
+            ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the material beside it stands from 0 mm."]
         );
     }
 
@@ -26698,7 +26698,7 @@ pub(crate) mod tests {
         // 12 mm of edges reach 17 from 5, and 11.9 do not; from the surface
         // neither does.
         let refused = |tool: &str, reach: &str, from: &str| {
-            vec![format!("The cut goes 17 mm deep, but \"{tool}\" reaches only {reach} mm there: the wood beside it stands from {from} mm.")]
+            vec![format!("The cut goes 17 mm deep, but \"{tool}\" reaches only {reach} mm there: the material beside it stands from {from} mm.")]
         };
         let own = |n: &Nested, tool: &str| with_tools(n.pocket("p", &[15.0, 3.0], &[]), &[tool]);
         let inner = |n: &Nested, tool: &str| with_tools(n.pocket("p", &[3.0], &[]), &[tool]);
@@ -26907,7 +26907,7 @@ pub(crate) mod tests {
         }
         // Without the outer, the bit does not reach.
         let went = n.went(vec![left_out(outer), at_the_floor]);
-        assert_eq!(went.step("p").errors, ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."]);
+        assert_eq!(went.step("p").errors, ["The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the material beside it stands from 0 mm."]);
     }
 
     /// Two levels typed right through, one in the other, and all three: each
@@ -27343,12 +27343,12 @@ pub(crate) mod tests {
                 assert_eq!((wood.over, wood.reach_from), (3.0, 3.0), "{margin}");
                 assert_eq!(
                     went.after("out"),
-                    ["Run this after \"Facing 1\" is done: it takes away wood this file counts on being gone."]
+                    ["Run this after \"Facing 1\" is done: it takes away material this file counts on being gone."]
                 );
             } else {
                 let said = &went.step("out").errors;
                 assert_eq!(said.len(), 1, "{margin}");
-                let sentence = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the wood beside it stands from 0 mm. It stands so high near X 7.";
+                let sentence = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the material beside it stands from 0 mm. It stands so high near X 7.";
                 assert!(said[0].starts_with(sentence) && said[0].ends_with(" Y 0 mm, and lower elsewhere."), "{margin}: {said:?}");
                 assert_eq!((wood.over, wood.reach_from), (0.0, 0.0), "{margin}");
             }
@@ -27365,7 +27365,7 @@ pub(crate) mod tests {
         let mut n = a_plate_faced_and_cut_out(7.0);
         for (flutes, said) in [
             (25.4, None),
-            (25.39, Some("The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28.39 mm there: the wood beside it stands from 3 mm.")),
+            (25.39, Some("The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28.39 mm there: the material beside it stands from 3 mm.")),
         ] {
             n.p.tools.last_mut().unwrap().flute_length = Some(flutes);
             let steps = n.p.steps.clone();
@@ -27381,7 +27381,7 @@ pub(crate) mod tests {
         if let Task::Facing { tool_id, .. } = &mut broken.task {
             *tool_id = None;
         }
-        let measured = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the wood beside it stands from 0 mm.";
+        let measured = "The cut goes 28.4 mm deep, but \"Ø6×28\" reaches only 28 mm there: the material beside it stands from 0 mm.";
         let unknown = "The cut goes 28.4 mm deep, but the cutting edges of \"Ø6×28\" are only 28 mm long.";
         for (steps, said) in [
             (vec![left_out(face.clone()), out.clone()], measured),
@@ -27521,7 +27521,7 @@ pub(crate) mod tests {
             let pocket = |ids: &[u32]| drawn_pocket(&p, "pocket", ids, 8.0);
             let (all, within, round) = (pocket(&[1]), pocket(&[2]), pocket(&[3]));
             let both = Step { id: "both".into(), ..round.clone() };
-            let refused = "The cut goes 12 mm deep, but \"t-short\" reaches only 5 mm there: the wood beside it stands from 0 mm.";
+            let refused = "The cut goes 12 mm deep, but \"t-short\" reaches only 5 mm there: the material beside it stands from 0 mm.";
             assert_eq!(said_of_the_contour(&mut p, vec![cut.clone()]), [refused]);
             assert_eq!(said_of_the_contour(&mut p, vec![all, cut.clone()]), [""; 0]);
             // The strip's own wood is in nobody's way: it goes lap by lap.
@@ -27556,7 +27556,7 @@ pub(crate) mod tests {
             said.first().cloned().unwrap_or_default()
         };
         let from = |reach: &str, from: &str| {
-            format!("The cut goes 14.4 mm deep, but \"t-short\" reaches only {reach} mm there: the wood beside it stands from {from} mm.")
+            format!("The cut goes 14.4 mm deep, but \"t-short\" reaches only {reach} mm there: the material beside it stands from {from} mm.")
         };
         assert_eq!(said(None, 1.0), "");
         assert_eq!(said(None, 4.8), "");
@@ -27589,7 +27589,7 @@ pub(crate) mod tests {
             cut.setup.as_mut().unwrap().finish_allowance = allowance;
             let said = said_of_the_contour(&mut p, vec![before[0].clone(), before[1].clone(), cut]);
             assert_eq!(said.is_empty(), reaches, "{allowance}: {said:?}");
-            assert!(reaches || said[0].contains("reaches only 5 mm there: the wood beside it stands from 0 mm."), "{said:?}");
+            assert!(reaches || said[0].contains("reaches only 5 mm there: the material beside it stands from 0 mm."), "{said:?}");
         }
     }
 
@@ -27661,14 +27661,14 @@ pub(crate) mod tests {
             let (mut p, cut) = drawn_ball(&square_and_its_sides(side), &[0], side, 12.0);
             assert!(stands_on_the_stock(&p, &cut));
             let all = drawn_pocket(&p, "pocket", &[1], 8.0);
-            let refused = "The cut goes 12 mm deep, but \"t-ball\" reaches only 5 mm there: the wood beside it stands from 0 mm.";
+            let refused = "The cut goes 12 mm deep, but \"t-ball\" reaches only 5 mm there: the material beside it stands from 0 mm.";
             assert_eq!(said_of_the_contour(&mut p, vec![cut.clone()]), [refused], "{side:?}");
             assert_eq!(said_of_the_contour(&mut p, vec![all.clone(), cut.clone()]), [""; 0], "{side:?}");
             // The file names the step it counts on.
             p.steps = vec![all, cut];
             let list = crate::timeline::timeline(&p).unwrap();
             let before = &list.files.last().unwrap().built.as_ref().unwrap().before;
-            assert!(before.iter().any(|b| b.ends_with("Run this after \"pocket\" is done: it takes away wood this file counts on being gone.")), "{before:?}");
+            assert!(before.iter().any(|b| b.ends_with("Run this after \"pocket\" is done: it takes away material this file counts on being gone.")), "{before:?}");
         }
         use crate::geom::fixtures::rect;
         for (wall, reaches) in [(51.0, true), (41.0, false)] {
@@ -27765,7 +27765,7 @@ pub(crate) mod tests {
             let (deep, flutes, name) = (num(deep), num(flutes), &bit.name);
             let [alone, fresh, listed] = said;
             assert_eq!(alone, [format!("The cut goes {deep} mm deep, but the cutting edges of \"{name}\" are only {flutes} mm long.")], "{case}");
-            let reaches = format!("The cut goes {deep} mm deep, but \"{name}\" reaches only {flutes} mm there: the wood beside it stands from 0 mm.");
+            let reaches = format!("The cut goes {deep} mm deep, but \"{name}\" reaches only {flutes} mm there: the material beside it stands from 0 mm.");
             assert_eq!(fresh, [reaches.clone()], "{case}");
             assert_eq!(listed, [reaches], "{case}");
         };
@@ -27877,14 +27877,14 @@ pub(crate) mod tests {
         });
         middle.region_ids = vec![900];
         let both = n.safe(vec![middle.clone(), contour(&[outer, inner])]);
-        assert_eq!(both.after("c"), ["Run this after \"middle\" is done: it takes away wood this file counts on being gone."]);
+        assert_eq!(both.after("c"), ["Run this after \"middle\" is done: it takes away material this file counts on being gone."]);
         let wood = n.wood(vec![middle.clone(), contour(&[outer, inner])], "c", None).unwrap();
         assert_eq!([outer, inner].map(|id| wood.shapes[&id].reach_from), [0.0, 3.0]);
         // Without the outer in the step, or without the middle gone.
         for steps in [vec![middle, contour(&[inner])], vec![contour(&[outer, inner])]] {
             let went = n.went(steps.clone());
             let said = &went.step("c").errors;
-            assert!(said[0].starts_with("The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the wood beside it stands from 0 mm."), "{said:?}");
+            assert!(said[0].starts_with("The cut goes 6 mm deep, but \"Ø2×4\" reaches only 4 mm there: the material beside it stands from 0 mm."), "{said:?}");
             assert_eq!(n.wood(steps, "c", None).unwrap().shapes[&inner].reach_from, 0.0);
         }
     }
@@ -27907,13 +27907,13 @@ pub(crate) mod tests {
             cut.from_model.as_mut().unwrap().starts = [(inner, 3.0)].into();
             assert!(stands_on_the_stock(&n.p, &cut));
             let went = n.safe(vec![outer.clone(), cut.clone()]);
-            assert_eq!(went.after("c"), ["Run this after \"outer\" is done: it takes away wood this file counts on being gone."], "{tool}");
+            assert_eq!(went.after("c"), ["Run this after \"outer\" is done: it takes away material this file counts on being gone."], "{tool}");
             // With nothing gone above it, the long one goes fast into wood,
             // as the list says, and the short one does not reach.
             let went = n.went(vec![cut]);
             let said = &went.step("c").errors;
             assert_eq!(said.is_empty(), tool == "t-endmill", "{said:?}");
-            assert!(said.is_empty() || said[0].ends_with("reaches only 4 mm there: the wood beside it stands from 0 mm."), "{said:?}");
+            assert!(said.is_empty() || said[0].ends_with("reaches only 4 mm there: the material beside it stands from 0 mm."), "{said:?}");
         }
     }
 
@@ -31052,7 +31052,7 @@ pub(crate) mod tests {
             (map, problems, feeding)
         }
 
-        const AFTER_WIDE: &str = "Run this after \"Wide\" is done: it takes away wood this file counts on being gone.";
+        const AFTER_WIDE: &str = "Run this after \"Wide\" is done: it takes away material this file counts on being gone.";
 
         /// A narrow end mill set to clear only what is left, after a wide
         /// one down to the part on the same outline, on parts with a fillet,
@@ -33070,7 +33070,7 @@ pub(crate) mod tests {
         assert_eq!(thread.errors, Vec::<String>::new());
         assert_eq!(thread.problems, Vec::<crate::sim::SimProblem>::new());
         assert!(
-            built.before.contains(&"Run this after \"Drill\" is done: it takes away wood this file counts on being gone.".to_string()),
+            built.before.contains(&"Run this after \"Drill\" is done: it takes away material this file counts on being gone.".to_string()),
             "{:?}",
             built.before
         );
@@ -33147,7 +33147,7 @@ pub(crate) mod tests {
             assert_eq!(thread.errors, Vec::<String>::new(), "helix {helix}");
             let built = part_of(thread).as_ref().unwrap();
             assert!(
-                built.before.contains(&"Run this after \"Bore\" is done: it takes away wood this file counts on being gone.".to_string()),
+                built.before.contains(&"Run this after \"Bore\" is done: it takes away material this file counts on being gone.".to_string()),
                 "{:?}",
                 built.before
             );
@@ -33354,7 +33354,7 @@ pub(crate) mod tests {
         assert_eq!(thread.errors, Vec::<String>::new());
         let built = part_of(thread).as_ref().unwrap();
         assert!(
-            built.before.contains(&"Run this after \"Drill\" is done: it takes away wood this file counts on being gone.".to_string()),
+            built.before.contains(&"Run this after \"Drill\" is done: it takes away material this file counts on being gone.".to_string()),
             "{:?}",
             built.before
         );

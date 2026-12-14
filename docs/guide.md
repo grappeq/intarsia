@@ -876,7 +876,7 @@ is for the drawing: in the 3D view, switch **3D** off first.
   cuts no wider than its diameter: a wider line typed there is held to the diameter, at the
   ball's radius deep, and the panel says so.
   Deeper than its ball it cuts as wide as it is, with its straight flutes. It is held to
-  its cutting edges as an end mill is, from the wood that stands beside the groove. No
+  its cutting edges as an end mill is, from the material that stands beside the groove. No
   other operation takes one: a step that has one chosen says why when it is built.
 - **Chamfer**: shapes the top edge along the outlines. With a V-bit the edge is bevelled
   to the width given. With a corner-rounding (fillet) bit it is rounded over to the bit's
@@ -1137,7 +1137,7 @@ or **To** field:
 - Enter, or leaving the field, takes it. The part's number is grey; a typed one has a blue frame,
   and under the row **Part's: 3 to 22.75** gives both back. Typing the part's number does too.
 - From is 0 or more, and above the stock's bottom. The cut starts there, whatever lies above:
-  wood standing above it is warned of (below).
+  material standing above it is warned of (below).
 - To is more than 0. At or past the stock's thickness, up to 2 mm past, the cut goes right
   through, with tabs. A way through typed shorter says **not through**: no tabs, and the file
   says so.
@@ -1167,44 +1167,44 @@ Levels of an outline have no number: they are lettered A, B, C by place in the o
 (highest floor first), with the outline's number before the letter where the step has more
 than one outline. The part's own top is called *Top*, and has no row while it lies at the stock's surface. An outline whose levels can be told apart has no row of its own, but its
 cleared levels have, also where all are cleared. With *Only what is left* ticked, a From with
-nothing typed shows where the wood stands, when that is known and deeper.
+nothing typed shows where the material stands, when that is known and deeper.
 
 **Warnings** under a row are one line each, some with a button that types the number that mends them:
 
-- "Wood still stands here from 3 mm", **Start at 3**: a start typed below where the wood is.
+- "Material still stands here from 3 mm", **Start at 3**: a start typed below where the material is.
   Said only for a start typed, and where the stock is worked out. Glued-in material above the
-  surface is said too ("Wood stands 1.2 mm above the surface here"), with no button.
+  surface is said too ("Material stands 1.2 mm above the surface here"), with no button.
 - "Too deep for this bit: it reaches 12 mm here", **Stop at 12**: of a pocket's or a contour's end
   mill whose cutting edges are shorter than the cut is deep (below). Of a cut right through it
   says how deep through is, with no button.
 - "0.75 mm into the part", for a To typed past the part's floor.
 
-The file is made all the same: the wood may have been cleared by hand. Where the simulation
+The file is made all the same: the material may have been cleared by hand. Where the simulation
 finds a fast move going through it, the file begins "Do not run this file".
 
-**Wood above a start, and a bit's reach.** A pocket with a start typed, or an end mill whose
+**Material above a start, and a bit's reach.** A pocket with a start typed, or an end mill whose
 cutting edges are shorter than its deepest cut, is cut on the stock as it stands when the list gets
 to it, as one with *Only what is left* is: the steps above it matter, and a change of one
-makes it again. How far such a bit reaches is measured from the wood that stands over and beside
+makes it again. How far such a bit reaches is measured from the material that stands over and beside
 each cut (within 0.5 mm of it), as it stands when the bit gets there, less what the pocket's own
 shallower levels have cleared round it, and not from the stock's surface. Where the file is
-right only because earlier steps took that wood away, its notes say "Run this after "Pocket 1" is
-done: it takes away wood this file counts on being gone." A bit that reaches too short is refused,
+right only because earlier steps took that material away, its notes say "Run this after "Pocket 1" is
+done: it takes away material this file counts on being gone." A bit that reaches too short is refused,
 with how far it does reach there. A wider shank is looked at in the same way. Where the stock is
 not known, or a glue-up above could not be done, the reach is measured from the surface, as before. A drilling
 and a pocket down to the part are always measured from the surface.
 
-**A contour's bit** is measured in the same way, from the wood on both sides of the strip it runs
+**A contour's bit** is measured in the same way, from the material on both sides of the strip it runs
 in. Facing the part first makes the part's side lower, but the waste on the other side counts too:
 where the facing stops at the part's edge, waste stands at its full height beside the bit. Give the
 facing a margin of about half the contour's bit, so that it takes that waste down as well. The
-refusal says near which X and Y the wood stands so high.
+refusal says near which X and Y the material stands so high.
 
 **One pocket inside another.** A level holds the deeper ones inside it, and the rules go for each. Cleared in one step
 with the part's numbers, the outer is cut first and the inner from the outer's floor. An outer
-that ends shallower than the part leaves wood, and the inner starts on it; one that ends at
+that ends shallower than the part leaves material, and the inner starts on it; one that ends at
 or below the inner's floor takes all of it, and the inner has nothing left to cut. An inner
-typed to start higher than the outer's floor cuts air there; deeper, wood unless it is gone. In
+typed to start higher than the outer's floor cuts air there; deeper, material unless it is gone. In
 two steps, either one first, the inner starts on what the outer leaves. Of three, one in the other,
 with the middle one left out, the innermost starts on the outermost's floor. A short bit reaches the inner's
 floor from the outer's, where the outer is cleared round it first and wide enough for the shank; otherwise the inner is refused.
@@ -1212,11 +1212,11 @@ Inner pockets in outers of different depths are not alike, and have rows apart.
 
 **The side view**, under the drawing, is for a pocket, a contour or a drilling that takes its
 depths from a part. It cuts across the middle of the first shape of the picked row, across its
-narrow side (a dashed line in the drawing says where), to scale. It shows the wood as it
+narrow side (a dashed line in the drawing says where), to scale. It shows the material as it
 stands before the step, the part's floors, what the step cuts (the picked row stronger) and the
-first bit standing at the end of the cut, with a line of words ("12 mm of wood beside the bit,
+first bit standing at the end of the cut, with a line of words ("12 mm of material beside the bit,
 12 mm of cutting edge: reaches"). The **From** and **To** lines can be dragged, in steps of
-0.25 mm, and hold on to the top of the wood and the part's start (From), and the part's floor and the
+0.25 mm, and hold on to the top of the material and the part's start (From), and the part's floor and the
 bit's reach (To); a click on a line changes nothing, and a drag types the number once, as the field does. The lines take
 the arrow keys as well (Shift for ten steps; Home and End go to the ends). A number typed stays until you give the part's
 number back: **Part's: 3 to 22.75** under the row does that, and typing the part's own number is none typed. Steps have no
@@ -1288,12 +1288,12 @@ a Slope, and the panel says so. The pocket's depth table has a row for it.
 - It clears only over the Slope and as far beside it as the width of the widest end mill of the step: a
   6 mm bit clears up to 6 mm beyond the Slope's edge. There is no margin to type.
 - Each level is cut a hair (0.012 mm) further inside that edge than the one before, so that the bit
-  never comes down fast beside wood the level above passed by a hair. Over many levels that adds up, to
+  never comes down fast beside material the level above passed by a hair. Over many levels that adds up, to
   a quarter of the bit's width at most: with a 6 mm bit the deepest levels reach 4.5 mm beside the Slope.
 - Past that quarter (some 60 levels of a 3.175 mm bit, 125 of a 6 mm one, counted over all the step's
   tools) the file is still safe but slow: the bit feeds down from higher at each level, and the time
   shown says so. It comes up only with a very fine depth per pass; a deeper pass, or a first step that
-  takes the wood above, avoids it.
+  takes the material above, avoids it.
 - It goes no deeper than the Slope's lowest point, less *Leave on the part*, and never into the part.
 - *Start at*, *No deeper than* and *Only what is left* hold for it as for the outline.
 - Several Slopes of one part are cleared as one.
@@ -1301,13 +1301,13 @@ a Slope, and the panel says so. The pocket's depth table has a row for it.
 - It leaves stairs one level high on the Slope. A ball end mill that follows is not built yet.
 
 The usual way is two steps. First a pocket on the outline or on the flat levels, with a large end
-mill, that takes the wood above. Then a pocket down to the part on the Slope with a smaller end mill
+mill, that takes the material above. Then a pocket down to the part on the Slope with a smaller end mill
 and *Only what is left* ticked, so that it cuts only what the first left beside the Slope. On the test
 fillet, a 6 mm bit held to the slope takes 0.54 min where the outline takes 1.05 min; and a 3.175 mm
 bit after a wide outline step takes 1.40 min with *Only what is left* where clearing everything takes
 4.13 min.
 
-Wood above the part further than a bit's width from the Slope is not cleared by this pocket: the first
+Material above the part further than a bit's width from the Slope is not cleared by this pocket: the first
 step does that, and the file names the steps it counts on. A dome that the STEP file gives as flat
 facets, each its own face, is read as rings of bevels and split. Nothing of this has been on the machine.
 
@@ -1557,7 +1557,7 @@ the longer sentence is behind its "?", which can be tapped:
 - "Material left: up to 5.0 mm in 3 places, 8.1 mm² in all": what no step has cut yet, with the
   area of all the places, which says how little it may be: the corners a round bit leaves
   are many and small. It is no error by itself; the places are those that hang together.
-- "Material left on slopes: up to 2.0 mm": wood that stands on a slope. No step cuts a slope
+- "Material left on slopes: up to 2.0 mm": material that stands on a slope. No step cuts a slope
   smooth yet: down to the part leaves it as stairs, and what stands above the stairs is
   counted here.
 - "The stock is as the part has it", where there is nothing to say.
@@ -1867,7 +1867,7 @@ height over the bed), each file says instead, for each of its bits, how far it m
 out of the holder:
 
 - **at least** as far as keeps the bit's cutting edges out of the holder, and the holder
-  and a wider spindle 1 mm off the wood, as the
+  and a wider spindle 1 mm off the material, as the
   simulation finds it over every move, and as lets the tip reach the file's lowest point
   with Z fully down;
 - **at most** as far as lets the machine lift the tip to the file's highest point with Z
@@ -1882,7 +1882,7 @@ is not one to run. Pick a longer bit, or a holder set higher, and make it again.
 
 A file exported for only some steps takes its numbers from the stock as the whole list
 leaves it before those steps, so the steps left out are taken to have been run. Where the
-holder stands against a wall of wood, its place is good to about one cell of the
+holder stands against a wall of material, its place is good to about one cell of the
 simulation's grid, for which the app keeps the holder one cell further off.
 
 ## What the app does not do
