@@ -5665,30 +5665,35 @@ button.export-show:focus-visible {
   margin-bottom: 0;
 }
 /* Small text under one field's box does not push its neighbour's box down: across the row the labels share a line, the boxes
-   the next and the small texts the last, whichever of the fields have them. */
-.row:has(> .field > .hint) {
+   the next and the small texts the last, whichever of the fields have them. Rows of buttons and links keep their own layout, and a field stays one column wide
+   whatever it holds. */
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto;
   row-gap: 0;
 }
-.row:has(> .field > .hint) > * {
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) > * {
   grid-row: 1 / span 3;
 }
-.row:has(> .field > .hint) > .field {
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) > .field {
   display: grid;
   grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
 }
-.row:has(> .field > .hint) > .field > :nth-child(1) {
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) > .field > * {
+  grid-column: 1;
+}
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) > .field > :nth-child(1) {
   grid-row: 1;
   align-self: end;
 }
-.row:has(> .field > .hint) > .field > :nth-child(2) {
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) > .field > :nth-child(2) {
   grid-row: 2;
   margin-top: 0;
 }
-.row:has(> .field > .hint) > .field > :nth-child(n + 3) {
+.row:not(.end, .center, .links, .tools):has(> .field > .hint) > .field > :nth-child(n + 3) {
   grid-row: 3;
 }
 

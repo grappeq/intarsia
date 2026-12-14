@@ -436,7 +436,7 @@ export function tiedCaption(holes: number[]): string {
   // Each width is said once, with how many holes have it: eight holes of one width are not a line of eight numbers.
   const counts = new Map<string, number>();
   for (const w of holes) counts.set(thousandths(w), (counts.get(thousandths(w)) ?? 0) + 1);
-  if (counts.size === 1) return `${first} All ${holes.length} holes are that wide.`;
+  if (counts.size === 1) return `${first} ${holes.length === 2 ? "Both" : `All ${holes.length}`} holes are that wide.`;
   return `${first} Widths: ${[...counts].map(([w, n]) => (n > 1 ? `${n} × Ø${w}` : `Ø${w}`)).join(", ")} mm.`;
 }
 

@@ -650,6 +650,9 @@ mod tests {
         assert_eq!(find(Standard::MetricCoarse, "M1.4").unwrap().pitch, 0.3);
         let m7 = find(Standard::MetricCoarse, "M7").unwrap();
         assert_eq!((m7.name, m7.diameter, m7.pitch, m7.drill), ("M7×1", 7.0, 1.0, 6.0));
+        for typed in ["M7x1", "M7×1", "M7 x 1"] {
+            assert_eq!(find(Standard::MetricCoarse, typed).unwrap().name, "M7×1", "{typed}");
+        }
         // M7 has no fine pitch in the table.
         assert!(find(Standard::MetricFine, "M7×0.75").is_none());
         assert_eq!(

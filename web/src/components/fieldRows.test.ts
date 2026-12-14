@@ -14,7 +14,7 @@ function rules(selector: string): string {
   return found.map((m) => m[1]).join("\n");
 }
 
-const ROW = ".row:has(> .field > .hint)";
+const ROW = ".row:not(.end, .center, .links, .tools):has(> .field > .hint)";
 
 describe("a row of fields where one has small text under its box", () => {
   it("has a line for the labels, one for the boxes and one for the small texts", () => {
@@ -37,5 +37,16 @@ describe("a row of fields where one has small text under its box", () => {
 
   it("sets a label that takes one line at the foot of the labels' line, beside one that takes two", () => {
     expect(rules(`${ROW} > .field > :nth-child(1)`)).toMatch(/align-self:\s*end/);
+  });
+
+  it("leaves rows of buttons and links as they are laid out, should one ever hold such a field", () => {
+    // Every rule of the mend is for rows other than these: none is for any row with small text under a field.
+    expect(css).not.toMatch(/\.row:has\(> \.field > \.hint\)/);
+    expect(css.match(/\.row:not\(\.end, \.center, \.links, \.tools\):has\(> \.field > \.hint\)/g)?.length).toBe(7);
+  });
+
+  it("keeps a field one column wide, whatever it holds beside its label, box and small text", () => {
+    expect(rules(`${ROW} > .field`)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(rules(`${ROW} > .field > *`)).toMatch(/grid-column:\s*1;/);
   });
 });
