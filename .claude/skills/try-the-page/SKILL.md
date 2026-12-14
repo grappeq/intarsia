@@ -23,15 +23,18 @@ In `web/`:
 `preview_start` with the name `web`, from `.claude/launch.json`. Never start it with a
 shell command.
 
-The port is 5173 and no other (`strictPort` in `web/vite.config.ts`), so one worktree's
-server at a time:
+The server wants port 5173. When another server holds it, the launcher (`autoPort` in
+`launch.json`) picks a free port and hands it to the server as `PORT`, which
+`web/vite.config.ts` reads (a whole number from 1024 to 65535; `strictPort` keeps the
+server on that port or fails). So several worktrees can each have a server:
 
-- "Port 5173 is already in use", or the server exits at startup: `preview_list` tells
-  whether the server is one this session started. If it is, use it.
-- If another session's server holds the port, the page it serves is **that worktree's
-  code, not yours**. Do not test against it, do not copy files into that worktree, and
-  do not stop a program this session did not start. Say plainly in your report that the
-  page was not opened and why; the session can ask the owner to free the port.
+- Use the address `preview_start` returns, never 5173 by assumption.
+- The server exits at startup, or the page is not the one you expect: `preview_list` tells
+  whether a server is one this session started. If it is, use it.
+- A server another session started serves **that worktree's code, not yours**, whatever
+  its port. Do not test against it, do not copy files into that worktree, and do not stop
+  a program this session did not start. If you cannot get a server of your own, say
+  plainly in your report that the page was not opened and why.
 
 ## 3. Bring in what the test needs
 
@@ -51,6 +54,10 @@ server at a time:
        new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
      );
      ```
+
+     The page then says what came in ("test-part.step: a part 80 by 60 by 12 mm"). The
+     first drop of a STEP file after the dev server starts can reload the page once,
+     while the server makes the reader ready, and the drop is lost: do it again.
 
 - **A project.** Draw one in the page, or load one of the fixtures the tests use.
 

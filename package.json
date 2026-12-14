@@ -19,6 +19,7 @@
   },
   "scripts": {
     "start": "node mcp/bin/intarsia-mcp.js",
-    "test": "node --test \"mcp/tests/*.test.js\""
+    "test": "node --test \"mcp/tests/*.test.js\" \"scripts/*.test.js\"",
+    "check": "node scripts/check.mjs"
   }
 }

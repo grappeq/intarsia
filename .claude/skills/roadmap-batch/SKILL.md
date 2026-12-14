@@ -27,9 +27,26 @@ the context.
 
 The owner chooses. Do not start sessions on a guess.
 
+### What the owner must decide first
+
+Before any session starts, read each picked item for choices the owner would mind: what
+is in and what is left out, what is cut or warned of, how two ways of doing one thing
+live together. Ask them all at once, in plain words, one line each, before building.
+A choice found after the build is paid for twice: once to build it and once to cut it
+back, as with the tapered ball tools that were built overnight and left out the next
+morning.
+
+A choice that turns up while a session builds goes to the owner the same way, and the
+session waits on that part only.
+
 ## 2. Start one session per item
 
-Each session gets its own worktree. Its brief says:
+Each session gets its own worktree, and each item its own session: a worktree named for
+one item that goes on to build others is one nobody can find later. When an item is on
+main its session is done; the next item starts fresh from main's new tip, unless it
+builds on the first and needs what that session knows.
+
+Its brief says:
 
 - **The item**, in the roadmap's words, and what done looks like.
 - **Where it lives**: the crates, the page's files, the agent commands it will likely touch.
@@ -60,6 +77,18 @@ are planned. Tell a session when the order changes. A session that turns out not
 its number says so, and the next ones move down only if they have not yet been merged.
 
 ## 3. While they run
+
+Keep one table of the batch and show it whenever the owner asks where things stand, and
+unasked when a session finishes, stops or waits:
+
+| Item | Session | Branch | State | Waits for |
+|---|---|---|---|---|
+
+State is one of: building, testing, waits for the owner, stopped by the usage limit,
+finished and not merged, on main. Take it from the session itself (its latest report, its
+branch's last commit), not from memory: "waiting on its own background work" has been
+said of a session that was done. A session that has said nothing for long is asked where
+it stands before the owner has to ask.
 
 - Pass the owner's words on a mockup to its session as they said them.
 - When a session asks something another session's work answers, answer from that work.

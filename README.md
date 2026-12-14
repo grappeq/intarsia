@@ -90,7 +90,7 @@ cd web && npm install
 cargo test --workspace          # core tests
 cd web && npm run wasm          # build the core to WebAssembly into web/src/wasm
 cd web && npm test              # tests of the web app's own logic
-cd web && npm run dev           # dev server on http://localhost:5173
+cd web && npm run dev           # dev server on http://localhost:5173 (PORT=5199 for another)
 cd web && npm run build         # type-check and build static files into web/dist
 ```
 

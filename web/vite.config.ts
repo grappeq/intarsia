@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import pkg from "./package.json";
-import { devServerUrl } from "./build/devServer";
+import { devServerPort, devServerUrl } from "./build/devServer";
 import { assetName, chunkName } from "./src/model/readerName";
 
 // The reader of STEP files and the code that loads it are given out under names of their own: see src/model/readerName.ts.
@@ -23,6 +23,6 @@ export default defineConfig(({ mode }) => {
     // The reader is asked for by its worker, so it is the worker's build that names it.
     worker: { format: "es", rolldownOptions: { output } },
     build: { rolldownOptions: { output } },
-    server: { port: 5173, strictPort: true, proxy: server ? { "/api": server } : undefined },
+    server: { port: devServerPort(loadEnv(mode, ".", ["PORT"])), strictPort: true, proxy: server ? { "/api": server } : undefined },
   };
 });

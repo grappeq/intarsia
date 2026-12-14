@@ -25,11 +25,18 @@ Some files are too long to read whole. Search them, then read the part needed:
 
 | What | Where | Command | Takes about |
 |---|---|---|---|
-| Core tests | root | `cargo test --workspace` | one to several minutes |
+| Everything quick: the guard, the page's and the MCP tests | root | `npm run check` | 15 s |
+| Everything CI runs, with one summary | root | `npm run check -- --full` | 9 minutes |
+| No scratch files in the tree | root | `npm run check -- --guard` | 1 s |
+| Core tests | root | `cargo test --workspace` | up to 8 minutes |
 | Page tests | `web/` | `npm test` | 10 s |
-| MCP tests | root | `npm test` | 4 s |
-| Types and build of the page | `web/` | `npm run build` | |
-| The core for the page | `web/` | `npm run wasm` | half a minute to a minute |
+| MCP tests and the check's own | root | `npm test` | 4 s |
+| Types and build of the page | `web/` | `npm run build` | 5 s |
+| The core for the page | `web/` | `npm run wasm` | 1 minute |
+
+- Before handing work over, `npm run check` for a change to the page or the MCP server,
+  `npm run check -- --full` for a change in `crates/`. Run the full check in the
+  background.
 
 - A fresh worktree has no `web/node_modules` and no `web/src/wasm`: run `npm ci` and
   `npm run wasm` in `web/` before the page's tests or the page itself.
