@@ -1,7 +1,5 @@
 use super::*;
 use crate::ops::chamfer::{self, EdgePlan, EdgeSpec};
-#[cfg(test)]
-pub(super) use crate::ops::chamfer::one_track_width;
 
 /// One edge of a chamfer tied to the model, as its bit goes round it.
 struct EdgeRun<'a> {
