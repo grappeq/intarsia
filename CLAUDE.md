@@ -17,9 +17,13 @@ it writes: a wrong cut is the costly kind of bug.
 | `docs/` | `roadmap.md` (what is open), `guide.md`, `formats.md`, `design/` (the plans) |
 
 Some files are too long to read whole. Search them, then read the part needed:
-`crates/inlay-core/src/build.rs` (over 30,000 lines), `project.rs`, `timeline.rs`,
+`crates/inlay-core/src/project.rs`, `timeline.rs`,
 `web/src/app.css`, `web/src/agent/commands.ts`, `docs/design/plan.md`,
 `docs/design/3d-plan.md`.
+
+The build of a step's file is in `crates/inlay-core/src/build/`, a file per concern
+(`pocket.rs`, `contour.rs`, `drill.rs`, ...), with its tests in `build/tests/` under the
+same name. The code files stay under 1,600 lines; the largest test files are near 2,400.
 
 ## Commands
 

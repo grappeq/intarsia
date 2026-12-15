@@ -164,7 +164,7 @@ export function circleOf(cutter: ThreadCutter | null | undefined): { circle: Thr
 }
 
 /**
- * What keeps a thread mill from cutting this thread, as the core refuses it (`thread` in build.rs), a sentence each, from the
+ * What keeps a thread mill from cutting this thread, as the core refuses it (`thread` in build/thread.rs), a sentence each, from the
  * numbers on the page: rows of teeth, the angle of the teeth, a flat too wide for the pitch, a tool wider than the hole, a hole as
  * wide as the thread, and a thread deeper than the tool reaches. `numbers` is the core's answer for the thread and the tool.
  * `thickness` and `throughCut` say how deep a thread right through goes.
@@ -190,7 +190,7 @@ export function threadToolProblems(task: ThreadOp, tool: Tool, thickness: number
   if (hole <= tool.diameter + 1e-9) {
     out.push(`"${tool.name}" is ${num(tool.diameter)} mm across its teeth, and the hole is ${num(hole)} mm: it does not go in.${usual > tool.diameter + 1e-9 ? ` Drill the hole ${num(usual)} mm.` : ""}`);
   } else if (hole >= task.diameter || (circleOf(cutter)?.circle.radius !== undefined && hole / 2 >= circleOf(cutter)!.circle.radius + tool.diameter / 2 - 1e-9)) {
-    // The core's rule: as wide as the thread, or past what the cutter's circle and its own width reach (`thread()` in build.rs).
+    // The core's rule: as wide as the thread, or past what the cutter's circle and its own width reach (`thread()` in build/thread.rs).
     out.push(`The hole is ${num(hole)} mm wide: nothing is left for ${name.startsWith("M") ? "an" : "a"} ${name} thread.`);
   }
   const reach = tool.shoulderLength ?? tool.fluteLength;

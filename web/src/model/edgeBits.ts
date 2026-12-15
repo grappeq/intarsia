@@ -1,6 +1,6 @@
 // Which bits of the tool list cut a part's edge, for the row of a chamfer
 // tied to the model, before a file is made: judged as the core judges them
-// when it builds the step (`chamfer_tied` in build.rs, `validate` in
+// when it builds the step (`chamfer_tied` in build/chamfer.rs, `validate` in
 // tools.rs), so that the two say the same. Free of the window and the
 // core, so that it can be tested.
 
@@ -147,7 +147,7 @@ const NAMED = / "(?:[^"]|"(?! would cut))*" would cut it from one track\./;
 /**
  * A chamfer's notes, with the V-bit named that would cut a bevel the core says is cut in layers from one track: the narrowest of the
  * bits `oneTrackAsk` gives that bevels that wide from one track by `widths`, the core's (`oneTrackWidthsOf`), as the core would name
- * it (`one_track_bit` in build.rs). The core knows only the tools the project carries, which are those its steps use, so it may name
+ * it (`one_track_bit` in build/chamfer.rs). The core knows only the tools the project carries, which are those its steps use, so it may name
  * none, or a wider one than the list has. Its own naming stays where none of these fits, as at a width it rounded in the note, and
  * while the widths are not known. The notes as they are for any other step.
  */

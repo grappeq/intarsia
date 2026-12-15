@@ -2,7 +2,7 @@
 // long and at what numbers, and the tool list with an entry added to each of them. Free of the window, so that an agent's
 // command and the page's menu both build on it.
 //
-// The rows are picked as the core picks them when it makes the files (`Context::tool` and `cut_piece_out` in build.rs): a tool
+// The rows are picked as the core picks them when it makes the files (`Context::tool` and `cut_piece_out` in build/context.rs and build/inlay_flat.rs): a tool
 // of the step runs its row for what the file cuts, on the profile the step names for it, with the numbers the step changes;
 // the end mill that cuts a plug out of its board runs its plain row as it is.
 

@@ -705,7 +705,7 @@ slivers. `features.rs` writes:
   is not refused: it stays among the cuts with `nothingToCut`, why in words, for the
   panel. The build leaves it out with a warning that names it, and refuses the step only
   when nothing else is left to cut.
-- `build.rs` groups the cuts into `Band { shapes, regions /* union within the band only */,
+- `build/context.rs` groups the cuts into `Band { shapes, regions /* union within the band only */,
   start, depth, through, side, open }`, sorted by start, then by depth, through bands
   last. wasm gets `stepCuts(project_json, step_id)`.
 
@@ -999,7 +999,7 @@ BTreeMap<u32,[f64;2]> }`.
 **3.0 G-code held as it is** (about 250 lines; beside 3.1).
 
 - After it: a test proves that files made from drawn shapes do not change in stage 3.
-- Changes: tests in `crates/inlay-core/src/build.rs`, and new
+- Changes: tests in `crates/inlay-core/src/build/tests/`, and new
   `crates/inlay-core/tests/fixtures/gcode-hashes.json`. A `golden_builds()` of about 20
   projects: pocket with offset and raster, one and two tools, a start depth, as deep as
   the stock; contour outside with tabs through, inside with a depth and a start, on an
@@ -1040,7 +1040,7 @@ beside 3.3a; after 3.0 and 3.1).
 - After it: in the core, a pocket or contour tied to the model cuts each shape from its
   top to its floor, nested shapes after the one round them, and the outline through with
   tabs; drawn steps are byte for byte as before.
-- Changes: `build.rs`: `Band` and `bands()`, `Context.bands`; `clear_after` becomes tools
+- Changes: `build/context.rs`: `Band` and `bands()`, `Context.bands`; `clear_after` becomes tools
   outer and bands inner (`clear_in_order`, and the inlay callers pass one band built from
   `ctx.start` and `ctx.depth`); `plain_pocket` and `contour` per band with the side per
   band; `Gone` per band; messages gathered; the open waste cut off at the stock's edge;
@@ -1069,7 +1069,7 @@ beside 3.3b; after 3.2a).
 - After it: in the core, a tied drilling drills each hole to its own depth from its own
   start (through, to a point, or flat with an end mill), and a tied chamfer shapes each
   edge from its own height, width and side, refusing shapes its bit does not fit.
-- Changes: `build.rs`: `Hole` with start, bottom and through and the checks per hole;
+- Changes: `build/drill.rs`: `Hole` with start, bottom and through and the checks per hole;
   `chamfer` per shape with `edge_plan` per width; the checks of angle and radius against
   the bit; `Gone` per shape.
 - Tests, `cargo test`: hashes unchanged; a hole right through in a counterbore starting at
@@ -1232,7 +1232,7 @@ beside 3.5 and 3.6).
   Generate in the panel, by the list step by step, by export, and by an agent's
   `step_build`, `timeline_build` and `gcode_export` (`state/store.tsx`,
   `components/OutputPanel.tsx`, `components/Export.tsx`, `agent/commands.ts`); the
-  core's note from `built` against `shape_cuts` (`build.rs`, `heights.rs`); the panel's
+  core's note from `built` against `shape_cuts` (`build/`, `heights.rs`); the panel's
   "was" mark; `changedSinceBuilt`; a `noteKinds` pattern.
 - `recordBuilt` keeps only the step's present shapes in `built`: ids are given again after
   a shape is deleted, and an entry left for a deleted shape would speak for a new one.
@@ -1415,7 +1415,7 @@ stage 4. Sizes are estimates of changed lines, with their tests.
 - **A piece that comes loose is said from the step's own shapes, as something to do.**
   A contour right through without tabs, the waste in a hole of a tabbed contour, a
   pocket right through all round, a plug and the waste of a loose insert each put "Hold
-  … down with tape" among `before` (`freed` in `build.rs`). It is not a check, and it
+  … down with tape" among `before` (`freed` in `build/contour.rs`). It is not a check, and it
   does not see a piece that two steps free between them, nor say where the piece is or
   how large.
 - **A project's own settings are fields of `Project`** (`base`, `machine`, `setup`), read
@@ -1523,7 +1523,7 @@ model).
   place, in the list, on its file and on its own card.
 - Changes: `sim/mod.rs` (the pieces of a map that hang together, given a bottom);
   `timeline.rs` (the pieces before and after an entry, and the check on the step that
-  freed one); `build.rs` (`preview` says it of a step alone); `noteKinds.ts` (a mark,
+  freed one); `build/output.rs` (`preview` says it of a step alone); `noteKinds.ts` (a mark,
   "Cut free"); the guide.
 - Tests, `cargo test`: a contour through without tabs frees its inside, and with tabs
   frees nothing; the waste in a hole of a tabbed contour is one piece; two cuts that
@@ -1737,7 +1737,7 @@ app's do since stage 3; "to the model" is this plan's name for it.
   open to the side. What it cannot make is what lies between flat heights: a drafted
   wall, a floor's fillet, a dome. That is what stage 5 adds, to the same step.
 - **A driver for levels is there, for levels that all tools share.** `clear_levels` in
-  `build.rs` takes a list of `Level { area, start, depth }`, loads each tool once, clears
+  `build/clearing.rs` takes a list of `Level { area, start, depth }`, loads each tool once, clears
   every level in turn with it, and keeps what is cleared level by level. Each tool takes
   its own passes inside a level, by its own stepdown, over one area. To the model the
   area changes with every pass, so the levels are each tool's own: the driver for it
@@ -1924,7 +1924,7 @@ slopes is counted apart, as now, and the words lose "cut to the part later".
 
 - After it: a build can read a placed part's triangles, in the page and natively, and
   says when they are not at hand.
-- Changes: `build.rs` (`build_on` and the previews take the parts); `timeline.rs` (the
+- Changes: `build/mod.rs` (`build_on` and the previews take the parts); `timeline.rs` (the
   parts handed through); wasm (parts kept beside the maps, which are lacking, giving
   one); `worker.ts`, `protocol.ts`, `maps.ts` or a file beside it (given before a
   preview, the list and files).
@@ -1950,7 +1950,7 @@ slopes is counted apart, as now, and the words lose "cut to the part later".
 - After it: the core makes the file of a pocket to the model: each tool its levels from
   the top down, what earlier tools left worked out level by level, flutes held to each
   tool's deepest level, progress reported.
-- Changes: `build.rs` (the driver beside `clear_levels`, the pocket's branch for
+- Changes: `build/clearing.rs` (the driver beside `clear_levels`, the pocket's branch for
   `toModel`, the notes, `Gone` for the step's own simulation, progress);
   `progress.rs` (paths counted); `heights.rs` (`built`).
 - Tests, `cargo test`: on `pocket_with_fillet`, a drafted pocket, `hill` and a part
@@ -2101,7 +2101,7 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     none; a bevel a chamfer cuts is not found twice; a group smaller than the least floor
     area is none), `features.rs` writes them as shapes of kind `surface` with the key
     `surface@x,y,z`, `heights.rs` takes them for a pocket down to the part and refuses
-    them in words anywhere else, and `build.rs` makes the clearing (`DownTo`): level by
+    them in words anywhere else, and `build/down_to_part.rs` makes the clearing (`DownTo`): level by
     level only over them and beside them, no deeper than their lowest `floor` less the
     allowance, never into the part. All surfaces of one part are one clearing; with the
     outline of the same part in the step the file is the outline's, byte for byte.
@@ -2121,7 +2121,7 @@ Slices 5.1 to 5.7 are built; what was measured and found is in
     left" 1.40 min against 4.13 min clearing everything. Builds take 81 to 194 ms
     natively.
   - No fast move through wood past the bound, at any number of levels, by two guards in
-    `build.rs`. The stair (`BOUND_STAIR`, 0.012 mm): each level of each tool is kept that
+    `build/down_to_part.rs`. The stair (`BOUND_STAIR`, 0.012 mm): each level of each tool is kept that
     much further inside the bound than the one before, a quarter of the bit's width at
     most. The strict start (`start_held`): near the bound's edge the tool starts on a
     level above only where all it stands over, to its full radius, was swept there, the
@@ -2178,18 +2178,18 @@ Read from the code on 2026-11-29. Names, not line numbers, which move.
 
 | What | Where | As it is now |
 |---|---|---|
-| A new step type | `project.rs` `Task`, `build.rs` `build_with`, `web/src/state/model.ts`, `DesignPanel.tsx`, `web/src/agent/commands.ts`, `docs/formats.md` | Drilling touched 25 files. The list is its commit, 93329ce. |
+| A new step type | `project.rs` `Task`, `build/mod.rs` `build_with`, `web/src/state/model.ts`, `DesignPanel.tsx`, `web/src/agent/commands.ts`, `docs/formats.md` | Drilling touched 25 files. The list is its commit, 93329ce. |
 | A change to the project file | `project.rs` `PROJECT_FORMAT_VERSION`, `MIGRATIONS`, `write_fixtures` | Version 4 when this was written. Open lines had raised it with a migration that changes nothing, so that an older app refuses the file and does not misread it. Models raised it to 5 the same way. |
 | A shape | `project.rs` `DesignRegion`; `web/src/state/arrange.ts` | An outline, holes, a layer. No height, nothing but 2D, until stage 3. Moving, turning and removing shapes, and the steps they empty, are worked out on these. |
 | A model's areas | `model.rs` `Model` | Built for this plan: from triangles, the areas at a height, the floors that can be seen, the outline. No face numbers or kinds yet. |
 | An operation's depth | `project.rs` `Task` | One depth and one start to a step, for all its shapes. |
 | The stock's size | `project.rs` `Design`, `placed_size` | The drawing's page. There is no stock without a drawing. |
-| Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
-| The stock an operation starts from | `build.rs` `build_with` and its `standing`; `timeline.rs` `top_in` | An operation is not given the stock, and its file is made from the step alone. One facing is given one number, the highest wood in a rectangle, and for that the steps before it are simulated ahead. |
+| Clearing | `ops/clear.rs` `centres`, `clear_centres`, `raster_centres`, `ramp_in`; `build/clearing.rs` `clear_after` | One set of regions cut to several depths, each tool from the top down. `clear_after` is tied to one depth and keeps the walls for a pass of their own. |
+| The stock an operation starts from | `build/mod.rs` `build_with` and its `standing`; `timeline.rs` `top_in` | An operation is not given the stock, and its file is made from the step alone. One facing is given one number, the highest wood in a rectangle, and for that the steps before it are simulated ahead. |
 | A tool in the simulation | `sim/mod.rs` `ToolProfile`, `lowest_over` | Flat, V, corner-rounding, and since stage 6 a ball end mill as it is: a ball (`ball`, its radius) as wide as the tool. `round` is still a cove, not a ball. The lowest point over a cell is worked out outright, with no search, and held against a brute-force sweep to 0.002 mm. A move is tried against every cell in the box round it. |
-| A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Cut with since stage 6, by a contour only (a groove: `build.rs` `groove_kind`; every other operation refuses it in `ball_refused`). Its `tipAngle` is still no taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". The tool library file stays at version 3: a ball end mill was always a kind it could hold. |
+| A ball end mill in the tool list | `tools.rs` `ToolKind::BallEnd`, `is_used_by_operations`; `model.ts` `CUTTING_KINDS` | Cut with since stage 6, by a contour only (a groove: `build/contour.rs` `groove_kind`; every other operation refuses it in `ball_refused`). Its `tipAngle` is still no taper: [formats.md](../formats.md) keeps it on every kind for the Makera apps, "which store 60 on end mills". The tool library file stays at version 3: a ball end mill was always a kind it could hold. |
 | Feeds for a ball | `feeds.rs` `Ball`, `SCALLOP_HEIGHT`; `tools.rs` `cutting_width_at`, `scallop_height`, `stepover_for_scallop` | Judged and suggested from the width the bit cuts at its depth, not its diameter; the feed per tooth raised at most twofold for the chip the curve thins; the stepover from a ridge of 0.01 mm. |
-| Adaptive rows | `build.rs`, the tool check of `Context` | A row for adaptive clearing is refused: "This app has no such toolpath". |
+| Adaptive rows | `build/context.rs`, the tool check of `Context` | A row for adaptive clearing is refused: "This app has no such toolpath". |
 | The grid | `sim/mod.rs` `HeightMap::cell_for` | About 2 million cells, none finer than 0.05 mm: 0.13 mm on a 200 by 150 mm board, 0.18 mm on 300 by 200. A height is taken at each cell's centre. |
 | A map of differences | `analysis.rs` `Fit`, `FitView.tsx` | The fit check compares two height maps and draws the gap in colours. |
 | The 3D view | `Viewer3D.tsx` | One surface from the heights, coloured by depth or by whose wood it is. |
