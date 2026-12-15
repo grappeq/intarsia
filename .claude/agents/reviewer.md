@@ -30,7 +30,14 @@ your own.
    not quarter turns, where geometry is touched?
 4. **What was left behind.** Scratch files, probes, throwaway tests, lines reformatted
    that the change did not need, comments that now say the wrong thing.
-5. **The owner's rules** in `CLAUDE.md`: material not wood, no wall of text on the
+5. **Where the new code landed**, not only whether it is right. A new kind of step or a
+   new concern added to a long file because its siblings are there belongs in a file of
+   its own, with its tests beside it (`CLAUDE.md`, "Where new code goes"). Say so even
+   when the file-size guard passes: a file can be under the limit and still the wrong
+   home. Say too when a file on the guard's list of known long files has grown, and
+   treat a number raised or a file added in `scripts/size-exceptions.json` as a fault
+   unless the brief says the owner allowed it.
+6. **The owner's rules** in `CLAUDE.md`: material not wood, no wall of text on the
    screen, nothing of the owner's STEP files.
 
 Running a test to settle a doubt is welcome; running everything is the tester's work.

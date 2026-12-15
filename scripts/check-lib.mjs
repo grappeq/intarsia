@@ -57,13 +57,15 @@ export function parseArgs(argv) {
 
 // The steps of each mode, in order. `run` names the command: cwd is relative to the repo root.
 export function stepsFor(mode) {
-  const guard = { name: "scratch-file guard", guard: true };
+  const guard = { name: "scratch-file guard", guard: "scratch" };
+  const size = { name: "file-size guard", guard: "size" };
   const mcp = { name: "MCP tests", cmd: "npm test", cwd: "." };
   const webTests = { name: "page tests", cmd: "npm test", cwd: "web", needs: ["node_modules", "wasm"] };
-  if (mode === "guard") return [guard];
-  if (mode === "quick") return [guard, mcp, webTests];
+  if (mode === "guard") return [guard, size];
+  if (mode === "quick") return [guard, size, mcp, webTests];
   return [
     guard,
+    size,
     { name: "cargo test", cmd: "cargo test --workspace", cwd: "." },
     { name: "wasm build", cmd: "npm run wasm", cwd: "web", needs: ["node_modules"] },
     webTests,
@@ -102,4 +104,143 @@ export function summary(results) {
   const bad = results.filter((r) => r.status !== "passed");
   const verdict = bad.length ? `FAILED: ${bad.map((r) => r.name).join(", ")}` : "All passed.";
   return ["", "Summary", ...lines, verdict].join("\n");
+}
+
+// ---- The file-size guard -------------------------------------------------------------
+// No source file may grow into one nobody can read. One limit, for a file's code and, apart,
+// for a file's tests. Files over it when the guard began are in size-exceptions.json with the
+// size each had then: they may grow by 5% and no more, and the guard asks for them to be
+// taken off the list once they are down to the limit.
+
+export const LINE_LIMIT = 2500;
+export const GROWTH_ALLOWED = 0.05;
+
+const MEASURED_EXT = /\.(rs|ts|tsx|js|mjs|css)$/;
+const MEASURED_ROOTS = ["crates/", "web/src/", "web/build/", "mcp/", "scripts/"];
+// Not ours, generated, fetched, or data: a folder of any of these names, or the page's wasm.
+const SKIPPED_FOLDERS = new Set(["vendor", "node_modules", "fixtures", "fixture", "testdata", "data", "pkg", "dist", "target"]);
+
+// Whether the guard measures the file at `path` (as git lists it, with forward slashes).
+export function isMeasured(path) {
+  if (!MEASURED_EXT.test(path) || !MEASURED_ROOTS.some((r) => path.startsWith(r))) return false;
+  if (path.startsWith("web/src/wasm/")) return false;
+  return !path.split("/").slice(0, -1).some((d) => SKIPPED_FOLDERS.has(d));
+}
+
+// Whether the whole file is tests: under a tests/ folder, or named *.test.* or tests.rs.
+export function isTestFile(path) {
+  const parts = path.split("/");
+  const name = parts[parts.length - 1];
+  return parts.slice(0, -1).includes("tests") || /\.test\.(ts|tsx|js|mjs)$/.test(name) || name === "tests.rs";
+}
+
+// A file's lines, whatever its line endings: a final newline does not make one more.
+export function splitLines(text) {
+  if (text === "") return [];
+  const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+// { code, tests } line counts of a file. In a Rust file the tests start at the first line
+// that is exactly `#[cfg(test)]` at column 0 and is followed, past blank lines and other
+// attributes, by a `mod` line; `#[cfg(test)]` on a function or an import does not start
+// them. Code that follows the test module is counted with the tests.
+export function measureFile(path, text) {
+  const lines = splitLines(text);
+  if (isTestFile(path)) return { code: 0, tests: lines.length };
+  if (path.endsWith(".rs")) {
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trimEnd() !== "#[cfg(test)]") continue;
+      let j = i + 1;
+      // Past blank lines, comments and further attributes, as `#[allow(...)]` between the two.
+      while (j < lines.length && (lines[j].trim() === "" || /^\s*(#\[.*\]|\/\/.*)\s*$/.test(lines[j]))) j++;
+      if (j < lines.length && /^\s*(pub(\([^)]*\))?\s+)?mod\s/.test(lines[j])) return { code: i, tests: lines.length - i };
+    }
+  }
+  return { code: lines.length, tests: 0 };
+}
+
+const WHAT_TO_DO = {
+  code: "split it by concern into files of its own",
+  tests: "move the tests to a file of their own beside the code",
+};
+
+// The list of exceptions from the text of size-exceptions.json: { exceptions }, or { error }
+// in plain words when the text is not a list of files with whole numbers for code and tests.
+export function readExceptions(text) {
+  const where = "scripts/size-exceptions.json";
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    return { error: `${where} is not valid JSON (${e.message}). It holds { "path": { "code": lines, "tests": lines } }.` };
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    return { error: `${where} must be an object of { "path": { "code": lines, "tests": lines } }.` };
+  }
+  for (const [path, entry] of Object.entries(data)) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return { error: `${where}: the entry of ${path} must be { "code": lines, "tests": lines }.` };
+    for (const [part, n] of Object.entries(entry)) {
+      if (part !== "code" && part !== "tests") return { error: `${where}: ${path} has "${part}"; only "code" and "tests" are known.` };
+      if (!Number.isInteger(n) || n <= 0) return { error: `${where}: the ${part} of ${path} must be a whole number of lines, not ${JSON.stringify(n)}.` };
+    }
+  }
+  return { exceptions: data };
+}
+
+// The most a listed size may reach: the listed size plus 5%, rounded up.
+export function allowedSize(listed) {
+  return Math.ceil(listed * (1 + GROWTH_ALLOWED));
+}
+
+// Judges the sizes. `sizes`: [{ path, code, tests }] of the files measured; `exceptions`:
+// { path: { code?, tests? } } the sizes each had when listed. Returns { failures, notes }.
+export function sizeFindings(sizes, exceptions) {
+  const failures = [];
+  const notes = [];
+  const seen = new Set();
+  for (const f of sizes) {
+    seen.add(f.path);
+    const listed = exceptions[f.path] ?? {};
+    for (const part of ["code", "tests"]) {
+      const n = f[part];
+      const was = listed[part];
+      if (was != null && n <= LINE_LIMIT) {
+        notes.push(`${f.path}: its ${part} is down to ${n} lines, at or under ${LINE_LIMIT}: take its ${part} off the list in scripts/size-exceptions.json.`);
+      } else if (n > LINE_LIMIT && was == null) {
+        failures.push(`${f.path}: ${n} lines of ${part}, over the limit of ${LINE_LIMIT}: ${WHAT_TO_DO[part]}.`);
+      } else if (n > LINE_LIMIT && n > allowedSize(was)) {
+        failures.push(`${f.path}: its ${part} was already over the limit of ${LINE_LIMIT} and has grown from ${was} to ${n} lines (at most ${allowedSize(was)} is allowed): ${WHAT_TO_DO[part]}.`);
+      } else if (n > LINE_LIMIT && n < was) {
+        // The list only goes down: a file that has shrunk must not be free to grow back.
+        notes.push(`${f.path}: its ${part} is down from ${was} to ${n} lines: lower it to ${n} in scripts/size-exceptions.json.`);
+      }
+    }
+  }
+  for (const path of Object.keys(exceptions)) {
+    if (!seen.has(path)) notes.push(`${path}: on the list in scripts/size-exceptions.json but not there any more: take it off the list.`);
+  }
+  return { failures, notes };
+}
+
+// The text for the file-size guard: the failures, then the notes, or one line when all is well.
+export function sizeReport({ failures, notes }) {
+  const lines = [];
+  if (failures.length) lines.push(`Files too long (${failures.length}):`, ...failures.map((f) => `  ${f}`));
+  if (notes.length) lines.push(`Notes (${notes.length}):`, ...notes.map((n) => `  ${n}`));
+  if (!failures.length) lines.push(`No file over ${LINE_LIMIT} lines of code or of tests, beyond those listed.`);
+  return lines.join("\n");
+}
+
+// The list of exceptions for the tree as it is: every part over the limit, with its size.
+export function makeExceptions(sizes) {
+  const out = {};
+  for (const f of [...sizes].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+    const entry = {};
+    if (f.code > LINE_LIMIT) entry.code = f.code;
+    if (f.tests > LINE_LIMIT) entry.tests = f.tests;
+    if (Object.keys(entry).length) out[f.path] = entry;
+  }
+  return out;
 }

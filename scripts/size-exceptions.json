@@ -1,0 +1,23 @@
+{
+  "crates/inlay-core/src/edges.rs": {
+    "tests": 3295
+  },
+  "crates/inlay-core/src/heights.rs": {
+    "code": 2555,
+    "tests": 2589
+  },
+  "crates/inlay-core/src/project.rs": {
+    "code": 4243,
+    "tests": 4411
+  },
+  "crates/inlay-core/src/timeline.rs": {
+    "code": 2688,
+    "tests": 4849
+  },
+  "web/src/agent/commands.ts": {
+    "code": 4370
+  },
+  "web/src/app.css": {
+    "code": 7448
+  }
+}

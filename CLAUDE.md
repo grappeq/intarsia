@@ -25,13 +25,31 @@ The build of a step's file is in `crates/inlay-core/src/build/`, a file per conc
 (`pocket.rs`, `contour.rs`, `drill.rs`, ...), with its tests in `build/tests/` under the
 same name. The code files stay under 1,600 lines; the largest test files are near 2,400.
 
+## Where new code goes
+
+- **A new kind of step, or a new concern, gets a file of its own**, with its tests in a
+  file beside it: in the core under `build/` and `build/tests/`, elsewhere next to what
+  it belongs with. Do not add it to the nearest long file because its siblings are there:
+  that is how `build.rs` came to 33,779 lines in a month, a little in each of 150 commits.
+- **No file's code, and no file's tests, pass 2,500 lines.** The file-size guard of
+  `npm run check` fails on it. The six files that were over when the guard came are
+  listed in `scripts/size-exceptions.json` with their sizes, and fail once they have
+  grown by more than a twentieth: add to one of them only what cannot live elsewhere,
+  and put the rest in a new file. The numbers in that list only go down: lower one when
+  its file has shrunk, and never raise one or add a file to make the guard pass. That
+  is the owner's to allow.
+- **A builder does not split a file as part of another slice.** If a slice would take a
+  file past the limit, or can only go into a listed file, it puts the new work in a new
+  file where it can, and otherwise stops and reports: a split is a slice of its own,
+  moved as it is, with nothing else changed in it.
+
 ## Commands
 
 | What | Where | Command | Takes about |
 |---|---|---|---|
 | Everything quick: the guard, the page's and the MCP tests | root | `npm run check` | 15 s |
 | Everything CI runs, with one summary | root | `npm run check -- --full` | 9 minutes |
-| No scratch files in the tree | root | `npm run check -- --guard` | 1 s |
+| No scratch files in the tree, no file grown too long | root | `npm run check -- --guard` | 1 s |
 | Core tests | root | `cargo test --workspace` | up to 8 minutes |
 | Page tests | `web/` | `npm test` | 10 s |
 | MCP tests and the check's own | root | `npm test` | 4 s |

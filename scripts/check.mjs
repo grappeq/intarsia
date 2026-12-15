@@ -1,26 +1,51 @@
 // One command for every check. `npm run check` (quick), `npm run check -- --full` (what CI
-// runs), `npm run check -- --guard` (only the scratch-file guard). See check-lib.mjs for the
+// runs), `npm run check -- --guard` (only the guards: scratch files and file sizes). See check-lib.mjs for the
 // parts that are tested.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitPaths, guardReport, missingFor, parseArgs, scratchFiles, staleWasmNote, stepsFor, summary } from "./check-lib.mjs";
+import { gitPaths, guardReport, isMeasured, measureFile, missingFor, parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary } from "./check-lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-function runGuard() {
-  // Tracked, plus untracked and not ignored. A tracked file that is deleted and not yet
-  // staged is still listed, so only what is on the disk counts.
+// Tracked, plus untracked and not ignored. A tracked file that is deleted and not yet
+// staged is still listed, so only what is on the disk counts. Null when git fails.
+function listFiles() {
   const out = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (out.status !== 0) {
     console.log(`git ls-files failed: ${out.stderr || out.error}`);
-    return false;
+    return null;
   }
-  const found = scratchFiles(gitPaths(out.stdout).filter((p) => existsSync(join(root, p))));
+  return gitPaths(out.stdout).filter((p) => existsSync(join(root, p)));
+}
+
+function runScratchGuard() {
+  const paths = listFiles();
+  if (!paths) return false;
+  const found = scratchFiles(paths);
   console.log(guardReport(found));
   return found.length === 0;
+}
+
+function runSizeGuard() {
+  const paths = listFiles();
+  if (!paths) return false;
+  const sizes = paths.filter(isMeasured).map((path) => ({ path, ...measureFile(path, readFileSync(join(root, path), "utf8")) }));
+  const listPath = join(root, "scripts", "size-exceptions.json");
+  if (!existsSync(listPath)) {
+    console.log("scripts/size-exceptions.json is missing: the list of files known to be over the limit. Bring it back from git.");
+    return false;
+  }
+  const { exceptions, error } = readExceptions(readFileSync(listPath, "utf8"));
+  if (error) {
+    console.log(error);
+    return false;
+  }
+  const findings = sizeFindings(sizes, exceptions);
+  console.log(sizeReport(findings));
+  return findings.failures.length === 0;
 }
 
 // The newest change time among the files under `dir`, or null when there are none.
@@ -68,7 +93,7 @@ function main() {
       continue;
     }
     const start = Date.now();
-    const ok = step.guard ? runGuard() : runCommand(step);
+    const ok = step.guard === "scratch" ? runScratchGuard() : step.guard === "size" ? runSizeGuard() : runCommand(step);
     results.push({ name: step.name, status: ok ? "passed" : "failed", seconds: (Date.now() - start) / 1000 });
     // A wasm build makes the page's tests possible.
     if (step.name === "wasm build" && ok) have.wasm = existsSync(join(root, "web", "src", "wasm"));
