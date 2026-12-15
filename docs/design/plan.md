@@ -1410,7 +1410,7 @@ and last a button for each profile.
   could not have meant both.
 - **A step changes numbers of a bit's row** (`cutOverrides`, by tool id): any of speed,
   feed, plunge, stepover and stepdown. A number left out is the row's, so tuning the row
-  in the tool list still reaches the step. `Context::tool` in `build.rs` hands on the row
+  in the tool list still reaches the step. `Context::tool` in `build/context.rs` hands on the row
   with the changes worked in, and refuses a speed over the machine's top and a stepover
   wider than the bit, as it does for a row. The cut that frees a plug runs the plain row
   untouched: it is a full-width slot, and a change meant for clearing must not reach it.

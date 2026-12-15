@@ -10,7 +10,7 @@ const vbit = (id: string, diameter: number, more: Partial<Tool> = {}): Tool => (
 const small = vbit("v3", 3.175, { tipDiameter: 0.2 });
 const project = { tools: [small], base: { material: "hardwood" } } as unknown as Pick<Project, "tools" | "base">;
 const chamfer = (toolId: string | null = "v3", tipClearance?: number): Pick<Step, "task"> => ({ task: { type: "chamfer", side: "outside", width: 1, toolId, ...(tipClearance !== undefined ? { tipClearance } : {}), fromModel: {} } });
-// The sentence exactly as the core writes it (the format strings in crates/inlay-core/src/build.rs, where its test
+// The sentence exactly as the core writes it (the format strings in crates/inlay-core/src/build/, where its test
 // `a_wide_bevel_is_cut_in_layers_and_a_narrow_shape_refused` pins its start and end): `withOneTrackBit` finds it by its words, so
 // a change of the core's wording must change this, and the pattern in edgeBits.ts, together.
 const LAYERED = '"90° V Ø3.175" bevels 1.27 mm from one track, so a 1.5 mm bevel is cut in 3 layers, 5 times round each outline.';

@@ -14,8 +14,8 @@ the commands, the habits that save time here and the owner's rules.
 - Check `git log -1` against the commit your brief names. If they differ, stop and say
   so: a builder on an old commit builds what is already there.
 - Read the part of the plan your brief points to, and the code the slice touches.
-  `build.rs`, `project.rs` and `timeline.rs` are too long to read whole: search, then
-  read the part.
+  `project.rs` and `timeline.rs` are too long to read whole: search, then read the part.
+  `build/` is a file per concern: search it by name.
 - If the brief leaves a choice open that the owner would mind (what is cut, what is
   warned of, what a number means), stop and report the choice before building it. You
   cannot ask while you run; a wrong guess is built and then cut back.

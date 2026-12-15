@@ -188,7 +188,7 @@ describe("how deep a tied step goes", () => {
   });
 });
 
-/** Sentences of the core (build.rs, heights.rs) that name shapes and hold other numbers, with the shapes they name. */
+/** Sentences of the core (build/, heights.rs) that name shapes and hold other numbers, with the shapes they name. */
 const NAMING: [string, number[]][] = [
   ['Going round shape 15, the tip of "90° Chamfer Ø3.175" would run 7.7 mm deep, below the floor of shape 10 beside the edge, 6 mm deep: even with no tip clearance it would.', [15, 10]],
   ['Going round shape 35, "Ø3" would cut into the wall of shape 40, 3.4 mm from its axis: choose a narrower bit.', [35, 40]],

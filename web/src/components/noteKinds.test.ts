@@ -3,7 +3,7 @@ import { CHECKS, NOTES, OTHER_CHECK, OTHER_NOTE, bare, byKind, checkCount, isCut
 import { KINDS, OTHER } from "./BeforeCut";
 import { cleanStatus } from "./fileStatus";
 
-// Sentences as the core writes them (crates/inlay-core/src/build.rs and timeline.rs).
+// Sentences as the core writes them (crates/inlay-core/src/build/ and timeline.rs).
 const SAID_CHECKS: [string, string][] = [
   ["An open line is left out: only a contour can run along it.", "Open lines left out"],
   ["3 open lines are left out: only a contour can run along them.", "Open lines left out"],
@@ -25,7 +25,7 @@ const SAID_CHECKS: [string, string][] = [
   ['One of the holes is drawn 5.3 mm wide, but "Ø3×12 Drill S3.175" is 3 mm: it comes out as wide as the drill.', "Not drilled as wide as drawn"],
   ['The holes are drawn 4 to 5 mm wide, but "Ø3" is 3 mm: they come out as wide as the end mill.', "Not drilled as wide as drawn"],
   ["The outlines are too short for tabs, so none are left.", "No tabs"],
-  // Tabs placed, edges kept free, and what of the tabs a cut leaves (crates/inlay-core/src/build.rs).
+  // Tabs placed, edges kept free, and what of the tabs a cut leaves (crates/inlay-core/src/build/).
   ["A tab is cut into by the cut beside it.", "Tabs"],
   ["3 tabs are cut into by the cut beside them.", "Tabs"],
   ["No tabs are left: the outlines are kept free of them.", "Tabs"],
@@ -73,7 +73,7 @@ const SAID_NOTES: [string, string][] = [
   ['"Big 6 mm" cuts the inserts out. Below the first 2.5 mm it leaves inward corners rounded to 2.25 mm.', "Inserts cut out"],
   ["4 tabs 4 mm wide and 1 mm thick hold the inserts to their board. Cut them and sand the edge flush before fitting.", "Tabs"],
   ["4 tabs 4 mm wide and 1 mm thick are left across the cut. Cut them and trim the edge afterwards.", "Tabs"],
-  // One tab, said in the singular (crates/inlay-core/src/build.rs).
+  // One tab, said in the singular (crates/inlay-core/src/build/).
   ["1 tab 4 mm wide and 1 mm thick is left across the cut. Cut it and trim the edge afterwards.", "Tabs"],
   ["1 tab 4 mm wide and 1 to 1.5 mm thick holds the insert to its board. Cut it and sand the edge flush before fitting.", "Tabs"],
   ["1 tab 4 mm wide and 1 mm thick holds the plug to its board. Cut it and trim the edge before use.", "Tabs"],
@@ -92,7 +92,7 @@ const SAID_NOTES: [string, string][] = [
   ["All 3 mm are cut above the stock's surface, and the cut ends 1 mm above it. The tool travels 9 mm above the surface.", "Above the surface"],
   ['"Ø3×12 Drill S3.175" drills 1 mm at a time, its depth per pass, and lifts out of the hole between to clear the chips.', "Pecking"],
   ['"60°" bevels 1.2 mm from one track, so this 3 mm bevel is cut in 3 layers, 6 times round each outline.', "Layers"],
-  // The walls' finishing pass in steps (crates/inlay-core/src/build.rs): not taken for pecking by its "at a time".
+  // The walls' finishing pass in steps (crates/inlay-core/src/build/): not taken for pecking by its "at a time".
   ['"Ø3.175×22 1F Downcut" finishes the walls 0.62 mm at a time: the 0.4 mm it takes off them is more than a tenth of its 3.175 mm width.', "Walls finished in steps"],
   ['"Ø1" finishes the walls 1 mm at a time: the 0.2 mm it takes off them is more than a tenth of its 1 mm width.', "Walls finished in steps"],
   // A step tied to the model generated again after its shapes changed (crates/inlay-core/src/heights.rs, slice 3.8).
@@ -207,7 +207,7 @@ describe("the sentences that say where the work origin is", () => {
   });
 });
 
-// Sentences of steps tied to the model, as the core writes them (crates/inlay-core/src/build.rs, heights.rs).
+// Sentences of steps tied to the model, as the core writes them (crates/inlay-core/src/build/, heights.rs).
 const TIED_CHECKS: [string, string][] = [
   ["Shape 14 has nothing to cut: its floor is not below its top. It is left out.", "Nothing to cut"],
   ["Shape 12 has nothing to cut: it begins at the stock's bottom. It is left out.", "Nothing to cut"],

@@ -593,8 +593,8 @@ Later, each by itself: external threads; "Add the drilling"; the fit kept on a t
 |---|---|---|
 | The task | `project.rs` `Task`, `validate`, `tool_ids`; the version and `MIGRATIONS` | A variant; a migration that changes nothing; a fixture |
 | Thread tables | new `threads.rs` | New |
-| The builder | `build.rs`, beside `drill`; `toolpath.rs` `PathBuilder` | A builder; a method that says an arc |
-| The stock | `build.rs` `stands_on_the_stock`, `OnStock`; `timeline.rs` | Thread steps built on the stock |
+| The builder | `build/thread.rs`, beside `drill`; `toolpath.rs` `PathBuilder` | A builder; a method that says an arc |
+| The stock | `build/reach.rs`/`build/mod.rs` `stands_on_the_stock`, `OnStock`; `timeline.rs` | Thread steps built on the stock |
 | The tool | `tools.rs` `Tool`, `validate`, `is_used_by_operations`; its version | Three fields; a migration that changes nothing |
 | Feeds | `feeds.rs` | Nothing at first: the rule is there |
 | Simulation | `sim/mod.rs` `ToolProfile::of` | Nothing: the cylinder is the right tool. The comment that no operation cuts with one goes |

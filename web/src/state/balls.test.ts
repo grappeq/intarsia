@@ -1,5 +1,5 @@
 // A ball end mill on the page: the rules a contour holds them to, and the sums of their groove, which are the
-// core's (`cutting_width_at`, `depth_for_width` and the reach in build.rs) done again where the page cannot ask.
+// core's (`cutting_width_at`, `depth_for_width` and the reach in build/) done again where the page cannot ask.
 import { describe, expect, it } from "vitest";
 import type { ContourOp, Tool } from "../core/types";
 import { edgeHeld } from "../model/rowWarnings";

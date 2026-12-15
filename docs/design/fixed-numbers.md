@@ -34,7 +34,7 @@ the only machines the app writes for.
 
 | Number | Where | Now | What it does | Why not yet |
 |---|---|---|---|---|
-| Simulation grid | `build.rs`, the call of `cell_for` | about 2 million cells, none finer than 0.05 mm | How fine the simulation is, and so how exact the fit check is. | The roadmap's tiles and finer pass over a region replace it. |
+| Simulation grid | `build/`, the call of `cell_for` | about 2 million cells, none finer than 0.05 mm | How fine the simulation is, and so how exact the fit check is. | The roadmap's tiles and finer pass over a region replace it. |
 | Join gap on import | `import/join.rs` `JOIN_GAP` | 0.01 mm | Line ends closer than this are joined into closed outlines. | Better offered when outlines stay open than kept as a setting. On the roadmap. |
 | Border round a DXF | `import/dxf.rs` `PAGE_MARGIN` | 5 mm | A DXF has no page, so the stock is the drawing plus this on every side. | The stock's size can be changed after import. |
 | Finishing pass stepdown | `ops/clear.rs` `finish_walls` | one tool diameter | The pass that finishes walls goes down in steps as deep as the tool is wide, not by the tool's own stepdown. | To decide with "cutting settings shown in the operation". |
@@ -79,19 +79,19 @@ Thresholds and tolerances that a user has no reason to turn.
 
 | Number | Where | Value | What it does |
 |---|---|---|---|
-| Narrow parts | `ops/vcarve.rs` `NARROW_TAPER`; `build.rs` | 0.17 (about 20°); 0.5 mm | Which parts of a V-carve count as too narrow for the plug to seat, and the least length that is warned about. |
-| Smallest relief | `ops/vcarve.rs` `MIN_RELIEF`; `build.rs` | 0.02 mm; 0.5 mm | Reliefs smaller than this are skipped; the warning needs this much ridge. |
-| Smallest margins | `build.rs` | saw-gap radius + 0.5 mm; tool + 1 mm | The least plug margin and insert margin before an error. |
-| Run past a blank's edge | `build.rs` `edge_overrun` | 0.25 mm | How far an end mill runs past a cut-out plug's blank when the strip is narrower than the tool. |
-| Border rounded up | `build.rs` | whole mm | The cut-out border is rounded up so the plug sits on the simulation's grid. |
-| Tab rules | `ops/profile.rs`; `build.rs` | as much cut as tab; fewer than 2 means none; half the depth | Where tabs fit, and their thickness in a cut that is not through. |
-| Chamfer and V-bit entry | `build.rs`; `ops/vcarve.rs` | straight plunge | These bits never ramp; the ramp angle is for end mills. |
+| Narrow parts | `ops/vcarve.rs` `NARROW_TAPER`; `build/` | 0.17 (about 20°); 0.5 mm | Which parts of a V-carve count as too narrow for the plug to seat, and the least length that is warned about. |
+| Smallest relief | `ops/vcarve.rs` `MIN_RELIEF`; `build/` | 0.02 mm; 0.5 mm | Reliefs smaller than this are skipped; the warning needs this much ridge. |
+| Smallest margins | `build/` | saw-gap radius + 0.5 mm; tool + 1 mm | The least plug margin and insert margin before an error. |
+| Run past a blank's edge | `build/inlay_flat.rs` `edge_overrun` | 0.25 mm | How far an end mill runs past a cut-out plug's blank when the strip is narrower than the tool. |
+| Border rounded up | `build/` | whole mm | The cut-out border is rounded up so the plug sits on the simulation's grid. |
+| Tab rules | `ops/profile.rs`; `build/` | as much cut as tab; fewer than 2 means none; half the depth | Where tabs fit, and their thickness in a cut that is not through. |
+| Chamfer and V-bit entry | `build/`; `ops/vcarve.rs` | straight plunge | These bits never ramp; the ramp angle is for end mills. |
 | Rubbing above the flutes, simulated | `sim/mod.rs` | a cell's width at the flank's slope, plus 0.02 mm | How far material may stand above a V-bit's or corner-rounding bit's flutes, in the simulated stock, before it is reported. |
 | A part handed over, against its placing | `parts.rs` `PLACED_WITHIN` | 0.01 mm | How far the size, the place and the lift of a part handed to a build may differ from what the project says of it before it is refused as placed otherwise ("Place it again"). The part is turned back by the placing's turn first, so a part is judged alike whatever its outline and turn. A part that matches differs by 4.4e-11 mm at most, measured once over a disc, a counterbored disc, a cone and a three-sided prism, 2161 turns and three places up to 99 m off (2026-12-14, the test in `parts.rs`); the least mismatch a test asks to be refused is 0.05 mm. Size and place are each judged by it, so a part may lie up to about 0.02 mm off, as before. A box does not tell a round part turned otherwise, nor any part turned by half a turn: the page keeps each part by its turn. |
-| A rapid move's side, simulated | `sim/mod.rs` `RAPID_SLACK` | 0.02 mm | How far into the bit's side material may reach on a rapid move before it is reported. The areas of two levels of one wall may lie 0.01 mm apart at a corner, and the file's arcs, thinning and thousandths and the simulation's chords round off up to 0.0164 mm. All of it one way would be more than 0.02, but the widest met in a sweep of 10,800 pockets down to a part was 0.0112 mm (2026-12-13; the sweep is not kept, a smaller one is in `build.rs`). Material further in under the bit is reported however thin. A bit whose radius less this is under 0.71 of a cell could then stand between the middles of the cells unseen, so it is judged at its whole width. |
+| A rapid move's side, simulated | `sim/mod.rs` `RAPID_SLACK` | 0.02 mm | How far into the bit's side material may reach on a rapid move before it is reported. The areas of two levels of one wall may lie 0.01 mm apart at a corner, and the file's arcs, thinning and thousandths and the simulation's chords round off up to 0.0164 mm. All of it one way would be more than 0.02, but the widest met in a sweep of 10,800 pockets down to a part was 0.0112 mm (2026-12-13; the sweep is not kept, a smaller one is in `build/`). Material further in under the bit is reported however thin. A bit whose radius less this is under 0.71 of a cell could then stand between the middles of the cells unseen, so it is judged at its whole width. |
 | The shank, simulated | `sim/mod.rs` `SHANK_SLACK`, `met_by_shank` | 0.05 mm; 1e-6 mm beyond the cutting radius; 1e-9 mm wider | How far material may stand above a shank's underside (its shoulder, or the flutes' end where no shoulder is given, above the lowest the tip is while the shank is over the material) before it is reported, once for a tool in a file; material the move itself cuts is the cutter's, not the shank's; a shank no wider than the cutting diameter is not checked. |
 | A chamfer's passes | `ops/chamfer.rs` `GROOVE_SLACK`, `RUB_TOLERANCE`, `MAX_PASSES` | 1 %; 0.001 mm; 2000 | A pass may take 1 % over the row's groove where that saves a pass of a sliver; the bit's uncut part may touch material by the section's own rounding; an edge needing more passes is refused. The limits themselves are the row's stepdown and its groove, not fixed numbers. |
-| Levels down to the part | `build.rs` `MOST_LEVELS` | 500 | A tool of a pocket down to the part that would go down to one part in more levels is refused, in words that name it, its stepdown and the count: 50 mm of stock at a stepdown of 0.1 mm. More is a stepdown mistyped, which took minutes to work out with nothing said. |
+| Levels down to the part | `build/down_to_part.rs` `MOST_LEVELS` | 500 | A tool of a pocket down to the part that would go down to one part in more levels is refused, in words that name it, its stepdown and the count: 50 mm of stock at a stepdown of 0.1 mm. More is a stepdown mistyped, which took minutes to work out with nothing said. |
 | Shortest ramp | `ops/clear.rs` `MIN_RAMP_RUN` | 0.5 mm | Shorter runs are plunged. |
 | A helix's circle | `ops/clear.rs` `HELIX_WIDEST`, `HELIX_NARROWEST`, `HELIX_SIZES` | 0.9 to 0.5 of the tool across, in 5 even steps | With `helix` on, the circle the tool's centre goes round on its way down into an area it clears: the widest that fits. Under the tool's width no core is left in the middle; under half of it, the tool goes down as without the helix. |
 | Where a helix fits | `ops/clear.rs` `helix_place` | centres every 5° | A circle fits where its centre is in the area the tool's centre may go and at least its radius from the area's edge, holes included, so that the tool's centre never leaves the area. Of the centres that fit, the one with the most room. |
@@ -100,8 +100,8 @@ Thresholds and tolerances that a user has no reason to turn.
 | A helix's pieces | `ops/clear.rs` `HELIX_SAG` | 0.002 mm | How far the straight pieces a helix is worked out in lie inside its circle, well within the arc tolerance, so that the file has it as arcs, two or so to a turn. |
 | Staying down between passes | `ops/clear.rs`; `ops/vcarve.rs` | within 2 tool diameters; within 4 stepovers | When the tool stays in the material to reach the next pass instead of lifting. |
 | Rest machining | `ops/clear.rs` `REST_SLIVER`, `REST_MARGIN`, `MISSED_OVERLAP` | 0.02, 0.05, 0.01 mm | What a later tool treats as left over. |
-| Small-share warning | `build.rs` `SMALL_SHARE` | 1 % | Warns that an end mill before a V-bit removes almost nothing. |
-| Finisher only just fits | `build.rs` | 0.02 mm | Where the finishing pass barely fits, the area is cleared without the allowance. |
+| Small-share warning | `build/clearing.rs` `SMALL_SHARE` | 1 % | Warns that an end mill before a V-bit removes almost nothing. |
+| Finisher only just fits | `build/` | 0.02 mm | Where the finishing pass barely fits, the area is cleared without the allowance. |
 | V-carve thinning | `ops/vcarve.rs` `RAMP_TOLERANCE`, `MIN_RAMP_DEPTH`, `SLIVER`, `RING_TOLERANCE` | 0.005, 0.005, 0.01, 0.002 mm | Corner ramps and floor rings too small to matter are dropped. |
 | Round joins | `geom/offset.rs` `ARC_TOLERANCE` | 0.005 mm | How closely an offset's rounded corners follow a true arc. |
 
@@ -130,7 +130,7 @@ Thresholds and tolerances that a user has no reason to turn.
 | Maps of parts kept | `against.rs` `Maps::MOST_BYTES` | 256 MB | The maps of 3D models' parts kept together; a project's own are held within it, and a part whose map does not fit is unchecked. Ten maps of a part over a whole stock. |
 | The setting's edge, and where it is most | `against.rs` `HAIR`, `MOST_HAIR` | 0.00001 mm; 0.0001 mm | A difference that far under the smallest said is still said; cells that close to the most are where it is most. |
 | A piece cut free | `sim/mod.rs` `NARROWEST`, `THROUGH` | 2 cells; 0.0001 mm | A loose piece no wider than two cells anywhere is a sliver and is not said; material no thicker than this over the stock's bottom is cut right through. |
-| Flat inlay checks | `build.rs` | 0.01 mm, 0.01 mm²; 0.2 %; 0.5 mm² | Overlap that is ignored, the "cannot follow the drawing" warning, and material left between inserts on a backer, which is an error. |
+| Flat inlay checks | `build/` | 0.01 mm, 0.01 mm²; 0.2 %; 0.5 mm² | Overlap that is ignored, the "cannot follow the drawing" warning, and material left between inserts on a backer, which is an error. |
 
 **Feeds model.** `feeds.rs` holds a table of nine material classes with about fourteen
 numbers each, five aggressiveness stops, and rules for particular cutters (engravers,
@@ -159,7 +159,7 @@ outside a diameter of 0.1 to 25 mm, 1 to 8 flutes, and lengths to 500 mm.
 
 Read in full: `ops/clear.rs`, `ops/profile.rs`, `ops/vcarve.rs`, `toolpath.rs`,
 `gcode.rs`, `post/carvera.rs`, `sim/mod.rs`, `analysis.rs`, `geom/offset.rs`. In
-`build.rs` every operation was read, and its first 460 lines and the code for combined
+`build/` every operation was read, and its first 460 lines and the code for combined
 files were searched for numbers only. In `feeds.rs` the adaptive section and what follows
 it were searched only, as were `tools.rs`, `naming.rs`, `file.rs`, `geom/medial.rs`,
 `geom/simplify.rs`, the tool-library readers and the export writers. `web/src` was

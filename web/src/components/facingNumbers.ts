@@ -18,7 +18,7 @@ export function facingDepthMin(listed: boolean, height: number | null, start: nu
 }
 
 /**
- * How far beyond the area a facing cuts, mm, as the core cuts it (build.rs,
+ * How far beyond the area a facing cuts, mm, as the core cuts it (build/facing.rs,
  * `facing`): nothing with the tool inside, its radius with its centre on the
  * edge, and that and how far its centre goes past with it past the edge. Null
  * while the tool, and so its radius, is not known and it counts.

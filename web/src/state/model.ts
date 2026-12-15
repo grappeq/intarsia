@@ -756,7 +756,7 @@ function ballHeight(ball: number, r: number): number {
   return (c * c) / (ball + Math.sqrt(Math.max(ball * ball - c * c, 0)));
 }
 
-/** How wide the line is that a V-bit or a ball end mill cuts `cut` mm deep, at the level it is cut from (`contour` in build.rs, `cutting_width_at` in the core). */
+/** How wide the line is that a V-bit or a ball end mill cuts `cut` mm deep, at the level it is cut from (`contour` in build/contour.rs, `cutting_width_at` in the core). */
 export function grooveWidth(bit: GrooveBit, cut: number): number {
   const ball = ballRadius(bit);
   if (ball !== null) {
@@ -1039,7 +1039,7 @@ export function drillSettingsProblem(task: { pause?: unknown; depthOf?: unknown 
 }
 
 /**
- * A drilled hole in section, as the core drills it (`drill` in build.rs):
+ * A drilled hole in section, as the core drills it (`drill` in build/drill.rs):
  * how long the drill's point is, how deep its tip ends, how deep the hole is
  * full width, and how far past the stock's bottom a hole right through goes.
  * `depth` is null for a hole right through the stock; with `fullWidth` it is
