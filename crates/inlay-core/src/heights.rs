@@ -537,7 +537,9 @@ fn nothing_left(named: &str, round: &str, depth: f64) -> String {
 /// part higher than it, has no letter: it is "Top", a second one "Top 2", and
 /// the letters begin with the first level below. A level without a key, as a
 /// file from before version 10 has it, cannot be told apart and is not among
-/// them. Neither the stock nor what a step clears moves a letter.
+/// them. Neither the stock nor what a step clears moves a letter. The pieces
+/// of an area split at its necks share its letter: "C", "C1", "C2"
+/// ([`crate::necks::lettered`]).
 pub fn level_letters(project: &Project, outline: &Feature) -> Vec<(String, String)> {
     if outline.kind != FeatureKind::Outline {
         return Vec::new();
@@ -546,19 +548,8 @@ pub fn level_letters(project: &Project, outline: &Feature) -> Vec<(String, Strin
     let highest = part.map_or(f64::INFINITY, |m| m.lift + m.size[2]);
     let mut areas: Vec<&FlatArea> = outline.areas.iter().filter(|a| !a.key.is_empty()).collect();
     areas.sort_by(|a, b| b.floor.total_cmp(&a.floor));
-    let tops = areas.iter().filter(|a| a.floor >= highest - SAME_CUT).count();
-    areas
-        .iter()
-        .enumerate()
-        .map(|(at, area)| {
-            let letter = match at {
-                0 if tops > 0 => "Top".to_string(),
-                at if at < tops => format!("Top {}", at + 1),
-                at => letters(at - tops),
-            };
-            (area.key.clone(), letter)
-        })
-        .collect()
+    // The pieces of an area split at its necks share its letter.
+    crate::necks::lettered(&areas, &|a| a.floor >= highest - SAME_CUT, letters)
 }
 
 /// The `at`th of A, B ... Z, AA, AB, counted from 0.

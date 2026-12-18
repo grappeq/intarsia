@@ -97,6 +97,10 @@ pub(super) fn tied_bands(
                     continue;
                 }
             };
+            // The pieces of an area split at its necks, all cleared alike,
+            // cut as the area whole: as it was cut before it was split.
+            let (areas, also): (Vec<crate::heights::AreaCut>, Vec<Vec<String>>) =
+                crate::necks::joined_alike(areas, &feature.areas).into_iter().unzip();
             let own: Vec<Region> = design
                 .placed_regions(&[cut.shape])
                 .into_iter()
@@ -130,7 +134,7 @@ pub(super) fn tied_bands(
             for level in cut.levels.iter().filter(|level| level.by_typing) {
                 nothing.extend(level.nothing_to_cut.iter().map(|why| format!("{why} It is left out.")));
             }
-            for area in areas {
+            for (area, also) in areas.into_iter().zip(also) {
                 let key = Some(area.key.clone()).filter(|key| !key.is_empty());
                 let floor = feature.areas.iter().find(|a| a.key == area.key).map_or(thickness, |a| a.floor);
                 // Of a level that nothing is left of, as it lies.
@@ -184,7 +188,12 @@ pub(super) fn tied_bands(
                 // Not as one right through, also where it is typed so: those
                 // go last, and it is to be cut before the levels in it that
                 // start lower down.
-                add_to_bands(&mut bands, cut.shape, regions, area.start, area.depth, false, Side::Inside, open_run, Some((area.depth, area.key)));
+                let (shape, depth) = (cut.shape, area.depth);
+                add_to_bands(&mut bands, shape, regions, area.start, depth, false, Side::Inside, open_run, Some((depth, area.key)));
+                // The other levels of an area joined again are cut in its band too.
+                if let Some(band) = bands.iter_mut().find(|b| b.parts.last().is_some_and(|(s, _, w)| *s == shape && w.as_ref().is_some_and(|(_, k)| *k == also[0]))) {
+                    band.levels.extend(also.iter().skip(1).map(|key| (shape, key.clone())));
+                }
             }
             continue;
         }

@@ -3,7 +3,7 @@
     "tests": 3295
   },
   "crates/inlay-core/src/heights.rs": {
-    "code": 2555,
+    "code": 2546,
     "tests": 2589
   },
   "crates/inlay-core/src/project.rs": {

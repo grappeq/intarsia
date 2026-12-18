@@ -133,12 +133,20 @@ pub fn features_with(
     placed: &PlacedModel,
 ) -> Result<Features, String> {
     let Every { found, open, mut notes, unreached, bottom, extent } = every_shape(triangles, faces, placed)?;
-    let shapes = refused(kept_on_outlines(found, &open, bottom, placed, extent), &mut notes);
+    let shapes = refused(kept_on_outlines(found, &open, bottom, placed, extent, true), &mut notes);
     Ok(Features {
         shapes,
         notes,
         unreached,
     })
+}
+
+/// As [`features`], with no area split at its necks: each area the outline
+/// keeps whole, as before areas were split, for tests that compare the two.
+#[cfg(test)]
+pub(crate) fn features_unsplit(triangles: &[Triangle], placed: &PlacedModel) -> Vec<Found> {
+    let Every { found, open, mut notes, bottom, extent, .. } = every_shape(triangles, None, placed).unwrap();
+    refused(kept_on_outlines(found, &open, bottom, placed, extent, false), &mut notes)
 }
 
 /// Every shape [`features_with`] finds of a part, its areas at flat heights
@@ -527,6 +535,7 @@ fn kept_on_outlines(
     bottom: f64,
     placed: &PlacedModel,
     extent: (P3, P3),
+    split: bool,
 ) -> Vec<Found> {
     let flat = |f: &Found| f.feature.kind == FeatureKind::Area && f.feature.floor > bottom + LEVEL;
     let areas: Vec<(&Found, bool)> = found
@@ -544,38 +553,71 @@ fn kept_on_outlines(
             let within = std::slice::from_ref(&outline.region);
             let mut keys: Vec<String> = Vec::new();
             let mut kept = Vec::new();
+            let untaken = |key: &str, keys: &[String]| {
+                (1..)
+                    .map(|n| if n == 1 { key.to_string() } else { format!("{key}#{n}") })
+                    .find(|k| !keys.contains(k))
+                    .expect("a key not taken")
+            };
             for (area, open) in &areas {
                 let pieces: Vec<Region> = intersection(&area.region, within)
                     .into_iter()
                     .filter(|piece| piece.area() >= FLOOR_AREA)
                     .collect();
                 let whole = pieces.len() == 1;
+                // The shapes of the part deeper than the area, which no cut
+                // at a neck may cross.
+                let deeper: Vec<Region> = if split {
+                    found
+                        .iter()
+                        .filter(|f| matches!(f.feature.kind, FeatureKind::Area | FeatureKind::Hole))
+                        .filter(|f| f.feature.floor < area.feature.floor - LEVEL)
+                        .map(|f| f.region.clone())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 for piece in pieces {
                     let key = if whole {
                         area.feature.key.clone()
                     } else {
-                        let at = centre_of(&piece.outer).map_or_else(
-                            || {
-                                let (low, high) = bounds(std::slice::from_ref(&piece));
-                                [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0]
-                            },
-                            |(at, _)| at,
-                        );
+                        let at = centre_or_middle(&piece);
                         key_at(FeatureKind::Area, at, area.feature.floor, None, None, placed, extent)
                     };
-                    let key = (1..)
-                        .map(|n| if n == 1 { key.clone() } else { format!("{key}#{n}") })
-                        .find(|k| !keys.contains(k))
-                        .expect("a key not taken");
+                    let key = untaken(&key, &keys);
                     keys.push(key.clone());
-                    kept.push(FlatArea {
-                        key,
-                        outer: piece.outer,
-                        holes: piece.holes,
-                        top: area.feature.top,
-                        floor: area.feature.floor,
-                        open: *open,
-                    });
+                    let at_necks = if split { crate::necks::split_at_necks(&piece, &deeper) } else { Vec::new() };
+                    let named: Vec<String> = at_necks
+                        .iter()
+                        .map(|p| piece_key(&key, centre_or_middle(p), area.feature.floor, placed, extent))
+                        .collect();
+                    if at_necks.len() < 2 || named.iter().any(|k| k.chars().count() + 4 > Feature::MOST_KEY) {
+                        kept.push(FlatArea {
+                            key,
+                            outer: piece.outer,
+                            holes: piece.holes,
+                            top: area.feature.top,
+                            floor: area.feature.floor,
+                            open: *open,
+                        });
+                        continue;
+                    }
+                    // Split at its necks: each piece keyed after the area
+                    // whole, whose key stays taken, open where it runs out
+                    // to the outline itself.
+                    for (part, named) in at_necks.into_iter().zip(named) {
+                        let named = untaken(&named, &keys);
+                        keys.push(named.clone());
+                        let open = *open && reaches(&part, &outline.region);
+                        kept.push(FlatArea {
+                            key: named,
+                            outer: part.outer,
+                            holes: part.holes,
+                            top: area.feature.top,
+                            floor: area.feature.floor,
+                            open,
+                        });
+                    }
                 }
             }
             kept
@@ -591,6 +633,49 @@ fn kept_on_outlines(
         })
         .collect()
 }
+
+/// The centre of area of a region's outer ring, or the middle of the box
+/// round it where it has none.
+fn centre_or_middle(region: &Region) -> Point {
+    centre_of(&region.outer).map_or_else(
+        || {
+            let (low, high) = bounds(std::slice::from_ref(region));
+            [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0]
+        },
+        |(at, _)| at,
+    )
+}
+
+/// The key of a piece of an area split at its necks
+/// ([`crate::necks::split_at_necks`]): `{key}/p@{x},{y}`, `key` that of the
+/// area whole and `x,y` where the piece's centre of area `at` is in the
+/// axes of the model's file, to a hundredth of a millimetre, as [`key_at`]
+/// gives them: of the two of the file's axes that lie flat once the part
+/// stands, x and y where z is up.
+fn piece_key(key: &str, at: Point, floor: f64, placed: &PlacedModel, extent: (P3, P3)) -> String {
+    let [x, y, z] = placed.unplace([at[0], at[1], floor], extent);
+    let (a, b) = match placed.up {
+        crate::project::Up::PlusZ | crate::project::Up::MinusZ => (x, y),
+        crate::project::Up::PlusY | crate::project::Up::MinusY => (x, z),
+        crate::project::Up::PlusX | crate::project::Up::MinusX => (y, z),
+    };
+    format!("{key}{}{},{}", crate::necks::PIECE, hundredths(a), hundredths(b))
+}
+
+/// Whether a piece of an open area runs out to the outline itself: an edge
+/// of it lies along the outline's ring, within [`REACHES`].
+fn reaches(piece: &Region, outline: &Region) -> bool {
+    let ring = &piece.outer;
+    (0..ring.len()).any(|k| {
+        let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
+        outline.distance_to_boundary([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0]) <= REACHES
+    })
+}
+
+/// How near the outline's ring an edge of a piece of an open area lies
+/// where it runs along it, mm: more than the thinning of the area and of
+/// the outline leave between them, less than any wall.
+const REACHES: f64 = 0.01;
 
 /// The shapes the project's file takes, the others left out, each in words:
 /// a last guard, so that what is found never makes a project that can be
@@ -1271,7 +1356,7 @@ mod tests {
                 feature: feature("area@20.00,25.00,6.00", FeatureKind::Area, 6.0, Some(10.0)),
             },
         ];
-        let kept = kept_on_outlines(shapes, &[false, true], 0.0, &placed, extent);
+        let kept = kept_on_outlines(shapes, &[false, true], 0.0, &placed, extent, true);
         assert_eq!(kept.len(), 1, "{kept:#?}");
         let keys: Vec<&str> = kept[0].feature.areas.iter().map(|a| a.key.as_str()).collect();
         let mut sorted = keys.clone();
