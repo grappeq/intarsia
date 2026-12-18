@@ -1131,7 +1131,8 @@ its shapes are a model's, and it cuts each from the top to the floor that the sh
 where `top` is missing; depth = thickness - `floor`). A floor within 0.000001 mm of the
 stock's bottom is cut right through, `throughCut` past it. A depth typed for a shape
 (`depths`) ends its cut in place of the floor. A drilling goes down to the
-point of a hole that ends in one. The side a contour or chamfer runs on is the shape's:
+point of a hole that ends in one, and is refused for a shape that gives no hole's width
+("Shape 47 is a hole whose width the part does not give, so it is not drilled."). The side a contour or chamfer runs on is the shape's:
 inside an area or a hole, outside an outline, the `side` of an edge; a chamfer is as wide as
 its edge, or as its width typed (`widths`). An edge along part of its rim (`edge.along`) a
 chamfer cuts along its stretch alone: each pass from one end to the other, the bit lifted

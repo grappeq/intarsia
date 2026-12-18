@@ -699,6 +699,13 @@ fn a_tied_drilling_of_a_shape_with_no_hole_width_says_so() {
     // missing from it.
     p.steps = vec![tied_drilling("d", vec![12, 47], "t-drill")];
     assert_eq!(build(&p, "d", Part::Pocket).unwrap_err(), [said(47)]);
+    // Beside a shape refused for another reason: both are said.
+    flat_hole(&mut p, 49, [20.0, 24.0], 3.0, 6.0, 0.0);
+    p.steps = vec![tied_drilling("d", vec![49, 47], "t-drill")];
+    let reasons = build(&p, "d", Part::Pocket).unwrap_err();
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(reasons[0].starts_with("Shape 49 has its flat floor on the stock's bottom"), "{reasons:?}");
+    assert_eq!(reasons[1], said(47));
     // Without that shape the step builds, and nothing is said of a width.
     p.steps = vec![tied_drilling("d", vec![12], "t-drill")];
     let built = build(&p, "d", Part::Pocket).unwrap();
