@@ -3,10 +3,11 @@
 // parts that are tested.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitPaths, guardReport, isMeasured, lanesFor, measureFile, parseArgs, readExceptions, runLanes, scratchFiles, sizeFindings, sizeReport, staleWasmNote, summary, wasmUpToDate } from "./check-lib.mjs";
+import { gitPaths, guardReport, isMeasured, inputsFingerprint, lanesFor, measureFile, parseArgs, readExceptions, runLanes, scratchFiles, sizeFindings, sizeReport, staleWasmNote, summary, wasmUpToDate } from "./check-lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -83,6 +84,40 @@ function wasmTime() {
   }
 }
 
+const hashOf = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const wasmDir = join(root, "web", "src", "wasm");
+// Left beside the wasm by a full check that built it: see wasmUpToDate. The folder is ignored by git.
+const stampPath = join(wasmDir, ".built-from.json");
+
+// The inputs of the page's core and the wasm as they are now: { inputs, wasm }, or null on
+// any doubt (a folder that cannot be read, no wasm, more than one).
+function wasmNow() {
+  try {
+    const entries = [];
+    for (const dir of ["crates/inlay-core", "crates/inlay-wasm", "vendor"]) {
+      for (const entry of readdirSync(join(root, dir), { withFileTypes: true, recursive: true })) {
+        if (!entry.isFile()) continue;
+        const full = join(entry.parentPath, entry.name);
+        entries.push({ path: full.slice(root.length).replaceAll("\\", "/"), hash: hashOf(full) });
+      }
+    }
+    for (const f of ["Cargo.toml", "Cargo.lock"]) entries.push({ path: f, hash: hashOf(join(root, f)) });
+    const built = readdirSync(wasmDir).filter((f) => f.endsWith(".wasm"));
+    if (built.length !== 1) return null;
+    return { inputs: inputsFingerprint(entries), wasm: hashOf(join(wasmDir, built[0])) };
+  } catch {
+    return null;
+  }
+}
+
+function readStamp() {
+  try {
+    return JSON.parse(readFileSync(stampPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 // Says so when the page's core was built before its inputs last changed.
 function wasmNote() {
   return staleWasmNote(wasmTime(), inputsTime());
@@ -118,10 +153,23 @@ async function main() {
     const ok = step.guard === "scratch" ? runScratchGuard() : runSizeGuard();
     results.push({ name: step.name, status: ok ? "passed" : "failed", seconds: (Date.now() - start) / 1000 });
   }
+  // The inputs as they were before the wasm build began: what the stamp says it was built from.
+  let builtFrom = null;
   const ran = await runLanes(lanes, {
-    run: runCommand,
+    run: async (step) => {
+      if (!step.skipWhenUpToDate) return runCommand(step);
+      // No stamp while it builds, or after it failed: an old one must not vouch for a new wasm.
+      rmSync(stampPath, { force: true });
+      const res = await runCommand(step);
+      const after = res.ok ? wasmNow() : null;
+      if (builtFrom && after) writeFileSync(stampPath, JSON.stringify({ inputs: builtFrom.inputs, wasm: after.wasm }));
+      return res;
+    },
     have: haveNow,
-    upToDate: () => (wasmUpToDate(wasmTime(), inputsTime()) ? "built after crates/ last changed" : null),
+    upToDate: () => {
+      builtFrom = wasmNow();
+      return wasmUpToDate(readStamp(), builtFrom) ? "built from crates/ as it is" : null;
+    },
     onStart: (step) => console.log(`start  ${step.name}`),
     onEnd: (step, r) => {
       console.log(`\n=== ${step.name} ===`);

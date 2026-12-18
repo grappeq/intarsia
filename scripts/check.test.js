@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   LINE_LIMIT, SCRATCH_PATTERNS, allowedSize, gitPaths, guardReport, isMeasured, isTestFile, makeExceptions, measureFile, missingFor,
-  parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary, lanesFor, runLanes, wasmUpToDate,
+  parseArgs, readExceptions, scratchFiles, sizeFindings, sizeReport, staleWasmNote, stepsFor, summary, lanesFor, runLanes, wasmUpToDate, inputsFingerprint,
 } from "./check-lib.mjs";
 
 test("gitPaths: names come whole from git's NUL-ended list, with their spaces and letters outside ASCII", () => {
@@ -92,12 +94,36 @@ test("lanesFor: full has cargo test first, then the wasm-tests-build lane, then 
   assert.equal(lanesFor("quick").lanes.length, 1);
 });
 
-test("wasmUpToDate: only a wasm as new as every input is up to date; doubt builds", () => {
-  assert.equal(wasmUpToDate(2000, 1000), true);
-  assert.equal(wasmUpToDate(2000, 2000), true);
-  assert.equal(wasmUpToDate(1000, 2000), false);
-  assert.equal(wasmUpToDate(null, 2000), false);
-  assert.equal(wasmUpToDate(2000, null), false);
+test("wasmUpToDate: only the wasm the check built, from the inputs as they are now; doubt builds", () => {
+  const stamp = { inputs: "aa", wasm: "ww" };
+  assert.equal(wasmUpToDate(stamp, { inputs: "aa", wasm: "ww" }), true);
+  // An input changed, added or deleted since.
+  assert.equal(wasmUpToDate(stamp, { inputs: "bb", wasm: "ww" }), false);
+  // The wasm built again by hand, from who knows what.
+  assert.equal(wasmUpToDate(stamp, { inputs: "aa", wasm: "xx" }), false);
+  // No stamp, a broken one, or a tree that could not be read.
+  for (const [s, n] of [[null, stamp], [stamp, null], [{}, stamp], [{ inputs: "aa" }, stamp], [{ inputs: "", wasm: "" }, { inputs: "", wasm: "" }], [{ inputs: 1, wasm: 2 }, { inputs: 1, wasm: 2 }], ["aa", stamp]]) {
+    assert.equal(wasmUpToDate(s, n), false, JSON.stringify([s, n]));
+  }
+});
+
+test("inputsFingerprint: the same files in any order are the same; a file changed, added, deleted or renamed is not", () => {
+  const a = { path: "crates/inlay-core/src/lib.rs", hash: "1" };
+  const b = { path: "Cargo.lock", hash: "2" };
+  const base = inputsFingerprint([a, b]);
+  assert.equal(inputsFingerprint([b, a]), base);
+  assert.notEqual(inputsFingerprint([a, { ...b, hash: "3" }]), base);
+  assert.notEqual(inputsFingerprint([a, b, { path: "vendor/x.rs", hash: "4" }]), base);
+  assert.notEqual(inputsFingerprint([a]), base);
+  assert.notEqual(inputsFingerprint([a, { ...b, path: "Cargo.toml" }]), base);
+  // A name and a hash cannot run into one another.
+  assert.notEqual(inputsFingerprint([{ path: "a", hash: "bc" }]), inputsFingerprint([{ path: "ab", hash: "c" }]));
+});
+
+test("runLanes: a runner that answers nothing, or not a plain yes, has failed the step", async () => {
+  const answers = { none: undefined, empty: {}, truthy: { ok: "yes" }, yes: { ok: true } };
+  const results = await runLanes([Object.keys(answers).map((name) => ({ name }))], { run: async (step) => answers[step.name], have: () => ({ node_modules: true, wasm: true }), upToDate: () => null });
+  assert.deepEqual(results.map((r) => r.status), ["failed", "failed", "failed", "passed"]);
 });
 
 const gate = () => {
@@ -360,4 +386,16 @@ test("size-exceptions.json: every listed part is over the limit", () => {
   for (const [path, parts] of Object.entries(listed)) {
     for (const n of Object.values(parts)) assert.ok(n > LINE_LIMIT, path);
   }
+});
+
+// check.mjs itself: what the tests above do not load. A slip in it would otherwise show
+// only when someone ran the check.
+test("check.mjs: runs, refuses an unknown option with 2, and passes its guards on this tree", () => {
+  const script = fileURLToPath(new URL("./check.mjs", import.meta.url));
+  const bad = spawnSync(process.execPath, [script, "--nope"], { encoding: "utf8" });
+  assert.equal(bad.status, 2, bad.stderr);
+  assert.match(bad.stderr, /Unknown option: --nope/);
+  const guard = spawnSync(process.execPath, [script, "--guard"], { encoding: "utf8" });
+  assert.match(guard.stdout, /Summary[\s\S]*scratch-file guard[\s\S]*file-size guard[\s\S]*Whole check:/);
+  assert.equal(guard.status, /FAILED/.test(guard.stdout) ? 1 : 0, guard.stdout);
 });

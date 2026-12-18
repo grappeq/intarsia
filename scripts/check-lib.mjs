@@ -1,6 +1,8 @@
 // The pure parts of scripts/check.mjs: argument parsing, the scratch-file guard's name
 // matching and the summary's text. Nothing here runs a command or reads the disk.
 
+import { createHash } from "node:crypto";
+
 // The names of scratch work that past sessions left in the tree. One list: add a pattern
 // here and the guard, CI and the tests all follow. Each is matched, in lower case, on the
 // file's own name and on the name of each folder it lies in. The list is a net for the
@@ -86,13 +88,24 @@ export function stepsFor(mode) {
   return [...before, ...lanes.flat()];
 }
 
-// Whether the page's core is built after every input last changed. Both are times in
-// milliseconds: the newest .wasm file's, and the newest of the inputs (crates/inlay-core,
-// crates/inlay-wasm, vendor/, the root Cargo.toml and Cargo.lock). Null for either, an
-// unknown time, is doubt, and doubt means build.
-export function wasmUpToDate(wasmTime, inputsTime) {
-  if (wasmTime == null || inputsTime == null) return false;
-  return wasmTime >= inputsTime;
+// One line for everything the page's core is built from. `entries`: [{ path, hash }], a
+// file each, in any order. A file added, taken away, renamed or changed gives another line.
+export function inputsFingerprint(entries) {
+  const sum = createHash("sha256");
+  for (const e of [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) sum.update(`${e.path}\0${e.hash}\n`);
+  return sum.digest("hex");
+}
+
+// Whether the page's core is the one the full check last built from the inputs as they are
+// now. `stamp` is what that build left beside the wasm: { inputs, wasm }, the fingerprint
+// of the inputs taken before it began and the hash of the .wasm it made. `now` is the same
+// of the tree as it is. File times are not asked: a file deleted, a branch switched, a file
+// changed while the build ran or a wasm built by hand all leave times that look right.
+// Anything missing or unlike is doubt, and doubt means build.
+export function wasmUpToDate(stamp, now) {
+  const text = (v) => typeof v === "string" && v !== "";
+  if (!stamp || !now || !text(stamp.inputs) || !text(stamp.wasm) || !text(now.inputs) || !text(now.wasm)) return false;
+  return stamp.inputs === now.inputs && stamp.wasm === now.wasm;
 }
 
 // Runs the lanes at the same time, each lane's steps one after another, and returns the
@@ -122,7 +135,8 @@ export async function runLanes(lanes, deps) {
       } catch (e) {
         res = { ok: false, output: `${e?.message ?? e}` };
       }
-      result = { name: step.name, status: res.ok ? "passed" : "failed", seconds: (Date.now() - start) / 1000, output: res.output ?? "" };
+      // Only a plain yes passes: a runner that answers nothing has not shown the step sound.
+      result = { name: step.name, status: res?.ok === true ? "passed" : "failed", seconds: (Date.now() - start) / 1000, output: res?.output ?? "" };
     }
     deps.onEnd?.(step, result);
     return result;

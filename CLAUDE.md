@@ -48,9 +48,9 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 | What | Where | Command | Takes about |
 |---|---|---|---|
 | Everything quick: the guard, the page's and the MCP tests | root | `npm run check` | 15 s |
-| Everything CI runs, with one summary | root | `npm run check -- --full` | 9 minutes |
+| Everything CI runs, side by side, with one summary | root | `npm run check -- --full` | 3.5 minutes, 5 after a change in `crates/` |
 | No scratch files in the tree, no file grown too long | root | `npm run check -- --guard` | 1 s |
-| Core tests | root | `cargo test --workspace` | up to 8 minutes |
+| Core tests | root | `cargo test --workspace` | 5 minutes: 2 to build, 3 to run |
 | Page tests | `web/` | `npm test` | 10 s |
 | MCP tests and the check's own | root | `npm test` | 4 s |
 | Types and build of the page | `web/` | `npm run build` | 5 s |
@@ -59,6 +59,16 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 - Before handing work over, `npm run check` for a change to the page or the MCP server,
   `npm run check -- --full` for a change in `crates/`. Run the full check in the
   background.
+- The full check runs the core's tests, the page's steps and the MCP tests at the same
+  time, and prints each step's output whole when that step ends. It builds the core for
+  the page only when `crates/inlay-core`, `crates/inlay-wasm`, `vendor/` or a root Cargo
+  file differs from what it last built the core from, and says UP TO DATE otherwise. A
+  core built by hand with `npm run wasm` is built again by the next full check. It is
+  the one command that may run beside its own cargo: start no other cargo while it runs.
+- The times are for a quiet machine. With another session building they double.
+- CI takes 8 minutes. It runs the same tests another way: the core's in six shards with
+  `cargo nextest`, each test in a process of its own. A test must not lean on another
+  test having run before it in the same process.
 
 - A fresh worktree has no `web/node_modules` and no `web/src/wasm`: run `npm ci` and
   `npm run wasm` in `web/` before the page's tests or the page itself.
@@ -74,6 +84,12 @@ same name. The code files stay under 1,600 lines; the largest test files are nea
 - No `sleep` to wait for a build or a test: run the command in the background and wait
   for its notice.
 - Run one `cargo` at a time in a tree: a second waits on the build folder's lock.
+- A test of the core that loops over cases which do not depend on one another, and takes
+  more than about 30 s, is written as a test a case: the tests run side by side, and one
+  long test holds up the whole run. `build/tests/down_to_part/down_to_the_part/cases.rs`
+  shows a way.
+- A test of the page has 30 s, set once in `web/vite.config.ts`: do not set a limit in a
+  test.
 - Scratch files, probes and throwaway tests go in the scratchpad, never in the tree.
   `git status` shows only the change itself when the work is handed over.
 
