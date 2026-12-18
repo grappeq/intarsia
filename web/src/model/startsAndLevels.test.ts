@@ -163,7 +163,7 @@ describe("the levels a step records and carries", () => {
       builtLevels: { "13": { old1: [0, 5], old2: [5, 6] } },
       starts: { "11": 2 },
     });
-    const [carried] = stepsWithLevelsCarried([step], new Map([[13, new Map([["old1", "new1"], ["old2", "new1"]])]]));
+    const [carried] = stepsWithLevelsCarried([step], new Map([[13, new Map([["old1", ["new1"]], ["old2", ["new1"]]])]]));
     expect(tieOf(carried)).toEqual({
       levels: { "13": ["new1"] },
       levelCuts: { "13": { new1: { depth: 5 }, other: { start: 1 } } },
@@ -173,14 +173,14 @@ describe("the levels a step records and carries", () => {
     expect(tieOf(carried)?.builtLevels).toBeUndefined();
     // Where both agree the number is kept.
     const agreeing = pocket([13], { levelCuts: { "13": { old1: { depth: 5 }, old2: { depth: 5 } } } });
-    expect(tieOf(stepsWithLevelsCarried([agreeing], new Map([[13, new Map([["old1", "new1"], ["old2", "new1"]])]]))[0])?.levelCuts).toEqual({ "13": { new1: { depth: 5 } } });
+    expect(tieOf(stepsWithLevelsCarried([agreeing], new Map([[13, new Map([["old1", ["new1"]], ["old2", ["new1"]]])]]))[0])?.levelCuts).toEqual({ "13": { new1: { depth: 5 } } });
     const differing = pocket([13], { levelCuts: { "13": { old1: { depth: 5 }, old2: { depth: 6 } } } });
-    expect(tieOf(stepsWithLevelsCarried([differing], new Map([[13, new Map([["old1", "new1"], ["old2", "new1"]])]]))[0])?.levelCuts).toBeUndefined();
+    expect(tieOf(stepsWithLevelsCarried([differing], new Map([[13, new Map([["old1", ["new1"]], ["old2", ["new1"]]])]]))[0])?.levelCuts).toBeUndefined();
     // A step with none of it, or an outline not carried, is as it was.
     const plain = pocket([11]);
-    expect(stepsWithLevelsCarried([plain], new Map([[13, new Map([["a", "b"]])]]))[0]).toBe(plain);
+    expect(stepsWithLevelsCarried([plain], new Map([[13, new Map([["a", ["b"]]])]]))[0]).toBe(plain);
     const only = pocket([13], { levelCuts: { "13": { old1: { depth: 5 } } } });
-    expect(tieOf(stepsWithLevelsCarried([only], new Map([[13, new Map([["old1", "new1"]])]]))[0])?.levelCuts).toEqual({ "13": { new1: { depth: 5 } } });
+    expect(tieOf(stepsWithLevelsCarried([only], new Map([[13, new Map([["old1", ["new1"]]])]]))[0])?.levelCuts).toEqual({ "13": { new1: { depth: 5 } } });
   });
 });
 

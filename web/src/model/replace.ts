@@ -44,18 +44,20 @@ export interface Replacing {
 /**
  * By the id of each outline of the part found again, the key of each of its levels to the key of the new file's level that is it, as
  * the core matches them: by key, else by height and place. Every level of the outline, not only those picked when the file was
- * brought, so that the steps are carried as they are when the change is made. A level not found again keeps its key, and is lost.
+ * brought, so that the steps are carried as they are when the change is made. A level not found again keeps its key, and is lost. A
+ * level now split at its necks is every one of its pieces.
  */
-async function keysCarried(to: Replacing, old: DesignRegion[], matches: (number | null)[], found: FoundShape[]): Promise<Map<number, Map<string, string>>> {
-  const out = new Map<number, Map<string, string>>();
+async function keysCarried(to: Replacing, old: DesignRegion[], matches: (number | null)[], found: FoundShape[]): Promise<Map<number, Map<string, string[]>>> {
+  const out = new Map<number, Map<string, string[]>>();
   for (const [i, region] of old.entries()) {
     const j = matches[i];
     if (j === null || region.feature?.kind !== "outline") continue;
     const levels = [...new Set((region.feature.areas ?? []).map((area) => area.key).filter((key): key is string => !!key))];
-    const by = new Map<string, string>();
+    const by = new Map<string, string[]>();
     for (const key of levels) {
-      const [now] = await to.carryLevels([key], region.feature.areas ?? [], found[j].feature.areas ?? []);
-      if (now !== undefined && now !== key) by.set(key, now);
+      // Every key the core gives: a level now split at its necks is each of its pieces.
+      const now = await to.carryLevels([key], region.feature.areas ?? [], found[j].feature.areas ?? []);
+      if (now.length > 0 && !(now.length === 1 && now[0] === key)) by.set(key, now);
     }
     if (by.size > 0) out.set(region.id, by);
   }

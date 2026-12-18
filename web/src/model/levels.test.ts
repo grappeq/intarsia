@@ -271,7 +271,7 @@ describe("a step's levels held to its shapes", () => {
 
   it("are carried to a new file's keys, two that come to one being one", () => {
     const steps = [pocket([1], { levels: { "1": ["area@low", "area@high"] } }), pocket([2])];
-    const carried = stepsWithLevelsCarried(steps, new Map([[1, new Map([["area@low", "area@new"], ["area@high", "area@new"]])]]));
+    const carried = stepsWithLevelsCarried(steps, new Map([[1, new Map([["area@low", ["area@new"]], ["area@high", ["area@new"]]])]]));
     expect(levelsIn(carried[0])).toEqual({ "1": ["area@new"] });
     expect(carried[1]).toBe(steps[1]);
     expect(stepsWithLevelsCarried(steps, new Map())).toBe(steps);

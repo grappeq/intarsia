@@ -248,7 +248,7 @@ function levelMember(shape: number, level: LevelCut, region: DesignRegion, area:
 /** A level's name for the rows, the drawing and the side view: the core's letter, with the outline's id before it where the step has more than one outline. */
 export function letterWords(letter: string, shape: number, prefixed: boolean): string {
   if (!prefixed) return letter;
-  return /^[A-Z]+$/.test(letter) ? `${shape}${letter}` : `${shape} ${letter}`;
+  return /^[A-Z]+\d*$/.test(letter) ?`${shape}${letter}` : `${shape} ${letter}`;
 }
 
 /** What the table has of a step's cuts: the members, and the cuts that no row of a group stands for (an outline without keys, say). */

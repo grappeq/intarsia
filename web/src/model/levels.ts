@@ -258,20 +258,21 @@ export function withLevelsPruned(project: Project): Project {
 }
 
 /**
- * The steps with the levels they pick carried to a part's new file: by outline's id, each old key to the new key of its level,
- * `keys`. A key not named stays as it is; two that come to one are one.
+ * The steps with the levels they pick carried to a part's new file: by outline's id, each old key to the new keys of its level,
+ * `keys`: one, or every piece where the level is now split at its necks. A key not named stays as it is; two that come to one are one.
  */
-export function stepsWithLevelsCarried(steps: Step[], keys: ReadonlyMap<number, ReadonlyMap<string, string>>): Step[] {
+export function stepsWithLevelsCarried(steps: Step[], keys: ReadonlyMap<number, ReadonlyMap<string, readonly string[]>>): Step[] {
   if (keys.size === 0) return steps;
-  // What is typed or recorded goes on under the new key; where two old keys come to one level, the number is kept only if both agree, else none.
-  const carriedKeys = <T>(by: ReadonlyMap<string, string> | undefined, typed: Record<string, T>): Record<string, T> => {
+  // What is typed or recorded goes on under every new key; where two old keys come to one level, the number is kept only if both agree, else none.
+  const carriedKeys = <T>(by: ReadonlyMap<string, readonly string[]> | undefined, typed: Record<string, T>): Record<string, T> => {
     if (!by) return typed;
     const out: Record<string, T> = {};
     const clash = new Set<string>();
     for (const [key, value] of Object.entries(typed)) {
-      const to = by.get(key) ?? key;
-      if (Object.hasOwn(out, to) && JSON.stringify(out[to]) !== JSON.stringify(value)) clash.add(to);
-      else out[to] = value;
+      for (const to of by.get(key) ?? [key]) {
+        if (Object.hasOwn(out, to) && JSON.stringify(out[to]) !== JSON.stringify(value)) clash.add(to);
+        else out[to] = value;
+      }
     }
     for (const to of clash) delete out[to];
     return out;
@@ -283,7 +284,7 @@ export function stepsWithLevelsCarried(steps: Step[], keys: ReadonlyMap<number, 
     // Each level picked, typed for or recorded, goes on under its new key; two that come to one are one.
     const carried = Object.fromEntries(Object.entries(tie.levels ?? {}).map(([id, picked]) => {
       const by = keys.get(Number(id));
-      return [id, by ? [...new Set(picked.map((key) => by.get(key) ?? key))] : picked];
+      return [id, by ? [...new Set(picked.flatMap((key) => by.get(key) ?? [key]))] : picked];
     }));
     const next: typeof tie = { ...tie };
     const carriedAll = <T>(all: Record<string, Record<string, T>>): Record<string, Record<string, T>> =>
