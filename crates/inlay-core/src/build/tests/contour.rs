@@ -1446,3 +1446,74 @@ fn a_finishing_pass_held_to_its_stepdown_is_said_once() {
     tied.setup.finish_allowance = 0.1;
     assert_eq!(held(&tied, Part::Pocket), 0);
 }
+
+/// A contour with the end mill whose row steps down by no number above 0
+/// is refused in words that name the tool and the stepdown, and nothing is
+/// built: at 0 it went round for ever, below 0 or with no number it went
+/// the whole depth in one pass. A stepdown the step itself changes to such
+/// a number is refused as the row's is.
+#[test]
+fn a_contour_refuses_a_stepdown_that_is_not_above_0() {
+    let p = op_project(contour_task(Side::Outside, Some(3.0), 0.0, false, "t-endmill"));
+    let name = "\"Ø3.175×22 1F Downcut\"";
+    // Those that went the whole depth at once first, so that the test fails
+    // on them, and not by going round for ever, where the build is not mended.
+    for (stepdown, said) in [
+        (-1.5, format!("{name} is set to a stepdown of -1.5 mm. A stepdown must be greater than 0.")),
+        (f64::NAN, format!("{name} is set to a stepdown that is not a number. A stepdown must be greater than 0.")),
+        (f64::INFINITY, format!("{name} is set to a stepdown that is not a number. A stepdown must be greater than 0.")),
+        (f64::NEG_INFINITY, format!("{name} is set to a stepdown that is not a number. A stepdown must be greater than 0.")),
+        (-0.0, format!("{name} is set to a stepdown of 0 mm. A stepdown must be greater than 0.")),
+        (-0.0004, format!("{name} is set to a stepdown of 0 mm. A stepdown must be greater than 0.")),
+        (0.0, format!("{name} is set to a stepdown of 0 mm. A stepdown must be greater than 0.")),
+    ] {
+        let mut row = p.clone();
+        row.tools[0].cutting[0].stepdown = stepdown;
+        assert_eq!(build(&row, "j", Part::Pocket).map(|_| ()), Err(vec![said.clone()]), "{stepdown}");
+        let mut changed = p.clone();
+        changed.steps[0].cut_overrides.insert(
+            "t-endmill".into(),
+            crate::project::CutOverride { stepdown: Some(stepdown), ..Default::default() },
+        );
+        assert_eq!(build(&changed, "j", Part::Pocket).map(|_| ()), Err(vec![said]), "{stepdown}");
+    }
+    // A small stepdown above 0 is built, and so is the row as it was.
+    assert!(build(&p, "j", Part::Pocket).is_ok());
+    let mut fine = p.clone();
+    fine.tools[0].cutting[0].stepdown = 0.1;
+    assert!(build(&fine, "j", Part::Pocket).is_ok());
+    // A stepdown of 0 changed by the step to one that will do is built.
+    let mut mended = p.clone();
+    mended.tools[0].cutting[0].stepdown = 0.0;
+    mended.steps[0].cut_overrides.insert(
+        "t-endmill".into(),
+        crate::project::CutOverride { stepdown: Some(0.5), ..Default::default() },
+    );
+    assert!(build(&mended, "j", Part::Pocket).is_ok());
+}
+
+/// A line cut with the V-bit or with the ball end mill, and an open line,
+/// whose row steps down by 0 or by no number above 0: refused in words, and
+/// nothing built. At 0 the build panicked.
+#[test]
+fn an_engraving_refuses_a_stepdown_that_is_not_above_0() {
+    let mut open_line = engraving(Side::On, Some(2.0), 0.0, false);
+    open_line.design.as_mut().unwrap().regions[0].open = true;
+    for (p, id) in [
+        (engraving(Side::On, Some(2.0), 0.0, false), "t-vbit"),
+        (ball_contour(Side::On, Some(2.0), 0.0, false, "t-ball"), "t-ball"),
+        (open_line, "t-vbit"),
+    ] {
+        for stepdown in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut p = p.clone();
+            let tool = p.tools.iter_mut().find(|t| t.id == id).unwrap();
+            tool.cutting[0].stepdown = stepdown;
+            let name = tool.name.clone();
+            let errors = build(&p, "j", Part::Pocket).map(|_| ()).unwrap_err();
+            assert!(
+                errors.len() == 1 && errors[0].starts_with(&format!("\"{name}\" is set to a stepdown ")),
+                "{id} {stepdown}: {errors:?}"
+            );
+        }
+    }
+}

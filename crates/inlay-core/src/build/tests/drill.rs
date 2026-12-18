@@ -674,3 +674,21 @@ fn a_drills_cutting_edges_are_measured_from_where_its_holes_start() {
         "{reasons}"
     );
 }
+
+/// A drilling whose drill or end mill goes down by no number above 0 a
+/// peck is refused in words, drawn or tied to the model, and nothing is
+/// built: at 0 or below it pecked for ever, with no number it went to the
+/// bottom in one go.
+#[test]
+fn a_drilling_refuses_a_stepdown_that_is_not_above_0() {
+    let drawn = drill_project(Some(5.0), 0.0);
+    let mut milled = drawn.clone();
+    if let Task::Drill { tool_id, .. } = &mut milled.steps[0].task {
+        *tool_id = Some("t-endmill".into());
+    }
+    let tied = with_holes_and_edges(vec![tied_drilling("d", vec![14], "t-drill")]);
+    for (p, step, id) in [(&drawn, "j", "t-drill"), (&milled, "j", "t-endmill"), (&tied, "d", "t-drill")] {
+        assert!(build(p, step, Part::Pocket).is_ok(), "{id}");
+        refuses_bad_stepdowns(p, step, Part::Pocket, id);
+    }
+}

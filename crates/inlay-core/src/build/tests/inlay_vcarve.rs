@@ -1037,3 +1037,28 @@ fn a_vcarves_finer_points_change_the_cut_and_the_check() {
     assert_eq!(stats.tool_change_minutes, 1.5 * stats.tool_changes as f64);
     assert_eq!(stats.minutes, before.built.stats.minutes);
 }
+
+/// A V-carve inlay whose V-bit or clearing end mill steps down by no number
+/// above 0 is refused in words, for its pocket and its plug, and so is the
+/// end mill chosen only to cut the plug out of its board.
+#[test]
+fn a_v_carve_inlay_refuses_a_stepdown_that_is_not_above_0() {
+    for clearing in [false, true] {
+        let p = vcarve_project(clearing);
+        for part in [Part::Pocket, Part::Plug] {
+            assert!(build(&p, "j", part).is_ok(), "{clearing} {part:?}");
+            refuses_bad_stepdowns(&p, "j", part, "t-vbit");
+            if clearing {
+                refuses_bad_stepdowns(&p, "j", part, "t-endmill");
+            }
+        }
+    }
+    let mut cut_out = vcarve_project(false);
+    let mut wide = big_end_mill();
+    wide.flute_length = Some(20.0);
+    cut_out.tools.push(wide);
+    cut_out.steps[0].cut_out_tool_id = Some("t-big".into());
+    set_cut_out(&mut cut_out, true, true);
+    assert!(build(&cut_out, "j", Part::Plug).is_ok());
+    refuses_bad_stepdowns(&cut_out, "j", Part::Plug, "t-big");
+}

@@ -953,6 +953,10 @@ pub(super) fn cut_piece_out(
         ));
         return None;
     };
+    if let Some(why) = stepdown_refused(tool, cutting) {
+        ctx.errors.push(why);
+        return None;
+    }
     if cutting.rpm > ctx.machine.max_rpm {
         ctx.errors.push(format!(
             "\"{}\" is set to {} rpm, but the {} spindle tops out at {} rpm.",
