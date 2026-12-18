@@ -80,9 +80,15 @@ pub const NEAR_CENTRE: f64 = 0.5;
 pub const SLACK: f64 = 0.001;
 
 /// A key without the number `features_with` gives a key found twice, which
-/// follows the order of the shapes and is no part of what a shape is.
-fn bare(key: &str) -> &str {
-    key.split('#').next().unwrap_or(key)
+/// follows the order of the shapes and is no part of what a shape is; of a
+/// piece of an area split at its necks, without the number of the area's
+/// key and without its own.
+fn bare(key: &str) -> std::borrow::Cow<'_, str> {
+    let plain = |key: &str| key.split('#').next().unwrap_or(key).to_string();
+    match key.find(crate::necks::PIECE) {
+        Some(at) => std::borrow::Cow::Owned(format!("{}{}", plain(&key[..at]), plain(&key[at..]))),
+        None => std::borrow::Cow::Borrowed(key.split('#').next().unwrap_or(key)),
+    }
 }
 
 /// What a shape is, for matching: shapes of different sorts never match,
@@ -150,7 +156,7 @@ pub fn match_features(old: &[(Region, Feature)], new: &[Found]) -> Vec<Option<us
     };
     for (i, (_, feature)) in old.iter().enumerate() {
         let key = bare(&feature.key);
-        if !once(key) {
+        if !once(&key) {
             continue;
         }
         if let Some(j) = (0..new.len()).find(|&j| {
@@ -296,7 +302,7 @@ pub fn match_levels(old: &[FlatArea], new: &[FlatArea]) -> Vec<Option<usize>> {
     };
     for (i, area) in old.iter().enumerate() {
         let key = bare(&area.key);
-        if !once(key) {
+        if !once(&key) {
             continue;
         }
         if let Some(j) = (0..new.len()).find(|&j| !taken[j] && bare(&new[j].key) == key) {
@@ -338,18 +344,132 @@ pub fn match_levels(old: &[FlatArea], new: &[FlatArea]) -> Vec<Option<usize>> {
 /// that no old area has, or of an old area not found again, stays as it
 /// is, lost, so that the step says it lacks it. Each once, in the order
 /// picked.
+///
+/// A level whose area is now split at its necks is every piece of it
+/// ([`carried_level_map`]).
 pub fn carried_levels(picked: &[String], old: &[FlatArea], new: &[FlatArea]) -> Vec<String> {
-    let found = match_levels(old, new);
+    let map = carried_level_map(old, new);
     let mut out: Vec<String> = Vec::new();
     for key in picked {
-        let now = old
-            .iter()
-            .position(|area| &area.key == key)
-            .and_then(|i| found[i])
-            .map_or_else(|| key.clone(), |j| new[j].key.clone());
-        if !now.is_empty() && !out.contains(&now) {
-            out.push(now);
+        let now: Vec<String> = match map.iter().find(|(was, _)| was == key) {
+            Some((_, now)) if !now.is_empty() => now.clone(),
+            _ => vec![key.clone()],
+        };
+        for now in now {
+            if !now.is_empty() && !out.contains(&now) {
+                out.push(now);
+            }
         }
+    }
+    out
+}
+
+/// Of each of an outline's old areas with a key, in the order given, the
+/// keys of the new areas its level is, as [`match_levels`] finds them; none
+/// for one not found again. One to many where the new area is split at its
+/// necks ([`crate::necks`]):
+///
+/// - an old area kept whole whose key no new area has, where new pieces of
+///   that key are (`{key}/p@...`), is every one of them;
+/// - an old area kept whole that is matched to a piece of a new area split
+///   is every piece of that area.
+///
+/// A step that picked the level holds them all, and what was typed or kept
+/// for it goes on each ([`carried_tie`]). The other way, never: an old piece
+/// is only ever a new area no larger than it was ([`PIECE_GROWTH`]), so that
+/// a step that cut one notch does not come to clear its whole floor. Matched
+/// to one larger, as its floor whole again, it is found again as none, and
+/// the step says it lacks it.
+pub fn carried_level_map(old: &[FlatArea], new: &[FlatArea]) -> Vec<(String, Vec<String>)> {
+    use crate::necks::whole_of;
+    let found = match_levels(old, new);
+    let pieces_of = |whole: &str| -> Vec<String> { new.iter().filter(|a| whole_of(&a.key) == Some(whole)).map(|a| a.key.clone()).collect() };
+    old.iter()
+        .zip(&found)
+        .filter(|(area, _)| !area.key.is_empty())
+        .map(|(area, found)| {
+            let split = whole_of(&area.key).is_none() && !new.iter().any(|a| a.key == area.key);
+            let now = match (found.map(|j| &new[j]), split) {
+                (_, true) if !pieces_of(&area.key).is_empty() => pieces_of(&area.key),
+                (Some(now), _) if whole_of(&area.key).is_some() => {
+                    if no_larger(now, area) { vec![now.key.clone()] } else { Vec::new() }
+                }
+                (Some(now), _) => match whole_of(&now.key) {
+                    Some(whole) => pieces_of(whole),
+                    None => vec![now.key.clone()],
+                },
+                (None, _) => Vec::new(),
+            };
+            (area.key.clone(), now)
+        })
+        .collect()
+}
+
+/// How much larger than an old piece of a split area the new area it is
+/// found again as may be, as a share of the old piece's area: what writing
+/// the same outline anew may change of it, and far less than any notch.
+pub const PIECE_GROWTH: f64 = 1e-3;
+
+/// Whether the new area `now` is no larger than the old `was`, to
+/// [`PIECE_GROWTH`].
+fn no_larger(now: &FlatArea, was: &FlatArea) -> bool {
+    let (now, was) = (now.region().area(), was.region().area());
+    now <= was * (1.0 + PIECE_GROWTH) + crate::model::FLOOR_AREA
+}
+
+/// A step's tie carried to an outline's new levels, `map` as
+/// [`carried_level_map`] gives it, of the outline shape `shape`: each key
+/// it picked, typed ends for and kept as built goes on under every key its
+/// level is now, so that a level now split is picked whole and typed alike
+/// on each piece. Where two old keys come to one new key with different
+/// ends or built heights, that key keeps none of them. A key the map does
+/// not carry stays as it is.
+pub fn carried_tie(tie: &crate::project::FromModel, shape: u32, map: &[(String, Vec<String>)]) -> crate::project::FromModel {
+    use std::collections::BTreeMap;
+    let now_of = |key: &String| -> Vec<String> {
+        match map.iter().find(|(was, _)| was == key) {
+            Some((_, now)) if !now.is_empty() => now.clone(),
+            _ => vec![key.clone()],
+        }
+    };
+    fn carried<T: Clone + PartialEq>(typed: &BTreeMap<String, T>, now_of: &dyn Fn(&String) -> Vec<String>) -> BTreeMap<String, T> {
+        let mut out: BTreeMap<String, T> = BTreeMap::new();
+        let mut clash: Vec<String> = Vec::new();
+        for (key, value) in typed {
+            for now in now_of(key) {
+                match out.get(&now) {
+                    Some(was) if was != value => clash.push(now),
+                    Some(_) => {}
+                    None => {
+                        out.insert(now, value.clone());
+                    }
+                }
+            }
+        }
+        for key in clash {
+            out.remove(&key);
+        }
+        out
+    }
+    let mut out = tie.clone();
+    if let Some(picked) = tie.levels.get(&shape) {
+        let mut keys: Vec<String> = Vec::new();
+        for key in picked {
+            for now in now_of(key) {
+                if !keys.contains(&now) {
+                    keys.push(now);
+                }
+            }
+        }
+        out.levels.insert(shape, keys);
+    }
+    if let Some(typed) = tie.level_cuts.get(&shape) {
+        out.level_cuts.insert(shape, carried(typed, &now_of));
+        out.level_cuts.retain(|_, typed| !typed.is_empty());
+    }
+    if let Some(built) = tie.built_levels.get(&shape) {
+        out.built_levels.insert(shape, carried(built, &now_of));
+        out.built_levels.retain(|_, built| !built.is_empty());
     }
     out
 }
@@ -1064,5 +1184,146 @@ mod tests {
             };
             assert_eq!(match_features(&old(&[pocket]), &[along]), [Some(0)], "{turn}");
         }
+    }
+
+    /// A floor 60 by 20 at height 6 with a notch in its top wall and one in
+    /// its bottom wall, whole under `key`, and split at its necks into
+    /// pieces keyed after it.
+    fn notched_floor(key: &str) -> (FlatArea, Vec<FlatArea>) {
+        let ring = vec![
+            [0.0, 0.0], [40.0, 0.0], [40.0, -3.0], [43.0, -3.0], [43.0, 0.0], [60.0, 0.0],
+            [60.0, 20.0], [14.0, 20.0], [14.0, 26.0], [10.0, 26.0], [10.0, 20.0], [0.0, 20.0],
+        ];
+        let whole = FlatArea { key: key.into(), outer: ring.clone(), holes: Vec::new(), top: Some(10.0), floor: 6.0, open: false };
+        let pieces = crate::necks::split_at_necks(&Region::new(ring), &[]);
+        assert_eq!(pieces.len(), 3);
+        let pieces = pieces
+            .into_iter()
+            .enumerate()
+            .map(|(k, p)| FlatArea { key: format!("{key}/p@{k}.00,0.00"), outer: p.outer, holes: p.holes, ..whole.clone() })
+            .collect();
+        (whole, pieces)
+    }
+
+    #[test]
+    fn a_level_now_split_at_its_necks_is_carried_to_every_piece() {
+        let (whole, pieces) = notched_floor("area@1.00,2.00,3.00");
+        let keys: Vec<String> = pieces.iter().map(|p| p.key.clone()).collect();
+        let other = level("area@9.00,9.00,9.00", [70.0, 0.0, 80.0, 10.0], 8.0, false);
+        let old = vec![other.clone(), whole.clone()];
+        let new: Vec<FlatArea> = std::iter::once(other.clone()).chain(pieces.iter().cloned()).collect();
+        assert_eq!(
+            carried_level_map(&old, &new),
+            [(other.key.clone(), vec![other.key.clone()]), (whole.key.clone(), keys.clone())]
+        );
+        assert_eq!(carried_levels(&[whole.key.clone()], &old, &new), keys);
+        assert_eq!(carried_levels(&[other.key.clone(), whole.key.clone()], &old, &new).len(), 4);
+        // Under another key, found again by where it is: still every piece.
+        let moved = FlatArea { key: "area@1.00,2.50,3.00".into(), ..whole.clone() };
+        assert_eq!(carried_level_map(std::slice::from_ref(&moved), &new), [(moved.key.clone(), keys.clone())]);
+        // Pieces found again are each their own.
+        let again = carried_level_map(&pieces, &pieces);
+        assert!(again.iter().all(|(was, now)| now == &vec![was.clone()]));
+        // A level not found again carries to none, and stays lost.
+        let gone = level("area@5.00,5.00,5.00", [200.0, 0.0, 210.0, 10.0], 2.0, false);
+        assert_eq!(carried_level_map(std::slice::from_ref(&gone), &new), [(gone.key.clone(), Vec::new())]);
+        assert_eq!(carried_levels(&[gone.key.clone()], std::slice::from_ref(&gone), &new), [gone.key.clone()]);
+    }
+
+    /// A pick of a piece is never carried to an area larger than the piece
+    /// was: of a floor whole again, the floor's piece, which overlaps it
+    /// nearly all, and each notch are found again as none, and the step
+    /// says it lacks them. The other way, a level whole to every piece,
+    /// stays. If this fails, a step that cut one notch, or the floor
+    /// without its notches, comes to clear the floor with its notches.
+    #[test]
+    fn a_piece_is_never_carried_to_an_area_larger_than_it_was() {
+        let (whole, pieces) = notched_floor("area@1.00,2.00,3.00");
+        let map = carried_level_map(&pieces, std::slice::from_ref(&whole));
+        assert_eq!(map.len(), 3);
+        assert!(map.iter().all(|(_, now)| now.is_empty()), "{map:?}");
+        // The floor's piece would be matched to the floor whole by where it is.
+        assert_eq!(match_levels(&pieces[..1], std::slice::from_ref(&whole)), [Some(0)]);
+        for piece in &pieces {
+            assert_eq!(carried_levels(std::slice::from_ref(&piece.key), &pieces, std::slice::from_ref(&whole)), [piece.key.clone()]);
+        }
+        let mut tie = crate::project::FromModel::default();
+        tie.levels.insert(13, vec![pieces[1].key.clone()]);
+        assert_eq!(carried_tie(&tie, 13, &map).levels[&13], [pieces[1].key.clone()]);
+        // Whole to every piece still.
+        let keys: Vec<String> = pieces.iter().map(|p| p.key.clone()).collect();
+        assert_eq!(carried_levels(std::slice::from_ref(&whole.key), std::slice::from_ref(&whole), &pieces), keys);
+    }
+
+    /// A piece found again under another key is that key where it is no
+    /// larger, and none where it grew: a notch made wider in the new file
+    /// is not the notch picked.
+    #[test]
+    fn a_piece_found_again_is_carried_only_where_it_did_not_grow() {
+        let ring = |to: f64| {
+            vec![
+                [0.0, 0.0], [40.0, 0.0], [40.0, -3.0], [43.0, -3.0], [43.0, 0.0], [60.0, 0.0],
+                [60.0, 20.0], [to, 20.0], [to, 26.0], [10.0, 26.0], [10.0, 20.0], [0.0, 20.0],
+            ]
+        };
+        let keyed = |ring: Vec<Point>, at: &str| -> Vec<FlatArea> {
+            crate::necks::split_at_necks(&Region::new(ring), &[])
+                .into_iter()
+                .enumerate()
+                .map(|(k, p)| FlatArea { key: format!("k/p@{k}.{at},0.00"), outer: p.outer, holes: p.holes, top: Some(10.0), floor: 6.0, open: false })
+                .collect()
+        };
+        let (old, new) = (keyed(ring(14.0), "00"), keyed(ring(14.4), "50"));
+        assert_eq!((old.len(), new.len()), (3, 3));
+        let now = |key: &str| carried_level_map(&old, &new).into_iter().find(|(was, _)| was == key).unwrap().1;
+        let notch = |areas: &[FlatArea]| areas.iter().find(|a| a.outer.iter().any(|q| q[1] > 25.0)).unwrap().key.clone();
+        let floor = |areas: &[FlatArea]| areas.iter().max_by(|a, b| a.region().area().total_cmp(&b.region().area())).unwrap().key.clone();
+        assert_eq!(now(&floor(&old)), [floor(&new)]);
+        assert!(now(&notch(&old)).is_empty(), "the notch grew from 24 to 26.4 mm²");
+        // Shrunk, it is the piece.
+        let back = carried_level_map(&new, &old);
+        assert_eq!(back.into_iter().find(|(was, _)| *was == notch(&new)).unwrap().1, [notch(&old)]);
+    }
+
+    #[test]
+    fn a_piece_is_known_by_its_key_without_the_numbers() {
+        let (_, pieces) = notched_floor("area@1.00,2.00,3.00");
+        let numbered: Vec<FlatArea> = pieces
+            .iter()
+            .map(|p| FlatArea { key: p.key.replace("/p@", "#2/p@"), ..p.clone() })
+            .collect();
+        assert_eq!(match_levels(&numbered, &pieces), [Some(0), Some(1), Some(2)]);
+        assert_eq!(bare("area@1.00#2/p@3.00,4.00#3"), "area@1.00/p@3.00,4.00");
+        assert_eq!(bare("area@1.00#2"), "area@1.00");
+    }
+
+    #[test]
+    fn what_was_typed_for_a_level_now_split_goes_on_each_piece() {
+        use crate::project::{FromModel, LevelEnds};
+        let (whole, pieces) = notched_floor("k");
+        let keys: Vec<String> = pieces.iter().map(|p| p.key.clone()).collect();
+        let ends = LevelEnds { start: Some(1.0), depth: Some(5.0) };
+        let mut tie = FromModel::default();
+        tie.levels.insert(13, vec!["k".into(), "x".into()]);
+        tie.levels.insert(14, vec!["k".into()]);
+        tie.level_cuts.insert(13, [("k".to_string(), ends), ("x".to_string(), ends)].into());
+        tie.built_levels.insert(13, [("k".to_string(), [1.0, 5.0])].into());
+        let map = carried_level_map(std::slice::from_ref(&whole), &pieces);
+        let carried = carried_tie(&tie, 13, &map);
+        let mut picked = keys.clone();
+        picked.push("x".into());
+        assert_eq!(carried.levels[&13], picked);
+        assert_eq!(carried.levels[&14], ["k"], "another outline's keys are its own");
+        for key in &keys {
+            assert_eq!(carried.level_cuts[&13][key], ends);
+            assert_eq!(carried.built_levels[&13][key], [1.0, 5.0]);
+        }
+        assert_eq!(carried.level_cuts[&13]["x"], ends);
+        assert!(!carried.level_cuts[&13].contains_key("k"));
+        // Two levels come to one with different ends: it keeps neither.
+        let two = vec![("a".to_string(), vec!["n".to_string()]), ("b".to_string(), vec!["n".to_string()])];
+        let mut tie = FromModel::default();
+        tie.level_cuts.insert(13, [("a".to_string(), ends), ("b".to_string(), LevelEnds { start: None, depth: Some(2.0) })].into());
+        assert!(carried_tie(&tie, 13, &two).level_cuts.is_empty());
     }
 }

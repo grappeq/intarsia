@@ -128,12 +128,12 @@ export function rapidMoves(problems: readonly SimProblem[], project: Pick<Projec
     const depths = list.flatMap((m) => (m.problem.at ? [m.problem.at.stood - m.problem.at.bit] : []));
     return depths.length > 0 ? Math.max(...depths) : null;
   };
-  const named = [...byMember.entries()]
-    .sort(([a], [b]) => a.shape - b.shape || a.order - b.order)
+  const sorted = [...byMember.entries()].sort(([a], [b]) => a.shape - b.shape || a.order - b.order);
+  const named = sorted
     .map(([member, list]): RapidGroup => ({ key: member.key === undefined ? String(member.shape) : `${member.shape}/${member.key}`, name: groupsOf([member])[0].name, member: { shape: member.shape, ...(member.key !== undefined ? { key: member.key } : {}) }, label: member.label, kind: member.kind, moves: list, deepest: deepestOf(list) }));
   const groups = nameless.length > 0 ? [...named, { key: "", name: null, member: null, label: null, kind: null, moves: nameless, deepest: deepestOf(nameless) }] : named;
   const total = moves.length;
-  const over = total > 0 && nameless.length === 0 ? `over ${membersWords([...byMember.keys()])}` : null;
+  const over = total > 0 && nameless.length === 0 ? `over ${membersWords(sorted.map(([member]) => member))}` : null;
   return { total, groups, summary: `${total} rapid move${total === 1 ? "" : "s"} through material`, over, cause: step ? causeOf(moves, [...byMember.entries()], project, step, cuts) : null };
 }
 

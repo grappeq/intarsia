@@ -269,6 +269,35 @@ describe("the levels a step picks of the part's outline, through a new version o
     expect(levelsOf(state.open)).toEqual({ "1": ["area@high2"] });
   });
 
+  it("carries a level now split at its necks to every piece, with what was typed for it on each", async () => {
+    const [near, far] = ["area@low/p@70,60", "area@low/p@90,60"];
+    const start = levelled();
+    const typed = { ...start, steps: start.steps.map((j) => (j.id === "levels" ? ({ ...j, task: { ...j.task, fromModel: { levels: { "1": ["area@low"] }, levelCuts: { "1": { "area@low": { depth: 3 } } } } } } as Step) : j)) };
+    const { to, state } = world(typed, { shapes: () => withAreas(newShapes(), [area("area@high", 9, square(20, 30, 60, 90)), area(near, 5, square(60, 30, 80, 90)), area(far, 5, square(80, 30, 100, 90))]) });
+    // As the core gives it: every piece of the old key.
+    to.carryLevels = async (picked) => picked.flatMap((key) => (key === "area@low" ? [near, far] : [key]));
+    expect((await replaceModel(file(), 1, to)).how).toBe("replaced");
+    const tie = (state.open.steps.find((j) => j.id === "levels")!.task as { fromModel?: { levels?: unknown; levelCuts?: unknown } }).fromModel;
+    expect(tie?.levels).toEqual({ "1": [near, far] });
+    expect(tie?.levelCuts).toEqual({ "1": { [near]: { depth: 3 }, [far]: { depth: 3 } } });
+  });
+
+  it("keeps a piece picked, and what was typed for it, where the core does not carry it: never to the floor whole again", async () => {
+    // The old file had the floor split; the new one has it whole, as area@low. The core carries no piece to a larger area: each
+    // piece comes back as it was, and so stays in the step, lost, rather than going to the whole floor.
+    const [near, far] = ["area@low/p@70,60", "area@low/p@90,60"];
+    const start = levelled();
+    const pieces = [area("area@high", 9, square(20, 30, 60, 90)), area(near, 5, square(60, 30, 80, 90)), area(far, 5, square(80, 30, 100, 90))];
+    const split = { ...start, design: { ...start.design!, regions: start.design!.regions.map((r) => (r.feature?.kind === "outline" ? { ...r, feature: { ...r.feature, areas: pieces } } : r)) } };
+    const typed = { ...split, steps: split.steps.map((j) => (j.id === "levels" ? ({ ...j, task: { ...j.task, fromModel: { levels: { "1": [near] }, levelCuts: { "1": { [near]: { depth: 3 } } } } } } as Step) : j)) };
+    const { to, state } = world(typed, { shapes: () => withAreas(newShapes(), [area("area@high", 9, square(20, 30, 60, 90)), area("area@low", 5, square(60, 30, 100, 90))]) });
+    to.carryLevels = async (picked) => picked;
+    expect((await replaceModel(file(), 1, to)).how).toBe("replaced");
+    const tie = (state.open.steps.find((j) => j.id === "levels")!.task as { fromModel?: { levels?: unknown; levelCuts?: unknown } }).fromModel;
+    expect(tie?.levels).toEqual({ "1": [near] });
+    expect(tie?.levelCuts).toEqual({ "1": { [near]: { depth: 3 } } });
+  });
+
   it("asks nothing of the core for a part without levels", async () => {
     const { to, state } = world(opened());
     await replaceModel(file(), 1, to);

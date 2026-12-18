@@ -97,6 +97,13 @@ pub(super) fn tied_bands(
                     continue;
                 }
             };
+            // The pieces of an area split at its necks, all cleared alike,
+            // cut as the area whole: as it was cut before it was split.
+            // A piece cut alone runs out through its mouths into the pieces
+            // beyond them cleared as deep (mouths.rs).
+            let joined = crate::necks::joined_alike(areas.clone(), &feature.areas);
+            let (areas, also): (Vec<crate::heights::AreaCut>, Vec<Vec<String>>) =
+                super::mouths::through_mouths(project, step, cut.shape, feature, &areas, joined).into_iter().unzip();
             let own: Vec<Region> = design
                 .placed_regions(&[cut.shape])
                 .into_iter()
@@ -130,7 +137,7 @@ pub(super) fn tied_bands(
             for level in cut.levels.iter().filter(|level| level.by_typing) {
                 nothing.extend(level.nothing_to_cut.iter().map(|why| format!("{why} It is left out.")));
             }
-            for area in areas {
+            for (area, also) in areas.into_iter().zip(also) {
                 let key = Some(area.key.clone()).filter(|key| !key.is_empty());
                 let floor = feature.areas.iter().find(|a| a.key == area.key).map_or(thickness, |a| a.floor);
                 // Of a level that nothing is left of, as it lies.
@@ -184,7 +191,10 @@ pub(super) fn tied_bands(
                 // Not as one right through, also where it is typed so: those
                 // go last, and it is to be cut before the levels in it that
                 // start lower down.
-                add_to_bands(&mut bands, cut.shape, regions, area.start, area.depth, false, Side::Inside, open_run, Some((area.depth, area.key)));
+                let (shape, depth) = (cut.shape, area.depth);
+                let at = add_to_bands(&mut bands, shape, regions, area.start, depth, false, Side::Inside, open_run, Some((depth, area.key)));
+                // The other levels of an area joined again are cut in its band too.
+                bands[at].levels.extend(also.iter().skip(1).map(|key| (shape, key.clone())));
             }
             continue;
         }
@@ -328,7 +338,8 @@ fn through_before_what_lies_in_it(bands: &mut Vec<Band>) {
 
 /// Adds a shape's areas, cut from `start` to `depth`, to the band of those
 /// heights and side, or to a new one. `within`: of an area a pocket on the
-/// part's outline clears, how deep it ends, and which level it is.
+/// part's outline clears, how deep it ends, and which level it is. Gives
+/// the place of the band they went into.
 #[allow(clippy::too_many_arguments)]
 fn add_to_bands(
     bands: &mut Vec<Band>,
@@ -340,16 +351,17 @@ fn add_to_bands(
     side: Side,
     open_run: Option<OpenRun>,
     within: Option<(f64, String)>,
-) {
+) -> usize {
     let level = within.as_ref().map(|(_, key)| (shape, key.clone()));
-    let alike = |b: &&mut Band| {
+    let alike = |b: &Band| {
         b.through == through
             && (b.start - start).abs() < 1e-9
             && (b.depth - depth).abs() < 1e-9
             && b.side == side
     };
-    match bands.iter_mut().find(alike) {
-        Some(band) => {
+    match bands.iter().position(alike) {
+        Some(at) => {
+            let band = &mut bands[at];
             if !band.shapes.contains(&shape) {
                 band.shapes.push(shape);
             }
@@ -357,18 +369,22 @@ fn add_to_bands(
             band.parts.push((shape, regions, within));
             band.levels.extend(level);
             band.open.extend(open_run);
+            at
         }
-        None => bands.push(Band {
-            shapes: vec![shape],
-            regions: regions.clone(),
-            start,
-            depth,
-            through,
-            side,
-            parts: vec![(shape, regions, within)],
-            levels: level.into_iter().collect(),
-            open: open_run.into_iter().collect(),
-        }),
+        None => {
+            bands.push(Band {
+                shapes: vec![shape],
+                regions: regions.clone(),
+                start,
+                depth,
+                through,
+                side,
+                parts: vec![(shape, regions, within)],
+                levels: level.into_iter().collect(),
+                open: open_run.into_iter().collect(),
+            });
+            bands.len() - 1
+        }
     }
 }
 

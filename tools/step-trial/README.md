@@ -20,6 +20,10 @@ cargo run --release --manifest-path areas/Cargo.toml -- 3 test-part.tris
   counterbore over a hole right through, a pocket open to the side, a floor with a
   fillet, a drafted wall, an island, holes blind and through, flat and pointed, a bevel
   and a rounded edge.
+- `make-notched-part.mjs` (`node make-notched-part.mjs` writes `notched-part.step`) makes a
+  110 x 50 x 10 plate with a pocket 96 x 12 and 4 deep, seven notches of 3 x 5 mm on each
+  long side at the pocket's own depth and joined to it, and a shallower pocket apart from
+  them: the floor and its 14 notches are kept as pieces, levels C, C1 to C14.
 - `read-part.mjs <file.step> <out> [up] [deflection] [--faces] [--edges]` reads any STEP
   file and lists the unit it is written in, its bodies, and the features of the plan's
   table: floors, holes and how each ends, walls, slopes, roundings, and what faces down.

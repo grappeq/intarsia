@@ -44,6 +44,7 @@ import { pickable } from "./layers";
 import { shapeHidden } from "../model/tiedLook";
 import { partOfShape, partPickable, partsKept, splitShapes } from "./arrangeParts";
 import { chooseShape, tieOf } from "../model/tie";
+import { pickedFloorClick } from "../model/floorPieces";
 import { chooseLevel, chooseWhole, keysOf, levelsHeld, pickedLevel, pickedWhole, sameTargets, withLevels, withLevelsPruned, type How, type Levels, type Target } from "../model/levels";
 import { withBuilt, withBuiltPruned, type BuiltLevelPairs, type BuiltPairs } from "../model/built";
 import { boxIntoSelection, boxIntoStep } from "../model/boxPick";
@@ -1036,7 +1037,9 @@ function clickLevel(state: AppState, shape: number, key: string, add: boolean, t
     return intoStep(state, active, chooseLevel(active, design, { shape, key }, take ? "take" : add ? "add" : "toggle"));
   }
   const how: How = take ? "take" : add ? "add" : "only";
-  const picked = pickedLevel({ ids: state.selection, levels: state.selectedLevels }, all, { shape, key }, how);
+  const now = { ids: state.selection, levels: state.selectedLevels };
+  // A plain click on the one piece picked of a split floor picks the whole floor.
+  const picked = how === "only" ? pickedFloorClick(now, all, { shape, key }) : pickedLevel(now, all, { shape, key }, how);
   return { ...state, selection: [...picked.ids], selectedLevels: picked.levels };
 }
 

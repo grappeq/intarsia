@@ -374,7 +374,8 @@ export function levelsNamed(sentence: string, levels: readonly { shape: number; 
   for (const l of levels) {
     if (l.key === undefined || !l.letter) continue;
     const letter = l.letter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const named = new RegExp(`\\b[Ll]evel ${letter}\\b`).test(sentence) || (outlines > 1 && new RegExp(`\\b${l.shape}${letter}\\b`).test(sentence));
+    // "Level Top" is not named by "Level Top-1", as "Level C" is not by "Level C1".
+    const named = new RegExp(`\\b[Ll]evel ${letter}(?![\\w-])`).test(sentence) || (outlines > 1 && new RegExp(`\\b${l.shape}${letter}(?![\\w-])`).test(sentence));
     if (named) out.push(`${l.shape}/${l.key}`);
   }
   return out;
