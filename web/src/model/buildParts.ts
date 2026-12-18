@@ -17,8 +17,8 @@ import type { ReadPart } from "./reader";
 
 /** What giving the parts needs of the core's wasm: all of it may be missing from a core older than the pocket down to the part. */
 export interface PartsWasm {
-  /** The JSON list of the ids of the models the project's builds want and the core lacks. */
-  buildPartsLacking?: (project: string) => string;
+  /** The JSON list of the ids of the models the project's builds want and the core lacks. With `stepId`, those that step's build wants. */
+  buildPartsLacking?: (project: string, stepId?: string) => string;
   /** Keeps a part of the placed model, from its triangles and its `PlacedModel` as JSON. */
   buildPartKeep?: (triangles: Float32Array, placed: string) => string;
 }
@@ -26,20 +26,24 @@ export interface PartsWasm {
 /**
  * The worker's side: gives the core every part the project's builds lack, and returns the ids of the models it gave. `given` is
  * what the page handed with the call: a lacking part in neither its parts nor its missing models fails with `NOT_GIVEN`, and the
- * page asks again with the parts. Nothing is asked of `triangles` for a project that wants none.
+ * page asks again with the parts. Nothing is asked of `triangles` for a project that wants none. `stepId` is the one step the
+ * call builds, where it builds one: the core is then asked for that step's parts, as the page asked it before it handed them
+ * (state/work.ts). Asked for the whole list's instead, a step that wants no part was refused for the part of another step's
+ * pocket down to the part, which the page had no cause to hand.
  */
 export function giveBuildParts(
   project: Project,
   wasm: PartsWasm,
   given: GivenMaps | undefined,
   triangles: (fingerprint: string, range: [number, number] | null, part: GivenPart) => Float32Array,
+  stepId?: string,
 ): number[] {
   const { buildPartsLacking: lacking, buildPartKeep: keep } = wasm;
   if (typeof lacking !== "function" || typeof keep !== "function") return [];
   const text = JSON.stringify(project);
   return giveMaps(
     project,
-    { lacking: () => JSON.parse(lacking(text)), make: (tris, placed) => void keep(tris, JSON.stringify(placed)) },
+    { lacking: () => JSON.parse(lacking(text, stepId)), make: (tris, placed) => void keep(tris, JSON.stringify(placed)) },
     given,
     triangles,
   );

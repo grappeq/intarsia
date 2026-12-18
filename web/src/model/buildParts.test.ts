@@ -17,15 +17,22 @@ const placed = (id: number, fingerprint: string): PlacedModel => ({ id, fingerpr
 const project = (models: PlacedModel[], wants: number[]): Project =>
   ({ id: "p", name: "p", design: { sourceName: "", width: 100, height: 80, scale: 1, mirror: false, regions: [], models }, steps: [], tools: [], wants }) as unknown as Project;
 
-/** A wasm that wants the models the project's `wants` names, keeps what it is given, and can be restarted. */
+/** The project with what each step named in `by` wants of its own, as the core tells a step's build from the whole list's. */
+const wantsBy = (p: Project, by: Record<string, number[]>): Project => ({ ...p, wantsBy: by }) as unknown as Project;
+
+/**
+ * A wasm that wants the models the project's `wants` names, keeps what it is given, and can be restarted. Asked for one step, it
+ * wants what the project's `wantsBy` has for it, and the whole list's for a step it does not know, as the core does.
+ */
 function fakeWasm() {
   let kept = new Set<number>();
   const asked: string[] = [];
   const wasm: PartsWasm = {
-    buildPartsLacking: (text) => {
+    buildPartsLacking: (text, stepId) => {
       asked.push("lacking");
-      const p = JSON.parse(text) as Project & { wants: number[] };
-      return JSON.stringify(p.wants.filter((id) => !kept.has(id)));
+      const p = JSON.parse(text) as Project & { wants: number[]; wantsBy?: Record<string, number[]> };
+      const wants = (stepId !== undefined ? p.wantsBy?.[stepId] : undefined) ?? p.wants;
+      return JSON.stringify(wants.filter((id) => !kept.has(id)));
     },
     buildPartKeep: (_triangles, text) => {
       const m = JSON.parse(text) as PlacedModel;
@@ -82,6 +89,18 @@ describe("the parts the worker gives the core for building", () => {
     expect([read, kept()]).toEqual([0, []]);
   });
 
+  it("asks for one step's parts where one step is built: a step that wants none is not held up by another's", () => {
+    const { wasm, kept } = fakeWasm();
+    // A pocket down to the part wants part 1; the drilling beside it wants none.
+    const p = wantsBy(project([placed(1, "a")], [1]), { drilling: [], pocket: [1] });
+    expect(giveBuildParts(p, wasm, { parts: [], missing: [] }, asTriangles, "drilling")).toEqual([]);
+    expect(giveBuildParts(p, wasm, undefined, asTriangles, "drilling")).toEqual([]);
+    expect(kept()).toEqual([]);
+    // The pocket's own build, and a build of the whole list, still want the part.
+    expect(() => giveBuildParts(p, wasm, { parts: [], missing: [] }, asTriangles, "pocket")).toThrow(NOT_GIVEN);
+    expect(() => giveBuildParts(p, wasm, { parts: [], missing: [] }, asTriangles)).toThrow(NOT_GIVEN);
+  });
+
   it("does nothing with a core that has no such call yet", () => {
     expect(giveBuildParts(project([placed(1, "a")], [1]), {}, undefined, asTriangles)).toEqual([]);
   });
@@ -103,20 +122,41 @@ describe("the parts the worker gives the core for building", () => {
 
 describe("the page handing the parts a build lacks", () => {
   /** The page and the worker together, as `previewPart` and the like are called. */
-  function run(p: Project, w: ReturnType<typeof fakeWasm>, r: ReturnType<typeof reader>) {
+  function run(p: Project, w: ReturnType<typeof fakeWasm>, r: ReturnType<typeof reader>, stepId?: string) {
     const calls: GivenMaps[] = [];
     const result = withBuildParts(
       p,
-      async (pr) => JSON.parse(w.wasm.buildPartsLacking!(JSON.stringify(pr))),
+      async (pr) => JSON.parse(w.wasm.buildPartsLacking!(JSON.stringify(pr), stepId)),
       async (given) => {
         calls.push(given);
-        giveBuildParts(p, w.wasm, given, asTriangles);
+        giveBuildParts(p, w.wasm, given, asTriangles, stepId);
         return "file";
       },
       async () => r.read,
     );
     return { result, calls };
   }
+
+  it("builds a step that wants no part at once, in a project whose pocket down to the part wants one", async () => {
+    const w = fakeWasm();
+    const r = reader(["a", "b"]);
+    const p = wantsBy(project([placed(1, "a"), placed(2, "b")], [1, 2]), { drilling: [], thread: [], pocket: [1], other: [2] });
+    for (const step of ["drilling", "thread"]) {
+      const { result, calls } = run(p, w, r, step);
+      expect(await result).toBe("file");
+      expect(calls).toEqual([{ parts: [], missing: [] }]);
+    }
+    expect(r.reads).toEqual([]);
+    // A pocket down to one part is handed that part, and is not held up by the other pocket's.
+    const pocket = run(p, w, r, "pocket");
+    expect(await pocket.result).toBe("file");
+    expect(pocket.calls.map((c) => c.parts.map((x) => x.model))).toEqual([[1]]);
+    expect(w.kept()).toEqual([1]);
+    // The whole list's build is handed what is still lacking.
+    const all = run(p, w, r);
+    expect(await all.result).toBe("file");
+    expect(all.calls.map((c) => c.parts.map((x) => x.model))).toEqual([[2]]);
+  });
 
   it("reads and sends nothing for a project with no pocket down to the part", async () => {
     const w = fakeWasm();
