@@ -925,3 +925,24 @@ fn a_flat_inlay_from_a_start_depth_comes_down_fast_only_where_the_drawing_is() {
         );
     }
 }
+
+/// A flat inlay whose end mill steps down by no number above 0 is refused
+/// in words, for its pocket, its loose insert and its insert on a backer,
+/// and so is the end mill chosen only to cut the insert out of its board.
+#[test]
+fn a_flat_inlay_refuses_a_stepdown_that_is_not_above_0() {
+    for p in [project(), backer_project()] {
+        for part in [Part::Pocket, Part::Plug] {
+            assert!(build(&p, "j", part).is_ok(), "{part:?}");
+            refuses_bad_stepdowns(&p, "j", part, "t-endmill");
+        }
+    }
+    let mut cut_out = backer_project();
+    let mut wide = big_end_mill();
+    wide.flute_length = Some(20.0);
+    cut_out.tools.push(wide);
+    cut_out.steps[0].cut_out_tool_id = Some("t-big".into());
+    set_cut_out(&mut cut_out, true, true);
+    assert!(build(&cut_out, "j", Part::Plug).is_ok());
+    refuses_bad_stepdowns(&cut_out, "j", Part::Plug, "t-big");
+}

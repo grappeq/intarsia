@@ -315,3 +315,41 @@ fn a_chamfers_tip_clearance_moves_the_bit_and_not_the_bevel() {
     assert!(text.contains("\"tipClearance\": 1.0"), "{text}");
     assert_eq!(crate::project::project_from_file_json(&text).unwrap(), wide);
 }
+
+/// A chamfer whose V-bit or corner-rounding bit steps down by no number
+/// above 0 is refused in words that name the bit, and so is the plan of
+/// its passes the page shows, also where the step changes the stepdown.
+#[test]
+fn a_chamfer_refuses_a_stepdown_that_is_not_above_0() {
+    use crate::tools::fixtures::fillet_bit;
+    let chamfer = |id: &str| {
+        let mut p = op_project(Task::Chamfer {
+            start_depth: 0.0,
+            side: Side::Outside,
+            width: 1.5,
+            tip_clearance: DEFAULT_TIP_CLEARANCE,
+            tool_id: Some(id.into()),
+        });
+        p.tools.push(fillet_bit());
+        p
+    };
+    for id in ["t-vbit", "t-fillet"] {
+        let p = chamfer(id);
+        assert!(build(&p, "j", Part::Pocket).is_ok(), "{id}");
+        assert!(matches!(chamfer_plan(&p, "j"), Some(Ok(_))), "{id}");
+        refuses_bad_stepdowns(&p, "j", Part::Pocket, id);
+        let name = p.tools.iter().find(|t| t.id == id).unwrap().name.clone();
+        for stepdown in BAD_STEPDOWNS {
+            let words = stepdown_words(&name, stepdown);
+            let plan = chamfer_plan(&with_stepdown(&p, id, stepdown), "j").unwrap().map(|_| ());
+            assert_eq!(plan, Err(words.clone()), "{id} {stepdown}");
+            let mut changed = p.clone();
+            changed.steps[0].cut_overrides.insert(
+                id.into(),
+                crate::project::CutOverride { stepdown: Some(stepdown), ..Default::default() },
+            );
+            assert_eq!(chamfer_plan(&changed, "j").unwrap().map(|_| ()), Err(words.clone()), "{id} {stepdown}");
+            assert_eq!(build(&changed, "j", Part::Pocket).map(|_| ()), Err(vec![words]), "{id} {stepdown}");
+        }
+    }
+}

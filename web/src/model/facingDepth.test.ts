@@ -11,7 +11,7 @@ import type { Host } from "../agent/host";
 import { newProject, newStepOn } from "../state/model";
 import { initial, reducer, type Action, type AppState } from "../state/store";
 import { facingDepthToPart, withDepthFollowing, withDepthToPart } from "./facingDepth";
-import { lowPartHint } from "./rapid";
+import { lowPart } from "./rapid";
 
 const square = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const part = (id: number, at: [number, number], height: number, extra: Partial<PlacedModel> = {}): PlacedModel => ({ id, fingerprint: "a".repeat(64), name: `${id}.step`, up: "+z", at, size: [40, 30, height], ...extra });
@@ -190,7 +190,7 @@ describe("what is said of a part lower than the stock", () => {
     const d = design([part(1, [10, 10], 44 / 3)]);
     const contour = { id: "c", name: "c", material: "hardwood", regionIds: [11], task: { type: "contour", side: "outside", depth: null, tabs: true, toolId: null, fromModel: {} } } as Step;
     const base = { thickness: 18, material: "hardwood" };
-    expect(lowPartHint({ design: d, base, steps: [contour] }, "c")).toContain("add a Facing");
-    expect(lowPartHint({ design: d, base, steps: [withDepthToPart(facing([11]), d, 18), contour] }, "c")).toBeNull();
+    expect(lowPart({ design: d, base, steps: [contour] }, "c")).not.toBeNull();
+    expect(lowPart({ design: d, base, steps: [withDepthToPart(facing([11]), d, 18), contour] }, "c")).toBeNull();
   });
 });

@@ -44,9 +44,9 @@ function asked(fingerprint: string, range: [number, number] | null, part?: Given
 /** The triangles a question that needs no faces is about: those of the part held or given, all of them or the ones `range` names. */
 const trianglesAsked = (fingerprint: string, range: [number, number] | null, part?: GivenPart): Float32Array => rangeOf(given.of(fingerprint, part).triangles, range);
 
-/** The parts of the project that a build of its files needs, given to the core before the call that builds. */
-function giveParts(project: Parameters<CoreApi["previewPart"]>[0], given: Parameters<CoreApi["previewPart"]>[3]): void {
-  giveBuildParts(project, wasm as unknown as Parameters<typeof giveBuildParts>[1], given, (fingerprint, range, part) => trianglesAsked(fingerprint, range, part));
+/** The parts of the project that a build of its files needs, given to the core before the call that builds: those of `stepId`'s build where the call builds that one step. */
+function giveParts(project: Parameters<CoreApi["previewPart"]>[0], given: Parameters<CoreApi["previewPart"]>[3], stepId?: string): void {
+  giveBuildParts(project, wasm as unknown as Parameters<typeof giveBuildParts>[1], given, (fingerprint, range, part) => trianglesAsked(fingerprint, range, part), stepId);
 }
 
 /**
@@ -106,7 +106,7 @@ const api: CoreApi = {
   validateTool: (tool) => wasm.validateTool(JSON.stringify(tool)) ?? null,
   camNameProblem: (tool) => wasm.camNameProblem(JSON.stringify(tool)) ?? null,
   previewPart: (project, stepId, part, given) => {
-    giveParts(project, given);
+    giveParts(project, given, stepId);
     const preview = wasm.previewPart(JSON.stringify(project), stepId, part);
     try {
       return { ...JSON.parse(preview.info), heights: preview.heights, path: preview.path };
@@ -170,7 +170,7 @@ const api: CoreApi = {
     return JSON.parse(wasm.exportSteps(JSON.stringify(project), JSON.stringify(stepIds)));
   },
   checkFit: (project, stepId, given) => {
-    giveParts(project, given);
+    giveParts(project, given, stepId);
     const check = wasm.checkFit(JSON.stringify(project), stepId);
     try {
       return { ...JSON.parse(check.info), gap: check.gap, plugUnder: check.plugUnder, face: check.face, base: check.base };

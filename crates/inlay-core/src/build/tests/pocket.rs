@@ -280,3 +280,28 @@ fn pocket_passes_run_the_way_that_is_asked_for() {
     }
     assert!(!crate::project::project_to_file_json(&p).contains("direction"));
 }
+
+/// A pocket whose end mill steps down by no number above 0 is refused in
+/// words, alone or after a larger end mill that would do, and nothing is
+/// built: at 0 it cleared level after level for ever, below 0 or with no
+/// number it cleared the whole depth in one level.
+#[test]
+fn a_pocket_refuses_a_stepdown_that_is_not_above_0() {
+    let p = op_project(Task::Pocket {
+        start_depth: 0.0,
+        pattern: Pattern::Offset,
+        direction: PassDirection::Longer,
+        depth: 2.5,
+        clearing_tool_ids: vec!["t-endmill".into()],
+        rest: false,
+    });
+    refuses_bad_stepdowns(&p, "j", Part::Pocket, "t-endmill");
+    let mut two = p.clone();
+    two.tools.push(big_end_mill());
+    if let Task::Pocket { clearing_tool_ids, .. } = &mut two.steps[0].task {
+        *clearing_tool_ids = vec!["t-big".into(), "t-endmill".into()];
+    }
+    assert!(build(&two, "j", Part::Pocket).is_ok());
+    refuses_bad_stepdowns(&two, "j", Part::Pocket, "t-endmill");
+    refuses_bad_stepdowns(&two, "j", Part::Pocket, "t-big");
+}

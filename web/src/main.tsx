@@ -8,6 +8,7 @@ import "@fontsource/ibm-plex-sans/latin-ext-400.css";
 import "@fontsource/ibm-plex-sans/latin-ext-500.css";
 import "@fontsource/ibm-plex-sans/latin-ext-600.css";
 import "./app.css";
+import "./rapid.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

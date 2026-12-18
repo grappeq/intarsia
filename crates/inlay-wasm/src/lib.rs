@@ -3,7 +3,10 @@
 //! Structured values cross the boundary as JSON text. The matching
 //! TypeScript types are in `web/src/core/types.ts`.
 
+mod problems;
 mod thread_numbers;
+
+use problems::problems_json;
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
@@ -709,9 +712,9 @@ fn reasons(reasons: Vec<String>) -> JsError {
 
 #[wasm_bindgen]
 impl PocketPreview {
-    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems,
-    /// what the simulation found worth checking, and the height map's
-    /// dimensions.
+    /// `PreviewInfo` as JSON: the G-code, statistics, warnings, problems
+    /// (each as [`problems_json`] gives it), what the simulation found worth
+    /// checking, and the height map's dimensions.
     #[wasm_bindgen(getter)]
     pub fn info(&self) -> String {
         let p = &self.preview;
@@ -759,13 +762,6 @@ fn path_of(segments: &[inlay_core::gcode::Segment]) -> Vec<f32> {
     out
 }
 
-fn problems_json(problems: &[inlay_core::sim::SimProblem]) -> Vec<serde_json::Value> {
-    problems
-        .iter()
-        .map(|problem| serde_json::json!({ "line": problem.line, "message": problem.message }))
-        .collect()
-}
-
 /// The stock taken through every inlay and operation of a project, in the
 /// order of the list.
 #[wasm_bindgen]
@@ -776,7 +772,8 @@ pub struct StockTimeline {
 #[wasm_bindgen]
 impl StockTimeline {
     /// `TimelineInfo` as JSON: the grid, the inlays glued in, the files
-    /// for the stock, and each step with its problems, errors and seat, and
+    /// for the stock, and each step with its problems (each as
+    /// [`problems_json`] gives it, as are a file's and a part's), errors and seat, and
     /// what the stock holds over each part checked after it and what it cut
     /// into it (`against`); the smallest difference said; and each of the
     /// drawing's models as the list leaves it (`models`).
@@ -2393,11 +2390,15 @@ pub fn build_parts_lacking(project_json: &str, step_id: Option<String>) -> Resul
 /// is built through the list: a pocket of what is left, and a step that
 /// stands on the stock (a thread that looks for its holes there, a pocket or
 /// a contour with a start typed or a short bit), whose file is made on the
-/// stock as the steps before it leave it, each of them built for that.
+/// stock as the steps before it leave it, each of them built for that. So is
+/// a facing that takes the material above the surface from the list: where
+/// it starts is read off that stock, and a step before it left unbuilt for
+/// want of its part would leave the stock other than it will be.
 fn wanted_for(project: &Project, step_id: Option<&str>) -> Vec<u32> {
     let step = step_id
         .and_then(|id| project.steps.iter().find(|s| s.id == id))
         .filter(|s| !matches!(s.task, project::Task::Pocket { rest: true, .. }))
+        .filter(|s| !matches!(s.task, project::Task::Facing { above_auto: true, .. }))
         .filter(|s| !build::stands_on_the_stock(project, s));
     match step {
         Some(step) => inlay_core::parts::wanted_by(project, step),
@@ -2972,6 +2973,22 @@ mod build_parts_tests {
             *holes_there = true;
         }
         assert!(wanted_for(&threaded, Some("m-thread")).is_empty());
+        // A facing is built alone, but one that takes the material above the surface from the list:
+        // its start is read off the stock the steps before it leave, the pocket down to the part among them.
+        let facing = |above_auto: bool| {
+            let mut faced = project.clone();
+            let mut step = thread.clone();
+            step.id = "m-facing".into();
+            step.task = serde_json::from_value(serde_json::json!({
+                "type": "facing", "above": 0.0, "aboveAuto": above_auto, "depth": 0.5, "margin": 2.0, "pattern": "raster", "toolId": null
+            }))
+            .unwrap();
+            assert!(matches!(step.task, project::Task::Facing { above_auto: auto, .. } if auto == above_auto));
+            faced.steps.push(step);
+            wanted_for(&faced, Some("m-facing"))
+        };
+        assert!(facing(false).is_empty());
+        assert_eq!(facing(true), vec![1]);
         // Wanted alone, a step's part is kept in place of one of another step.
         let mut store = BuildParts { most: Some((1, 100)), ..Default::default() };
         store.keep("other".into(), "other.step", model(1)).unwrap();

@@ -8,6 +8,8 @@ import { deltaE } from "../util/colour";
 export const TOOL_COLORS = ["#1f6f8b", "#7a3fb0", "#1d8a4c", "#c2188b"] as const;
 /** The colour of the moves in the air. */
 export const RAPID_COLOR = "#c0392b";
+/** The colour of the rapid moves through material, drawn over the whole path: a red the moves in the air do not have. */
+export const PROBLEM_COLOR = "#ff1744";
 /** What stands in for a colour too near the stock's, in turn: an orange, a bright blue, a dark grey, a white. None is one of the usual. */
 export const PATH_STAND_INS = ["#e07b00", "#0a7cff", "#3a3a3a", "#f4f4f4"] as const;
 /** How far a path's colour is from the stock's at least, as ΔE in Lab, where a colour that far is to be had. */
