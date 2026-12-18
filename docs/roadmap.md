@@ -424,15 +424,20 @@ An agent drives the page open in a browser through `intarsia-mcp`
 
 ### The tests
 
-- **Faster tests, here and on CI.** Asked for by the owner on 2026-12-18; a session for
-  it is proposed and measures first. CI's test job takes 21 to 23 minutes, 19 of them
-  `cargo test`, its build and its run not known apart; the full check here took 8 to 14
-  minutes that day with other sessions building. Everything runs one after another, and
-  the core is built for the page three times on a push to main.
-- **A page test that times out once in a while.** Three times on 2026-12-18 a different
-  sound test passed the default limit of 5 s once, under the load of other sessions, and
-  passed when run again: one in `DrillDiagram.test.tsx`, one in `against.test.ts`, one
-  not caught.
+- **Faster tests, what is left.** Since 2026-12-19 CI's tests take about 7 minutes where
+  they took 22.5, and the full check here 3 to 5 where it took about 9, on a quiet
+  machine. Left by the session that did it:
+  - Debug info in test builds is as it was. One clean measurement gave 91 s against
+    115 s to build the core's test binary without it; two later ones were spoiled by
+    another session's build.
+  - Five heavy tests of the core stay whole, as an assertion spans their cases or they
+    are one seeded sequence.
+  - On CI a shard now builds for longer than it runs, and the core is still built for
+    the page by CI, by the pages workflow and by the image on a push to main.
+  - A guard that fails on CI skips the other jobs, so their failures are not listed on
+    that run.
+- **CI's image job on main was red on 2026-12-18** at `8d9e9c0`: it could not download
+  binaryen. Not a test, and not looked into.
 
 ### Documentation
 
